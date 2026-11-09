@@ -317,6 +317,10 @@ public sealed class CharacterContentSet
         // 上面那些旧角色（player_hero / 怪物）保留不动，避免破坏已有测试；
         // 下面新造的数值包/武器/技能包/外观/镜头/输入全部登记进 CharacterAssemblyRepository。
         // ══════════════════════════════════════════════════════════════════════════
+        // ★ 怪物武器/技能包必须在 BuildHeroV1 之前登记：后者末尾会调 Assemblies.Resolve()，
+        //   把武器行解析成变体视图；之后再 RegisterWeapon 会让已解析结果作废
+        //   （表现为"已解析的变体：<尚未解析>"，所有依赖变体查询的用例全部失败）。
+        BuildMonsterArsenal();
         BuildHeroV1();
 
         IsBuilt = true;
@@ -633,6 +637,170 @@ public sealed class CharacterContentSet
     }
 
     /// <summary>
+    /// 给<u>旧版角色</u>（<c>player_hero</c> / <c>chosen_hero</c>）与全部怪物配齐
+    /// 「默认技能 + 默认武器 + 默认子弹」，让它们真正能开火。
+    /// <para>
+    /// <b>为什么必须有这个方法来补</b>：上面的 <c>RegisterLoadout</c> 出的是"技能包骨架"——
+    /// 只有槽位 + 技能 id + 冷却，<u>没有 Kind</u>，于是 <see cref="SkillRows"/> 把整包补成
+    /// <see cref="CharacterSkillSpec.KindData"/>，宿主 <c>ContentSkillFactory</c> 一律实例化成
+    /// <c>NullSkill</c>：冷却走完、技能"放出来了"、却**一颗子弹都不出**。这是静默失效
+    /// （不报错、不掉帧、不崩溃，只是这局完全没有火力），编译和架构守卫都发现不了，只能靠回归用例钉住。
+    /// </para>
+    /// <para>
+    /// 本方法把它们补成与 <c>BuildHeroV1</c> 那批新变体<u>完全同构</u>的形状：同样走
+    /// <see cref="RegisterMonsterKit"/> → <see cref="CharacterSkillSpec.KindFireProjectile"/>
+    /// → 宿主工厂 → <c>FireProjectileSkill</c> 这一条路。**系统代码 0 行改动**（规则7）。
+    /// </para>
+    /// <para>
+    /// <b>调用顺序很重要</b>：必须在 <c>BuildHeroV1()</c> <u>之前</u>调用 —— 后者末尾会执行
+    /// <c>Assemblies.Resolve()</c> 把武器行解析进变体视图，之后再 <c>RegisterWeapon</c> 会让
+    /// 已解析结果整体作废（症状是"已解析的变体：&lt;尚未解析&gt;"）。
+    /// </para>
+    /// <para>
+    /// <b>近战怪为什么仍然登记武器行</b>：<c>goblin_grunt</c>（短棍）与 <c>ogre_brute</c>（巨槌）
+    /// 的 <c>ProjectileId</c> 为空是刻意的——近战不发射抛射物，靠碰撞体结算。它们照样有武器行，
+    /// 所以"左键 → 武器 → 伤害数值"这条链是通的，只是末端不出子弹。
+    /// 这让"武器→子弹可空"与"武器→子弹漏配"能被分别断言，而不是混为一谈。
+    /// </para>
+    /// </summary>
+    private void BuildMonsterArsenal()
+    {
+        // ── 武器行 ──
+        // 号段约定：人物 2001..2004（BuildHeroV1 那批）、旧角色 1001xx、怪物 1002xx。
+        // 数值刻意比新人物低一档：旧角色与怪都是"有火力但不抢戏"的基础配置。
+        // arch-ok: 以下 5 行是 Excel Weapons 表的运行时镜像，逐项与 data/excel/characters.xlsx 一致，
+        //          由 CharacterXlsxParityTests 机械比对（改表必须同步改这里，反之亦然）。
+        var heroPistol = new CharacterWeaponSpec("pistol_legacy", 100101, 18f, 22f, 24f, 1.5f, 0.05f, 1.75f, 0.10f, 0.12f); // arch-ok: 镜像 Weapons 表
+        var chosenOrb = new CharacterWeaponSpec("orb_chosen", 100102, 14f, 18f, 20f, 2.0f, 0.05f, 1.75f, 0.12f, 0.16f); // arch-ok: 镜像 Weapons 表
+        var gruntClub = new CharacterWeaponSpec("club_goblin", 100201, 6f, 0f, 1.6f, 0.0f, 0.00f, 1.00f, 0.16f, 0.90f); // arch-ok: 镜像 Weapons 表
+        var archerBow = new CharacterWeaponSpec("bow_goblin", 100202, 9f, 16f, 14f, 3.0f, 0.05f, 1.50f, 0.09f, 1.40f); // arch-ok: 镜像 Weapons 表
+        var ogreMaul = new CharacterWeaponSpec("maul_ogre", 100203, 22f, 0f, 2.2f, 0.0f, 0.00f, 1.00f, 0.40f, 1.80f); // arch-ok: 镜像 Weapons 表
+
+        Assemblies.RegisterWeapon(heroPistol);
+        Assemblies.RegisterWeapon(chosenOrb);
+        Assemblies.RegisterWeapon(gruntClub);
+        Assemblies.RegisterWeapon(archerBow);
+        Assemblies.RegisterWeapon(ogreMaul);
+
+        // ── 旧版玩家（五槽齐全，左键真开火）──
+        RegisterMonsterKit("player_kit", 1101, heroPistol, "proj_pistol_legacy");
+        RegisterMonsterKit("chosen_kit", 1105, chosenOrb, "proj_orb_chosen");
+
+        // ── 怪物（只出左键一槽；近战两只要显式传空 projectileId）──
+        RegisterMonsterKit("goblin_kit", 1102, gruntClub, string.Empty);
+        RegisterMonsterKit("goblin_archer_kit", 1103, archerBow, "proj_arrow_goblin");
+        RegisterMonsterKit("ogre_kit", 1104, ogreMaul, string.Empty);
+
+        // ── 定义 id → 武器行 ──
+        // 旧角色与怪物都没有 VariantAssembly 行（那是 BuildHeroV1 那批新变体专用的"装配清单"），
+        // 所以与武器的关联在这里显式登记。统一喂进 _actorWeapons，
+        // 让「定义 → 武器」对所有角色只留一条查询路径（WeaponOfActor）。
+        _actorWeapons["player_hero"] = heroPistol;
+        _actorWeapons["chosen_hero"] = chosenOrb;
+        _actorWeapons["goblin_grunt"] = gruntClub;
+        _actorWeapons["goblin_archer"] = archerBow;
+        _actorWeapons["ogre_brute"] = ogreMaul;
+    }
+
+    /// <summary>
+    /// 把一个已存在的技能包的<u>左键槽</u>改写成真开火（<see cref="CharacterSkillSpec.KindFireProjectile"/>）。
+    /// <para>
+    /// <b>只动左键，其余槽位原样保留</b>：旧版玩家（<c>player_kit</c>）本来就有冲刺/切武器/独有/交互
+    /// 四个槽位，怪物（<c>goblin_kit</c>）只有左键 —— 方法不去假设"该有几个槽"，
+    /// 而是"替换其中一个、留下其余的"，于是同一段代码既能补玩家也能补怪。
+    /// </para>
+    /// <para>
+    /// <b>冷却直接取武器行</b>：射击间隔就是左键技能冷却，两边各填一份数迟早不一致
+    /// （与 <see cref="RegisterHeroKit"/> 的"单一真源"约定相同）。
+    /// </para>
+    /// </summary>
+    /// <param name="loadoutId">技能包 id（= 角色定义的 <c>SkillLoadoutId</c>）。</param>
+    /// <param name="attackSkillId">左键技能 id。</param>
+    /// <param name="weapon">武器行（决定伤害/弹速/射程/冷却）。</param>
+    /// <param name="projectileId">子弹外观 id；空串 = 近战，不发射抛射物。</param>
+    private void RegisterMonsterKit(
+        string loadoutId, int attackSkillId, CharacterWeaponSpec weapon, string projectileId)
+    {
+        SkillLoadout? existing = Loadouts.Find(loadoutId);
+        if (existing is null)
+        {
+            throw new InvalidOperationException(string.Concat(
+                "技能包 '", loadoutId, "' 不存在：RegisterMonsterKit 只负责改写已登记的技能包，",
+                "请先用 RegisterLoadout 登记它的槽位骨架。"));
+        }
+
+        var row = new CharacterSkillSpec(attackSkillId, CharacterSkillSpec.KindFireProjectile,
+            weapon.Id, projectileId,
+            weapon.ShotCooldown, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
+
+        // ① 技能行进字典 —— 覆盖 RegisterLoadout 里那条 KindData 占位行。
+        _skillRows[attackSkillId] = row;
+
+        if (row.SuspectsWeaponProjectileConflated)
+        {
+            _warnings.Add(string.Concat(
+                "技能包 '", loadoutId, "' 的 WeaponId 与 ProjectileId 相同（都是 '",
+                row.WeaponId, "'）：武器 id 不应兼作子弹外观 id。"));
+        }
+
+        // ② 逐槽重建：左键换成真行，其余槽位从旧包里原样搬运。
+        //    Loadouts.Replace（而非重注册）—— 槽位号不变，已生成角色的 LoadoutSlot 继续有效。
+        var skills = new List<ISkill>(CharacterSkillSpecs.SlotCount);
+        for (int slotNumber = CharacterSkillSpecs.MinSlotNumber;
+             slotNumber <= CharacterSkillSpecs.MaxSlotNumber;
+             slotNumber++)
+        {
+            if (slotNumber == row.Slot)
+            {
+                skills.Add(new DataSkill(row.SkillId, row.ProjectileId, SkillSlot.PrimaryAttack,
+                    row.CooldownSeconds, row.ManaCost));
+                continue;
+            }
+
+            // 其余槽位：旧包里原本有就照搬（保持槽位号，不重排）。
+            if (CharacterSkillSpecs.TryToSlot(slotNumber, out SkillSlot slot))
+            {
+                ISkill? keep = existing.Get(slot);
+                if (keep is not null)
+                {
+                    skills.Add(keep);
+                }
+            }
+        }
+
+        Loadouts.Replace(loadoutId, SkillLoadout.FromSkills(loadoutId, skills));
+    }
+
+    /// <summary>
+    /// 「角色定义 id → 武器行」的唯一查询入口（人物查变体清单、怪物查显式登记表）。
+    /// <para>
+    /// <b>为什么要有它</b>：宿主的 <c>IWeaponStatsSource</c> 早先只认
+    /// <c>Assemblies.Find(variantId).Weapon</c>，而怪物没有变体行 —— 于是怪物装配时
+    /// 拿不到 <c>WeaponStats</c>（或 <c>Get()</c> 直接抛）。把两条来源收进一个方法后，
+    /// 宿主只需调用一次，新增一类怪物只改数据（规则7）。
+    /// </para>
+    /// </summary>
+    /// <param name="definitionId">角色定义 id，如 <c>goblin_archer</c> / <c>test_hero</c>。</param>
+    /// <returns>武器行；该角色没配武器（或不认识这个 id）返回 <c>null</c>。</returns>
+    public CharacterWeaponSpec? WeaponOfActor(string definitionId)
+    {
+        if (string.IsNullOrEmpty(definitionId))
+        {
+            return null;
+        }
+
+        // ① 人物/变体：装配清单是权威（WeaponRowId 已在解析期校验过存在性）。
+        CharacterAssemblyOf<SkillLoadout>? assembly = Assemblies.Find(definitionId);
+        if (assembly?.Weapon is not null)
+        {
+            return assembly.Weapon;
+        }
+
+        // ② 怪物等无变体的角色：查显式登记表。
+        return _actorWeapons.TryGetValue(definitionId, out CharacterWeaponSpec? weapon) ? weapon : null;
+    }
+
+    /// <summary>
     /// 全部技能行（键 = <see cref="CharacterSkillSpec.SkillId"/>）。宿主 <c>ISkillFactory</c>
     /// 按 <see cref="CharacterSkillSpec.Kind"/> 决定实例化成什么实现 —— 数据层只出描述，不构造。
     /// </summary>
@@ -651,6 +819,16 @@ public sealed class CharacterContentSet
     private readonly List<string> _warnings = new();
 
     private readonly Dictionary<int, CharacterSkillSpec> _skillRows = new();
+
+    /// <summary>
+    /// 「角色定义 id → 武器行」的显式登记表，专供没有 <c>VariantAssembly</c> 行的角色（怪物/精英）。
+    /// <para>
+    /// 人物的武器从装配清单的 <c>WeaponRowId</c> 来；怪物没有变体行，就在这里显式挂。
+    /// 两者最终都由 <see cref="WeaponOfActor"/> 统一读出，宿主不必为两类角色写两套分支。
+    /// </para>
+    /// </summary>
+    private readonly Dictionary<string, CharacterWeaponSpec> _actorWeapons =
+        new Dictionary<string, CharacterWeaponSpec>(StringComparer.Ordinal);
 
     private void RegisterLoadout(string loadoutId, (SkillSlot Slot, int SkillId, float Cooldown, float Mana)[] entries)
     {
