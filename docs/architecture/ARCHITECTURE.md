@@ -5,6 +5,7 @@
 > 上一版: v20（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
 > 上一版: v19（§25 3D 方砖关卡：统一 6m 方砖 + 中房占屏 200% 取景）
 > 上一版: v18（P1~P4 文档/数据一致性修复：§15.5「代码 0 行」的真实前提 + §15.6 数量订正；§4.1 `data/generated/` 不存在、禁令属将来规则的现状口径；§14.5 `progression.xlsx` 不存在、地牢真源今天就是 `DungeonOptions`；`characters.xlsx` 补齐 3 个镜像独有角色使双向 parity 归零）  维护规则: 每个任务完成后**就地覆盖更新**本文件（SOP 见 `docs/rules/07-definition-of-done.md`），禁止另建 `ARCHITECTURE_v2.md`
+> 上一版: v18（§14.11 3D 铺砖层：2D 网格 → MultiMesh 批量铺装 + 表驱动换模型 + 尺度基数归一人物；§15.8 相机跟随手感：临界阻尼弹簧 + 鼠标方向可调偏移；§14.10 训练房 3D 测试场景；§17.11 「抽象没贯彻到底」全面体检 + 契约硬规则；§17.10.1 全部先跑白模：`ModelPath` 一律留空、占位路径清零；§17.10 模型属性收敛为唯一入口 `VisualPack`；§7.5.2 2D 自绘图随窗口缩放；§24 素材查看器 UI 改 DockSpace 停靠布局；§23 本地化中文名真源 `l10n.xlsx`；§14.8 调参面板 SpinBox→可左右拖动滑块；§14.9 物件随机生成 + 2D 图例带色；§4.3.1 数值包跨层约束 + §7.5.1 窗口视口配置）
 > 读取顺序: 本文件 → 相关章节 → `docs/rules/01~07` → 如有代码再读对应源文件
 
 > **给第一个读到这里的人（人或 AI agent）：** 这是本工程的**唯一**架构真源。工程已从「空壳」进入 **ECS 骨架落地**阶段：`scripts/core/`（基础件 + ECS 内核）、`scripts/host/`（引擎边界）、`scripts/actor|spawn/`（首批系统族）、`tests/`（63 用例）、`native/`（GDExtension 骨架）均已建立；`data/`（Excel 数据层）仍待落地。各节仍按**四段式**写：`现状 / 目标 / 约束 / 下一步`。看到「待落地」不代表没想清楚，而是**已定好形状、只等第一个任务去填**。
@@ -2295,7 +2296,8 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 | 2026-11-10 | v14 | **全部先跑白模：占位路径清零（§17.10.1）** | 用户看了 §17.10 交回的占位配型后决定：「先全部用白模即可，占位不要使用"素材"的路径，后续需要挑选让如项目资源文件夹中。」**上一轮的问题**：占位配型虽诚实标注，本质仍是用素材库原料区假装成品——`素材/` 是美术原料区，不是项目运行时资源，路径随时会挪动（历史上 `res://素材/Characters/TestHero.glb` 正因如此不存在却静默回退白模，长期无人发现）。**本轮收敛**：① `combat.xlsx` 20 个 + `characters.xlsx` 4 个 = **24 个外观包的 `ModelPath` 全部留空**，`TintHex`/`AnimClips` 一并清空（死字段），`Scale` 保留待模型回来生效；② **包壳（Id）全部保留**当桶键用，`Objects.VisualPack` 的 26 条引用一条未改——以后挑好资产**只改 `ModelPath` 一格**，不合并成 `vp_none` 是为了不丢「手枪≠子弹≠哥布林」的分类信息；③ `vp_none` 语义收敛为「★ **永远**不要模型」；④ **校验器第 ③ 条由 error 降为 `[提醒]`**：全白模后 26 个物件会全红、校验直接失败，但删掉又会丢掉「谁还在等资产」的追踪——降级后白模能跑，同时每个待配模型的物件留一条提醒，回填即消失。**原则**：「暂时没有」要能被看见（提醒清单），「永远没有」要能被声明（`vp_none`），两者都不能靠空着表达。⑤ 改动落在**生成器**（`gen_combat_xlsx.py`/`gen_characters_xlsx.py`）而非手改 xlsx，表由生成器重新产出。**验证**：校验 **4510 项通过** exit 0（含 23 条「等配模型」提醒）；`dotnet build` 0 错 0 警；`ContentBinder` 20 个用例全绿；全套 374 通过 / 2 失败（两条均为另一会话 `CharacterContentSet.cs` 在途改动，已用备份表对照复现，与本轮无关）；架构守卫 `errors=0`，5 条 GS005 全在 `CharacterContentSet.cs`（另一会话），本轮文件零命中 | `tools/data_pipeline/gen_combat_xlsx.py`、`tools/data_pipeline/gen_characters_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`data/excel/combat.xlsx`、`data/excel/characters.xlsx`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-09 | v13 | **模型属性收敛为唯一入口（§17.10）** | 用户问「角色/怪物/武器/子弹是否有模型属性？能在 3D 中看到资产吗？」，随后发现真表里「有的有、有的没有」并追问「当时没抽象吗？」。**诚实的答复**：`RenderId` 从 §17 起就在，抽象没缺；真缺陷是**同一概念有三条并存写入路径**（`VisualPack` / `AssetPath` / 都不填）而**没有唯一入口**。按用户决定「删掉 AssetPath/AssetAnim，全部走 VisualPack」收敛：① 从 `ObjectArchetype`、`ContentBinder`、`combat.xlsx`、生成器、校验器删掉两列，全工程只剩 `ObjectArchetype.VisualPackId`；② **「有意没有模型」变成取值而非空缺**——特效三个 `fx_*` 填新包 `vp_none`（`ModelPath` 留空），于是「有意为空」与「忘了填」在数据上永远可区分；③ 校验器三条新规则：`Objects.VisualPack` **必填**、外键闭合、**有 Actor/Weapon/Projectile 能力位的物件不许指向无模型包**（否则玩家永远看不见它且不报错）；`VisualPacks.ModelPath` 由必填改可空，但空包填 `TintHex`/`AnimClips` 报错（死字段）。检查数 2217 → **4553，exit 0**。④ 补齐 26 个物件的外观包（20 个包；新增 `vp_slime_skull` / `vp_slime_bomb` / `vp_none`）。⑤ 四个用例钉住，测试 **374 通过**（另 2 个失败是并行会话的 `characters.xlsx` 缺口，非本次）。**如实说明**：视图层未接（用户要求本轮只补字段与绑定），武器与子弹在 3D 里仍不渲染；素材库 301 个 `.glb` 无怪物/子弹素材，食人魔用炮台、史莱姆用骷髅/炸弹、子弹用小矿石/金币/宝石代替，`VisualPacks.Note` 逐条写明。另补 `l10n.xlsx` 缺的 `actor.player`。守卫 `new=5 existing=0 errors=0`（5 条 warning 全是并行会话 `CharacterContentSet.cs` 的既有 GS005）。 | `scripts/core/Content/ObjectArchetype.cs`、`scripts/data/Content/ContentBinder.cs`、`data/excel/combat.xlsx`、`data/excel/l10n.xlsx`、`tools/data_pipeline/gen_combat_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`tests/Content/Data/ContentBinderTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-09 | v12 | **「抽象没贯彻到底」全面体检 + 契约硬规则** | 用户发现「只有人物有模型，怪物/武器/子弹连字段都没有」并质问抽象为何没贯彻。**诊断**：抽象**不缺**，断的是"谁兑现"——`View`+`ViewAppearance` 组件与整套桥接都在且设计正确，但全项目唯一的外观注册调用只在 `CharacterSession.cs:308`（人物一条路）。**最值钱的证据链**：`combat.xlsx` 26 行全填 `VisualPack` → 校验器 4553 项全过（连磁盘文件都存在）→ `scripts/` 里运行期读取点 **= 0**。数据填满、校验通过、一个都不读。**为什么既有防线全没拦住**：编译器（组件合法只是没人 Set）、守卫 GS001~007（只查文件位置）、356 个测试（只测局部行为）、校验器（只验数据对不对不验有没有人用）、代码评审（单看每处都对，缺口在跨文件接缝）——**共同特征：每个局部都对，整体是断的**。**整改**：① 渲染接线收敛到唯一入口 `ContentSpawner.FillAppearanceBySlot`，三条产物路径（弹/人/特效）无条件经过；② 修掉真实陷阱——`VisualSlot` 默认 `0` 但 `0` 是合法外观号（"忘了配"与"配成第 0 号"运行期同义），改为显式哨兵 `UnresolvedVisualSlot = -1`；③ 新增 `AppearanceCoverageTests` 两条用例钉住"三种产物组件齐备"与"未配置仍带组件且可断言"；④ **规则升格为硬约束**：`docs/rules/03` 新增 §3.4「概念的唯一定义权」+ §6.1「契约完备四问」，`AGENTS.md` 规则5 判据扩充 + 红线新增第 11~15 条，四条硬规则 A单一契约 / B齐备原则 / C消费闭合 / D成员闭合。**如实说明（未修，已登记 §17.11.4）**：子弹仍有 4 套平行组件集合、`WeaponState` 死组件致生产与测试跑两条管线、`WeaponAimKind`(11)/`ProjectileHitPolicy`(8) 零消费者、`EcsObjectFactory.OnExpire` 静默吞 `Explode`/`Inherit`、`FireProjectileSkill.cs:202` 硬编码 `DamageType.Kinetic`、武器/子弹在 3D 里仍不渲染。测试 356 通过（另 3 条 `HeroAssembly_*` 是既有失败，与本次无关） | `scripts/combat/Factory/ContentSpawner.cs`、`scripts/core/Content/ObjectArchetype.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/core/Content/TagFamily.cs`、`tests/Content/Factory/AppearanceCoverageTests.cs`、`docs/rules/03-abstract-first.md`、`AGENTS.md`、`docs/architecture/ARCHITECTURE.md` |
-
+| 2026-11-10 | v18 | **3D 铺砖层（§14.11）** | 2D 字符网格 → 3D 批量实例，表驱动换模型。① **决策层** `TileLayoutBuilder`（零 Godot，`DungeonMap` → 落点清单，15 例单测）；② **数据表** `config/tile_catalog.json`（块 → 一组模型加权随机 + 房型过滤 + 随机缩放/朝向，加风格 0 行 C#）；③ **表现层** `TileSceneRenderer` 按桶建 `MultiMesh`（1000 格 3 模型 = 3 draw call），表文件 mtime 变化自动热重载；④ **尺度口径**（用户定稿）归一化的是**人物模型**而非场景：`metersPerCell` / `humanHeightMeters` 两基数，派生 `cellPerHuman` 作唯一无量纲判据（常用 2.0~3.5）；**量化出根因**——现状 12m 格 / 1.1m 人 = 10.9 人高，即"一格十个人高"，且 `DungeonMap2DPanel` 注释声称的 2 米与真实默认值 12 从未对齐；⑤ **踩坑**：`TileCatalog.Find` 返回子集下标 ≠ 表内下标，混用会让墙取到地的模型且不报错，已改 `FindIndices` 并由单测钉住。测试 +15（387 通过），守卫 0 error。**刻意不改既有默认数值**以免干扰并行会话。 | `scripts/spawn/rooms/TileCatalog.cs`、`TileCatalogParser.cs`、`TileLayoutBuilder.cs`、`scripts/host/TileSceneRenderer.cs`、`TileCatalogLoader.cs`、`config/tile_catalog.json`、`tests/Rooms/TileLayoutTests.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ROOM_3D_TILES.md`、`ARCHITECTURE.md` |
+| 2026-11-09 | v12 | **「抽象没贯彻到底」全面体检 + 契约硬规则** | 用户发现「只有人物有模型，怪物/武器/子弹连字段都没有」并质问抽象为何没贯彻。**诊断**：抽象**不缺**，断的是"谁兑现"——`View`+`ViewAppearance` 组件与整套桥接都在且设计正确，但全项目唯一的外观注册调用只在 `CharacterSession.cs:308`（人物一条路）。**最值钱的证据链**：`combat.xlsx` 26 行全填 `VisualPack` → 校验器 4553 项全过（连磁盘文件都存在）→ `scripts/` 里运行期读取点 **= 0**。数据填满、校验通过、一个都不读。**为什么既有防线全没拦住**：编译器（组件合法只是没人 Set）、守卫 GS001~007（只查文件位置）、356 个测试（只测局部行为）、校验器（只验数据对不对不验有没有人用）、代码评审（单看每处都对，缺口在跨文件接缝）——**共同特征：每个局部都对，整体是断的**。**整改**：① 渲染接线收敛到唯一入口 `ContentSpawner.FillAppearanceBySlot`，三条产物路径（弹/人/特效）无条件经过；② 修掉真实陷阱——`VisualSlot` 默认 `0` 但 `0` 是合法外观号（"忘了配"与"配成第 0 号"运行期同义），改为显式哨兵 `UnresolvedVisualSlot = -1`；③ 新增 `AppearanceCoverageTests` 两条用例钉住"三种产物组件齐备"与"未配置仍带组件且可断言"；④ **规则升格为硬约束**：`docs/rules/03` 新增 §3.4「概念的唯一定义权」+ §6.1「契约完备四问」，`AGENTS.md` 规则5 判据扩充 + 红线新增第 11~15 条，四条硬规则 A单一契约 / B齐备原则 / C消费闭合 / D成员闭合。**如实说明（未修，已登记 §17.11.4）**：子弹仍有 4 套平行组件集合、`WeaponState` 死组件致生产与测试跑两条管线、`WeaponAimKind`(11)/`ProjectileHitPolicy`(8) 零消费者、`EcsObjectFactory.OnExpire` 静默吞 `Explode`/`Inherit`、`FireProjectileSkill.cs:202` 硬编码 `DamageType.Kinetic`、武器/子弹在 3D 里仍不渲染。测试 356 通过（另 3 条 `HeroAssembly_*` 是既有失败，与本次无关） | `scripts/combat/Factory/ContentSpawner.cs`、`scripts/core/Content/ObjectArchetype.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/core/Content/TagFamily.cs`、`tests/Content/Factory/AppearanceCoverageTests.cs`、`docs/rules/03-abstract-first.md`、`AGENTS.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-09 | v11 | **2D 自绘图随窗口自动缩放（§7.5.2）** | 用户反馈「拖动窗口渲染画面仍然不变大变小」，且是用 `DungeonMap2D` 场景测的——**上一版只修了视口，没修画在视口里的 2D 内容**。① 根因：地图由 `DungeonMap2DView`（`Node2D`）逐格 `DrawRect` 画在 `ScrollContainer` 里，格子边长固定 `16px`；`Node2D` 没有布局尺寸，`ScrollContainer` 只能拿 `GetRect()` 当内容大小 → **图放大就撑大滚动区，永远刚好装下，既缩不小也放不大**。② 修复：新增 `FitToViewport(available)`，**用父容器自身的 `Size`**（它才是真正的可视窗口）算格子像素，`clamp(min(可用宽/格数, 可用高/格数), 2, MaxCellPixels=40)`；在 `_Process` 里轮询而非订阅信号（尺寸变化不保证发可用信号），仅一次比较 + 极少次 `QueueRedraw`。③ 交互配套：滑条一动即置 `AutoFit=false`（用户接管），自动值用 `SetValueNoSignal` 回填滑条，避免「回填又触发一次用户改动」的循环。④ **探针** `tools/probes/dungeon_map_autofit_probe.gd` 断言「四种窗口尺寸下都装得下」+「大窗口格子必大于小窗口」：实测 14.64 → 24.29 → 30.71 → 37.14 px 全部通过；**撤掉改动后格子恒为 16.00px、探针 2 个失败**，证明它测的是真行为。守卫 `0/0`，测试 `357/357`。**经验**：视口修好 ≠ 内容跟着变；`Node2D` 放进 `ScrollContainer` 时必须显式指定滚动区尺寸，否则内容与滚动区互相撑大，永远看不到「装下」以外的状态。 | `scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/DungeonMap2DPanel.cs`、`tools/probes/dungeon_map_autofit_probe.gd`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-09 | v11 | **技能行三件套补齐：怪物与旧版角色从「永不开火」到真能开火**（§15.4.1） | **用户要的「最基础的一套测试组件」落地**：人物有默认技能+武器、怪物有默认技能+武器、武器有默认子弹，三条链路各自打通且端到端可测。**根因（本工程最贵的一类静默失效）**：`SkillLoads` 的「骨架级」（`RegisterLoadout`）与「技能行级」（`Kind`/`WeaponId`/`ProjectileId`）是两级数据，而 `Kind→实现类` 的绑定**只发生在** `ContentSkillFactory`，数据层刻意不 `using Game.Skill`（规则1/4）故**无法自查**「这行没有 Kind」。于是 `player_hero`/`chosen_hero`/3 只怪物共 5 个角色的左键**全是 `Kind=data` 占位 → `NullSkill`**：冷却正常走完、`SkillState` 显示技能已施放、`CanCast` 全绿，**但一颗子弹都不出**，不报错、不掉帧、不崩溃，编译与 `check_architecture.ps1` 均发现不了。① **数据层**：新增 `CharacterContentSet.BuildMonsterArsenal()` 统一改写这 5 个角色的左键为 `fire_projectile` + 真武器行 + 子弹 id；`RegisterMonsterKit` 改为**只替换左键槽、逐槽原样保留其余槽位**（同一段代码既补五槽玩家也补单槽怪物，不假设该有几个槽）；新增 `WeaponOfActor(definitionId)` 作为「定义→武器」**唯一入口**（有 `VariantAssembly` 行走装配清单，其余查 `_actorWeapons` 登记表）。② **宿主侧**：`ContentWeaponStatsSource.TryResolve` 与测试桩同步改走 `WeaponOfActor` —— 旧写法对怪物调 `Assemblies.Get()` 会**直接抛异常**。③ **踩到的真坑（写进 §15.4.1 约定）**：`BuildMonsterArsenal()` **必须在 `BuildHeroV1()` 之前**调用，后者末尾的 `Assemblies.Resolve()` 会把武器行解析进变体视图，之后再 `RegisterWeapon` 让解析结果整体作废，症状是**全部**依赖变体查询的用例同时报「已解析的变体：〈尚未解析〉」（实测 **73 条**用例一起挂）。④ **近战怪（`goblin_grunt` 短棍 / `ogre_brute` 巨槌）刻意保留武器行、只把 `ProjectileId` 留空 + `BulletSpeed=0`**：让「武器→子弹**可空**（近战）」与「武器→子弹**漏配**（bug）」能被**分别断言**，而不是混在一条 null 检查里。⑤ **数据同步**：`characters.xlsx` Weapons 表补 5 行（100101 `pistol_legacy` / 100102 `orb_chosen` / 100201 `club_goblin` / 100202 `bow_goblin` / 100203 `maul_ogre`）+ SkillLoads 5 条左键行改写，保持 xlsx ↔ C# 镜像。⑥ **新增 `tests/Characters/MonsterArsenalTests.cs`（14 例）**：每只怪左键必须是 `FireProjectileSkill` 而非 `NullSkill`、远程怪必有子弹/近战怪必显式为空、武器 id 与数字主键全局唯一、`WeaponOfActor` 玩家怪物同一入口、**基础场景**（英雄 + 哥布林弓手同场装配出实体、阵营正确、各带真 `WeaponStats` 且数值逐字段对回数据行）。**测试 357 → 374 全绿**，守卫 0 error / 0 warning。**注意**：怪物现在有枪有子弹有伤害，但**还没有人会扣扳机**（`AiIntentSource` 未落地，见 §15.7 ③）。 | `docs/architecture/ARCHITECTURE.md`、`scripts/data/CharacterContentSet.cs`、`scripts/host/CharacterSession.cs`、`data/excel/characters.xlsx`、`tests/Characters/MonsterArsenalTests.cs`、`tests/Characters/HeroIntegrationTests.cs` |
 | 2026-11-09 | v9 | **调参面板：数值控件换成可左右拖动的滑块** | 用户原话「数值改为左右拖动的滑块」。① `SpinBox` 只能点箭头/键盘输入，调参时视线在图、手要找小箭头，频繁打断看图；20 根控件全部换成 **`HSlider` + 定宽数值标签**（标签固定宽度，拖动时位数变化不让整列跳动），在地图旁边既能拖又能随时看到当前值。② 节流 `RebuildDebounceMs` **90 ms → 30 ms**：原值是给「点箭头一次跳一格」定的，连续拖动下明显发黏；实测重算平均 0.57 ms、稳态最差 8.92 ms（仍 < 一帧 16.6 ms），故可放宽到几乎每帧都算。③ **无头可验证**：自检新增 `sliders=` / `spinBoxes=` 计数并断言 `spinBoxes==0` —— 数的是场景树里真实存在的节点类型，不是「我写了 AddSlider 所以它是滑块」。实际结果 `sliders=20 spinBoxes=0`，并用临时探针验证「改值 → 6 帧内地图重画 `mapChanged=True`」链路通（探针已删除，不留诊断代码）。守卫 0 error | `docs/architecture/ARCHITECTURE.md`、`scripts/host/debug/DungeonMap2DPanel.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs` |
@@ -2822,6 +2824,58 @@ shell.Free();               // ← 模板用完即弃；池节点由 Instantiate
 必须做撤销对照。
 **扩展点**：① 房间大小/格数/墙高/配色全部是 `[Export]`，Inspector 改；② 再加假人 → 多投递几条
 `ActorSpawnRequest`（改一处调用，不碰系统）；③ 走查步序 → 改 `WalkTimeline` 关键帧。
+
+### 14.11 3D 铺砖层（2026-11-10 落地）：2D 网格 → 批量实例，表驱动换风格
+
+**现状**。§14.8 的 `DungeonMap` 是逐格字符网格，但 3D 侧（`DungeonRoomView`）**按整间房画盒子几何**，
+从不读这张网格——于是"按格铺模型"这件事在 3D 侧从未存在，换风格要改 C#，策划无法自己动手。
+本节补上这条缺失的边，把 2D 网格按格翻译成 3D 模型阵列。
+
+| 层 | 落地物 | 位置 |
+|---|---|---|
+| 表 | `TileCatalog` / `TileRule` / `TileModelEntry`；`TileCatalogParser`（JSON → 对象，**永不抛异常**，失败降级为空表+告警） | `scripts/spawn/rooms/TileCatalog*.cs` |
+| 决策 | `TileLayoutBuilder.Build(in DungeonMap, TileCatalog, seed) → TileLayout`（纯数据落点清单，零 Godot） | `scripts/spawn/rooms/TileLayoutBuilder.cs` |
+| 表现 | `TileSceneRenderer`：按 `(格子类型, 模型路径)` 分桶，每桶一个 `MultiMeshInstance3D`；`PollHotReload` 监听表文件 mtime 自动重建 | `scripts/host/TileSceneRenderer.cs` |
+| 装载 | `TileCatalogLoader`（唯一碰 `FileAccess` 的地方，核心层只收文本） | `scripts/host/TileCatalogLoader.cs` |
+| 数据 | `config/tile_catalog.json`（7 条默认规则，全白盒） | `config/` |
+| 测试 | 15 例（解析 6 + 决策 9） | `tests/Rooms/TileLayoutTests.cs` |
+
+**三条设计决定**（都来自用户明确要求）：
+
+1. **归一化的是人物，不是场景**。用户原话：「我人物模型大小不一，需要归一的是人物模型大小，而非场景。」
+   于是表里带两个基数：`metersPerCell` 与 `humanHeightMeters`；人物模型按 `humanHeightMeters / 模型原始高度` 缩放，
+   地砖天生按 `metersPerCell` 生成。派生指标 `cellPerHuman = metersPerCell / humanHeightMeters` 是判断视觉和谐的
+   **唯一无量纲口径**，常用区间 `2.0 ~ 3.5`（超区间告警但不阻断）。
+2. **全部批量渲染**。用户原话：「所有的都要批量渲染！」按桶建 `MultiMesh`，1000 格用 3 个模型 = 3 个 draw call。
+   刻意不用 `GridMap`：它是一格一个 cell，编辑方便但不是批量路径。代价是不能在编辑器里点选单格，
+   以"改表 + 重跑"换取样式迭代速度，符合用户的工作方式。
+3. **样式在局外改，支持热重载**。表文件 mtime 变化 → 下一帧重建 MultiMesh。重建只碰表现层，
+   不重建 `DungeonMap`、不动任何 ECS 组件，因此不会打断正在跑的角色与战斗。
+
+**尺度问题的量化**（本次新发现）。现状 `CellSizeMeters=12`、`ActorBodyHeight=1.1`
+⇒ `cellPerHuman ≈ 10.9`，即**一格有十个人高**——玩家在俯视角下完全看不出"地砖"，
+这就是"视觉不和谐"的根因，不是审美问题而是基数选错了对象。
+另发现 `DungeonMap2DPanel.cs` 的注释声称「一格 2 米，与 DungeonOptions 默认值一致」，
+而真实默认值是 12，**两者从未对齐且无人发现**——正说明这个基数此前散落多处、没有唯一真源。
+本轮**不改任何既有默认值**（避免干扰并行会话），而是把两个基数收进 `tile_catalog.json` 作唯一配置源。
+
+**约束**。
+
+| 约束 | 内容 |
+|---|---|
+| 碰撞真源 | 永远是 `DungeonMap.Kind[].IsSolid()`；3D 模型只是表现。**不许**让模型参与碰撞判定 |
+| 分层 | 决策层零 `using Godot`（硬守卫：一旦有，测试工程立刻编译失败） |
+| 单向 | `TileSceneRenderer` 只读数据建节点，不持有世界、不写组件（ECS.md §7.1） |
+| 数值 | 模型路径与尺寸字面量不许进 C#（GS005）；几何比例常量必须带 `// arch-ok` |
+
+**已知坑**：`TileCatalog.Find` 返回的是**命中的子集**，子集下标 ≠ 表内下标。
+落点若记子集下标再回查 `catalog.Rules[]`，会取到别条规则的模型（表现为"墙长成地的样子"）且**不报任何错**。
+因此查表一律走 `FindIndices`（返回表内真实下标）。本坑在开发中真实踩到并被单测钉住。
+
+**下一步**：① 把 `cellPerHuman` 调进 2.0~3.5 并同步 2D 面板（需与其它会话协调默认值）；
+② 素材到位后把表里的 `path` 从空串改成真 `.glb`（0 行 C# 改动）；
+③ 与既有 `DungeonRoomView` 二选一或合并（当前并存）。
+
 ## 15. 角色抽象（2026-11-05 落地）
 
 > 本章回答一个问题：**「一个角色」到底是什么？** 答案：它不是一个类，而是

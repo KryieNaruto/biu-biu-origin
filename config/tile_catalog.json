@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+
+  "_comment": "3D 铺砖表。策划改这个文件即可换风格，改完重启（或在游戏里等 1 帧热重载）。改法见 docs/architecture/ROOM_3D_TILES.md",
+
+  "_scaleDoc": "尺度基数。归一化的是【人物模型】，场景是参照系：actorScale = humanHeightMeters / 模型原始高度。cellPerHuman = metersPerCell / humanHeightMeters，常用区间 2.0~3.5。",
+  "metersPerCell": 4.0,
+  "humanHeightMeters": 1.8,
+
+  "rules": [
+    {
+      "_comment": "普通地面：三种样式随机，权重 6:3:1",
+      "cellKind": "Floor",
+      "roomCategories": [],
+      "weight": 10,
+      "models": [
+        { "path": "", "weight": 6, "scale": 1.0 },
+        { "path": "", "weight": 3, "scale": 1.0 },
+        { "path": "", "weight": 1, "scale": 1.0 }
+      ],
+      "scaleRange": [0.98, 1.02],
+      "rotationY": "step90"
+    },
+    {
+      "_comment": "Boss 房地面用不同样式（示例：只改 roomCategories 就能分房型）",
+      "cellKind": "Floor",
+      "roomCategories": ["Boss"],
+      "weight": 10,
+      "models": [
+        { "path": "", "weight": 1, "scale": 1.0 }
+      ],
+      "scaleRange": [1.0, 1.0],
+      "rotationY": "step90"
+    },
+    {
+      "cellKind": "Corridor",
+      "roomCategories": [],
+      "weight": 10,
+      "models": [
+        { "path": "", "weight": 1, "scale": 1.0 }
+      ],
+      "scaleRange": [0.98, 1.02],
+      "rotationY": "step90"
+    },
+    {
+      "cellKind": "Wall",
+      "roomCategories": [],
+      "weight": 10,
+      "models": [
+        { "path": "", "weight": 4, "scale": 1.0 },
+        { "path": "", "weight": 1, "scale": 1.0 }
+      ],
+      "scaleRange": [0.97, 1.03],
+      "rotationY": "step90"
+    },
+    {
+      "cellKind": "Obstacle",
+      "roomCategories": [],
+      "weight": 10,
+      "models": [
+        { "path": "", "weight": 1, "scale": 1.0 }
+      ],
+      "scaleRange": [0.9, 1.1],
+      "rotationY": "free"
+    },
+    {
+      "cellKind": "Door",
+      "roomCategories": [],
+      "weight": 10,
+      "models": [
+        { "path": "", "weight": 1, "scale": 1.0 }
+      ],
+      "scaleRange": [1.0, 1.0],
+      "rotationY": "none"
+    },
+    {
+      "cellKind": "SecretPassage",
+      "roomCategories": [],
+      "weight": 10,
+      "models": [
+        { "path": "", "weight": 1, "scale": 1.0 }
+      ],
+      "scaleRange": [1.0, 1.0],
+      "rotationY": "step90"
+    }
+  ]
+}
