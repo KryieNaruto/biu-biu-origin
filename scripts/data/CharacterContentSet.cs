@@ -194,19 +194,346 @@ public sealed class CharacterContentSet
     }
 
     /// <summary>
-    /// v1 内置示例内容（与 <c>data/excel/characters.xlsx</c> 保持一致）。
+    /// **运行期唯一填充入口**：把 <c>data/generated/*.json</c>（经 <see cref="GeneratedContentSet"/> 加载）
+    /// 装配成运行时仓库。ARCHITECTURE §4.10 的 D2/D9 裁定就落在这个方法上。
     /// <para>
-    /// <b>xlsx→生成物的 pipeline 尚未落地（ARCHITECTURE §4.1）</b>，这里先让运行时有东西可跑；
-    /// 等 pipeline 落地后，体被替换为读取生成物即可，所有调用点（宿主、测试、调试场景）不用改。
-    /// **唯一的真源是 Excel**：本方法现在改为调用逐行注册方法（与 xlsx 读取同一路径），
-    /// 其值必须与表逐项一致，由 <c>CharacterXlsxParityTests</c> 直接读真表机械比对。
-    /// <b>为什么 v1 在代码里写一份、Excel 里也写一份</b>：xlsx→生成物的 pipeline 尚未落地（ARCHITECTURE §4.1），
-    /// 而游戏又要能跑起来，所以先有这份手写副本；它和 Excel 的一致性由
-    /// <c>tools/data_pipeline/gen_characters_xlsx.py</c> 与 <c>tests</c> 下的内容回归用例钉住。
+    /// <b>为什么不把这段写在宿主里</b>：它是「表列 → 仓库对象」的翻译，必须能在无引擎进程里被证明
+    /// （每个枚举成员都要有实现 —— 红线 14）。写在这里，<c>tests/**</c> 直接编译本文件即可测。
     /// </para>
     /// <para>
-    /// 一旦 pipeline 落地，本方法会被 <c>LoadFromGeneratedJson()</c> 取代，**Excel 才成为唯一真源**；
-    /// 在那之前，改数值必须两边一起改，否则就是"测试全绿但游戏是错的"。
+    /// <b>能覆盖到哪一层，说清楚不装懂</b>：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><b>已接</b>：<c>Characters</c> / <c>StatPacks</c> / <c>SkillLoads</c> / <c>Weapons</c>
+    /// 四张表 —— 也就是「角色定义 + 数值包 + 技能包 + 武器行」这条运行期链路，与
+    /// <c>tests/Characters/CharacterXlsxBinder.cs</c> 读的是同一批列。</item>
+    /// <item><b>未接（如实说明）</b>：<c>Assemblies</c> / <c>VariantAssembly</c> / <c>VisualPacks</c> /
+    /// <c>CameraPacks</c> / <c>InputPacks</c>。它们的列与运行期结构是**不同词汇**
+    /// （表里是 <c>Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput</c> 7 个能力位词，
+    /// 运行期 <c>CharacterModuleSet</c> 是 6 个模块词，无一一对应），见 ARCHITECTURE §4.10.5 的 OQ-1/2/3。
+    /// 在没有裁定之前硬映射就是「复制粘贴式实现」，所以**不接**，并把这件事留在文档里而不是埋进代码。</item>
+    /// </list>
+    /// </summary>
+    /// <param name="generated">已加载并通过版本校验的生成物。</param>
+    /// <exception cref="ContentLoadException">生成物缺表、缺列、或某个枚举/数值无法翻译（中文说明）。</exception>
+    /// <exception cref="InvalidOperationException">同一个实例被构建两次。</exception>
+    public CharacterContentSet BuildFromGenerated(GeneratedContentSet generated)
+    {
+        if (generated is null)
+        {
+            throw new ArgumentNullException(nameof(generated));
+        }
+        if (IsBuilt)
+        {
+            throw new InvalidOperationException("CharacterContentSet 只能构建一次：重复注册会打乱槽位号并让已有实体失效。");
+        }
+
+        // 顺序有意义：数值包与技能包先于角色行（角色行引用前两者的 id），与 BuildBuiltinV1 一致。
+        FillStatPacks(generated.RequireSheet(GeneratedDocumentCharacters, "StatPacks"), "characters/StatPacks");
+        FlushStatPacks();
+
+        FillSkillLoads(generated.RequireSheet(GeneratedDocumentCharacters, "SkillLoads"), "characters/SkillLoads");
+        FlushLoadouts();
+
+        FillWeapons(generated.RequireSheet(GeneratedDocumentCharacters, "Weapons"), "characters/Weapons");
+        FillCharacters(generated.RequireSheet(GeneratedDocumentCharacters, "Characters"), "characters/Characters");
+
+        IsBuilt = true;
+        return this;
+    }
+
+    /// <summary>角色内容所在的生成物名（<c>data/generated/characters.json</c>）。</summary>
+    private const string GeneratedDocumentCharacters = "characters";
+
+    /// <summary>`StatPacks`：一行 = 某包某层的一项数值（同一包多行累积，<see cref="FlushStatPacks"/> 时聚合）。</summary>
+    private void FillStatPacks(GeneratedContentSheet sheet, string context)
+    {
+        for (int i = 0; i < sheet.Count; i++)
+        {
+            GeneratedContentRow row = sheet.Rows[i];
+            string where = RowContext(context, row, i);
+            RegisterPackRow(
+                RequireId(row, "PackId", where),
+                ParseStatLayer(RequireText(row, "Layer", where), string.Concat(where, " 的 Layer")),
+                ParseStatId(RequireText(row, "StatId", where), string.Concat(where, " 的 StatId")),
+                row.Float("Value", where));
+        }
+    }
+
+    /// <summary>
+    /// `SkillLoads`：一行 = 某包某槽装哪个技能 + 冷却/消耗 +（三件套）<c>Kind</c>/<c>WeaponId</c>/<c>ProjectileId</c>。
+    /// <para>
+    /// 走的是与 <see cref="RegisterHeroKit"/> / <see cref="RegisterMonsterKit"/> 同一套登记动作，
+    /// 但**按行**（表里的数据决定形状，代码不预设「人物五槽 / 怪物一槽」）。
+    /// </para>
+    /// </summary>
+    private void FillSkillLoads(GeneratedContentSheet sheet, string context)
+    {
+        for (int i = 0; i < sheet.Count; i++)
+        {
+            GeneratedContentRow row = sheet.Rows[i];
+            string where = RowContext(context, row, i);
+
+            string loadoutId = RequireId(row, "LoadoutId", where);
+            SkillSlot slot = ParseSkillSlot(RequireText(row, "Slot", where), string.Concat(where, " 的 Slot"));
+            int skillId = row.Int("SkillId", where);
+            float cooldown = row.Float("CooldownSeconds", where);
+            float mana = row.Float("ManaCost", where);
+            string kind = ParseSkillKind(RequireText(row, "Kind", where), string.Concat(where, " 的 Kind"));
+            string weaponId = row.Text("WeaponId");
+            string projectileId = row.Text("ProjectileId");
+
+            // ① 占位技能包（= 逐槽 DataSkill，保证「冷却/资源门控」这条能力在工厂接上之前也成立）。
+            RegisterLoadoutRow(loadoutId, slot, skillId, cooldown, mana);
+
+            // ② 数据行（宿主 ISkillFactory 的输入）：Kind/WeaponId/ProjectileId 的**唯一载体**。
+            var spec = new CharacterSkillSpec(skillId, kind, weaponId, projectileId, cooldown, mana,
+                CharacterSkillSpecs.ToSlotNumber(slot));
+            RegisterGlobalSkillRow(spec);
+            RegisterSkillRow(loadoutId, spec);
+            RecordLoadoutSlot(loadoutId, spec.Slot, skillId);
+
+            if (spec.SuspectsWeaponProjectileConflated)
+            {
+                _warnings.Add(string.Concat(
+                    "技能包 '", loadoutId, "' 的槽位 ", slot.ToString(), "（技能 ", skillId.ToString(),
+                    "）的 WeaponId 与 ProjectileId 相同（都是 '", spec.WeaponId,
+                    "'）：武器 id 不应兼作子弹外观 id，否则抛射物表独立时会对不上。"));
+            }
+        }
+    }
+
+    /// <summary>`Weapons`：一行 = 一条武器行（<see cref="CharacterWeaponSpec"/>）。</summary>
+    private void FillWeapons(GeneratedContentSheet sheet, string context)
+    {
+        for (int i = 0; i < sheet.Count; i++)
+        {
+            GeneratedContentRow row = sheet.Rows[i];
+            string where = RowContext(context, row, i);
+
+            var weapon = new CharacterWeaponSpec(
+                id: RequireId(row, "Id", where),
+                weaponId: row.Int("WeaponId", where),
+                damage: row.Float("Damage", where),
+                bulletSpeed: row.Float("BulletSpeed", where),
+                rangeMeters: row.Float("RangeMeters", where),
+                spreadDegrees: row.Float("SpreadDegrees", where),
+                criticalChance: row.Float("CriticalChance", where),
+                criticalMultiplier: row.Float("CriticalMultiplier", where),
+                projectileRadius: row.Float("ProjectileRadius", where),
+                shotCooldown: row.Float("ShotCooldown", where),
+                pelletsPerShot: row.Int("PelletsPerShot", where),
+                combatWeaponId: row.Text("CombatWeaponId"));
+            Assemblies.RegisterWeapon(weapon);
+        }
+    }
+
+    /// <summary>
+    /// `Characters`：一行 = 一个角色定义（<see cref="ActorDefinition"/>）。
+    /// <para>
+    /// 顺带把「定义 → 武器行」的关联登记进 <c>_actorWeapons</c>：取该角色技能包左键槽的
+    /// <c>WeaponId</c>。于是 <see cref="WeaponOfActor"/> 在生成物路径下也只有一个查询入口
+    /// （不再需要人物查变体、怪物查显式表两条来源）。
+    /// </para>
+    /// </summary>
+    private void FillCharacters(GeneratedContentSheet sheet, string context)
+    {
+        for (int i = 0; i < sheet.Count; i++)
+        {
+            GeneratedContentRow row = sheet.Rows[i];
+            string where = RowContext(context, row, i);
+
+            string id = RequireId(row, "Id", where);
+            string loadoutId = row.Text("SkillLoadout");
+            RegisterCharacterRow(
+                id,
+                row.Text("DisplayKey"),
+                ParseActorKind(RequireText(row, "Kind", where), string.Concat(where, " 的 Kind")),
+                ParseTeamId(RequireText(row, "DefaultTeam", where), string.Concat(where, " 的 DefaultTeam")),
+                ParseControlScheme(RequireText(row, "Control", where), string.Concat(where, " 的 Control")),
+                new StatPackageIds(
+                    RequireId(row, "BasePackage", where),
+                    growth: OptionalId(row, "GrowthPackage"),
+                    equipment: OptionalId(row, "EquipmentPackage")),
+                loadoutId,
+                row.Float("HitRadius", where),
+                row.Float("HitHeight", where),
+                row.Int("VisualSlot", where));
+
+            // 定义 → 武器行：左键槽的 WeaponId 指向 Weapons.Id。
+            CharacterSkillSpec? primary = SkillRowOf(loadoutId, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
+            if (primary is CharacterSkillSpec spec && !string.IsNullOrEmpty(spec.WeaponId))
+            {
+                CharacterWeaponSpec? weapon = Assemblies.FindWeapon(spec.WeaponId);
+                if (weapon is null)
+                {
+                    throw new ContentLoadException(string.Concat(
+                        where, "：技能包「", loadoutId, "」的左键槽指向武器行「", spec.WeaponId,
+                        "」，但 Weapons 表里没有这一行（外键断链）。"));
+                }
+                _actorWeapons[id] = weapon;
+            }
+        }
+    }
+
+    // ── 生成物路径用的小工具：报错一律带「哪张表的哪一行哪一格」 ──────────────────
+
+    private static string RowContext(string context, in GeneratedContentRow row, int index)
+    {
+        string id = row.String(row.Columns is null ? "Id" : FirstColumn(row)) ?? string.Empty;
+        return string.Concat(context, " 第 ", (index + 1).ToString(), " 行（", id, "）");
+    }
+
+    private static string FirstColumn(in GeneratedContentRow row)
+    {
+        foreach (string column in row.Columns)
+        {
+            return column;
+        }
+        return "Id";
+    }
+
+    private static string RequireText(in GeneratedContentRow row, string column, string where)
+    {
+        if (!row.Has(column))
+        {
+            throw new ContentLoadException(string.Concat(
+                where, " 的列「", column, "」为空 —— 这一列不允许用空值表示「没配置」（红线 15）。"));
+        }
+        return row.Text(column);
+    }
+
+    private static string RequireId(in GeneratedContentRow row, string column, string where)
+    {
+        string value = RequireText(row, column, where).Trim();
+        if (value.Length == 0)
+        {
+            throw new ContentLoadException(string.Concat(where, " 的列「", column, "」是空白 id。"));
+        }
+        return value;
+    }
+
+    /// <summary>可空 id 列：空串 / 空值统一成 <see cref="string.Empty"/>（表里「空」= 没有这一层）。</summary>
+    private static string OptionalId(in GeneratedContentRow row, string column) => row.Text(column).Trim();
+
+    /// <summary>
+    /// `Layer` 列 → <see cref="StatLayer"/>。**每个成员都有实现**（红线 14：不许静默落入默认值）。
+    /// </summary>
+    private static StatLayer ParseStatLayer(string text, string where) => text switch
+    {
+        "Base" => StatLayer.Base,
+        "Growth" => StatLayer.Growth,
+        "Equipment" => StatLayer.Equipment,
+        "Buff" => StatLayer.Buff,
+        "Temporary" => StatLayer.Temporary,
+        _ => throw Unmapped("StatLayer", text, where),
+    };
+
+    /// <summary>`StatId` 列 → <see cref="StatId"/>：直接按枚举名解析，新增属性不用改这里（规则 7）。</summary>
+    private static StatId ParseStatId(string text, string where)
+    {
+        if (Enum.TryParse(text, ignoreCase: false, out StatId parsed) && Enum.IsDefined(parsed))
+        {
+            return parsed;
+        }
+        throw Unmapped("StatId", text, where);
+    }
+
+    private static ActorKind ParseActorKind(string text, string where) => text switch
+    {
+        "Player" => ActorKind.Player,
+        "Monster" => ActorKind.Monster,
+        "Elite" => ActorKind.Elite,
+        "Boss" => ActorKind.Boss,
+        "Summon" => ActorKind.Summon,
+        "Destructible" => ActorKind.Destructible,
+        _ => throw Unmapped("ActorKind", text, where),
+    };
+
+    private static TeamId ParseTeamId(string text, string where) => text switch
+    {
+        "Neutral" => TeamId.Neutral,
+        "Player" => TeamId.Player,
+        "Enemy" => TeamId.Enemy,
+        _ => throw Unmapped("TeamId", text, where),
+    };
+
+    private static ControlScheme ParseControlScheme(string text, string where) => text switch
+    {
+        "PlayerInput" => ControlScheme.PlayerInput,
+        "Ai" => ControlScheme.Ai,
+        "Script" => ControlScheme.Script,
+        _ => throw Unmapped("ControlScheme", text, where),
+    };
+
+    private static SkillSlot ParseSkillSlot(string text, string where) => text switch
+    {
+        "Dash" => SkillSlot.Dash,
+        "PrimaryAttack" => SkillSlot.PrimaryAttack,
+        "WeaponSwap" => SkillSlot.WeaponSwap,
+        "Signature" => SkillSlot.Signature,
+        "Interact" => SkillSlot.Interact,
+        _ => throw Unmapped("SkillSlot", text, where),
+    };
+
+    /// <summary>
+    /// `Kind` 列 → 技能行种类串。只接受 <see cref="CharacterSkillSpecs.KnownKinds"/> 里的值。
+    /// <para>
+    /// 这一列过去正是「表里写了 <c>dash</c>、校验器白名单漏登记、运行期落成 NullSkill」的事故点
+    /// （§26.9-7）。这里显式查 <see cref="CharacterSkillSpecs.KnownKinds"/> —— 未知 Kind 当场报错，
+    /// 而不是让宿主工厂按 kind 分支落空。
+    /// </para>
+    /// </summary>
+    private static string ParseSkillKind(string text, string where)
+    {
+        IReadOnlyList<string> known = CharacterSkillSpecs.KnownKinds;
+        for (int i = 0; i < known.Count; i++)
+        {
+            if (string.Equals(known[i], text, StringComparison.Ordinal))
+            {
+                return text;
+            }
+        }
+        throw new ContentLoadException(string.Concat(
+            where, "：技能种类「", text, "」没有实现。已登记的种类见 CharacterSkillSpecs.KnownKinds（",
+            string.Join(", ", known), "）。新增一种技能要同时在数据层登记 + 宿主 ContentSkillFactory 加分支。"));
+    }
+
+    private static ContentLoadException Unmapped(string enumName, string text, string where) =>
+        new(string.Concat(where, "：", enumName, " 没有取值「", text,
+            "」的实现。每个枚举成员都必须有实现（红线 14），未知取值不许静默落默认值。"));
+
+    /// <summary>
+    /// 从生成物构建一个内容集（**运行期唯一入口的便捷封装**）。
+    /// <para>宿主一行调用：<c>CharacterContentSet.BuildFromGeneratedFiles()</c>。</para>
+    /// </summary>
+    public static CharacterContentSet BuildFromGeneratedFiles()
+        => new CharacterContentSet().BuildFromGenerated(GeneratedContentSet.Load(GeneratedContentSet.DefaultDirectory()));
+
+    /// <summary>
+    /// v1 内置示例内容（**测试用兜底副本**，与 <c>data/excel/characters.xlsx</c> 逐项一致）。
+    /// <para>
+    /// <b>它不是运行期入口。</b>运行期唯一的内容入口是 <see cref="GeneratedContentSet"/> +
+    /// <see cref="BuildFromGenerated"/>（见 ARCHITECTURE §4.10.3 的裁定）。本方法的两个身份：
+    /// </para>
+    /// <list type="number">
+    /// <item><b>生成物的对照尺</b>：<c>CharacterXlsxParityTests</c> 拿它与真 xlsx 逐字段比对；
+    /// <c>GeneratedContentTests</c> 再拿生成物与它比对 —— 三条腿互相证伪。</item>
+    /// <item><b>无外部进程的确定性输入</b>：生成物是派生物且不入 git，若测试只能靠它，
+    /// 那么「干净检出 → dotnet test」就要先跑 Python。本方法让 510 个用例保持不依赖外部进程。</item>
+    /// </list>
+    /// <para>
+    /// <b>为什么两条路径不算「两套管线」（红线 11）</b>：它们共用同一批 <c>Register*</c> 逐行方法，
+    /// 区别只在「谁来喂这几行」—— 一份是 C# 常量，一份是生成物。执行管线只有一条。
+    /// </para>
+    /// <para>
+    /// <b>什么时候能删</b>（写清退出条件，免得这段变成永久豁免）：生成器进入构建期
+    /// （<c>dotnet build</c> 前自动跑或 CI 第一步强制跑）且 <c>CharacterXlsxParityTests</c>
+    /// 的比对对象改为生成物之后，本方法的确定性输入价值消失，即可删除。
+    /// </para>
+    /// <para>
+    /// **调用纪律**：只允许 <c>tests/**</c> 调用。宿主/系统族调用它 = 两套内容来源并存（红线 11），
+    /// 由 <c>GeneratedContentTests.BuildBuiltinV1_IsOnlyCalledFromTests</c> 扫描钉住。
     /// </para>
     /// </summary>
     public CharacterContentSet BuildBuiltinV1()

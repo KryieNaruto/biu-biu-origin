@@ -880,8 +880,13 @@ public sealed partial class DungeonDebugScene : Node3D
     /// </summary>
     private void BuildCharacterSystems(SystemPipeline pipeline)
     {
-        // 内容：先注册角色/数值包/技能包。v1 用内置副本（= data/excel/characters.xlsx 的内容）。
-        _characters = new CharacterContentSet().BuildBuiltinV1();
+        // 内容：**运行期唯一内容入口** = data/generated/*.json（ARCHITECTURE §4.10）。
+        // 不再用 CharacterContentSet.BuildBuiltinV1()（那份内置副本已降级为「测试用兜底 + 对照尺」，
+        // 红线 11：两套内容来源并存即违规，由 GeneratedContentTests.BuildBuiltinV1_IsOnlyCalledFromTests 钉住）。
+        // 缺文件 / 版本不符会抛 ContentLoadException（中文 + 怎么生成），场景直接起不来 —— 宁可开不了，
+        // 也不要拿空内容集跑出一个「人不会动、枪不出弹」的假场景（红线 15）。
+        _characters = CharacterContentSet.BuildFromGeneratedFiles();
+        GD.Print("[DungeonDebug] ", GeneratedContentSet.Load(GeneratedContentSet.DefaultDirectory()).Describe());
         _actorDefinitions = _characters.Definitions;
         _actorSpawnQueue = new ActorSpawnQueue();
 

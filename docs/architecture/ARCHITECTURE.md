@@ -3,8 +3,11 @@
 > 状态: v27  最后更新: 2026-11-12（**§24.11 3D 素材查看器：四元数自由旋转 + 无阈值缩放 + 动画几何自检**：用户报「视角旋转有阈值！缩放有阈值。使用四元数，360 度自由旋转」与「动画有了，但模型极度扭曲」。① 相机改为**两颗四元数分开累积** `World = pitchQ * yawQ`（yaw 绕世界 +Y 只由左右拖改、pitch 绕世界 +X 只由上下拖改），`Clamp()` 只夹距离、角度一格不夹 → 旧版「pitch 夹 ±83° 拖到头就停」的阈值消失，实测 40 次 20px 上下拖 `pitchJump=[10.000..10.000]`、`tilt=1.71e-06`、`reverseDiff=3.58e-07`；复合顺序**必须是 `pitchQ * yawQ`**（另一种顺序实测把 `up.x` 推到 0.56，画面被拧歪）；② 缩放删掉 `0.125` 量子累加器——它把触控板的 `0.01` 增量**逐个丢弃**，正是阈值来源；改为按原值指数缩放（`stepRatio=2.0000`，无平台）；③ `--selftest-anim` 增加**蒙皮后顶点几何**判定（`edgeRatio≈1.0` / `nan=0` / `bboxSize`），不再只比矩阵；④ 记录三个**测试脚手架**假失败根因（`io.MouseDelta` 被 ImGui 重算、`PitchDegrees()` 非线性、可逆性基线取错位置）与 `all.bat` 的**假成功**（多行 `cl.exe` 只看最后一行返回码 → 打了 `ALLDONE` 却仍是旧二进制，本轮曾因此白跑近十轮自检）。自检 5/5，全套 `CODE=0`，守卫 `errors=0`）
 > 状态: v26  最后更新: 2026-11-12（**t12 冲刺静默失效结清**：`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，而 `SkillLoads` 有 7 行 `Kind=dash` —— `DashSkill.CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立，**按 Shift 永远冲不起来**，且 build/test/guard/validator 四道门全绿（`0` 同时表示「合法值」与「未配置」，红线 15）。修法三处：① `player_base` 补 `2.2 / 0.18`（生成器 + C# 镜像两边同步，parity 逐值钉住）；② 新增 `validate_dash_kit_stats`（`Kind=dash` ⇒ 使用者数值包必须有这两行且 > 0）；③ 新增 `DashLoadoutRegressionTests` 直接断言「真实装配后 CanCast 为 true 且位移 > 0」；检查数 6079 → **6102**、用例 508 → **510**。同轮踩到并修掉两个"我以为"（把 `VariantAssembly` 当使用者全集；按对象类型而非 `Kind` 扫角色）。详见 §26.9-11。
 > 状态: v26  最后更新: 2026-11-12（**§24.10 3D 素材查看器：相机拖拽模式 + GPU 蒙皮 + 动画播放器**：① 用户报的「鼠标左右移动转的不是模型而是固定世界 Y」被确认为**语义错位**而非参数bug——旧实现只转 `view` 的 `yaw`，模型一格没动；现在 `CameraDragMode::SpinModel`（默认，模型绕自身轴自转）与 `Orbit`（相机公转）是**两个具名模式**，`--selftest-camera` 用两个独立视角证明 `dModelYaw`/`dCamYaw` 各自为 0.8 而另一方为 0；② 动画播放器落地（clip 下拉/播放暂停/进度/速度/循环），采样 T/R/S 三条曲线 × 24.9 的 `bindWorld` 求出 `skinMat`；③ **GPU 蒙皮踩到最硬的一个坑**：`vkCmdBindDescriptorSets(descriptorSetCount=3)` 与 `VkPipelineLayoutCreateInfo.setLayoutCount=1` 不一致，驱动读不存在的 set 1/2 → `0xC0000005`，Windows 事件日志只有 `模块 unknown / 偏移 0x0`；管线改为**三个独立 setLayout**（set0 贴图 / set1 joints / set2 矩阵）+ 池必须带 `FREE_DESCRIPTOR_SET_BIT` 且 storage 集要归还；④ 顺手堵住 `GpuModel::Upload` 里 `vkMapMemory` 返回值未检查的潜伏空指针。**自检全绿**：`--selftest-camera` / `--selftest-anim`（`matrixDelta=0.488279`）/ `--selftest-thumb`（358/358）/ `--stress 60` / `loader_test` 358/358 全部 `CODE=0`）
+> 上一版: v27（**§24.11 3D 素材查看器：四元数自由旋转 + 无阈值缩放 + 动画几何自检**：用户报「视角旋转有阈值！缩放有阈值。使用四元数，360 度自由旋转」与「动画有了，但模型极度扭曲」。① 相机改为**两颗四元数分开累积** `World = pitchQ * yawQ`（yaw 绕世界 +Y 只由左右拖改、pitch 绕世界 +X 只由上下拖改），`Clamp()` 只夹距离、角度一格不夹 → 旧版「pitch 夹 ±83° 拖到头就停」的阈值消失，实测 40 次 20px 上下拖 `pitchJump=[10.000..10.000]`、`tilt=1.71e-06`、`reverseDiff=3.58e-07`；复合顺序**必须是 `pitchQ * yawQ`**（另一种顺序实测把 `up.x` 推到 0.56，画面被拧歪）；② 缩放删掉 `0.125` 量子累加器——它把触控板的 `0.01` 增量**逐个丢弃**，正是阈值来源；改为按原值指数缩放（`stepRatio=2.0000`，无平台）；③ `--selftest-anim` 增加**蒙皮后顶点几何**判定（`edgeRatio≈1.0` / `nan=0` / `bboxSize`），不再只比矩阵；④ 记录三个**测试脚手架**假失败根因（`io.MouseDelta` 被 ImGui 重算、`PitchDegrees()` 非线性、可逆性基线取错位置）与 `all.bat` 的**假成功**（多行 `cl.exe` 只看最后一行返回码 → 打了 `ALLDONE` 却仍是旧二进制，本轮曾因此白跑近十轮自检）。自检 5/5，全套 `CODE=0`，守卫 `errors=0`）
+> 上一版: v26（**t12 冲刺静默失效结清**：`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，而 `SkillLoads` 有 7 行 `Kind=dash` —— `DashSkill.CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立，**按 Shift 永远冲不起来**，且 build/test/guard/validator 四道门全绿（`0` 同时表示「合法值」与「未配置」，红线 15）。修法三处：① `player_base` 补 `2.2 / 0.18`（生成器 + C# 镜像两边同步，parity 逐值钉住）；② 新增 `validate_dash_kit_stats`（`Kind=dash` ⇒ 使用者数值包必须有这两行且 > 0）；③ 新增 `DashLoadoutRegressionTests` 直接断言「真实装配后 CanCast 为 true 且位移 > 0」；检查数 6079 → **6102**、用例 508 → **510**。同轮踩到并修掉两个"我以为"（把 `VariantAssembly` 当使用者全集；按对象类型而非 `Kind` 扫角色）。详见 §26.9-11。
 > 上一版: v26（**§24.10 3D 素材查看器：相机拖拽模式 + GPU 蒙皮 + 动画播放器**：① 用户报的「鼠标左右移动转的不是模型而是固定世界 Y」被确认为**语义错位**而非参数bug——旧实现只转 `view` 的 `yaw`，模型一格没动；现在 `CameraDragMode::SpinModel`（默认，模型绕自身轴自转）与 `Orbit`（相机公转）是**两个具名模式**，`--selftest-camera` 用两个独立视角证明 `dModelYaw`/`dCamYaw` 各自为 0.8 而另一方为 0；② 动画播放器落地（clip 下拉/播放暂停/进度/速度/循环），采样 T/R/S 三条曲线 × 24.9 的 `bindWorld` 求出 `skinMat`；③ **GPU 蒙皮踩到最硬的一个坑**：`vkCmdBindDescriptorSets(descriptorSetCount=3)` 与 `VkPipelineLayoutCreateInfo.setLayoutCount=1` 不一致，驱动读不存在的 set 1/2 → `0xC0000005`，Windows 事件日志只有 `模块 unknown / 偏移 0x0`；管线改为**三个独立 setLayout**（set0 贴图 / set1 joints / set2 矩阵）+ 池必须带 `FREE_DESCRIPTOR_SET_BIT` 且 storage 集要归还；④ 顺手堵住 `GpuModel::Upload` 里 `vkMapMemory` 返回值未检查的潜伏空指针。**自检全绿**：`--selftest-camera` / `--selftest-anim`（`matrixDelta=0.488279`）/ `--selftest-thumb`（358/358）/ `--stress 60` / `loader_test` 358/358 全部 `CODE=0`）
 > 上上版: v25（**t11 枚举族「登记了却没校验」根治 + 元检查防复发**：① `SkillLoads.Kind` 的表头写着 `enum:SkillKind`，`ENUMS` 却漏登记 `dash`、且 `validate_skillloads` **从没对这一列调用过 `as_enum`** —— 校验器一路 `OK: 5380` 全绿的原因不是「白名单写错」，而是**那句话压根没被读过**（红线 14，与 t10 的 `ShotCooldown` 表头同形）；运行期症状沉默：未知 Kind 落成 `NullSkill`、只进 `skipped`，表现是「这个槽按下去没反应」；② 顺带扫出 `StatId`（`ENUMS` 里恒为空表、真实白名单是另一份 `STAT_IDS`、且成功路径从未被计数）与 `TagTier`（确走运行期绑定器另一条路径，公开登记替代路径）；③ **新增元检查 `check_enum_wiring`**：用 `ast` 数 `as_enum` 调用点（不用 grep）+ 验证对应表本次真的被读到（只查前者会得到永远为真的假检查）+ 两条台账双向反查防腐烂 + 「`enum:` 列必须落到真的被验证过的族」反向兜底，扫描口径写进代码注释；④ 三条变异自证全实跑（正向/反向/孤儿），每次先过 `ast.parse()` 语法闸门 —— **崩溃不是报错**；检查数 5380 → **6079**；⑤ 同轮发现不实现：`player_base` 缺 `DashSpeedMul`/`DashDuration` 两行 → `player_hero` 冲刺永不生效且不报错（红线 15，已报排期，**已于 t12 结清**）。详见 §26.9-7）
+> 状态: v27  最后更新: 2026-11-12（**t13 `data/generated/` 生成链落地 + ADR（§4.10）**：此前**没有派生物**——运行期读的是 `CharacterContentSet` 的 C# 内置副本，xlsx 只被校验器与测试读。本轮①新增 `tools/data_pipeline/gen_content_json.py`（4 行表头 + `#data` 口径复用校验器，稳定排序 / 无 BOM / LF，同一份 xlsx 重跑字节相同）→ `data/generated/{characters,combat}.json`；②新增 `scripts/data/GeneratedContentSet.cs`（**唯一运行期内容入口**），逐表走现有 `Register*` 逐行方法，缺文件 / `schemaVersion` 不符 / 未知列一律抛中文 `ContentLoadException`（红线 15：不许用空容器兼做「未配置」）；③**唯一入口裁定（红线 11）**：`BuildBuiltinV1()` 不删、但**降身份**为「测试用兜底 + 生成物对照尺」，并由用例扫非测试代码禁止它被调用 —— 不删的理由是它同时是 `CharacterXlsxParityTests` 的被比对方，删掉等于拆掉「表 ↔ 运行期」唯一的防漂移机制。ADR 写在 **§4.10**（含 D1~D9 决策表、加载时机表、`BuildBuiltinV1` 的真正删除条件、3 条 OQ 未决项）
 > 上一版: v22（**退出期 RID 泄漏根治：`PackedScene.Pack` 是复制不是收养 —— 模板节点打包后必须 `Free()`**；训练房与 DungeonDebug 两个场景全部零泄漏）
 > 上一版: v20（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
 > 上一版: v19（§25 3D 方砖关卡：统一 6m 方砖 + 中房占屏 200% 取景）
@@ -418,14 +421,20 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 `data/excel/combat.xlsx`（Tags / Objects / Weapons / Projectiles / StatPacks + `_Meta`）；
 `tools/data_pipeline/` 下已有 `validate_content_xlsx.py`（构建期校验器，2217 项检查）与两个表生成器。
 
-**仍缺**：`data/generated/` 及 xlsx → 生成物的转换器。也就是说 **Excel 已经是真源，但还没有派生物**。
+~~**仍缺**：`data/generated/` 及 xlsx → 生成物的转换器。~~ → **2026-11-12（t13）已补**：
+`tools/data_pipeline/gen_content_json.py` 产出 `data/generated/{characters,combat}.json`，
+`Game.Data.GeneratedContentSet` 是它的运行期唯一入口。**序列化格式、加载时机、缺文件/版本不符的语义
+写在 §4.10（ADR）**，本节只描述现状。
 
-> ⚠️ **现状口径（2026-11-11 订正，见 `docs/MODULE_MAP.md` P3）**：`data/generated/` 目录**当前并不存在**。
-> 因此本文其它章节里「禁止手改 `data/generated/`」「运行期只读生成物」属于**目标形态的规则**，
-> 不是今天的事实。今天的真实链路是：
-> **运行期直接读 `CharacterContentSet` / `ContentBinder` 的内置副本，xlsx 只被校验器与测试读取**
-> （`validate_content_xlsx.py` + `CharacterXlsxParityTests` + `ContentBinderTests`）。
-> 这条「表 ↔ 镜像」的一致性由双向回归用例钉住，改表不同步镜像会直接红。
+> ⚠️ **目录口径**：`data/generated/` **不入 git**（`.gitignore` 第 45 行），因此干净检出后它**不存在**，
+> 必须先跑一次生成器：`& $py -B tools\data_pipeline\gen_content_json.py`。
+> 加载器对「文件不存在」的策略是**抛中文异常**，不是静默空内容（§4.10 D4）。
+> **（2026-11-12 t13 订正）** 上一条「不存在」已过期，但**「禁止手改 `data/generated/`」从今天起是真规则**。
+> 今天的真实链路有两条、且共用同一批注册方法（不是两套管线，见 §4.10.3）：
+> **① 运行期**：`data/excel/*.xlsx` → `gen_content_json.py` → `data/generated/*.json` → `GeneratedContentSet`；
+> **② 测试兜底**：`CharacterContentSet.BuildBuiltinV1()`（C# 内置副本，**禁止**被 `scripts/host/**` 调用）。
+> 「表 ↔ 镜像」的一致性仍由双向回归用例钉住（`CharacterXlsxParityTests`），改表不同步镜像会直接红；
+> 新增的 `GeneratedContentTests` 再把「生成物 ↔ 内置副本」钉一遍，于是三条腿互相证伪。
 
 #### 4.1.1 「表 = 运行时」的证据链（2026-11-05 补强）
 
@@ -645,8 +654,122 @@ user://saves/<slot>.json
 | 1 | 定 4 张首发表的最小字段集：`Characters` / `Weapons` / `Projectiles` / `Effects` | `data/excel/` |
 | 2 | 写 pipeline 骨架：`read → validate① ② ③ ④ → emit → validate⑤`，先支持 `--dry-run` | `tools/data_pipeline/` |
 | 3 | 落 `CharacterDef` / `WeaponDef` / `ProjectileDef` / `EffectDef` 四个 `[GlobalClass] Resource` | `scripts/data/` |
-| 4 | 落 `GeneratedConfigSource : IConfigSource` + index 加载 + 版本校验 | `scripts/data/` |
+| ~~4~~ | ~~落 `GeneratedConfigSource : IConfigSource` + index 加载 + 版本校验~~ → **已由 §4.10 的 `GeneratedContentSet` 落地**（格式选 JSON 而非 `.tres` + index，理由见 §4.10.2） | `scripts/data/` |
 | 5 | 第一个 `SaveService`（哪怕只存 seed 和楼层） | `scripts/data/` |
+
+### 4.10 ADR：`data/generated/` 的序列化格式与加载时机（2026-11-12 定稿，t13）
+
+> 本节是**决策**，不是描述。写在实现之前、由实现来兑现；任何偏离本节的实现都算违约，
+> 要改本节 + 变更日志才能动。
+
+#### 4.10.1 决策一览（先看这张表）
+
+| 决策点 | 裁定 | 一句话理由 |
+|---|---|---|
+| D1 生成物格式 | **JSON**（`data/generated/*.json`，UTF-8 **无 BOM**，LF） | 与 `_Meta.SchemaVersion` 同构可读、可 `git diff`、零第三方依赖；`.tres` 要 `ResourceLoader`（引擎依赖），运行期加载器就无法在无引擎测试里跑 |
+| D2 加载入口 | **`Game.Data.GeneratedContentSet.Load(string folder)`**（`scripts/data/GeneratedContentSet.cs`） | `tests/BiuBiuOrigin.Tests.csproj` 不编译 `scripts/host/**`，放宿主里等于不可测 |
+| D3 加载时机 | **显式调用**：组合根（`DungeonDebugScene` / `TrainingRoomScene`）与测试各调一次，**不在静态构造 / `[ModuleInitializer]` 里偷偷加载** | 数据来自磁盘，何时读是宿主的决策；隐式读盘会让"文件缺失"变成"运行时第一次用才炸" |
+| D4 缺文件 | **抛 `ContentLoadException`（中文，带绝对路径）**，**绝不**返回空内容集 | 红线 15：`0`/`null`/空容器不许兼做「合法」与「未配置」 |
+| D5 版本不符 | **抛 `ContentLoadException`**，报出「生成物 `schemaVersion=6` / 本运行期支持 `6`」两边数字 | 同 D4。`data/excel/*.xlsx/_Meta.SchemaVersion` 是版本来源，`GeneratedContentSchema.ExpectedSchemaVersion` 是运行期唯一常量 |
+| D6 未知字段 / 未知表 | **报错**（`JsonUnmappedMemberHandling.Disallow`；未知表名直接抛） | 生成物里多出一列说明「生成器与运行期不同步」，静默忽略 = 数据被悄悄丢掉（红线 13 的变体） |
+| D7 排序 / 幂等 | 表内**按首列 id 字典序**、包内属性按 `StatId` 数值升序、浮点统一 `repr` 最短往返表示、`ensure_ascii=False`、无尾随空格 | §4.8 幂等要求：同一份 xlsx 重跑必须**字节相同**，否则 `git status` 永远脏、评审无法看 diff |
+| D8 `data/generated/` 是否入库 | **不入库**（`.gitignore` 已排除），但**必须能被一条命令重建**，且构建/测试要在文件缺失时**说人话** | 生成物是派生物；真源是 `data/excel/*.xlsx`。缺文件不是「运行时容错」而是「你还没跑生成器」——所以只报错、不兜底 |
+| D9 `CharacterContentSet.BuildBuiltinV1()` 的裁决 | **降级为「测试用兜底 / 生成物对照尺」，不再是唯一入口；运行期唯一入口是 `GeneratedContentSet`** | 详见 §4.10.3 —— 这条是本 ADR 里唯一需要论证取舍的决策 |
+
+#### 4.10.2 D1/D2/D3/D6/D7 的落地形状
+
+```text
+data/excel/characters.xlsx ⟶ tools/data_pipeline/gen_content_json.py
+                              ├─ 复用 validate_content_xlsx.py 的 4 行表头 / #data 口径（不另写解析）
+                              ├─ 读 _Meta.SchemaVersion → 写进每个生成物的顶层
+                              └─ 稳定排序 + 无 BOM + LF  ⟶ data/generated/characters.json
+                              　　　　　　　　　　　　　　　   data/generated/combat.json
+
+data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  [C#，无引擎依赖]
+                                  ├─ 缺文件        → ContentLoadException（含绝对路径 + 怎么生成）
+                                  ├─ schemaVersion ≠ 期望 → ContentLoadException（含两个数字）
+                                  └─ 逐表 RegisterPack / RegisterLoadout / RegisterCharacter …
+                                     走的是 CharacterContentSet 现有的逐行方法（同一条代码路径）
+```
+
+生成物顶层形状（每张表都在 `sheets` 下按**表名 = Sheet 名**分节，与 §4.3 的口径一致）：
+
+```json
+{
+  "schemaVersion": 6,
+  "source": "data/excel/characters.xlsx",
+  "generator": "tools/data_pipeline/gen_content_json.py",
+  "sheets": {
+    "Characters": { "columns": ["…"], "rows": [ { "id": "player_hero", "…": "…" } ] },
+    "StatPacks":  { "columns": ["…"], "rows": [ … ] }
+  }
+}
+```
+
+**为什么 `columns` 也写进去**：生成物是「可 diff 的表快照」，而不是「给某个 C# 类定制的 DTO」。
+带上列名，评审一眼能看出这一版生成了哪些列；运行期加载器则按列名取值（`JsonElement` 查键），
+**未知列直接报错**（D6），因此「生成器加了列但加载器没读」会在第一次加载就红，而不是变成死数据列（红线 13）。
+
+**加载时机（D3）的具体答案 —— 谁在什么时候调**：
+
+| 调用方 | 时机 | 失败时 |
+|---|---|---|
+| `scripts/host/DungeonDebugScene.cs` / `scripts/host/debug/TrainingRoomScene.cs` | 场景 `_Ready()` 里、装配角色之前，**一次** | 抛出去 → 场景不启动（宁可开不了，也不要拿空内容集跑出一个「人不会动」的假场景） |
+| 测试 | 需要真内容的用例里各自调用 | 抛出去 → 用例红，并在消息里给出「跑哪条命令重建」 |
+
+> **不允许**的写法（写在这里是为了让 review 能直接判）：在 `CharacterContentSet` 的静态构造里加载；
+> 在某个首次访问才触发的 `Lazy<T>` 里加载；`try { Load() } catch { return 空; }`。
+
+#### 4.10.3 D9：`BuildBuiltinV1()` 怎么处理（**唯一入口裁定**，红线 11）
+
+**结论：保留，但改身份。—— 它是「生成物对照尺」，不再是运行期唯一入口。**
+
+三条事实决定了它是保留而不是删除：
+
+1. **它现在是 510 个用例里约 20 处的输入**（`tests/Characters/*`、`tests/Combat/*`、`tests/Determinism/*`、
+   `tests/Allocation/*`），也是 `CharacterXlsxParityTests` 的**被比对一方**。删掉它 = 同时删掉
+   「表 ↔ 运行期」这条唯一的防漂移机制（§4.1.1）。那是把守卫拆掉换绿灯，不接。
+2. **生成物是派生物、且不入库**（D8）。如果运行期唯一入口是生成物，那么「克隆仓库 → `dotnet test`」
+   就必须先跑 Python 生成器；在没有 Python 的机器上，整套测试会从「能跑」变成「跑不了」。
+   用 `BuildBuiltinV1()` 当测试的确定性输入，是让测试**不依赖外部进程**的唯一手段。
+3. **两条路径共用同一批注册方法**（`RegisterPack` / `RegisterLoadout` / `RegisterCharacterRow` /
+   `SkillRowOf` …）—— 也就是说它们**不是两套管线**，而是**同一套管线的两个数据源**。
+   红线 11 禁的是「2+ 条执行管线」，这里只有一条。
+
+**那「唯一入口」怎么保证不被违反**：靠一条机器可判的边界 ——
+
+> **`GeneratedContentSet` 是运行期唯一的内容入口；`BuildBuiltinV1()` 只允许被 `tests/**` 调用。**
+
+落地方式是在 `BuildBuiltinV1()` 的文档注释里写死这条口径，并由
+`tests/Content/Data/GeneratedContentTests.BuildBuiltinV1_IsOnlyCalledFromTests`
+扫 `scripts/host/**`、`scripts/actor/**`、`scripts/combat/**`、`scripts/skill/**`
+（即除 `scripts/data/**` 与 `tests/**` 之外的一切）里是否还出现 `BuildBuiltinV1(` 调用来钉住。
+宿主迁到 `GeneratedContentSet` 之后，任何人不小心把兜底副本接回运行期，用例立刻红。
+
+**什么时候可以真正删掉 `BuildBuiltinV1()`**（写清退出条件，避免这段变成永久豁免）：
+
+- 生成器进入**构建期**（即 `dotnet build` 之前自动跑，或 CI 第一步强制跑），且生成物在测试环境里必然存在；
+- `CharacterXlsxParityTests` 的比对对象从「内置副本」改成「生成物」（同一份 xlsx 的两个读者仍然互相证伪）；
+- 以上两条都成立时，`BuildBuiltinV1()` 的「确定性输入」价值消失，才删。
+
+#### 4.10.4 本节做什么 / 不做什么
+
+**做**：格式定死、加载器落在 `scripts/data/`、缺文件与版本不符的报错语义、稳定排序与幂等、
+`BuildBuiltinV1()` 的身份裁定、以及三类回归用例（生成物能加载 / 生成物与 xlsx 语义一致 / 失败要响）。
+
+**不做（如实说明）**：`Assemblies` / `VariantAssembly` / `VisualPacks` / `CameraPacks` / `InputPacks`
+这 5 张表**仍然建不起 parity**（§4.1.1 与 `CharacterXlsxParityTests` 里那条用例的前提没变，
+它们与运行期结构是**不同词汇**，见 §26.9）。生成物会把它们的原始行**照原样**带过去，
+并且**要求运行期有读取方**（否则加载器报错），但「表里的 `Stat,Skill,Weapon,…` 与运行期
+`CharacterModuleSet` 的 6 个模块词怎么对应」仍然是未决问题（OQ，见 §4.10.5）。
+
+#### 4.10.5 未决问题（登记，不在本轮装懂）
+
+| # | 问题 | 现状 | 谁裁 |
+|---|---|---|---|
+| OQ-1 | `Assemblies.Modules`（7 个能力位词）↔ `CharacterModuleSet`（6 个模块词）无对应 | 生成物保留原始字符串；运行期**不做映射**，只在 `CharacterAssemblyRepository` 里按变体行落模块 | captain |
+| OQ-2 | `InputPacks`（摇杆手感参数）与 `CharacterInputPack`（InputMap 动作名）零交集 | 生成物保留；加载器**不消费**，但会断言「这几张表非空」，缺表即报错 | captain |
+| OQ-3 | `VisualPacks.ModelPath` 全空（白模决定，§17.10.1）后，`CharacterVisualPack` 的 `ModelPath` 是唯一真源还是 combat 侧 `VisualPack`？ | 两处都留；生成物不合并 | captain |
 
 ---
 
@@ -2282,6 +2405,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-12 | v27 | **t13 `data/generated/` 生成链落地 + ADR（§4.10）** | **此前没有派生物**：运行期读 `CharacterContentSet` 的 C# 内置副本，xlsx 只被校验器与测试读。本轮四件事：① **生成器** `tools/data_pipeline/gen_content_json.py`：4 行表头 / `#data` 口径**复用校验器**（不另写一份解析），把两份 xlsx 的**全部 Sheet 原样**渲成 JSON（`columns` + `rows`，行按全列字典序、浮点 `repr` 最短往返、`ensure_ascii=False`、UTF-8 无 BOM / LF），**同一份 xlsx 重跑逐字节相同**（用例双向断言）；`--check` 可做「生成物是否与表同步」的 dry-run。② **加载器** `scripts/data/GeneratedContentSet.cs`（**运行期唯一内容入口**，落在 `scripts/data/` 而不是 `scripts/host/` —— 后者不被测试工程编译，验证不了失败路径）：缺目录 / 缺单个文件 / `schemaVersion` 不符 / `formatVersion` 不符 / 未知根属性 / 行里出现列清单外的列 / 带 BOM / 非法 JSON **七类坏输入全部抛中文 `ContentLoadException` 并带绝对路径与两边数字**，永不返回空内容集（红线 15）。③ **唯一入口裁定（红线 11）**：`BuildBuiltinV1()` **不删、降身份**为「测试用兜底 + 生成物对照尺」，运行期改由新增的 `CharacterContentSet.BuildFromGenerated()` 填充；两个宿主场景（`DungeonDebugScene` / `TrainingRoomScene`）迁到 `BuildFromGeneratedFiles()`。不删的理由写在 §4.10.3：它同时是 `CharacterXlsxParityTests` 的被比对方（删掉 = 拆掉「表 ↔ 运行期」唯一防漂移机制），且让 510 个用例不依赖外部 Python 进程；并给了**真正可删的退出条件**。机器判据：用例扫 `scripts/**`（排除 `scripts/data/**`）禁止 `BuildBuiltinV1(` 调用点。④ **踩到并修掉一个真缺陷（自测抓的）**：初版加载器把两份生成物的表压成一张全局「表名 → 表」，第一份合法生成物就撞 `_Meta` 重名 —— 不是坏数据，**是契约定错了**（`StatPacks`/`VisualPacks` 在两份 xlsx 里各有一份，同构不同内容）。改为**表名作用域 = 工作簿**（`RequireSheet(document, sheet)`），并加用例钉住「跨文档同名的三张表各自独立可查且内容不同」。**验收**：生成器 `--check` exit 0；`dotnet build` 0/0；`dotnet test` 510 → **525 全绿**（新增 15 条 `GeneratedContentTests`）；架构守卫 `new=50 existing=0 errors=0 warnings=50`（与基线同）；校验器 `OK: 6102`。**如实说明**：`Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 五张表**仍未接进运行期**（与运行期是不同词汇，无一一对应），登记为 §4.10.5 的 OQ-1/2/3 待裁；`data/generated/` 仍**不入 git**，干净检出后须先跑一次生成器。ADR 全文见 **§4.10**（D1~D9 决策表 + 加载时机表 + 未决项） | `tools/data_pipeline/gen_content_json.py`、`scripts/data/GeneratedContentSet.cs`、`scripts/data/CharacterContentSet.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`tests/Content/Data/GeneratedContentTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | t10 | **表↔镜像 parity 盲区补齐 + 死数据列机器判据 + 两处「文档说查了其实没查」订正** | ① **死数据列检查（红线 13）落地为机器判据**（`tools/data_pipeline/validate_content_xlsx.py`，新增约 700 行）：判据不硬编码任何列名，按「字符串键 / 标识符读取位置 / 转存到组件字段后下游是否有读取方」四种可机读形状判定；覆盖全部表全部列；19 条**被打印的豁免**（`DEAD_COLUMN_EXEMPTIONS`，每条写明「为什么暂时没有消费方 + 预计由哪个任务补」），且反查「清单里的列在表里已不存在」直接报错，防白名单腐烂。**变异自证**：删掉 `BulletSpeed` 一条豁免 → 校验器精确报「死数据列（红线 13）：本列有非空数据（首次出现在第 6 行），但 scripts/ 下没有任何代码读取它」exit=1 → 恢复后 `OK: 5380` exit=0。② **§26.9-3 订正：死列是 5 个不是 7 个** —— `SpreadDegrees`/`PelletsPerShot` 实测是活的（经 `MuzzleLaunch` 到 `FireProjectileSkill:218/225`），原文把它们列进死列是错的。③ **新增跨表检查 `check_weapon_cooldown_matches_skillload`**：两张表表头都写着「`Weapons.ShotCooldown` 必须 == `SkillLoads` 左键行 `CooldownSeconds`」，但此前**一条都没查**，两边已漂移（`player_kit` 0.15 vs `pistol_basic` 0.12，运行期症状是表里改了冷却不生效）。**变异自证**：改坏 `pistol_basic` → 校验器精确报出两处「与武器行不一致」并给出两表各自行号列号。**覆盖边界如实写明**：`club_goblin`/`bow_goblin`/`maul_ogre` 在 `SkillLoads` 里 `WeaponId` 为空，本检查管不到，靠 parity 用例守。④ **`CharacterXlsxParityTests` 补 3 条双向用例**（武器逐字段 / 技能包逐字段 / 五张无表侧读取器的表如实判「parity 未建立」），报错文本一律「哪张表哪一行哪个列、期望值 vs 实际值」；**parity 变异自证**：把镜像 `pistol_basic` 冷却改成 0.77 → 两条独立用例同时红。⑤ **修出的真实数据缺陷**：`orb_elemental` 断外键（`Characters` 与 `SkillLoads` 早就引用，`Weapons` 表漏行，运行期症状「元素变体按左键没反应」）、`VariantAssembly.test_hero_elemental` 与 `VisualPacks.lit_test_hero_elemental` 缺行、`player_kit` 镜像绑错武器（绑了 `pistol_legacy` 而真表是 `pistol_basic`）、`slime_kit`/`slime_bomb_kit` 镜像借用 `goblin_kit`/`ogre_kit` 的 SkillId（真表已给 1110/1111）。测试 505 → **508 全绿**；架构守卫 errors=0（reported=103 未变） | `tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/gen_characters_xlsx.py`、`data/excel/characters.xlsx`、`scripts/data/CharacterContentSet.cs`、`tests/Characters/CharacterXlsxBinder.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-11 | 缺陷修复 | **有限穿透子弹「永不过期」的静默失效 + 两张武器表的玩家可感数值差异补全** | ① **真实缺陷修复**（`scripts/combat/HitDetectionSystem.cs`）：穿透归零的跳过判据写成 `if (motions[i].PierceLeft < ProjectileMotion.Infinite) continue;`，而 `Infinite = -1`，于是「`PierceLeft >= -1`」对 0/1/2/3 **全部成立** ⇒ 有限穿透的子弹**永不停止命中**，`Pierce=3` 实际打出 35 次。改为 `if (PierceLeft != Infinite && PierceLeft <= 0) continue;`。**反向自证**：把这个修复撤回去，`PierceExhaustionTests` 立刻 2 条红、`Pierce_InfiniteNeverExhausts` 仍绿 —— 证明修复只掐有限穿透（期望行为），**没有**把无限穿透一起掐死（若连无限穿透也跳过，那是新引入的静默失效）。新增 4 条用例（`Pierce=3` 恰好 3 次且第 4 个靶子打不到 / `PierceLeft` 每命中精确 −1 / 哨兵 −1 不与合法值 0 撞 / `Infinite` 五个靶子一个不漏），**接管**搬迁时删掉的旧 `Projectile.Spent` 那个行为保障。② §26.9-3 补齐 4 行**玩家可感**数值差异（`cannon_heavy` 55 伤 14 速 → `revolver_103` 22 伤 32 速「高伤变低伤、慢弹变快弹」；`ricochet_lucky` 暴击 0.52×2.25 → `smg_102` **暴击归零**，因暴击正好在 7 个死列里；`spit_slime` 5 伤 11 速 → `smg_102` 6 伤 22 速「弹速翻倍」；`pistol_basic` 20 伤 → `pistol_101` 10 伤「伤害腰斩」）+ 共用行理由（「共用 `smg_102` 的三把枪伤害仍不同，因为最终伤害来自角色 `WeaponDamage` 数值包，恰恰证明路径是对的」）；③ 登记 `TrainingRoom.tscn` headless 退出期 `N17RendererSceneCull8InstanceE` RID 泄漏为已知问题（不加 `--walk` 同样复现、裸 `--quit` 不复现，与本轮无关） | `scripts/combat/HitDetectionSystem.cs`、`tests/Combat/PierceExhaustionTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-11 | 契约订正 | **能力组合落地后的表格与债补记** | ① §26.2.2 的位表按实现同步五处：`Mover += MoveIntent`、`Affiliation += Mana`、`SkillCaster += ActorIdentity/ActorTag`、`Projectile` 组合位 `+= Mover`（每条都写了「少了哪个系统会静默跳过」）；② §26.9-3 补记两张武器表的现状：新增关联列 `CombatWeaponId`（外键闭合），如实列出 `Damage/BulletSpeed/RangeMeters/SpreadDegrees/CriticalChance/CriticalMultiplier/ProjectileRadius` **7 列当前无运行期读取方**，OQ-4 合并时删除 | `docs/architecture/ARCHITECTURE.md` |
@@ -2985,36 +3109,41 @@ data/excel/characters.xlsx
 ```
 
 - 表头是**四行**（字段名 / 类型 / 中文名 / 备注），由 `tools/data_pipeline/gen_characters_xlsx.py` 生成，保证第一次就合规；
-- 生成后 **xlsx 即唯一真源**；`data/generated/` 目前**尚不存在**（见 §4.1 的现状口径），不要凭空手建；
-- v1 的 xlsx→生成物 pipeline 尚未落地，`CharacterContentSet.BuildBuiltinV1()` 是与之**逐项一致**的兜底副本；
-  `CharacterContentRegressionTests` 用 9 条用例钉住两边（每个角色都能真装配出来、玩家五槽齐全、怪物不含冲刺）。
-  **pipeline 落地时只替换 `BuildBuiltinV1` 的填充方式，其余代码与断言不动**（规则 7：0 文件扩展）。
-- 想验证「改了数值游戏真变了」：改 xlsx 里 `player_base.HpMax` → 重跑 `gen_characters_xlsx.py` → 端到端用例会立刻告诉你期望值。
+- 生成后 **xlsx 即唯一真源**；改完表跑一次 `& $py -B tools\data_pipeline\gen_content_json.py`
+  产出 `data/generated/*.json`，运行期只读它（见 §4.10，**唯一入口是 `GeneratedContentSet`**）；
+- `CharacterContentSet.BuildBuiltinV1()` 是**测试用兜底副本 + 生成物对照尺**，运行期不再调用它
+  （§4.10.3 裁定）。但它的值仍必须与表逐项一致 —— `CharacterXlsxParityTests` 钉住。
+- 想验证「改了数值游戏真变了」：改 xlsx 里 `player_base.HpMax` → 重跑 `gen_content_json.py`
+  → `GeneratedContentTests.Generated_EveryCellMatchesXlsx` 立刻逐格报出差异。
 
-> ⚠️ **「代码 0 行」的真实前提（2026-11-11 订正，见 `docs/MODULE_MAP.md` P2）**
+> ⚠️ **「代码 0 行」的真实前提（2026-11-12 t13 订正）**
 >
 > 本工程常说的「加角色/改数值 = **系统代码 0 行**」是**准确的**——不需要改任何 `SystemBase`、不需要加分支。
-> 但它**不等于「只改 xlsx 一件事」**：因为 `CharacterContentSet.BuildBuiltinV1()` 里有一份 C# 镜像，
-> 且 `CharacterXlsxParityTests` 是**双向**比对（`EveryCharacter_FromXlsx_MatchesBuiltinFieldByField` 查「表有镜像无」，
-> `EveryBuiltinCharacter_ExistsInXlsx` 查「镜像有表无」），所以改表后**必须同步镜像**，否则回归必红。
+> **t13 之后它进一步变成了「改表 + 跑一次生成器」**：运行期不再读 C# 镜像，所以不必再手工同步
+> `BuildBuiltinV1()`……**除非你同时想跑测试**：那份兜底副本仍在，且 `CharacterXlsxParityTests` 是
+> **双向**比对（`EveryCharacter_FromXlsx_MatchesBuiltinFieldByField` 查「表有镜像无」，
+> `EveryBuiltinCharacter_ExistsInXlsx` 查「镜像有表无」），所以改表不同步镜像**测试会红**。
 >
-> 正确口径：**改表 + 同步 C# 镜像 + 保留 `// arch-ok: 镜像 … 表` 注释 = 系统代码 0 行**。
-> 等 xlsx→生成物 pipeline 落地、`CharacterContentSet` 改为读生成物之后，这一条前提才会真正消失。
-> 每一步的同步动作见 `docs/modules/策划/README.md` §3~§4。
+> 正确口径（t13 起）：
+> * **只是让游戏跑起来**：改表 + 跑 `gen_content_json.py` = **1 步**。
+> * **让 525 条测试也绿**：再同步 `BuildBuiltinV1()` 的镜像行（否则 parity 红）。
+> 镜像何时可以删：见 §4.10.3 的退出条件。在此之前，「改了表但测试红」不是 bug，而是那把尺子在工作。
 
 ### 15.6 新增一个角色 / 一个技能要动几个文件
 
 | 我想做 | 要改的文件 | 数量 |
 |---|---|---|
-| 加一个怪物（换血换速换技能） | `characters.xlsx`（Characters + StatPacks + SkillLoads 各加行）**+ 给它的左键配武器行**（见 15.4.1）**+ `CharacterContentSet.cs` 镜像同步**（见 §15.5 的前提说明） | **2**（系统代码 0 行） |
-| 给一只怪换把枪 | `characters.xlsx`（Weapons 加/改一行 + SkillLoads 左键改 `WeaponId`）+ 镜像同步 | **2**（系统代码 0 行） |
-| 加一个玩家角色 | 同上（`chosen_hero` 就是现成例子：数值包 + 技能包不同，系统代码 0 行） | **2**（系统代码 0 行） |
+| 加一个怪物（换血换速换技能） | `characters.xlsx`（Characters + StatPacks + SkillLoads 各加行）**+ 给它的左键配武器行**（见 15.4.1） | **1**（系统代码 0 行；只影响游戏） |
+| 同上，且要测试也绿 | 再加 `CharacterContentSet.cs` 镜像同步（见 §15.5 的前提说明） | **2** |
+| 给一只怪换把枪 | `characters.xlsx`（Weapons 加/改一行 + SkillLoads 左键改 `WeaponId`） | **1**（测试绿需镜像同步 = 2） |
+| 加一个玩家角色 | 同上（`chosen_hero` 就是现成例子：数值包 + 技能包不同，系统代码 0 行） | **1**（测试绿需镜像同步 = 2） |
 | 加一个新技能行为 | 1 个 `ISkill` 实现（`scripts/skill/`）+ `ContentSkillFactory` 里加一条 `kind` 分支（+ xlsx 引用它的 `SkillId`，属数据不属代码） | **2** |
 | 让怪物会用技能（接 AI） | 1 个 `IIntentSource` 实现（宿主构造时传入） | **1** |
 | 夺舍怪物 | 0（生成/改造时传 `ControlOverride` + `TeamOverride`） | **0** |
 
-> 「数量」列统计的是**会失败/需要人改的文件数**。加角色/加怪物之所以是 2 而不是 1，就是上面 §15.5 那条前提：
-> 表改了而镜像没跟上，`CharacterXlsxParityTests` 会直接红。**系统代码（`SystemBase`）始终 0 行。**
+> 「数量」列统计的是**会失败/需要人改的文件数**。t13 之前，加角色一律是 2（镜像必须同步）；
+> t13 之后**运行期与测试分开计**：游戏侧 1 步（改表 + 生成），测试侧仍要镜像同步。
+> 两个数都不是 1 的场合已逐行标注。**系统代码（`SystemBase`）始终 0 行。**
 
 ### 15.7 约束与下一步
 
@@ -3024,11 +3153,14 @@ data/excel/characters.xlsx
 ④ 加角色/加技能**不得**改 `ActorAssemblySystem` 或 `SkillCastSystem`——改不动它们才是抽象成功的标志。
 
 **下一步**：① ~~五个技能的真实实现（射击出弹）~~（射击已落地，见 15.4.1；冲刺/切武器/独有/交互仍为 `DataSkill`）；
-② xlsx→`data/generated/` 生成器 + 加载校验（`CharacterContentSet` 改为读生成物）；
+② ~~xlsx→`data/generated/` 生成器 + 加载校验~~（**t13 已落地**，见 §4.10）；
 ③ **AI 意图源**（`scripts/actor/` 的 `AiIntentSource`）—— 怪物现在**有枪、有子弹、有伤害**，但还没人会扣扳机，这是下一块；
 ④ 数值快照查询入口（`StatsOf(actorId)` 目前返回 `null`），供技能计算伤害与 HUD 显示；
 ⑤ 升级/装备/增益对 Growth/Equipment/Buff 层的写入路径；
-⑥ `validate_content_xlsx.py` 对齐 `characters.xlsx` 现有 6 张新 Sheet 与 `Kind`/`WeaponId`/`ProjectileId` 三列（当前基线 5 条历史报错，与本次无关）。
+⑥ `validate_content_xlsx.py` 对齐 `characters.xlsx` 现有 6 张新 Sheet 与 `Kind`/`WeaponId`/`ProjectileId` 三列（当前基线 5 条历史报错，与本次无关）；
+⑦ **把 `Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 五张表接进运行期** ——
+   t13 的生成器已经把它们原样带进生成物，但加载器**不消费**（词汇对不上，见 §4.10.5 的 OQ-1/2/3）；
+   在 OQ 裁定之前，`CharacterAssemblyRepository` 的变体/外观/镜头/输入包仍由 C# 常量填充。
 
 ---
 
