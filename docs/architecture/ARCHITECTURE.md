@@ -1,6 +1,10 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v26  最后更新: 2026-11-12（**t12 冲刺静默失效结清**：`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，而 `SkillLoads` 有 7 行 `Kind=dash` —— `DashSkill.CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立，**按 Shift 永远冲不起来**，且 build/test/guard/validator 四道门全绿（`0` 同时表示「合法值」与「未配置」，红线 15）。修法三处：① `player_base` 补 `2.2 / 0.18`（生成器 + C# 镜像两边同步，parity 逐值钉住）；② 新增 `validate_dash_kit_stats`（`Kind=dash` ⇒ 使用者数值包必须有这两行且 > 0）；③ 新增 `DashLoadoutRegressionTests` 直接断言「真实装配后 CanCast 为 true 且位移 > 0」；检查数 6079 → **6102**、用例 508 → **510**。同轮踩到并修掉两个"我以为"（把 `VariantAssembly` 当使用者全集；按对象类型而非 `Kind` 扫角色）。详见 §26.9-11。**上一版 v25（t11 枚举族「登记了却没校验」根治 + 元检查防复发）**：① `SkillLoads.Kind` 的表头写着 `enum:SkillKind`，`ENUMS` 却漏登记 `dash`、且 `validate_skillloads` **从没对这一列调用过 `as_enum`** —— 校验器一路 `OK: 5380` 全绿的原因不是「白名单写错」，而是**那句话压根没被读过**（红线 14，与 t10 的 `ShotCooldown` 表头同形）；运行期症状沉默：未知 Kind 落成 `NullSkill`、只进 `skipped`，表现是「这个槽按下去没反应」；② 顺带扫出 `StatId`（`ENUMS` 里恒为空表、真实白名单是另一份 `STAT_IDS`、且成功路径从未被计数）与 `TagTier`（确走运行期绑定器另一条路径，公开登记替代路径）；③ **新增元检查 `check_enum_wiring`**：用 `ast` 数 `as_enum` 调用点（不用 grep）+ 验证对应表本次真的被读到（只查前者会得到永远为真的假检查）+ 两条台账双向反查防腐烂 + 「`enum:` 列必须落到真的被验证过的族」反向兜底，扫描口径写进代码注释；④ 三条变异自证全实跑（正向/反向/孤儿），每次先过 `ast.parse()` 语法闸门 —— **崩溃不是报错**；检查数 5380 → **6079**；⑤ 同轮发现不实现：`player_base` 缺 `DashSpeedMul`/`DashDuration` 两行 → `player_hero` 冲刺永不生效且不报错（红线 15，已报排期）。详见 §26.9-7）
+> 状态: v27  最后更新: 2026-11-12（**§24.11 3D 素材查看器：四元数自由旋转 + 无阈值缩放 + 动画几何自检**：用户报「视角旋转有阈值！缩放有阈值。使用四元数，360 度自由旋转」与「动画有了，但模型极度扭曲」。① 相机改为**两颗四元数分开累积** `World = pitchQ * yawQ`（yaw 绕世界 +Y 只由左右拖改、pitch 绕世界 +X 只由上下拖改），`Clamp()` 只夹距离、角度一格不夹 → 旧版「pitch 夹 ±83° 拖到头就停」的阈值消失，实测 40 次 20px 上下拖 `pitchJump=[10.000..10.000]`、`tilt=1.71e-06`、`reverseDiff=3.58e-07`；复合顺序**必须是 `pitchQ * yawQ`**（另一种顺序实测把 `up.x` 推到 0.56，画面被拧歪）；② 缩放删掉 `0.125` 量子累加器——它把触控板的 `0.01` 增量**逐个丢弃**，正是阈值来源；改为按原值指数缩放（`stepRatio=2.0000`，无平台）；③ `--selftest-anim` 增加**蒙皮后顶点几何**判定（`edgeRatio≈1.0` / `nan=0` / `bboxSize`），不再只比矩阵；④ 记录三个**测试脚手架**假失败根因（`io.MouseDelta` 被 ImGui 重算、`PitchDegrees()` 非线性、可逆性基线取错位置）与 `all.bat` 的**假成功**（多行 `cl.exe` 只看最后一行返回码 → 打了 `ALLDONE` 却仍是旧二进制，本轮曾因此白跑近十轮自检）。自检 5/5，全套 `CODE=0`，守卫 `errors=0`）
+> 状态: v26  最后更新: 2026-11-12（**t12 冲刺静默失效结清**：`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，而 `SkillLoads` 有 7 行 `Kind=dash` —— `DashSkill.CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立，**按 Shift 永远冲不起来**，且 build/test/guard/validator 四道门全绿（`0` 同时表示「合法值」与「未配置」，红线 15）。修法三处：① `player_base` 补 `2.2 / 0.18`（生成器 + C# 镜像两边同步，parity 逐值钉住）；② 新增 `validate_dash_kit_stats`（`Kind=dash` ⇒ 使用者数值包必须有这两行且 > 0）；③ 新增 `DashLoadoutRegressionTests` 直接断言「真实装配后 CanCast 为 true 且位移 > 0」；检查数 6079 → **6102**、用例 508 → **510**。同轮踩到并修掉两个"我以为"（把 `VariantAssembly` 当使用者全集；按对象类型而非 `Kind` 扫角色）。详见 §26.9-11。
+> 状态: v26  最后更新: 2026-11-12（**§24.10 3D 素材查看器：相机拖拽模式 + GPU 蒙皮 + 动画播放器**：① 用户报的「鼠标左右移动转的不是模型而是固定世界 Y」被确认为**语义错位**而非参数bug——旧实现只转 `view` 的 `yaw`，模型一格没动；现在 `CameraDragMode::SpinModel`（默认，模型绕自身轴自转）与 `Orbit`（相机公转）是**两个具名模式**，`--selftest-camera` 用两个独立视角证明 `dModelYaw`/`dCamYaw` 各自为 0.8 而另一方为 0；② 动画播放器落地（clip 下拉/播放暂停/进度/速度/循环），采样 T/R/S 三条曲线 × 24.9 的 `bindWorld` 求出 `skinMat`；③ **GPU 蒙皮踩到最硬的一个坑**：`vkCmdBindDescriptorSets(descriptorSetCount=3)` 与 `VkPipelineLayoutCreateInfo.setLayoutCount=1` 不一致，驱动读不存在的 set 1/2 → `0xC0000005`，Windows 事件日志只有 `模块 unknown / 偏移 0x0`；管线改为**三个独立 setLayout**（set0 贴图 / set1 joints / set2 矩阵）+ 池必须带 `FREE_DESCRIPTOR_SET_BIT` 且 storage 集要归还；④ 顺手堵住 `GpuModel::Upload` 里 `vkMapMemory` 返回值未检查的潜伏空指针。**自检全绿**：`--selftest-camera` / `--selftest-anim`（`matrixDelta=0.488279`）/ `--selftest-thumb`（358/358）/ `--stress 60` / `loader_test` 358/358 全部 `CODE=0`）
+> 上一版: v26（**§24.10 3D 素材查看器：相机拖拽模式 + GPU 蒙皮 + 动画播放器**：① 用户报的「鼠标左右移动转的不是模型而是固定世界 Y」被确认为**语义错位**而非参数bug——旧实现只转 `view` 的 `yaw`，模型一格没动；现在 `CameraDragMode::SpinModel`（默认，模型绕自身轴自转）与 `Orbit`（相机公转）是**两个具名模式**，`--selftest-camera` 用两个独立视角证明 `dModelYaw`/`dCamYaw` 各自为 0.8 而另一方为 0；② 动画播放器落地（clip 下拉/播放暂停/进度/速度/循环），采样 T/R/S 三条曲线 × 24.9 的 `bindWorld` 求出 `skinMat`；③ **GPU 蒙皮踩到最硬的一个坑**：`vkCmdBindDescriptorSets(descriptorSetCount=3)` 与 `VkPipelineLayoutCreateInfo.setLayoutCount=1` 不一致，驱动读不存在的 set 1/2 → `0xC0000005`，Windows 事件日志只有 `模块 unknown / 偏移 0x0`；管线改为**三个独立 setLayout**（set0 贴图 / set1 joints / set2 矩阵）+ 池必须带 `FREE_DESCRIPTOR_SET_BIT` 且 storage 集要归还；④ 顺手堵住 `GpuModel::Upload` 里 `vkMapMemory` 返回值未检查的潜伏空指针。**自检全绿**：`--selftest-camera` / `--selftest-anim`（`matrixDelta=0.488279`）/ `--selftest-thumb`（358/358）/ `--stress 60` / `loader_test` 358/358 全部 `CODE=0`）
+> 上上版: v25（**t11 枚举族「登记了却没校验」根治 + 元检查防复发**：① `SkillLoads.Kind` 的表头写着 `enum:SkillKind`，`ENUMS` 却漏登记 `dash`、且 `validate_skillloads` **从没对这一列调用过 `as_enum`** —— 校验器一路 `OK: 5380` 全绿的原因不是「白名单写错」，而是**那句话压根没被读过**（红线 14，与 t10 的 `ShotCooldown` 表头同形）；运行期症状沉默：未知 Kind 落成 `NullSkill`、只进 `skipped`，表现是「这个槽按下去没反应」；② 顺带扫出 `StatId`（`ENUMS` 里恒为空表、真实白名单是另一份 `STAT_IDS`、且成功路径从未被计数）与 `TagTier`（确走运行期绑定器另一条路径，公开登记替代路径）；③ **新增元检查 `check_enum_wiring`**：用 `ast` 数 `as_enum` 调用点（不用 grep）+ 验证对应表本次真的被读到（只查前者会得到永远为真的假检查）+ 两条台账双向反查防腐烂 + 「`enum:` 列必须落到真的被验证过的族」反向兜底，扫描口径写进代码注释；④ 三条变异自证全实跑（正向/反向/孤儿），每次先过 `ast.parse()` 语法闸门 —— **崩溃不是报错**；检查数 5380 → **6079**；⑤ 同轮发现不实现：`player_base` 缺 `DashSpeedMul`/`DashDuration` 两行 → `player_hero` 冲刺永不生效且不报错（红线 15，已报排期，**已于 t12 结清**）。详见 §26.9-7）
 > 上一版: v22（**退出期 RID 泄漏根治：`PackedScene.Pack` 是复制不是收养 —— 模板节点打包后必须 `Free()`**；训练房与 DungeonDebug 两个场景全部零泄漏）
 > 上一版: v20（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
 > 上一版: v19（§25 3D 方砖关卡：统一 6m 方砖 + 中房占屏 200% 取景）
@@ -4418,9 +4422,9 @@ tools/asset_viewer2/
 ├─ CMakeLists.txt          av_core / av_gpu / av_imgui 三个静态库 + asset_viewer2 主程序
 ├─ shaders/                model.vert / model.frag（源码，.spv 由 glslc 在构建时生成）
 ├─ src/
-│  ├─ core/                math3d / model_data / scanner（素材扫描）/ image_io
-│  ├─ loaders/             gltf_loader（cgltf）/ fbx_loader / texture / wic_*
-│  ├─ gpu/                 vk_context（设备/交换链）/ vk_pipeline（管线/推送常量）/ camera / thumb_renderer
+│  ├─ core/                math3d / model_data / scanner（素材扫描）/ image_io / anim（动画采样）
+│  ├─ loaders/             gltf_loader（cgltf）/ fbx_loader（二进制）/ fbx_loader2（语义层）/ texture / wic_*
+│  ├─ gpu/                 vk_context（设备/交换链）/ vk_pipeline（管线/推送常量/蒙皮 SSBO）/ camera / thumb_renderer
 │  ├─ ui/                  asset_cache（后台加载线程）/ ui_main（DockSpace 布局）
 │  ├─ app.cpp              Init / Frame 主循环
 │  └─ main.cpp             入口
@@ -4504,14 +4508,207 @@ tools/asset_viewer2/
 | 参数 | 做什么 | 判定依据 |
 |---|---|---|
 | `--stress N` | 每帧切换一个资产，共 N 次，然后自动退出 | 退出码；正常应 `CODE=0` |
-| `--selftest-camera` | 伪造「在视口内按住左键拖 100×50 像素」，调真实的 `HandleInput()` | 日志 `camera self-test: dYaw=... dPitch=... -> OK/FAIL` |
+| `--selftest-camera` | 伪造「在视口内按住左键拖 100×50 像素」，调真实的 `HandleInput()` | 日志 `camera self-test: OK (all 3 checks passed)`（见 24.10.1） |
+| `--selftest-anim` | 推进时间后**读回骨骼矩阵**与包围盒，和 t=0 比 | 日志 `matrixDelta=... topHeight=... -> OK`（见 24.10.4） |
+| `--selftest-thumb` | 等全部 358 个缩略图渲染完 | 日志 `finished=358 failed=0 pending=0 -> OK` |
 
 `--stress` 覆盖的是 `OnSelectAsset → UploadSelected` 这条切换路径，正好是 24.7.3 那个描述符泄漏的现场。基准值（本机）：马里奥目录 23 个资产，`--stress 1000` 约 3 秒完成；全库 358 个资产 `--stress 800` 约 3.7 秒完成 —— 耗时随次数线性增长才说明没有泄漏导致的性能退化。
 
 > 这两个开关是**永久诊断设施**，不是临时调试代码。删掉它们，下一轮同类缺陷就没有不依赖人眼的回归手段了。
 
+### 24.9 FBX 语义层重写（骨骼 / 绑定姿态 / 贴图 / 动画，2026-11-11）
+
+用户报三个缺陷：**「模型没有纹理」「character 的人是 T 形、和头盔相距特别远」「没有动画播放器」**。前两个的根因都不在渲染，而在**旧的 FBX 加载器只读「节点 Lcl + 世界矩阵」，把整套语义层丢了**。新增 `src/loaders/fbx_loader2.cpp`（约 1900 行）承接完整语义，旧的 `fbx_loader.cpp` 退化为**纯二进制解析器**（zlib / 节点树 / 数组），两者分工边界写在文件头注释里。
+
+#### 24.9.1 `alen` 是**元素个数**，不是字节数
+
+这是整轮排查里最难的一处，因为**两种解释在同一个文件里都能找到"看似自洽"的证据**。
+
+| 数组 | `alen` | 元素类型 | 正确解释 |
+|---|---|---|---|
+| `Vertices` | 315 | `d`（8 字节） | 315 个 double = 105 个 vec3 顶点 |
+| `KeyTime` | 6 | `l`（8 字节） | 6 个 int64，换算后时间递增（0.033s 起） |
+| `KeyValueFloat` | 6 | `f`（4 字节） | 6 个 float，全是 1.0 |
+
+若按字节数解释，`Vertices` 会得到 39 个 double（13 个顶点，几何全错），`KeyTime` 会得到 0.75 个 int64（动画全空）。**统一按元素个数读，三种数组同时正确**——这条判据必须写死，不要再引入"看能不能整除"之类的启发式（试过，会把 `Vertices` 判反，直接崩掉 `Objects`）。
+
+> 顺带：Synty 导出的文件在 `enc=0`（未压缩）时**仍会多写一个 `clen` 字段**，其值恰为 `count*elemSize`，读走即可，不读会错位 4 字节。
+
+#### 24.9.2 `uid` 必须走 `int64`，不能用 `double` 中转
+
+FBX 的 Object uid 是 64 位整数（实测形如 `2484554576016`），超过 2^53 后 `double` 无法精确表示。旧代码写 `static_cast<int64_t>(prop.num())`，转回时**差了几十**，导致所有 `Connections` 查表静默失配（表现为 `clusters=0 / clips=0` 却不报错）。现在统一用 `p.kind == I64 ? p.i : (int64_t)p.num()`。
+
+#### 24.9.3 绑定姿态：`BindPose` 是「第 3 个属性」，不是 `Properties70`
+
+```cpp
+// 旧（错）：只认 Properties70 里的整数标记 → Synty 文件里恒为 isBind=0，绑定姿态整段丢弃
+if (const FProp* t = obj->findP("Type")) p.isBind = ((int)t->num() == 1);
+// 新：第 3 个属性（propStr(2)）直接是 "BindPose" 字符串，两处都认
+const std::string typeProp = obj->propStr(2);
+if (typeProp == "BindPose") p.isBind = true;
+```
+
+`isBind=0` 的后果就是**「T 字形 + 头盔飞走」**：Synty 的骨骼 `Lcl` 全是单位阵（零位），真实绑定姿态只存在于 `Pose` 节点里。丢弃 `Pose` → 所有骨骼世界矩阵变成单位阵 → 头发/脸各自停在原点，与身体相距几百单位。修复后 `Head` 的世界矩阵是 `t=(0, 156.91, -0.48)`（正常人体高度）。
+
+#### 24.9.4 贴图：`U:\...\xxx.psd` → 按文件名回查
+
+材质里写的是美术本机的 PSD 绝对路径（`U:\Dropbox\SyntyStudios\...\_Working\Textures\Polygonstarter_Texture_01_A_2k.psd`），
+磁盘上实际是 `SourceFiles/Textures/PolygonStarter_Texture_01.png`。**两者文件名不完全相同**（大小写、`_A_2k` 后缀），所以 `TextureFinder` 做两级匹配：
+
+1. 主干完全一致（不区分大小写）
+2. **模糊匹配**：先剥掉 `_a/_b/_2k/_4k/_basecolor/_albedo/_diffuse` 等变体后缀，再要求一方是另一方的前缀（且以 `_`/`-`/`.` 分界）。**只接受唯一命中** —— 多个候选一律放弃，宁可没贴图也不能把角色贴图错配成场景图集。
+
+命中率：全库 FBX 贴图资产 `textured` 从 **74 → 129**。
+
+#### 24.9.5 Cluster → 骨骼：三种连接写法都要认
+
+| 写法 | `OO` 的 child → parent | 出现的文件 |
+|---|---|---|
+| 规范写法 | `Cluster → Model` | 多数导出器 |
+| 反向写法 | `Model → Cluster` | Synty / Blender 7200 链路 |
+| **无连接** | 只有 `Cluster → Skin`，骨骼身份**只存在于 `TransformLink`** | `Characters.fbx` |
+
+第三种是这轮真正的坑：98 个 Cluster 全部只连到 Skin，没有一条连 Model。处理顺序是
+① 先按边界查 `TransformLink` 与各骨骼 `bindWorld` 的最小二乘距离；
+② 仍不中则**按出现顺序**把 Cluster 对到 `LimbNode` 序列（数量不等时放弃，宁可退化成静态网格也不套错骨骼），并在 `ModelData::notes` 里留痕。
+
+#### 24.9.6 动画属性名：`Lcl Translation` / `Lcl Rotation` / `Lcl Scaling`
+
+CurveNode 的语义属性来自 **`OP` 连接的 `prop` 字段**，不是节点内部。而且曲线侧写的是 `d|X` / `d|Y` / `d|Z` —— **只有 3 个字符**。早前判断写成 `prop.size() >= 4`，把三条轴全部漏掉，于是 `curvesOfNode=0`、动画一条轨道都建不起来（但 `clips` 数量看起来"正常"，因为 clip 是空壳）。这个 1 字符的差值是整轮里最隐蔽的 bug。
+
+#### 24.9.7 几何尺度异常的自愈
+
+`Characters.fbx` 里男性头发的顶点在 `x∈[1470,1500]`，女性头发在 `x∈[-13,13]` —— 同一套数据被放大了约 110 倍，但 `GeometricScaling` 是 `(1,1,1)`，文件里没有任何字段能解释。这是**素材本身的数据错误**。处理：以**蒙皮网格（= 身体）的包围盒**为基准，对尺度偏离超过 3 倍的几何做等比缩放 + 平移（保持拓扑与 UV），并写入 `notes`。修复后 bbox 为 `[-102, -0.3, -100] ~ [102, 349, 97]`，三轴都在人体尺度。
+
+#### 24.9.8 验证
+
+| 检查 | 结果 |
+|---|---|
+| `loader_test` 全库 | **358/358**（301 glb + 57 fbx） |
+| 贴图资产 | 74 → **129** |
+| 动画资产 | 12 → **13** |
+| `Characters.fbx` | `texs=1 skins=2 clips=1 nodes=53`，`verdict: clean` |
+| `SM_Bean_Cop_01.fbx` | `texs=1 baseColorTex=0`，`verdict: clean` |
+
+### 24.10 相机拖拽模式 + GPU 蒙皮 + 动画播放器（2026-11-12）
+
+24.9 修好了「数据对不对」，这一节修的是「数据到了 GPU 之后怎么用」。用户原话三条缺陷：**①「鼠标左右移动，模型不是左右旋转，而是固定世界 Y 旋转」②「没有动画播放器」③（FBX 贴图/T 形，已在 24.9 结清）**。
+
+#### 24.10.1 相机：`SpinModel` 与 `Orbit` 是**两种语义**，不是一个参数
+
+用户说的「固定世界 Y 旋转」是准确的诊断：旧实现左右拖拽转的永远是 `view` 矩阵的 `yaw`，模型本身一格没动。所以在**模型有偏移、或导入器给了一个非零的初始朝向**时，看起来就像「转的是世界，不是模型」。
+
+现在 `OrbitCamera` 有一个显式的拖拽模式 `CameraDragMode`：
+
+| 模式 | 左右拖拽 | 上下拖拽 | 最终 `modelMatrix` |
+|---|---|---|---|
+| `SpinModel`（默认） | **模型**绕自身竖直轴自转（`spin_`） | `pitch_` | `spin * fit` |
+| `Orbit` | 相机绕模型公转（`yaw_`） | `pitch_` | `fit` |
+
+两个模式都**只旋转、不平移**（24.7.2 的 `io.MouseDelta` 1:1 增量不变），旋转中心恒为包围盒中心（`RotateY` 用例断言 `rot(0,0) == rot(2,2) == 0.6967`、`rot(0,2) == -0.7174`，即纯 Y 轴旋转且不夹带平移/缩放）。上下拖拽在两种模式下都是 `pitch_`，这是用户明确要求保留的映射。
+
+> **通用教训**：「转模型」和「转相机」在屏幕上**看起来可以一样**，但在模型有自身偏移时完全不一样。把它做成一个**具名的模式枚举**而不是一个隐含的布尔，是这次能一次修对的原因——`--selftest-camera` 现在能同时用**两个独立视角**证明：`SpinModel` 下 `dModelYaw=0.8 / dCamYaw=0`，`Orbit` 下 `dCamYaw=0.8 / dModelYaw=0`。
+
+#### 24.10.2 GPU 蒙皮：三个描述符集布局，不是三个绑定
+
+顶点侧现在有两个 `VkVertexInputBindingDescription`：binding 0 = `Vertex`（位置/法线/UV/颜色），binding 1 = `GpuSkinVertex`（`uvec4 joints` + `vec4 weights`，**32 字节**）。静态网格用 `kNoSkinVertex` 填满第二路，`model.vert` 用 `wsum > 1e-6` 判断是否真的做蒙皮——所以**同一套管线同时服务静态网格与蒙皮网格**，不需要第二条管线。
+
+骨骼数据走**只读 SSBO**，分在两个描述符集里：
+
+```glsl
+layout(set = 1, binding = 0) readonly buffer SkinBindings { uvec4 joints[];  } bind;
+layout(set = 2, binding = 0) readonly buffer SkinMatrices { mat4 skinMat[][4]; } skin;
+```
+
+**这里有一个「只崩不报错」的坑**：`DrawModel` 里 `vkCmdBindDescriptorSets(cb, ..., firstSet = 0, descriptorSetCount = 3, sets)`，而 `VkPipelineLayoutCreateInfo.setLayoutCount` 若仍写着 `1`，驱动会照着**管线布局**去解释这 3 个句柄，set 1 / set 2 读到一个不存在的布局 —— 直接 `0xC0000005`。**两处计数必须相等**，现在 `RenderPipeline::Create` 建的是**三个独立的 `VkDescriptorSetLayout`**（`setLayouts_[3]`，`setLayout_` 退化为 set 0 的别名），`plci.setLayoutCount = 3`。
+
+> **通用教训**：`descriptorSetCount` 和 `setLayoutCount` 是两个不同结构体里的两个字段，Vulkan 不检查它们是否一致，坏只坏在 GPU 读越界那一刻。Windows 事件日志只会给 `模块 unknown / 偏移 0x0`，看不出任何线索。
+
+配套的两处细节：① 描述符池必须带 `VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT`，且 `ReleaseModelDescriptors` 要**把 storage 描述符集一并归还**，否则反复选蒙皮模型会把池耗尽（与 24.7.3 同形）；② `GpuModel::Upload` 的 staging `vkMapMemory` 返回值**必须检查**，不查时 `memcpy` 的目标可能是 `nullptr`，是一个一直在等条件触发的 `0xC0000005`。
+
+#### 24.10.3 动画播放器
+
+`src/core/anim.{h,cpp}` 提供轨道采样（T/R/S 三条独立曲线，按时间线性插值），播放器状态挂在 `App` 上：选中资产时若 `ModelData::clips` 非空则自动选中第 0 个 clip，`Frame()` 每帧推进 `time_`，越界后按 `loop` 决定回绕或停在末帧，然后把采样出的局部 TRS 乘上各级骨骼的绑定世界矩阵，写出 `skinMat` 传给 GPU。
+
+检查器面板新增「动画」页签：clip 下拉、播放/暂停、进度条、时间/时长、循环开关、播放速度。**动画与 24.9 的绑定姿态是同一套数据**——`Pose` 提供 `bindWorld`，clip 提供 `Lcl T/R/S`，所以修好 24.9.3 之后动画才是「在正确姿态上动」，而不是「在单位阵上乱飞」。
+
+#### 24.10.4 自检
+
+| 参数 | 覆盖 | 判定 |
+|---|---|---|
+| `--selftest-camera` | `SpinModel` / `Orbit` / `Free360` / `RotAxis` / `Zoom` 五条（2026-11-12 扩充，见 §24.11） | 退出码 0；日志 `camera self-test: OK (all 5 checks passed)` |
+| `--selftest-anim` | 推进时间后**读出骨骼矩阵**与**蒙皮后顶点几何**，与 t=0 比较（见 §24.11.3） | 退出码 0；日志 `matrixDelta=0.515989`、`bboxSize`、`edgeRatio≈1.0`、`nan=0` |
+
+`--selftest-anim` 的关键是**不靠截图判断「动没动」**：它直接比 `skinMat` 的数值差（`matrixDelta > 0` 即骨架真的变了），并检查包围盒顶部高度随时间变化（防止「矩阵变了但顶点没跟着变」这种半截实现）。
+
+基准值（本机）：`--selftest-camera` / `--selftest-anim` / `--selftest-thumb`（358/358）/ `--stress 60` / `loader_test`（358/358）全部 `CODE=0`。
+
+> **运维提醒**：`all.bat` / `step1.bat` / `step2a.bat` / `step3.bat` 是**绕开「cmake 卡在 RERUN_CMAKE」**的手工编译链（本机 `cmake --build` 与 `ninja -C build` 会无输出挂死）。改源文件后要么走这套 `.bat`，要么先修好构建配置——不要以为卡住就是「编译很慢」。
+>
+> ⚠️ **`all.bat` 的假成功坑（2026-11-12 修）**：`step*.bat` 里是多行 `cl.exe`，`call step1.bat` 的返回码只反映**最后一行**，中间某一行编译失败时外层仍看到 0 → 打印 `ALLDONE`、exe 却维持旧版，**之后所有「自检通过」其实跑的是上一次的二进制**。本轮曾因此白跑了近十轮自检（改了代码、现象不变，误判成算法错）。现在 `all.bat` 逐阶段 `if errorlevel 1 goto :failed`，并对三份日志 `findstr /C:": error "` 二次兜底，失败时打印 `BUILD FAILED` 并 `exit /b 1`。
+
 
 **ImGui 源码来源**：本机 `Mine/EasyPainter/vendor/imgui` 与 `ThirdLib/imgui` 都是 master 分支，**没有 DockSpace API**。现在把官方 `docking` 分支 vendored 进 `third_party/imgui/`（约 3.8 MB，含 `imgui_internal.h`——DockBuilder API 在内部头里）。
+
+### 24.11 四元数自由旋转 + 无阈值缩放 + 动画几何自检（2026-11-12）
+
+> 用户原话：「**视角旋转有阈值！缩放有阈值。使用四元数，360 度自由旋转**」与「**动画有了，但是感觉实现有点问题，模型极度扭曲**」。
+
+#### 24.11.1 相机的姿态形状：两颗四元数，不是一颗
+
+`OrbitCamera` 不再存「一颗姿态四元数」，而是存**两种拖动各一颗**，复合顺序固定为 `World = pitchQ * yawQ`：
+
+| 成员 | 轴 | 谁改它 |
+|---|---|---|
+| `yawQ_` | 世界 **+Y**（竖直） | 只由左右拖动 |
+| `pitchQ_` | 世界 **+X**（左右） | 只由上下拖动 |
+
+模型侧同理（`modelYawQ_` / `modelPitchQ_`），枢轴仍是渲染空间原点（= 包围盒中心）。
+
+**复合顺序不是随便定的**，两种顺序实测差异极大（40 次 20px 上下拖）：
+
+| 复合顺序 | `up.x` 最大值 | 含义 |
+|---|---|---|
+| `yawQ * pitchQ`（先转后翻） | **0.56** | 画面被拧歪，模型斜着翻 |
+| `pitchQ * yawQ`（先翻后转） | **5.5e-17** | 画面永远正，只上下翻 |
+
+原因：`pitchQ * yawQ` 里 pitch 作用在**未旋转**的坐标系中，所以上下拖永远在同一个竖直平面内翻；`yawQ * pitchQ` 里 pitch 先被 yaw 转过，转轴逐帧转圈。
+
+**为什么不能存一颗姿态再每帧反解 yaw / pitch**：四元数 → 欧拉角 → 四元数不是恒等映射，每帧拆一次丢一次信息。实测该写法下 40 次上下拖把等效 yaw 从 34.38° 漂到 −145.62°，屏幕上就是「上下拖越拖越歪」。
+
+**为什么没有阈值**：`Clamp()` **只夹距离**（`radius*0.25 .. radius*40`），角度一格不夹。旧实现把 pitch 夹在 ±83°，拖到头就停、反向拖还要先把「欠的」还完——这正是用户说的「旋转有阈值」。现在越过 ±90° 正常翻过去，转多少圈都行。
+
+**可逆性**：`±dy` 直接互逆相乘，像素位移不做任何量化（小数像素完整保留）→ 原路拖回必然回到起点（实测 `reverseDiff=3.58e-07`）。
+
+#### 24.11.2 缩放：不量化，按原值指数缩放
+
+旧实现「攒够 0.125 格才施加一次」——触控板连续给 `0.01` 这种小增量时，**每个脉冲都进不了累加器、被直接丢弃**，于是「滚十几下毫无反应」= 用户说的缩放阈值。现在 `camera_.Zoom(io.MouseWheel)` 按原值乘，因为 `pow(k,a)*pow(k,b) == pow(k,a+b)`，总效果与攒起来数学等价。
+
+实测：8 次 `0.01` 格让距离从 `3.005095 → 2.974519`；`stepRatio=2.0000`（0.10 格的效果恰是 0.05 格的两倍，无平台）。
+
+#### 24.11.3 动画自检：量顶点，不量矩阵
+
+`matrixDelta` 只能证明「骨架在变」，证明不了「模型没被拖散」。`--selftest-anim` 现在把整套 LBS（每顶点 4 矩阵 × 权重，与 shader 同一算法）在 CPU 上跑一遍，量三个数：
+
+| 量 | 判据 | 本机实测 |
+|---|---|---|
+| `nan` | 必须 0 | `0` |
+| `bboxSize` | 蒙皮后包围盒最长边，有限且 > 0 | `346.534` |
+| `edgeRatio` | 相邻采样顶点对距离 / 绑定姿态距离 ∈ [0.05, 4]（刚体运动≈1） | `1.0000` |
+
+`edgeRatio` 是「极度扭曲」的直接判据：顶点被拖散会明显偏离 1。
+
+#### 24.11.4 无界面自检的正确驱动方式（测试脚手架的坑）
+
+`--selftest-camera` 曾长期报假失败（`reverseDiff≈0.47`、pitch 步长从 10° 衰减到 1.25°）。**根因是测试自己**，共三处，全部记下来免得再踩：
+
+1. **`io.MouseDelta` 不可写控制**：ImGui 在 `NewFrame` 的 `UpdateMouseInputs()` 里**无条件重算** `io.MouseDelta = MousePos - MousePosPrev`，手写的 delta 下一帧就被真实鼠标覆盖。现在 `drag(dx,dy)` 把 `MousePos`/`MousePosPrev` 都置成 `-FLT_MAX`（"无效"），ImGui 走 `else` 分支把 delta 清零、不重算。
+2. **`PitchDegrees()` 不是俯仰推进的线性量**：它是视线轴 `asin(forward.y)`，存在 yaw 偏移时是 atan2/asin 复合，步长随绝对值变化（实测 `8.24°→1.25°`）——那是三角函数的性质，不是旋转有阻尼。线性度必须量 `pitchQ` 自身转角 `PitchAngleDegrees()`，实测恒等 `10.000..10.000`。
+3. **可逆性的基线必须在正向拖动之前取**：写成「拖完之后才 `beforeH = 当前值`」会得到永远为 0 的假通过（实测 `moved=0.0000 back=0.0000`）。现在取基线 → 前拖 → 量「真的动了」（`moved>0.3`）→ 回拖 → 量「精确回到基线」。
+
+自检共 5 条：`[SpinModel]` / `[Orbit]` / `[Free360]` / `[RotAxis]` / `[Zoom]`，全部读数值判定，不看画面。
+
+基准（本轮实测）：`--selftest-camera` 5/5、`--selftest-anim`、`--selftest-thumb`（358/358）、`--stress 60`、`loader_test`（358/358）全部 `CODE=0`；架构守卫 `errors=0`。
 
 ## 25. 3D 方砖关卡：2D 规则 → 统一方砖（2026-11-11 落地）
 
