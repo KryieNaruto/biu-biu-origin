@@ -259,7 +259,11 @@ bool VkContext::CreateSwapchain() {
   ci.imageColorSpace = surfaceFormat_.colorSpace;
   ci.imageExtent = extent_;
   ci.imageArrayLayers = 1;
-  ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+  // VK_IMAGE_USAGE_TRANSFER_SRC_BIT 是为截图（--shot）留的：ReadbackSwapchain 要
+  // vkCmdCopyImageToBuffer 把交换链图像拷出来。缺这一个 flag 时校验层报
+  // VUID-vkCmdCopyImageToBuffer-srcImage-00186，而且**报错不中断**——读回的会是
+  // 未定义内容，看起来像「模型根本没画上」。加一个 flag 不影响渲染。
+  ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 
   const std::uint32_t indices[] = {graphicsFamily_, presentFamily_};
   if (graphicsFamily_ != presentFamily_) {
@@ -501,6 +505,75 @@ void VkContext::SubmitAndPresent() {
     RecreateSwapchain();
   }
   frameIndex_ = (frameIndex_ + 1) % kFramesInFlight;
+}
+
+bool VkContext::ReadbackSwapchain(std::vector<std::uint8_t>* rgba, int* outW, int* outH) {
+  if (!rgba || !outW || !outH || !imageAcquired_ || imageIndex_ >= images_.size()) return false;
+  vkDeviceWaitIdle(device_);
+
+  const std::uint32_t w = extent_.width, h = extent_.height;
+  // 交换链格式可能是 BGRA8 或 RGBA8；两种都要能出来，否则写出的 PNG 会红蓝互换，
+  // 看上去像「模型颜色不对」，实际只是通道顺序。
+  const bool bgra = (surfaceFormat_.format == VK_FORMAT_B8G8R8A8_SRGB ||
+                     surfaceFormat_.format == VK_FORMAT_B8G8R8A8_UNORM);
+  const VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * h * 4;
+
+  VkBuffer buf = VK_NULL_HANDLE;
+  VkDeviceMemory mem = VK_NULL_HANDLE;
+  if (!CreateBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                    &buf, &mem)) {
+    return false;
+  }
+
+  VkCommandBuffer cb = BeginOneShot();
+  VkImageMemoryBarrier b{};
+  b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+  b.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+  b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+  b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  b.image = images_[imageIndex_];
+  b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+  b.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT;
+  b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+  vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                       0, nullptr, 0, nullptr, 1, &b);
+
+  VkBufferImageCopy region{};
+  region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  region.imageExtent = {w, h, 1};
+  vkCmdCopyImageToBuffer(cb, images_[imageIndex_], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buf, 1,
+                         &region);
+
+  b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+  b.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+  b.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+  b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT;
+  vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                       0, nullptr, 0, nullptr, 1, &b);
+  EndOneShot(cb);
+
+  void* mapped = nullptr;
+  bool ok = false;
+  if (vkMapMemory(device_, mem, 0, bytes, 0, &mapped) == VK_SUCCESS && mapped) {
+    const auto* src = static_cast<const std::uint8_t*>(mapped);
+    rgba->resize(static_cast<std::size_t>(bytes));
+    for (std::size_t i = 0; i < rgba->size(); i += 4) {
+      (*rgba)[i + 0] = bgra ? src[i + 2] : src[i + 0];
+      (*rgba)[i + 1] = src[i + 1];
+      (*rgba)[i + 2] = bgra ? src[i + 0] : src[i + 2];
+      (*rgba)[i + 3] = 255;
+    }
+    vkUnmapMemory(device_, mem);
+    *outW = static_cast<int>(w);
+    *outH = static_cast<int>(h);
+    ok = true;
+  }
+  vkDestroyBuffer(device_, buf, nullptr);
+  vkFreeMemory(device_, mem, nullptr);
+  imageAcquired_ = false;
+  return ok;
 }
 
 bool VkContext::RecreateSwapchain() {

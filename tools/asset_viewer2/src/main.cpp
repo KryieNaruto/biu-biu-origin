@@ -171,6 +171,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   bool selftestThumb = false;
   bool selftestAnim = false;
   int selftestAnimFrames = 240;
+  // 截图模式（--shot=<png>）：把交换链读回成 PNG 后退出，用于「画面即证据」的诊断。
+  std::string shotPath;
+  std::string shotAsset;
+  int shotFrames = 3;
   {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -182,6 +186,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
           ++i;
         } else if (a == L"--selftest-camera") {
           selftestCamera = true;
+        } else if (a.rfind(L"--shot=", 0) == 0) {
+          shotPath = av::img::Utf8(a.substr(7).c_str());
+        } else if (a.rfind(L"--shot-asset=", 0) == 0) {
+          shotAsset = av::img::Utf8(a.substr(13).c_str());
+        } else if (a.rfind(L"--shot-frames=", 0) == 0) {
+          shotFrames = _wtoi(a.substr(14).c_str());
         } else if (a == L"--selftest-thumb") {
           selftestThumb = true;
         } else if (a == L"--selftest-anim") {
@@ -210,6 +220,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   if (selftestCamera) app.EnableCameraSelfTest();
   if (selftestThumb) app.EnableThumbSelfTest();
   if (selftestAnim) app.EnableAnimSelfTest(selftestAnimFrames);
+  if (!shotPath.empty()) app.EnableShot(shotPath, shotAsset, shotFrames);
   if (!app.Init(root)) {
     MessageBoxW(nullptr, L"初始化失败（Vulkan 不可用或着色器缺失），详见 av2.log。",
                 L"素材查看器 2", MB_OK | MB_ICONERROR);

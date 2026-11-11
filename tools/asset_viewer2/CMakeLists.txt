@@ -54,6 +54,7 @@ add_library(av_core STATIC
   src/loaders/wic_util.cpp
   src/loaders/wic_decode.cpp
   src/core/scanner.cpp
+  src/core/shot_png.cpp
   src/ui/asset_cache.cpp
 )
 target_include_directories(av_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

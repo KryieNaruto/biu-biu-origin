@@ -1,4 +1,4 @@
-﻿// Vulkan 上下文：实例 / 物理设备 / 逻辑设备 / 交换链 / 深度缓冲 / 命令池。
+// Vulkan 上下文：实例 / 物理设备 / 逻辑设备 / 交换链 / 深度缓冲 / 命令池。
 //
 // 设计：一个类持有全部生命周期资源，用完即毁（RAII）。不引入 VMA ——
 // 本程序的内存需求很小（单模型 + 数百张缩略图），直接用 vkAllocateMemory
@@ -55,6 +55,14 @@ class VkContext {
   // 一次性命令（上传用）：begin → 用户录制 → end → 提交 → 等待
   VkCommandBuffer BeginOneShot() const;
   void EndOneShot(VkCommandBuffer cb) const;
+
+  // 把刚提交的交换链图像读回 CPU（诊断/自检用）。
+  //
+  // 为什么需要它：本工具的缺陷多次属于「编译过、不报错、画面错」，
+  // 靠读日志和看数值只能猜，必须能把画面当成数据来断言。
+  // 只能在 EndFrame() 之后、下一帧 BeginFrame() 之前调用：
+  // 内部先 vkDeviceWaitIdle，保证 present 之前的写入已经完成。
+  bool ReadbackSwapchain(std::vector<std::uint8_t>* rgba, int* outW, int* outH);
 
   bool Valid() const { return device_ != VK_NULL_HANDLE; }
   const std::string& Error() const { return error_; }

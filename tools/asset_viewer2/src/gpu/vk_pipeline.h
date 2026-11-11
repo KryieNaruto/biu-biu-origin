@@ -160,8 +160,17 @@ class RenderPipeline {
 
   // 绘制整个模型。modelMatrix / viewProj 为**行主序** float[16]。
   // 蒙皮矩阵由 GpuModel 自己的 skinMatrixBuffer_ 提供，本函数不碰内容。
+  //
+  // ★ perPrimitiveModel（可选）：与 md.primitives 等长时，第 i 个 primitive 用
+  //   perPrimitiveModel[i] 代替 modelMatrix。调用方负责把「逐网格矩阵 × 相机自转
+  //   × MakeFitMatrix」**合成好**再传进来。
+  //   为什么矩阵合成必须由调用方做、而不是本函数从 md.meshDraws 再乘一次：
+  //   md.meshDraws[].bboxMin/Max **已经是** meshDraws[].modelMatrix 作用之后的结果，
+  //   渲染端若再乘一次就是二次变换（角色被放大 52 倍、糊满视口）。
+  //   矩阵只应被应用一次 —— 所以这里只接受「最终矩阵」，不接受「待叠加的增量」。
   void DrawModel(VkContext& ctx, VkCommandBuffer cb, GpuModel& model, const ModelData& md,
-                 const float modelMatrix[16], const float viewProj[16], float exposure = 1.0f);
+                 const float modelMatrix[16], const float viewProj[16], float exposure = 1.0f,
+                 const std::vector<float>* perPrimitiveModel = nullptr);
 
   VkPipeline Pipeline() const { return pipeline_; }
   VkDescriptorSet WhiteDescriptor() const { return whiteTex_.DescriptorSet(); }

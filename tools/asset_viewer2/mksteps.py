@@ -43,7 +43,7 @@ CMAKE_DIR = r"D:\env\cmake\cmake-3.31.12-windows-x86_64\bin"
 # precisely what broke in §24.12.3.  This count is only a sanity assertion: if
 # CMakeLists.txt legitimately gains or loses a source file, update the number
 # here so the change is a deliberate, reviewable edit.
-EXPECTED_UNIT_COUNT = 19
+EXPECTED_UNIT_COUNT = 20  # 19 -> 20：新增 src/core/shot_png.cpp（--shot 截图回读诊断）
 
 # NOTE: no link-flag injection here by design.  dbghelp.lib and /DEBUG
 # /OPT:NOICF are declared in CMakeLists.txt (target_link_libraries /

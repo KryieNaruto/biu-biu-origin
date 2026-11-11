@@ -9,9 +9,30 @@
 //      必须先把欠的还清，表现为「卡住一段时间才动」。
 //   ② yaw/pitch 的球坐标在极点附近退化（gimbal lock），pitch 接近 ±90° 时
 //      左右拖动会让画面绕视线翻滚，而不是绕竖直轴转。
-//   现在改成：每次拖拽把增量换算成一个**绕相机局部轴的小角度四元数**，右乘到
-//   当前姿态上。绕「相机自己的右轴」转 = 屏幕上的上下，绕「世界上轴」转 = 屏幕
-//   左右，两者都与当前姿态无关，因此可以无限累积，也天然没有极点。
+//
+// ★★ 转轴永远跟着**屏幕**走（2026-11-11 用户报缺陷，本轮二修）：
+//   「旋转时会改变旋转轴！例如鼠标从左往右，一开始是模型从左往右旋转，当我
+//    鼠标上下转一下后，从左往右拖动，模型就是对着屏幕朝内的轴旋转了。」
+//
+//   上一版把姿态存成 `World = pitchQ * yawQ`，其中 yawQ 恒绕**世界 +Y**、
+//   pitchQ 恒绕**世界 +X**。这与用户的直觉在两步之后必然分叉：
+//   一旦模型被竖拖翻倒，世界 +Y 在屏幕上已经指向屏幕里（甚至倒过来），
+//   此时横拖 = 绕这根朝里的轴自转 —— 正是用户看到的现象。
+//   「屏幕竖直轴」和「世界竖直轴」只有在还没被翻倒时才重合，把它记成常量
+//   就是把「当前画面」错认成了「世界」。
+//
+//   正确做法：**每个拖拽增量都绕当前姿态下的屏幕轴**，
+//     横拖 → 绕「屏幕右轴 × 屏幕上轴」= 屏幕里那根竖轴转；
+//     竖拖 → 绕「屏幕右轴」转。
+//   而当前姿态只有一颗四元数，所以这里只存**一颗**累积姿态：
+//     q ← Δyaw(屏幕竖直轴) * Δpitch(当前屏幕右轴) * q
+//   绕自身轴右乘 = 在**物体（画面）坐标系**里转，转轴随姿态一起走，
+//   与「鼠标往哪边推、画面上那一块就往哪边走」逐一对应，翻倒多少次都一样。
+//
+//   代价（必须写清楚，免得下一个人又「修」回去）：连续竖拖会让画面整体滚转，
+//   up.x 不再恒为 0。这不是 bug —— 绕屏幕横轴翻本来就会把画面上轴翻到侧边，
+//   就像把手机立在桌面上往前翻。用户要的是「鼠标方向 = 画面运动方向」，
+//   而不是「画面永远正着」；两者不可兼得时以用户的鼠标直觉为准。
 //
 // 两种拖拽模式（用户在界面上切换，默认「转模型」）：
 //   * Kind::SpinModel（转模型）—— 改变模型的姿态四元数，模型在原地自由转身，
@@ -60,13 +81,21 @@ struct Quat {
   Vec3 Forward() const;
 };
 
+// 两个四元数描述的姿态差（无符号：q 与 -q 是同一个姿态）。
+// 返回值 0 = 完全相同，1 = 至少相差 180°。
+//
+// 为什么不直接比分量：四元数有 ±q 的双重覆盖，同一个姿态可能一路沿着 q 累积、
+// 也可能在归一化后翻号；分量差的绝对值会在符号翻转时给出 2.0 的假报警。
+// 自检全部走这个函数比较姿态。
+float QuatSameOrientation(const Quat& a, const Quat& b);
+
 class OrbitCamera {
  public:
   // 把相机对准模型包围盒：自动算距离、中心。重置视角（不影响 dragMode）。
   void FrameBounds(const float bmin[3], const float bmax[3]);
 
   // 鼠标拖拽。dx 向右为正、dy 向下为正（ImGui io.MouseDelta 的符号）。
-  // 自由旋转：不做任何角度夹取，可连续转任意圈。
+  // 自由旋转：不做任何角度夹取，可连续转任意圈；转轴恒为**当前屏幕轴**。
   void Orbit(float dxPixels, float dyPixels);
   void Zoom(float wheelDelta);
   void Pan(float dxPixels, float dyPixels);
@@ -85,6 +114,13 @@ class OrbitCamera {
   void SetDragMode(CameraDragMode m) { dragMode_ = m; }
   void ToggleDragMode() { dragMode_ = NextDragMode(dragMode_); }
 
+  // 视口宽高比（宽/高）。**必须在取景前告诉相机**，否则竖长视口下会按垂直
+  // FOV 算距离 —— 而竖长视口真正先裁到模型的是**水平**方向。
+  // 实测停靠布局的 3D 视口是 788×930（aspect≈0.85），只看 kFovY 时
+  // 模型左右各溢出到 NDC ±1.25，即被裁掉两成宽度。
+  void SetAspect(float aspect);
+  float Aspect() const { return aspect_; }
+
   // 计算 viewProj（行主序，Vulkan 深度 0..1、Y 翻转）
   void BuildViewProj(float aspect, float outView[16], float outProj[16],
                      float outViewProj[16]) const;
@@ -101,65 +137,60 @@ class OrbitCamera {
   // 只读访问（压测/自检用，验证鼠标输入真的驱动了旋转）
   const Quat& CameraOrientation() const { return camRotCache_; }
   const Quat& ModelOrientation() const { return modelRotCache_; }
-  // 拆开的两颗姿态：World = pitchQ * yawQ。自检用它判断「可逆」——等效欧拉角或
-  // 合成四元数都会在 |pitch|>90° 时产生 ±180° 的等价表示，直接比原始分量才可靠。
+  // 当前模式正在被拖拽的那一颗累积姿态。
   // ★ 必须跟随 dragMode_：「转模型」模式下用户转的是 model*，不是 camera*。
-  const Quat& YawQuat() const {
-    return dragMode_ == CameraDragMode::SpinModel ? modelYawQ_ : yawQ_;
+  const Quat& ActiveOrientation() const {
+    return dragMode_ == CameraDragMode::SpinModel ? modelRotCache_ : camRotCache_;
   }
-  const Quat& PitchQuat() const {
-    return dragMode_ == CameraDragMode::SpinModel ? modelPitchQ_ : pitchQ_;
-  }
-  // pitchQ 转过的总角度（无符号）。俯仰推进的**线性度**只能用它来量：
-  // 视线俯仰角 asin(forward.y) 在存在 yaw 偏移时是 atan2/asin 复合，步长会
-  // 随绝对值变化（实测 8.24°→1.25°），那是三角函数的性质，不是旋转有阻尼。
-  float PitchAngleDegrees() const;
+
   // 由姿态四元数反解出的「等效 yaw / pitch」（角度），仅用于自检打印与 HUD 显示。
   // **不要**拿它做状态存储：从欧拉角反推四元数再前向推回去会丢信息。
   float YawDegrees() const;
   float PitchDegrees() const;
-  // 倾斜：姿态整体是否被拧歪。含义是「屏幕上轴的 x 分量」——纯 yaw+pitch 组合下
-  // 恒为 0（左右旋转 + 上下翻转都不会让画面歪），任何绕视线的滚转都会让它非零。
-  // 这是判断「连续上下拖会不会把模型拧成螺旋」的正确依据。
-  float TiltDegrees() const;
+  // 模型自身绕竖直轴净转过的角度（只看 +Z 基向量在水平面上的投影）。
+  // 仅用于日志与 ① 号自检；姿态本身**不**按欧拉角存储。
   float ModelYawDegrees() const;
 
  private:
   void Clamp();
+  // 按当前朝向与宽高比，把「屏幕上的可见轮廓」装进视锥，并把视点对准轮廓中心。
+  // FrameBounds / Reset / SetAspect 之后都要调它。
+  void Reframe();
+  // 「刚好装下可见轮廓」的距离（只读，不改任何成员）。SetAspect 用它换算缩放倍率。
+  float DefaultDistanceFor() const;
   Vec3 CameraForward() const;
   Vec3 CameraRight() const;
   Vec3 CameraUp() const;
 
-  // 两颗复合四元数合成最终姿态：World = pitchQ * yawQ
-  // 「先 pitch 再 yaw」而不是反过来 —— 只有这样 up.x 才恒等于 0（画面永远正着），
-  // 实测另一种顺序下连续上下拖会把 up.x 推到 0.56（画面被拧歪）。
-  Quat CameraQuat() const { return (pitchQ_ * yawQ_).Normalized(); }
-  Quat ModelQuat() const { return (modelPitchQ_ * modelYawQ_).Normalized(); }
+  Quat CameraQuat() const { return camQ_; }
+  Quat ModelQuat() const { return modelQ_; }
   void RefreshCache() {
-    camRotCache_ = CameraQuat();
-    modelRotCache_ = ModelQuat();
+    camRotCache_ = camQ_;
+    modelRotCache_ = modelQ_;
   }
 
   float target_[3] = {0.0f, 0.0f, 0.0f};
-  // ★ 姿态拆成两颗**复合**四元数：World = pitchQ * yawQ（先翻后转）。
-  //   为什么不存一颗姿态再每帧拆出 yaw/pitch：四元数→欧拉角→四元数不是恒等，
-  //   每帧拆一次就丢一次信息（实测 40 次上下拖后等效 yaw 从 34.38° 漂到 -145.62°，
-  //   屏幕上看起来就是「上下拖的时候模型越拖越歪」）。分开存 = 漂移在结构上不存在。
-  //   - yawQ   绕**世界竖直轴 +Y**（只由左右拖动改变）
-  //   - pitchQ 绕**世界左右轴 +X**（只由上下拖动改变）
-  //   复合顺序必须是 pitchQ * yawQ：pitch 作用在未旋转的坐标系里，所以
-  //   「上下拖」永远在同一个竖直平面内翻，up.x 恒为 0，画面不会歪。
-  Quat yawQ_ = Quat::FromYaw(0.6f);
-  Quat pitchQ_;
-  // 模型的姿态：模型自身在世界里的自由旋转（仅 SpinModel 模式累积），同样拆分。
-  Quat modelYawQ_;
-  Quat modelPitchQ_;
+  // 模型在**渲染空间**的包围盒（FrameBounds 记下，Reframe 用它算可见轮廓）。
+  // 默认 [-1,1]^3 对应「没有模型」时半径 1 的约定。
+  float frameMin_[3] = {-1.0f, -1.0f, -1.0f};
+  float frameMax_[3] = {1.0f, 1.0f, 1.0f};
+  // ★ 姿态各存**一颗**累积四元数，每步把屏幕轴的增量右乘进去。
+  //   为什么不拆成 yawQ/pitchQ 分别存：那样必然有一根轴要挂在世界上，
+  //   一旦画面被翻倒，「那根世界轴」在屏幕上就不再是竖直的（见文件头 ★★）。
+  //   为什么不做「每帧四元数→欧拉角→四元数」：那不是恒等映射，每帧拆一次
+  //   就丢一次信息（实测 40 次上下拖后等效 yaw 从 34.38° 漂到 -145.62°）。
+  //   单颗累积既不会漂移，也不会出现 gimbal lock 或阈值。
+  Quat camQ_ = Quat::FromYaw(0.6f);
+  Quat modelQ_;
   float distance_ = 3.0f;
-  // 模型半径，用于缩放限位。MakeFitMatrix 把最长边归一化到 2 单位，所以恒为 1；
-  // 保留成员是因为限位与 zNear 都以它为相对基准（换归一化方式时自动跟随）。
+  // 模型包围球半径（bbox 对角线的一半）。MakeFitMatrix 把最长边归一化到 2，
+  // 所以半径落在 [1, √3] 而不是恒为 1 —— 写死 1 会让细长模型被相机凑得太近。
+  // 限位与 zNear 都以它为相对基准（换归一化方式时自动跟随）。
   float radius_ = 1.0f;
+  // 视口宽高比，默认 1.6。app 每帧用真实的 3D 视口矩形调用 SetAspect 覆盖它。
+  float aspect_ = 1.6f;
   CameraDragMode dragMode_ = CameraDragMode::SpinModel;
-  // 复合姿态的缓存：每次 Orbit/Reset 后刷新，供 const 访问器返回引用。
+  // 姿态缓存：每次 Orbit/Reset 后刷新，供 const 访问器返回引用。
   // 只读用途（自检/压测），不参与渲染路径。
   Quat camRotCache_ = Quat::FromYaw(0.6f);
   Quat modelRotCache_;
