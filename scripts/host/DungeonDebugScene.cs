@@ -840,12 +840,14 @@ public sealed partial class DungeonDebugScene : Node3D
         room = picked ?? rooms[rooms.Count - 1];
 
         float cellSize = _dungeonOptions!.CellSizeMeters;
-        int side = room.Footprint.Side;
+        float halfWidth = room.Footprint.Width * 0.5f;
+        float halfDepth = room.Footprint.Depth * 0.5f;
         Vector3 center = new(
-            (room.Cell.X + side * 0.5f) * cellSize,
+            (room.Cell.X + halfWidth) * cellSize,
             0f,
-            (room.Cell.Z + side * 0.5f) * cellSize);
-        float span = side * cellSize * RoomFocusMargin;
+            (room.Cell.Z + halfDepth) * cellSize);
+        // 融合后房间是矩形：取长边取景，保证整间都在屏内。
+        float span = Math.Max(room.Footprint.Width, room.Footprint.Depth) * cellSize * RoomFocusMargin;
         cam.Projection = Camera3D.ProjectionType.Orthogonal;
         cam.Size = span;
         // 正交相机高度不影响取景，抬高只是为了让墙不被近裁剪面切掉。
@@ -1330,11 +1332,10 @@ public sealed partial class DungeonDebugScene : Node3D
 
         // 与 TryFocusRoom 同一口径：格子坐标 × 格距 + 半个占地面积 = 房间中心。
         RoomPlan room = picked.Value;
-        int side = room.Footprint.Side;
         return new System.Numerics.Vector3(
-            (room.Cell.X + (side * HalfSpan)) * cellSize,
+            (room.Cell.X + (room.Footprint.Width * HalfSpan)) * cellSize,
             0f,
-            (room.Cell.Z + (side * HalfSpan)) * cellSize);
+            (room.Cell.Z + (room.Footprint.Depth * HalfSpan)) * cellSize);
     }
 
     /// <summary>半格换算（房间中心用）。</summary>

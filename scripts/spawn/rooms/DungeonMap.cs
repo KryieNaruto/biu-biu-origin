@@ -194,26 +194,30 @@ public readonly struct DungeonMap
     }
 
     /// <summary>
-    /// 布局坐标 → 地图坐标的列偏移（<c>mapX = layoutX + OriginX</c>）。
+    /// 布局坐标 → 地图坐标的列基准（<c>mapX = layoutX - OriginX</c>）。
     /// <para>
-    /// <b>为什么必须有这一对函数：</b>地图画布是「房间并集包围盒 + Margin」，
+    /// <b>唯一真源是布局</b>：<see cref="DungeonLayout.ToMapOriginX"/>。这里只是转发，
+    /// 免得「地图加号 / 布局减号」这类两份拷贝签名不一致的错位再次发生。
+    /// </para>
+    /// <para>
+    /// <b>为什么必须有这对换算：</b>地图画布是「房间并集包围盒 + Margin」，
     /// 布局里的房间坐标是<b>原始网格坐标</b>（可能从 0 开始，也可能从别的值开始）。
     /// 两者不一致，任何「拿 RoomPlan.Cell 直接当地图下标」的写法都会错位 ——
     /// 2026-11-05 实测：这导致「起点房中心格落在地图画布之外」的误报。
     /// </para>
     /// </summary>
-    public int OriginX { get; init; }
+    public int OriginX => Layout.ToMapOriginX;
 
-    /// <summary>布局坐标 → 地图坐标的行偏移（<c>mapZ = layoutZ + OriginZ</c>）。</summary>
-    public int OriginZ { get; init; }
+    /// <summary>布局坐标 → 地图坐标的行基准（<see cref="DungeonLayout.ToMapOriginZ"/>）。</summary>
+    public int OriginZ => Layout.ToMapOriginZ;
 
     /// <summary>布局坐标 → 地图列。</summary>
     /// <param name="layoutX">布局列。</param>
-    public int ToMapX(int layoutX) => layoutX + OriginX;
+    public int ToMapX(int layoutX) => Layout.ToMapX(layoutX);
 
     /// <summary>布局坐标 → 地图行。</summary>
     /// <param name="layoutZ">布局行。</param>
-    public int ToMapZ(int layoutZ) => layoutZ + OriginZ;
+    public int ToMapZ(int layoutZ) => Layout.ToMapZ(layoutZ);
 
     /// <summary>该房间中心格的**地图坐标**（越界时返回的画布检查交给调用方）。</summary>
     /// <param name="room">房间。</param>

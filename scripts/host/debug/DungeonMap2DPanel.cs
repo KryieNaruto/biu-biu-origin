@@ -101,6 +101,7 @@ public partial class DungeonMap2DPanel : PanelContainer
         public static readonly Range MaxSpecials = new(0, 8, 1, 3); // arch-ok: 滑条取值范围（UI 控件边界），非玩法数值
         public static readonly Range MinBossDepth = new(1, 12, 1, 3); // arch-ok: 滑条取值范围（UI 控件边界），非玩法数值
         public static readonly Range LoopDistance = new(0, 10, 1, 2); // arch-ok: 滑条取值范围（UI 控件边界），非玩法数值
+        public static readonly Range RoomGap = new(0, 8, 1, 1); // arch-ok: 滑条取值范围（UI 控件边界），非玩法数值
         public static readonly Range ObstacleDensity = new(0, 40, 1, 8); // arch-ok: 滑条取值范围（UI 控件边界），非玩法数值
         public static readonly Range ObstacleClearance = new(0, 3, 1, 1); // arch-ok: 滑条取值范围（UI 控件边界），非玩法数值
         public static readonly Range CellPixels = new(6, 40, 1, 16); // arch-ok: 滑条取值范围（UI 控件边界），非玩法数值
@@ -127,6 +128,8 @@ public partial class DungeonMap2DPanel : PanelContainer
     private HSlider _maxSpecials = null!;
     private HSlider _minBossDepth = null!;
     private HSlider _loopDistance = null!;
+    private HSlider _minGap = null!;
+    private HSlider _maxGap = null!;
     private HSlider _obstacleDensity = null!;
     private HSlider _obstacleClearance = null!;
     private HSlider _cellPixels = null!;
@@ -210,6 +213,8 @@ public partial class DungeonMap2DPanel : PanelContainer
         _maxSpecials = AddSlider("特殊房上限", SliderRanges.MaxSpecials, out _);
         _minBossDepth = AddSlider("Boss 最小深度", SliderRanges.MinBossDepth, out _);
         _loopDistance = AddSlider("环路距离（格）", SliderRanges.LoopDistance, out _);
+        _minGap = AddSlider("房间间隙下限（格）", SliderRanges.RoomGap, out _);
+        _maxGap = AddSlider("房间间隙上限（格）", SliderRanges.RoomGap, out _);
         _obstacleDensity = AddSlider("障碍密度（%）", SliderRanges.ObstacleDensity, out _);
         _obstacleClearance = AddSlider("障碍离墙格数", SliderRanges.ObstacleClearance, out _);
         _cellPixels = AddSlider("格子像素大小", SliderRanges.CellPixels, out _);
@@ -388,6 +393,8 @@ public partial class DungeonMap2DPanel : PanelContainer
             SpecialOnCriticalPathChance = DefaultSpecialOnCriticalPathChance,
             MinHiddenDepth = DefaultMinHiddenDepth,
             LoopDistance = (int)_loopDistance.Value,
+            MinRoomGap = (int)_minGap.Value,
+            MaxRoomGap = (int)_maxGap.Value,
             CellSizeMeters = DefaultCellSizeMeters,
         };
     }

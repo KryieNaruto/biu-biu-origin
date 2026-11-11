@@ -90,8 +90,6 @@ public static class DungeonPropPlanner
         {
             Width = map.Width,
             Height = map.Height,
-            OriginX = map.OriginX,
-            OriginZ = map.OriginZ,
             Layout = map.Layout,
             Kind = map.Kind,
             RoomSalt = map.RoomSalt,

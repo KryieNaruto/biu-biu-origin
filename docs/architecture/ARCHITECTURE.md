@@ -1,7 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v33  最后更新: 2026-11-12（**§24.12.9 上下拖方向颠倒 + 「轴对 ≠ 方向对」**：修完转轴后用户立刻报「上下旋转颠倒了」。根因是 `dPitchRad` 的符号——本工程 `FromQuat` 是标准右手矩阵，但 `TransformPoint` 走**行向量 `v*M`**（等价转置），净效果与四元数名义方向相反，所以「绕 +X 转正角」在屏幕上倒向与直觉相反。**`[DragAxis]` 没抓到是因为 `axisGapDeg()` 对点积取了 `abs()`——只判轴、不判转向，轴对方向反照样全绿**。现增加方向判据：往下拖 `up.z` 必须为正（实测 `down.z=+0.7660 up.z=-0.7660`）。**过程记**：我第一次用手写 Python 探针"验证"了错误符号，因为探针的 `TransformPoint` 写成 `M*v` 转置形式、与工程 `v*M` 不一致——**照自己以为的公式复刻只会得到自己想要的答案**；定案靠逐行精确复刻 `math3d.h` 后重算。`--selftest-camera` **8/8** `CODE=0`，全套 `CODE=0`）
-> 上一版: v32  最后更新: 2026-11-12（**§24.12.8 拖拽转轴 = 摄像机自己的 X/Y 轴（第三次报，首次对症）**：用户原话「我需要旋转永远都是摄像机的XYZ三个轴」。前三次修的都是别的症状，一直没动那条**主轴选择**——两条增量四元数挂在**物体自身轴**上（`dPitch` 绕 `q` 的右轴、`dYaw` 绕 `q` 的前向），横拖一次物体 X 轴就转走，此后竖拖变成绕视线自转 = 用户说的「摄像机 Z 轴旋转」。现改为增量只由**摄像机轴**构造：`dCam = Rot(camX,dPitch)·Rot(camY,dYaw)`，`q ← dCam·q`，两根都是固定轴，结构上不可能换轴。同时挖出两个坑：① 共轭写法 `q⁻¹·dCam·q` 会把两条腿各转 180°（每步只报 5.000°、竖拖头顶完全不动）；② **量角器本身是坏的**——`QuatSameOrientation()` 返回弦长 `2·sin(θ/4)`，自检却按 `2·asin(chord/2)` 用，恒得**真实角度的一半**，`[Free360]` 因此长期判红。新增 `OrbitCamera::AngleDegrees()` 作唯一量角入口。自检 `[DragAxis]` 重写为**直接反解转轴**（两探针位移叉积），不能把探针放在坐标轴上（绕 X 转时 +X 点不动、叉积退化，实测报 999）。实测横拖→摄像机Y `gap=0.000°`、竖拖→摄像机X `gap=0.000°`、**先横后竖→摄像机X `gap=0.000°`**；`--selftest-camera` **8/8** `CODE=0`）
+> 状态: v34  最后更新: 2026-11-12（**§14.8.1b 2D 房间独立封闭 + 贴紧概率融合**：用户否定上一版「共享一道墙」方案，改为元气骑士式「每个房间独立封闭」，并新增贴紧融合——「如果紧贴，就融合房间，可以多个房间融合」。① 墙环含四角（`0<dx<2 && 0<dz<2`），画布初始全 `Wall`、`margin` 硬下限 `WallRingCells=1`；② **间隙 0 的语义是「合并」不是「贴住」**，`N=1/2` 拓扑上无法铺通道（`N=3` 最小可行），`MinOpenGapCells=3` 为硬门，`MinRoomGap` 默认 3 / `MaxRoomGap` 4；③ 生长期 `TryFuseGeometry` 以「并集面积 == 面积和（无洞）」为唯一合法性条件，`Draft.AddFused` 原位替换、`Count` 不增长；④ **一轮静默失效**：面积判据按闭区间写 `w=x1-x0+1`，而 `Bounds` 是半开区间 → 面积判据恒假、融合永不发生且零报错，改为 `w=x1-x0` 后立刻出现 `8x4`/`4x8` 巨房间；⑤ 顺带修 `CarveWalk` 丢中段挖开（走廊格 4404→46、连通性全挂）与 owner 感知。验收：150 种子 → 房间 1213 / **融合巨房间 70** / 四项几何检查全 0 / 失败种子 0；测试 **560/560**，守卫 `errors=0`）
+> 上一版: v33  最后更新: 2026-11-12（**§24.12.9 上下拖方向颠倒 + 「轴对 ≠ 方向对」**：修完转轴后用户立刻报「上下旋转颠倒了」。根因是 `dPitchRad` 的符号——本工程 `FromQuat` 是标准右手矩阵，但 `TransformPoint` 走**行向量 `v*M`**（等价转置），净效果与四元数名义方向相反，所以「绕 +X 转正角」在屏幕上倒向与直觉相反。**`[DragAxis]` 没抓到是因为 `axisGapDeg()` 对点积取了 `abs()`——只判轴、不判转向，轴对方向反照样全绿**。现增加方向判据：往下拖 `up.z` 必须为正（实测 `down.z=+0.7660 up.z=-0.7660`）。**过程记**：我第一次用手写 Python 探针"验证"了错误符号，因为探针的 `TransformPoint` 写成 `M*v` 转置形式、与工程 `v*M` 不一致——**照自己以为的公式复刻只会得到自己想要的答案**；定案靠逐行精确复刻 `math3d.h` 后重算。`--selftest-camera` **8/8** `CODE=0`，全套 `CODE=0`）
 > 上一版: v30  最后更新: 2026-11-12（**§25.8 无光照模式：只保留模型/材质本身颜色**：用户要求「去掉当前场景的所有光照，只保留原始模型颜色」。落地为开关 `DungeonOptions.LightingDisabled`（默认 true）——`ApplyEnvironment` 把环境光/反射源设为 Disabled、**太阳节点从场景树移除**、所有材质改走 `ShadingModeEnum.Unshaded`（像素 = `AlbedoColor` 原值）；同一开关下发到 `GameViewOptions`，角色/准星/子弹一起关。像素验证：同一棋盘同相机，开灯 2035 种颜色，关灯 **3 种**。）
 > 上一版: v29  最后更新: 2026-11-12（**§24.12.3 构建描述回归 CMakeLists**：收尾时发现 `mksteps.py` 写在 `build/` 里而 `.gitignore:164` 忽略该目录 —— 它是仓库外孤本、被我清理时删掉了；同时发现 `dbghelp.lib` / `/DEBUG` 靠往生成脚本上打补丁是无效的（`cmake -E vs_link_exe` 会重新合成 link 命令行，拼接内容被静默丢弃），二者现都放回 `CMakeLists.txt`。另修渲染端 `md.meshDraws[p.mesh]` → `[pi]`）
 > 状态: v28  最后更新: 2026-11-12（**§24.12 3D 素材查看器：滚轮「最大值」+ Anne.glb 斧头/人物比例**：用户报「滚轮仍然有最大值！导致我的模型显示不全」「Anne.glb 为什么斧头这么小，人物这么巨大」。① 「滚轮有最大值」**不是灵敏度问题而是近平面裁剪**——`zNear = distance_*0.01` 跟着距离一起变大，滚到最远（`radius_*40`）时 `zNear=0.4` 而模型半径 1，整个模型 40% 被裁掉；远限抬到 `radius_*200`、`zNear` 下限压到 `1e-4`，实测 `nearGap=197.0000` `farRatio=200.00`。② 斧头/人物**不是大小不同而是两套坐标系**：`Weapon_DoubleAxe` 无 skin、父链带 `scale=100`（行列式≈1e6），`Cube.117` 有 skin、顶点已在 IBM 空间；新增 `ModelData::meshDraws` 按网格求世界矩阵，蒙皮网格默认单位阵并用 `SkinnedBindScale()` 实测比例兜底，非蒙皮网格挂在骨骼下时按行列式比折回骨骼空间，归一化基准取**蒙皮网格**尺寸，且**蒙皮标记必须单独走一趟**（否则 mesh0 的斧头在 mesh1 被标记前就下结论）。实测 `ratio=0.4425`（双刃斧占人体 44%，合理）。③ 修掉两个静默坑：`BuildMeshDraws` 曾写在 `cgltf_free` 之后（读已释放内存）、`meshDraws` 改为逐 primitive 后渲染端仍用 `p.mesh` 索引。④ **本轮最重要的发现**：`step1.bat` 只有 8 条 `cl.exe`，19 个编译单元里 `gltf_loader.cpp` 等 **11 个从未被编译**，`lib.exe` 拿旧 `.obj` 重新打包仍打印 `ALLDONE` —— 前十几轮自检白跑；现由 `build/mksteps.py` 从 `ninja -t commands` 生成，并给每条命令加 `errorlevel` 门禁。自检 **7/7**，全套 `CODE=0`）
@@ -2412,6 +2412,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-12 | v33 | **2D 房间独立封闭 + 贴紧概率融合：间隙下限 3 → 0，0 即融合（§14.8.1b，取代 §14.8.1）** | 用户否定「共享一道墙」方案（原话：「没必要共用一道墙了，类似元气骑士的地牢，每个房间都是独立固定的房间，有墙壁围起来……如果紧贴，就融合房间，可以多个房间融合」）。① **墙环含四角**：`InRoomZocOf` 判据 `0<dx<2 && 0<dz<2`，画布初始全 `Wall`、只刷房间本体，墙角天然被包住；`margin` 硬下限 `WallRingCells=1`。② **间隙 0 的语义是「合并」不是「贴住」**：`N=1/2` 拓扑上不可能铺通道（`N=3` 才是最小可行值，因 `A地板→①A墙环→②邻房墙环→B地板`），故 `MinOpenGapCells=3` 为硬门、`HasTooNarrowGap` 在出口拒绝；`MinRoomGap` 默认 **3** / `MaxRoomGap` **4**。③ **生长期融合** `TryFuseGeometry`：两矩形并集面积 == 各自面积之和（无洞）才融合，`Draft.AddFused` 原位替换、**`Count` 不增长**。④ **一轮静默失效**：面积判据曾按闭区间写 `w=x1-x0+1`，而 `Bounds` 是半开区间 → `w*d > 面积和` 恒成立，**融合永远不发生且零报错**（实测 `area=40 sum=32`），改成 `w=x1-x0` 后立刻出现 `8x4`/`4x8` 巨房间；同一口径错误在本模块已踩第二次。⑤ **顺带修两个真缺陷**：`CarveWalk` 的 `if(!InRoomZoc(...)) return;` 让走廊中段从不被挖开（走廊格 4404→46、`AllRoomsReachable` 判几乎所有布局不连通）；`CarveWalk` 补回 owner 感知。**验收**：150 种子 × 24×24、间隙 3~4 → 房间 1213 / **融合巨房间 70** / 走廊 4331 / 墙洞 0 / 过窄 0 / 秘密错位 0 / 地图问题 0 / 失败种子 **0**；`dotnet test` **560/560**；build 0 错；守卫 `errors=0`。清理 `IsDoorHoleOf`/`RoomClearance`/`IsInsideRoom` 死代码，`DoorHole`/`FindOutsidePath` 收回 `private` | `scripts/spawn/rooms/BranchDungeonPlanner.cs`、`scripts/spawn/rooms/DungeonMapBuilder.cs`、`scripts/host/DungeonOptions.cs`、`tools/dungeon_check/Program.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v31 | **2D 房间被墙包住：共享边 = 一道墙 + 一个门洞（§14.8.1）** | 用户报「每个房间不是全封闭的，灰色的墙理论上应该包住整个房间」。**根因不是没画墙，是墙被通道替换**：DungeonMapBuilder 第 2 步对每条链路 FillLine(..., Corridor)，而 TryLinkSegment 取的正是「两房共享墙那一列/行」（`direction == East ? ax1 : ax0`），于是整条共享边被刷成 `Corridor` 色 `(0.62,0.63,0.66)`（比 `Wall` 的 `(0.13,0.14,0.17)` 亮，读作「浅灰的墙」）——**8 格通道 ` , ` + 1 格门 `+`，没有一格是墙**。`Corridor` 的注释（「门外的缓冲格，两房共存这一行」）说明设计意图一直是共享一道墙，实现从未做到。**修复按用户裁定**（「规划阶段允许房间贴边；没贴边的地方要有墙；贴边共用一个墙即可」）：① 第 2 步**整段删掉**，画布初填的 `Wall` 保留 → 两房共享那道墙；② 门照旧写 `Door`（门就是墙上的开口，本身可走）；③ 新增 `SealLinkGaps` 只在门**没落在墙线上**时才补**一格**门洞（`onlyIfWall: true`），正常贴边布局补 0 格。**实测（7 种子）**：非秘密链路共享边上的非墙格 **95/95 条从「整条」降到 0 格**；地图 `Corridor` 格数每种子数百 → **0**；`DungeonMapCheck.Inspect` 问题数 7/7 **仍为 0**（连通性没被墙打断，门格 22~38）。**测量口径的坑（如实记录）**：按「房间外一圈必须是 Wall」量出 1000 个「洞」全是**误报** —— 贴边那段外围是**邻居房间自己的地板**（如 R0 宽 12 / R1 宽 10，R1 覆盖的格 `roomSalt==0`），符合「贴边共用一道墙」；另 `ToArt()` 输出的是**房型符号** `c $ h B` 而非 `. , #`，看字符画别把 `c` 当走廊。**范围**：只改 2D 栅格化，3D 铺砖层与玩法寻路未动 | `scripts/spawn/rooms/DungeonMapBuilder.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v32 | **调试自由漫游摄像机（§27）+ 生成物接线全通** | 用户要「Debug 摄像机，启用后自由漫游」，同时报地牢调试场景启动即炸。① **启动报错根治**：`CharacterContentSet.BuildFromGenerated` 只读前 4 张表，`Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 五张**从未被读**、也从不调 `Assemblies.Resolve`，于是 `CharacterSession` 查 `test_hero` 得到「已解析的变体：〈尚未解析〉」。补齐五张表的填充与收尾 `Resolve`，并把「技能包必须在 Flush 之前按 builder 查表」这条前提放宽。② **`SkillId` 段位解码写错**：`1401` 被算成 slot 4（应 5）。`1000 + slot·100 + serial` 里百位是**零基**段号，且 `offset/100` 对 `1001` 得 0 是地板除；改为 `serial = offset % 100`、`slotNo = (offset - serial)/100`，返回 `slotNo + 1`，并用 `SkillLoads.Slot` 列做**交叉校验**（两说不一致即抛，不再静默取其一）。③ **日志不再说谎**：以前把「槽位号非法（行丢了）」与「kind 还没实现（行在、施放是空操作）」混成一条 `skipped`。`ContentSkillSet.BuildWithReport` 拆成 `skippedSlots` / `placeholderSlots`，两条告警各自说清后果。④ **调试自由漫游相机落地**（新增 §27）：`DebugCameraOptions`（全部数值走 Resource）+ `DebugFreeCamera`（四态状态机 `Inactive/Active/Disabled/Stalled`）+ `DebugCameraSelfCheck`（`--debug-camera-probe` **18 项**，全部读回 `Camera3D` 真实位姿）+ 宿主 `--debug-camera` / F10 热切换；启用时**同时**挂起棋盘跟拍与 `CharacterSession` 随拍——否则两套相机抢 `Current`，表现是「按 W 没反应」。⑤ **把飞行数学抽成零引擎的 `DebugFlight`**（`scripts/core/Camera/`）并写 11 条裸用例：宿主层不被测试工程编译，方向类错误只能靠“看画面”。**这层立刻兑现价值** —— 用例抓到并修正了**两处**方向错误：前进沿局部 `+Z`（按 W 会倒退）、绕 Y 旋转符号与 `Forward` 相反（yaw=+90° 时按 W 往 +X 飞）。**验证**：`dotnet build` 0 错 0 警；`dotnet test` 559 → **560 全绿**；`--debug-camera-probe` **18/18**；headless 主场景 120 帧 **0 ERROR**；架构守卫 `new=0 existing=0 errors=0 warnings=50`（50 条全为既有，本轮文件零命中） | `scripts/data/CharacterContentSet.cs`、`scripts/data/CharacterAssemblySpec.cs`、`scripts/host/composition/ContentSkillSet.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/core/Camera/DebugFlight.cs`、`scripts/host/debug/DebugFreeCamera.cs`、`scripts/host/debug/DebugCameraOptions.cs`、`scripts/host/debug/DebugCameraSelfCheck.cs`、`project.godot`、`tests/Camera/DebugFlightTests.cs`、`tests/Characters/CharacterGeneratedPathTests.cs`、`tests/Characters/SkillPlaceholderLoggingTests.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v33 | **「加了 --debug-camera 却无法漫游」根因根治（§27.8）+ 键位接线自检补齐** | 用户报「我运行 DungeonDebug 无法漫游！」。**功能一行代码都没错，错在它从没被打开**：① **根因 `OS.GetCmdlineUserArgs()` 只返回 `--` 之后的参数** —— `godot --path . --debug-camera` 里的开关落在 `--` 之前，被归进 `OS.GetCmdlineArgs()`，`GetCmdlineUserArgs()` 返回**空数组**，`Array.IndexOf(...)>=0` 恒 false，相机永远不建，**不报错不告警日志连一行都没有**（实测 `ARGPROBE user=[] all=[--debug-camera] enabled=False`）。新增唯一入口 `DebugUserArguments()`（合并两段），全场景 **11 处**调用一律改走 `HasDebugArg` / `FindDebugArgValue`，覆盖 `--debug-camera` / `--debug-camera-probe` / `--debug-camera-height=` / `--hero-variant=` / `--shots` / `--shot-plain` / `--smoke-bullets` / `--hero-fire` / `--camera-probe`；**两种写法都认**，文档不再要求 `--`（旧 §27.5 写成 `-- --debug-camera` 恰好掩盖了这个缺陷）。② **第二接缝**：`Current=true` 只在创建那一刻成立，而 `BoardFraming.Apply` / `TopDownCameraRig.ApplyStaticProjection` / `TryFocusRoom` 三处每帧会写它；`TickDebugFreeCamera` 改为**每帧**复查 `if (!Current) MakeCurrent()`，并停掉会话跟随相机。③ **诊断行**：开启后每 60 帧打「live 相机名（调试相机在拍｜★ 不是调试相机，已被顶掉）+ 机位 + 投影」，三种失败长相（没启用 / 被顶掉 / 没输入）从此一眼可分。④ **补齐被漏掉的自检层**：原先八项全走 `SetPose`，注定看不见「按键没接线」。新增第 ⑨ 项**键位接线**，分两层 —— ① 动作→位移（`ActionPress`+`Tick`+读 `GlobalPosition`，**任何模式都判定**） ② 物理键→动作（`ParseInputEvent` 后查 `IsActionPressed`，**headless 下 SKIP**）。**踩坑记录**：headless 下 `ActionPress` 生效、失效的只有事件派发，一开始拿它当「输入可用」判据导致 headless 永远判红（真问题被淹没），改为直接**行为探测 `ParseInputEvent`**，不用 `DisplayServer.GetName()`（实测 `--display-driver windows` 会建真窗口而名字仍报 headless）。**验证**：窗口化 `PASS 前进动作按下后相机机位真的变了 \| Δ=6m strength=1 state=Active`、`21 项检查 0 失败`；headless 21 项 0 失败（1 项 SKIP）；`dotnet build` 0/0；`dotnet test` **560/560 全绿**；headless 主场景 120 帧 **0 ERROR**；架构守卫 `new=50 existing=0 errors=0 warnings=50`（与基线同，本轮文件零命中）。**同时修**：`tests/BiuBiuOrigin.Tests.csproj` 里 `scripts/core/Camera/DebugFlight.cs` 被 `CoreSourceGlob` 与单独 `Compile` 重复收录（`NETSDK1022`，v32 合并后测试工程整个编不过），删掉多余那条、保留说明注释 | `scripts/host/DungeonDebugScene.cs`、`scripts/host/debug/DebugCameraSelfCheck.cs`、`scripts/host/debug/DebugFreeCamera.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md` |
@@ -2762,6 +2763,11 @@ PreUpdate → FixedUpdate×N → Update → LateUpdate → CommandFlush → 事�
 
 #### 14.8.1 房间必须被墙包住：共享边是「一道墙 + 一个门洞」，不是一条通道（2026-11-12 修复）
 
+> **⚠️ 本节方案已在同日被 [§14.8.1b](#1481b-房间独立封闭--贴紧概率融合2026-11-12-重构取代-1481-的共享一道墙) 取代。**
+> 用户看过成品后改口：「没必要共用一道墙了……每个房间都是独立固定的房间，有墙壁围起来」，
+> 并新增贴紧融合。本节保留为**历史记录**：它正确诊断了「根因不是没画墙，是墙被通道替换」，
+> 也解释了为什么当时会误判出一千个洞；但它的**修复方案（共享一道墙）已不再采用**。
+
 **现象（用户原话）**：「每个房间不是全封闭的，灰色的墙理论上应该包住整个房间」。
 在 `DungeonMap2D.tscn` 里，两个房间贴边的地方整条都是浅灰色，看起来像墙但不是墙。
 
@@ -2805,6 +2811,109 @@ PreUpdate → FixedUpdate×N → Update → LateUpdate → CommandFlush → 事�
 **`SymbolFor` 的坑**：`ToArt()` 输出的是**房型符号**（`c` 战斗、`$` 特殊、`h` 隐藏、`B` Boss…），
 不是 `DungeonCellKinds.ToChar` 的 `.` `,` `#`。打印字符画时看到 `c` 别以为是走廊 ——
 要看原始格类型必须读 `map.Kind[]`。
+#### 14.8.1b 房间独立封闭 + 贴紧概率融合（2026-11-12 重构，**取代 14.8.1 的「共享一道墙」**）
+
+用户看过 14.8.1 的成品后重新裁定：**不要共享墙**，改为元气骑士式「每个房间都是独立固定的房间，
+四周被墙围起来」，并新增融合机制。原话：
+
+> 没必要共用一道墙了，类似元气骑士的地牢，每个房间都是独立固定的房间，有墙壁围起来。
+> 同时加入隐藏机制，两个房间可以有概率贴的很近，此时就融合成一个巨大房间。
+> 那也就没必要必须留 3 格空隙了，改为 0~N 的随机空隙。如果紧贴，就融合房间，可以多个房间融合。
+
+于是**间隙下限从「必须是 3」放宽到「可以是 0」**，但 0 有严格语义：**0 不是「贴在一起」，而是「合并」。**
+
+##### 墙环口径：含四角
+
+`InRoomZocOf` 把「本体外的第一圈」算作墙环，**四个角格也算**：
+
+```csharp
+bool body = dx <= 0 && dz <= 0;                                      // 本体（半开）
+bool zoc  = !body && dx < OpenClearanceMin && dz < OpenClearanceMin; // 0<dx<2 && 0<dz<2
+```
+
+判据来自 `DungeonGridMath.Bounds`，它返回**半开区间** `X1 = Cell.X + Width`（与 `Overlaps` 同口径）。
+**由它算宽度必须 `w = x1 - x0`，不能 `+1`** —— 这一处曾经让整个融合功能静默失效一整轮（见下）。
+
+画布初始**全部是 `Wall`**，只有房间本体被刷成地板，所以「墙环」不需要单独画，它天然就是
+画布留下的那圈墙。代价是**画布必须给每个房间留够 `WallRingCells = 1` 格**，
+`margin = max(mapConfig.Margin, WallRingCells)` —— 调用方传 0 时墙角会被裁到画布外，这是硬下限不是可配项。
+
+##### 间隙 → 门距的换算
+
+间隙 `N` 的实际构成是：
+
+```
+A 地板 → ①A 的墙环 → ②紧邻方的墙环 → B 地板
+```
+
+也就是**真实最小间隙是 3**（中间至少 1 格自由走廊），而 `N = 2` 在拓扑上不可能：
+
+| 间隙 N | 实际几何 | 可否铺通道 |
+|---|---|---|
+| 0 | 两个房间**融合成一个矩形**（见下） | 不需要，同一间房 |
+| 1 | 墙环撞墙环，两墙之间 0 格 | ✗ 挖一格就同时凿穿两道墙 |
+| 2 | 中间仅剩 0~1 格，且必有一格属于邻房墙环 | ✗ |
+| **3** | **中间 1 格**，可作走廊 | ✓ 最小可行值 |
+| ≥4 | 中间 ≥2 格 | ✓ |
+
+故 `MinOpenGapCells = 3` 是几何硬门，`MinDoorToDoorCells = 4`（`门距 = 间隙 + 2`），
+`HasTooNarrowGap` 在 `TryBuild` 出口处**拒绝**不达标布局，`MinRoomGap` 默认值取 **3**、`MaxRoomGap` 取 **4**。
+`OpenTooNarrowGap` 只在生长阶段**推**房间往这个区间靠，它不是门禁；真正的门禁是 `HasTooNarrowGap`。
+
+##### 生长期融合：面积判据
+
+`TryGrowOne` 挪动候选房间使其贴边后，若 `gap == 0` 走融合分支：
+
+```
+TryFuseGeometry(origin, candidate, out fused)
+  (x0,z0,x1,z1) = Union(origin.Bounds, candidate.Bounds)
+  w = x1 - x0;  d = z1 - z0;                        // ← 半开口径，不 +1
+  surface(w*d) == area(origin) + area(candidate)    // 无洞才允许融合
+```
+
+面积判据是融合的**唯一合法性条件**：两个矩形只有彼此贴住、拼起来仍是矩形（无空洞）时面积才守恒。
+一旦有洞，`w*d > 面积和`，融合被拒、候选房间照旧按普通房间放进 `Draft`。
+
+融合成功后 `Draft.AddFused` **原位替换**（`IndexOfRoom` + `WithSlot`），
+所以 **`Draft.Count` 不增长** —— 融合是「两间变一间」，不是「多长一间」。
+
+##### 一轮静默失效（值得记住）
+
+面积判据一开始写成 `w = x1 - x0 + 1`，因为 `Bounds` 看着像闭区间。结果是
+`w*d > 面积和` **恒成立**，融合永远不会发生 —— 而**没有任何报错**，
+表现只是 `fused = 0`、房间数比预期多 1。实测那一轮：`area=40 sum=32`。
+改成 `w = x1 - x0` 后立刻出现 `8x4`、`4x8` 的大房间。
+**同一条「半开 vs 闭」口径错误，在本模块已经踩了两次**（`Overlaps`、`Union`），
+凡是从 `Bounds`/`Union` 取边界的代码，都要在这里停下来确认一次。
+
+##### 验收（150 种子 × 24×24，间隙 3~4）
+
+| 指标 | 值 | 判据 |
+|---|---|---|
+| 房间总数 | 1213 | — |
+| **融合出的巨房间** | **70** | 必须 > 0 |
+| 走廊格数 | 4331 | 必须 > 0（连通） |
+| req3 墙洞 | **0** | 必须 0 |
+| req1 过窄通道 | **0** | 必须 0 |
+| req2 秘密通道错位 | **0** | 必须 0 |
+| `DungeonMapCheck` 问题 | **0** | 必须 0 |
+| 失败种子 | **0** | 必须 0 |
+
+**关键结论：融合房间存在时，三项几何要求（墙全包、通道不窄、秘密通道对齐）全部保持 0 洞**
+—— 融合没有因为「两个房间变成一个」而放松任何一项检查。
+
+##### 顺带修的两个真缺陷
+
+1. **走廊只挖了墙环格**：`CarveWalk` 里曾有一句 `if (!InRoomZoc(...)) return;`，
+   导致走廊中段（离任何房间都 ≥ 2 格）**从不被挖开**，全部保持 `Wall`。
+   症状是走廊格从 4404 掉到 46、`AllRoomsReachable` 判几乎所有布局「房间不连通」。
+   正确口径：**只拦截（a）房间本体和（b）第三个房间的墙环**，其余最短路径上的格子必须挖开
+   （落在两个房间自己门外墙环上的写 `Door`，否则写 `Corridor`）。
+2. **`CarveWalk` 丢掉了 owner 感知**：不区分「这格属于谁的门」就会在走廊旁再开一个洞。
+   现在按 `ownerA`/`ownerB` 判定，`exitA`/`exitB` 若落在某个第三方的墙环上则不再挖穿。
+
+**验收**：`dotnet test` **560/560**；build **0 错**；守卫 `new=50 existing=0 errors=0`（50 条为他人会话既有 GS005）。
+
 #### 14.8.2 「工具全绿」≠「游戏能开」：一次真实回归（2026-11-05 修复）
 
 **现象**：2D 层全部通过（10000 种子 0 失败）之后，`scenes/main/DungeonDebug.tscn` 一加载就报
