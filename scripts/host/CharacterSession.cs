@@ -1,4 +1,4 @@
-﻿﻿﻿﻿using System;
+using System;
 using System.Collections.Generic;
 using Game.Actor;
 using Game.Combat;
@@ -706,6 +706,13 @@ public sealed class CharacterSession : IDisposable
         }
         _viewDirector?.ClearStyles();
         _viewDirector = null;
+        // 视图池的节点由本会话 new 出来（见 Create 处的 new ViewRegistry），生命周期归这里。
+        // 它们已挂在场景树的 Views 节点下，场景退出时会被连带销毁，所以「不显式释放」在当前
+        // 退出路径下并不产生泄漏；显式释放的意义是**运行期换图 / 重建会话**（那时旧节点没有人回收）。
+        _views?.Dispose();
+        _views = null;
+        _visualBridge = null;
+        _transformBridge = null;
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -1057,9 +1064,15 @@ public sealed class CharacterSession : IDisposable
     private static PackedScene BuildViewShellPrefab()
     {
         // 视图池的空壳预制体：池里的节点由外观导演往里塞网格，所以这里只要一个空 MeshInstance3D。
+        // ★ Pack 是「把节点树序列化进 PackedScene」，不是「收养这个节点」：Pack 之后原始 shell
+        //   仍然是一个独立存在、没有父节点的对象。不 Free 它 = 每次建会话漏一个 MeshInstance3D
+        //   （退出时表现为 "RID allocations ... leaked at exit" + "Orphan StringName: ViewShell"）。
+        //   真正的池节点由 ViewRegistry 反复 Instantiate 得到，与这个模板无关。
         MeshInstance3D shell = new MeshInstance3D { Name = "ViewShell" };
         PackedScene scene = new PackedScene();
-        if (scene.Pack(shell) != Error.Ok)
+        Error packed = scene.Pack(shell);
+        shell.Free();
+        if (packed != Error.Ok)
         {
             throw new InvalidOperationException("视图池预制体打包失败。");
         }
