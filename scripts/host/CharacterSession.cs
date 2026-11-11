@@ -1085,7 +1085,16 @@ public sealed class CharacterSession : IDisposable
         return null;
     }
 
-    /// <summary>武器数值来源：按定义槽位号查装配清单里的武器行，映射成 <c>WeaponStats</c>。</summary>
+    /// <summary>
+    /// 武器数值来源：按定义槽位号取武器行，映射成 <c>WeaponStats</c>。
+    /// <para>
+    /// <b>为什么不再直接读 <c>assembly.Weapon</c></b>：怪物没有 <c>VariantAssembly</c> 行，
+    /// 早先这里只认装配清单，于是怪物永远拿不到 <c>WeaponStats</c> —— 表现是
+    /// "怪物冷却走完了却不出子弹"的静默失效。现统一走数据层的
+    /// <see cref="CharacterContentSet.WeaponOfActor"/>（人物查装配清单、怪物查显式登记表），
+    /// 宿主不必为两类角色写两套分支。
+    /// </para>
+    /// </summary>
     private sealed class ContentWeaponStatsSource : IWeaponStatsSource
     {
         private readonly CharacterContentSet _content;
@@ -1095,13 +1104,19 @@ public sealed class CharacterSession : IDisposable
         public bool TryResolve(int definitionSlot, out WeaponStats stats)
         {
             stats = default;
-            CharacterAssemblyOf<SkillLoadout>? assembly = FindByDefinitionSlot(_content, definitionSlot);
-            if (assembly is null || assembly.Weapon is null)
+            ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
+            if (definition is null)
             {
                 return false;
             }
 
-            CharacterWeaponSpec w = assembly.Weapon;
+            CharacterWeaponSpec? weapon = _content.WeaponOfActor(definition.Id);
+            if (weapon is null)
+            {
+                return false;
+            }
+
+            CharacterWeaponSpec w = weapon;
             stats = new WeaponStats
             {
                 Damage = w.Damage,

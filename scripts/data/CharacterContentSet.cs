@@ -658,10 +658,14 @@ public sealed class CharacterContentSet
                 0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
         };
 
-        // ① 技能行按 SkillId 进字典（宿主 ISkillFactory 的输入，数据层的对外契约）。
+        // ① 技能行按 SkillId 进字典（宿主 ISkillFactory 的输入，数据层的对外契约），
+        //    同时按「包 + 槽位」登记一份（2026-11-11 合并修正：同一个 SkillId 会被多个包共享，
+        //    例如 1101 同时是 player_kit 与 test_hero_kit 的左键，它们的 WeaponId/ProjectileId 不同，
+        //    只按 SkillId 查会让后登记的包覆盖先登记的 —— 静默串味）。
         for (int i = 0; i < rows.Length; i++)
         {
             _skillRows[rows[i].SkillId] = rows[i];
+            RegisterSkillRow(loadoutId, rows[i]);
             // 技能包 = 「槽位 → SkillId」映射（宿主工厂按它逐槽组装）。
             RecordLoadoutSlot(loadoutId, rows[i].Slot, rows[i].SkillId);
 
@@ -717,14 +721,18 @@ public sealed class CharacterContentSet
                 entries[i].Slot, entries[i].Cooldown, entries[i].Mana);
 
             // 怪物/旧角色的技能行同样进字典（Kind = data），让宿主的工厂有统一的输入来源。
-            if (!_skillRows.ContainsKey(entries[i].SkillId))
-            {
-                _skillRows[entries[i].SkillId] = new CharacterSkillSpec(
-                    entries[i].SkillId, CharacterSkillSpec.KindData,
-                    string.Empty, string.Concat("skill_", entries[i].SkillId.ToString()),
-                    entries[i].Cooldown, entries[i].Mana,
-                    CharacterSkillSpecs.ToSlotNumber(entries[i].Slot));
-            }
+            // ★ 2026-11-11 合并修正：不再"按 SkillId 已存在就跳过"。同一个 SkillId 会被多个包共享
+            //   （`slime_kit` 的 1102 与 `goblin_kit` 的 1102），而后面 `RegisterMonsterKit` /
+            //   `RegisterHeroKit` 会用**真开火行**覆盖它 —— 这里写成条件写入时，查找顺序一变，
+            //   占位行就会把真行盖掉（`chosen_hero` 的左键因此变回 NullSkill）。改为两份都写，
+            //   包级行交给 `RegisterSkillRow`（它保证真行不会被占位行盖回）。
+            var placeholder = new CharacterSkillSpec(
+                entries[i].SkillId, CharacterSkillSpec.KindData,
+                string.Empty, string.Concat("skill_", entries[i].SkillId.ToString()),
+                entries[i].Cooldown, entries[i].Mana,
+                CharacterSkillSpecs.ToSlotNumber(entries[i].Slot));
+            _skillRows[entries[i].SkillId] = placeholder;
+            RegisterSkillRow(loadoutId, placeholder);
 
             // 技能包 = 「槽位 → SkillId」映射（宿主工厂按它逐槽组装）。
             RecordLoadoutSlot(loadoutId, CharacterSkillSpecs.ToSlotNumber(entries[i].Slot), entries[i].SkillId);
@@ -741,6 +749,8 @@ public sealed class CharacterContentSet
     /// </summary>
     private void BuildMonsterKits()
     {
+        // ★ 2026-11-11 合并修正：新版把 `goblin_kit` / `ogre_kit` 也收进了 `BuildMonsterArsenal()`
+        //   （真开火行）。这里只为"该分支新增的两只史莱姆"建骨架，避免覆盖掉真行。
         RegisterLoadout("slime_kit", new[]
         {
             (SkillSlot.PrimaryAttack, 1102, 1.6f, 0f),
@@ -771,32 +781,46 @@ public sealed class CharacterContentSet
     {
         // ── 怪物武器行（号段 30xx，与人物 2001..2005 分开，避免查表串味） ──
         // 数值刻意比人物低一档：小怪是消耗品，不该和玩家同一火力基线。
-        var gruntClub = new CharacterWeaponSpec("club_goblin", 3001,
+        var gruntClub = new CharacterWeaponSpec("club_goblin", 3001, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 6f, bulletSpeed: 0f, rangeMeters: 1.6f, spreadDegrees: 0f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.16f,
-            shotCooldown: 0.9f);                                              // arch-ok: 镜像 characters.xlsx/Weapons
-        var archerBow = new CharacterWeaponSpec("bow_goblin", 3002,
+            shotCooldown: 0.9f);
+        var archerBow = new CharacterWeaponSpec("bow_goblin", 3002, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 9f, bulletSpeed: 16f, rangeMeters: 14f, spreadDegrees: 3f,
             criticalChance: 0.05f, criticalMultiplier: 1.5f, projectileRadius: 0.09f,
-            shotCooldown: 1.4f);                                              // arch-ok: 镜像 characters.xlsx/Weapons
-        var ogreMaul = new CharacterWeaponSpec("maul_ogre", 3003,
+            shotCooldown: 1.4f);
+        var ogreMaul = new CharacterWeaponSpec("maul_ogre", 3003, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 22f, bulletSpeed: 0f, rangeMeters: 2.2f, spreadDegrees: 0f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.4f,
-            shotCooldown: 1.8f);                                              // arch-ok: 镜像 characters.xlsx/Weapons
-        var slimeSpit = new CharacterWeaponSpec("spit_slime", 3004,
+            shotCooldown: 1.8f);
+        var slimeSpit = new CharacterWeaponSpec("spit_slime", 3004, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 5f, bulletSpeed: 11f, rangeMeters: 9f, spreadDegrees: 6f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.13f,
-            shotCooldown: 1.6f);                                              // arch-ok: 镜像 characters.xlsx/Weapons
-        var slimeBomb = new CharacterWeaponSpec("bomb_slime", 3005,
+            shotCooldown: 1.6f);
+        var slimeBomb = new CharacterWeaponSpec("bomb_slime", 3005, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 14f, bulletSpeed: 9f, rangeMeters: 8f, spreadDegrees: 0f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.22f,
-            shotCooldown: 2.2f);                                              // arch-ok: 镜像 characters.xlsx/Weapons
+            shotCooldown: 2.2f);
 
         Assemblies.RegisterWeapon(gruntClub);
         Assemblies.RegisterWeapon(archerBow);
         Assemblies.RegisterWeapon(ogreMaul);
         Assemblies.RegisterWeapon(slimeSpit);
         Assemblies.RegisterWeapon(slimeBomb);
+
+        // ── 旧版玩家（player_hero / chosen_hero）的武器行 ──
+        // 它们没有 VariantAssembly 行（装配清单是 test_hero 系列才有的），武器只能走显式登记表。
+        // 数值镜像 characters.xlsx/Weapons 的 pistol_legacy / orb_chosen 两行。
+        var legacyPistol = new CharacterWeaponSpec("pistol_legacy", 100101, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
+            damage: 18f, bulletSpeed: 22f, rangeMeters: 24f, spreadDegrees: 1.5f,
+            criticalChance: 0.05f, criticalMultiplier: 1.75f, projectileRadius: 0.10f,
+            shotCooldown: 0.12f, pelletsPerShot: 1);
+        var chosenOrb = new CharacterWeaponSpec("orb_chosen", 100102, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
+            damage: 14f, bulletSpeed: 18f, rangeMeters: 20f, spreadDegrees: 2f,
+            criticalChance: 0.05f, criticalMultiplier: 1.75f, projectileRadius: 0.12f,
+            shotCooldown: 0.16f, pelletsPerShot: 1);
+        Assemblies.RegisterWeapon(legacyPistol);
+        Assemblies.RegisterWeapon(chosenOrb);
 
         // ── 技能包：怪物同样"左键 = 开火" ──
         // skill id 复用既有号段（1102 近战 / 1103 弓射 / 1104 重砸 / 1105 法弹），
@@ -807,6 +831,12 @@ public sealed class CharacterContentSet
         RegisterMonsterKit("slime_kit", 1102, slimeSpit, "proj_spit_slime");
         RegisterMonsterKit("slime_bomb_kit", 1104, slimeBomb, "proj_bomb_slime");
 
+        // ── 旧版玩家（player_hero / chosen_hero）的左键同样补真开火 ──
+        // 与怪物不同，它们保留五槽（冲刺/切武器/独有/交互仍走 RegisterLoadout 的占位行），
+        // 只把左键换成真 fire_projectile —— 「补一槽」而不是「重建整包」。
+        RegisterMonsterKit("player_kit", 1101, legacyPistol, "proj_pistol_legacy");
+        RegisterMonsterKit("chosen_kit", 1105, chosenOrb, "proj_orb_chosen");
+
         // ── 定义 id → 武器行 ──
         // 怪物没有 VariantAssembly 行（那是人物专用的"装配清单"），所以与武器的关联在这里显式登记。
         // 统一喂进 _actorWeapons，让「定义 → 武器」对人物和怪物只留一条查询路径
@@ -816,6 +846,8 @@ public sealed class CharacterContentSet
         _actorWeapons["ogre_brute"] = ogreMaul;
         _actorWeapons["slime_401"] = slimeSpit;
         _actorWeapons["slime_403"] = slimeBomb;
+        _actorWeapons["player_hero"] = legacyPistol;
+        _actorWeapons["chosen_hero"] = chosenOrb;
     }
 
     /// <summary>
@@ -836,16 +868,27 @@ public sealed class CharacterContentSet
             return null;
         }
 
-        // ① 人物/变体：装配清单是权威（WeaponRowId 已在解析期校验过存在性）。
-        CharacterAssemblyOf<SkillLoadout>? assembly = Assemblies.Find(definitionId);
-        if (assembly?.Weapon is not null)
+        // ★ 2026-11-11 合并 monster-arsenal → main 时补的接线：
+        //   本分支把「怪物武器行 + 左键改真开火」收成了 BuildMonsterArsenal()/RegisterMonsterKit()，
+        //   但它们此前只影响 _skillRows / _actorWeapons / Loadouts，**没有登记进变体仓库**，
+        //   于是人物（走 Assemblies.Get(variant).Weapon）查不到武器行 —— 症状是"左键永不出弹"。
+        //   这里把两条来源收成一个入口：先查显式登记表（怪物/旧版角色），再查变体清单（人物）。
+        if (_actorWeapons.TryGetValue(definitionId, out CharacterWeaponSpec? registered))
         {
-            return assembly.Weapon;
+            return registered;
         }
 
-        // ② 怪物等无变体的角色：查显式登记表。
-        return _actorWeapons.TryGetValue(definitionId, out CharacterWeaponSpec? weapon) ? weapon : null;
+        return Assemblies.Find(definitionId)?.Weapon;
     }
+
+    /// <summary>
+    /// 「角色定义 id → 武器行」的**唯一查询入口**（人物查变体清单、怪物/旧角色查显式登记表）。
+    /// <para>
+    /// <b>2026-11-11 合并注记</b>：本分支原有两个同名入口合并成一后，`BuildMonsterArsenal()` 把
+    /// <b>旧版玩家</b>（`player_hero` / `chosen_hero`）也一并收进了 `_actorWeapons` —— 它们没有
+    /// VariantAssembly 行，武器只能从这里查。漏掉它们的症状是"旧角色按左键永不出弹"。
+    /// </para>
+    /// </summary>
 
     /// <summary>
     /// 登记一个"怪物会开火"的技能包：左键槽 = <see cref="CharacterSkillSpec.KindFireProjectile"/>。
@@ -866,8 +909,11 @@ public sealed class CharacterContentSet
             weapon.Id, projectileId,
             weapon.ShotCooldown, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
 
-        // ① 技能行进字典 —— 覆盖 BuildMonsterKits 里那条 KindData 占位行。
-        _skillRows[attackSkillId] = row;
+        // ① 技能行按「技能包 + 槽位」登记（2026-11-11 合并修正）：
+        //    旧写法 `_skillRows[attackSkillId] = row` 是**以 SkillId 为键**，而 `slime_kit`/`slime_bomb_kit`
+        //    分别与 `goblin_kit`(1102) / `ogre_kit`(1104) 共用 SkillId —— 字典被后来的行覆盖，
+        //    先登记的包查出来的就是别人的武器/子弹（静默串味）。改为登记在包上，键 = (包, 槽位)。
+        RegisterSkillRow(loadoutId, row);
         RecordLoadoutSlot(loadoutId, row.Slot, attackSkillId);
 
         if (row.SuspectsWeaponProjectileConflated)
@@ -877,13 +923,45 @@ public sealed class CharacterContentSet
                 row.WeaponId, "'）：武器 id 不应兼作子弹外观 id。"));
         }
 
-        // ② 技能包重建：用真行原地替换掉 RegisterLoadout 建的 KindData 占位包
-        //    （Replace 而非重注册 —— 槽位号不变，已生成角色的 LoadoutSlot 继续有效）。
-        var skills = new ISkill[]
+        // ② 技能包重建：用真行**原地替换本槽位**，其余槽位（冲刺/切武器/独有/交互）保持原样。
+        //    2026-11-11 合并修正：旧写法把整个包替换成"只有左键"的单槽包，人物旧角色
+        //    （`player_kit` / `chosen_kit`）因此在装配后丢掉冲刺与独有技 —— 而回归用例只查数据行、
+        //    不查运行时技能包，所以静默通过。改为按槽位重建，保留五个槽。
+        //    （Replace 而非重注册 —— 槽位号不变，已生成角色的 LoadoutSlot 继续有效。）
+        RebuildLoadoutKeepingOtherSlots(loadoutId, row);
+    }
+
+    /// <summary>
+    /// 把一个技能包的某个槽位换成真技能行，**其余槽位原样保留**（缺失的槽用占位技能补齐，
+    /// 让包始终是五槽定长 —— 与 <see cref="SkillLoadout"/> 的"五固定槽"契约一致）。
+    /// </summary>
+    /// <summary>
+    /// 把一个技能包的某个槽位换成真技能行，**其余槽位原样保留**。
+    /// <para>
+    /// <b>为什么这里直接改槽表、而不是 <c>FromSkills</c> 重建整包</b>：重建会把没配的槽也填成
+    /// 占位技能，于是"哥布林没有冲刺"这条数据差异被抹平（回归用例 <c>BuiltinContent_MonsterAndPlayerShareLoadoutMechanism</c>
+    /// 就是钉这个形状的）。只替换目标槽 + <c>Replace</c> 保持槽位号不变，两边契约都不破。
+    /// </para>
+    /// </summary>
+    private void RebuildLoadoutKeepingOtherSlots(string loadoutId, in CharacterSkillSpec replaced)
+    {
+        SkillLoadout? current = Loadouts.Find(loadoutId);
+        if (current is null)
         {
-            new DataSkill(row.SkillId, row.ProjectileId, SkillSlot.PrimaryAttack,
-                row.CooldownSeconds, row.ManaCost),
-        };
+            return;
+        }
+
+        var skills = new List<ISkill>();
+        for (int i = CharacterSkillSpecs.MinSlotNumber; i <= CharacterSkillSpecs.MaxSlotNumber; i++)
+        {
+            ISkill? existing = current.Get((SkillSlot)i);
+            if (existing is not null && i != replaced.Slot)
+            {
+                skills.Add(existing);
+            }
+        }
+        skills.Add(new DataSkill(replaced.SkillId, replaced.ProjectileId, (SkillSlot)replaced.Slot,
+            replaced.CooldownSeconds, replaced.ManaCost));
         Loadouts.Replace(loadoutId, SkillLoadout.FromSkills(loadoutId, skills));
     }
 
@@ -928,8 +1006,39 @@ public sealed class CharacterContentSet
         }
 
         int skillId = table[slotNumber - CharacterSkillSpecs.MinSlotNumber];
-        return skillId != 0 && _skillRows.TryGetValue(skillId, out CharacterSkillSpec row) ? row : null;
+        if (skillId == 0)
+        {
+            return null;
+        }
+
+        // 包级行优先（同一个 SkillId 可以被多个包共享，但它们的武器/子弹可以不同）；
+        // 找不到再退回"按 SkillId 全局登记"的旧口径，保证 `RegisterLoadout` 建的占位行仍可查。
+        if (_loadoutRows.TryGetValue(LoadoutSlotKey(loadoutId, slotNumber), out CharacterSkillSpec row))
+        {
+            return row;
+        }
+        return _skillRows.TryGetValue(skillId, out CharacterSkillSpec fallback) ? fallback : null;
     }
+
+    /// <summary>把一行技能数据登记到「技能包 + 槽位」上（真开火行与占位行都走这里）。</summary>
+    private void RegisterSkillRow(string loadoutId, in CharacterSkillSpec row)
+    {
+        // 「真行」优先级高于占位行（KindData）：同一个包+槽位先由 RegisterLoadout 写占位，
+        // 再由 RegisterMonsterKit / RegisterHeroKit 用真开火行覆盖；反过来不许发生（会把真行盖回占位）。
+        string key = LoadoutSlotKey(loadoutId, row.Slot);
+        if (_loadoutRows.TryGetValue(key, out CharacterSkillSpec existing)
+            && existing.Kind != CharacterSkillSpec.KindData
+            && row.Kind == CharacterSkillSpec.KindData)
+        {
+            // 已有真行：占位行不得把它盖回 data（否则宿主的 ISkillFactory 又实例化出 NullSkill）。
+            return;
+        }
+        _loadoutRows[key] = row;
+    }
+
+    /// <summary>包级技能行的复合键（`包 id + '#' + 槽位号`；槽位号 1..5 不可能含 <c>#</c>，故无歧义）。</summary>
+    private static string LoadoutSlotKey(string loadoutId, int slotNumber) =>
+        string.Concat(loadoutId, "#", slotNumber.ToString());
 
     /// <summary>
     /// 按技能包取全部技能 id（**按槽位顺序 1..5**，留空槽为 0）。
@@ -949,6 +1058,9 @@ public sealed class CharacterContentSet
 
     /// <summary>技能包 id → 5 个槽位的 SkillId（索引 = 槽位号 - 1；0 = 该槽留空）。</summary>
     private readonly Dictionary<string, int[]> _loadoutSlots = new(StringComparer.Ordinal);
+
+    /// <summary>「技能包 + 槽位」→ 真技能行（键见 <see cref="LoadoutSlotKey"/>；真开火行在此，占位行在 <see cref="_skillRows"/>）。</summary>
+    private readonly Dictionary<string, CharacterSkillSpec> _loadoutRows = new(StringComparer.Ordinal);
 
     /// <summary>角色定义 id → 武器行（只收「没有变体行」的角色，如怪物；人物的武器在装配清单里）。</summary>
     private readonly Dictionary<string, CharacterWeaponSpec> _actorWeapons = new(StringComparer.Ordinal);

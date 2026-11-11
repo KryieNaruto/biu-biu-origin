@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -321,7 +321,7 @@ namespace BiuBiuOrigin.Tests.Characters
         /// 这里逐字段抄，不偷懒塞常数 —— 否则断言 <c>Damage &gt; 0</c> 只是在测我自己。
         /// </para>
         /// </summary>
-        internal sealed class ContentWeaponStatsSource : IWeaponStatsSource
+        public sealed class ContentWeaponStatsSource : IWeaponStatsSource
         {
             private readonly CharacterContentSet _content;
 
@@ -338,13 +338,9 @@ namespace BiuBiuOrigin.Tests.Characters
                     return false;
                 }
 
-                CharacterVariantSpec variant = _content.Assemblies.Get(definition.Id).Variant;
-                if (string.IsNullOrEmpty(variant.WeaponRowId))
-                {
-                    return false;
-                }
-
-                CharacterWeaponSpec? weapon = _content.Assemblies.FindWeapon(variant.WeaponRowId);
+                // 走数据层统一入口：人物查装配清单、怪物查显式登记表。
+                // 早先这里只走 Assemblies.Get()，怪物（没有 VariantAssembly 行）会直接抛异常。
+                CharacterWeaponSpec? weapon = _content.WeaponOfActor(definition.Id);
                 if (weapon is null)
                 {
                     return false;

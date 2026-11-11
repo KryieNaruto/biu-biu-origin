@@ -1,8 +1,8 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v20  最后更新: 2026-11-11（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）
+> 状态: v20  最后更新: 2026-11-11（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
 > 上一版: v19（§25 3D 方砖关卡：统一 6m 方砖 + 中房占屏 200% 取景）
-> 上一版: v18（P1~P4 文档/数据一致性修复：§15.5「代码 0 行」的真实前提 + §15.6 数量订正；§4.1 `data/generated/` 不存在、禁令属将来规则的现状口径；§14.5 `progression.xlsx` 不存在、地牢真源今天就是 `DungeonOptions`；`characters.xlsx` 补齐 3 个镜像独有角色使双向 parity 归零）
+> 上一版: v18（P1~P4 文档/数据一致性修复：§15.5「代码 0 行」的真实前提 + §15.6 数量订正；§4.1 `data/generated/` 不存在、禁令属将来规则的现状口径；§14.5 `progression.xlsx` 不存在、地牢真源今天就是 `DungeonOptions`；`characters.xlsx` 补齐 3 个镜像独有角色使双向 parity 归零）  维护规则: 每个任务完成后**就地覆盖更新**本文件（SOP 见 `docs/rules/07-definition-of-done.md`），禁止另建 `ARCHITECTURE_v2.md`
 > 读取顺序: 本文件 → 相关章节 → `docs/rules/01~07` → 如有代码再读对应源文件
 
 > **给第一个读到这里的人（人或 AI agent）：** 这是本工程的**唯一**架构真源。工程已从「空壳」进入 **ECS 骨架落地**阶段：`scripts/core/`（基础件 + ECS 内核）、`scripts/host/`（引擎边界）、`scripts/actor|spawn/`（首批系统族）、`tests/`（63 用例）、`native/`（GDExtension 骨架）均已建立；`data/`（Excel 数据层）仍待落地。各节仍按**四段式**写：`现状 / 目标 / 约束 / 下一步`。看到「待落地」不代表没想清楚，而是**已定好形状、只等第一个任务去填**。
@@ -1230,6 +1230,7 @@ FitToViewport(host.Size);   // clamp(min(可用宽/格数, 可用高/格数), �
 | 2026-11-09 | v12 | **「抽象没贯彻到底」全面体检 + 契约硬规则** | 用户发现「只有人物有模型，怪物/武器/子弹连字段都没有」并质问抽象为何没贯彻。**诊断**：抽象**不缺**，断的是"谁兑现"——`View`+`ViewAppearance` 组件与整套桥接都在且设计正确，但全项目唯一的外观注册调用只在 `CharacterSession.cs:308`（人物一条路）。**最值钱的证据链**：`combat.xlsx` 26 行全填 `VisualPack` → 校验器 4553 项全过（连磁盘文件都存在）→ `scripts/` 里运行期读取点 **= 0**。数据填满、校验通过、一个都不读。**为什么既有防线全没拦住**：编译器（组件合法只是没人 Set）、守卫 GS001~007（只查文件位置）、356 个测试（只测局部行为）、校验器（只验数据对不对不验有没有人用）、代码评审（单看每处都对，缺口在跨文件接缝）——**共同特征：每个局部都对，整体是断的**。**整改**：① 渲染接线收敛到唯一入口 `ContentSpawner.FillAppearanceBySlot`，三条产物路径（弹/人/特效）无条件经过；② 修掉真实陷阱——`VisualSlot` 默认 `0` 但 `0` 是合法外观号（"忘了配"与"配成第 0 号"运行期同义），改为显式哨兵 `UnresolvedVisualSlot = -1`；③ 新增 `AppearanceCoverageTests` 两条用例钉住"三种产物组件齐备"与"未配置仍带组件且可断言"；④ **规则升格为硬约束**：`docs/rules/03` 新增 §3.4「概念的唯一定义权」+ §6.1「契约完备四问」，`AGENTS.md` 规则5 判据扩充 + 红线新增第 11~15 条，四条硬规则 A单一契约 / B齐备原则 / C消费闭合 / D成员闭合。**如实说明（未修，已登记 §17.11.4）**：子弹仍有 4 套平行组件集合、`WeaponState` 死组件致生产与测试跑两条管线、`WeaponAimKind`(11)/`ProjectileHitPolicy`(8) 零消费者、`EcsObjectFactory.OnExpire` 静默吞 `Explode`/`Inherit`、`FireProjectileSkill.cs:202` 硬编码 `DamageType.Kinetic`、武器/子弹在 3D 里仍不渲染。测试 356 通过（另 3 条 `HeroAssembly_*` 是既有失败，与本次无关） | `scripts/combat/Factory/ContentSpawner.cs`、`scripts/core/Content/ObjectArchetype.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/core/Content/TagFamily.cs`、`tests/Content/Factory/AppearanceCoverageTests.cs`、`docs/rules/03-abstract-first.md`、`AGENTS.md`、`docs/architecture/ARCHITECTURE.md` |
 
 | 2026-11-09 | v11 | **2D 自绘图随窗口自动缩放（§7.5.2）** | 用户反馈「拖动窗口渲染画面仍然不变大变小」，且是用 `DungeonMap2D` 场景测的——**上一版只修了视口，没修画在视口里的 2D 内容**。① 根因：地图由 `DungeonMap2DView`（`Node2D`）逐格 `DrawRect` 画在 `ScrollContainer` 里，格子边长固定 `16px`；`Node2D` 没有布局尺寸，`ScrollContainer` 只能拿 `GetRect()` 当内容大小 → **图放大就撑大滚动区，永远刚好装下，既缩不小也放不大**。② 修复：新增 `FitToViewport(available)`，**用父容器自身的 `Size`**（它才是真正的可视窗口）算格子像素，`clamp(min(可用宽/格数, 可用高/格数), 2, MaxCellPixels=40)`；在 `_Process` 里轮询而非订阅信号（尺寸变化不保证发可用信号），仅一次比较 + 极少次 `QueueRedraw`。③ 交互配套：滑条一动即置 `AutoFit=false`（用户接管），自动值用 `SetValueNoSignal` 回填滑条，避免「回填又触发一次用户改动」的循环。④ **探针** `tools/probes/dungeon_map_autofit_probe.gd` 断言「四种窗口尺寸下都装得下」+「大窗口格子必大于小窗口」：实测 14.64 → 24.29 → 30.71 → 37.14 px 全部通过；**撤掉改动后格子恒为 16.00px、探针 2 个失败**，证明它测的是真行为。守卫 `0/0`，测试 `357/357`。**经验**：视口修好 ≠ 内容跟着变；`Node2D` 放进 `ScrollContainer` 时必须显式指定滚动区尺寸，否则内容与滚动区互相撑大，永远看不到「装下」以外的状态。 | `scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/DungeonMap2DPanel.cs`、`tools/probes/dungeon_map_autofit_probe.gd`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-09 | v11 | **技能行三件套补齐：怪物与旧版角色从「永不开火」到真能开火**（§15.4.1） | **用户要的「最基础的一套测试组件」落地**：人物有默认技能+武器、怪物有默认技能+武器、武器有默认子弹，三条链路各自打通且端到端可测。**根因（本工程最贵的一类静默失效）**：`SkillLoads` 的「骨架级」（`RegisterLoadout`）与「技能行级」（`Kind`/`WeaponId`/`ProjectileId`）是两级数据，而 `Kind→实现类` 的绑定**只发生在** `ContentSkillFactory`，数据层刻意不 `using Game.Skill`（规则1/4）故**无法自查**「这行没有 Kind」。于是 `player_hero`/`chosen_hero`/3 只怪物共 5 个角色的左键**全是 `Kind=data` 占位 → `NullSkill`**：冷却正常走完、`SkillState` 显示技能已施放、`CanCast` 全绿，**但一颗子弹都不出**，不报错、不掉帧、不崩溃，编译与 `check_architecture.ps1` 均发现不了。① **数据层**：新增 `CharacterContentSet.BuildMonsterArsenal()` 统一改写这 5 个角色的左键为 `fire_projectile` + 真武器行 + 子弹 id；`RegisterMonsterKit` 改为**只替换左键槽、逐槽原样保留其余槽位**（同一段代码既补五槽玩家也补单槽怪物，不假设该有几个槽）；新增 `WeaponOfActor(definitionId)` 作为「定义→武器」**唯一入口**（有 `VariantAssembly` 行走装配清单，其余查 `_actorWeapons` 登记表）。② **宿主侧**：`ContentWeaponStatsSource.TryResolve` 与测试桩同步改走 `WeaponOfActor` —— 旧写法对怪物调 `Assemblies.Get()` 会**直接抛异常**。③ **踩到的真坑（写进 §15.4.1 约定）**：`BuildMonsterArsenal()` **必须在 `BuildHeroV1()` 之前**调用，后者末尾的 `Assemblies.Resolve()` 会把武器行解析进变体视图，之后再 `RegisterWeapon` 让解析结果整体作废，症状是**全部**依赖变体查询的用例同时报「已解析的变体：〈尚未解析〉」（实测 **73 条**用例一起挂）。④ **近战怪（`goblin_grunt` 短棍 / `ogre_brute` 巨槌）刻意保留武器行、只把 `ProjectileId` 留空 + `BulletSpeed=0`**：让「武器→子弹**可空**（近战）」与「武器→子弹**漏配**（bug）」能被**分别断言**，而不是混在一条 null 检查里。⑤ **数据同步**：`characters.xlsx` Weapons 表补 5 行（100101 `pistol_legacy` / 100102 `orb_chosen` / 100201 `club_goblin` / 100202 `bow_goblin` / 100203 `maul_ogre`）+ SkillLoads 5 条左键行改写，保持 xlsx ↔ C# 镜像。⑥ **新增 `tests/Characters/MonsterArsenalTests.cs`（14 例）**：每只怪左键必须是 `FireProjectileSkill` 而非 `NullSkill`、远程怪必有子弹/近战怪必显式为空、武器 id 与数字主键全局唯一、`WeaponOfActor` 玩家怪物同一入口、**基础场景**（英雄 + 哥布林弓手同场装配出实体、阵营正确、各带真 `WeaponStats` 且数值逐字段对回数据行）。**测试 357 → 374 全绿**，守卫 0 error / 0 warning。**注意**：怪物现在有枪有子弹有伤害，但**还没有人会扣扳机**（`AiIntentSource` 未落地，见 §15.7 ③）。 | `docs/architecture/ARCHITECTURE.md`、`scripts/data/CharacterContentSet.cs`、`scripts/host/CharacterSession.cs`、`data/excel/characters.xlsx`、`tests/Characters/MonsterArsenalTests.cs`、`tests/Characters/HeroIntegrationTests.cs` |
 | 2026-11-09 | v9 | **调参面板：数值控件换成可左右拖动的滑块** | 用户原话「数值改为左右拖动的滑块」。① `SpinBox` 只能点箭头/键盘输入，调参时视线在图、手要找小箭头，频繁打断看图；20 根控件全部换成 **`HSlider` + 定宽数值标签**（标签固定宽度，拖动时位数变化不让整列跳动），在地图旁边既能拖又能随时看到当前值。② 节流 `RebuildDebounceMs` **90 ms → 30 ms**：原值是给「点箭头一次跳一格」定的，连续拖动下明显发黏；实测重算平均 0.57 ms、稳态最差 8.92 ms（仍 < 一帧 16.6 ms），故可放宽到几乎每帧都算。③ **无头可验证**：自检新增 `sliders=` / `spinBoxes=` 计数并断言 `spinBoxes==0` —— 数的是场景树里真实存在的节点类型，不是「我写了 AddSlider 所以它是滑块」。实际结果 `sliders=20 spinBoxes=0`，并用临时探针验证「改值 → 6 帧内地图重画 `mapChanged=True`」链路通（探针已删除，不留诊断代码）。守卫 0 error | `docs/architecture/ARCHITECTURE.md`、`scripts/host/debug/DungeonMap2DPanel.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs` |
 | 2026-11-07 | v8 | **物件随机生成（§14.9）+ 2D 图例带色** | 在 2D 栅格地图之上加一层**物件生成**，并修掉 2D 视图「图例没颜色」的体验缺陷。① **四类物件 = 四种放置规则**：`DungeonProp`（多格矩形 + `Kind` + `Variant`）、`DungeonPropConfig`（数量/尺寸/离墙，`With()` 派生 + `Validate()`）、`DungeonPropPlanner.Populate(in map, seed, cfg)` → **新地图**（`readonly struct` 值语义，原图不动）。顺序 **建筑 → 不可破坏 → 可破坏 → 奖励**（大件优先，否则大建筑被小物件饿死）；**可破坏在连通性上等同墙**（没子弹的玩家打不烂箱子），**奖励不挡路**（踩过去就捡）。② **两个真 bug**：(a) 四个阶段各建一张 `blocked` 掩码 ⇒ 建筑占的格在摆奖励时「看不见」，奖励可叠在建筑上、连通性检查拿的是残缺掩码；改为**一张掩码贯穿全部阶段**。(b) 校验器把 `Reward` 也算挡路 ⇒ 正常地图被判「堵死通路」；改为生成器与校验器**共用同一口径**。③ **离墙格数是「尽量」**：小房间两边各留 1 格后只剩 1 格，`TryPickOrigin` 逐格退让 `WallClearance→0`；房间边长 < `BuildingMinRoomSide` 直接不摆建筑（与其检验事后拒绝，不如挑选时排除）。④ **2D 视图**：图例从一行纯文字改为**每项先画真颜色色块再写名字**（色块取自 `DungeonRoomStyleSet`，换 `.tres` 自动同步）；四类物件用**形状**区分（建筑整块铺满+描边 / 奖励菱形 / 可破坏圆点 / 不可破坏小方块）；面板新增 6 根物件滑条；自检输出追加 `props(B/R/b/o)` 计数。⑤ **验收**：`dungeon_check --props --seeds 500` → 地图 500/500、建筑 5.65·奖励 5.80·可破坏 11.85·不可破坏 7.50、**堵路 0 / 压门 0 / 压非地面 0**；headless 自检 `props(B=26 R=6 b=12 o=8)`。守卫 0 error / 0 warning | `docs/architecture/ARCHITECTURE.md`、`scripts/spawn/rooms/{DungeonProp,DungeonPropConfig,DungeonPropPlanner,DungeonMap}.cs`、`scripts/host/debug/{DungeonMap2DView,DungeonMap2DPanel,DungeonMap2DDebugScene}.cs`、`tools/dungeon_check/{PropCheck.cs,DungeonCheck.csproj,Program.cs}` |
 | 2026-11-09 | v8 | **数值包跨层校验 + 窗口缩放修复** | ① **Excel 校验器新增「同一 PackId 不能跨层」**（§4.3.1）：运行期 `StatPackageRepository` 以 PackId 为唯一键，同 id 写两层会构造出两个同 id `StatPackageLayer`，注册时抛「数值包 id 重复」——这是**数据表达不了的形状**，必须在建表期拦下。`validate_statpacks()` 记录 (Layer, 行号)，冲突时报「已作为 X 层出现在第 N 行」并建议拆成 `hero_base`/`hero_growth`。现有 31 个包全合规（0 跨层），属预防性约束；注入测试 4/4 双向往返通过（该报的报、不该报的不报）。**刻意不改运行期键**为 `(PackId, Layer)`——那要同时改 `Compose`/`Find`/`GetLayerValue`，收益不抵成本。② **修「拖动窗口不改变渲染画面」**（§7.5.1）：`window/stretch/mode` 由 `canvas_items` 改为 `disabled`，补 `viewport_width/height=1600×900`、`resizable=true`。根因：`canvas_items` 把内容渲染到**固定基准分辨率**，未显式指定时回落引擎默认 **1152×648**，故窗口怎么拖 3D 视口都恒为 1152×648。**这类 bug 编译/日志/守卫全发现不了**，故新增只读探针 `tools/probes/viewport_resize_probe.gd` 实测对照：旧配置 **4/4 失败**（视口锁死 1152×648），新配置 **4/4 通过**（视口 == 窗口）。相机 `KeepAspect=Height` 本就正确，非病因。 | `tools/data_pipeline/validate_content_xlsx.py`、`project.godot`、`tools/probes/viewport_resize_probe.gd`、`docs/architecture/ARCHITECTURE.md` |
@@ -1764,6 +1765,41 @@ Final(stat) = Base[stat](绝对值) + Growth[stat] + Equipment[stat] + Buff[stat
 
 **施放门控（`SkillCastSystem`）**：`意图 → 选槽（IntentRules 优先级）→ CanCast → Cast → 扣法力 → 起冷却`，**每帧只消费一个槽**（防止一帧内 Shift+R 双触发）。失败原因写进 `SkillState.LastFailure`（NoSkill/Cooldown/NoMana/TargetInvalid/Forbidden），HUD 与音效据此反馈——**失败也是数据**。
 
+#### 15.4.1 技能行三件套：`Kind` / `WeaponId` / `ProjectileId`（2026-11-09 补齐）
+
+技能包数据有 **两级**，混淆它们是本工程最贵的一类静默失效：
+
+| 级 | 载体 | 提供什么 | 漏了会怎样 |
+|---|---|---|---|
+| 骨架 | `RegisterLoadout(id, (槽位, 技能id, 冷却, 法力)[])` | 五槽位置与技能 id | 该槽为空 |
+| **技能行** | `SkillLoads` 表 / `_skillRows[skillId]` | `Kind` + `WeaponId` + `ProjectileId` | **整包退化成 `NullSkill`** |
+
+`Kind` → 实现的绑定**只发生在** `scripts/host/composition/ContentSkillFactory.cs`（`fire_projectile→FireProjectileSkill`、`dash→DashSkill`、其余→`NullSkill`）。数据层刻意不 `using Game.Skill`（规则 1/4），所以它**无法**自己发现"这条行没有 Kind"：
+
+> **症状**：冷却正常走完、`SkillState` 显示技能"放出来了"、`CanCast` 全绿 —— 但**一颗子弹都不出**。
+> 不报错、不掉帧、不崩溃，编译与 `check_architecture.ps1` 都发现不了。
+
+**修复形状（2026-11-09）**：`CharacterContentSet.BuildMonsterArsenal()` 对**旧版角色（`player_hero`/`chosen_hero`）与全部怪物**统一改写左键槽为 `Kind=fire_projectile` + 真 `WeaponId` + `ProjectileId`，走的是与 `BuildHeroV1` 那批新变体**同一条** `RegisterMonsterKit → ContentSkillFactory → FireProjectileSkill` 路径（**系统代码 0 行改动**，规则 7）。
+
+`RegisterMonsterKit` 只**替换左键槽、原样保留其余槽位**，因此同一段代码既能补五槽玩家也能补单槽怪物，不假设"该有几个槽"。
+
+| 角色 | 武器行 | 数字主键 | 左键 `ProjectileId` |
+|---|---|---|---|
+| `player_hero` | `pistol_legacy` | 100101 | `proj_pistol_legacy` |
+| `chosen_hero` | `orb_chosen` | 100102 | `proj_orb_chosen` |
+| `goblin_grunt` | `club_goblin` | 100201 | **空 = 近战，不出抛射物** |
+| `goblin_archer` | `bow_goblin` | 100202 | `proj_arrow_goblin` |
+| `ogre_brute` | `maul_ogre` | 100203 | **空 = 近战，不出抛射物** |
+
+**两个必须守住的顺序/形状约定**：
+
+1. **`BuildMonsterArsenal()` 必须在 `BuildHeroV1()` 之前调用**。后者末尾执行 `Assemblies.Resolve()`，把武器行解析成变体视图；之后再 `RegisterWeapon` 会让已解析结果整体作废，症状是**全部**依赖变体查询的用例报「已解析的变体：〈尚未解析〉」（本次实测 73 条用例同时失败）。
+2. **近战武器仍要有武器行**，只是 `ProjectileId` 为空 + `BulletSpeed=0`。这让"武器→子弹**可空**（近战）"与"武器→子弹**漏配**（bug）"能被分别断言，而不是混在一条 `null` 检查里。
+
+**武器行统一入口**：`CharacterContentSet.WeaponOfActor(definitionId)` —— ① 有 `VariantAssembly` 行的角色（`test_hero*` 那批）走装配清单；② 其余（旧角色 + 怪物）查 `_actorWeapons` 显式登记表。宿主 `IWeaponStatsSource` 与测试都只调这一个方法；**不允许**再对怪物调 `Assemblies.Get()`（会直接抛异常）。漏注武器来源时 `ActorAssemblySystem` 会计入 `WeaponSourceMissingCount` 而不是静默给零。
+
+**回归钉**：`tests/Characters/MonsterArsenalTests.cs`（14 条）钉住 ① 每只怪左键是真 `FireProjectileSkill` 而非 `NullSkill` ② 远程怪必有子弹、近战怪必显式为空 ③ 武器 id/数字主键全局唯一 ④ `WeaponOfActor` 对玩家与怪物同一入口 ⑤ **基础场景**：英雄 + 哥布林弓手在同一 `World` 里各自装配出实体、各自带真 `WeaponStats`。
+
 ### 15.5 策划怎么改（需求②）
 
 ```text
@@ -1795,9 +1831,10 @@ data/excel/characters.xlsx
 
 | 我想做 | 要改的文件 | 数量 |
 |---|---|---|
-| 加一个怪物（换血换速换技能） | `characters.xlsx`（Characters + StatPacks + SkillLoads 各加行）**+ `CharacterContentSet.cs` 镜像同步**（见 §15.5 的前提说明） | **2**（系统代码 0 行） |
+| 加一个怪物（换血换速换技能） | `characters.xlsx`（Characters + StatPacks + SkillLoads 各加行）**+ 给它的左键配武器行**（见 15.4.1）**+ `CharacterContentSet.cs` 镜像同步**（见 §15.5 的前提说明） | **2**（系统代码 0 行） |
+| 给一只怪换把枪 | `characters.xlsx`（Weapons 加/改一行 + SkillLoads 左键改 `WeaponId`）+ 镜像同步 | **2**（系统代码 0 行） |
 | 加一个玩家角色 | 同上（`chosen_hero` 就是现成例子：数值包 + 技能包不同，系统代码 0 行） | **2**（系统代码 0 行） |
-| 加一个新技能行为 | 1 个 `ISkill` 实现（`scripts/skill/`）+ xlsx 里引用它的 `SkillId` | **2** |
+| 加一个新技能行为 | 1 个 `ISkill` 实现（`scripts/skill/`）+ `ContentSkillFactory` 里加一条 `kind` 分支（+ xlsx 引用它的 `SkillId`，属数据不属代码） | **2** |
 | 让怪物会用技能（接 AI） | 1 个 `IIntentSource` 实现（宿主构造时传入） | **1** |
 | 夺舍怪物 | 0（生成/改造时传 `ControlOverride` + `TeamOverride`） | **0** |
 
@@ -1811,11 +1848,12 @@ data/excel/characters.xlsx
 ③ 技能**不得**在 `Cast` 里 `World.Create/Destroy`，只能走 `ICommandSink`（帧末统一提交，J5）；
 ④ 加角色/加技能**不得**改 `ActorAssemblySystem` 或 `SkillCastSystem`——改不动它们才是抽象成功的标志。
 
-**下一步**：① 五个技能的真实实现（冲刺位移、射击出弹、切武器、独有技、交互），替换 `DataSkill` 占位；
+**下一步**：① ~~五个技能的真实实现（射击出弹）~~（射击已落地，见 15.4.1；冲刺/切武器/独有/交互仍为 `DataSkill`）；
 ② xlsx→`data/generated/` 生成器 + 加载校验（`CharacterContentSet` 改为读生成物）；
-③ AI 意图源（`scripts/actor/` 的 `AiIntentSource`），让怪物真正用上自己的技能包；
+③ **AI 意图源**（`scripts/actor/` 的 `AiIntentSource`）—— 怪物现在**有枪、有子弹、有伤害**，但还没人会扣扳机，这是下一块；
 ④ 数值快照查询入口（`StatsOf(actorId)` 目前返回 `null`），供技能计算伤害与 HUD 显示；
-⑤ 升级/装备/增益对 Growth/Equipment/Buff 层的写入路径。
+⑤ 升级/装备/增益对 Growth/Equipment/Buff 层的写入路径；
+⑥ `validate_content_xlsx.py` 对齐 `characters.xlsx` 现有 6 张新 Sheet 与 `Kind`/`WeaponId`/`ProjectileId` 三列（当前基线 5 条历史报错，与本次无关）。
 
 ---
 
