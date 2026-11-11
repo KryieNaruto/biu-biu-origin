@@ -92,12 +92,16 @@ public sealed class DungeonMaterialSet
     private readonly StandardMaterial3D?[] _floorByCategory;
     private readonly float _emissiveEnergy;
     private readonly Color _doorColor;
+    private readonly bool _unshaded;
 
     /// <summary>棋盘格明暗系数。</summary>
     public float CheckerShade { get; }
 
     /// <summary>地面自发光强度（方砖视图的兜底材质共用同一个强度）。</summary>
     public float Emissive => _emissiveEnergy;
+
+    /// <summary>是否无光照（此时所有材质都是 <see cref="BaseMaterial3D.ShadingModeEnum.Unshaded"/>）。</summary>
+    public bool Unshaded => _unshaded;
 
     /// <summary>墙体材质。</summary>
     public StandardMaterial3D WallMaterial { get; }
@@ -113,7 +117,8 @@ public sealed class DungeonMaterialSet
     /// <param name="emissiveEnergy">自发光强度（0..1）。</param>
     /// <param name="checkerShade">棋盘格明暗系数（一般 &lt; 1 表示稍暗）。</param>
     /// <param name="voidColor">空隙地面颜色。</param>
-    public DungeonMaterialSet(DungeonRoomStyleSet styles, float emissiveEnergy, float checkerShade, Color voidColor)
+    /// <param name="unshaded">是否关掉光照（全部材质改为不受光，颜色按原值输出）。</param>
+    public DungeonMaterialSet(DungeonRoomStyleSet styles, float emissiveEnergy, float checkerShade, Color voidColor, bool unshaded = false)
     {
         if (styles is null)
         {
@@ -121,19 +126,22 @@ public sealed class DungeonMaterialSet
         }
         _emissiveEnergy = emissiveEnergy;
         CheckerShade = checkerShade;
+        _unshaded = unshaded;
 
         int categories = Enum.GetValues<RoomCategory>().Length;
         _floorByCategory = new StandardMaterial3D?[categories];
         for (int i = 0; i < categories; i++)
         {
             DungeonRoomStyle style = styles.Get((RoomCategory)i);
-            _floorByCategory[i] = CreateSurface(style.FloorColor, _emissiveEnergy * CheckerShade);
+            // 无光照时不再叠棋盘暗格：那层暗格是为了在光照下区分相邻格，关灯后再乘一次会让地面变成两种颜色。
+            _floorByCategory[i] = CreateSurface(style.FloorColor, _unshaded ? 0f : _emissiveEnergy * CheckerShade, _unshaded);
         }
 
         DungeonRoomStyle wallRef = styles.Get(RoomCategory.Undecided);
-        WallMaterial = CreateSurface(wallRef.WallColor, _emissiveEnergy);
-        _doorColor = wallRef.WallColor.Lightened(DoorColorLightening);        DoorMaterial = CreateSurface(_doorColor, _emissiveEnergy);
-        VoidMaterial = CreateSurface(voidColor, 0f);
+        WallMaterial = CreateSurface(wallRef.WallColor, _emissiveEnergy, _unshaded);
+        _doorColor = wallRef.WallColor.Lightened(DoorColorLightening);
+        DoorMaterial = CreateSurface(_doorColor, _emissiveEnergy, _unshaded);
+        VoidMaterial = CreateSurface(voidColor, 0f, _unshaded);
     }
 
     /// <summary>门板颜色相对墙色的提亮量（0 = 与墙同色；1 = 全白）。</summary>
@@ -152,13 +160,22 @@ public sealed class DungeonMaterialSet
         {
             return material;
         }
-        return CreateSurface(floorColor, _emissiveEnergy);
+        return CreateSurface(floorColor, _emissiveEnergy, _unshaded);
     }
 
-    /// <summary>构造一份逐面显示的自发光材质。</summary>
+    /// <summary>
+    /// 构造一份逐面显示的材质。
+    /// <para>
+    /// <b>无光照模式（<paramref name="unshaded"/> = true）</b>：走 <see cref="BaseMaterial3D.ShadingModeEnum.Unshaded"/>，
+    /// 像素颜色 = <c>AlbedoColor</c> 原值，不乘任何光照、不吃阴影、也不因朝向不同而变暗。
+    /// 这时 <paramref name="emissive"/> 无意义（无光照下自发光与反照率同义），刻意忽略它，
+    /// 避免「调了自发光强度却看不出变化」这种静默失效。
+    /// </para>
+    /// </summary>
     /// <param name="color">颜色。</param>
-    /// <param name="emissive">自发光强度（0 = 纯漫反射）。</param>
-    public static StandardMaterial3D CreateSurface(Color color, float emissive)
+    /// <param name="emissive">自发光强度（0 = 纯漫反射）。无光照模式下忽略。</param>
+    /// <param name="unshaded">是否不受光照。</param>
+    public static StandardMaterial3D CreateSurface(Color color, float emissive, bool unshaded = false)
     {
         StandardMaterial3D material = new StandardMaterial3D
         {
@@ -166,6 +183,11 @@ public sealed class DungeonMaterialSet
             Roughness = SurfaceRoughness,
             Metallic = 0f,
         };
+        if (unshaded)
+        {
+            material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+            return material;
+        }
         if (emissive > 0f)
         {
             material.EmissionEnabled = true;

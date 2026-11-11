@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v29  最后更新: 2026-11-12（**§24.12.3 构建描述回归 CMakeLists**：收尾时发现 `mksteps.py` 写在 `build/` 里而 `.gitignore:164` 忽略该目录 —— 它是仓库外孤本、被我清理时删掉了；同时发现 `dbghelp.lib` / `/DEBUG` 靠往生成脚本上打补丁是无效的（`cmake -E vs_link_exe` 会重新合成 link 命令行，拼接内容被静默丢弃），二者现都放回 `CMakeLists.txt`。另修渲染端 `md.meshDraws[p.mesh]` → `[pi]`）
+> 状态: v30  最后更新: 2026-11-12（**§25.8 无光照模式：只保留模型/材质本身颜色**：用户要求「去掉当前场景的所有光照，只保留原始模型颜色」。落地为开关 `DungeonOptions.LightingDisabled`（默认 true）——`ApplyEnvironment` 把环境光/反射源设为 Disabled、**太阳节点从场景树移除**、所有材质改走 `ShadingModeEnum.Unshaded`（像素 = `AlbedoColor` 原值）；同一开关下发到 `GameViewOptions`，角色/准星/子弹一起关。像素验证：同一棋盘同相机，开灯 2035 种颜色，关灯 **3 种**。）
+> 上一版: v29  最后更新: 2026-11-12（**§24.12.3 构建描述回归 CMakeLists**：收尾时发现 `mksteps.py` 写在 `build/` 里而 `.gitignore:164` 忽略该目录 —— 它是仓库外孤本、被我清理时删掉了；同时发现 `dbghelp.lib` / `/DEBUG` 靠往生成脚本上打补丁是无效的（`cmake -E vs_link_exe` 会重新合成 link 命令行，拼接内容被静默丢弃），二者现都放回 `CMakeLists.txt`。另修渲染端 `md.meshDraws[p.mesh]` → `[pi]`）
 > 状态: v28  最后更新: 2026-11-12（**§24.12 3D 素材查看器：滚轮「最大值」+ Anne.glb 斧头/人物比例**：用户报「滚轮仍然有最大值！导致我的模型显示不全」「Anne.glb 为什么斧头这么小，人物这么巨大」。① 「滚轮有最大值」**不是灵敏度问题而是近平面裁剪**——`zNear = distance_*0.01` 跟着距离一起变大，滚到最远（`radius_*40`）时 `zNear=0.4` 而模型半径 1，整个模型 40% 被裁掉；远限抬到 `radius_*200`、`zNear` 下限压到 `1e-4`，实测 `nearGap=197.0000` `farRatio=200.00`。② 斧头/人物**不是大小不同而是两套坐标系**：`Weapon_DoubleAxe` 无 skin、父链带 `scale=100`（行列式≈1e6），`Cube.117` 有 skin、顶点已在 IBM 空间；新增 `ModelData::meshDraws` 按网格求世界矩阵，蒙皮网格默认单位阵并用 `SkinnedBindScale()` 实测比例兜底，非蒙皮网格挂在骨骼下时按行列式比折回骨骼空间，归一化基准取**蒙皮网格**尺寸，且**蒙皮标记必须单独走一趟**（否则 mesh0 的斧头在 mesh1 被标记前就下结论）。实测 `ratio=0.4425`（双刃斧占人体 44%，合理）。③ 修掉两个静默坑：`BuildMeshDraws` 曾写在 `cgltf_free` 之后（读已释放内存）、`meshDraws` 改为逐 primitive 后渲染端仍用 `p.mesh` 索引。④ **本轮最重要的发现**：`step1.bat` 只有 8 条 `cl.exe`，19 个编译单元里 `gltf_loader.cpp` 等 **11 个从未被编译**，`lib.exe` 拿旧 `.obj` 重新打包仍打印 `ALLDONE` —— 前十几轮自检白跑；现由 `build/mksteps.py` 从 `ninja -t commands` 生成，并给每条命令加 `errorlevel` 门禁。自检 **7/7**，全套 `CODE=0`）
 > 状态: v27  最后更新: 2026-11-12（**§24.11 3D 素材查看器：四元数自由旋转 + 无阈值缩放 + 动画几何自检**：用户报「视角旋转有阈值！缩放有阈值。使用四元数，360 度自由旋转」与「动画有了，但模型极度扭曲」。① 相机改为**两颗四元数分开累积** `World = pitchQ * yawQ`（yaw 绕世界 +Y 只由左右拖改、pitch 绕世界 +X 只由上下拖改），`Clamp()` 只夹距离、角度一格不夹 → 旧版「pitch 夹 ±83° 拖到头就停」的阈值消失，实测 40 次 20px 上下拖 `pitchJump=[10.000..10.000]`、`tilt=1.71e-06`、`reverseDiff=3.58e-07`；复合顺序**必须是 `pitchQ * yawQ`**（另一种顺序实测把 `up.x` 推到 0.56，画面被拧歪）；② 缩放删掉 `0.125` 量子累加器——它把触控板的 `0.01` 增量**逐个丢弃**，正是阈值来源；改为按原值指数缩放（`stepRatio=2.0000`，无平台）；③ `--selftest-anim` 增加**蒙皮后顶点几何**判定（`edgeRatio≈1.0` / `nan=0` / `bboxSize`），不再只比矩阵；④ 记录三个**测试脚手架**假失败根因（`io.MouseDelta` 被 ImGui 重算、`PitchDegrees()` 非线性、可逆性基线取错位置）与 `all.bat` 的**假成功**（多行 `cl.exe` 只看最后一行返回码 → 打了 `ALLDONE` 却仍是旧二进制，本轮曾因此白跑近十轮自检）。自检 5/5，全套 `CODE=0`，守卫 `errors=0`）
 > 状态: v26  最后更新: 2026-11-12（**t12 冲刺静默失效结清**：`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，而 `SkillLoads` 有 7 行 `Kind=dash` —— `DashSkill.CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立，**按 Shift 永远冲不起来**，且 build/test/guard/validator 四道门全绿（`0` 同时表示「合法值」与「未配置」，红线 15）。修法三处：① `player_base` 补 `2.2 / 0.18`（生成器 + C# 镜像两边同步，parity 逐值钉住）；② 新增 `validate_dash_kit_stats`（`Kind=dash` ⇒ 使用者数值包必须有这两行且 > 0）；③ 新增 `DashLoadoutRegressionTests` 直接断言「真实装配后 CanCast 为 true 且位移 > 0」；检查数 6079 → **6102**、用例 508 → **510**。同轮踩到并修掉两个"我以为"（把 `VariantAssembly` 当使用者全集；按对象类型而非 `Kind` 扫角色）。详见 §26.9-11。
@@ -2452,6 +2453,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 | 2026-11-11 | v18 | **2D 地图图例搬到右侧 + 字号 11→20（§7.5.2 ④）** | 用户反馈「标注字太小」「不要放到底部，放到地图右侧，那里空了一大片」。图例由「地图下方三行横排、字号 11、按『一字≈字号』估宽」改为「**地图右侧竖排一列**（分组标题 + 一项一行 + 统计行）、字号 `DebugUiStyle.FontLegend` = 20、列宽按字体实测」；`FitToViewport` **横向让出图例列**，否则图例被裁且逼出横向滚动条；底板改不透明深底（半透明版实测整列亮度仅 51/255）；场景自检新增 `legend[rightOfMap=… inside=…]` 断言。**验证**：1600×900 / 1920×1080 自检 `rightOfMap=True inside=True`、`legendFont=20`；像素量测 20 段文字行全落在右侧列内、行高 20–22px；`dungeon_map_autofit_probe.gd` 4/4 通过；`dotnet build` 0 错 0 警；架构守卫 errors=0 | `scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/DungeonMap2DPanel.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs`、`scripts/host/ui/DebugUiStyle.cs`、`docs/modules/地编/README.md` |
 | 2026-11-12 | v25 | **枚举族「登记了却没校验」根治 + 元检查防复发（§26.9-7）** | **`characters.xlsx/SkillLoads.Kind` 的表头写着 `enum:SkillKind`，校验器 `ENUMS["SkillKind"]` 却只有 `data`/`fire_projectile`（漏 `dash`），而表里 7 行真的是 `dash`、运行期 `ContentSkillFactory.KindDash` 也真的实现了它 —— 校验器却一路 `OK: 5380` 全绿**。根因不是「白名单写错」，而是 **`validate_skillloads` 从没对 `Kind` 列调用过 `as_enum`：白名单对不对根本不影响结果，因为它压根没被读过**（红线 14；与 t10 的 `ShotCooldown` 表头那句同形）。运行期症状沉默：未知 Kind 落成 `NullSkill`，只进 `skipped`，表现是「这个槽按下去没反应」。① 补 `dash` + 真接上 `as_enum`；② 顺带扫出 `StatId`（`ENUMS` 里是恒空的 `[]`，真实白名单是另一份 `STAT_IDS`，且 `validate_statpacks` 连成功路径都没 `report.ok()` 计数）与 `TagTier`（确走运行期绑定器另一条路径，登记 `ENUM_FAMILY_ALTERNATE_PATH` 并写明出处）；③ **新增元检查 `check_enum_wiring`**：`ast` 数 `as_enum` 调用点（**不用 grep**——grep 分不清定义与使用、注释掉照样命中）+ 校验该族对应的表**本次真的被读到**（只查前者会得到永远为真的假检查），两条台账双向反查防腐烂，「声明为 `enum:` 的列必须落到真的被验证过的族」反向兜底；扫描口径写进代码注释（§5.5 开头）。检查数 **5380 → 6079**。**三条自证全实跑**：正向（`Kind` 改 `dash_typo` → 点名 `characters.xlsx/SkillLoads 第6行F列（player_kit.Kind）`，exit 1，还原后 `git status` 为空）、反向（删掉 `as_enum(..., "SkillKind")` → 元检查点名该族，exit 1）、孤儿（删掉 `StatId` 的替代路径登记 → 点名该族，exit 1）；三次变异都先过 `ast.parse()` 语法闸门 —— **崩溃不是报错**。**同轮发现不实现**：`player_base` 包没有 `DashSpeedMul`/`DashDuration` 两行，`DashSkill.CanCast` 对 `Duration<=0` 返回 false，于是 `player_hero` 的冲刺按下去永不生效且不报错（红线 15，已报 captain 排期）。`dotnet build` 0 错 0 警、测试 **508/508**、守卫 errors=0 | `tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/gen_characters_xlsx.py`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v26 | **冲刺静默失效结清：`Kind=dash` 却冲不起来（§26.9-11）** | **所有有冲刺槽的角色按 Shift 完全没反应，不报错、不写日志、HUD 无提示，四道门（build/test/guard/validator）全绿 `OK: 6079`**。三段证据链：① `characters.xlsx/SkillLoads` 有 **7 行** `Kind=dash`，`ContentSkillFactory.KindDash` 也真的 `new DashSkill(...)`；② `characters.xlsx/StatPacks` 243 行里 **`DashSpeedMul` / `DashDuration` 一行都没有**（`player_base` 尤其典型）；③ `DashSkill.cs:179` `StatOf` 取不到返回 `0f`，`CanCast` 的 `DurationOf(ctx) <= 0f → return false` 因此恒成立。**性质**不是「有列没人读」，是「表里根本没有这两行」——`0` 同时承担「合法值」与「未配置」（红线 15），与 t5 受击三件套 / t10 `ShotCooldown` / t11 枚举白名单**同一病根**。**为什么没有门会红**：`CanCast==false` 被设计成正常拒绝通道，运行期归到 `skipped`，数据缺失与"玩家没按"长得一样。**修法三处**：① 生成器给 `player_base` 补 `DashSpeedMul 2.2 / DashDuration 0.18`，`CharacterContentSet` 镜像逐项同步（parity 逐值钉住，只改一边立刻红）；② `validate_content_xlsx.py` 新增 `validate_dash_kit_stats`——任一 `Kind=dash` 行 ⇒ 该技能包在 `Characters` 里**所有使用者**的数值包必须同时具备这两行且 > 0，缺一点名「表/第N行/列/角色/包」；③ 新增 `DashLoadoutRegressionTests` 钉住「真实装配后 `CanCast` 为 true，且 Tick 期间位移 > 0」。**三个刻意的判据**：只用 `Kind` 触发不看备注（`ogre_kit.Signature` 备注写「冲锋」但 `Kind=data`，属有意不实现，故食人魔**刻意不补**数值）；看所有使用者而非只看包；行号指向数值包那一行，包整行缺失时退回角色 `BasePackage` 列。**反向自证（语义红，非崩溃）**：删 `player_base` 的 `DashDuration` 行 → 先过 `ast.parse` → 重生成 → `[错误] characters.xlsx/StatPacks 第6行C列（player_base.StatId）: 数值包「player_base」缺少 DashDuration，而角色「player_hero」的技能包「player_kit」声明了 Kind=dash …（红线 15）`，exit=1，无 `Traceback`；还原后回到 `OK: 6102`。**同轮踩到并修掉两个"我以为"**：把 `VariantAssembly`（5 行测试变体清单）当使用者全集 → 2 条假错误；按 Dash 槽对象类型而非 `SkillRowOf(...).Kind` 扫角色 → 扫出 0 个（数据层装的是 `DataSkill` 占位）。检查数 **6079 → 6102**，用例 **508 → 510**。**未实施（如实记录）**：`ENUM_FAMILY_WIRED_BY_SHEET` 的 sheet 名跨文件撞键（`characters.xlsx/StatPacks` 与 `combat.xlsx/StatPacks`）当前无害（两侧都要求 `read_ok`），精确到文件需给 `Table` 加文件名字段，本轮不动 | `tools/data_pipeline/gen_characters_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`data/excel/characters.xlsx`、`scripts/data/CharacterContentSet.cs`、`tests/Characters/DashLoadoutRegressionTests.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-12 | v30 | **无光照模式：只保留模型/材质本身颜色（§25.8）** | 用户要求「去掉当前场景的所有光照，只保留原始模型颜色」。落地为**开关** `DungeonOptions.LightingDisabled`（默认 true）而非把强度调 0：`ApplyEnvironment` 关灯分支把环境光/反射源设为 `Disabled`、**太阳节点从场景树移除**（留在树里即使能量为 0 仍参与阴影收集）；所有材质改走 `ShadingModeEnum.Unshaded`（像素 = `AlbedoColor` 原值）。同一开关下发到 `GameViewOptions`，角色白模/准星/冒烟子弹一起关，避免「地牢平色、人物带光」的自相矛盾；`Unshaded` 下忽略自发光（否则颜色算两遍）且不叠棋盘暗格（否则同一地面两种颜色）。**验证读像素不看画面**：同一棋盘同相机，开灯 2035 种颜色 / 亮度 26.7~177.7，关灯 **3 种颜色** / 110.3~167.3 —— 颜色数回不到个位数就说明还有光。**已知阻塞（非本改动引入）**：`BuildFromGenerated` 未接 `Assemblies`/`VariantAssembly`，`DungeonDebug` 用生成物启动报「找不到变体 test_hero」，main 上同样存在。测试 540/540，守卫 errors=0 |
 ## 12. 待办与下一步（按优先级）
 
 | 优先级 | 待办 | 产出位置 | 完工时必须回写本文件的章节 |
@@ -5069,6 +5071,51 @@ DungeonLayout ──(同种子)──> DungeonMapBuilder.Build ──> DungeonPr
 
 调整后亮度分布：0-60 占 15%、60-100 占 4%、180-220 占 52%（墙/地面两层分明），
 图里 82.6% 是前景（不再是大片背景色）。
+
+### 25.8 无光照模式：只保留模型/材质本身的颜色（2026-11-11 落地）
+
+用户要求：「去掉当前场景的所有光照，只保留原始模型颜色」。落地为**一个开关**而不是一组强度值。
+
+| 项 | 值 | 说明 |
+|---|---|---|
+| `DungeonOptions.LightingDisabled` | `true` | 默认关灯；`false` 回到「太阳 + 环境光」老表现 |
+| `GameViewOptions.LightingDisabled` | `true` | 由场景在 `_Ready` 里按地牢选项**统一下发** |
+| 材质着色 | `ShadingModeEnum.Unshaded` | 像素 = `AlbedoColor` 原值，不乘光照、不吃阴影 |
+
+**为什么不把强度调成 0，而是删节点**：`AmbientLightEnergy=0` 只是把环境光贡献压到零，环境反射、
+`ReflectedLightSource`、以及别人后来新建的裸材质仍会被点亮，等于光照没关干净。
+`ApplyEnvironment` 的关灯分支因此显式做四件事：① 环境光 `Disabled` ② 反射源 `Disabled`
+③ 色调映射保持 `Linear`（无光照时它是恒等映射）④ **把 `Sun` 节点从场景树里移除并 `QueueFree`**。
+太阳节点留在树里即使 `LightEnergy=0` 也会被当成「还有灯」，且仍参与阴影收集。
+
+**为什么必须同时关人物**：地牢平色、人物却带光照，画面会自相矛盾。`DungeonDebugScene` 把
+`DungeonOptions.LightingDisabled` 下发到 `GameViewOptions`（`ActorViewDirector` 的角色白模材质）、
+准星与冒烟子弹占位材质，保证同一帧内所有材质都在同一个着色模式下。
+
+**棋盘暗格在关灯后不叠**：`DungeonMaterialSet` 的 `CheckerShade`（0.9）原本是为了在光照下区分相邻格；
+无光照时再乘一次会让同一块地面出现两种颜色，所以 `Unshaded` 分支传 `0f`。
+门板提亮（`DoorColorLightening`）属于**颜色数据**而非光照，保留。
+
+**自发光在无光照下被忽略而不是叠加**：`Unshaded` 下像素就是反照率，再乘自发光等于把颜色算两遍。
+`CreateSurface(color, emissive, unshaded)` 在 `unshaded` 时**直接忽略** `emissive` 并在 XML 注释里写明，
+避免出现「调了自发光强度却看不出变化」这种静默失效。
+
+**验证（读像素，不看画面）**：同一份方砖棋盘、同一相机，只切 `LightingDisabled`：
+
+| | 不同颜色数 | 亮度 min/max | 亮度标准差 |
+|---|---|---|---|
+| 开灯 | **2035** | 26.7 / 177.7 | 48.0 |
+| 关灯 | **3** | 110.3 / 167.3 | 11.5 |
+
+关灯后画面只剩 3 种颜色 = 房型调色板里的 3 个原色，**没有一个中间色调**；只要还有任何一盏灯，
+同一材质的朝向差异就会产生上千种明暗，颜色数不可能回到个位数。这条是「光照真的没了」的判据。
+
+> **已知阻塞（与本改动无关，记录在案）**：`CharacterContentSet.BuildFromGenerated` 未接
+> `Assemblies` / `VariantAssembly` 两张表（见 §4.10.5 的 OQ-1/2/3 与本文 §4.10），
+> 导致 `DungeonDebug` 用生成物启动时报「找不到变体 'test_hero'。已解析的变体：<尚未解析>」，
+> 场景起不来。该缺陷在 `main` 上同样存在，不是本改动引入；本轮的像素验证因此走独立探针
+> （直接构造位图 + 关灯），不依赖角色链路。
+
 
 ### 25.7 下一步
 
