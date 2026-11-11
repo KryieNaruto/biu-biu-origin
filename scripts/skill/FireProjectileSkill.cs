@@ -310,8 +310,6 @@ public sealed class FireProjectileSkill : ISkill
             SourceWeaponSlot = DamageProfile.NoSourceWeapon,
             SourceWeapon = ctx.CasterEntity,
             Knockback = knockback,
-            // 穿透次数来自武器数据（此前写死 0，等于没接数据，见 Cast 里的说明）。
-            PierceLeft = pierceLeft,
         };
 
         var motion = new ProjectileMotion

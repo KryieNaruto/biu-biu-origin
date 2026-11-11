@@ -55,17 +55,19 @@ public struct DamageProfile
     /// <summary>命中时的击退力度（米；0 = 不击退，由受击方按抗性换算，见 <see cref="IncomingDamage"/>）。</summary>
     public float Knockback;
 
-    /// <summary>剩余穿透次数（0 = 命中即消耗；<see cref="InfinitePierce"/> = 无限穿透，必须由数据显式配置）。</summary>
-    public int PierceLeft;
-
     /// <summary>
     /// 「非武器产出」哨兵。**不能用 0**：0 是武器表里合法的第一个槽位号
     /// （规则5 §3.4.2 —— 用 0 兼做「没配」与「配的是第 0 号」会让这两种情况永远无法区分）。
     /// </summary>
     public const int NoSourceWeapon = -1;
 
-    /// <summary>「无限穿透」哨兵。与 <see cref="NoSourceWeapon"/> 同为负数，但语义不同：这里 0 表示"命中即消耗"。</summary>
-    public const int InfinitePierce = -1;
+    // ★ 2026-11-11（captain 裁定「删」）：本组件原先还有一个 `PierceLeft` 字段，已删除。
+    //   理由是红线 11 的变种——**同一概念（穿透配额）在两处各存一份，只有一处被读**：
+    //   真正被命中检测消费的是 `ProjectileMotion.PierceLeft`（它随命中递减），
+    //   而这里的副本从头到尾没有任何运行期读取方。留着它的唯一效果，
+    //   是给下一个改穿透逻辑的人留一个"看起来该改这里"的陷阱——
+    //   尤其旧注释还写着"0 = 命中即消耗"，读者会以为改这里有作用。
+    //   穿透配额**唯一真源** = ProjectileMotion.PierceLeft（含 Infinite 哨兵）。
 }
 
 /// <summary>

@@ -130,7 +130,6 @@ public sealed class ContentSpawner
             SourceWeaponSlot = DamageProfile.NoSourceWeapon,
             SourceWeapon = sourceWeapon,
             Knockback = 0f,
-            PierceLeft = (int)ValueResolver.Resolve(contract.Pierce, in ctx),
         };
 
         init.Velocity = new Velocity { Linear = direction * speed, Angular = NVector3.Zero };

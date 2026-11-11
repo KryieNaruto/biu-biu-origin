@@ -118,6 +118,19 @@ public struct ProjectileMotion
     /// </summary>
     public Entity LastHitTarget;
 
+    /// <summary>
+    /// 穿透配额是否已经用完。
+    /// <para>
+    /// <b>为什么单独用一个 bool，而不是让 <see cref="PierceLeft"/> 取负数表示"用完了"</b>：
+    /// 这是红线 15 的正面解法。<c>PierceLeft == 0</c> 有**两种完全不同的含义**——
+    /// ① 配了 0 穿透（"命中即消耗"，这是合法且最常见的值，必须允许打一次）；
+    /// ② 配了 N&gt;0、已命中 N 次后减到 0（真正用完了，必须禁止再打）。
+    /// 让同一个整数同时承担两义，就是本轮判据连错三次的根源。
+    /// 现在"用完了"这件事由这个 bool 诚实、单独地表达，<see cref="PierceLeft"/> 只管计数。
+    /// </para>
+    /// </summary>
+    public bool PierceSpent;
+
     /// <summary>剩余弹跳次数（<see cref="Infinite"/> = 无限）。</summary>
     public int BounceLeft;
 

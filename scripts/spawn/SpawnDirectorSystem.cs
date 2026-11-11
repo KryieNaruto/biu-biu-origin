@@ -140,7 +140,6 @@ public sealed class SpawnDirectorSystem : SystemBase
             SourceWeaponSlot = DamageProfile.NoSourceWeapon,
             SourceWeapon = Entity.None,
             Knockback = 0f,
-            PierceLeft = 0,
         };
         // arch-ok: 由 Resource 的 ProjectileScale 派生，不是硬编码玩法数值（Excel 落地后改读 Def 的 CollisionRadius）
         float hitRadius = scale * SampleRadiusRatio;

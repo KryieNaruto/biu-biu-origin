@@ -95,7 +95,6 @@ public sealed class PierceExhaustionTests
             Type = DamageType.Kinetic,
             CriticalMultiplier = 1f,
             SourceWeaponSlot = DamageProfile.NoSourceWeapon,
-            PierceLeft = pierce,
         });
         world.Set(bullet, new Lifespan { RemainingSeconds = 10f, TotalSeconds = 10f, ExpireCause = DeathCause.Expired });
         world.Set(bullet, new SpawnTrace { Reason = SpawnReason.Fired, Capabilities = Capability.Bullet });

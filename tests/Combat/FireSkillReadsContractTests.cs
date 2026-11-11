@@ -92,16 +92,27 @@ public sealed class FireSkillReadsContractTests
     }
 
     /// <summary>
-    /// 穿透次数在 <see cref="DamageProfile"/> 与 <see cref="ProjectileMotion"/> 上
-    /// <b>必须同步</b>：前者是伤害快照（给结算看），后者是运动学（给命中检测递减）。
-    /// 两者不同步 = 同一颗子弹有两份互相矛盾的穿透计数（红线 11 的平行契约）。
+    /// 穿透配额**只有一份真源**：<see cref="ProjectileMotion.PierceLeft"/>。
+    /// <para>
+    /// ★ 2026-11-11（captain 裁定）：原先 <see cref="DamageProfile"/> 上也有一个 <c>PierceLeft</c>，
+    /// 本用例过去断言"两者必须同步"。但那个副本**从未被任何运行期逻辑读取**，
+    /// 所谓"同步"只是两条赋值语句写同一个值 —— 它不构成契约，只是一个
+    /// 「看起来该改这里」的陷阱（红线 11 的变种：同一概念两份存储、只有一份被读）。
+    /// 现已删除该字段，本用例改为只钉唯一真源的语义。
+    /// </para>
     /// </summary>
     [TestMethod]
-    public void PierceCount_HasOneMeaning_AcrossDamageProfileAndMotion()
+    public void PierceQuota_HasASingleSourceOfTruth()
     {
-        // 这里只钉"语义常量"：0 = 命中即消耗，负数哨兵 = 无限，两者不相交。
-        Assert.AreEqual(0, default(DamageProfile).PierceLeft, "DamageProfile 的零值必须是「命中即消耗」");
+        // 零值 = 命中即消耗（合法起点，不是"未配置"）。
         Assert.AreEqual(0, default(ProjectileMotion).PierceLeft, "ProjectileMotion 的零值必须是「命中即消耗」");
-        Assert.AreNotEqual(0, ProjectileMotion.Infinite, "无限穿透的哨兵不能与合法值 0 撞（红线 15）");
+        // 无限穿透用与之不相交的负数哨兵（红线 15）；用 IsLessThan 而不是 AreNotEqual(0, …)，
+        // 因为 Infinite 是 const，编译器已证其恒为 -1，`AreNotEqual(0, Infinite)` 是永真断言（MSTEST0032）。
+        Assert.IsLessThan(0, ProjectileMotion.Infinite, "无限穿透的哨兵必须为负，才不会与合法值 0 撞（红线 15）");
+
+        // 唯一真源：DamageProfile 上不再存在穿透字段（删掉的东西不该被悄悄加回来）。
+        Assert.IsNull(
+            typeof(DamageProfile).GetField("PierceLeft"),
+            "穿透配额只能存在于 ProjectileMotion；DamageProfile 上再出现同名字段 = 平行契约复发（红线 11）");
     }
 }
