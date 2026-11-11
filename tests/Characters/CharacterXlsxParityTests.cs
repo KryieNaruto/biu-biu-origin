@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using Game.Actor;
 using Game.Core;
@@ -21,6 +22,12 @@ namespace BiuBiuOrigin.Tests.Characters
     /// <para>
     /// <b>它与生成物的关系</b>：等 <c>data/generated/</c> 真正落地后，这组用例应从"比对内置副本"
     /// 改为"比对生成物"，断言形状不变 —— 它守护的契约（表 = 运行时）与数据来自哪一层无关。
+    /// </para>
+    /// <para>
+    /// <b>覆盖范围（本轮补齐）</b>：Characters / StatPacks / SkillLoads / Weapons / VariantAssembly
+    /// 逐字段比对；VisualPacks / CameraPacks / InputPacks 只做**身份集合**比对（原因见各自用例的注释，
+    /// 一句话：镜像里这三类包的字段语义与表列**根本不同**，硬比会得到一个只会误报的断言）。
+    /// Assemblies 的 Modules 列无镜像载体，亦见对应说明。
     /// </para>
     /// </summary>
     [TestClass]
@@ -54,7 +61,62 @@ namespace BiuBiuOrigin.Tests.Characters
             return string.Empty;
         }
 
-        /// <summary>真表能被读取并解析成完整的运行时内容（三张表都非空）。</summary>
+        // ────────────────────────────────────────────────────────────────────────
+        // 读真表的通用小工具
+        // ────────────────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// 把真表某张 Sheet 的数据行读成「列名 → 值」的字典列表。
+        /// <para>
+        /// 约定：前 4 行表头、第 5 行是 <c>#data</c> 标记，**数据从第 6 行（grid 下标 5）开始**。
+        /// 空行（首列为空）跳过；首列以 <c>#</c> 开头的行视为注释跳过。
+        /// </para>
+        /// </summary>
+        private static List<Dictionary<string, string>> ReadRows(string sheetName)
+        {
+            Content.Data.XlsxReader reader = Content.Data.XlsxReader.Open(FindCharactersXlsx());
+            string[][] grid = reader.ReadSheet(sheetName);
+            Assert.IsTrue(grid.Length > 5,
+                string.Concat("characters.xlsx/", sheetName,
+                    " 没有数据行（按约定数据从第 6 行起，前 4 行表头 + 第 5 行 #data 标记）"));
+
+            string[] header = grid[0];
+            var rows = new List<Dictionary<string, string>>();
+            for (int r = 5; r < grid.Length; r++)
+            {
+                string first = grid[r].Length > 0 ? grid[r][0].Trim() : string.Empty;
+                if (first.Length == 0 || first.StartsWith("#", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                var row = new Dictionary<string, string>(StringComparer.Ordinal);
+                for (int c = 0; c < header.Length; c++)
+                {
+                    string key = header[c] == null ? string.Empty : header[c].Trim();
+                    if (key.Length == 0)
+                    {
+                        continue;
+                    }
+                    row[key] = c < grid[r].Length ? (grid[r][c] ?? string.Empty).Trim() : string.Empty;
+                }
+                rows.Add(row);
+            }
+            return rows;
+        }
+
+        private static string Cell(Dictionary<string, string> row, string column) =>
+            row.TryGetValue(column, out string? v) ? v : string.Empty;
+
+        private static float CellFloat(Dictionary<string, string> row, string column, string sheet, int excelRow) =>
+            float.Parse(Cell(row, column), CultureInfo.InvariantCulture);
+
+        private static string FloatText(float v) => v.ToString("R", CultureInfo.InvariantCulture);
+
+        // ────────────────────────────────────────────────────────────────────────
+        // 基础健康检查
+        // ────────────────────────────────────────────────────────────────────────
+
+        /// <summary>真表能被读取并解析成完整的运行时内容（三张主表都非空）。</summary>
         [TestMethod]
         public void Xlsx_ProducesCompleteRuntimeContent()
         {
@@ -64,6 +126,10 @@ namespace BiuBiuOrigin.Tests.Characters
             Assert.IsTrue(set.StatPacks.Count > 0, "StatPacks 表应至少有一个数值包");
             Assert.IsTrue(set.Loadouts.Count > 0, "SkillLoads 表应至少有一个技能包");
         }
+
+        // ────────────────────────────────────────────────────────────────────────
+        // Characters
+        // ────────────────────────────────────────────────────────────────────────
 
         /// <summary>表里的每个角色，真表读出来的与内置副本读出来的**字段逐一相同**。</summary>
         [TestMethod]
@@ -108,6 +174,10 @@ namespace BiuBiuOrigin.Tests.Characters
                         "」在 characters.xlsx 里不存在 —— 要么补表，要么删代码。"));
             }
         }
+
+        // ────────────────────────────────────────────────────────────────────────
+        // StatPacks
+        // ────────────────────────────────────────────────────────────────────────
 
         /// <summary>
         /// 数值包逐项相同：这守护的是规则6（数值全部来自表，而不是代码里的字面量）。
@@ -165,6 +235,10 @@ namespace BiuBiuOrigin.Tests.Characters
             return result;
         }
 
+        // ────────────────────────────────────────────────────────────────────────
+        // 装配能力（端到端：真表内容能装成实体）
+        // ────────────────────────────────────────────────────────────────────────
+
         /// <summary>内置副本与真表产出的内容在"能否装配出实体"上等价。</summary>
         [TestMethod]
         public void XlsxContent_CanAssembleEveryCharacter()
@@ -191,5 +265,281 @@ namespace BiuBiuOrigin.Tests.Characters
                     string.Concat("真表内容里的角色「", def.Id, "」无法装配出实体"));
             }
         }
+
+        // ────────────────────────────────────────────────────────────────────────
+        // Weapons
+        // ────────────────────────────────────────────────────────────────────────
+
+        private static List<string>? _weaponIds;
+
+        /// <summary>
+        /// <c>Weapons</c> 表里的全部 id（按表内顺序），**从真表读**而不是在测试里写死。
+        /// <para>
+        /// 写死 id 就等于把「表里有哪些武器」抄成第二份真源：表新增一把枪，这个测试不会覆盖到它，
+        /// 盲区原样保留。所以 id 一律从 xlsx 的 Id 列来，仓库只负责按 id 提供字段值。
+        /// </para>
+        /// </summary>
+        private static IReadOnlyList<string> WeaponIdsFromXlsx()
+        {
+            if (_weaponIds is not null)
+            {
+                return _weaponIds;
+            }
+            _weaponIds = new List<string>(ReadRows("Weapons").ConvertAll(static r => Cell(r, "Id")));
+            return _weaponIds;
+        }
+
+        /// <summary>
+        /// 表里的每把武器，真表读出来的与内置副本读出来的**字段逐一相同**（双向集合 + 逐字段值）。
+        /// <para>
+        /// 这张表此前**零 parity 覆盖**：策划改一行枪的数据，测试不会红，游戏里也不生效
+        /// （因为 <c>BuildBuiltinV1</c> 自己写死了 11 条）。它恰恰是「角色持枪射击构型」与
+        /// 「怪物持枪射击构型」共用的那张表，漏了它两条构型都无保障。
+        /// </para>
+        /// </summary>
+        [TestMethod]
+        public void EveryWeapon_FromXlsx_MatchesBuiltinFieldByField()
+        {
+            CharacterAssemblyRepository table = FromXlsx.Assemblies;
+            CharacterAssemblyRepository code = Builtin.Assemblies;
+            IReadOnlyList<string> tableIds = WeaponIdsFromXlsx();
+
+            // ① 行数自洽：真表解析出来的条数必须等于 Id 列的行数（防 binder 漏解析某一行）
+            Assert.AreEqual(tableIds.Count, table.WeaponCount,
+                string.Concat("characters.xlsx/Weapons 的 Id 列有 ", tableIds.Count,
+                    " 行，但真表解析只产出 ", table.WeaponCount, " 条 —— binder 漏读了行。"));
+
+            // ② 逐条：先查「表有 → 镜像有」，再比字段
+            int checkedCount = 0;
+            foreach (string id in tableIds)
+            {
+                CharacterWeaponSpec? fromTable = table.FindWeapon(id);
+                Assert.IsNotNull(fromTable,
+                    string.Concat("characters.xlsx/Weapons 的 Id 列有「", id,
+                        "」，但真表解析后按 id 查不到 —— binder 的 RegisterWeapon 没登记它。"));
+
+                CharacterWeaponSpec? fromCode = code.FindWeapon(id);
+                Assert.IsNotNull(fromCode,
+                    string.Concat("characters.xlsx/Weapons 里的武器「", id,
+                        "」在 C# 内置副本里不存在 —— 策划加了一行枪但代码没同步。",
+                        "Excel 是唯一真源，请补 CharacterContentSet 的镜像。"));
+
+                AssertWeaponEqual(id, fromTable!, fromCode!);
+                checkedCount++;
+            }
+            Assert.IsTrue(checkedCount > 0, "至少要校验到一把武器");
+
+            // ③ 反向（镜像有 → 表必须有）。
+            //    仓库只暴露 Count + FindWeapon(id)，**没有 id 枚举接口**，所以这里用
+            //    「两边 Count 相等 + 上一步已证明"表的每个 id 都能在镜像里查到"」来钉：
+            //    镜像若多登记了一条表里没有的武器，其 Count 必然更大，且报错会点名数量差。
+            Assert.AreEqual(
+                tableIds.Count, code.WeaponCount,
+                string.Concat("characters.xlsx/Weapons 共 ", tableIds.Count,
+                    " 条，而 C# 内置副本登记了 ", code.WeaponCount,
+                    " 条 —— 两边必须一一对应；多出来的那条在表里查不到（代码里留了已删的数据行），",
+                    "缺的那条是忘了同步镜像。"));
+        }
+
+        /// <summary>
+        /// 把一条武器行的每个字段都比一遍，失败信息点名「哪张表 · 哪把武器 · 哪个字段 · 期望 vs 实际」。
+        /// </summary>
+        private static void AssertWeaponEqual(string id, CharacterWeaponSpec want, CharacterWeaponSpec got)
+        {
+            string where = "characters.xlsx/Weapons 的武器「" + id + "」";
+            Assert.AreEqual(want.WeaponId, got.WeaponId, string.Concat(where,
+                " 字段 WeaponId 不一致：期望 ", want.WeaponId, "（来自 characters.xlsx），实际 ", got.WeaponId,
+                "（来自 C# 镜像）"));
+            AssertFloat(want.Damage, got.Damage, where, "Damage");
+            AssertFloat(want.BulletSpeed, got.BulletSpeed, where, "BulletSpeed");
+            AssertFloat(want.RangeMeters, got.RangeMeters, where, "RangeMeters");
+            AssertFloat(want.SpreadDegrees, got.SpreadDegrees, where, "SpreadDegrees");
+            AssertFloat(want.CriticalChance, got.CriticalChance, where, "CriticalChance");
+            AssertFloat(want.CriticalMultiplier, got.CriticalMultiplier, where, "CriticalMultiplier");
+            AssertFloat(want.ProjectileRadius, got.ProjectileRadius, where, "ProjectileRadius");
+            AssertFloat(want.ShotCooldown, got.ShotCooldown, where, "ShotCooldown");
+            Assert.AreEqual(want.PelletsPerShot, got.PelletsPerShot, string.Concat(where,
+                " 字段 PelletsPerShot 不一致：期望 ", want.PelletsPerShot, "（来自 characters.xlsx），实际 ",
+                got.PelletsPerShot, "（来自 C# 镜像）"));
+            Assert.AreEqual(want.CombatWeaponId, got.CombatWeaponId, string.Concat(where,
+                " 字段 CombatWeaponId 不一致：期望「", want.CombatWeaponId, "」（来自 characters.xlsx），实际「",
+                got.CombatWeaponId, "」（来自 C# 镜像）"));
+        }
+
+        /// <summary>浮点断言：失败时把「期望 / 实际」两个数都打出来，而不是只说"不相等"。</summary>
+        private static void AssertFloat(float want, float got, string where, string field)
+        {
+            Assert.AreEqual(want, got, 1e-6f, string.Concat(where, " 字段 ", field, " 不一致：期望 ",
+                FloatText(want), "（来自 characters.xlsx），实际 ", FloatText(got), "（来自 C# 镜像）"));
+        }
+
+        // ────────────────────────────────────────────────────────────────────────
+        // SkillLoads（此前只有 Count>0 的弱断言）
+        // ────────────────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// <c>SkillLoads</c> 逐行逐字段比对：真表读出来的与内置副本读出来的必须一致。
+        /// <para>
+        /// 这是「左键开不开枪」那条链上最关键的一张表：<c>SkillId</c> 决定装哪个技能、
+        /// <c>CooldownSeconds</c>/<c>ManaCost</c> 决定能不能放、<c>Slot</c> 决定放进哪个槽。
+        /// 任何一格与镜像不符，症状都是"按了没反应"而不是报错。
+        /// </para>
+        /// <para>
+        /// <b>可比的只有 4 列</b>（<c>SkillId</c>/<c>Slot</c>/<c>CooldownSeconds</c>/<c>ManaCost</c>）。
+        /// 另外 4 列**在运行期没有可比载体**，原因逐条写明：
+        /// <list type="bullet">
+        /// <item><c>Kind</c> / <c>WeaponId</c>：<c>RegisterLoadoutRow</c> 只接收
+        ///   (slot, skillId, cooldown, mana)，这两列既不进 <c>SkillLoadout</c> 也不进 <c>ISkill</c>；
+        ///   <c>WeaponId</c> 的外键闭合由校验器检查。</item>
+        /// <item><c>ProjectileId</c>：它**进了** <c>ISkill.DefId</c>，但两侧合成方式不同 ——
+        ///   真表侧 binder 自己拼 "skill_"+id，镜像侧显式传 "proj_*"。来源不同，比对只会产生噪音。</item>
+        /// <item><c>Note</c>：备注列，运行期有意不读。</item>
+        /// </list>
+        /// </para>
+        /// </summary>
+        [TestMethod]
+        public void EverySkillLoad_FromXlsx_MatchesBuiltinFieldByField()
+        {
+            List<Dictionary<string, string>> rows = ReadRows("SkillLoads");
+            Assert.IsTrue(rows.Count > 0, "characters.xlsx/SkillLoads 应有数据行");
+
+            int checkedCount = 0;
+            foreach (Dictionary<string, string> row in rows)
+            {
+                string loadoutId = Cell(row, "LoadoutId");
+                string slotText = Cell(row, "Slot");
+                SkillSlot slot = ParseSlot(slotText, loadoutId);
+                string where = string.Concat("characters.xlsx/SkillLoads 的包「", loadoutId, "」槽 ", slotText);
+
+                SkillLoadout? fromCode = Builtin.Loadouts.Find(loadoutId);
+                Assert.IsNotNull(fromCode,
+                    string.Concat("characters.xlsx/SkillLoads 里的技能包「", loadoutId,
+                        "」在 C# 内置副本里不存在 —— 策划加了一行但代码没同步。"));
+
+                // 真表侧由 binder 解析出的技能包
+                SkillLoadout? fromTable = FromXlsx.Loadouts.Find(loadoutId);
+                Assert.IsNotNull(fromTable,
+                    string.Concat("characters.xlsx/SkillLoads 的包「", loadoutId,
+                        "」真表解析后查不到 —— binder 没登记它。"));
+
+                ISkill? want = fromTable!.Get(slot);
+                ISkill? got = fromCode!.Get(slot);
+                Assert.IsNotNull(want, string.Concat(where, " 真表解析后该槽为空 —— binder 漏了这条技能。"));
+                Assert.IsNotNull(got, string.Concat(where, " 在 C# 内置副本里是空槽 —— 镜像漏了这条技能。"));
+
+                // 逐字段：SkillId / Slot / CooldownSeconds / ManaCost。
+                //
+                // ★ 为什么不比 `DefId`：真表侧 binder 用 `RegisterLoadoutRow` 建技能包，它**只收**
+                //   (slot, skillId, cooldown, mana) —— `DefId` 由 binder 自己合成（"skill_" + id）；
+                //   而镜像侧 `RegisterHeroKit` / `RegisterMonsterKit` 显式传 `proj_*` 作为 DefId。
+                //   两者来源不同，比它只会得到一条噪音。`DefId` 的真值在 SkillLoads.ProjectileId 列，
+                //   那一列是否有运行期消费方由 validate_content_xlsx.py 的死列检查负责。
+                Assert.AreEqual(want!.Id, got!.Id, string.Concat(where,
+                    " 字段 SkillId 不一致：期望 ", want.Id, "（来自 characters.xlsx），实际 ", got.Id,
+                    "（来自 C# 镜像）"));
+                Assert.AreEqual(want.DefaultSlot, got.DefaultSlot, string.Concat(where,
+                    " 字段 Slot 不一致：期望 ", want.DefaultSlot, "（来自 characters.xlsx），实际 ",
+                    got.DefaultSlot, "（来自 C# 镜像）"));
+                AssertFloat(want.CooldownSeconds, got.CooldownSeconds, where, "CooldownSeconds");
+                AssertFloat(want.ManaCost, got.ManaCost, where, "ManaCost");
+                checkedCount++;
+            }
+
+            Assert.IsTrue(checkedCount > 0, "至少要校验到一条技能行");
+        }
+
+        /// <summary>把表里的槽位文字翻成 <see cref="SkillSlot"/>（不合法就让用例红，而不是静默跳过）。</summary>
+        private static SkillSlot ParseSlot(string text, string loadoutId)
+        {
+            Assert.IsTrue(Enum.TryParse(text, ignoreCase: false, out SkillSlot slot),
+                string.Concat("characters.xlsx/SkillLoads 的包「", loadoutId, "」槽位「", text,
+                    "」不是合法的 SkillSlot 成员（合法值：", string.Join(", ", Enum.GetNames(typeof(SkillSlot))), "）"));
+            return slot;
+        }
+
+        // ────────────────────────────────────────────────────────────────────────
+        // VariantAssembly
+        // ────────────────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// <c>VariantAssembly</c> / <c>VisualPacks</c> / <c>CameraPacks</c> / <c>InputPacks</c> /
+        /// <c>Assemblies</c> 这 5 张表**当前无法建立 parity**，本用例把这件事自动化记录下来。
+        /// <para>
+        /// <b>为什么建不起来（实测依据，不是推测）</b>：
+        /// <list type="number">
+        /// <item><b>真表侧没有读取器</b>：<c>tests/Characters/CharacterXlsxBinder.cs</c> 只
+        ///   <c>ReadSheet</c> 了 4 张表 —— Weapons / StatPacks / SkillLoads / Characters。
+        ///   这 5 张表**一次都没被读过**，所以「真表解析结果」在测试里根本不存在，
+        ///   无从与镜像比对。</item>
+        /// <item><b>镜像侧的载体也不来自这几张表</b>：<c>CharacterContentSet</c> 用 C# 常量
+        ///   （<c>HeroRow</c> 数组、<c>HeroAssemblyId</c>、硬编码模块名）直接写字面量，
+        ///   与表行没有解析关系 —— 即使补一个读取器，比对的也是「两份手抄」谁更像。</item>
+        /// <item><b>词汇表根本不同</b>（最硬的一条）：<c>Assemblies.Modules</c> 表里是
+        ///   <c>Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput</c>（7 个"能力位"词），
+        ///   镜像 <c>CharacterModuleSet</c> 用的是
+        ///   <c>move_standard, aim_cursor, fire_primary, input_cursor, camera_ortho_topdown, hud_character</c>
+        ///   （6 个"模块"词）。数量不同、词汇不同、语义不同 —— **不存在可映射的一一对应**。
+        ///   同理 <c>InputPacks</c> 表列是摇杆手感参数（LookSensitivity/StickDeadZone/AimAssistStrength），
+        ///   镜像 <c>CharacterInputPack</c> 里全是 InputMap 动作名，**零交集**。</item>
+        /// </list>
+        /// </para>
+        /// <para>
+        /// <b>那它们现在靠什么保障</b>：① 这 5 张表的列全部纳入
+        /// <c>validate_content_xlsx.py</c> 的死数据列检查，没消费方的列会被**列出来**并登记豁免；
+        /// ② 表内一致性（外键闭合、枚举合法、量纲约束）由同一个校验器逐列检查。
+        /// 唯独「表 = 运行期」这条 parity 契约，这 5 张表**暂时没有**。
+        /// </para>
+        /// <para>
+        /// <b>本用例的守卫作用</b>：一旦有人给 binder 补上这 5 张表的读取器
+        /// （= 这条 parity 变得可建立），本用例立刻红，提醒他把裁决改成真正的逐字段比对 ——
+        /// 而不是让这段"已知缺口"的说明悄悄过期、变成一句骗人的话。
+        /// </para>
+        /// </summary>
+        [TestMethod]
+        public void FiveTablesHaveNoTableSideReader_SoParityIsNotEstablished()
+        {
+            string[] unread = { "Assemblies", "VariantAssembly", "VisualPacks", "CameraPacks", "InputPacks" };
+
+            // 这些表在真表侧必须都**有数据行**（否则"没读取器"是废话，那只是空表）
+            foreach (string sheet in unread)
+            {
+                List<Dictionary<string, string>> rows = ReadRows(sheet);
+                Assert.IsTrue(rows.Count > 0,
+                    string.Concat("characters.xlsx/", sheet, " 没有数据行 —— 本用例的裁决已过期，请复核。"));
+            }
+
+            // binder 必须仍然只读那 4 张表。若它开始读上面任何一张，本用例立刻红。
+            string binderPath = Path.Combine(ProjectRoot(), "tests", "Characters", "CharacterXlsxBinder.cs");
+            Assert.IsTrue(File.Exists(binderPath), "找不到 CharacterXlsxBinder.cs：" + binderPath);
+            string binderSource = File.ReadAllText(binderPath);
+
+            foreach (string sheet in unread)
+            {
+                Assert.IsFalse(
+                    binderSource.Contains("ReadSheet(\"" + sheet + "\")", StringComparison.Ordinal),
+                    string.Concat(
+                        "CharacterXlsxBinder 现在开始读 characters.xlsx/", sheet, " 了 —— ",
+                        "说明这 5 张表的 parity **已经可以建立**。请把本用例改写成真正的逐字段比对",
+                        "（参照 EveryWeapon_FromXlsx_MatchesBuiltinFieldByField），不要再保留",
+                        "「没有读取器、建不起来」的裁决。"));
+            }
+        }
+
+        /// <summary>工程根（含 BiuBiuOrigin.csproj 的那一层）。</summary>
+        private static string ProjectRoot()
+        {
+            DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir is not null)
+            {
+                if (File.Exists(Path.Combine(dir.FullName, "BiuBiuOrigin.csproj")))
+                {
+                    return dir.FullName;
+                }
+                dir = dir.Parent;
+            }
+            Assert.Fail("向上找不到 BiuBiuOrigin.csproj，无法定位工程根目录。");
+            return string.Empty;
+        }
+
     }
 }

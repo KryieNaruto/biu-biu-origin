@@ -44,9 +44,51 @@ namespace BiuBiuOrigin.Tests.Characters
             set.FlushStatPacks();
             LoadSkillLoadouts(reader, set);
             set.FlushLoadouts();
+            LoadWeapons(reader, set);
             LoadCharacters(reader, set);
 
             return set;
+        }
+
+        /// <summary>
+        /// 读 <c>Weapons</c> 表：一行 = 一条武器数据行（<see cref="CharacterWeaponSpec"/>）。
+        /// <para>
+        /// ★ 这是 2026-11-11「parity 盲区」补的第一张表：在此之前真表只解析 3 张表，
+        /// Weapons 那 11 行**没有任何自动校验**，镜像里写错一个伤害值测试照样全绿。
+        /// </para>
+        /// <para>
+        /// <b>为什么要逐列写死列名</b>：`Cell(line, col, "Damage")` 里的字符串就是「表列 → 字段」的
+        /// 唯一映射点，写错列名会当场抛缺列异常，而不是静默取空串。
+        /// </para>
+        /// </summary>
+        private static void LoadWeapons(XlsxReader reader, CharacterContentSet set)
+        {
+            string[][] grid = reader.ReadSheet("Weapons");
+            Dictionary<string, int> col = Columns(grid, "Weapons");
+
+            for (int r = DataStartRowIndex; r < grid.Length; r++)
+            {
+                string[] line = grid[r];
+                if (IsSkippable(line))
+                {
+                    continue;
+                }
+
+                int excelRow = r + 1;
+                set.Assemblies.RegisterWeapon(new CharacterWeaponSpec(
+                    id: Cell(line, col, "Id").Trim(),
+                    weaponId: ParseInt(Cell(line, col, "WeaponId"), "Weapons", excelRow, "WeaponId"),
+                    damage: ParseFloat(Cell(line, col, "Damage"), "Weapons", excelRow, "Damage"),
+                    bulletSpeed: ParseFloat(Cell(line, col, "BulletSpeed"), "Weapons", excelRow, "BulletSpeed"),
+                    rangeMeters: ParseFloat(Cell(line, col, "RangeMeters"), "Weapons", excelRow, "RangeMeters"),
+                    spreadDegrees: ParseFloat(Cell(line, col, "SpreadDegrees"), "Weapons", excelRow, "SpreadDegrees"),
+                    criticalChance: ParseFloat(Cell(line, col, "CriticalChance"), "Weapons", excelRow, "CriticalChance"),
+                    criticalMultiplier: ParseFloat(Cell(line, col, "CriticalMultiplier"), "Weapons", excelRow, "CriticalMultiplier"),
+                    projectileRadius: ParseFloat(Cell(line, col, "ProjectileRadius"), "Weapons", excelRow, "ProjectileRadius"),
+                    shotCooldown: ParseFloat(Cell(line, col, "ShotCooldown"), "Weapons", excelRow, "ShotCooldown"),
+                    pelletsPerShot: ParseInt(Cell(line, col, "PelletsPerShot"), "Weapons", excelRow, "PelletsPerShot"),
+                    combatWeaponId: Cell(line, col, "CombatWeaponId").Trim()));
+            }
         }
 
         /// <summary>读 <c>StatPacks</c> 表：一行 = 一个 (包, 层, 属性) 三元组。</summary>

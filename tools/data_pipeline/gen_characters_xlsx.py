@@ -425,7 +425,11 @@ def main() -> int:
         [
             # ── 旧主角技能包（与 CharacterContentSet 内置副本逐项一致）──
             ["player_kit", "Dash", 1001, 1.2, 8, "dash", "", "", "冲刺（Shift）"],
-            ["player_kit", "PrimaryAttack", 1101, 0.12, 0, "fire_projectile", "pistol_basic", "", "左键射击"],
+            # ★ 2026-11-12 数据修正：原为 0.12，与 Weapons 行 pistol_basic 的 ShotCooldown
+            #   （0.15）不等，而两表表头都要求相等。注意这一行的 0.12 **在运行期从未生效**：
+            #   `RegisterMonsterKit` 用 `weapon.ShotCooldown` 建左键技能行并原地替换槽位，
+            #   0.12 只是 `RegisterLoadout` 的占位值，随后被 0.15 覆盖 —— 策划改这一格不会有任何反应。
+            ["player_kit", "PrimaryAttack", 1101, 0.15, 0, "fire_projectile", "pistol_basic", "", "左键射击"],
             ["player_kit", "WeaponSwap", 1201, 0, 0, "data", "", "", "切武器（Q）"],
             ["player_kit", "Signature", 1301, 6, 25, "data", "", "", "大招（R）"],
             ["player_kit", "Interact", 1401, 0, 0, "data", "", "", "交互（F）"],
@@ -517,6 +521,8 @@ def main() -> int:
              "test_hero_growth", "", "smg_light", "lit_test_hero_agile", "follow_fast", "pad_fast", ""],
             ["test_hero_lucky", "hero", "测试人物", "变体 · 幸运", "test_hero_lucky_base", "test_hero_lucky_kit",
              "test_hero_growth", "", "ricochet_lucky", "lit_test_hero_lucky", "follow_std", "pad_std", ""],
+            ["test_hero_elemental", "hero", "测试人物", "变体 · 元素", "test_hero_elemental_base", "test_hero_elemental_kit",
+             "test_hero_growth", "", "orb_elemental", "lit_test_hero_elemental", "follow_std", "pad_std", ""],
         ],
     )
 
@@ -545,6 +551,7 @@ def main() -> int:
             ["lit_test_hero_tank", None, 1.12, None, None, "重甲变体：待选资产（当前白模）"],
             ["lit_test_hero_agile", None, 0.94, None, None, "敏捷变体：待选资产（当前白模）"],
             ["lit_test_hero_lucky", None, 1.0, None, None, "幸运变体：待选资产（当前白模）"],
+            ["lit_test_hero_elemental", None, 1.0, None, None, "元素变体：待选资产（当前白模）"],
         ],
     )
 
@@ -613,13 +620,23 @@ def main() -> int:
             ["cannon_heavy", 2002, 55.0, 14.0, 26.0, 5.0, 0.00, 1.00, 0.22, 0.42, 1, "revolver_103"],
             ["smg_light", 2003, 8.0, 26.0, 18.0, 4.0, 0.03, 1.00, 0.07, 0.08, 1, "smg_102"],
             ["ricochet_lucky", 2004, 16.0, 20.0, 22.0, 2.5, 0.52, 2.25, 0.11, 0.18, 1, "smg_102"],
+            # ★ 2026-11-12：补 orb_elemental —— `Characters.test_hero_elemental` 与
+            #   `SkillLoads.test_hero_elemental_kit` 早就引用它，但这张表漏了这一行，
+            #   形成一条断掉的外键（运行期症状：元素变体按左键查不到武器数值、开火没反应）。
+            #   数值与 C# 镜像 `CharacterContentSet` 的 orbElemental 逐字段一致。
+            ["orb_elemental", 2005, 12.0, 16.0, 30.0, 3.0, 0.08, 1.90, 0.14, 0.22, 1, "orb_501"],
             # ── 怪物武器行（t4 怪物持枪射击构型）──
             # club_goblin / maul_ogre 的 BulletSpeed=0 与 combatWeaponId=club_401（combat 侧 "Melee 投送，
             # 不发射子弹"）同源：近战 = 武器行的 ProjectileId 留空这一**显式取值**（红线 15），
             # 弹速只是弹速。所以近战怪的左键以 SkillCastFailure.WeaponIsMelee 失败，且**不产生子弹实体**。
-            ["club_goblin", 3001, 6.0, 0.0, 1.6, 0.0, 0.0, 1.0, 0.16, 0.9, 1, "club_401"],
-            ["bow_goblin", 3002, 9.0, 16.0, 14.0, 3.0, 0.05, 1.5, 0.09, 1.4, 1, "bow_201"],
-            ["maul_ogre", 3003, 22.0, 0.0, 2.2, 0.0, 0.0, 1.0, 0.4, 1.8, 1, "club_401"],
+            # ★ 2026-11-12 数据修正：这三行 ShotCooldown 原本是 0.9 / 1.4 / 1.8，与
+            #   `SkillLoads` 里对应左键行的 CooldownSeconds（goblin_kit 1.4 / goblin_archer_kit 1.8 /
+            #   ogre_kit 2.4）**不相等** —— 而两张表各自的表头都明文写着「必须 == 对方那一行」。
+            #   两边都合规的说法只有一句：同一份真源，值必须相同。真源是 SkillLoads（策划填的
+            #   技能包冷却），所以把武器行对齐过去，而不是反过来把技能包改小。
+            ["club_goblin", 3001, 6.0, 0.0, 1.6, 0.0, 0.0, 1.0, 0.16, 1.4, 1, "club_401"],
+            ["bow_goblin", 3002, 9.0, 16.0, 14.0, 3.0, 0.05, 1.5, 0.09, 1.8, 1, "bow_201"],
+            ["maul_ogre", 3003, 22.0, 0.0, 2.2, 0.0, 0.0, 1.0, 0.4, 2.4, 1, "club_401"],
             ["spit_slime", 3004, 5.0, 11.0, 9.0, 6.0, 0.0, 1.0, 0.13, 1.6, 1, "smg_102"],
             ["bomb_slime", 3005, 14.0, 9.0, 8.0, 0.0, 0.0, 1.0, 0.22, 2.2, 1, "orb_501"],
             # ── 旧版玩家武器行（player_hero / chosen_hero：无 VariantAssembly，武器只能走显式登记表）──
