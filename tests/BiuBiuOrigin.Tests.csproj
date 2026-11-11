@@ -95,6 +95,14 @@
     -->
     <CharacterSourceGlob5>..\scripts\data\CharacterAssemblySpec.cs</CharacterSourceGlob5>
     <CompositionSourceGlob>..\scripts\host\composition\**\*.cs</CompositionSourceGlob>
+
+    <!--
+      ★ 2026-11-10 3D 铺砖任务：房间层整层（2D 网格 + 物件 + 铺砖）都是纯逻辑。
+      为什么要编进来：铺砖是否"每格都有落点""同种子同结果""房型过滤生效"，都必须在这一层断言；
+      渲染层（TileSceneRenderer）不能测，也不该测。
+      该目录整体不含任何 `using Godot`（一旦有，本工程立刻编译失败 —— 硬守卫）。
+    -->
+    <TileSourceGlob>..\scripts\spawn\rooms\**\*.cs</TileSourceGlob>
   </PropertyGroup>
 
   <ItemGroup>
@@ -115,6 +123,7 @@
       该目录不含任何 `using Godot`（一旦有，本工程立刻编译失败 —— 硬守卫）。
     -->
     <Compile Include="$(CompositionSourceGlob)" Link="Game.Host.Composition\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(TileSourceGlob)" Link="Game.Spawn.Rooms\%(Filename)%(Extension)" />
 
     <!--
       No generated code is expected inside scripts/core yet. If a future change adds a
