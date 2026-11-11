@@ -113,6 +113,9 @@ namespace Game.Host.Debug
         /// <summary>被接管的相机节点。</summary>
         public Camera3D Camera => _camera;
 
+        /// <summary>本实例的参数（键位名 / 速度 / 上下限）。自检要按<b>配置里的</b>动作名去验接线，不能自己抄一个。</summary>
+        public DebugCameraOptions Options => _options;
+
         /// <summary>
         /// 一帧：读输入 → 推机位 → 写回相机节点。
         /// </summary>
