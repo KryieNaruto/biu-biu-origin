@@ -97,6 +97,27 @@ public struct ProjectileMotion
     /// <summary>剩余穿透次数（命中系统消费后递减；<see cref="Infinite"/> = 无限）。</summary>
     public int PierceLeft;
 
+    /// <summary>
+    /// 最近一次命中的目标（槽位号 + 世代号）。
+    /// <para>
+    /// <b>为什么需要</b>：命中判定逐帧做几何求交，子弹打中目标后会与它重叠若干帧。
+    /// 没有去重时穿透子弹会把同一个目标反复打（实测 Pierce=3 累计 35 次），
+    /// 而「穿透」的正确语义是**打穿不同目标**。
+    /// </para>
+    /// <para>
+    /// 只记"最近一个"就够：子弹沿轨迹前进，同一目标的重叠一定发生在连续帧里；
+    /// 一旦打到别的目标，说明已经穿过去了，不再回头。这样布局固定、零分配，
+    /// 不必在组件里塞一张会撑爆 chunk 的表（ECS 组件必须非托管且定长）。
+    /// </para>
+    /// <para>
+    /// ★ <b>必须显式初始化</b>（<see cref="ContentSpawner"/> / <see cref="Game.Skill.FireProjectileSkill"/>
+    /// 两处铸造点都写 <c>LastHitTarget = Entity.None</c>）：ECS 组件的隐式默认值是
+    /// <c>default(Entity)</c>，其 <c>Index == 0</c> 与"真实实体 0 号槽"无法区分，
+    /// 会让"从没打过"被判成"打过 0 号目标"（红线 15 的同一形状）。
+    /// </para>
+    /// </summary>
+    public Entity LastHitTarget;
+
     /// <summary>剩余弹跳次数（<see cref="Infinite"/> = 无限）。</summary>
     public int BounceLeft;
 

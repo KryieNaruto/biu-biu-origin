@@ -327,6 +327,9 @@ public sealed class FireProjectileSkill : ISkill
             PierceLeft = pierceLeft,
             BounceLeft = 0,
             ChainDepth = 0,
+            // ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
+            //   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
+            LastHitTarget = Entity.None,
         };
 
         var transform = new Transform3

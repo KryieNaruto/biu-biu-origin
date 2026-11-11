@@ -115,6 +115,9 @@ public sealed class ContentSpawner
             PierceLeft = (int)ValueResolver.Resolve(contract.Pierce, in ctx),
             BounceLeft = (int)ValueResolver.Resolve(contract.Bounce, in ctx),
             ChainDepth = chainDepth,
+            // ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
+            //   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
+            LastHitTarget = Entity.None,
         };
 
         // 伤害快照：开火那一刻定死，之后随产物飞（命中结算只读它）。

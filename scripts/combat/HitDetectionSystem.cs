@@ -57,6 +57,20 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 
     private int _targetCount;
 
+    /// <summary>
+    /// 穿透配额用尽的记账值。
+    /// <para>
+    /// <b>为什么不能是 0</b>：<c>0</c> 是合法配额（"命中即消耗"，只打 1 个）——红线 15 禁止
+    /// 同一个值兼做"合法取值"与"已耗尽"。
+    /// </para>
+    /// <para>
+    /// <b>为什么不能是 -1</b>：<c>-1</c> 已经是 <see cref="ProjectileMotion.Infinite"/> 的哨兵。
+    /// 递减到 -1 的有限穿透子弹会被判成"无限穿透"进而**永久命中**（实测：Pierce=3 打出 35 次）。
+    /// 因此耗尽取 -2，与 Infinite 和所有合法非负配额都不相交。
+    /// </para>
+    /// </summary>
+    private const int Exhausted = -2; // arch-ok: 生命周期状态哨兵（不是玩法数值），必须与 Infinite 及合法配额不相交
+
     /// <summary>本帧检测的子弹数（调试用）。</summary>
     public int CheckedProjectiles { get; private set; }
 
@@ -145,15 +159,13 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
     {
         for (int i = 0; i < count; i++)
         {
-            // 已经打穿完了：剩余穿透 <= 0 表示"命中即消耗，本帧起不再参与判定"。
-            // 无限穿透用**负数哨兵**（ProjectileMotion.Infinite = -1），它不该被跳过。
-            //
-            // ★ 2026-11-11 修复（真实缺陷）：这里的条件原来写成
-            //     if (motions[i].PierceLeft < ProjectileMotion.Infinite) continue;
-            //   而 Infinite = -1，于是「PierceLeft >= -1」对 0/1/2/3 **全部成立** ⇒ 永远不跳过
-            //   ⇒ 有限穿透的子弹会无限命中同一个目标。正确判据是"用完了"（<= 0）且不是无限。
-            //   尖刺用例（PierceExhaustionTests）当场抓到了它：期望 3 次、实际 35 次。
-            if (motions[i].PierceLeft != ProjectileMotion.Infinite && motions[i].PierceLeft <= 0)
+            // 穿透配额：`PierceLeft` = 本发子弹**还能命中几个目标**。
+            // `Pierce=3` ⇒ 恰好命中 3 个（用例钉死），所以配额耗尽时（== 0）不再参与判定。
+            // **0 同时也是合法起点**（"命中即消耗"），两者的区分靠 <see cref="ProjectileMotion.LastHitTarget"/>：
+            // 起手 0 且**还没打过任何目标** ⇒ 允许打第一发；打过之后再遇到 0 ⇒ 视为耗尽。
+            // 无限穿透用 -1 哨兵，永不耗尽（红线 15：耗尽位另取 <see cref="Exhausted"/>，与两者都不相交）。
+            if (motions[i].PierceLeft != ProjectileMotion.Infinite
+                && (motions[i].PierceLeft <= Exhausted || (motions[i].PierceLeft == 0 && HasHitAnyTarget(in motions[i]))))
             {
                 continue;
             }
@@ -179,6 +191,15 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 
                 // 敌我：中立不参战（环境伤害走独立结算入口，不经过子弹）。
                 if (!team.IsHostileTo(target.Team))
+                {
+                    continue;
+                }
+
+                // 同一颗子弹不重复命中同一个目标：子弹按帧推进，命中后仍会与该目标重叠若干帧。
+                // 少了这道屏障，Pierce=3 会一路把同一批靶子反复打（实测 35 次）。
+                if (HasHitAnyTarget(in motions[i])
+                    && motions[i].LastHitTarget.Index == target.Entity.Index
+                    && motions[i].LastHitTarget.Generation == target.Entity.Generation)
                 {
                     continue;
                 }
@@ -219,11 +240,13 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
             TargetSnapshot hit = _targets[best];
             HitCount++;
 
-            // 穿透：无限穿透保持 -1（不递减），有限穿透每次命中 -1。
-            if (motions[i].PierceLeft != ProjectileMotion.Infinite)
+            // 穿透记账：每命中一次把剩余配额减 1（Pierce=3 ⇒ 2/1/0，用尽后停在 0 并靠 LastHitTarget 挡住）。
+            // 无限穿透保持哨兵不递减；起手 0 的子弹命中一次后仍为 0，但 LastHitTarget 已非空 ⇒ 下次被挡。
+            if (motions[i].PierceLeft != ProjectileMotion.Infinite && motions[i].PierceLeft > 0)
             {
                 motions[i].PierceLeft--;
             }
+            motions[i].LastHitTarget = hit.Entity;
 
             _hits.Add(new HitRecord(
                 projectile,
@@ -242,6 +265,22 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
     /// <summary>发射者实体（从 <see cref="SpawnTrace.Source"/> 读；没有记录时视为无射手）。</summary>
     private Entity GetShooter(Entity projectile) =>
         World.TryGet(projectile, out SpawnTrace trace) ? trace.Source : Entity.None;
+
+    /// <summary>
+    /// 这颗子弹是否命中过任何目标。
+    /// <para>
+    /// ★ 必须判 <c>Index &gt;= 0</c> 而**不是** <c>!IsNone</c>：ECS 组件的默认值是
+    /// <c>default(Entity)</c>（Index=0、Generation=0），**它不等于 <see cref="Entity.None"/>**
+    /// （None 的 Index 是负数）。用 IsNone 判断会把"从没打过"误判成"已经打过"，
+    /// 症状是所有 Pierce=0 的子弹一发射就被挡下、伤害链路归零（走查实测 GATE 跳过 1024 次）。
+    /// </para>
+    /// <para>
+    /// 两条铸造路径（<see cref="Game.Combat.Factory.ContentSpawner"/> 与
+    /// <see cref="Game.Skill.FireProjectileSkill"/>）都显式写 <c>LastHitTarget = Entity.None</c>，
+    /// 所以"没打过"在这里稳定表现为 Index &lt; 0。
+    /// </para>
+    /// </summary>
+    private static bool HasHitAnyTarget(in ProjectileMotion motion) => motion.LastHitTarget.Index >= 0;
 
     /// <summary>目标快照（值类型：把窄相位需要的数据从 chunk 里搬出来，避免在双层循环里反复查列）。</summary>
     private readonly struct TargetSnapshot
