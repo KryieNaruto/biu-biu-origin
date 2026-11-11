@@ -184,6 +184,17 @@ public sealed class ObjectArchetype
     /// <summary>族槽位「无」。用 -1 与各 Registry 的 <c>NoneSlot</c> 保持一致。</summary>
     public const int NoCluster = -1;
 
+    /// <summary>
+    /// 视觉槽位「未解析」：内容表没填 <c>VisualPack</c> 时用 -1，<b>不能用 0</b>。
+    /// <para>
+    /// <b>为什么 0 是个坑</b>：0 是一个合法的外观槽位号（宿主外观注册表从 0 开始编号）。
+    /// 用 0 当"没配"的默认值，会让「忘了配外观」与「配的是第 0 号外观」在运行期完全无法区分 ——
+    /// 表现层只能猜，结果就是实体要么画成别人的样子，要么静默隐身。
+    /// 用 -1 之后，「有意为白模」与「忘了配」在组件里是两个不同的值，可被断言。
+    /// </para>
+    /// </summary>
+    public const int UnresolvedVisualSlot = -1;
+
     /// <summary>构造一个物件原型（字段极多且全部只读，全部走构造器以免出现「半初始化」的 Def）。</summary>
     public ObjectArchetype(
         string id,
@@ -201,11 +212,12 @@ public sealed class ObjectArchetype
         in ContentRef effect = default,
         int tags = 0,
         string displayKey = "",
-        int visualSlot = 0,
+        int visualSlot = UnresolvedVisualSlot,
         WeaponContract? weaponContract = null,
         ProjectileContract? projectileContract = null,
         ObjectBitMatrix? bitMatrix = null,
-        string hitboxAnchor = "")
+        string hitboxAnchor = "",
+        string visualPackId = "")
     {
         if (string.IsNullOrEmpty(id))
         {
@@ -229,6 +241,7 @@ public sealed class ObjectArchetype
         Effect = effect;
         Tags = tags;
         VisualSlot = visualSlot;
+        VisualPackId = visualPackId ?? string.Empty;
         WeaponContract = weaponContract;
         ProjectileContract = projectileContract;
         BitMatrix = bitMatrix;
@@ -268,8 +281,35 @@ public sealed class ObjectArchetype
     /// <summary>数值包组合（五层）：人物 / 怪物 / 武器 / 子弹走同一套（规则6）。</summary>
     public StatPackageIds Stats { get; }
 
-    /// <summary>表现资源 id（视图槽位池 / 模型 id；逻辑层不知道它长什么样）。</summary>
+    /// <summary>
+    /// 表现资源 id（视图槽位池 / 模型 id；逻辑层不知道它长什么样）。
+    /// <para>
+    /// <b>它不是路径</b>：只是一串标识符（如 <c>capsule_player</c> / <c>orb_small</c>），
+    /// 全工程没有任何代码能靠它找到磁盘上的模型文件。要找模型请看
+    /// <see cref="VisualPackId"/> —— 那是唯一的入口。
+    /// </para>
+    /// </summary>
     public string RenderId { get; }
+
+    /// <summary>
+    /// 外观包 id（指向 <c>VisualPacks.Id</c>）。<b>这是模型的唯一入口</b>。
+    /// <para>
+    /// <b>为什么只留这一个字段</b>：模型路径、缩放、色调、动画剪辑全部收进外观包，
+    /// 物件行只说「我用哪个包」。三种写法并存（包 / 直连路径 / 都不填）会让「这个物件
+    /// 用什么模型」有多个答案，也必然长出「有的有、有的没有」——2026-11-09 已收敛掉
+    /// <c>AssetPath</c> / <c>AssetAnim</c> 两个旁路字段，全工程只有这一条路。
+    /// </para>
+    /// <para>
+    /// <b>特效怎么办</b>：特效的外观由表现层（shader / 粒子）自己决定，物件行填
+    /// <c>vp_none</c>（<c>ModelPath</c> 留空）——「有意没有模型」是一个被显式表达的取值，
+    /// 而不是一个空缺，这样它和「忘了填」在数据上永远可区分。
+    /// </para>
+    /// <para>
+    /// <b>逻辑层不读它</b>：它只是给宿主层选模型用的字符串，不参与任何玩法结算，
+    /// 也不改变 <see cref="IdHash"/> / <see cref="Capabilities"/>。
+    /// </para>
+    /// </summary>
+    public string VisualPackId { get; }
 
     /// <summary>碰撞 / 视觉半径（数值本身来自表；这里只是从表搬过来的常量，不参与规则求值）。</summary>
     public float Radius { get; }

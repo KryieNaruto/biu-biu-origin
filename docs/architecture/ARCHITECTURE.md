@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v11  最后更新: 2026-11-09（§15.4.1 技能行三件套补齐：怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与 14 条回归用例；§23 本地化中文名真源 `l10n.xlsx`；§7.5.2 2D 自绘图随窗口缩放；§14.8 调参面板 SpinBox→可左右拖动滑块；§14.9 物件随机生成 + 2D 图例带色；§4.3.1 数值包跨层约束 + §7.5.1 窗口视口配置）  维护规则: 每个任务完成后**就地覆盖更新**本文件（SOP 见 `docs/rules/07-definition-of-done.md`），禁止另建 `ARCHITECTURE_v2.md`
+> 状态: v19  最后更新: 2026-11-11（**§25 3D 方砖关卡：2D 规则 → 统一 6m 方砖 + 中房占屏 200% 取景**；方砖 = 一格 = 一个 6m 立方体，中房 4×4=24m，地图 16×16=96m；相机改为「一屏看固定高度」而非「塞满整层」）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
+> 上一版: v18（P1~P4 文档/数据一致性修复：§15.5「代码 0 行」的真实前提 + §15.6 数量订正；§4.1 `data/generated/` 不存在、禁令属将来规则的现状口径；§14.5 `progression.xlsx` 不存在、地牢真源今天就是 `DungeonOptions`；`characters.xlsx` 补齐 3 个镜像独有角色使双向 parity 归零）  维护规则: 每个任务完成后**就地覆盖更新**本文件（SOP 见 `docs/rules/07-definition-of-done.md`），禁止另建 `ARCHITECTURE_v2.md`
 > 读取顺序: 本文件 → 相关章节 → `docs/rules/01~07` → 如有代码再读对应源文件
 
 > **给第一个读到这里的人（人或 AI agent）：** 这是本工程的**唯一**架构真源。工程已从「空壳」进入 **ECS 骨架落地**阶段：`scripts/core/`（基础件 + ECS 内核）、`scripts/host/`（引擎边界）、`scripts/actor|spawn/`（首批系统族）、`tests/`（63 用例）、`native/`（GDExtension 骨架）均已建立；`data/`（Excel 数据层）仍待落地。各节仍按**四段式**写：`现状 / 目标 / 约束 / 下一步`。看到「待落地」不代表没想清楚，而是**已定好形状、只等第一个任务去填**。
@@ -259,7 +260,6 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 2. **`Game.Core.Ecs` 是 `Game.Core` 的子命名空间，不得依赖任何业务命名空间。** 它同时也是「不含引擎类型」的：内核里只有 `System.Numerics.Vector3/Quaternion`，测试工程因此可以在**不加载 Godot 的进程**里跑（`tests/` 用 `<Compile Include="..\scripts\core\**\*.cs">` 而不是 `ProjectReference`，正是为了绕开 GodotSharp 的运行时依赖）。
 3. `Game.Native` 的左下角全部为 ❌，但 ECS 批量求解器（§9.4）是「Core 登记接口 → Host 注入实现 → Native 提供加速」的翻转依赖，**不是** Core 直连 Native。
 
-
 ### 2.4 禁止的反向依赖与典型违规
 
 | 违规 | 例子 | 守卫 | 正确做法 |
@@ -363,7 +363,6 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 
 > **`HostEventQueue` 为什么在 Host 而不在 Core**：`EventBus.Publish` 是**同步立即派发**——core 不该知道「帧边界」这个概念。而 ECS.md §6 要求「Flush 之后、视图桥之前」统一派发，这是**宿主的时间图职责**。所以「帧内排队的容器」放 Host，「事件总线本身」留 Core。**Lead 裁决，改动需先回写本节。**
 
-
 ### 3.2.1 声明位置 vs 实现位置（为什么分两列）
 
 | 概念 | 放哪 | 判据 |
@@ -412,6 +411,13 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 `tools/data_pipeline/` 下已有 `validate_content_xlsx.py`（构建期校验器，2217 项检查）与两个表生成器。
 
 **仍缺**：`data/generated/` 及 xlsx → 生成物的转换器。也就是说 **Excel 已经是真源，但还没有派生物**。
+
+> ⚠️ **现状口径（2026-11-11 订正，见 `docs/MODULE_MAP.md` P3）**：`data/generated/` 目录**当前并不存在**。
+> 因此本文其它章节里「禁止手改 `data/generated/`」「运行期只读生成物」属于**目标形态的规则**，
+> 不是今天的事实。今天的真实链路是：
+> **运行期直接读 `CharacterContentSet` / `ContentBinder` 的内置副本，xlsx 只被校验器与测试读取**
+> （`validate_content_xlsx.py` + `CharacterXlsxParityTests` + `ContentBinderTests`）。
+> 这条「表 ↔ 镜像」的一致性由双向回归用例钉住，改表不同步镜像会直接红。
 
 #### 4.1.1 「表 = 运行时」的证据链（2026-11-05 补强）
 
@@ -757,7 +763,6 @@ user://saves/<slot>.json
 >
 > **纪律**：`scripts/combat/` 里的系统**不得**自己 `World.Create`/`Destroy`——一律 `World.Commands`。这条由 `tests/Kernel/ChunkAndPipelineTests.StructuralChange_InsideForEach_Throws` 守护。
 
-
 ### 6.2 目标：单帧结算顺序
 
 ```text
@@ -1003,6 +1008,24 @@ FitToViewport(host.Size);   // clamp(min(可用宽/格数, 可用高/格数), �
 2. **滑条一动就关掉 `AutoFit`**：手动调过像素 = 用户接管，之后窗口缩放不再覆盖他的选择。
 3. **`SetValueNoSignal` 回填滑条**：自动算出的值要反映到 UI 上，但不能再触发一次「用户改了滑条」。
 
+**④ 右侧图例列（2026-11-11）**：图例原先压在地图下方、三行横排、字号 11，
+用户反馈「标注字太小」并要求「不要放到底部，放到地图右侧，那里空了一大片」。
+
+| 项 | 改前 | 改后 | 为什么 |
+|---|---|---|---|
+| 位置 | 地图下方（`y = 地图高 + 18`） | **地图右侧空白列**（`x = 地图宽 + LegendTopGap`） | 右侧本就空着整列；放下方会抬高整张图，还把图例挤成一条横带 |
+| 排布 | 三行横排 | **竖排**：标题 → 分隔线 → 「房型 / 格子」组 → 「物件」组 → 分隔线 → 4 条统计 | 竖排一行一项，不受窗口宽度影响，窄窗口也不会换行错位 |
+| 字号 | `11`（写死在 `DrawString`，列宽按「一字≈字号」估） | **`DebugUiStyle.FontLegend = 20`**；列宽用 `Font.GetStringSize` **实测**最长一行 | 写死列宽在字号放大后会把「不可破坏 / 秘密通道」裁掉半截，而**裁掉不报错** |
+| 缩放算式 | 只给滚动条与下方图例让高度 | **横向让出图例列**：`(可视宽 − 滚动条 − LegendMinColumnWidth − LegendTopGap) / 地图宽` | 不让宽度，图例列会伸出可视区被 `ScrollContainer` 裁掉，并逼出横向滚动条 |
+| 底板 | 无（文字直接浮在窗口底色上） | **不透明深底** `LegendPanelColor` | 半透明底板实测整列平均亮度只有 51/255，与窗口灰底糊成一片 |
+
+自检断言（无图形环境也能验）：`DungeonMap2DDebugScene` 打印
+`legend[rightOfMap=True inside=True x=403-663 of 1192] legendFont=20`——
+**「图例在右侧」这种改动最坏的长相是「画到视口外去了」：画面空白、日志全绿**，所以要断言位置，而不只是断言「画过了」。
+
+实测：1600×900（地图 12×28 格）→ 图 = 379×884 px、图例列 x∈[403,663]、文字行高 20–22 px；
+1920×1080 → 图 = 456×1064 px、图例列 x∈[480,740]。`dungeon_map_autofit_probe.gd` 四种窗口 **4/4 通过**。
+
 实测探针 `tools/probes/dungeon_map_autofit_probe.gd`（12×28 格地图）：
 
 | 窗口 | 可视区 | 格子 | 图尺寸 |
@@ -1197,6 +1220,13 @@ FitToViewport(host.Size);   // clamp(min(可用宽/格数, 可用高/格数), �
 
 | 日期 | 版本 | 任务 | 变更摘要 | 影响文件 |
 |---|---|---|---|---|
+| 2026-11-11 | v19 | **3D 方砖关卡：2D 规则 → 统一方砖 + 中房占屏 200%** | 用户要求「基于 2D 规则表现为 3D 关卡、统一方砖大小、中房占屏 200%」。① **方砖契约** `BoardGeometry`：一格 = 一个立方体 = **6.0 m**（墙高同值），「格→米」只有一个换算点；`DungeonCellSet` 把 2D 的 `DungeonCellKind` 翻译成 3D 的 `DungeonTileKind`（唯一翻译表）。② **2D→3D 单向**：`DungeonSceneBuilder` 用同一种子重跑 `DungeonMapBuilder` + `DungeonPropPlanner`，得到与 2D 地图生成器**逐格一致**的图再出方砖；不在 3D 里另写一套摆放规则（规则5 §3.4-A）。③ **尺寸重定**：砖 6 m、中房 4×4=24 m、Boss 6×6=36 m、网格 16×16=96 m（原 12 m/2 格/11×11）。④ **取景** `BoardFraming`：相机从「把整层塞进屏幕」（一格 8 px、中房占屏 20%）改为「一屏看固定高度」，实测 1600×900 下**中房横向占屏 200%**、可见 12.0 m 宽 × 6.75 m 高 × 7.79 m 纵深，一格方砖 800×693 px；纵向 308% 是 16:9 下的几何必然（两轴同为 200% 需屏幕宽高比 1/sinθ=1.155）。⑤ **素材纪律**：整格障碍物只用地形类模型（建筑会穿插），模型统一盖房型材质（这批 glb 缺贴图，不盖是纯白）；缺失/headless 时退回同尺寸实体方块。⑥ **表现参数**：环境光 0.55→0.10、太阳 1.15→1.35、地面自发光 0.32→0.05、Filmic→Linear（原值把画面压成蓝灰且墙地不分，实测亮度 79.6% 挤在 140~180 一档；调整后 52% 落在 180~220、15% 落在 60 以下）。⑦ **冒烟子弹默认关闭**（120 颗自发光子弹盖掉半屏，地图无法验收）。⑧ 启动自检打印方砖数/相机/占屏比，横向偏离 ±1 个百分点即 `PushWarning`。**如实说明**：`dotnet test` 因沙箱 testhost 拒绝访问无法运行；规则8 的 worktree 因 `.worktrees/` 在沙箱写入范围外无法创建，改动落在 main 工作区。详见 §25 | `scripts/host/BoardGeometry.cs`、`scripts/host/BoardFraming.cs`、`scripts/host/DungeonCellSet.cs`、`scripts/host/DungeonTilePieces.cs`、`scripts/host/DungeonTileView.cs`、`scripts/host/DungeonSceneBuilder.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/DungeonOptions.cs`、`scripts/host/DungeonGeometry.cs`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-10 | v17 | **相机跟随手感：临界阻尼弹簧 + 鼠标方向可调偏移（§15.8）** | 用户要求「① 相机丝滑跟随人物，要有滑动感 ② 基于鼠标（射击方向）的可调参幅度偏移」。**修两个「配置了但没接」的老问题**：① `FollowLerp` 存的是**逐帧 lerp 系数**（0.14），却被当成**每秒速率**喂给 `1-exp(-rate*dt)` → 收敛仅 ~13%/s，相机几乎不动；② `LookAheadRatio`/`LookAheadMaxMeters` **只活在 Resource 上**，从未进 `CameraPackSettings`，Excel 改这两格零效果。**做法**：把数学拆成零引擎依赖的 `scripts/core/Camera/CameraFeel.cs`（`grep -c "using Godot"` = 0，故 `tests/` 那条「不引 GodotSharp 也能编 `scripts/core/**`」的结构性守卫继续成立），`TopDownCameraRig` 退化为薄壳。跟随改用**二阶临界阻尼弹簧**（zeta=1，解析解 `x' = target + (A+B*dt)*e^(-w*dt)`），位移严格单调、**过冲恒为 0**、任意 dt 稳定；瞄准偏移独立弹簧 + 死区（边界连续、`[dz,1]` 重映射到 `[0,1]`）+ 封顶。**数据层**：`CameraPacks` 5 列 → 7 列，`FollowLerp` **改名** `FollowRatePerSecond`（语义从「系数」变「速率」，改名而非加列，让旧调用点编译期就断），新增 `LookAheadRatio`/`LookAheadMaxMeters`；`follow_std 10.0/0.18/1.6`、`follow_heavy 7.0/0.14/1.4`、`follow_fast 14.0/0.24/2.0`。**踩坑（记下来别再犯）**：速度必须取自解析式，**禁止**用 `(x_next-x)/dt` 反推——后者在起步段把「位置被阻尼缩回的部分」当速度再喂回去（正反馈），实测 60 帧后发散到 **2,355,357**。**验证（两层）**：① 纯函数测试 26 用例全绿 + **4 个变异全部被抓**；其中「1 秒终点残差」原理上区分不了弹簧与固定 lerp（lerp 残差 1.5e-5 反而更小），**只有中段 0.15s 才暴露 1.27m 差异**，故帧率守卫职责交给三点检查。② 新增引擎内探针 `--camera-probe` 8 项全绿：人物移动 5m 后 `focus` 距新位置 **0.0029m**、瞄准 ±X 时偏移 **+1.5903/-1.5903**（摆动 3.1807m、不超 1.600m 上限）；同样做变异（改成跟出生点 → 偏差恰好 5.0000m；改成常数偏置 → 符号不变号 + 超上限）。**最关键的教训**：第一版探针让人物**静止**就断言「focus 贴着人物」，**变异测试骗过了它**——人物不动时「跟」与「不跟」观测值完全相同，必须**制造真实位移**才能让命题可判定。**已知债务（刻意不做）**：`CameraPacks.Height` 被灌进 `PitchDeg`、`FovDegrees` 从未被读——修它会改掉所有镜头俯仰角、污染本轮调参的因果判断，单独排期。**测试** 382 通过 / 3 失败，3 失败经 stash 纯净基线对照证实与相机无关（另一会话 `characters.xlsx` 在途改动）；架构守卫 **0 error / 0 warning** | `scripts/core/Camera/CameraFeel.cs`、`scripts/host/view/TopDownCameraRig.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/debug/CameraFollowSelfCheck.cs`、`scripts/data/CharacterAssemblySpec.cs`、`scripts/data/CharacterContentSet.cs`、`data/excel/characters.xlsx`、`tools/data_pipeline/gen_characters_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`tests/Camera/CameraRigTests.cs`、`tools/probes/camera_follow_probe.gd`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-10 | v16 | **训练房（§14.10）：一间灰房 + 一个人 + 一个假人** | 用户要求「做一个3D测试场景，只有一个灰色房间，四面有墙，地板是斑马网格，一个人物，一个测试假人」。新增 `scenes/debug/TrainingRoom.tscn` + `scripts/host/debug/TrainingRoomScene.cs`（约 380 行）。① **场地**：`RoomCells×RoomCells`（默认 8×8、1m 格）逐格 `BoxMesh` 拼棋盘格地板（`(x+z)&1` 深浅灰交替），四面墙独立尺寸封住四角；房间大小/格数/墙高/配色**全部 `[Export]`** 可在 Inspector 改。② **人物**：整块交给 `CharacterSession` + `test_hero` 全套（复用组合根，不另写一个人），本场景 0 行玩法逻辑。③ **假人**：用户明确选「先只要站着的模型、打不动」→ 做成**纯表现节点**（胶囊身体 + 球头），**不进 ECS**、子弹直接穿过；这是**写在文档里的有意欠账**，要可打时换成 `ActorSpawnRequest` 即可。④ **素材**：全部几何体 + 纯色材质，**不引用 `素材/` 任何 `.glb`**，与 §17.10.1「全部先跑白模」一致。⑤ **两个坑**：`CharacterSession` 构造时自己装系统并调 `pipeline.Build()`（宿主再 `Add` 会重复移动/抛异常）；自检不能在 `_Ready` 数 `Player`（要到第一次 `Tick` 才出生，会误报「没出生」），改延迟 5 帧。**验证**：`dotnet build` 0 错 0 警；架构守卫 `new=0 existing=0 errors=0 warnings=0`；headless 实跑自检 `floors=64/64 walls=4/4 dummy=True parts=2 hero=True`。 | `scripts/host/debug/TrainingRoomScene.cs`、`scenes/debug/TrainingRoom.tscn`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-10 | v14 | **全部先跑白模：占位路径清零（§17.10.1）** | 用户看了 §17.10 交回的占位配型后决定：「先全部用白模即可，占位不要使用"素材"的路径，后续需要挑选让如项目资源文件夹中。」**上一轮的问题**：占位配型虽诚实标注，本质仍是用素材库原料区假装成品——`素材/` 是美术原料区，不是项目运行时资源，路径随时会挪动（历史上 `res://素材/Characters/TestHero.glb` 正因如此不存在却静默回退白模，长期无人发现）。**本轮收敛**：① `combat.xlsx` 20 个 + `characters.xlsx` 4 个 = **24 个外观包的 `ModelPath` 全部留空**，`TintHex`/`AnimClips` 一并清空（死字段），`Scale` 保留待模型回来生效；② **包壳（Id）全部保留**当桶键用，`Objects.VisualPack` 的 26 条引用一条未改——以后挑好资产**只改 `ModelPath` 一格**，不合并成 `vp_none` 是为了不丢「手枪≠子弹≠哥布林」的分类信息；③ `vp_none` 语义收敛为「★ **永远**不要模型」；④ **校验器第 ③ 条由 error 降为 `[提醒]`**：全白模后 26 个物件会全红、校验直接失败，但删掉又会丢掉「谁还在等资产」的追踪——降级后白模能跑，同时每个待配模型的物件留一条提醒，回填即消失。**原则**：「暂时没有」要能被看见（提醒清单），「永远没有」要能被声明（`vp_none`），两者都不能靠空着表达。⑤ 改动落在**生成器**（`gen_combat_xlsx.py`/`gen_characters_xlsx.py`）而非手改 xlsx，表由生成器重新产出。**验证**：校验 **4510 项通过** exit 0（含 23 条「等配模型」提醒）；`dotnet build` 0 错 0 警；`ContentBinder` 20 个用例全绿；全套 374 通过 / 2 失败（两条均为另一会话 `CharacterContentSet.cs` 在途改动，已用备份表对照复现，与本轮无关）；架构守卫 `errors=0`，5 条 GS005 全在 `CharacterContentSet.cs`（另一会话），本轮文件零命中 | `tools/data_pipeline/gen_combat_xlsx.py`、`tools/data_pipeline/gen_characters_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`data/excel/combat.xlsx`、`data/excel/characters.xlsx`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-09 | v13 | **模型属性收敛为唯一入口（§17.10）** | 用户问「角色/怪物/武器/子弹是否有模型属性？能在 3D 中看到资产吗？」，随后发现真表里「有的有、有的没有」并追问「当时没抽象吗？」。**诚实的答复**：`RenderId` 从 §17 起就在，抽象没缺；真缺陷是**同一概念有三条并存写入路径**（`VisualPack` / `AssetPath` / 都不填）而**没有唯一入口**。按用户决定「删掉 AssetPath/AssetAnim，全部走 VisualPack」收敛：① 从 `ObjectArchetype`、`ContentBinder`、`combat.xlsx`、生成器、校验器删掉两列，全工程只剩 `ObjectArchetype.VisualPackId`；② **「有意没有模型」变成取值而非空缺**——特效三个 `fx_*` 填新包 `vp_none`（`ModelPath` 留空），于是「有意为空」与「忘了填」在数据上永远可区分；③ 校验器三条新规则：`Objects.VisualPack` **必填**、外键闭合、**有 Actor/Weapon/Projectile 能力位的物件不许指向无模型包**（否则玩家永远看不见它且不报错）；`VisualPacks.ModelPath` 由必填改可空，但空包填 `TintHex`/`AnimClips` 报错（死字段）。检查数 2217 → **4553，exit 0**。④ 补齐 26 个物件的外观包（20 个包；新增 `vp_slime_skull` / `vp_slime_bomb` / `vp_none`）。⑤ 四个用例钉住，测试 **374 通过**（另 2 个失败是并行会话的 `characters.xlsx` 缺口，非本次）。**如实说明**：视图层未接（用户要求本轮只补字段与绑定），武器与子弹在 3D 里仍不渲染；素材库 301 个 `.glb` 无怪物/子弹素材，食人魔用炮台、史莱姆用骷髅/炸弹、子弹用小矿石/金币/宝石代替，`VisualPacks.Note` 逐条写明。另补 `l10n.xlsx` 缺的 `actor.player`。守卫 `new=5 existing=0 errors=0`（5 条 warning 全是并行会话 `CharacterContentSet.cs` 的既有 GS005）。 | `scripts/core/Content/ObjectArchetype.cs`、`scripts/data/Content/ContentBinder.cs`、`data/excel/combat.xlsx`、`data/excel/l10n.xlsx`、`tools/data_pipeline/gen_combat_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`tests/Content/Data/ContentBinderTests.cs`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-09 | v12 | **「抽象没贯彻到底」全面体检 + 契约硬规则** | 用户发现「只有人物有模型，怪物/武器/子弹连字段都没有」并质问抽象为何没贯彻。**诊断**：抽象**不缺**，断的是"谁兑现"——`View`+`ViewAppearance` 组件与整套桥接都在且设计正确，但全项目唯一的外观注册调用只在 `CharacterSession.cs:308`（人物一条路）。**最值钱的证据链**：`combat.xlsx` 26 行全填 `VisualPack` → 校验器 4553 项全过（连磁盘文件都存在）→ `scripts/` 里运行期读取点 **= 0**。数据填满、校验通过、一个都不读。**为什么既有防线全没拦住**：编译器（组件合法只是没人 Set）、守卫 GS001~007（只查文件位置）、356 个测试（只测局部行为）、校验器（只验数据对不对不验有没有人用）、代码评审（单看每处都对，缺口在跨文件接缝）——**共同特征：每个局部都对，整体是断的**。**整改**：① 渲染接线收敛到唯一入口 `ContentSpawner.FillAppearanceBySlot`，三条产物路径（弹/人/特效）无条件经过；② 修掉真实陷阱——`VisualSlot` 默认 `0` 但 `0` 是合法外观号（"忘了配"与"配成第 0 号"运行期同义），改为显式哨兵 `UnresolvedVisualSlot = -1`；③ 新增 `AppearanceCoverageTests` 两条用例钉住"三种产物组件齐备"与"未配置仍带组件且可断言"；④ **规则升格为硬约束**：`docs/rules/03` 新增 §3.4「概念的唯一定义权」+ §6.1「契约完备四问」，`AGENTS.md` 规则5 判据扩充 + 红线新增第 11~15 条，四条硬规则 A单一契约 / B齐备原则 / C消费闭合 / D成员闭合。**如实说明（未修，已登记 §17.11.4）**：子弹仍有 4 套平行组件集合、`WeaponState` 死组件致生产与测试跑两条管线、`WeaponAimKind`(11)/`ProjectileHitPolicy`(8) 零消费者、`EcsObjectFactory.OnExpire` 静默吞 `Explode`/`Inherit`、`FireProjectileSkill.cs:202` 硬编码 `DamageType.Kinetic`、武器/子弹在 3D 里仍不渲染。测试 356 通过（另 3 条 `HeroAssembly_*` 是既有失败，与本次无关） | `scripts/combat/Factory/ContentSpawner.cs`、`scripts/core/Content/ObjectArchetype.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/core/Content/TagFamily.cs`、`tests/Content/Factory/AppearanceCoverageTests.cs`、`docs/rules/03-abstract-first.md`、`AGENTS.md`、`docs/architecture/ARCHITECTURE.md` |
+
 | 2026-11-09 | v11 | **2D 自绘图随窗口自动缩放（§7.5.2）** | 用户反馈「拖动窗口渲染画面仍然不变大变小」，且是用 `DungeonMap2D` 场景测的——**上一版只修了视口，没修画在视口里的 2D 内容**。① 根因：地图由 `DungeonMap2DView`（`Node2D`）逐格 `DrawRect` 画在 `ScrollContainer` 里，格子边长固定 `16px`；`Node2D` 没有布局尺寸，`ScrollContainer` 只能拿 `GetRect()` 当内容大小 → **图放大就撑大滚动区，永远刚好装下，既缩不小也放不大**。② 修复：新增 `FitToViewport(available)`，**用父容器自身的 `Size`**（它才是真正的可视窗口）算格子像素，`clamp(min(可用宽/格数, 可用高/格数), 2, MaxCellPixels=40)`；在 `_Process` 里轮询而非订阅信号（尺寸变化不保证发可用信号），仅一次比较 + 极少次 `QueueRedraw`。③ 交互配套：滑条一动即置 `AutoFit=false`（用户接管），自动值用 `SetValueNoSignal` 回填滑条，避免「回填又触发一次用户改动」的循环。④ **探针** `tools/probes/dungeon_map_autofit_probe.gd` 断言「四种窗口尺寸下都装得下」+「大窗口格子必大于小窗口」：实测 14.64 → 24.29 → 30.71 → 37.14 px 全部通过；**撤掉改动后格子恒为 16.00px、探针 2 个失败**，证明它测的是真行为。守卫 `0/0`，测试 `357/357`。**经验**：视口修好 ≠ 内容跟着变；`Node2D` 放进 `ScrollContainer` 时必须显式指定滚动区尺寸，否则内容与滚动区互相撑大，永远看不到「装下」以外的状态。 | `scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/DungeonMap2DPanel.cs`、`tools/probes/dungeon_map_autofit_probe.gd`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-09 | v11 | **技能行三件套补齐：怪物与旧版角色从「永不开火」到真能开火**（§15.4.1） | **用户要的「最基础的一套测试组件」落地**：人物有默认技能+武器、怪物有默认技能+武器、武器有默认子弹，三条链路各自打通且端到端可测。**根因（本工程最贵的一类静默失效）**：`SkillLoads` 的「骨架级」（`RegisterLoadout`）与「技能行级」（`Kind`/`WeaponId`/`ProjectileId`）是两级数据，而 `Kind→实现类` 的绑定**只发生在** `ContentSkillFactory`，数据层刻意不 `using Game.Skill`（规则1/4）故**无法自查**「这行没有 Kind」。于是 `player_hero`/`chosen_hero`/3 只怪物共 5 个角色的左键**全是 `Kind=data` 占位 → `NullSkill`**：冷却正常走完、`SkillState` 显示技能已施放、`CanCast` 全绿，**但一颗子弹都不出**，不报错、不掉帧、不崩溃，编译与 `check_architecture.ps1` 均发现不了。① **数据层**：新增 `CharacterContentSet.BuildMonsterArsenal()` 统一改写这 5 个角色的左键为 `fire_projectile` + 真武器行 + 子弹 id；`RegisterMonsterKit` 改为**只替换左键槽、逐槽原样保留其余槽位**（同一段代码既补五槽玩家也补单槽怪物，不假设该有几个槽）；新增 `WeaponOfActor(definitionId)` 作为「定义→武器」**唯一入口**（有 `VariantAssembly` 行走装配清单，其余查 `_actorWeapons` 登记表）。② **宿主侧**：`ContentWeaponStatsSource.TryResolve` 与测试桩同步改走 `WeaponOfActor` —— 旧写法对怪物调 `Assemblies.Get()` 会**直接抛异常**。③ **踩到的真坑（写进 §15.4.1 约定）**：`BuildMonsterArsenal()` **必须在 `BuildHeroV1()` 之前**调用，后者末尾的 `Assemblies.Resolve()` 会把武器行解析进变体视图，之后再 `RegisterWeapon` 让解析结果整体作废，症状是**全部**依赖变体查询的用例同时报「已解析的变体：〈尚未解析〉」（实测 **73 条**用例一起挂）。④ **近战怪（`goblin_grunt` 短棍 / `ogre_brute` 巨槌）刻意保留武器行、只把 `ProjectileId` 留空 + `BulletSpeed=0`**：让「武器→子弹**可空**（近战）」与「武器→子弹**漏配**（bug）」能被**分别断言**，而不是混在一条 null 检查里。⑤ **数据同步**：`characters.xlsx` Weapons 表补 5 行（100101 `pistol_legacy` / 100102 `orb_chosen` / 100201 `club_goblin` / 100202 `bow_goblin` / 100203 `maul_ogre`）+ SkillLoads 5 条左键行改写，保持 xlsx ↔ C# 镜像。⑥ **新增 `tests/Characters/MonsterArsenalTests.cs`（14 例）**：每只怪左键必须是 `FireProjectileSkill` 而非 `NullSkill`、远程怪必有子弹/近战怪必显式为空、武器 id 与数字主键全局唯一、`WeaponOfActor` 玩家怪物同一入口、**基础场景**（英雄 + 哥布林弓手同场装配出实体、阵营正确、各带真 `WeaponStats` 且数值逐字段对回数据行）。**测试 357 → 374 全绿**，守卫 0 error / 0 warning。**注意**：怪物现在有枪有子弹有伤害，但**还没有人会扣扳机**（`AiIntentSource` 未落地，见 §15.7 ③）。 | `docs/architecture/ARCHITECTURE.md`、`scripts/data/CharacterContentSet.cs`、`scripts/host/CharacterSession.cs`、`data/excel/characters.xlsx`、`tests/Characters/MonsterArsenalTests.cs`、`tests/Characters/HeroIntegrationTests.cs` |
 | 2026-11-09 | v9 | **调参面板：数值控件换成可左右拖动的滑块** | 用户原话「数值改为左右拖动的滑块」。① `SpinBox` 只能点箭头/键盘输入，调参时视线在图、手要找小箭头，频繁打断看图；20 根控件全部换成 **`HSlider` + 定宽数值标签**（标签固定宽度，拖动时位数变化不让整列跳动），在地图旁边既能拖又能随时看到当前值。② 节流 `RebuildDebounceMs` **90 ms → 30 ms**：原值是给「点箭头一次跳一格」定的，连续拖动下明显发黏；实测重算平均 0.57 ms、稳态最差 8.92 ms（仍 < 一帧 16.6 ms），故可放宽到几乎每帧都算。③ **无头可验证**：自检新增 `sliders=` / `spinBoxes=` 计数并断言 `spinBoxes==0` —— 数的是场景树里真实存在的节点类型，不是「我写了 AddSlider 所以它是滑块」。实际结果 `sliders=20 spinBoxes=0`，并用临时探针验证「改值 → 6 帧内地图重画 `mapChanged=True`」链路通（探针已删除，不留诊断代码）。守卫 0 error | `docs/architecture/ARCHITECTURE.md`、`scripts/host/debug/DungeonMap2DPanel.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs` |
@@ -1218,6 +1248,7 @@ FitToViewport(host.Size);   // clamp(min(可用宽/格数, 可用高/格数), �
 | 2026-11-05 | v7 | **第一个可玩人物 `test_hero` 落地** | **在 ECS + 角色抽象之上做出第一个真正可操作的人物**：新增 §16 记录全链路（Excel 数据行 → `CharacterContentSet` 镜像 → `ContentSkillSet` 实例化真技能 → `CharacterSession` 一条管线 → `VisualBridge`/`TransformBridge` → HUD 快照）。① **组合根**：新增 `scripts/host/composition/`（`ISkillFactory` / `NullSkillFactory` / `NullSkill` / `ContentSkillFactory` / `ContentSkillSet`），刻意不 `using Godot`，测试工程直接编译 —— 「数据行 kind → 技能实现类」的唯一定义点。② **人物会话**：新增 `scripts/host/CharacterSession.cs`，把「出生 + 意图 + 装配 + 技能 + 移动 + 瞄准 + 视图 + HUD」收成一个可 `Tick` 的单元；`DungeonDebugScene` 改为持有会话并支持 `--hero` / `--hero-variant=` / `--hero-fire` / 角色特写截图。③ **四个变体纯数据**：`test_hero`(标准) / `test_hero_tank`(重甲) / `test_hero_agile`(敏捷) / `test_hero_lucky`(幸运)，换变体只改 xlsx 一行，C# 0 行改动。④ **修复四个静默失效的接线**（详见 §16.4）：玩家实体发现死循环（人物不出生）、技能包注册表槽位号错位（按左键永不开枪）、`DataSkill` 占位不生成子弹、意图覆盖方向写错。⑤ **HUD**：`HudSnapshot`/`CharacterHudDrawer` 显示 HP/法力/耐力/护甲减伤/移速/暴击/瞄准角/五技能槽；护甲减伤口径修正为 `armor/(armor+k)`（曾显示 94%）。⑥ **测试 101 → 219 全绿**（新增 `HeroIntegrationTests` 端到端用例：按下左键 → 世界里真出现 `Projectile` 且弹速/射程/伤害/半径全部可追溯到武器行；新增 `RuntimeSkillRegistry_KeepsContentSlotNumbers` 钉住槽位号一致性，并做了变异验证确认它能抓到原 bug），架构守卫 0 error / 0 warning。⑦ ECS 内核：`TypeSet.MaxComponentCount` 16 → 64（人物 12 类组件超出原上限导致运行时崩溃）。 | \scripts/host/CharacterSession.cs\、\scripts/host/composition/**\、\scripts/host/DungeonDebugScene.cs\、\scripts/host/control/PlayerInputIntentSource.cs\、\scripts/ui/**\、\	ests/**\、\docs/architecture/ARCHITECTURE.md\ | `scripts/host/CharacterSession.cs`、`scripts/host/composition/**`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/control/PlayerInputIntentSource.cs`、`scripts/host/view/**`、`scripts/host/bridge/**`、`scripts/ui/**`、`scripts/actor/**`、`scripts/combat/**`、`scripts/skill/**`、`scripts/data/**`、`scripts/core/ecs/TypeSet.cs`、`tests/**`、`docs/architecture/ARCHITECTURE.md`、`data/excel/characters.xlsx` |
 | 2026-11-06 | v11 | **本地化：中文名真源 `l10n.xlsx`（图鉴全中文）** | **用户打开图鉴「全是英文」**——根因不是图鉴，而是**项目里从来没有中文名**：`DisplayKey` 明文规定不写中文（它是本地化 key），全仓库搜 `*loc*`/`*i18n*`/`*.csv` 零命中。**新增 §23**：① **`data/excel/l10n.xlsx` 作为名字的唯一真源**（167 条：物件 37 / 标签 62 / 枚举 55 / 单位 7 / 人物武器 5），四行表头 + `#data` 与其它主题表一致；**图鉴与将来的游戏 UI 读同一份**，杜绝「图鉴叫飞弹、游戏里叫炮弹」。② **图鉴中文名做主标题、英文 id 做副标题**（等宽小字，对表用），搜索索引收录中英文与标签三条路径。③ **校验器新增 5 类检查**（`validate_l10n` + `collect_l10n_refs`）：Key 重复 / Zh 为空 / **覆盖性（被引用的 key 必须有名字）** / 中文名仍是英文 / **同命名空间内重名**——检查项 4136 → **4569**。分命名空间是关键：`Pierce` 与 `tag.pierce` 都叫「穿透」是对的，第一版跨桶比较产生 12 条假阳性，淹没了真问题（`tag.melee` 与 `tag.short_range` 都叫「近战」）。④ **顺带修掉 DisplayKey 不一致的真 bug**：`player_hero` 在 `combat.xlsx` 是 `actor.player`、在 `characters.xlsx` 是 `actor.player_hero`；规范定为 `actor.<Id>`，已改齐。⑤ 图鉴加稀有度/元素色条、冲刺未配置时明确显示「未配置（不能冲刺）」而不是留白。**测试 372/372、构建 0/0、校验 4569 全绿、图鉴 0 条缺名警告**。**开工注意**：加任何新内容（人物/怪物/武器/子弹/标签）必须同步在 `l10n.xlsx` 加一行中文名，忘了校验器会报「缺少中文名：xxx（被 Yyy 引用）」 | `data/excel/l10n.xlsx`、`data/excel/combat.xlsx`、`tools/data_pipeline/gen_l10n_xlsx.py`、`tools/data_pipeline/add_missing_l10n.py`、`tools/data_pipeline/gen_codex.py`、`tools/data_pipeline/validate_content_xlsx.py`、`docs/codex/index.html`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-06 | v10 | **核心内容集：5 人物 / 5 怪物 / 5 武器 / 5 子弹 + 图鉴原型** | **补齐用户最初的「5+5+5+5」需求**（此前怪物只有 3 种、人物 4 行是同一模板的数值变体）。**没有新增任何类**——五个人的差异只有三处：① 能力位（Objects.Tags）② 数值包（StatPacks）③ 技能包→武器/子弹（SkillLoads.WeaponId），系统代码 0 行改动。人物补齐第 5 个 **	est_hero_elemental 元素法师**（70 血 / 180 蓝 / 追踪穿透分裂弹），与既有 4 个在「血/蓝/速/甲/暴击/冲刺手感」六维上两两反向，无严格上位关系。怪物补齐到 5 种（新增 slime_401 分裂、slime_403 爆散，走与人物**同一套**数值包+技能包路径，差别只在填了几个槽）。新增 5 把人物武器 + 5 条弹道（直飞/重击/穿透 2/弹跳 3/追踪穿透分裂），子弹物件首次真实使用标识层 Faction 轴（	ag.own_player）。**新增图鉴原型** 	ools/data_pipeline/gen_codex.py → docs/codex/index.html（直读两个 xlsx，按标签轴分栏配色，兼作数值快速预览与游戏内图鉴的信息层级原型）。新增幂等填充脚本 ill_core_roster.py。**6 处坑写进 §22.9**（_upsert 必须自写主键、同 PackId 不能跨 Base/Growth 层、规则值列空≠0、VisualSlot 必填整数等）。测试 358 → **372 全绿**，校验器 3540 → **4126 项通过**。| data/excel/combat.xlsx、data/excel/characters.xlsx、scripts/data/CharacterContentSet.cs、	ools/data_pipeline/fill_core_roster.py、	ools/data_pipeline/gen_codex.py、	ools/data_pipeline/validate_content_xlsx.py、	ests/Characters/HeroAssemblyTests.cs、docs/codex/index.html、docs/architecture/ARCHITECTURE.md |
+| 2026-11-11 | v18 | **2D 地图图例搬到右侧 + 字号 11→20（§7.5.2 ④）** | 用户反馈「标注字太小」「不要放到底部，放到地图右侧，那里空了一大片」。图例由「地图下方三行横排、字号 11、按『一字≈字号』估宽」改为「**地图右侧竖排一列**（分组标题 + 一项一行 + 统计行）、字号 `DebugUiStyle.FontLegend` = 20、列宽按字体实测」；`FitToViewport` **横向让出图例列**，否则图例被裁且逼出横向滚动条；底板改不透明深底（半透明版实测整列亮度仅 51/255）；场景自检新增 `legend[rightOfMap=… inside=…]` 断言。**验证**：1600×900 / 1920×1080 自检 `rightOfMap=True inside=True`、`legendFont=20`；像素量测 20 段文字行全落在右侧列内、行高 20–22px；`dungeon_map_autofit_probe.gd` 4/4 通过；`dotnet build` 0 错 0 警；架构守卫 errors=0 | `scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/DungeonMap2DPanel.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs`、`scripts/host/ui/DebugUiStyle.cs`、`docs/modules/地编/README.md` |
 ## 12. 待办与下一步（按优先级）
 
 | 优先级 | 待办 | 产出位置 | 完工时必须回写本文件的章节 |
@@ -1425,6 +1456,10 @@ PreUpdate → FixedUpdate×N → Update → LateUpdate → CommandFlush → 事�
 - **节点不反写**。`DungeonSceneBuilder` 只读 `DungeonLayout`，`World → Node` 单向（ECS.md §7.1）。
 - **数值进 Host 的两个入口**：`DungeonOptions : Resource`（可在 Inspector / `.tres` 调，规则4 的「可视化修改」路径）
   → `ToConfig()` → 纯 C# `DungeonConfig`。Excel 落地后，`ToConfig()` 改从 `progression.xlsx` 的 `Dungeon` Sheet 读，**规划器一行不改**。
+  > ⚠️ **现状口径（2026-11-11 订正，见 `docs/MODULE_MAP.md` P4）**：`data/excel/progression.xlsx` **当前不存在**
+  > （`data/excel/` 下只有 `characters.xlsx` / `combat.xlsx` / `l10n.xlsx`）。所以**今天地牢参数的唯一真源就是
+  > `DungeonOptions`**，`progression.xlsx` 是**目标形态**、不是已存在的事实。本文 §14 中一切「从 progression.xlsx 读」
+  > 的表述都应按「将来」理解；在那之前改地牢参数请改 `DungeonOptions` 默认值或其 `.tres`。
 
 ### 14.6 扩展点登记（新增 §3.2 之外的房间域接口）
 
@@ -1593,6 +1628,52 @@ ERROR: 地牢调试场景初始化失败：System.InvalidOperationException:
 
 ---
 
+### 14.10 训练房（2026-11-10 落地）：一间灰房 + 一个人 + 一个假人
+
+> **需求原话**：「现在做一个3D测试场景，场景中只有一个灰色房间，四面有墙，地板是斑马网格。一个人物，一个测试假人。」
+
+**它解决的痛点**：地牢调试场景要跑整套「布局 → 栅格化 → 物件 → 视图」，一次 12×28 图、四类物件全上。
+想安静看一个人物的前后左右、验证移动手感和子弹方向时，满屏都是干扰。
+训练房只保留最小一片场地，**没有随机、没有生成、每次打开都是同一张图**。
+
+**边界（本节最重要的一段）**：`TrainingRoomScene` 只做「摆场地 + 摆两个东西」，
+**不碰** ECS 内核、不碰地牢生成、**0 行玩法逻辑**。
+人物整块交给 `CharacterSession`（它自己管意图/技能/相机/HUD），所以调移速/伤害/血量仍然是改表，不是改这里。
+
+| 组成 | 实现 | 为什么这么选 |
+|---|---|---|
+| 灰色房间 | `RoomCells × RoomCells`（默认 8×8）× `CellMeters`（默认 1m） | 房间大小是 Inspector 参数，不是常量 |
+| 斑马网格地板 | **逐格** `MeshInstance3D` + `BoxMesh`，深/浅灰按 `(x+z)&1` 交替 | 逐格而非贴图：格数一变只改循环次数，格线天然对齐；用盒子而非 `PlaneMesh`：Plane 单面，侧看会消失 |
+| 四面墙 | 4 面 `BoxMesh`，长度取「房间全长 + 墙厚」封住四角 | 墙高 `WallHeightMeters`（默认 2.4m）独立于格边长——按格比例算出来的墙会矮得像围栏 |
+| 人物 | `CharacterSession` + `test_hero` 全套（WASD / 左键射击 / HUD） | 复用组合根，不另写一个人 |
+| 测试假人 | 纯表现节点：`Node3D` + 胶囊（身体）+ 球（头），**不进 ECS** | 见下 |
+
+**为什么假人不是 ECS 实体**（用户明确选择「先只要一个站着的模型，打不动」）：
+真做成实体就要给它 `Health / SkillState / ActorIntent` 一整套组件和系统，那是「可被打的靶子」才需要的形状。
+所以子弹会**直接穿过去**。等要测伤害时，把它换成 `ActorSpawnRequest` 生成的真实体即可——
+**这是一次有意的、写在文档里的欠账，不是漏做**。
+
+**素材**：假人和房间全部用几何体 + 纯色材质，**不引用 `素材/` 下任何 `.glb`**。
+与 §17.10.1「全部先跑白模」的决定一致：训练房不该依赖外部素材路径，素材库大改也不会把它弄挂。
+
+**自检（无头可验）**：`TrainingRoomScene.EmitSelfCheck()` 在出生落地后数**场景树里真实存在的节点**——
+「没报错」不等于「东西真的在」，所以数的是地板格数 / 墙数 / 假人部件数 / `Player` 是否非空。实测输出：
+
+```text
+[训练房 自检] room=8x8 cells cell=1.0m floors=64/64 walls=4/4 dummy=True parts=2 hero=True variant=test_hero
+```
+
+**踩到的坑（记下来省下一次）**：`CharacterSession` 构造时会**自己**按变体模块拼装
+移动/瞄准/射击/冲刺系统，并在末尾调 `pipeline.Build()`。宿主**不能再 `pipeline.Add`**——
+重复注册会让同一实体被移动两次，且 `Build()` 之后再 `Add` 直接抛异常。
+
+**踩到的第二个坑**：自检不能在 `_Ready` 里立刻数 `Player`。
+`CharacterSession` 要到**第一次 `Tick`** 才把出生请求交给装配系统，`_Ready` 阶段数必然是空的，
+会把「正常」误报成「没出生」。改为延迟 5 帧后自检。
+
+**扩展点**：① 房间大小/格数/墙高/配色全部是 `[Export]`，Inspector 改；② 可打的靶子 → 假人换成
+`ActorSpawnRequest`（改一处调用）；③ 多几个假人 → `DummyOffsetCells` 改成数组。
+
 ## 15. 角色抽象（2026-11-05 落地）
 
 > 本章回答一个问题：**「一个角色」到底是什么？** 答案：它不是一个类，而是
@@ -1698,22 +1779,36 @@ data/excel/characters.xlsx
 ```
 
 - 表头是**四行**（字段名 / 类型 / 中文名 / 备注），由 `tools/data_pipeline/gen_characters_xlsx.py` 生成，保证第一次就合规；
-- 生成后 **xlsx 即唯一真源**，不要改 `data/generated/`；
+- 生成后 **xlsx 即唯一真源**；`data/generated/` 目前**尚不存在**（见 §4.1 的现状口径），不要凭空手建；
 - v1 的 xlsx→生成物 pipeline 尚未落地，`CharacterContentSet.BuildBuiltinV1()` 是与之**逐项一致**的兜底副本；
   `CharacterContentRegressionTests` 用 9 条用例钉住两边（每个角色都能真装配出来、玩家五槽齐全、怪物不含冲刺）。
   **pipeline 落地时只替换 `BuildBuiltinV1` 的填充方式，其余代码与断言不动**（规则 7：0 文件扩展）。
-- 想验证「改了数值游戏真变了」：改 xlsx 里 `player_base.HpMax` → 重跑 `GenCharacters` → 端到端用例会立刻告诉你期望值。
+- 想验证「改了数值游戏真变了」：改 xlsx 里 `player_base.HpMax` → 重跑 `gen_characters_xlsx.py` → 端到端用例会立刻告诉你期望值。
+
+> ⚠️ **「代码 0 行」的真实前提（2026-11-11 订正，见 `docs/MODULE_MAP.md` P2）**
+>
+> 本工程常说的「加角色/改数值 = **系统代码 0 行**」是**准确的**——不需要改任何 `SystemBase`、不需要加分支。
+> 但它**不等于「只改 xlsx 一件事」**：因为 `CharacterContentSet.BuildBuiltinV1()` 里有一份 C# 镜像，
+> 且 `CharacterXlsxParityTests` 是**双向**比对（`EveryCharacter_FromXlsx_MatchesBuiltinFieldByField` 查「表有镜像无」，
+> `EveryBuiltinCharacter_ExistsInXlsx` 查「镜像有表无」），所以改表后**必须同步镜像**，否则回归必红。
+>
+> 正确口径：**改表 + 同步 C# 镜像 + 保留 `// arch-ok: 镜像 … 表` 注释 = 系统代码 0 行**。
+> 等 xlsx→生成物 pipeline 落地、`CharacterContentSet` 改为读生成物之后，这一条前提才会真正消失。
+> 每一步的同步动作见 `docs/modules/策划/README.md` §3~§4。
 
 ### 15.6 新增一个角色 / 一个技能要动几个文件
 
 | 我想做 | 要改的文件 | 数量 |
 |---|---|---|
-| 加一个怪物（换血换速换技能） | `characters.xlsx`（Characters + StatPacks + SkillLoads 各加行）**+ 给它的左键配武器行**（见 15.4.1） | **1** |
-| 给一只怪换把枪 | `characters.xlsx`（Weapons 加/改一行 + SkillLoads 左键改 `WeaponId`） | **1** |
-| 加一个玩家角色 | 同上（`chosen_hero` 就是现成例子：数值包 + 技能包不同，零代码） | **1** |
+| 加一个怪物（换血换速换技能） | `characters.xlsx`（Characters + StatPacks + SkillLoads 各加行）**+ 给它的左键配武器行**（见 15.4.1）**+ `CharacterContentSet.cs` 镜像同步**（见 §15.5 的前提说明） | **2**（系统代码 0 行） |
+| 给一只怪换把枪 | `characters.xlsx`（Weapons 加/改一行 + SkillLoads 左键改 `WeaponId`）+ 镜像同步 | **2**（系统代码 0 行） |
+| 加一个玩家角色 | 同上（`chosen_hero` 就是现成例子：数值包 + 技能包不同，系统代码 0 行） | **2**（系统代码 0 行） |
 | 加一个新技能行为 | 1 个 `ISkill` 实现（`scripts/skill/`）+ `ContentSkillFactory` 里加一条 `kind` 分支（+ xlsx 引用它的 `SkillId`，属数据不属代码） | **2** |
 | 让怪物会用技能（接 AI） | 1 个 `IIntentSource` 实现（宿主构造时传入） | **1** |
 | 夺舍怪物 | 0（生成/改造时传 `ControlOverride` + `TeamOverride`） | **0** |
+
+> 「数量」列统计的是**会失败/需要人改的文件数**。加角色/加怪物之所以是 2 而不是 1，就是上面 §15.5 那条前提：
+> 表改了而镜像没跟上，`CharacterXlsxParityTests` 会直接红。**系统代码（`SystemBase`）始终 0 行。**
 
 ### 15.7 约束与下一步
 
@@ -1728,6 +1823,126 @@ data/excel/characters.xlsx
 ④ 数值快照查询入口（`StatsOf(actorId)` 目前返回 `null`），供技能计算伤害与 HUD 显示；
 ⑤ 升级/装备/增益对 Growth/Equipment/Buff 层的写入路径；
 ⑥ `validate_content_xlsx.py` 对齐 `characters.xlsx` 现有 6 张新 Sheet 与 `Kind`/`WeaponId`/`ProjectileId` 三列（当前基线 5 条历史报错，与本次无关）。
+
+---
+
+### 15.8 相机跟随手感（2026-11-10 落地）
+
+> 本章回答两个需求：**① 相机怎么丝滑跟随人物？② 怎么按鼠标方向（=射击方向）做可调偏移？**
+> 答案：一个**临界阻尼弹簧**（zeta=1）+ 一个**独立的瞄准偏移弹簧**，数学部分全部是零引擎依赖的纯函数。
+
+#### 15.8.1 两个需求各自的机制
+
+| 需求 | 机制 | 数据来源 |
+|---|---|---|
+| ① 丝滑跟随 | 二阶**临界阻尼弹簧**跟踪人物位置（不是逐帧 `lerp`） | `characters.xlsx` 的 `CameraPacks.FollowRatePerSecond` |
+| ② 鼠标方向偏移 | 把瞄准方向投到**屏幕基**上，按比例偏移并封顶，再过一个独立弹簧 | `CameraPacks.LookAheadRatio` / `LookAheadMaxMeters` |
+
+**为什么不能用逐帧 `lerp`**：`a = lerp(a, b, k)` 的收敛速度**依赖帧率**——144fps 下比 60fps 快约 2.4 倍，
+配置出来的「手感」换个显示器就变了。临界阻尼弹簧用解析解推进，任意 dt 下轨迹一致。
+
+#### 15.8.2 分层：数学 / 表现 / 数据
+
+```text
+data/excel/characters.xlsx  CameraPacks 行（唯一真源）
+        |  FollowRatePerSecond . LookAheadRatio . LookAheadMaxMeters
+        v
+scripts/data/CharacterAssemblySpec.cs   CharacterCameraPack（读表）
+        v
+scripts/host/GameViewOptions.cs         CameraPackSettings -> CameraRigSettings
+        |                              （速率/秒 -> 平滑时间/秒：T = 1/rate）
+        v
+scripts/core/Camera/CameraFeel.cs       * 纯数学，零 using Godot，可裸测
+        v
+scripts/host/view/TopDownCameraRig.cs   薄壳：读节点、写 transform
+```
+
+**关键约束**：`CameraFeel.cs` **不得** `using Godot`。`tests/` 工程刻意不引用 GodotSharp，
+它靠一条 glob 把 `scripts/core/**` 编进不依赖引擎的测试进程——这个文件一旦引入引擎依赖，
+**整条结构性守卫就失效了**。判据：`grep -c "using Godot" scripts/core/Camera/CameraFeel.cs` 必须为 0。
+
+#### 15.8.3 弹簧方程与「滑动感」从哪来
+
+用**偏离量** `u = x - target` 推导（用误差量 `e = target - x` 会让 `e'(0) = -v`，翻车三次）：
+
+```
+u(0) = A = x0 - target ,  u'(0) = v0        ==>  B = v0 + wA,  w = 2/T
+r = exp(-w*dt)
+x' = target + (A + B*dt)*r
+v' = (B - wA - wB*dt)*r
+```
+
+**必须用解析式取速度，禁止用 `(x_next - x)/dt` 反推**。后者在起步段交替输出 `161, 0, 150, 0, ...`
+（把「位置被阻尼缩回的部分」当成速度再喂回去 = 正反馈），实测 60 帧后发散到 **2,355,357**。
+
+「滑动感」来自**速度曲线而非位置曲线**：静止起步追 10m，`t=0.03s` 时速度已 53.1 m/s 而位置才挪 1.075m
+（「犹豫」），`t=0.058s` 达峰值 61.0 m/s ≈ 理论 `0.736*e0/T = 61.33`，然后指数回落。
+位置上是单调逼近，**过冲严格为 0**（实测 maxOver = -1.05e-5）。
+
+#### 15.8.4 参数（策划只改这三格）
+
+| 列 | 含义 | `follow_std` | `follow_heavy` | `follow_fast` |
+|---|---|---|---|---|
+| `FollowRatePerSecond` | 每秒收敛速率（越大越跟手） | 10.0 | 7.0 | 14.0 |
+| `LookAheadRatio` | 偏移幅度 = 该比例 x 正交视野高 | 0.18 | 0.14 | 0.24 |
+| `LookAheadMaxMeters` | 偏移封顶（米） | 1.6 | 1.4 | 2.0 |
+
+表现层默认值：`CameraFollowSmoothTime = 0.12s`（约 0.3s 到位）、`CameraLookAheadSmoothTime = 0.25s`
+（**刻意取跟随的 2 倍**：偏移稍滞后于鼠标才「顺手」，同速会晕）、`CameraLookAheadDeadZoneRatio = 0.15`
+（吃掉中心 15% 半径的手抖；死区边界**连续**，把 `[dz,1]` 重映射到 `[0,1]`，不会一下弹出去）。
+
+#### 15.8.5 怎么验证的（两层，缺一不可）
+
+**第一层——纯函数测试**（`tests/Camera/CameraRigTests.cs`，26 用例，全绿）：
+
+| 组 | 数 | 覆盖 |
+|---|---|---|
+| A 收敛性 | 4 | 1 秒到位 / 给足时间必到 / 不过冲 / 轨迹单调 |
+| B 帧率无关性 | 3 | 60vs144 / **三点检查** / 30-60-240 三档 |
+| C 稳定性 | 5 | dt=0.5 / dt=5 / dt=0 / dt<0 / smoothTime=0 |
+| D 瞄准偏移 | 9 | 方向 / 封顶 / 只看方向不看模长 / 零向量 / 死区内外 / **死区连续性** |
+| E 平滑 | 2 | 反向过渡 / 时间越长越慢 |
+| F 收敛函数 | 3 | `Convergence` 帧率无关 / 非正值硬锁 / 极端 dt 有界 |
+
+**做了变异测试证明用例真的能抓 bug**（4/4 被抓）：固定 `Lerp` 被三点检查抓到（0.15s 处 60fps=8.66
+vs 144fps=9.93，**差 1.27m**）；去掉封顶、偏移取反、死区做成真台阶各被对应用例抓到。
+
+> **经验**：「1 秒终点残差」这个指标**原理上**区分不了弹簧和固定 lerp —— 固定 lerp 跑满 1 秒后残差
+> 1.5e-5，比正确实现还小。只有**中段**（0.15s）才暴露。所以帧率守卫的职责必须交给三点检查，
+> 不要把收敛阈值收得极紧来「替代」它。
+
+**第二层——引擎内探针**（`scripts/host/debug/CameraFollowSelfCheck.cs`，`--camera-probe`，8 项全绿）：
+
+纯函数测试证明「数学对」，证明不了 `CharacterSession.Tick()` **真的把人物位置和鼠标方向喂给了相机**。
+这条链路断了时画面照样能跑、日志照样干净（v11 那轮「配置了但没接」就是同类）。所以探针直接读
+`Camera3D` 与 `TopDownCameraRig.Focus`：
+
+| 检查 | 实测 |
+|---|---|
+| 正交投影生效 | `projection=Orthogonal size=14.000` |
+| 聚焦点贴合人物 | `focus=(48,0,60)` vs 人物 `(48,0,60)`，**距 0.0000m** |
+| 人物移动 5m 后相机跟过去 | `focus` 距新位置 **0.0029m** |
+| 瞄准 +X / -X 横向分量反向 | **+1.5903 / -1.5903**，摆动 3.1807m |
+| 偏移不超上限 | `1.5903 <= 1.600m` |
+
+**同样做了变异测试**：把 `Tick(playerPos, ...)` 改成 `Tick(SpawnPosition, ...)` → 2 条 FAIL，偏差精确
+等于 5.0000m；把偏移改成常数偏置 → 2 条 FAIL（符号不变号 + 超上限）。撤掉变异后 8/8 恢复。
+
+> **踩坑记录（重要）**：第一版探针让人物**静止**就断言「focus 贴着人物」——**变异测试骗过了它**，
+> 因为人物不动时「跟」和「不跟」的观测值完全相同。必须**制造真实位移**才能让「跟没跟上」成为可判定命题。
+> 这是「测试看起来通过、其实没测」的典型，只能靠变异测试发现。
+
+#### 15.8.6 已知债务（本轮刻意不做）
+
+| 债务 | 说明 |
+|---|---|
+| `CameraPacks.Height` 被灌进 `PitchDeg` | 列口径错位：表里第 2 列叫 `Height`，但读出来赋给了 `PitchDegrees`；`FovDegrees` 列从未被读取。**修它会改掉所有镜头包的俯仰角**，会污染本轮手感调参的因果判断，故单独排期。当前实测生效俯仰角 = 61.17 度 |
+| 相机不响应缩放 / 不撞墙 | 正交尺寸固定；无遮挡拉近（`ClampToBounds` 只管地图边界） |
+| 无震屏 / 无 FOV 动态 | 留给战斗反馈系统 |
+| `tools/probes/camera_follow_probe.gd` | 早期 GDScript 探针，已被 C# 探针取代（GDScript 版无法访问 ECS 人物）。保留作参考，不参与验收 |
+
+**新增一个镜头包 / 改手感要动几个文件？** —— **1 个**：只改 `data/excel/characters.xlsx` 的
+`CameraPacks` 一行。C# 0 行改动（规则 7 的判据）。
 
 ---
 
@@ -1996,20 +2211,23 @@ FixedUpdate ProjectileAdvanceSystem   位置积分 + 寿命递减 + OnExpire 到
 ```text
 data/excel/
 ├─ characters.xlsx   ← 角色（Characters / StatPacks / SkillLoads）——见 §15
-└─ combat.xlsx       ← 物件（Tags / Objects / Weapons / Projectiles / StatPacks / _Meta）
+└─ combat.xlsx       ← 物件（Tags / Objects / Weapons / Projectiles / StatPacks / VisualPacks / _Meta）
    ├─ Tags          ← 位矩阵的"列定义"：TagId / TagIndex / Category / Group / BitMask
    ├─ Objects       ← ★唯一的物体原型表：人物/怪物/武器/子弹/特效全在这里
    │                   Id / Tags / Cluster / ClusterWeight / StatPacks / Weapon / Projectile / Actor / Effect
+   │                   / RenderId / **VisualPack** / Radius / Height / Note
+   ├─ VisualPacks   ← 外观包（模型路径 / 缩放 / 染色 / 动画剪辑）——见 §17.10
    ├─ Weapons       ← 武器契约（8 行 × 28 列，13 个规则值列）
    ├─ Projectiles   ← 子弹契约（7 行 × 20 列，8 个规则值列）
    └─ StatPacks     ← 武器/子弹自己的五层数值包（与 characters.xlsx 同构，合并进同一个仓库）
 ```
 
 - 生成器 `tools/data_pipeline/gen_combat_xlsx.py` 保证四行表头（字段名/类型/中文名/备注）+ `#data` 标记行合规；
-- **构建期闸门 `tools/data_pipeline/validate_content_xlsx.py`**：2217 项检查 —— 四行表头、类型、外键闭合
+- **构建期闸门 `tools/data_pipeline/validate_content_xlsx.py`**：4553 项检查 —— 四行表头、类型、外键闭合
   （四个引用必须指向 `Objects.Id`）、能力位一致（`tag.weapon ⇔ 被 Weapons 引用`、`tag.projectile ⇔ 被 Projectiles 引用`、
   `tag.actor ⇔ Base 包非空`）、`TagIndex` 连续 + `BitMask` 唯一、**规则值语法真解析**、
-  `StatPacks` 唯一性、**同簇能力位一致**（防"熔炉把子弹换成枪"）、`ClusterWeight>0`。exit≠0 即中止构建；
+  `StatPacks` 唯一性、**同簇能力位一致**（防"熔炉把子弹换成枪"）、`ClusterWeight>0`、
+  **外观包必填 + 外键闭合 + `ModelPath` 磁盘存在性**（§17.10）；
 - **闭环证明**：`ContentBinderTests` / `ValueRefParserTests` / `ContentPlayLoopTests` 直接用**零第三方包**的
   `XlsxReader` 读**真 xlsx** → 绑定 → 真 `CastSystem` 铸造成实体，验证"武器射出怪物""子弹到期生成子弹"
   "子弹变成怪物""改 `BaseDamage`/`ClusterWeight` 后运行期行为随之改变"。**运行期代码不读 xlsx**（§4.8 不变）。
@@ -2045,6 +2263,87 @@ data/excel/
 > （「每个 X 都必须能查到 Y」），也不要只写"负向会报错"用例。
 
 加载器**只产出 `ModelData`**，所以新增格式不会波及渲染与 UI —— 这是 §16.3 那条边界带来的收益。
+
+### 17.10 模型属性：外观只走「外观包」这一条路（2026-11-09 收敛）
+
+**问题**：用户问「当前的角色/怪物/武器/子弹，是否有模型属性？能在 3D 中看到资产吗？」——
+答案是**有字段，但没有唯一入口**。`RenderId` 从 §17 起就存在（它只是给视图层选槽位的标识符，
+**不是路径**，全工程没有任何代码能靠它找到磁盘模型），但「这个物件用哪个模型」当时有三条并存的写法：
+
+| 写法 | 当时的意思 |
+|---|---|
+| `Objects.VisualPack` → `VisualPacks` | 走外观包（模型+缩放+染色+动画）|
+| `Objects.AssetPath` | 直连 `.glb` 路径，绕过外观包 |
+| 两个都不填 | 回落白模胶囊 |
+
+于是真表里必然长出「有的有、有的没有」（怪物走包、史莱姆走直连路径、特效什么都不填），
+同一个概念有三种答案。**抽象本身没缺，缺的是唯一入口。**
+
+**收敛后的形状**（用户决定：「删掉 AssetPath/AssetAnim，全部走 VisualPack」）：
+
+```text
+Objects.VisualPack  (必填)  ──→  VisualPacks.Id
+                                    ├─ ModelPath  : 项目资源路径 / 空（空 = 暂用白模）
+                                    ├─ Scale      : > 0
+                                    ├─ TintHex    : #RRGGBB / 空
+                                    └─ AnimClips  : 逗号分隔剪辑名 / 空
+```
+
+- **`AssetPath` / `AssetAnim` 两列已从表、生成器、`ContentBinder`、`ObjectArchetype` 全部删除**，
+  全工程只剩 `ObjectArchetype.VisualPackId` 一个外观字段。
+- **「有意没有模型」是一个取值，不是一个空缺**：特效/纯逻辑物件填 `vp_none`（该包 `ModelPath` 留空）。
+  这样「有意为空」（`vp_none`）与「忘了填」（空串，校验器直接报错）在数据上**永远可区分**。
+  这是本节最重要的一条口径 —— 只要允许留空，"留空"就同时背了两个含义，问题必然复发。
+- 校验器三条新规则（`validate_content_xlsx.py`）：
+  ① `Objects.VisualPack` **必填**；
+  ② 外键必须落在 `combat.xlsx` 或 `characters.xlsx` 的 `VisualPacks` 里；
+  ③ 有 `Actor`/`Weapon`/`Projectile` 能力位的物件指向无模型的包时，留一条 `[提醒]`
+  （**2026-11-10 由 error 降为 warning**，理由见下节「全部先跑白模」）。
+  另：`VisualPacks.ModelPath` 由必填改为可空，但空包若填了 `TintHex`/`AnimClips` 会报错（死字段）。
+- 三个用例钉住：`Binder_EveryObject_HasExactlyOneExistingVisualPack`（每行都有且只有一个真实存在的包）、
+  `Binder_TableWithoutVisualColumns_StillBindsWithEmptyVisualFields`（老表缺列仍能装配，规则7）、
+  `Binder_VisualColumns_DoNotAffectLogicIdentity`（换模型不改 `IdHash`/`Capabilities`/四个引用）。
+
+**本轮如实说明的两件事**（不粉饰）：
+
+1. **视图层未接**：`ActorViewDirector` 仍按 `VisualPack.ModelPath → 白模 Box/Capsule` 的优先级渲染，
+   且**武器与子弹在 3D 里根本不渲染**（`scripts/host/**` 没有 `ProjectileState` 的引用）。
+   用户明确要求「先补字段与绑定，视图层保持现有白模」，故本轮只到数据层。
+2. **部分配型是占位**：素材库 301 个 `.glb` 里**没有怪物素材、没有子弹素材**，所以
+   食人魔用炮台、史莱姆用骷髅/炸弹、子弹用小矿石/金币/宝石代替，`VisualPacks.Note` 逐个写明了。
+   → **这一条已被下节的「全部白模」决定取代，占位路径已全部清空。**
+
+#### 17.10.1 全部先跑白模：`ModelPath` 一律留空（2026-11-10）
+
+**用户决定**（原话）：「先全部用白模即可，占位不要使用"素材"的路径，后续需要挑选让如项目资源文件夹中。」
+
+上一小节的占位配型虽然"诚实标注"了，但本质仍是**用素材库的东西假装成品**——素材库 `素材/`
+是美术的原料区，不是项目运行时资源，路径随时会被挪动/清理，指过去就是埋雷
+（历史上 `res://素材/Characters/TestHero.glb` 正因如此不存在却静默回退白模，长期无人发现）。
+
+**收敛结果**：
+
+| 项 | 决定 |
+|---|---|
+| `VisualPacks.ModelPath` | **全部 24 个包一律留空**（`combat.xlsx` 20 个 + `characters.xlsx` 4 个） |
+| `TintHex` / `AnimClips` | 一并清空（依赖模型才生效，留着就是死字段，校验器会报错） |
+| 包壳（Id 本身） | **全部保留**，只当「桶键」用 —— `Objects.VisualPack` 的 26 条引用一条都不用改 |
+| `Scale` | **保留**，等模型回来直接生效 |
+| `vp_none` | 语义改为「★ **永远**不要模型」（特效/纯逻辑物件），与「暂时没模型」区分 |
+
+**为什么不把这些包全合并成 `vp_none`**：合并会丢掉「手枪 ≠ 子弹 ≠ 哥布林」的分类信息，
+以后挑资产时得重新分类一遍。保留桶键，则回填时**只改 `ModelPath` 一格，其它列不动**。
+
+**校验器口径随之调整**（这条很关键）：原第 ③ 条规则是 `error`——有 Actor/Weapon/Projectile
+能力位的物件不许指向无模型的包。全部白模后，26 个物件会全红、整个校验直接失败，等于谁也干不了活；
+而彻底删掉它又会丢掉「谁还在等资产」的追踪。**故降为 `[提醒]`**：白模能跑，
+同时每个待配模型的物件留一条提醒，回填 `ModelPath` 后自动消失。
+
+> 判断标准：**"暂时没有"要能被看见，"永远没有"要能被声明**。前者是 `[提醒]` 清单，
+> 后者是 `vp_none`。两者都不能靠"空着"来表达 —— 这正是 §17.10 整节的立意。
+
+**配套**：`gen_combat_xlsx.py` / `gen_characters_xlsx.py` 里的数据已改为空路径并在注释里写清缘由；
+`combat.xlsx` / `characters.xlsx` 由生成器重新产出（不是手改）；校验 **4510 项通过**。
 
 ### 17.9 武器触发与弹道运动学（2026-11-05 补齐）
 
@@ -2107,6 +2406,120 @@ data/excel/
 > 而是写"**行为必须不同**"——`DifferentMotions_ProduceDifferentTrajectories` 收集 8 种运动的落点，
 > 断言至少 6 条互不相同；哪个枚举值退化成直线，它会指名道姓地失败。
 
+### 17.11 「抽象没贯彻到底」全面体检与整改（2026-11-09）
+
+> **触发**：用户加完模型后质问——
+> 「我让其他会话添加模型，居然发现只有人物有模型，其他的没有这个字段甚至。
+> 这个理论上应该抽象出渲染，里面就可以理所当然地放模型路径了。
+> 例如攻击应该是个 C，然后里面放不同的实现即可实现不同的攻击方式。
+> 诸如此类的问题必须在项目初期就掐死！这一条抽象规则必须写进硬性 SKILL 中！」
+
+#### 17.11.1 诊断：抽象**不缺**，断的是"谁来兑现"
+
+体检结论与用户直觉略有出入，但**问题比想象的更隐蔽**：
+
+| 层 | 抽象是否存在 | 是否接通 | 说明 |
+|---|---|---|---|
+| **渲染** | ✅ 在（`View` + `ViewAppearance` 组件、`ViewRegistry` / `VisualBridge` / `TransformBridge` / `ActorViewDirector`） | ❌ **只通了人物一条** | 全项目唯一的 `_viewDirector.Register(...)` 调用在 `CharacterSession.cs:308` |
+| **攻击** | ⚠️ 在但**分裂成 4 套** | ❌ 生产跑一条、测试跑另一条 | `FireProjectileSkill`(5 组件) / `ContentSpawner`(5) / `SpawnDirectorSystem`(6) / `EcsObjectFactory` 互不相认 |
+
+**关键证据链**（这条链是本次最值钱的发现）：
+
+1. `combat.xlsx` 的 `Objects` 表，**26 行全部填了 `VisualPack`**；
+2. `validate_content_xlsx.py` 还校验了 `ModelPath` 在磁盘上真实存在，**4553 项检查 exit 0**；
+3. 但在 `scripts/` 里搜索 `VisualPackId`，**运行期读取点 = 0**（只有 `ObjectArchetype` / `ContentBinder` / `CharacterAssemblySpec` / `CharacterContentSet` 里的**赋值**）。
+
+即：**数据填满了、校验通过了、运行期一个都不读**。
+这比"字段缺失"更危险——字段在的时候，所有人（包括 AI）都以为它是通的。
+
+#### 17.11.2 为什么既有防线全都没拦住
+
+| 防线 | 为什么没报错 |
+|---|---|
+| 编译器 | 组件存在且类型正确，只是没人 `Set` 它 —— 语法完全合法 |
+| 架构守卫 GS001~GS007 | 检查的是"文件放对没有"，不是"数据被消费没有" |
+| 既有 356 个测试 | 测的是各自系统的局部行为，**没有一个测"产物出生后组件齐不齐"** |
+| 数据校验器 | 只验"数据对不对"，不验"数据有没有人用" |
+| 代码评审 | 单看每个文件都合理，缺口只在**跨文件的接缝**上 |
+
+**共同特征：每个局部都对，整体是断的。** 这类缺陷只能靠**契约级**的断言抓住。
+
+#### 17.11.3 整改（本轮已落地）
+
+**① 渲染接线：把"谁来写外观"收敛到唯一入口**
+
+`ContentSpawner`（子弹 / 人物 / 特效的**唯一**造实体入口）新增统一填充：
+
+```csharp
+private void FillAppearanceBySlot(Entity entity, int objectSlot)
+{
+    _world.Commands.Set(entity, new View { Slot = 0, Kind = 0, Dirty = true });
+    ObjectArchetype? archetype = _index.GetObject(objectSlot);
+    int visualSlot = archetype is null ? ContentIndex.NoneSlot : archetype.VisualSlot;
+    int defHash    = archetype is null ? 0 : archetype.IdHash;
+    _world.Commands.Set(entity, new ViewAppearance
+    {
+        VisualKey = defHash, VisualSlotIndex = visualSlot,
+        PaletteSlot = ContentIndex.NoneSlot, Scale = 1f,
+    });
+}
+```
+
+三条调用路径（`TrySpawnProjectile` / `TrySpawnActor` / `TrySpawnEffect`）现在**无条件**经过它。
+新增第四种产物时，只要走这个工厂就自动带齐视觉组件。
+
+**② 修掉一个真实的设计陷阱：`0` 兼做"合法值"与"没配"**
+
+`ObjectArchetype.VisualSlot` 原本默认 `0`，而 `0` 是**合法的外观槽位号**（宿主外观注册表从 0 编号）。
+后果：`combat.xlsx` 里没填 `VisualPack` 的物件，与"填了第 0 号外观"的物件，在运行期**完全无法区分**——
+表现层只能猜，结果是要么画成别人的样子，要么静默隐身。
+
+改为显式哨兵，与既有的 `NoCluster = -1` / `ContentIndex.NoneSlot = -1` 对齐：
+
+```csharp
+public const int UnresolvedVisualSlot = -1;
+```
+
+「有意为白模」与「忘了配」从此是**两个可断言的值**，而不是同一个 0。
+
+**③ 新增用例钉住契约**：`tests/Content/Factory/AppearanceCoverageTests.cs`
+
+| 用例 | 断言什么 |
+|---|---|
+| `EverySpawnedEntity_CarriesViewAndAppearance` | 子弹 / 怪物 / 特效**三种产物都同时带** `View` + `ViewAppearance`，且外观槽位等于内容表里填的值 |
+| `MissingVisualSlot_StillCarriesAppearance_MarkedUnresolved` | 内容表没配视觉槽位时，组件**仍然在**，只是槽位为 `-1`（区分"有意白模"与"忘了接"） |
+
+> 守卫点刻意放在**工厂层**而不是渲染层：渲染层本来就是通用的（组件里有槽位就能画），
+> 漏的永远是"谁往组件里写字"。
+
+**④ 规则升格为硬约束**：`docs/rules/03-abstract-first.md` 新增 §3.4「概念的唯一定义权」与 §6.1「契约完备四问」，
+`AGENTS.md` 规则 5 判据同步扩充，红线清单新增第 11~15 条。四条硬规则：
+
+| # | 规则 | 判据 |
+|---|---|---|
+| A | **单一契约** | 「这个概念有几个地方在造？」必须是 1 |
+| B | **齐备原则** | 「新加一种，它带的东西和老的完全一样吗？」 |
+| C | **消费闭合** | 「这列谁在读？」只有生成器/校验器读过不算 |
+| D | **成员闭合** | 「这几支谁处理？」静默 `default: return false;` 禁止 |
+
+#### 17.11.4 如实说明：本轮**没有**做完的部分
+
+以下问题**真实存在但本轮未修**，已登记，不得当作已完成：
+
+1. **子弹仍有 4 套平行组件集合**（`FireProjectileSkill` / `ContentSpawner` / `SpawnDirectorSystem` / `EcsObjectFactory`）。
+   本轮只统一了"视觉填充"，**运动/伤害/生命周期仍是各写各的**。这是最大的遗留项。
+2. **`WeaponState` 是死组件**：`scripts/` 里从无构造，只在 `tests/Combat/WeaponFireSystemTests.cs:109` 出现。
+   ⇒ 生产环境跑的是 `ProjectileSystem`，测试测的是 `WeaponFireSystem` + `ProjectileAdvanceSystem`，**两条不同的管线**。
+3. **枚举空转**：`WeaponAimKind` 11 个成员、`ProjectileHitPolicy` 8 个成员，**运行期消费者均为 0**。
+4. **静默吞分支**：`EcsObjectFactory.OnExpire` 的 `default: return false;` 把 `Explode` / `Inherit` 两类结果静默丢弃。
+5. **硬编码数值**：`FireProjectileSkill.cs:202` 写死 `DamageType.Kinetic`，违反规则 4。
+6. **`ActorAssemblySystem.cs:390` 覆写 `VisualSlotIndex`**，可能与工厂写入值冲突，需下一轮核对。
+7. **`DefaultRoomContentSpawner` 设 `View` 但不设 `ViewAppearance`** —— 与本轮修的同类缺口，属另一条路径。
+8. **武器/子弹在 3D 里仍不渲染**：本轮只保证"组件齐备"，**没有接表现层的实际绘制**。
+   另按 v12 决定，`ModelPath` 当前全部留空（统一白模），接线完成前看不到模型属预期行为。
+
+---
+
 ## 18. 第一个可玩人物（`test_hero`，2026-11-05 落地）
 
 > 本章回答：**「在 ECS + 角色抽象之上，怎么把一个人物真正做出来」**——
@@ -2122,7 +2535,7 @@ data/excel/
 
 | 层 | 落地物 | 位置 | 职责边界 |
 |---|---|---|---|
-| 数据（真源） | `Characters` / `StatPacks` / `SkillLoads` / `Assemblies` 四张表 | `data/excel/characters.xlsx` | 策划唯一编辑区 |
+| 数据（真源） | `Characters` / `StatPacks` / `SkillLoads` / `Assemblies` / `VariantAssembly` / `VisualPacks` / **`CameraPacks`** / `InputPacks` / `Weapons` 九张表 | `data/excel/characters.xlsx` | 策划唯一编辑区 | 策划唯一编辑区；`CameraPacks` 的镜头手感（跟随收敛速率 / 瞄准偏移幅度与上限）也在这里 
 | 数据（运行时镜像） | `CharacterContentSet`、`CharacterAssemblyRepository`、`CharacterVariantSpec`、`CharacterWeaponSpec`、`CharacterSkillSpec`、`CharacterModuleSet` | `scripts/data/` | 只做**读取与校验**，不认识技能实现类 |
 | 组件 | `Transform3` `Team` `Health` `Mana` `Hurtbox` `ActorIdentity` `SkillState` `ActorIntent` `MoveIntent` `AimTarget` `ViewAppearance` `WeaponStats` `ActorTag` | `scripts/actor/`、`scripts/combat/` | 全是 `unmanaged` 值类型，只存**槽位号/数值**，不存对象引用（J2） |
 | 系统 | `ActorIntentSystem`(PreUpdate) → `ActorAssemblySystem` → `SkillCastSystem` → `MoveAimSystem` / `AimAtCursorSystem` → `ProjectileSystem` / `HitDetectionSystem` / `ImpactEventSystem`(FixedUpdate) | `scripts/actor|skill|combat/` | 每帧纯函数式推进，不碰引擎 |
@@ -2772,8 +3185,6 @@ python tools/data_pipeline/gen_codex.py               # 0 条缺名警告
 > **加任何新内容（人物/怪物/武器/子弹/标签）时，`l10n.xlsx` 必须同步加一行中文名。**
 > 忘了不会崩，但校验器会报「缺少中文名：xxx（被 Yyy 引用）」，图鉴生成也会打警告。
 
-
-
 ---
 
 ## 24. 3D 素材查看器（`tools/asset_viewer2/`）
@@ -2792,7 +3203,7 @@ python tools/data_pipeline/gen_codex.py               # 0 条缺名警告
 |---|---|
 | 窗口 / 输入 | GLFW 3.4 |
 | 图形 | Vulkan 1.1（`VkContext` 自管 swapchain / render pass / depth） |
-| UI | Dear ImGui 1.92.8 + 官方 `imgui_impl_vulkan` + `imgui_impl_glfw` |
+| UI | Dear ImGui **docking 分支**（1.93.1 WIP，自带 DockSpace API）+ 官方 `imgui_impl_vulkan` + `imgui_impl_glfw` |
 | glTF 解析 | cgltf（单头文件） |
 | FBX 解析 | 自研二进制解析器 `src/loaders/fbx_loader.cpp`（覆盖 7200/7400/7500） |
 | 贴图解码 | WIC（Windows Imaging Component） |
@@ -2808,17 +3219,219 @@ tools/asset_viewer2/
 │  ├─ core/                math3d / model_data / scanner（素材扫描）/ image_io
 │  ├─ loaders/             gltf_loader（cgltf）/ fbx_loader / texture / wic_*
 │  ├─ gpu/                 vk_context（设备/交换链）/ vk_pipeline（管线/推送常量）/ camera / thumb_renderer
-│  ├─ ui/                  asset_cache（后台加载线程）/ ui_main（面板布局）
+│  ├─ ui/                  asset_cache（后台加载线程）/ ui_main（DockSpace 布局）
 │  ├─ app.cpp              Init / Frame 主循环
 │  └─ main.cpp             入口
-└─ tests/                  loader_test / tex_test / render_test（控制台自测）
+├─ tests/                  loader_test / tex_test / render_test（控制台自测）
+└─ third_party/imgui/      ImGui docking 分支源码（见 24.6，非系统预装）
 ```
 
-### 24.4 两个必须知道的坑（都踩过）
+### 24.4 三个必须知道的坑（都踩过）
 
 1. **矩阵约定**。CPU 侧 `Mat` 是**行主序 + 行向量**（`v' = v * M`）。上传前 `ToColumnMajor()` 转置成 GLSL 列主序，所以 **shader 里必须写 `row_vector * mat4`**，不能写 `mat4 * vec4`。写反了不会报错，只会让几何体飞出屏幕——表现是「什么都没画出来」。
 2. **`.spv` 不能留在 `shaders/` 源目录**。`CMakeLists.txt` 的 POST_BUILD 会把 `shaders/` 整个拷到输出目录。如果源目录里躺着一份旧的 `.spv`，它会**覆盖掉刚编译的新 shader**，导致「改了 shader 但画面不变」。现在改由 CMake 在 POST_BUILD 阶段调 `glslc` 生成，源目录只留 `.vert` / `.frag`。
+3. **`IMGUI_DIR` 必须带 `FORCE`**。`CMakeLists.txt` 里是 `set(IMGUI_DIR ... CACHE PATH ... FORCE)`。`set(... CACHE ...)` **不会覆盖已存在的缓存值**，漏了 `FORCE` 时 `build/CMakeCache.txt` 会一直指向别处的 ImGui（本机曾指向 `EasyPainter/vendor/imgui` 的 master 分支），报一堆 `error C2039: "DockBuilderRemoveNode": 不是 "ImGui" 的成员`。另配了配置期断言：`IMGUI_DIR` 下没有 `imgui_internal.h` 就直接 `FATAL_ERROR`。
 
 ### 24.5 素材过滤
 
 纯碰撞体资产不进列表：目录名等于 `Collision`，或文件名以 `_Collision` 结尾（`src/core/scanner.cpp` 的 `IsCollisionOnly`）。当前素材库扫描结果：**358 个资产 / 12 个目录**（301 glb + 57 fbx，约 132 万顶点）。
+
+### 24.6 DockSpace 布局
+
+面板全部停靠在一个铺满窗口的 DockSpace 里（三个栏位可拖动、可浮动、可保存），布局持久化到工作目录下的 `av2_layout.ini`。
+
+```text
+┌──────────┬──────────────────────────┬──────────────┐
+│ 文件夹   │                          │  检查器      │
+│  (树)    │       3D 视口            │  (四页签)    │
+├──────────┤      (无背景窗口)        ├──────────────┤
+│ 资产     │                          │  统计        │
+│  (列表)  │                          │              │
+└──────────┴──────────────────────────┴──────────────┘
+  28%                 剩余                  30%
+```
+
+**为什么 3D 视口是一个「真的 ImGui 窗口」而不是 `PassthruCentralNode` 的中央空节点**：`PassthruCentralNode` 要求中央节点为空，一旦用户把某个面板拖到中央，面板就会盖住 3D。现在中央停靠一个名为 `3D 视口` 的窗口（`NoBackground` / 无内边距 / 无边框 / 不滚动），它只做两件事——占住中央节点、上报自己的矩形。
+
+`DrawUi(..., ViewportRect* outViewport)` 把该矩形输出给 `app.cpp`，`vkCmdSetViewport` / `vkCmdSetScissor` 按它下刀；绘制 ImGui 前再恢复成全屏。这样 3D 渲染严格被裁剪在视口内，不会被左右面板遮住。菜单「重置布局」调 `RequestDockLayoutReset()` 重建默认布局。
+### 24.7 交互与资源回收（三个静默失效缺陷）
+
+这一节的三个缺陷**都不会报错、不会崩、日志也干净**，只有一个表现：界面「没反应」或「用一会儿就卡死」。
+
+#### 24.7.1 鼠标输入判据用错了 API（表现为「鼠标操作不了」）
+
+`App::HandleInput()` 原来用 `!io.WantCaptureMouse` 当「鼠标在 3D 视口里」的判据。但 24.6 把中央做成了**一个真正停靠的 ImGui 窗口**（`3D 视口`），鼠标一进这个窗口 `WantCaptureMouse` 就恒为 `true` —— 于是整个 `if` 永不进入，左键/右键/滚轮在视口里全部失灵。
+
+**正确判据**是「这个窗口是否被 hover」：`DrawUi` 在 `3D 视口` 窗口内、`ImGui::End()` 之前写 `outViewport->hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)`，`app.cpp` 读 `viewportRect_.hovered`。
+
+> **通用教训**：`WantCaptureMouse` 回答的是「鼠标归 ImGui 还是归应用」，**不是**「鼠标在我的哪块自绘区域里」。只要自绘区本身是一个 ImGui 窗口，这个问题永远问不出正确答案。
+
+#### 24.7.2 拖动用 `GetMouseDragDelta` 而不是 `io.MouseDelta`
+
+原实现用 `IsMouseDragging` + `GetMouseDragDelta` + `ResetMouseDragDelta`，有两个毛病：① 有拖动**阈值**，起步会「跳」一下；② 读右键拖动时取的是**中键**的增量。
+
+现在直接用 `io.MouseDelta` 做 1:1 增量，按下即生效：
+
+| 操作 | 行为 |
+|---|---|
+| 左键拖动 | 左右移动 → 绕 Y 轴 `yaw`；上下移动 → `pitch`（**用户明确要求的映射**） |
+| 右键 / 中键拖动 | 平移 |
+| 滚轮 | 缩放 |
+
+`OrbitCamera::Orbit` 里 `yaw_ -= dx*0.008f` / `pitch_ += dy*0.008f`。
+
+#### 24.7.3 描述符集只分配、从不归还（表现为「来回点两个模型就卡死」）
+
+`RenderPipeline::PrepareModel` 为每个贴图从 `descPool_` 分配一个描述符集，但 `GpuModel::Destroy` **从不归还**。池 `maxSets = 1024` 且从不 reset：
+
+- 缩略图对**每个**资产都要 `Upload` + `PrepareModel`（358 个资产）；
+- 主视口**每次切换模型**也漏一批。
+
+池耗尽后 `vkAllocateDescriptorSets` 失败、描述符集留成 `VK_NULL_HANDLE`，而 `DrawModel` 会照样绑定它 —— 提交一个无效描述符。用户看到的就是「来回点 Bomb / Bear Trap 后卡死」。
+
+**修复的关键前提**：池必须带 `VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT`。**不带这个标志时池不允许单独归还某个描述符集，`vkFreeDescriptorSets` 行为未定义** —— 本轮第一版修复就是漏了这个标志，结果每次切换模型直接 `0xC0000005` 访问违例崩溃，反而比原缺陷更严重。
+
+修好后由调用方在 `GpuModel::Destroy` **之前**显式调用 `RenderPipeline::ReleaseModelDescriptors`（`ThumbRenderer::RenderOne` 与 `App::UploadSelected` 各一处）。顺序不能反：先销毁贴图、后归还描述符集，会让池里留下指向已释放 `imageView` 的悬空描述符集。
+
+> **通用教训**：Vulkan 的可回收资源**默认不可单独回收**，标志位和资源是绑定在一起的。漏掉标志不会在编译期或运行期给出任何提示，只会在真正调用 `vkFree*` 的时候炸。
+
+### 24.8 无人值守自检（`--stress` / `--selftest-camera`）
+
+本查看器的三类缺陷（输入失灵、切换卡死、生命周期错乱）**都只能靠实际运行才能暴露**，而用截图点击去验证既慢又不可靠。因此内置两个自检开关，都走**和真人操作完全相同**的代码路径：
+
+| 参数 | 做什么 | 判定依据 |
+|---|---|---|
+| `--stress N` | 每帧切换一个资产，共 N 次，然后自动退出 | 退出码；正常应 `CODE=0` |
+| `--selftest-camera` | 伪造「在视口内按住左键拖 100×50 像素」，调真实的 `HandleInput()` | 日志 `camera self-test: dYaw=... dPitch=... -> OK/FAIL` |
+
+`--stress` 覆盖的是 `OnSelectAsset → UploadSelected` 这条切换路径，正好是 24.7.3 那个描述符泄漏的现场。基准值（本机）：马里奥目录 23 个资产，`--stress 1000` 约 3 秒完成；全库 358 个资产 `--stress 800` 约 3.7 秒完成 —— 耗时随次数线性增长才说明没有泄漏导致的性能退化。
+
+> 这两个开关是**永久诊断设施**，不是临时调试代码。删掉它们，下一轮同类缺陷就没有不依赖人眼的回归手段了。
+
+
+**ImGui 源码来源**：本机 `Mine/EasyPainter/vendor/imgui` 与 `ThirdLib/imgui` 都是 master 分支，**没有 DockSpace API**。现在把官方 `docking` 分支 vendored 进 `third_party/imgui/`（约 3.8 MB，含 `imgui_internal.h`——DockBuilder API 在内部头里）。
+
+## 25. 3D 方砖关卡：2D 规则 → 统一方砖（2026-11-11 落地）
+
+> 用户原话：「已有 2D 生成规则。基于 2D 规则，将 2D 表现为实际的 3D 关卡场景。
+> 注意，这里需要你去统一场景方砖大小，后续我会将人物根据你的方砖大小归一，你需要设计好地图大小。
+> 我希望一个中等房间占屏幕大小 200%。」
+
+### 25.1 现状（落地了什么）
+
+| 层 | 文件 | 职责 |
+|---|---|---|
+| 几何契约 | `scripts/host/BoardGeometry.cs` | **方砖 = 一格 = 一个轴对齐立方体**。「格 → 米」的唯一换算点 |
+| 取景契约 | `scripts/host/BoardFraming.cs` | 「中房占屏 200%」→ 相机 `Size` 的唯一换算点 |
+| 翻译 | `scripts/host/DungeonCellSet.cs` | `DungeonCellKind`（2D 规则口径）→ `DungeonTileKind`（3D 表现口径）+ 物件落格 |
+| 模型表 | `scripts/host/DungeonTilePieces.cs` | 砖类型/物件类型 → 目录里的模型名 + 归一化规则 |
+| 建场景 | `scripts/host/DungeonTileView.cs` | 逐格出方块、合并网格、摆模型、门框、房间地标 |
+| 接线 | `DungeonSceneBuilder.TryBuildTileBoard` | 用**同一种子**重跑 `DungeonMapBuilder` + `DungeonPropPlanner`，再交给方砖视图 |
+
+**数据流（单向，无回边）**：
+
+```
+DungeonLayout ──(同种子)──> DungeonMapBuilder.Build ──> DungeonPropPlanner.Populate ──> DungeonMap
+                                                                                          │
+                                                              DungeonCellSet.FromMap ◄─────┘
+                                                                        │
+                                                    DungeonTileView.Build（BoardGeometry 定米制）
+                                                                        │
+                                                                     Node3D 场景
+```
+
+**为什么 3D 要重跑一次 2D 栅格化**：障碍、物件、走廊只存在于 `DungeonMap` 里，3D 建场景器手上只有布局。
+用同一个种子重跑同一套规则，得到的是**逐格一致**的图；若在 3D 里另写一套摆放规则，就是「同一概念两条真源」（规则5 §3.4-A）。
+
+### 25.2 方砖尺寸契约（人物归一的基准）
+
+| 量 | 值 | 来源 |
+|---|---|---|
+| 方砖边长 | **6.0 米** | `DungeonOptions.TileSizeMeters` / `TileSizeMetersDefault` |
+| 一砖几格 | 1（方砖 = 地图格） | `CellSizeCells` |
+| 墙高 | 6.0 米 = 1 个立方体高 | 默认取「等于方砖」 |
+| 地面板厚 | 0.72 米（方砖 × 0.12） | `BoardGeometry.FloorThicknessRatio` |
+| 中房 | **4 × 4 格 = 24 × 24 米** | `RoomSide` / `RoomSideDefault` |
+| 起始房 | 4 × 4 格 | `StartRoomSideDefault` |
+| Boss 房 | 6 × 6 格 = 36 × 36 米 | `BossRoomSideDefault` |
+| 地图网格 | **16 × 16 格 = 96 × 96 米** | `GridWidth/HeightDefault` |
+
+**6 米怎么来的**（不是拍脑袋）：
+
+1. 素材归一化倍数落在 **1.5~5 倍**（目录里整格障碍物 `Rock` 高 1.57 m、`Rock-KvXSMwoftt` 高 0.61 m，
+   放大到 6 m 分别是 3.8 倍和 9.8 倍；建筑类地标按 0.8~0.95 格归一在 1.5~5 倍）。
+   再小（如 2.3 m = 5 英尺 × 1.5）会让整格障碍物放大 20~38 倍，剖面撕裂、法线错乱。
+2. 一个中房 24 米，在 1600×900 / 俯角 60° 下正好是 **2 屏宽**，与「占屏 200%」自洽。
+3. 角色数值全是米制（`characters.xlsx` 的 `MoveSpeed`、`combat.xlsx` 的 `ProjectileRadius`），
+   方砖用米制 ⇒ 「人物按方砖归一」= 「人物按米归一」，不会出现两套单位。
+
+**素材选择纪律**：整格障碍物一律用**地形类**模型（`Rock-BvlfuHFAuI` / `Rock`），不用建筑——
+建筑素材自带屋顶/门窗比例，放大 3 倍塞满一格会互相穿插；建筑只作为**房间中央地标**出现。
+模型一律盖房型材质（`DungeonTilePieces.ApplyMaterial`）：这批 glb 多数没有内嵌贴图，
+不盖就是一片纯白（实测 60% 画面是 192~224 的亮色）。
+
+### 25.3 取景契约（「中房占屏 200%」的严格解释）
+
+投影公式（正交相机，俯角 θ，屏幕宽高比 ar）：
+
+| 量 | 公式 | 1600×900 / θ=60° 的值 |
+|---|---|---|
+| 横向可见 | `Size · ar` | 12.00 m |
+| 纵向可见 | `Size` | 6.75 m |
+| 地面纵深可见 | `Size / sinθ` | 7.79 m |
+| 中房横向占屏 | `24 / (Size·ar)` | **200%** |
+| 中房纵向占屏 | `24·sinθ / Size` | 308% |
+| 一格方砖在屏幕上 | 800 px 宽 × 693 px 高 | 屏幕几乎被 2 列 × 1.3 排砖铺满 |
+
+**「200%」按横向判**（用户说「占屏幕大小」最常指宽度）。纵向必然更大是**几何约束不是实现取舍**：
+要让两轴都正好 200%，屏幕宽高比必须是 `1/sinθ = 1.155`，而 16:9 是 1.778。
+`CameraVisibleMetersOverride` 可以手工把 `Size` 钉死（此时纵向=200%、横向=130%），两轴只能二选一。
+
+**为什么不再「把整层塞进屏幕」**：96×96 米塞进 1600×900 时一格只有 8 像素、中房占屏 20%，
+玩家既看不清方砖、也没法把人物按方砖归一。现在一屏只看约 **2 列 × 1.3 排**砖。
+
+**相机每帧重算**（`DungeonDebugScene.ApplyBoardFollow`）：窗口尺寸变化会改 ar，而 ar 参与取景算式；
+每帧重算保证「拖窗口 → 中房仍占 200%」，不需要额外监听 resize。
+
+### 25.4 自检（不靠肉眼）
+
+启动日志会打三行可核对的数字（`DungeonDebugScene.PrintBoardSelfCheck`）：
+
+```
+[方砖] 方砖表 13x15 地面=81 墙=60 门=14 障碍=20 走廊=13 秘密=7 | 包围盒=(78, 6, 90) 砖边长=6.0m
+       | 地面砖=108 墙/障碍(模型)=80 墙/障碍(方块)=0 门=14 物件=25 地标=8
+[方砖自检] 中房 4格=24.0m | 可见 宽12.0m 高6.8m 纵深7.8m | 占屏 横200% 纵308% | 砖=6.0m 墙高=6.0m 塑形=0.866
+[方砖自检] 相机=MainCamera 投影=Orthogonal 位置=(39, 14.691343, 38.25) 视口=1600x900 整层=(78, 6, 90)
+```
+
+横向占屏偏离期望超过 ±1 个百分点 → `PushWarning`。
+
+### 25.5 约束
+
+1. **方砖边长只有一个出处**（`TileSizeMeters`）。任何地方再写 `* 6f` 或 `* cellSize` 都算违规。
+2. **2D → 3D 只有一个翻译入口**：`DungeonCellSet.FromMap`。新增格类型只改
+   `DungeonCellKinds`（2D）与 `DungeonTileView`（3D表现），中间翻译表唯一。
+3. **一次性只保留一条主线**：`DungeonOptions.UseTileBoard` 默认 true（方砖路径）；
+   旧的 `DungeonRoomView` 房间盒子几何保留可切回，但它**不读 2D 图的障碍/物件**，
+   两条路径不是「同样正确的两种画法」，而是「新主线 + 旧对照」。
+4. 方砖建模**必须在 headless 下也能出来的兜底**：模型缺失 → 同尺寸实体方块（`BlockingBlocks` 计数可查）。
+5. **冒烟子弹默认关闭**（`SpawnSmokeBullets` 默认 false）：120 颗自发光子弹会盖掉半个屏幕，
+   这让「地图长什么样」无法验收。需要时加 `--smoke-bullets`。
+
+### 25.6 调过的表现参数（都是可在 Inspector 覆盖的默认值）
+
+| 参数 | 旧 | 新 | 原因 |
+|---|---|---|---|
+| `AmbientEnergyDefault` | 0.55 | 0.10 | 0.55 把一切压成蓝灰 (145,175,187)，墙和地面分不开 |
+| `SunEnergyDefault` | 1.15 | 1.35 | 阴影侧需要主光拉开明暗 |
+| `RoomEmissiveEnergyDefault` | 0.32 | 0.05 | 叠加后地面过曝成 (255,209,169) |
+| `TonemapMode` | Filmic | Linear | Filmic 抬中间调，把相邻房型压成同一个亮色 |
+
+调整后亮度分布：0-60 占 15%、60-100 占 4%、180-220 占 52%（墙/地面两层分明），
+图里 82.6% 是前景（不再是大片背景色）。
+
+### 25.7 下一步
+
+- 人物按方砖归一：把 `characters.xlsx` 里的碰撞半径/身高改到「一砖 6 米」的尺度上（本任务只定了砖，没改人物）。
+- 方砖贴图：现在模型只提供形状、颜色来自数据；`TileAspectIsotropic` 决定方砖是否在屏幕上是正方形。
+- 门板开合：当前门只画门框（两立柱），开合表现仍由 `DungeonRoomView.SetDoorBlocks` 那条旧路径负责。
