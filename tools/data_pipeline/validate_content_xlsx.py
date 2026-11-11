@@ -1478,6 +1478,15 @@ def validate_statpacks(report: Report, t: Table, packs: "dict[str, dict[str, set
 # 校验器是唯一能在"改了哪行 Excel"还近的时候把这件事说清楚的地方。
 HURT_FEEDBACK_GROUP = ("HurtInvulnTime", "HitFlashDuration", "KnockbackResist")
 
+# ★ 2026-11-12（t12）：冲刺数值成组存在。
+# 病历：`characters.xlsx/StatPacks` 里这两行**一行都没有**（`player_base` 尤其典型），
+# 而 `SkillLoads` 有 7 行 `Kind=dash`。运行期 `DashSkill.StatOf` 读不到时返回 0f，于是
+# `CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立 —— 按 Shift 永远冲不起来，
+# 不报错、不写日志、HUD 无提示，只进 `SkillCastSystem` 的 `skipped`。
+# 和上面那组是同一个病：**「未配置」与「合法值 0」共用同一个返回值**（红线 15）。
+# 差别在于这里连"有列没人读"都不是 —— 是"表里根本没有这两行"。
+DASH_STAT_GROUP = ("DashSpeedMul", "DashDuration")
+
 
 def validate_hurt_feedback_group(report: Report, t: Table, packs: "dict[str, dict[str, set[str]]]") -> None:
     """受击反馈三件套成组存在性检查（任意一层出现其一，就必须三件齐全）。
@@ -1508,6 +1517,157 @@ def validate_hurt_feedback_group(report: Report, t: Table, packs: "dict[str, dic
                         f"「闪白/击退从未生效」且不报任何错")
         else:
             report.ok()
+
+
+def validate_dash_kit_stats(report: Report, sl_t: Table,
+                            char_t: Table, chsp_t: Table,
+                            char_packs: "dict[str, dict[str, set[str]]]") -> None:
+    """★ 冲刺数值成组存在性（t12）：任一 `SkillLoads` 行 `Kind=dash` ⇒
+    该技能包的**所有使用者**的数值包都必须同时具备 DashSpeedMul 与 DashDuration 且 > 0。
+
+    【病历】`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，
+    而 `SkillLoads` 有 7 行 `Kind=dash`。运行期 `DashSkill.DurationOf` 读不到 → `StatOf` 返回 0f
+    → `CanCast` 里 `DurationOf(ctx) <= 0f` 恒成立 → **按 Shift 永远冲不起来**，
+    不抛异常、不写日志、HUD 也没提示，只进 `SkillCastSystem` 的 `skipped`。
+    四道门（build / test / guard / validator）当时**全绿**，因为没有任何一道门问过
+    「这个技能包说自己是 dash，它真的冲得起来吗」。
+
+    【为什么判据是「Kind=dash」而不是「备注里写了冲锋」】备注是给人看的，不能当契约：
+    `ogre_kit.Signature` 的备注写着「冲锋（精英独有）」，但它的 Kind 是 `data`（占位、不产出），
+    表和代码在「不做」这件事上是一致的 —— 那属于**有意不实现**，不该被拦。
+    「暂缺」与「永远不做」的分界只能由 Kind 这一列表达，这正是要求 B 的落点。
+
+    【为什么看「所有使用者」而不是只看技能包本身】数值在**角色行**上（`Characters.BasePackage`），
+    技能包本身不带数值。同一个技能包被多个角色引用时，任意一个缺数值都会静默失效，
+    所以按 `SkillLoadout` 反查 `Characters` 里的全部引用者逐个检查。
+
+    【行号指向哪】错误报在**数值包**那一行（不是 SkillLoads 行）：要改的地方是 StatPacks。
+    包一行都没有时（本次病历的形态），退回报在 `characters.xlsx/Characters` 里
+    该角色那一行的 `BasePackage` 列上 —— 那里才是「应填而未填」的位置。
+    """
+    dash_kits = {_s(cells[0]) for row, cells in sl_t.rows
+                 if _s(t_cell(sl_t, cells, "Kind")) == "dash" and _s(cells[0])}
+    if not dash_kits:
+        return
+
+    # ── ① 谁在用这些技能包：`Characters` 是角色定义表（BasePackage + SkillLoadout 同在一行），
+    #    **表侧反查**，不靠"SkillLoads 有这行就算有人在用"这种假设。
+    #    ⚠ 刻意**不**拿 `VariantAssembly` 当使用者：它是 5 行的**测试人物变体清单**，
+    #    只覆盖 test_hero 系列；把它当全集会得出「player_kit / chosen_kit 没有使用者」的
+    #    假结论（实测过，就是这条把检查器写错了两次）。谁真的用这个包，只有 Characters 说了算。
+    users: "dict[str, list[tuple[int, str, str]]]" = {}
+    for row, cells in char_t.rows:
+        cid = _s(cells[0])
+        loadout = _s(t_cell(char_t, cells, "SkillLoadout"))
+        if not cid or loadout not in dash_kits:
+            continue
+        users.setdefault(loadout, []).append(
+            (row, cid, _s(t_cell(char_t, cells, "BasePackage"))))
+
+    # ── ② 表侧一个使用者都查不到 ⇒ 这条 Kind=dash 是死的，必须报 ──
+    for kit in sorted(dash_kits):
+        if not users.get(kit):
+            report.cell(sl_t.file, sl_t.name, _row_of_loadout(sl_t, kit),
+                        sl_t.col("Kind"), kit, "Kind",
+                        f"技能包「{kit}」声明了 `dash`，但 `characters.xlsx/Characters` 里"
+                        f"**没有任何角色的 SkillLoadout 指向它** —— 这条技能永远不会被装配，"
+                        f"冲刺数值也就无从校验。要么给某个角色接上它，要么删掉这一行")
+
+    # ── ③ 逐个使用者检查成组性 + 正值（同一个包被多个角色引用时只报一次，不刷屏）──
+    seen_pack: "set[str]" = set()
+    for kit in sorted(users):
+        for row, cid, base in users[kit]:
+            if not base:
+                report.cell(char_t.file, char_t.name, row, char_t.col("BasePackage"),
+                            cid, "BasePackage",
+                            f"角色「{cid}」的技能包「{kit}」有 `Kind=dash` 的行，"
+                            f"但这一行**没有配 BasePackage** —— 冲刺的时长/倍率读的是数值包，"
+                            f"没有数值包 ⇒ 读成 0 ⇒ 永远冲不起来（红线 15）")
+                continue
+            if base in seen_pack:
+                continue
+            seen_pack.add(base)
+
+            present: "set[str]" = set()
+            for stats in char_packs.get(base, {}).values():
+                present |= stats
+
+            missing = [s for s in DASH_STAT_GROUP if s not in present]
+            if missing:
+                # 包一行都没有 ⇒ 报在角色行（应填而未填的位置）；有行但缺一个 ⇒ 报在包的行上。
+                prow = _first_row_of_pack(chsp_t, base)
+                if prow is None:
+                    report.cell(char_t.file, char_t.name, row, char_t.col("BasePackage"),
+                                cid, "BasePackage",
+                                f"角色「{cid}」的技能包「{kit}」有 `Kind=dash` 的行，"
+                                f"但数值包「{base}」里**没有** {('、'.join(missing))} —— "
+                                f"冲刺时长读成 0，`DashSkill.CanCast` 恒返回 false，"
+                                f"按 Shift 永远没反应且不报任何错（红线 15）。"
+                                f"请在 characters.xlsx/StatPacks 给「{base}」补 "
+                                f"{('、'.join(f'{s} > 0' for s in missing))}")
+                else:
+                    report.cell(chsp_t.file, chsp_t.name, prow, chsp_t.col("StatId"),
+                                base, "StatId",
+                                f"数值包「{base}」缺少 {('、'.join(missing))}，"
+                                f"而角色「{cid}」的技能包「{kit}」声明了 `Kind=dash` —— "
+                                f"冲刺时长读成 0 ⇒ `DashSkill.CanCast` 恒 false ⇒ 永远冲不起来"
+                                f"（红线 15）。冲刺数值必须成组存在："
+                                f"{('、'.join(DASH_STAT_GROUP))}")
+                continue
+
+            # 有行还不够：<= 0 同样是「不能冲」，而 0 是这对字段的合法取值区间外、
+            # 又恰是「未配置」的回退值 —— 必须显式拦下（红线 15）。
+            bad = []
+            for stat in DASH_STAT_GROUP:
+                v = _pack_value(chsp_t, base, stat)
+                if v is not None and v <= 0:
+                    bad.append(f"{stat}={v:g}")
+            if bad:
+                report.cell(chsp_t.file, chsp_t.name, _row_of_pack_stat(chsp_t, base, bad[0].split("=")[0]),
+                            chsp_t.col("Value"), base, "Value",
+                            f"数值包「{base}」的冲刺数值必须 > 0，实际 {('、'.join(bad))} —— "
+                            f"0 / 负值会让 `DashSkill.CanCast` 恒 false（永远冲不起来），"
+                            f"而「没配」也回退成 0，两者不可区分（红线 15）")
+            else:
+                report.ok()
+
+
+def _row_of_loadout(t: Table, loadout_id: str) -> int:
+    """`SkillLoads` 里某技能包第一行的行号（用于把错误指到 Kind 那一行）。"""
+    for row, cells in t.rows:
+        if _s(cells[0]) == loadout_id:
+            return row
+    return 1
+
+
+def _row_of_pack_stat(t: Table, pack_id: str, stat: str) -> int:
+    """数值包里 `(包, 属性)` 那一行的行号；找不到退回该包第一行。"""
+    for row, cells in t.rows:
+        if _s(cells[0]) == pack_id and _s(t.cell(cells, "StatId")) == stat:
+            return row
+    return _first_row_of_pack(t, pack_id) or 1
+
+
+def _first_row_of_pack(t: Table, pack_id: str) -> "int | None":
+    """数值包里该包第一次出现的行号；整个包不存在返回 None。"""
+    for row, cells in t.rows:
+        if _s(cells[0]) == pack_id:
+            return row
+    return None
+
+
+def _pack_value(t: Table, pack_id: str, stat: str) -> "float | None":
+    """读「某包某属性」的数值原值（含层信息不参与判断：任意一层给了正值即可）。
+
+    为什么取「最后一层的值」：运行期 `Compose` 对 Base 层取绝对值、其余层取差量；
+    这里只想回答「这个字段配了没有 / 是不是 0」，取到第一个非空原值就够。
+    """
+    for row, cells in t.rows:
+        if _s(cells[0]) == pack_id and _s(t.cell(cells, "StatId")) == stat:
+            v = _as_plain_float(t.cell(cells, "Value"))
+            if v is not None:
+                return v
+    return None
 
 
 def validate_camera_packs(report: Report, t: Table) -> None:
@@ -3430,6 +3590,9 @@ def main(argv: "list[str]") -> int:
                         chars_w_t.by_id if chars_w_t is not None else None,
                         p_t.by_id if p_t is not None else None)
     validate_characters(report, ct_t, char_packs, loadouts)
+    # ★ 冲刺数值成组存在（t12）：任一 SkillLoads 行 Kind=dash ⇒ 其使用者的数值包
+    #   必须有 DashSpeedMul 与 DashDuration 且 > 0。病历见 validate_dash_kit_stats 的 docstring。
+    validate_dash_kit_stats(report, sl_t, ct_t, chsp_t, char_packs)
 
     # ── 跨表 ──
     weapon_obj = {_s(t_cell(w_t, c, "ObjectId")): r for r, c in w_t.rows

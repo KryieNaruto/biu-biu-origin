@@ -223,6 +223,11 @@ public sealed class CharacterContentSet
             (StatId.ManaRegenPerSec, 4f), (StatId.Armor, 6f), (StatId.ArmorK, 100f),
             (StatId.MoveSpeed, 5.2f), (StatId.Strength, 5f), (StatId.Dexterity, 6f), (StatId.Luck, 3f),
             (StatId.CritChance, 0.05f), (StatId.CritMultiplier, 1.75f), (StatId.HurtInvulnTime, 0.6f), (StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 0.35f),
+            // ★ 2026-11-12（t12）：冲刺数值。此前这里与真表**两边都没有**这两行，
+            //   而 `player_kit` 的 Dash 槽真的是 Kind=dash —— 于是 `DashSkill.CanCast` 里
+            //   `DurationOf(ctx) <= 0f` 恒成立，按 Shift 永远冲不起来且不报任何错（红线 15）。
+            //   必须与 characters.xlsx/StatPacks 的 player_base 逐项一致（CharacterXlsxParityTests 钉住）。
+            (StatId.DashSpeedMul, 2.2f), (StatId.DashDuration, 0.18f),
         });
         RegisterPack("player_growth_demo", StatLayer.Growth, new (StatId, float)[]
         {
@@ -257,6 +262,12 @@ public sealed class CharacterContentSet
             // 食人魔：看得近（和 maul_ogre 的 2.2 米近战距离同量级）、反应最慢、瞄准点高。
             (StatId.AimRange, 3.5f), (StatId.AiReactionTime, 0.7f),
             (StatId.AiTargetMemory, 0.4f), (StatId.AiAimHeight, 1.4f), (StatId.HitFlashDuration, 0.1f), (StatId.KnockbackResist, 0.75f),
+            // ★ 2026-11-12（t12）：食人魔**刻意没有** DashSpeedMul / DashDuration。
+            //   `ogre_kit` 的 Signature 槽备注写着「冲锋（精英独有）」，但那行配的技能
+            //   (1302) 是 Kind=data（占位、不产出）—— 表里声明的是「不做」，代码也没做，
+            //   所以这里不给数值。给它补上才是「配了没人读」的假配置。
+            //   把冲刺做成真技能时的正确顺序：① SkillLoads 的 1302 改 Kind=dash；
+            //   ② 再给 ogre_base 补这两行 —— 缺任一步 validate_dash_kit_stats 都会红。
         });
 
         RegisterPack("chosen_base", StatLayer.Base, new (StatId, float)[]

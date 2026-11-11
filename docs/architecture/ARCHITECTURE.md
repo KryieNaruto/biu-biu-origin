@@ -1,6 +1,6 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v25  最后更新: 2026-11-12（**t11 枚举族「登记了却没校验」根治 + 元检查防复发**：① `SkillLoads.Kind` 的表头写着 `enum:SkillKind`，`ENUMS` 却漏登记 `dash`、且 `validate_skillloads` **从没对这一列调用过 `as_enum`** —— 校验器一路 `OK: 5380` 全绿的原因不是「白名单写错」，而是**那句话压根没被读过**（红线 14，与 t10 的 `ShotCooldown` 表头同形）；运行期症状沉默：未知 Kind 落成 `NullSkill`、只进 `skipped`，表现是「这个槽按下去没反应」；② 顺带扫出 `StatId`（`ENUMS` 里恒为空表、真实白名单是另一份 `STAT_IDS`、且成功路径从未被计数）与 `TagTier`（确走运行期绑定器另一条路径，公开登记替代路径）；③ **新增元检查 `check_enum_wiring`**：用 `ast` 数 `as_enum` 调用点（不用 grep）+ 验证对应表本次真的被读到（只查前者会得到永远为真的假检查）+ 两条台账双向反查防腐烂 + 「`enum:` 列必须落到真的被验证过的族」反向兜底，扫描口径写进代码注释；④ 三条变异自证全实跑（正向/反向/孤儿），每次先过 `ast.parse()` 语法闸门 —— **崩溃不是报错**；检查数 5380 → **6079**；⑤ 同轮发现不实现：`player_base` 缺 `DashSpeedMul`/`DashDuration` 两行 → `player_hero` 冲刺永不生效且不报错（红线 15，已报排期）。详见 §26.9-7）
+> 状态: v26  最后更新: 2026-11-12（**t12 冲刺静默失效结清**：`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，而 `SkillLoads` 有 7 行 `Kind=dash` —— `DashSkill.CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立，**按 Shift 永远冲不起来**，且 build/test/guard/validator 四道门全绿（`0` 同时表示「合法值」与「未配置」，红线 15）。修法三处：① `player_base` 补 `2.2 / 0.18`（生成器 + C# 镜像两边同步，parity 逐值钉住）；② 新增 `validate_dash_kit_stats`（`Kind=dash` ⇒ 使用者数值包必须有这两行且 > 0）；③ 新增 `DashLoadoutRegressionTests` 直接断言「真实装配后 CanCast 为 true 且位移 > 0」；检查数 6079 → **6102**、用例 508 → **510**。同轮踩到并修掉两个"我以为"（把 `VariantAssembly` 当使用者全集；按对象类型而非 `Kind` 扫角色）。详见 §26.9-11。**上一版 v25（t11 枚举族「登记了却没校验」根治 + 元检查防复发）**：① `SkillLoads.Kind` 的表头写着 `enum:SkillKind`，`ENUMS` 却漏登记 `dash`、且 `validate_skillloads` **从没对这一列调用过 `as_enum`** —— 校验器一路 `OK: 5380` 全绿的原因不是「白名单写错」，而是**那句话压根没被读过**（红线 14，与 t10 的 `ShotCooldown` 表头同形）；运行期症状沉默：未知 Kind 落成 `NullSkill`、只进 `skipped`，表现是「这个槽按下去没反应」；② 顺带扫出 `StatId`（`ENUMS` 里恒为空表、真实白名单是另一份 `STAT_IDS`、且成功路径从未被计数）与 `TagTier`（确走运行期绑定器另一条路径，公开登记替代路径）；③ **新增元检查 `check_enum_wiring`**：用 `ast` 数 `as_enum` 调用点（不用 grep）+ 验证对应表本次真的被读到（只查前者会得到永远为真的假检查）+ 两条台账双向反查防腐烂 + 「`enum:` 列必须落到真的被验证过的族」反向兜底，扫描口径写进代码注释；④ 三条变异自证全实跑（正向/反向/孤儿），每次先过 `ast.parse()` 语法闸门 —— **崩溃不是报错**；检查数 5380 → **6079**；⑤ 同轮发现不实现：`player_base` 缺 `DashSpeedMul`/`DashDuration` 两行 → `player_hero` 冲刺永不生效且不报错（红线 15，已报排期）。详见 §26.9-7）
 > 上一版: v22（**退出期 RID 泄漏根治：`PackedScene.Pack` 是复制不是收养 —— 模板节点打包后必须 `Free()`**；训练房与 DungeonDebug 两个场景全部零泄漏）
 > 上一版: v20（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
 > 上一版: v19（§25 3D 方砖关卡：统一 6m 方砖 + 中房占屏 200% 取景）
@@ -2068,6 +2068,69 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
     - **口径**：变异自证必须留下红/绿两态的具体数字（几条红、几条绿、失败在哪一行），
       不能只写"已自证"。
 
+11. **（2026-11-12 t12 新增，已结清）`Kind=dash` 的角色按 Shift 永远冲不起来 —— 四道门全绿的那种病**
+
+    **症状**：所有有冲刺槽的角色按 Shift 完全没反应，不报错、不写日志、HUD 也没提示，
+    只进 `SkillCastSystem` 的 `skipped`。build / test / guard / validator **四道门当时全绿**（`OK: 6079`）。
+
+    **证据链（三段，全部实测）**：
+    1. `characters.xlsx/SkillLoads` 有 **7 行** `Kind=dash`：`player_kit` / `test_hero_kit` /
+       `test_hero_tank_kit` / `test_hero_agile_kit` / `test_hero_lucky_kit` /
+       `test_hero_elemental_kit` / `chosen_kit`。运行期 `ContentSkillFactory.KindDash` 也确实
+       `new DashSkill(...)` —— **声明与实现都是真的**。
+    2. `characters.xlsx/StatPacks` 共 243 行里，`DashSpeedMul` 与 `DashDuration` **一行都没有**
+       （`player_base` 尤其典型：它缺，而 `player_kit` 的 Dash 槽真是 dash）。
+    3. `scripts/skill/DashSkill.cs:179` `DurationOf` → `StatOf(ctx, StatId.DashDuration)`，
+       而 `StatOf`（L189-193）取不到时返回 **0f**；`CanCast`（L105）写的是
+       `DurationOf(ctx) <= 0f → return false`。于是 **DashDuration 缺行 ⇒ CanCast 恒 false**。
+
+    **性质**：这不是「有列没人读」（红线 13），是更彻底的一层 —— **表里根本没有这两行**。
+    `0` 同时承担了「合法数值 0」与「未配置」两种语义，正是红线 15。与 t5 的受击三件套、
+    t10 的 `ShotCooldown` 表头谎言、t11 的枚举白名单是**同一个病根**：契约写在文档/表头里，
+    但没有任何一道门去问「这句话是真的吗」。
+
+    **为什么没有一道门会红**：`CanCast` 返回 `false` 被设计成"正常拒绝"（冷却/法力不够也走这条路），
+    运行期把它归到 `skipped` —— 一个**合法的**失败通道。数据缺失因此长得和"玩家没按"一模一样。
+
+    **修法（三处，缺一不可）**：
+    1. **补数据**：`tools/data_pipeline/gen_characters_xlsx.py` 给 `player_base` 补
+       `DashSpeedMul 2.2 / DashDuration 0.18`（与标准档 `test_hero_base` 对齐）。
+       同时 `scripts/data/CharacterContentSet.cs` 的镜像逐项同步 —— 两个数值包的
+       parity 由 `CharacterXlsxParityTests` 逐值钉住，只改一边测试立刻红。
+    2. **补拦截**：`validate_content_xlsx.py` 新增 `validate_dash_kit_stats`：
+       **任一 `SkillLoads` 行 `Kind=dash` ⇒ 该技能包在 `Characters` 里的所有使用者的数值包
+       必须同时具备 `DashSpeedMul` 与 `DashDuration` 且 > 0**。缺一即 error，
+       点名「表 / 第N行 / 列 / 角色名 / 包名」。
+    3. **补回归**：新增 `tests/Characters/DashLoadoutRegressionTests.cs`，钉住
+       「`Kind=dash` 的角色经真实装配后 `CanCast` 为 true，且 Tick 期间位移 > 0」。
+
+    **判据的三个刻意的选择**：
+    - **只用 `Kind` 触发，不看备注**。`ogre_kit.Signature` 的备注写着「冲锋（精英独有）」，
+      但它那行技能（1302）是 `Kind=data`（占位、不产出）—— 表和代码在「不做」上是一致的，
+      属于**有意不实现**，不该被拦。「暂缺」与「永远不做」的分界只能由 `Kind` 这一列表达。
+      食人魔因此**刻意不补**冲刺数值（给它补上才是"配了没人读"的假配置），
+      这一点在生成器与镜像里都写了注释。
+    - **看所有使用者，不只看技能包本身**。数值在角色行（`Characters.BasePackage`）上，
+      同一个包被多个角色引用时任意一个缺都会静默失效。
+    - **报错行号指向数值包那一行**（要改的地方是 StatPacks）；包一行都没有时退回报在
+      `Characters` 里该角色 `BasePackage` 列 —— 那里才是「应填而未填」的位置。
+
+    **反向自证（实跑，且是语义红不是崩溃）**：删掉生成器里 `player_base` 的 `DashDuration` 行 →
+    先过 `ast.parse` 语法闸门 → 重生成 xlsx → 校验器 **exit=1**，报：
+    `[错误] characters.xlsx/StatPacks 第6行C列（player_base.StatId）: 数值包「player_base」缺少 DashDuration，
+    而角色「player_hero」的技能包「player_kit」声明了 Kind=dash —— 冲刺时长读成 0 ⇒ DashSkill.CanCast 恒 false
+    ⇒ 永远冲不起来（红线 15）`。全程无 `Traceback`/`SyntaxError`（崩溃会判为假红作废），
+    还原后重跑回到 `OK: 6102`。
+
+    **同一轮踩到并修掉的两个"我以为"**（记下来防止下个人再踩）：
+    - 第一版把 `VariantAssembly` 当成技能包使用者全集 → 得出「`player_kit`/`chosen_kit` 没有使用者」
+      的**两条假错误**。`VariantAssembly` 是 5 行的测试人物变体清单，角色定义表是 `Characters`。
+    - 第一版回归用例按「Dash 槽里对象是不是 `DashSkill`」扫角色 → **扫出 0 个**。
+      数据层 `SkillLoadout` 里装的是 `DataSkill` 占位（数据层不许引用 `Game.Skill`），
+      真 `DashSkill` 由宿主工厂按 Kind 现造。判据必须是 `SkillRowOf(包, 槽号).Kind`。
+
+    **检查数**：`OK: 6079 → 6102`（+23）；**用例数** 508 → **510**。
+
 ### 26.10 下一步 / 待定（owner：captain 裁定）
 
 | # | 开放问题 | 建议裁定 |
@@ -2256,6 +2319,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 | 2026-11-06 | v10 | **核心内容集：5 人物 / 5 怪物 / 5 武器 / 5 子弹 + 图鉴原型** | **补齐用户最初的「5+5+5+5」需求**（此前怪物只有 3 种、人物 4 行是同一模板的数值变体）。**没有新增任何类**——五个人的差异只有三处：① 能力位（Objects.Tags）② 数值包（StatPacks）③ 技能包→武器/子弹（SkillLoads.WeaponId），系统代码 0 行改动。人物补齐第 5 个 **	est_hero_elemental 元素法师**（70 血 / 180 蓝 / 追踪穿透分裂弹），与既有 4 个在「血/蓝/速/甲/暴击/冲刺手感」六维上两两反向，无严格上位关系。怪物补齐到 5 种（新增 slime_401 分裂、slime_403 爆散，走与人物**同一套**数值包+技能包路径，差别只在填了几个槽）。新增 5 把人物武器 + 5 条弹道（直飞/重击/穿透 2/弹跳 3/追踪穿透分裂），子弹物件首次真实使用标识层 Faction 轴（	ag.own_player）。**新增图鉴原型** 	ools/data_pipeline/gen_codex.py → docs/codex/index.html（直读两个 xlsx，按标签轴分栏配色，兼作数值快速预览与游戏内图鉴的信息层级原型）。新增幂等填充脚本 ill_core_roster.py。**6 处坑写进 §22.9**（_upsert 必须自写主键、同 PackId 不能跨 Base/Growth 层、规则值列空≠0、VisualSlot 必填整数等）。测试 358 → **372 全绿**，校验器 3540 → **4126 项通过**。| data/excel/combat.xlsx、data/excel/characters.xlsx、scripts/data/CharacterContentSet.cs、	ools/data_pipeline/fill_core_roster.py、	ools/data_pipeline/gen_codex.py、	ools/data_pipeline/validate_content_xlsx.py、	ests/Characters/HeroAssemblyTests.cs、docs/codex/index.html、docs/architecture/ARCHITECTURE.md |
 | 2026-11-11 | v18 | **2D 地图图例搬到右侧 + 字号 11→20（§7.5.2 ④）** | 用户反馈「标注字太小」「不要放到底部，放到地图右侧，那里空了一大片」。图例由「地图下方三行横排、字号 11、按『一字≈字号』估宽」改为「**地图右侧竖排一列**（分组标题 + 一项一行 + 统计行）、字号 `DebugUiStyle.FontLegend` = 20、列宽按字体实测」；`FitToViewport` **横向让出图例列**，否则图例被裁且逼出横向滚动条；底板改不透明深底（半透明版实测整列亮度仅 51/255）；场景自检新增 `legend[rightOfMap=… inside=…]` 断言。**验证**：1600×900 / 1920×1080 自检 `rightOfMap=True inside=True`、`legendFont=20`；像素量测 20 段文字行全落在右侧列内、行高 20–22px；`dungeon_map_autofit_probe.gd` 4/4 通过；`dotnet build` 0 错 0 警；架构守卫 errors=0 | `scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/DungeonMap2DPanel.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs`、`scripts/host/ui/DebugUiStyle.cs`、`docs/modules/地编/README.md` |
 | 2026-11-12 | v25 | **枚举族「登记了却没校验」根治 + 元检查防复发（§26.9-7）** | **`characters.xlsx/SkillLoads.Kind` 的表头写着 `enum:SkillKind`，校验器 `ENUMS["SkillKind"]` 却只有 `data`/`fire_projectile`（漏 `dash`），而表里 7 行真的是 `dash`、运行期 `ContentSkillFactory.KindDash` 也真的实现了它 —— 校验器却一路 `OK: 5380` 全绿**。根因不是「白名单写错」，而是 **`validate_skillloads` 从没对 `Kind` 列调用过 `as_enum`：白名单对不对根本不影响结果，因为它压根没被读过**（红线 14；与 t10 的 `ShotCooldown` 表头那句同形）。运行期症状沉默：未知 Kind 落成 `NullSkill`，只进 `skipped`，表现是「这个槽按下去没反应」。① 补 `dash` + 真接上 `as_enum`；② 顺带扫出 `StatId`（`ENUMS` 里是恒空的 `[]`，真实白名单是另一份 `STAT_IDS`，且 `validate_statpacks` 连成功路径都没 `report.ok()` 计数）与 `TagTier`（确走运行期绑定器另一条路径，登记 `ENUM_FAMILY_ALTERNATE_PATH` 并写明出处）；③ **新增元检查 `check_enum_wiring`**：`ast` 数 `as_enum` 调用点（**不用 grep**——grep 分不清定义与使用、注释掉照样命中）+ 校验该族对应的表**本次真的被读到**（只查前者会得到永远为真的假检查），两条台账双向反查防腐烂，「声明为 `enum:` 的列必须落到真的被验证过的族」反向兜底；扫描口径写进代码注释（§5.5 开头）。检查数 **5380 → 6079**。**三条自证全实跑**：正向（`Kind` 改 `dash_typo` → 点名 `characters.xlsx/SkillLoads 第6行F列（player_kit.Kind）`，exit 1，还原后 `git status` 为空）、反向（删掉 `as_enum(..., "SkillKind")` → 元检查点名该族，exit 1）、孤儿（删掉 `StatId` 的替代路径登记 → 点名该族，exit 1）；三次变异都先过 `ast.parse()` 语法闸门 —— **崩溃不是报错**。**同轮发现不实现**：`player_base` 包没有 `DashSpeedMul`/`DashDuration` 两行，`DashSkill.CanCast` 对 `Duration<=0` 返回 false，于是 `player_hero` 的冲刺按下去永不生效且不报错（红线 15，已报 captain 排期）。`dotnet build` 0 错 0 警、测试 **508/508**、守卫 errors=0 | `tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/gen_characters_xlsx.py`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-12 | v26 | **冲刺静默失效结清：`Kind=dash` 却冲不起来（§26.9-11）** | **所有有冲刺槽的角色按 Shift 完全没反应，不报错、不写日志、HUD 无提示，四道门（build/test/guard/validator）全绿 `OK: 6079`**。三段证据链：① `characters.xlsx/SkillLoads` 有 **7 行** `Kind=dash`，`ContentSkillFactory.KindDash` 也真的 `new DashSkill(...)`；② `characters.xlsx/StatPacks` 243 行里 **`DashSpeedMul` / `DashDuration` 一行都没有**（`player_base` 尤其典型）；③ `DashSkill.cs:179` `StatOf` 取不到返回 `0f`，`CanCast` 的 `DurationOf(ctx) <= 0f → return false` 因此恒成立。**性质**不是「有列没人读」，是「表里根本没有这两行」——`0` 同时承担「合法值」与「未配置」（红线 15），与 t5 受击三件套 / t10 `ShotCooldown` / t11 枚举白名单**同一病根**。**为什么没有门会红**：`CanCast==false` 被设计成正常拒绝通道，运行期归到 `skipped`，数据缺失与"玩家没按"长得一样。**修法三处**：① 生成器给 `player_base` 补 `DashSpeedMul 2.2 / DashDuration 0.18`，`CharacterContentSet` 镜像逐项同步（parity 逐值钉住，只改一边立刻红）；② `validate_content_xlsx.py` 新增 `validate_dash_kit_stats`——任一 `Kind=dash` 行 ⇒ 该技能包在 `Characters` 里**所有使用者**的数值包必须同时具备这两行且 > 0，缺一点名「表/第N行/列/角色/包」；③ 新增 `DashLoadoutRegressionTests` 钉住「真实装配后 `CanCast` 为 true，且 Tick 期间位移 > 0」。**三个刻意的判据**：只用 `Kind` 触发不看备注（`ogre_kit.Signature` 备注写「冲锋」但 `Kind=data`，属有意不实现，故食人魔**刻意不补**数值）；看所有使用者而非只看包；行号指向数值包那一行，包整行缺失时退回角色 `BasePackage` 列。**反向自证（语义红，非崩溃）**：删 `player_base` 的 `DashDuration` 行 → 先过 `ast.parse` → 重生成 → `[错误] characters.xlsx/StatPacks 第6行C列（player_base.StatId）: 数值包「player_base」缺少 DashDuration，而角色「player_hero」的技能包「player_kit」声明了 Kind=dash …（红线 15）`，exit=1，无 `Traceback`；还原后回到 `OK: 6102`。**同轮踩到并修掉两个"我以为"**：把 `VariantAssembly`（5 行测试变体清单）当使用者全集 → 2 条假错误；按 Dash 槽对象类型而非 `SkillRowOf(...).Kind` 扫角色 → 扫出 0 个（数据层装的是 `DataSkill` 占位）。检查数 **6079 → 6102**，用例 **508 → 510**。**未实施（如实记录）**：`ENUM_FAMILY_WIRED_BY_SHEET` 的 sheet 名跨文件撞键（`characters.xlsx/StatPacks` 与 `combat.xlsx/StatPacks`）当前无害（两侧都要求 `read_ok`），精确到文件需给 `Table` 加文件名字段，本轮不动 | `tools/data_pipeline/gen_characters_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`data/excel/characters.xlsx`、`scripts/data/CharacterContentSet.cs`、`tests/Characters/DashLoadoutRegressionTests.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 ## 12. 待办与下一步（按优先级）
 
 | 优先级 | 待办 | 产出位置 | 完工时必须回写本文件的章节 |
