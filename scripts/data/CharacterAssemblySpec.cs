@@ -90,19 +90,29 @@ public static class CharacterSkillSpecs
         CharacterSkillSpec.KindData,
     };
 
-    /// <summary>把 Excel 的槽位号换成 <see cref="SkillSlot"/>。</summary>
+    /// <summary>
+    /// 把 Excel 的槽位号换成 <see cref="SkillSlot"/>。
+    /// <para>
+    /// 越界时 <paramref name="slot"/> 取 <see cref="SkillSlot.None"/> 并返回 <c>false</c>。
+    /// <b>不能回落成 <see cref="SkillSlot.Dash"/></b>：那会让"槽位号 7"看起来像一个合法的 Dash 槽 ——
+    /// 调用方只要漏看返回值，非法数据就会被静默装进第一个槽（红线 15：不能拿合法值兼做错误值）。
+    /// </para>
+    /// </summary>
     public static bool TryToSlot(int slotNumber, out SkillSlot slot)
     {
-        slot = slotNumber switch
-        {
-            1 => SkillSlot.Dash,
-            2 => SkillSlot.PrimaryAttack,
-            3 => SkillSlot.WeaponSwap,
-            4 => SkillSlot.Signature,
-            5 => SkillSlot.Interact,
-            _ => SkillSlot.Dash,
-        };
-        return slotNumber >= 1 && slotNumber <= 5;
+        bool known = slotNumber >= MinSlotNumber && slotNumber <= MaxSlotNumber;
+        slot = known
+            ? slotNumber switch
+            {
+                1 => SkillSlot.Dash,
+                2 => SkillSlot.PrimaryAttack,
+                3 => SkillSlot.WeaponSwap,
+                4 => SkillSlot.Signature,
+                5 => SkillSlot.Interact,
+                _ => SkillSlot.None,
+            }
+            : SkillSlot.None;
+        return known;
     }
 
     /// <summary>把 <see cref="SkillSlot"/> 换成 Excel 槽位号（1..5）。</summary>
@@ -330,6 +340,18 @@ public sealed class CharacterCameraPack
     /// <summary>准星偏移上限（米，0 = 不封顶）：防止大视野下偏移把角色推出屏幕。</summary>
     public float LookAheadMaxMeters { get; }
 
+    /// <summary>
+    /// 相机离地高度（米，Excel <c>Height</c> 列）。
+    /// <para>
+    /// 与 <see cref="Distance"/>（可视高度）是**两个量纲**：前者是"镜头挂多高"，后者是"画面里装多高"。
+    /// 只有俯视角跟随相机（<c>TopDownCameraRig</c>）才把它折成俯角，正交取景（<c>BoardFraming</c>）用不上。
+    /// </para>
+    /// </summary>
+    public float HeightMeters { get; init; }
+
+    /// <summary>视野角（度，Excel <c>FovDegrees</c> 列；0 = 未配置，由表现层用它的默认值）。</summary>
+    public float FovDegrees { get; init; }
+
     /// <summary>光标在屏幕高度上的比例：0.5 = 屏幕中心，越大视野越小（更"狙击镜"）。</summary>
     public float CursorScreenHeightRatio { get; }
 
@@ -409,6 +431,15 @@ public sealed class CharacterInputPack
 
     /// <summary>交互动作名（对应 Interact 槽；空 = 不改默认绑定）。</summary>
     public string InteractAction { get; }
+
+    /// <summary>视角灵敏度（Excel <c>LookSensitivity</c>；1 = 原始灵敏度）。</summary>
+    public float LookSensitivity { get; init; } = 1f; // arch-ok: 1 是"原始灵敏度"这一单位语义，不是平衡数值
+
+    /// <summary>摇杆死区（0..1，0 = 没有死区）。</summary>
+    public float StickDeadZone { get; init; }
+
+    /// <summary>瞄准辅助强度（0..1，0 = 不辅助）。</summary>
+    public float AimAssistStrength { get; init; }
 
     /// <summary>构造（全部字段来自数据表一行）。</summary>
     public CharacterInputPack(

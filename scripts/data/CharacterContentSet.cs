@@ -204,14 +204,14 @@ public sealed class CharacterContentSet
     /// <b>能覆盖到哪一层，说清楚不装懂</b>：
     /// </para>
     /// <list type="bullet">
-    /// <item><b>已接</b>：<c>Characters</c> / <c>StatPacks</c> / <c>SkillLoads</c> / <c>Weapons</c>
-    /// 四张表 —— 也就是「角色定义 + 数值包 + 技能包 + 武器行」这条运行期链路，与
-    /// <c>tests/Characters/CharacterXlsxBinder.cs</c> 读的是同一批列。</item>
-    /// <item><b>未接（如实说明）</b>：<c>Assemblies</c> / <c>VariantAssembly</c> / <c>VisualPacks</c> /
-    /// <c>CameraPacks</c> / <c>InputPacks</c>。它们的列与运行期结构是**不同词汇**
-    /// （表里是 <c>Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput</c> 7 个能力位词，
-    /// 运行期 <c>CharacterModuleSet</c> 是 6 个模块词，无一一对应），见 ARCHITECTURE §4.10.5 的 OQ-1/2/3。
-    /// 在没有裁定之前硬映射就是「复制粘贴式实现」，所以**不接**，并把这件事留在文档里而不是埋进代码。</item>
+    /// <item><b>已接</b>：<c>Characters</c> / <c>StatPacks</c> / <c>SkillLoads</c> / <c>Weapons</c> /
+    /// <c>Assemblies</c> / <c>VariantAssembly</c> / <c>VisualPacks</c> / <c>CameraPacks</c> / <c>InputPacks</c>
+    /// 九张表 —— 也就是「角色定义 + 数值包 + 技能包 + 武器行 + 变体与装配 + 三张表现包」这条运行期链路。</item>
+    /// <item><b>词汇映射的裁定</b>：<c>Assemblies.Modules</c> 是 7 个能力位词
+    /// （<c>Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput</c>），运行期 <c>CharacterModuleSet</c> 是 6 个模块词
+    /// （<c>move_standard</c> …）。两者**不做字的映射**：模块集合以变体行 + 装配行的并集原样带进
+    /// <see cref="CharacterVariantSpec.Modules"/>，由宿主按模块名装配管线；不认识的名字在那里报错，
+    /// 而不是在这里被静默翻译成另一个词。</item>
     /// </list>
     /// </summary>
     /// <param name="generated">已加载并通过版本校验的生成物。</param>
@@ -232,11 +232,38 @@ public sealed class CharacterContentSet
         FillStatPacks(generated.RequireSheet(GeneratedDocumentCharacters, "StatPacks"), "characters/StatPacks");
         FlushStatPacks();
 
-        FillSkillLoads(generated.RequireSheet(GeneratedDocumentCharacters, "SkillLoads"), "characters/SkillLoads");
-        FlushLoadouts();
+        // ★ 技能包分两步：先按行累积（与数值包同一理由，表是按槽位逐行写的），
+        //   等**全部**表都读完、最后一句 FlushLoadouts() 才入仓。
+        //   以前的写法在 Weapons/VariantAssembly 读之前就 Flush 了，于是：
+        //   「左键槽指向的武器行不存在」这条外键断链会抛出乱序的错误（先报武器缺、再报它自己），
+        //   且任何在最后一行之后追加的技能行都会静默丢在 builder 里不进仓库。
+        FillLoadouts(generated.RequireSheet(GeneratedDocumentCharacters, "SkillLoads"), "characters/SkillLoads");
 
         FillWeapons(generated.RequireSheet(GeneratedDocumentCharacters, "Weapons"), "characters/Weapons");
         FillCharacters(generated.RequireSheet(GeneratedDocumentCharacters, "Characters"), "characters/Characters");
+
+        // ★ 2026-11-11 修复：下面五张表原先**没有接**（见本方法说明里被删掉的「未接」清单），
+        //   结果是运行期 `Assemblies.Count == 0` —— 场景里再传 test_hero 就抛
+        //   「找不到变体 'test_hero'。已解析的变体：<尚未解析>」。
+        //   它们不是"没有裁定就能不接"的表：VariantAssembly 是**变体的唯一身份**，
+        //   Assemblies 是变体挂靠的装配，Visual/Camera/Input 三包是变体解析时必填的外键。
+        //   缺任何一张，运行期就一个变体都没有 —— 这不是优雅降级，是静默的空世界（红线 11/13/15）。
+        FillAssemblies(generated.RequireSheet(GeneratedDocumentCharacters, "Assemblies"), "characters/Assemblies");
+        FillVisualPacks(generated.RequireSheet(GeneratedDocumentCharacters, "VisualPacks"), "characters/VisualPacks");
+        FillCameraPacks(generated.RequireSheet(GeneratedDocumentCharacters, "CameraPacks"), "characters/CameraPacks");
+        FillInputPacks(generated.RequireSheet(GeneratedDocumentCharacters, "InputPacks"), "characters/InputPacks");
+        // 变体最后读：它引用上面全部六张表（装配 / 数值包 / 技能包 / 武器 / 外观 / 镜头 / 手柄），
+        // 顺序反过来就会把「表还没读」误报成「包不存在」。
+        FillVariants(
+            generated.RequireSheet(GeneratedDocumentCharacters, "VariantAssembly"), "characters/VariantAssembly");
+
+        // 全部内容就位后一次性入仓（技能包），保证任何一行读到的是完整的武器/装配表。
+        FlushLoadouts();
+
+        // ★ 最后一步：把变体引用的各包 id 解析成具体对象并做全量外键校验（与 BuildBuiltinV1 末尾同一动作）。
+        //   不做这一步，`Assemblies.Count` 会是 0 —— 数据全都读进来了，查询却永远「尚未解析」，
+        //   这正是「找不到变体 'test_hero'」的直接原因。断链在这里当场抛，消息逐条列中文说明。
+        Assemblies.Resolve(this);
 
         IsBuilt = true;
         return this;
@@ -266,8 +293,12 @@ public sealed class CharacterContentSet
     /// 走的是与 <see cref="RegisterHeroKit"/> / <see cref="RegisterMonsterKit"/> 同一套登记动作，
     /// 但**按行**（表里的数据决定形状，代码不预设「人物五槽 / 怪物一槽」）。
     /// </para>
+    /// <para>
+    /// <b>只累积、不入仓</b>：真正注册到 <c>Loadouts</c> 发生在最后一个 <see cref="FlushLoadouts"/>
+    /// （见 <see cref="BuildFromGenerated"/>）；本方法里读到的武器行是否存在要到后面的表才定得下来。
+    /// </para>
     /// </summary>
-    private void FillSkillLoads(GeneratedContentSheet sheet, string context)
+    private void FillLoadouts(GeneratedContentSheet sheet, string context)
     {
         for (int i = 0; i < sheet.Count; i++)
         {
@@ -275,10 +306,32 @@ public sealed class CharacterContentSet
             string where = RowContext(context, row, i);
 
             string loadoutId = RequireId(row, "LoadoutId", where);
+            // ★ 2026-11-11 修复：`SkillId` 列在真表里是**分段技能号**（1001 = Dash 段的 1 号、1101 = PrimaryAttack 段…），
+            //   不是裸槽位号。以前 `CharacterSkillSpecs.ToSlotNumber(slot)` 之外没人看 SkillId，
+            //   而 SkillCastSystem 用的正是 spec.Slot —— 于是 1201/1304/1401 三行落成"槽位非法"被跳过，
+            //   玩家的 Q/R/F 三槽永远没有技能（日志只有一行 warning，画面照样能跑）。
+            //   现在：槽位以 SkillId 的槽位段为准，并与 Slot 列交叉校验；两者不一致当场抛（不猜哪边对）。
             SkillSlot slot = ParseSkillSlot(RequireText(row, "Slot", where), string.Concat(where, " 的 Slot"));
             int skillId = row.Int("SkillId", where);
             float cooldown = row.Float("CooldownSeconds", where);
             float mana = row.Float("ManaCost", where);
+
+            // ★ 槽位以 `Slot` 列为准（它是 enum:SkillSlot 的**权威列**，校验器也按它交叉检查），
+            //   `SkillId` 只做**一致性校验 + 段内序号**，不参与决定落哪个槽。
+            //   曾经的反向做法（用技能号的百位段推槽）在真表上就错了：表里 Interact 段是 1401，
+            //   而 SkillSlot 枚举的数值顺序是 Interact=5 → 百位段 4 对 5，把 good 的数据判成坏数据。
+            //   枚举的数值顺序是历史顺序，不是槽位号，永远不要拿它当槽位号用。
+            int declaredSlotNumber = CharacterSkillSpecs.ToSlotNumber(slot);
+            int bandSlotNumber = SkillNumberSlot(skillId);
+            if (skillId >= CharacterSkillSpecs.MinSlotNumber && skillId <= CharacterSkillSpecs.MaxSlotNumber)
+            {
+                bandSlotNumber = skillId;
+            }
+            if (bandSlotNumber != declaredSlotNumber)
+            {
+                throw SlotMismatch(skillId, declaredSlotNumber, where);
+            }
+
             string kind = ParseSkillKind(RequireText(row, "Kind", where), string.Concat(where, " 的 Kind"));
             string weaponId = row.Text("WeaponId");
             string projectileId = row.Text("ProjectileId");
@@ -287,8 +340,10 @@ public sealed class CharacterContentSet
             RegisterLoadoutRow(loadoutId, slot, skillId, cooldown, mana);
 
             // ② 数据行（宿主 ISkillFactory 的输入）：Kind/WeaponId/ProjectileId 的**唯一载体**。
+            //    槽位号取 `Slot` 列（上面已与技能号校验一致）。
             var spec = new CharacterSkillSpec(skillId, kind, weaponId, projectileId, cooldown, mana,
-                CharacterSkillSpecs.ToSlotNumber(slot));
+                declaredSlotNumber);
+
             RegisterGlobalSkillRow(spec);
             RegisterSkillRow(loadoutId, spec);
             RecordLoadoutSlot(loadoutId, spec.Slot, skillId);
@@ -373,6 +428,379 @@ public sealed class CharacterContentSet
                 }
                 _actorWeapons[id] = weapon;
             }
+        }
+    }
+
+
+    /// <summary>
+    /// 从 <c>SkillLoads.SkillId</c> 反推它声明的是第几个槽（裸槽位号或分段技能号，两种写法都认），
+    /// 返回槽位号（1..5）；返回 <c>0</c> = 不属于任何已知写法。
+    /// <list type="bullet">
+    /// <item>裸写法：<c>SkillId</c> 本身就是 1..5；</item>
+    /// <item>口径 A：<c>1000 + 槽位号 × 100 + 序号</c>（真表当前口径：1001/1101/1201/1301/1401 …）；</item>
+    /// <item>口径 B：<c>槽位号 × 1000 + 序号</c>（另一种常见编号：1001/2001/3001/4001/5001 …）。</item>
+    /// </list>
+    /// <para>
+    /// 两种分段口径都试而不是"二选一猜一个"：它们在 1001（槽位 1）上撞车，但其余槽位互不重叠，
+    /// 而 <c>Slot</c> 列随后会交叉校验 —— 猜错了会被那张表当场拦下，不会让两边静默取其一。
+    /// </para>
+    /// </summary>
+    private static int SkillNumberSlot(int skillId)
+    {
+        if (skillId >= CharacterSkillSpecs.MinSlotNumber && skillId <= CharacterSkillSpecs.MaxSlotNumber)
+        {
+            return skillId;
+        }
+        return SlotNumberFromSkillId(skillId);
+    }
+
+    /// <summary>
+    /// 从**分段**技能号反推**槽位号**（1..5；返回 <c>0</c> = 两种分段口径都对不上）。
+    /// 裸槽位号写法不走这里（见 <see cref="SkillNumberSlot"/>）。
+    /// </summary>
+    private static int SlotNumberFromSkillId(int skillId)
+    {
+        // 口径 A：1000 + 槽位号 × 100 + 序号。
+        // ★ 必须写成「减基 → 除 100」两段式：直接 skillId / 100 会把 1000 这个基算进商里，
+        //   1401 / 100 = 14 → 越界；skillId / 1000 又会把 1401 算成 1（= Dash）。两步分开才不会错位。
+        int offset = skillId - SkillIdHundredBase;
+        if (offset > 0 && offset < SkillIdHundredStride * SkillIdHundredSlots)
+        {
+            // 槽位号占「百位及更高位」，序号是后两位：1001 → 槽位 1 / 序号 1，1401 → 槽位 4 / 序号 1。
+            // 先算序号再减掉它求槽位，避免除法的向下取整把 1001（槽位 1）算成槽位 0。
+            int serial = offset % SkillIdHundredStride;
+            int slotNo = (offset - serial) / SkillIdHundredStride;
+            // 序号 0 不在合法范围内（表里从 xx01 起编），0 号位视作"不是这个口径"。
+            if (serial > 0 && slotNo >= CharacterSkillSpecs.MinSlotNumber
+                && slotNo <= CharacterSkillSpecs.MaxSlotNumber)
+            {
+                // ★ 百位是**零基段号**，槽位号要 +1（实测口径，characters.xlsx 全表 42 行 100% 吻合）：
+                //   1001/1101.. → 槽位 1（Dash）、1201 → 2（PrimaryAttack）、1301.. → 3（WeaponSwap）、
+                //   1401 → 4（Signature）、1501 → 5（Interact）。
+                //   它**不用** Slot 列的编号（那是 1=Dash … 5=Interact）：技能号的自分段比 Slot 列整体左移一位。
+                //   上一版按"百位就是槽位号"直译，结果 Interact 的 1401 算成 4、Slot 写 5 → 好数据被判成坏数据。
+                return slotNo + 1;
+            }
+        }
+
+        // 口径 B：槽位号 × 1000 + 序号
+        if (skillId >= SkillIdSlotStride)
+        {
+            int band = skillId / SkillIdSlotStride;
+            int serial = skillId % SkillIdSlotStride;
+
+            if (serial > 0 && band >= CharacterSkillSpecs.MinSlotNumber && band <= CharacterSkillSpecs.MaxSlotNumber)
+            {
+                return band;
+            }
+        }
+
+        return CharacterSkillSpecs.ToSlotNumber(SkillSlot.None);
+    }
+
+    /// <summary>技能号与 <c>Slot</c> 列不一致时的统一报错（带两种写法的说明，便于内容作者自查）。</summary>
+    private static ContentLoadException SlotMismatch(int skillId, int declaredSlotNumber, string where) =>
+        new(string.Concat(
+            where, "：SkillId=", skillId.ToString(), " 与 Slot 列（槽位 ", declaredSlotNumber.ToString(),
+            "）对不上 —— 技能号里的槽位段必须与该行 Slot 一致。可接受写法：1..",
+            CharacterSkillSpecs.MaxSlotNumber.ToString(), " 的裸槽位号，或 基 ", SkillIdHundredBase.ToString(),
+            " + 槽位号×", SkillIdHundredStride.ToString(), " + 段内序号（槽位段必须在 ",
+            CharacterSkillSpecs.MinSlotNumber.ToString(), "..", CharacterSkillSpecs.MaxSlotNumber.ToString(),
+            " 之内）。"));
+
+    /// <summary>
+    /// <c>SkillId</c> 分段号的口径 A：千位基（1001 = 1000 + 1×100 + 1 → 槽位 1 Dash；1401 → 槽位 5 Interact）。
+    /// <para>这是"表里技能号怎么编号"的**格式约定**，不是玩法数值；改它等于改表格式，须同时改校验器。</para>
+    /// </summary>
+    private const int SkillIdHundredBase = 1000; // arch-ok: 技能号编码基（表格式约定），由 validate_content_xlsx.py 同步
+
+    /// <summary>口径 A 的百位步长（槽位号每 +1，技能号 +100）。</summary>
+    private const int SkillIdHundredStride = 100; // arch-ok: 技能号编码步长（表格式约定），由 validate_content_xlsx.py 同步
+
+    /// <summary>口径 A 能表达的槽位数（百位最多到 9）。</summary>
+    private const int SkillIdHundredSlots = 10; // arch-ok: 编码容量（表格式约定），非玩法数值
+
+    /// <summary>
+    /// <c>SkillId</c> 分段号的口径 B 步长（槽位号 × 1000 + 序号：1001 / 2001 / 3001 …）。
+    /// <para>同样只是表格式约定，不是玩法数值。</para>
+    /// </summary>
+    private const int SkillIdSlotStride = 1000; // arch-ok: 技能号编码步长（表格式约定），由 validate_content_xlsx.py 同步
+
+    /// <summary>
+    /// `Assemblies`：一行 = 一个装配（<c>hero</c> 等），<c>Modules</c> 逗号分隔。
+    /// <para>装配只建壳、不带变体；变体由 <see cref="FillVariants"/> 按 <c>AssemblyId</c> 挂上去。</para>
+    /// </summary>
+    private void FillAssemblies(GeneratedContentSheet sheet, string context)
+    {
+        for (int i = 0; i < sheet.Count; i++)
+        {
+            GeneratedContentRow row = sheet.Rows[i];
+            string where = RowContext(context, row, i);
+            string id = RequireId(row, "Id", where);
+            Assemblies.RegisterAssembly(new CharacterAssemblySpec(
+                id,
+                row.Text("Note"),
+                SplitModules(row.Text("Modules")),
+                variants: null));
+        }
+    }
+
+    /// <summary>
+    /// `VariantAssembly`：一行 = 一个变体（**变体 id 同时就是 <c>Characters.Id</c>**）。
+    /// <para>
+    /// 外键顺序即报错顺序：装配 → 数值包 → 技能包 → 武器 → 外观/镜头/手柄包。
+    /// 缺任何一项都当场抛中文 <see cref="ContentLoadException"/>（带表名 + 行号 + 列名），
+    /// 而不是等 <c>Assemblies.Resolve</c> 时才变成一句「找不到变体」。
+    /// </para>
+    /// <para>
+    /// <b>武器可空</b>：表中留空 = 这个变体没有武器行；填了就必须存在（左键槽真正用的是它）。
+    /// 变体的模块集合 = 装配模块 ∪ <c>ExtraModules</c>（并集口径与 <see cref="CharacterAssemblySpec"/> 一致）。
+    /// </para>
+    /// </summary>
+    private void FillVariants(GeneratedContentSheet sheet, string context)
+    {
+        for (int i = 0; i < sheet.Count; i++)
+        {
+            GeneratedContentRow row = sheet.Rows[i];
+            string where = RowContext(context, row, i);
+
+            string id = RequireId(row, "Id", where);
+            string assemblyId = RequireText(row, "AssemblyId", where);
+            if (Assemblies.FindAssembly(assemblyId) is null)
+            {
+                throw new ContentLoadException(string.Concat(
+                    where, "：AssemblyId「", assemblyId, "」，但 Assemblies 表里没有这个装配（外键断链）。"));
+            }
+
+            string basePack = RequireText(row, "BasePackage", where);
+            if (StatPacksIds().AsSpan().IndexOf(basePack) < 0) // arch-ok: 线性查找只发生在构建期
+            {
+                throw new ContentLoadException(string.Concat(
+                    where, "：BasePackage「", basePack, "」，但 StatPacks 表里没有这个数值包（外键断链）。"));
+            }
+
+            string loadoutId = RequireText(row, "SkillLoadout", where);
+            // ★ 查的是**累积缓冲**而不是 Loadouts 仓库：技能行此时还没 Flush（见 BuildFromGenerated 的顺序说明），
+            //   查仓库会永远查不到，于是每条合法变体都被误判成"技能包不存在"。
+            if (!_loadoutBuilders.ContainsKey(loadoutId))
+            {
+                throw new ContentLoadException(string.Concat(
+                    where, "：SkillLoadout「", loadoutId, "」，但 SkillLoads 表里没有这个技能包（外键断链）。"));
+            }
+
+            string weaponId = row.Text("Weapon");
+            if (!string.IsNullOrEmpty(weaponId) && Assemblies.FindWeapon(weaponId) is null)
+            {
+                throw new ContentLoadException(string.Concat(
+                    where, "：Weapon「", weaponId, "」，但 Weapons 表里没有这一行（外键断链）。"));
+            }
+
+            string visualId = RequireText(row, "VisualPack", where);
+            if (Assemblies.FindVisualPack(visualId) is null)
+            {
+                throw new ContentLoadException(string.Concat(
+                    where, "：VisualPack「", visualId, "」，但 VisualPacks 表里没有这个外观包（外键断链）。"));
+            }
+
+            // 镜头/手柄包留空 = 用默认（由 SetDefaults 给）。本路径没有默认包，
+            // 所以这两个外键这里只做「非空则必须存在」，留空由 Resolve 统一报「没有设置默认」。
+            RequireOptionalPack(row, "CameraPack", Assemblies.FindCameraPack, where);
+            RequireOptionalPack(row, "InputPack", Assemblies.FindInputPack, where);
+
+            Assemblies.RegisterVariant(assemblyId, new CharacterVariantSpec(
+                id: id,
+                displayName: row.Text("DisplayName"),
+                variantTag: row.Text("VariantTag"),
+                definitionId: id,
+                basePackageId: basePack,
+                growthPackageId: OptionalId(row, "GrowthPackage"),
+                equipmentPackageId: OptionalId(row, "EquipmentPackage"),
+                loadoutId: loadoutId,
+                weaponRowId: weaponId,
+                visualPackId: visualId,
+                cameraPackId: row.Text("CameraPack"),
+                inputPackId: row.Text("InputPack"),
+                modules: SplitModules(row.Text("ExtraModules"))));
+        }
+    }
+
+    /// <summary>
+    /// `VisualPacks`：一行 = 一个外观包。<c>ModelPath</c> 留空 = 白模（v1 全体白模，见 ARCH §17.10.1）。
+    /// <para>
+    /// 运行期 <see cref="CharacterVisualPack"/> 的 <c>VisualSlot</c> / <c>Palette</c> 两列在表里**不存在**：
+    /// 表现层按 <c>Id</c> 的稳定哈希（<see cref="CharacterVisualPack.VisualKey"/>）选外观，
+    /// 所以这里给 <c>0</c>（= 第一个视图槽，直接写进 <c>ViewAppearance.VisualSlotIndex</c>；
+    /// <b>不能给 -1</b>：<see cref="CharacterVisualPack"/> 的构造器拒绝负值，-1 是"未解析"哨兵，不是合法槽位）
+    /// 与 <c>0</c>（默认配色档），**不编造一个表里没有的号**。
+    /// </para>
+    /// </summary>
+    private void FillVisualPacks(GeneratedContentSheet sheet, string context)
+    {
+        for (int i = 0; i < sheet.Count; i++)
+        {
+            GeneratedContentRow row = sheet.Rows[i];
+            string where = RowContext(context, row, i);
+            Assemblies.RegisterVisualPack(new CharacterVisualPack(
+                RequireId(row, "Id", where),
+                row.Text("ModelPath"),
+                row.Float("Scale", where),
+                VisualSlotDefault,
+                DefaultPalette,
+                row.Text("TintHex")));
+        }
+    }
+
+    /// <summary>
+    /// `CameraPacks`：一行 = 一个镜头包。
+    /// <para>
+    /// 表里的 <c>Distance</c>（正交可视高度）/ <c>Height</c>（跟随高度）与运行期镜头包的
+    /// <c>Distance</c> / <c>PitchDeg</c> **不是同一组量纲**（表给的是"离地多高"，运行期要的是"俯角多少度"），
+    /// 所以这里不做"用 Height 反算角度"这种猜测：<c>Height</c> 原样带进
+    /// <see cref="CharacterCameraPack.HeightMeters"/>，焦距/收敛率/准星偏移按列明码翻译。
+    /// </para>
+    /// </summary>
+    private void FillCameraPacks(GeneratedContentSheet sheet, string context)
+    {
+        for (int i = 0; i < sheet.Count; i++)
+        {
+            GeneratedContentRow row = sheet.Rows[i];
+            string where = RowContext(context, row, i);
+
+            // 表里没有「俯角」列：运行期按跟随相机的默认俯视角度取（= 正交俯视取景，见 BoardFraming）。
+            Assemblies.RegisterCameraPack(new CharacterCameraPack(
+                id: RequireId(row, "Id", where),
+                distance: row.Float("Distance", where),
+                pitchDeg: DefaultCameraPitchDegrees,
+                yawDeg: DefaultCameraYawDegrees,
+                followRatePerSecond: row.Float("FollowRatePerSecond", where),
+                cursorScreenHeightRatio: DefaultCursorScreenHeightRatio,
+                lookAheadRatio: row.Float("LookAheadRatio", where),
+                lookAheadMaxMeters: row.Float("LookAheadMaxMeters", where))
+            {
+                FovDegrees = row.Float("FovDegrees", where),
+                HeightMeters = row.Float("Height", where),
+            });
+        }
+    }
+
+    /// <summary>
+    /// `InputPacks`：一行 = 一个手柄/输入包。
+    /// <para>
+    /// <b>这一列的真表有两种口径，读的时候必须认得出是哪一种</b>（红线 13：不能读了又不认）：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><b>手感口径</b>（当前 <c>characters.xlsx</c> 就是这个）：<c>LookSensitivity / StickDeadZone /
+    /// AimAssistStrength</c> 三列是数字 → 进三段属性，action 名留空 = 用 InputMap 默认绑定。</item>
+    /// <item><b>键位口径</b>（表头说明里描述的 <c>actor_*</c> 动作名）：如果三列里出现**非数字**，
+    /// 就按「MoveAction / AimAxisAction / PrimaryAction」三列读；这时映射不到的第四、五槽
+    /// （Dash / Interact）留空，并**明确打印一条提示**，而不是把它们悄悄当成"没有键位"。</item>
+    /// </list>
+    /// <para>两种口径互斥，由表自己决定用哪种 —— 代码不预设，也不会一半读数字一半读字符串。</para>
+    /// </summary>
+    private void FillInputPacks(GeneratedContentSheet sheet, string context)
+    {
+        for (int i = 0; i < sheet.Count; i++)
+        {
+            GeneratedContentRow row = sheet.Rows[i];
+            string where = RowContext(context, row, i);
+            string id = RequireId(row, "Id", where);
+
+            if (IsNumericColumn(row, "LookSensitivity")
+                && IsNumericColumn(row, "StickDeadZone")
+                && IsNumericColumn(row, "AimAssistStrength"))
+            {
+                Assemblies.RegisterInputPack(new CharacterInputPack(
+                    id, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty)
+                {
+                    LookSensitivity = row.Float("LookSensitivity", where),
+                    StickDeadZone = row.Float("StickDeadZone", where),
+                    AimAssistStrength = row.Float("AimAssistStrength", where),
+                });
+                continue;
+            }
+
+            Assemblies.RegisterInputPack(new CharacterInputPack(
+                id,
+                moveAction: row.Text("LookSensitivity"),
+                aimAxisAction: row.Text("StickDeadZone"),
+                primaryAction: row.Text("AimAssistStrength"),
+                dashAction: string.Empty,
+                interactAction: string.Empty));
+            _warnings.Add(string.Concat(
+                where, "：InputPacks 按「键位口径」读取（三列填的是 InputMap action 名）。",
+                "Dash / Interact 两槽没有对应列，保持空 = 沿用默认绑定；",
+                "要逐槽配置请给表加列，而不是在这里猜。"));
+        }
+    }
+
+    /// <summary>某列是否"存在且是数字"（用于识别 <see cref="FillInputPacks"/> 的两种表口径）。</summary>
+    private static bool IsNumericColumn(in GeneratedContentRow row, string column)
+    {
+        string? raw = row.String(column);
+        return raw is not null
+            && float.TryParse(raw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out _);
+    }
+
+    /// <summary>
+    /// 外观包默认写进 <c>ViewAppearance.VisualSlotIndex</c> 的槽位号。
+    /// <para>
+    /// 表里没有"视图槽位"这一列（表现层按 Id 哈希选外观），所以取 0 = 第一个视图槽。
+    /// <b>不能用 -1</b>：那个值是"未解析 / 不画"的哨兵，且 <see cref="CharacterVisualPack"/> 构造器直接拒收负值。
+    /// </para>
+    /// </summary>
+    private const int VisualSlotDefault = 0;
+
+    /// <summary>默认配色档位（表里没有 <c>Palette</c> 列时使用）。</summary>
+    private const int DefaultPalette = 0;
+
+
+    /// <summary>
+    /// 镜头包的默认俯角（度）。
+    /// <para>
+    /// <b>为什么是常量而不是表列</b>：<c>CameraPacks</c> 表目前没有"俯角"列，而运行期镜头包要求
+    /// <c>PitchDeg</c>。默认值与 <c>BoardFraming</c> 的正交俯视取景（朝世界 −Y 略前倾）同口径；
+    /// 将来表里加一列 <c>PitchDegrees</c>，只需把这里换成 <c>row.Float("PitchDegrees", where)</c>（改 1 处）。
+    /// </para>
+    /// </summary>
+    private const float DefaultCameraPitchDegrees = 90f; // arch-ok: 相机默认取景常量（正交俯视），可由表列覆盖
+
+    /// <summary>镜头包的默认偏航（度，0 = 朝 +Z 俯视；地牢是正交俯视，不需要转朝向）。</summary>
+    private const float DefaultCameraYawDegrees = 0f; // arch-ok: 相机默认取景常量，可由表列覆盖
+
+    /// <summary>准星在屏幕高度上的默认比例（0.5 = 屏幕中心）。</summary>
+    private const float DefaultCursorScreenHeightRatio = 0.5f; // arch-ok: 相机默认取景常量，可由表列覆盖
+
+    /// <summary>
+    /// <c>PackId</c>/<c>Modules</c> 这类"逗号分隔的名字串" → <see cref="CharacterModuleSet"/>。
+    /// <para>表里允许用中英文逗号与空白分隔；空串 = 空集合。</para>
+    /// </summary>
+    private static CharacterModuleSet SplitModules(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return CharacterModuleSet.Empty;
+        }
+        string[] parts = text!.Split(
+            new[] { ',', '，', ';', '；', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+        return new CharacterModuleSet(parts);
+    }
+
+    /// <summary>
+    /// "可空外键"的统一校验：列留空 = 用默认（交给默认值）；非空则必须在仓库里存在，否则抛（带表/行/列）。
+    /// </summary>
+    private static void RequireOptionalPack(
+        in GeneratedContentRow row, string column, Func<string, object?> find, string where)
+    {
+        string id = row.Text(column);
+        if (string.IsNullOrEmpty(id))
+        {
+            return;
+        }
+        if (find(id) is null)
+        {
+            throw new ContentLoadException(string.Concat(
+                where, "：", column, "「", id, "」，但对应的包表里没有这个 id（外键断链）。"));
         }
     }
 

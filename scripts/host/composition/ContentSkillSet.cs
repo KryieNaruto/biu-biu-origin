@@ -53,9 +53,31 @@ public sealed class ContentSkillSet
     /// </summary>
     /// <param name="loadoutId">技能包 id（与 Excel <c>SkillLoads.Loadout</c> 一致）。</param>
     /// <param name="rows">该技能包的 4 格槽位行（<see cref="CharacterSkillSpecs.SlotCount"/>）。</param>
-    /// <param name="skipped">被跳过的技能 id（槽位非法 / 种类未知），用于日志与断言。</param>
+    /// <param name="skipped">
+    /// 被跳过的技能 id，<b>只含"槽位号非法"这一种原因</b>（种类未实现的行不算跳过 —— 它们照样占住槽位，
+    /// 由调用方用 <see cref="IsPlaceholder"/> 单独报，见 <see cref="BuildWithReport"/>）。
+    /// </param>
     /// <returns>真技能包；没有任何可用技能时返回 <c>null</c>。</returns>
     public SkillLoadout? Build(string loadoutId, IReadOnlyList<CharacterSkillSpec> rows, out List<int> skipped)
+    {
+        return BuildWithReport(loadoutId, rows, out skipped, out _);
+    }
+
+    /// <summary>
+    /// 建技能包，并把<b>两种不同的"跳过"分开报</b>。
+    /// <para>
+    /// 历史上这两件事共用一个 <c>skipped</c> 列表，于是日志写的是「跳过了 3 行（槽位非法）：1201,1304,1401」——
+    /// 而实际上那三行槽位完全合法，只是 <c>kind</c> 还没实现。<b>日志说谎比没有日志更糟</b>：
+    /// 它会把"要不要去实现 WeaponSwap/Signature/Interact 技能"误导成"去查表里的槽位号写错了"。
+    /// </para>
+    /// </summary>
+    /// <param name="skippedSlots">槽位号非法、真的没能进技能包的技能 id。</param>
+    /// <param name="placeholderSlots">进了技能包、但实例是 <see cref="NullSkill"/> 的槽位号（升序）。</param>
+    public SkillLoadout? BuildWithReport(
+        string loadoutId,
+        IReadOnlyList<CharacterSkillSpec> rows,
+        out List<int> skippedSlots,
+        out List<int> placeholderSlots)
     {
         if (string.IsNullOrEmpty(loadoutId))
         {
@@ -66,7 +88,8 @@ public sealed class ContentSkillSet
             throw new ArgumentNullException(nameof(rows));
         }
 
-        skipped = new List<int>();
+        skippedSlots = new List<int>();
+        placeholderSlots = new List<int>();
         var skills = new List<ISkill>(rows.Count);
         for (int i = 0; i < rows.Count; i++)
         {
@@ -74,7 +97,7 @@ public sealed class ContentSkillSet
             if (!row.TryGetSlot(out SkillSlot slot) || slot == SkillSlot.None)
             {
                 // 槽位号非法是数据错误，但**不阻止整局启动**：跳过并记录，由测试/日志兜住。
-                skipped.Add(row.SkillId);
+                skippedSlots.Add(row.SkillId);
                 continue;
             }
 
@@ -89,13 +112,16 @@ public sealed class ContentSkillSet
                 //   ProjectileId 是**子弹外观 id**，不是武器行 id —— 两者都是 string，
                 //   传反了编译期毫无报错（本仓历史上真正出过这个手误）。
                 row.WeaponId);
-            if (skill is NullSkill)
+            if (IsPlaceholder(skill))
             {
-                // 未知种类：照样占住槽位（冷却/法力语义完整），但要能被看见。
-                skipped.Add(row.SkillId);
+                // 未知种类：照样占住槽位（冷却/法力语义完整），但要被看见 —— 记的是**槽位号**，
+                // 因为内容作者要去改的正是"这个槽的技能还没实现"。
+                placeholderSlots.Add(row.Slot);
             }
             skills.Add(skill);
         }
+
+        placeholderSlots.Sort();
 
         if (skills.Count == 0)
         {
@@ -106,6 +132,9 @@ public sealed class ContentSkillSet
         _loadouts[loadoutId] = loadout;
         return loadout;
     }
+
+    /// <summary>这个技能实例是不是"占住槽位但不干活"的空技能（种类未实现）。</summary>
+    public static bool IsPlaceholder(ISkill skill) => skill is NullSkill;
 
     /// <summary>已实例化的技能包；不存在返回 <c>null</c>。</summary>
     public SkillLoadout? Find(string loadoutId) =>

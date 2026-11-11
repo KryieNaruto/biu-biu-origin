@@ -9,6 +9,7 @@ using Game.Core.Ecs;
 using Game.Core.Handles;
 using Game.Core.Randomness;
 using Game.Data;
+using Game.Data.Content;
 using Game.Host.Bridge;
 using Game.Host.Control;
 using Game.Skill;
@@ -57,6 +58,15 @@ public sealed partial class DungeonDebugScene : Node3D
     private CharacterSession? _character;
     private CameraFollowSelfCheck? _cameraProbe;
     private bool _cameraProbeWanted;
+
+    /// <summary>调试自由漫游摄像机（启用后接管唯一 current 相机；未启用为 null）。</summary>
+    private DebugFreeCamera? _freeCamera;
+
+    /// <summary>调试摄像机专用的相机节点（与 <c>MainCamera</c> 分开，退出漫游时互不打架）。</summary>
+    private Camera3D? _freeCameraNode;
+
+    /// <summary>漫游时是否已把棋盘取景 / 会话跟随相机关掉（只做一次，避免每帧重复告警）。</summary>
+    private bool _freeCameraSuspendedOthers;
 
     /// <summary>是否生成测试人物（命令行 <c>--hero</c> 可开；Inspector 亦可）。</summary>
     [Export]
@@ -195,16 +205,40 @@ public sealed partial class DungeonDebugScene : Node3D
     /// <summary>命令行参数：冒烟开火。</summary>
     public const string SmokeFireArgName = "--hero-fire";
 
+    /// <summary>
+    /// 是否启用**调试自由漫游摄像机**：启用后本场景接管唯一 current 相机，
+    /// WASD 水平飞、Q/E 升降、Shift 加速、方向键转向、右键拖拽转视角。
+    /// <para>
+    /// 开启期间<b>两套自动取景都被主动关掉</b>（<c>ApplyBoardFollow</c> 的棋盘取景与
+    /// <c>CharacterSession</c> 的俯视跟随相机）：它们每帧都会把相机摆回"俯视整层"，
+    /// 留着任何一套，自由漫游都会表现为"按了 WASD 但画面纹丝不动"。
+    /// </para>
+    /// </summary>
+    [Export]
+    public bool DebugFreeCameraEnabled { get; set; }
+
+    /// <summary>调试摄像机的可调参数（为空则用默认值；可在 Inspector 挂 <c>.tres</c>）。</summary>
+    [Export]
+    public DebugCameraOptions? DebugCamera { get; set; }
+
+    /// <summary>命令行参数：启用调试自由漫游摄像机。</summary>
+    public const string DebugCameraArgName = "--debug-camera";
+
+    /// <summary>命令行参数前缀：直接指定调试摄像机的起点高度（米），如 <c>--debug-camera-height=25</c>。</summary>
+    public const string DebugCameraHeightArgPrefix = "--debug-camera-height=";
+
     /// <inheritdoc />
     public override void _Ready()
     {
         // ★ 必须先于 BuildHost：会话在 BuildHost 里创建，探针也挂在那里。
         _cameraProbeWanted = Array.IndexOf(OS.GetCmdlineUserArgs(), CameraFollowSelfCheck.ArgName) >= 0;
+        DebugFreeCameraEnabled |= Array.IndexOf(OS.GetCmdlineUserArgs(), DebugCameraArgName) >= 0;
 
         try
         {
             BuildDungeonOrPlaceholder();
             BuildHost();
+            BuildDebugFreeCameraIfWanted();
         }
         catch (Exception ex)
         {
@@ -285,9 +319,170 @@ public sealed partial class DungeonDebugScene : Node3D
         }
 
         // 方砖路径：相机每帧钉在「中房占屏 200%」的取景上，并跟随玩家。
-        ApplyBoardFollow();
+        // ★ 调试自由漫游接管时整段跳过 —— 否则每帧把相机摆回俯视整层，
+        //   表现就是"按了 WASD 画面纹丝不动"（技能/输入全对，只有结果不对）。
+        if (_freeCamera is null)
+        {
+            ApplyBoardFollow();
+        }
+        else
+        {
+            TickDebugFreeCamera((float)delta);
+        }
 
         TryCaptureScreenshots();
+    }
+
+    /// <summary>
+    /// 建调试自由漫游摄像机（仅在 <see cref="DebugFreeCameraEnabled"/> 时）。
+    /// <para>
+    /// <b>必须新建一把独立相机，而不是复用 <c>MainCamera</c></b>：
+    /// <c>MainCamera</c> 由 <see cref="ApplyBoardFollow"/> 每帧摆成正交取景，
+    /// 会话的 <c>TopDownCameraRig</c> 也持有同一把；复用会让"退出漫游"没法干净地还回去。
+    /// 新相机设为 current，另外两把随之自动失焦。
+    /// </para>
+    /// </summary>
+    private void BuildDebugFreeCameraIfWanted()
+    {
+        if (!DebugFreeCameraEnabled)
+        {
+            return;
+        }
+
+        DebugCameraOptions options = DebugCamera ?? new DebugCameraOptions();
+        options.Validate();
+        DebugCamera = options;
+
+        // 起点：玩家脑袋后上方（没有人物时退到整层中心上方）。
+        Vector3 focus = _character?.PlayerWorldPosition() ?? _boardBounds.GetCenter();
+        float height = ResolveDebugCameraHeight(options);
+
+        _freeCameraNode = new Camera3D
+        {
+            Name = "DebugFreeCamera",
+            Current = true,
+        };
+        AddChild(_freeCameraNode);
+
+        _freeCamera = new DebugFreeCamera(
+            _freeCameraNode,
+            options,
+            new Vector3(focus.X, focus.Y + height, focus.Z + HeightToBackOff(options, height)),
+            0f,
+            options.InitialPitchDegrees);
+
+        GD.Print("[DungeonDebug] 调试自由漫游相机已启用：", _freeCamera.Describe(),
+            "（WASD 移动 / QE 升降 / Shift 加速 / 方向键转向 / 右键拖拽转视角）");
+
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), DebugCameraSelfCheck.ArgName) >= 0)
+        {
+            var selfCheck = new DebugCameraSelfCheck(_freeCamera);
+            selfCheck.RunAll();
+            GD.Print("[DungeonDebug] 调试相机自检：", selfCheck.Checks, " 项检查，",
+                selfCheck.Failures, " 失败");
+            // 自检与交互不能共存：自检会把机位摆到极远处做越界夹紧，跑完直接收尾。
+            QuitNow("调试相机自检完成：" + selfCheck.Checks + " 项，失败 " + selfCheck.Failures);
+        }
+    }
+
+    /// <summary>
+    /// 一帧调试漫游：把输入喂给 <see cref="DebugFreeCamera"/>，并把另外两套自动取景关掉（只关一次）。
+    /// </summary>
+    private void TickDebugFreeCamera(float deltaSeconds)
+    {
+        if (_freeCamera is null)
+        {
+            return;
+        }
+
+        if (!_freeCameraSuspendedOthers)
+        {
+            _freeCameraSuspendedOthers = true;
+            // 棋盘取景已由 _Process 跳过；这里额外把会话的俯视跟随装置停掉，
+            // 否则它会在 CharacterSession.Tick 里继续改这把相机（它持有的正是 current 相机）。
+            _character?.SuspendFollowCamera("调试自由漫游相机接管");
+        }
+
+        _freeCamera.Tick(deltaSeconds);
+    }
+
+    /// <summary>
+    /// 右键拖拽 → 鼠标视角。只在漫游启用时生效，且用 <c>_UnhandledInput</c>（不抢人物瞄准的左键）。
+    /// </summary>
+    /// <param name="event">输入事件。</param>
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (EnsureDebugCameraStarted())
+        {
+            return;
+        }
+
+        if (@event is InputEventMouseMotion motion
+            && Input.IsMouseButtonPressed(MouseButton.Right))
+        {
+            _freeCamera!.ReceiveMouseLook(motion.Relative);
+        }
+    }
+
+    /// <summary>
+    /// 运行时按键开关：<c>F10</c> 切换自由漫游（命令行 <c>--debug-camera</c> 则一开局就启用）。
+    /// <para>
+    /// 为什么有开关而不是只有命令行：命令行要重启进程，而"相机卡在俯视"这件事
+    /// 往往是在看某个具体场景时才想改的。开关走 <see cref="EnsureDebugCameraStarted"/> 懒建，
+    /// 因此<b>不启用时一个节点都不多</b>（headless/CI 的行为完全不变）。
+    /// </para>
+    /// </summary>
+    /// <returns>本帧是否由调试相机接管（调用方据此跳过其它取景）。</returns>
+    private bool EnsureDebugCameraStarted()
+    {
+        if (_freeCamera is not null)
+        {
+            return true;
+        }
+
+        if (!Input.IsActionJustPressed(DebugCameraToggleAction) || !InputMap.HasAction(DebugCameraToggleAction))
+        {
+            return false;
+        }
+
+        DebugFreeCameraEnabled = true;
+        BuildDebugFreeCameraIfWanted();
+        return _freeCamera is not null;
+    }
+
+    /// <summary>运行时切换自由漫游的动作名（F10；<c>project.godot</c> 里注册）。</summary>
+    public const string DebugCameraToggleAction = "debug_free_camera";
+
+    /// <summary>调试相机的起点高度：命令行 <c>--debug-camera-height=</c> 优先，否则用整层高度的若干倍。</summary>
+    private float ResolveDebugCameraHeight(DebugCameraOptions options)
+    {
+        foreach (string arg in OS.GetCmdlineUserArgs())
+        {
+            if (arg.StartsWith(DebugCameraHeightArgPrefix, StringComparison.Ordinal))
+            {
+                string text = arg.Substring(DebugCameraHeightArgPrefix.Length);
+                if (float.TryParse(text, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out float parsed)
+                    && parsed > 0f)
+                {
+                    return parsed;
+                }
+                GD.PushWarning("[DungeonDebug] ", DebugCameraHeightArgPrefix, text, " 不是合法的正数，改用默认高度。");
+            }
+        }
+        return Mathf.Max(options.DefaultStartHeightMeters, _boardBounds.Size.Y * options.StartHeightBoardRatio);
+    }
+
+    /// <summary>起点后退量：按俯仰角与高度算，让初始画面能同时看见玩家与脚下的地牢。</summary>
+    private static float HeightToBackOff(DebugCameraOptions options, float height)
+    {
+        float pitchRadians = Mathf.DegToRad(Mathf.Abs(options.InitialPitchDegrees));
+        float tangent = Mathf.Tan(pitchRadians);
+        if (tangent <= Mathf.Epsilon)
+        {
+            return height;
+        }
+        return height / tangent;
     }
 
     /// <summary>
@@ -932,6 +1127,12 @@ public sealed partial class DungeonDebugScene : Node3D
         // 画面会自相矛盾。这里统一以地牢选项为准下发，ViewOptions 上那一份只是它自己的默认值。
         viewOptions.LightingDisabled = _dungeonOptions?.LightingDisabled ?? viewOptions.LightingDisabled;
 
+        // ★ 2026-11-11：combat 内容源是 CharacterSession 的硬依赖（射击技能的武器数值、子弹推进都靠它）。
+        //   以前这里没传，会话构造直接抛「必须注入 combat 内容源」；但那条异常排在变体解析之后，
+        //   所以实际看到的是「找不到变体 test_hero」—— 两个断点叠在一起，修好一个才露出下一个。
+        //   现在按训练房（TrainingRoomScene）的同一入口取：CombatContentTable.Build()。
+        CombatContentTable combatContent = CombatContentTable.Build();
+
         _character = new CharacterSession(
             this,
             _world!,
@@ -941,7 +1142,8 @@ public sealed partial class DungeonDebugScene : Node3D
             spawn,
             _camera,
             WorldOptions,
-            viewOptions);
+            viewOptions,
+            combatContent: combatContent.Set);
 
         if (_cameraProbeWanted && _camera is not null)
         {
