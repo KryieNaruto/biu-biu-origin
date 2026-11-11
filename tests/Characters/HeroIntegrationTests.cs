@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -321,7 +321,7 @@ namespace BiuBiuOrigin.Tests.Characters
         /// 这里逐字段抄，不偷懒塞常数 —— 否则断言 <c>Damage &gt; 0</c> 只是在测我自己。
         /// </para>
         /// </summary>
-        internal sealed class ContentWeaponStatsSource : IWeaponStatsSource
+        public sealed class ContentWeaponStatsSource : IWeaponStatsSource
         {
             private readonly CharacterContentSet _content;
 

@@ -38,7 +38,7 @@ namespace BiuBiuOrigin.Tests.Characters
         /// <summary>所有"敌人"定义 id（怪物 + 精英）。加一只怪只需在这里补一行。</summary>
         private static readonly string[] EnemyIds =
         {
-            "goblin_grunt", "goblin_archer", "ogre_brute",
+            "goblin_grunt", "goblin_archer", "ogre_brute", "slime_401", "slime_403",
         };
 
         /// <summary>所有"玩家可操控"定义 id。</summary>
