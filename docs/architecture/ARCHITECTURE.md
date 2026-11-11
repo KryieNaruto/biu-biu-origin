@@ -3,6 +3,7 @@
 > 状态: v30  最后更新: 2026-11-12（**§25.8 无光照模式：只保留模型/材质本身颜色**：用户要求「去掉当前场景的所有光照，只保留原始模型颜色」。落地为开关 `DungeonOptions.LightingDisabled`（默认 true）——`ApplyEnvironment` 把环境光/反射源设为 Disabled、**太阳节点从场景树移除**、所有材质改走 `ShadingModeEnum.Unshaded`（像素 = `AlbedoColor` 原值）；同一开关下发到 `GameViewOptions`，角色/准星/子弹一起关。像素验证：同一棋盘同相机，开灯 2035 种颜色，关灯 **3 种**。）
 > 上一版: v29  最后更新: 2026-11-12（**§24.12.3 构建描述回归 CMakeLists**：收尾时发现 `mksteps.py` 写在 `build/` 里而 `.gitignore:164` 忽略该目录 —— 它是仓库外孤本、被我清理时删掉了；同时发现 `dbghelp.lib` / `/DEBUG` 靠往生成脚本上打补丁是无效的（`cmake -E vs_link_exe` 会重新合成 link 命令行，拼接内容被静默丢弃），二者现都放回 `CMakeLists.txt`。另修渲染端 `md.meshDraws[p.mesh]` → `[pi]`）
 > 状态: v28  最后更新: 2026-11-12（**§24.12 3D 素材查看器：滚轮「最大值」+ Anne.glb 斧头/人物比例**：用户报「滚轮仍然有最大值！导致我的模型显示不全」「Anne.glb 为什么斧头这么小，人物这么巨大」。① 「滚轮有最大值」**不是灵敏度问题而是近平面裁剪**——`zNear = distance_*0.01` 跟着距离一起变大，滚到最远（`radius_*40`）时 `zNear=0.4` 而模型半径 1，整个模型 40% 被裁掉；远限抬到 `radius_*200`、`zNear` 下限压到 `1e-4`，实测 `nearGap=197.0000` `farRatio=200.00`。② 斧头/人物**不是大小不同而是两套坐标系**：`Weapon_DoubleAxe` 无 skin、父链带 `scale=100`（行列式≈1e6），`Cube.117` 有 skin、顶点已在 IBM 空间；新增 `ModelData::meshDraws` 按网格求世界矩阵，蒙皮网格默认单位阵并用 `SkinnedBindScale()` 实测比例兜底，非蒙皮网格挂在骨骼下时按行列式比折回骨骼空间，归一化基准取**蒙皮网格**尺寸，且**蒙皮标记必须单独走一趟**（否则 mesh0 的斧头在 mesh1 被标记前就下结论）。实测 `ratio=0.4425`（双刃斧占人体 44%，合理）。③ 修掉两个静默坑：`BuildMeshDraws` 曾写在 `cgltf_free` 之后（读已释放内存）、`meshDraws` 改为逐 primitive 后渲染端仍用 `p.mesh` 索引。④ **本轮最重要的发现**：`step1.bat` 只有 8 条 `cl.exe`，19 个编译单元里 `gltf_loader.cpp` 等 **11 个从未被编译**，`lib.exe` 拿旧 `.obj` 重新打包仍打印 `ALLDONE` —— 前十几轮自检白跑；现由 `build/mksteps.py` 从 `ninja -t commands` 生成，并给每条命令加 `errorlevel` 门禁。自检 **7/7**，全套 `CODE=0`）
+> 状态: v31  最后更新: 2026-11-12（**§14.8.1 2D 房间被墙包住：共享边 = 一道墙 + 一个门洞**：用户报「每个房间不是全封闭的，灰色的墙理论上应该包住整个房间」。**根因不是没画墙，是墙被通道替换**——DungeonMapBuilder 第 2 步对每条链路 FillLine(..., Corridor)，而 TryLinkSegment 取的正是「两房共享墙那一列/行」，整条共享边被刷成 Corridor 色（比 Wall 亮，读作「浅灰的墙」），**8 格通道 + 1 格门，没有一格是墙**。按用户裁定修复（允许贴边、贴边共用一道墙、没贴边处必须有墙）：第 2 步整段删除、画布初填的 Wall 保留，门照旧写 Door，新增 SealLinkGaps 只在门没落墙线时补**一格**门洞。实测 7 种子：共享边非墙格 **95/95 条从「整条」降到 0**；Corridor 格数**全部归零**；DungeonMapCheck 问题数 7/7 **仍为 0**。同类经验：按「外一圈必须全 Wall」量出的 1000 个「洞」全是误报（贴边处外围是邻居自己的地板），ToArt() 打的是房型符号 c $ h B 不是 , . #）
 > 状态: v27  最后更新: 2026-11-12（**§24.11 3D 素材查看器：四元数自由旋转 + 无阈值缩放 + 动画几何自检**：用户报「视角旋转有阈值！缩放有阈值。使用四元数，360 度自由旋转」与「动画有了，但模型极度扭曲」。① 相机改为**两颗四元数分开累积** `World = pitchQ * yawQ`（yaw 绕世界 +Y 只由左右拖改、pitch 绕世界 +X 只由上下拖改），`Clamp()` 只夹距离、角度一格不夹 → 旧版「pitch 夹 ±83° 拖到头就停」的阈值消失，实测 40 次 20px 上下拖 `pitchJump=[10.000..10.000]`、`tilt=1.71e-06`、`reverseDiff=3.58e-07`；复合顺序**必须是 `pitchQ * yawQ`**（另一种顺序实测把 `up.x` 推到 0.56，画面被拧歪）；② 缩放删掉 `0.125` 量子累加器——它把触控板的 `0.01` 增量**逐个丢弃**，正是阈值来源；改为按原值指数缩放（`stepRatio=2.0000`，无平台）；③ `--selftest-anim` 增加**蒙皮后顶点几何**判定（`edgeRatio≈1.0` / `nan=0` / `bboxSize`），不再只比矩阵；④ 记录三个**测试脚手架**假失败根因（`io.MouseDelta` 被 ImGui 重算、`PitchDegrees()` 非线性、可逆性基线取错位置）与 `all.bat` 的**假成功**（多行 `cl.exe` 只看最后一行返回码 → 打了 `ALLDONE` 却仍是旧二进制，本轮曾因此白跑近十轮自检）。自检 5/5，全套 `CODE=0`，守卫 `errors=0`）
 > 状态: v26  最后更新: 2026-11-12（**t12 冲刺静默失效结清**：`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，而 `SkillLoads` 有 7 行 `Kind=dash` —— `DashSkill.CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立，**按 Shift 永远冲不起来**，且 build/test/guard/validator 四道门全绿（`0` 同时表示「合法值」与「未配置」，红线 15）。修法三处：① `player_base` 补 `2.2 / 0.18`（生成器 + C# 镜像两边同步，parity 逐值钉住）；② 新增 `validate_dash_kit_stats`（`Kind=dash` ⇒ 使用者数值包必须有这两行且 > 0）；③ 新增 `DashLoadoutRegressionTests` 直接断言「真实装配后 CanCast 为 true 且位移 > 0」；检查数 6079 → **6102**、用例 508 → **510**。同轮踩到并修掉两个"我以为"（把 `VariantAssembly` 当使用者全集；按对象类型而非 `Kind` 扫角色）。详见 §26.9-11。
 > 状态: v26  最后更新: 2026-11-12（**§24.10 3D 素材查看器：相机拖拽模式 + GPU 蒙皮 + 动画播放器**：① 用户报的「鼠标左右移动转的不是模型而是固定世界 Y」被确认为**语义错位**而非参数bug——旧实现只转 `view` 的 `yaw`，模型一格没动；现在 `CameraDragMode::SpinModel`（默认，模型绕自身轴自转）与 `Orbit`（相机公转）是**两个具名模式**，`--selftest-camera` 用两个独立视角证明 `dModelYaw`/`dCamYaw` 各自为 0.8 而另一方为 0；② 动画播放器落地（clip 下拉/播放暂停/进度/速度/循环），采样 T/R/S 三条曲线 × 24.9 的 `bindWorld` 求出 `skinMat`；③ **GPU 蒙皮踩到最硬的一个坑**：`vkCmdBindDescriptorSets(descriptorSetCount=3)` 与 `VkPipelineLayoutCreateInfo.setLayoutCount=1` 不一致，驱动读不存在的 set 1/2 → `0xC0000005`，Windows 事件日志只有 `模块 unknown / 偏移 0x0`；管线改为**三个独立 setLayout**（set0 贴图 / set1 joints / set2 矩阵）+ 池必须带 `FREE_DESCRIPTOR_SET_BIT` 且 storage 集要归还；④ 顺手堵住 `GpuModel::Upload` 里 `vkMapMemory` 返回值未检查的潜伏空指针。**自检全绿**：`--selftest-camera` / `--selftest-anim`（`matrixDelta=0.488279`）/ `--selftest-thumb`（358/358）/ `--stress 60` / `loader_test` 358/358 全部 `CODE=0`）
@@ -10,7 +11,6 @@
 > 上一版: v26（**t12 冲刺静默失效结清**：`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，而 `SkillLoads` 有 7 行 `Kind=dash` —— `DashSkill.CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立，**按 Shift 永远冲不起来**，且 build/test/guard/validator 四道门全绿（`0` 同时表示「合法值」与「未配置」，红线 15）。修法三处：① `player_base` 补 `2.2 / 0.18`（生成器 + C# 镜像两边同步，parity 逐值钉住）；② 新增 `validate_dash_kit_stats`（`Kind=dash` ⇒ 使用者数值包必须有这两行且 > 0）；③ 新增 `DashLoadoutRegressionTests` 直接断言「真实装配后 CanCast 为 true 且位移 > 0」；检查数 6079 → **6102**、用例 508 → **510**。同轮踩到并修掉两个"我以为"（把 `VariantAssembly` 当使用者全集；按对象类型而非 `Kind` 扫角色）。详见 §26.9-11。
 > 上一版: v26（**§24.10 3D 素材查看器：相机拖拽模式 + GPU 蒙皮 + 动画播放器**：① 用户报的「鼠标左右移动转的不是模型而是固定世界 Y」被确认为**语义错位**而非参数bug——旧实现只转 `view` 的 `yaw`，模型一格没动；现在 `CameraDragMode::SpinModel`（默认，模型绕自身轴自转）与 `Orbit`（相机公转）是**两个具名模式**，`--selftest-camera` 用两个独立视角证明 `dModelYaw`/`dCamYaw` 各自为 0.8 而另一方为 0；② 动画播放器落地（clip 下拉/播放暂停/进度/速度/循环），采样 T/R/S 三条曲线 × 24.9 的 `bindWorld` 求出 `skinMat`；③ **GPU 蒙皮踩到最硬的一个坑**：`vkCmdBindDescriptorSets(descriptorSetCount=3)` 与 `VkPipelineLayoutCreateInfo.setLayoutCount=1` 不一致，驱动读不存在的 set 1/2 → `0xC0000005`，Windows 事件日志只有 `模块 unknown / 偏移 0x0`；管线改为**三个独立 setLayout**（set0 贴图 / set1 joints / set2 矩阵）+ 池必须带 `FREE_DESCRIPTOR_SET_BIT` 且 storage 集要归还；④ 顺手堵住 `GpuModel::Upload` 里 `vkMapMemory` 返回值未检查的潜伏空指针。**自检全绿**：`--selftest-camera` / `--selftest-anim`（`matrixDelta=0.488279`）/ `--selftest-thumb`（358/358）/ `--stress 60` / `loader_test` 358/358 全部 `CODE=0`）
 > 上上版: v25（**t11 枚举族「登记了却没校验」根治 + 元检查防复发**：① `SkillLoads.Kind` 的表头写着 `enum:SkillKind`，`ENUMS` 却漏登记 `dash`、且 `validate_skillloads` **从没对这一列调用过 `as_enum`** —— 校验器一路 `OK: 5380` 全绿的原因不是「白名单写错」，而是**那句话压根没被读过**（红线 14，与 t10 的 `ShotCooldown` 表头同形）；运行期症状沉默：未知 Kind 落成 `NullSkill`、只进 `skipped`，表现是「这个槽按下去没反应」；② 顺带扫出 `StatId`（`ENUMS` 里恒为空表、真实白名单是另一份 `STAT_IDS`、且成功路径从未被计数）与 `TagTier`（确走运行期绑定器另一条路径，公开登记替代路径）；③ **新增元检查 `check_enum_wiring`**：用 `ast` 数 `as_enum` 调用点（不用 grep）+ 验证对应表本次真的被读到（只查前者会得到永远为真的假检查）+ 两条台账双向反查防腐烂 + 「`enum:` 列必须落到真的被验证过的族」反向兜底，扫描口径写进代码注释；④ 三条变异自证全实跑（正向/反向/孤儿），每次先过 `ast.parse()` 语法闸门 —— **崩溃不是报错**；检查数 5380 → **6079**；⑤ 同轮发现不实现：`player_base` 缺 `DashSpeedMul`/`DashDuration` 两行 → `player_hero` 冲刺永不生效且不报错（红线 15，已报排期，**已于 t12 结清**）。详见 §26.9-7）
-> 状态: v27  最后更新: 2026-11-12（**t13 `data/generated/` 生成链落地 + ADR（§4.10）**：此前**没有派生物**——运行期读的是 `CharacterContentSet` 的 C# 内置副本，xlsx 只被校验器与测试读。本轮①新增 `tools/data_pipeline/gen_content_json.py`（4 行表头 + `#data` 口径复用校验器，稳定排序 / 无 BOM / LF，同一份 xlsx 重跑字节相同）→ `data/generated/{characters,combat}.json`；②新增 `scripts/data/GeneratedContentSet.cs`（**唯一运行期内容入口**），逐表走现有 `Register*` 逐行方法，缺文件 / `schemaVersion` 不符 / 未知列一律抛中文 `ContentLoadException`（红线 15：不许用空容器兼做「未配置」）；③**唯一入口裁定（红线 11）**：`BuildBuiltinV1()` 不删、但**降身份**为「测试用兜底 + 生成物对照尺」，并由用例扫非测试代码禁止它被调用 —— 不删的理由是它同时是 `CharacterXlsxParityTests` 的被比对方，删掉等于拆掉「表 ↔ 运行期」唯一的防漂移机制。ADR 写在 **§4.10**（含 D1~D9 决策表、加载时机表、`BuildBuiltinV1` 的真正删除条件、3 条 OQ 未决项）
 > 上一版: v22（**退出期 RID 泄漏根治：`PackedScene.Pack` 是复制不是收养 —— 模板节点打包后必须 `Free()`**；训练房与 DungeonDebug 两个场景全部零泄漏）
 > 上一版: v20（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
 > 上一版: v19（§25 3D 方砖关卡：统一 6m 方砖 + 中房占屏 200% 取景）
@@ -2408,6 +2408,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-12 | v31 | **2D 房间被墙包住：共享边 = 一道墙 + 一个门洞（§14.8.1）** | 用户报「每个房间不是全封闭的，灰色的墙理论上应该包住整个房间」。**根因不是没画墙，是墙被通道替换**：DungeonMapBuilder 第 2 步对每条链路 FillLine(..., Corridor)，而 TryLinkSegment 取的正是「两房共享墙那一列/行」（`direction == East ? ax1 : ax0`），于是整条共享边被刷成 `Corridor` 色 `(0.62,0.63,0.66)`（比 `Wall` 的 `(0.13,0.14,0.17)` 亮，读作「浅灰的墙」）——**8 格通道 ` , ` + 1 格门 `+`，没有一格是墙**。`Corridor` 的注释（「门外的缓冲格，两房共存这一行」）说明设计意图一直是共享一道墙，实现从未做到。**修复按用户裁定**（「规划阶段允许房间贴边；没贴边的地方要有墙；贴边共用一个墙即可」）：① 第 2 步**整段删掉**，画布初填的 `Wall` 保留 → 两房共享那道墙；② 门照旧写 `Door`（门就是墙上的开口，本身可走）；③ 新增 `SealLinkGaps` 只在门**没落在墙线上**时才补**一格**门洞（`onlyIfWall: true`），正常贴边布局补 0 格。**实测（7 种子）**：非秘密链路共享边上的非墙格 **95/95 条从「整条」降到 0 格**；地图 `Corridor` 格数每种子数百 → **0**；`DungeonMapCheck.Inspect` 问题数 7/7 **仍为 0**（连通性没被墙打断，门格 22~38）。**测量口径的坑（如实记录）**：按「房间外一圈必须是 Wall」量出 1000 个「洞」全是**误报** —— 贴边那段外围是**邻居房间自己的地板**（如 R0 宽 12 / R1 宽 10，R1 覆盖的格 `roomSalt==0`），符合「贴边共用一道墙」；另 `ToArt()` 输出的是**房型符号** `c $ h B` 而非 `. , #`，看字符画别把 `c` 当走廊。**范围**：只改 2D 栅格化，3D 铺砖层与玩法寻路未动 | `scripts/spawn/rooms/DungeonMapBuilder.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v27 | **t13 `data/generated/` 生成链落地 + ADR（§4.10）** | **此前没有派生物**：运行期读 `CharacterContentSet` 的 C# 内置副本，xlsx 只被校验器与测试读。本轮四件事：① **生成器** `tools/data_pipeline/gen_content_json.py`：4 行表头 / `#data` 口径**复用校验器**（不另写一份解析），把两份 xlsx 的**全部 Sheet 原样**渲成 JSON（`columns` + `rows`，行按全列字典序、浮点 `repr` 最短往返、`ensure_ascii=False`、UTF-8 无 BOM / LF），**同一份 xlsx 重跑逐字节相同**（用例双向断言）；`--check` 可做「生成物是否与表同步」的 dry-run。② **加载器** `scripts/data/GeneratedContentSet.cs`（**运行期唯一内容入口**，落在 `scripts/data/` 而不是 `scripts/host/` —— 后者不被测试工程编译，验证不了失败路径）：缺目录 / 缺单个文件 / `schemaVersion` 不符 / `formatVersion` 不符 / 未知根属性 / 行里出现列清单外的列 / 带 BOM / 非法 JSON **七类坏输入全部抛中文 `ContentLoadException` 并带绝对路径与两边数字**，永不返回空内容集（红线 15）。③ **唯一入口裁定（红线 11）**：`BuildBuiltinV1()` **不删、降身份**为「测试用兜底 + 生成物对照尺」，运行期改由新增的 `CharacterContentSet.BuildFromGenerated()` 填充；两个宿主场景（`DungeonDebugScene` / `TrainingRoomScene`）迁到 `BuildFromGeneratedFiles()`。不删的理由写在 §4.10.3：它同时是 `CharacterXlsxParityTests` 的被比对方（删掉 = 拆掉「表 ↔ 运行期」唯一防漂移机制），且让 510 个用例不依赖外部 Python 进程；并给了**真正可删的退出条件**。机器判据：用例扫 `scripts/**`（排除 `scripts/data/**`）禁止 `BuildBuiltinV1(` 调用点。④ **踩到并修掉一个真缺陷（自测抓的）**：初版加载器把两份生成物的表压成一张全局「表名 → 表」，第一份合法生成物就撞 `_Meta` 重名 —— 不是坏数据，**是契约定错了**（`StatPacks`/`VisualPacks` 在两份 xlsx 里各有一份，同构不同内容）。改为**表名作用域 = 工作簿**（`RequireSheet(document, sheet)`），并加用例钉住「跨文档同名的三张表各自独立可查且内容不同」。**验收**：生成器 `--check` exit 0；`dotnet build` 0/0；`dotnet test` 510 → **525 全绿**（新增 15 条 `GeneratedContentTests`）；架构守卫 `new=50 existing=0 errors=0 warnings=50`（与基线同）；校验器 `OK: 6102`。**如实说明**：`Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 五张表**仍未接进运行期**（与运行期是不同词汇，无一一对应），登记为 §4.10.5 的 OQ-1/2/3 待裁；`data/generated/` 仍**不入 git**，干净检出后须先跑一次生成器。ADR 全文见 **§4.10**（D1~D9 决策表 + 加载时机表 + 未决项） | `tools/data_pipeline/gen_content_json.py`、`scripts/data/GeneratedContentSet.cs`、`scripts/data/CharacterContentSet.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`tests/Content/Data/GeneratedContentTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | t10 | **表↔镜像 parity 盲区补齐 + 死数据列机器判据 + 两处「文档说查了其实没查」订正** | ① **死数据列检查（红线 13）落地为机器判据**（`tools/data_pipeline/validate_content_xlsx.py`，新增约 700 行）：判据不硬编码任何列名，按「字符串键 / 标识符读取位置 / 转存到组件字段后下游是否有读取方」四种可机读形状判定；覆盖全部表全部列；19 条**被打印的豁免**（`DEAD_COLUMN_EXEMPTIONS`，每条写明「为什么暂时没有消费方 + 预计由哪个任务补」），且反查「清单里的列在表里已不存在」直接报错，防白名单腐烂。**变异自证**：删掉 `BulletSpeed` 一条豁免 → 校验器精确报「死数据列（红线 13）：本列有非空数据（首次出现在第 6 行），但 scripts/ 下没有任何代码读取它」exit=1 → 恢复后 `OK: 5380` exit=0。② **§26.9-3 订正：死列是 5 个不是 7 个** —— `SpreadDegrees`/`PelletsPerShot` 实测是活的（经 `MuzzleLaunch` 到 `FireProjectileSkill:218/225`），原文把它们列进死列是错的。③ **新增跨表检查 `check_weapon_cooldown_matches_skillload`**：两张表表头都写着「`Weapons.ShotCooldown` 必须 == `SkillLoads` 左键行 `CooldownSeconds`」，但此前**一条都没查**，两边已漂移（`player_kit` 0.15 vs `pistol_basic` 0.12，运行期症状是表里改了冷却不生效）。**变异自证**：改坏 `pistol_basic` → 校验器精确报出两处「与武器行不一致」并给出两表各自行号列号。**覆盖边界如实写明**：`club_goblin`/`bow_goblin`/`maul_ogre` 在 `SkillLoads` 里 `WeaponId` 为空，本检查管不到，靠 parity 用例守。④ **`CharacterXlsxParityTests` 补 3 条双向用例**（武器逐字段 / 技能包逐字段 / 五张无表侧读取器的表如实判「parity 未建立」），报错文本一律「哪张表哪一行哪个列、期望值 vs 实际值」；**parity 变异自证**：把镜像 `pistol_basic` 冷却改成 0.77 → 两条独立用例同时红。⑤ **修出的真实数据缺陷**：`orb_elemental` 断外键（`Characters` 与 `SkillLoads` 早就引用，`Weapons` 表漏行，运行期症状「元素变体按左键没反应」）、`VariantAssembly.test_hero_elemental` 与 `VisualPacks.lit_test_hero_elemental` 缺行、`player_kit` 镜像绑错武器（绑了 `pistol_legacy` 而真表是 `pistol_basic`）、`slime_kit`/`slime_bomb_kit` 镜像借用 `goblin_kit`/`ogre_kit` 的 SkillId（真表已给 1110/1111）。测试 505 → **508 全绿**；架构守卫 errors=0（reported=103 未变） | `tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/gen_characters_xlsx.py`、`data/excel/characters.xlsx`、`scripts/data/CharacterContentSet.cs`、`tests/Characters/CharacterXlsxBinder.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-11 | 缺陷修复 | **有限穿透子弹「永不过期」的静默失效 + 两张武器表的玩家可感数值差异补全** | ① **真实缺陷修复**（`scripts/combat/HitDetectionSystem.cs`）：穿透归零的跳过判据写成 `if (motions[i].PierceLeft < ProjectileMotion.Infinite) continue;`，而 `Infinite = -1`，于是「`PierceLeft >= -1`」对 0/1/2/3 **全部成立** ⇒ 有限穿透的子弹**永不停止命中**，`Pierce=3` 实际打出 35 次。改为 `if (PierceLeft != Infinite && PierceLeft <= 0) continue;`。**反向自证**：把这个修复撤回去，`PierceExhaustionTests` 立刻 2 条红、`Pierce_InfiniteNeverExhausts` 仍绿 —— 证明修复只掐有限穿透（期望行为），**没有**把无限穿透一起掐死（若连无限穿透也跳过，那是新引入的静默失效）。新增 4 条用例（`Pierce=3` 恰好 3 次且第 4 个靶子打不到 / `PierceLeft` 每命中精确 −1 / 哨兵 −1 不与合法值 0 撞 / `Infinite` 五个靶子一个不漏），**接管**搬迁时删掉的旧 `Projectile.Spent` 那个行为保障。② §26.9-3 补齐 4 行**玩家可感**数值差异（`cannon_heavy` 55 伤 14 速 → `revolver_103` 22 伤 32 速「高伤变低伤、慢弹变快弹」；`ricochet_lucky` 暴击 0.52×2.25 → `smg_102` **暴击归零**，因暴击正好在 7 个死列里；`spit_slime` 5 伤 11 速 → `smg_102` 6 伤 22 速「弹速翻倍」；`pistol_basic` 20 伤 → `pistol_101` 10 伤「伤害腰斩」）+ 共用行理由（「共用 `smg_102` 的三把枪伤害仍不同，因为最终伤害来自角色 `WeaponDamage` 数值包，恰恰证明路径是对的」）；③ 登记 `TrainingRoom.tscn` headless 退出期 `N17RendererSceneCull8InstanceE` RID 泄漏为已知问题（不加 `--walk` 同样复现、裸 `--quit` 不复现，与本轮无关） | `scripts/combat/HitDetectionSystem.cs`、`tests/Combat/PierceExhaustionTests.cs`、`docs/architecture/ARCHITECTURE.md` |
@@ -2697,7 +2698,7 @@ PreUpdate → FixedUpdate×N → Update → LateUpdate → CommandFlush → 事�
 | 物 | 职责 | 位置 |
 |---|---|---|
 | `DungeonMap` | 只读栅格地图：`Kind[]`（格子类型）+ `RoomSalt[]`（属于哪间房）+ `DoorSlot[]`，char 化 `ToArt()/FromArt()` | `scripts/spawn/rooms/DungeonMap.cs` |
-| `DungeonMapBuilder` | `DungeonLayout` → `DungeonMap`：铺地面 → 连走廊 → 打门 → **挖秘密通道** → 撒障碍 | `scripts/spawn/rooms/DungeonMapBuilder.cs` |
+| `DungeonMapBuilder` | `DungeonLayout` → `DungeonMap`：铺地面 → **共享墙保持是墙** → 打门（唯一开口）→ 挖秘密通道 → 补门洞 → 撒障碍 | `scripts/spawn/rooms/DungeonMapBuilder.cs` |
 | `DungeonMapConfig` | 栅格化的可调参数（margin / 障碍密度 / 离墙格数…），全部 `With()` 派生，不可变 | `scripts/spawn/rooms/DungeonMapConfig.cs` |
 | `DungeonMapCheck` | 体检：泛洪可达性、房间是否被障碍割裂、陷阱格、Boss 可达、**隐藏房隔离 + 经秘密通道可达** | `scripts/spawn/rooms/DungeonMapCheck.cs` |
 
@@ -2706,7 +2707,7 @@ PreUpdate → FixedUpdate×N → Update → LateUpdate → CommandFlush → 事�
 | 字符 | 含义 | 字符 | 含义 |
 |---|---|---|---|
 | `#` | 墙 | `+` | 门 |
-| `.` | 普通地面格 | `,` | 走廊（房间之间的连接地面） |
+| `.` | 普通地面格 | `,` | 走廊（**正常布局下为 0 格**，只在门偏半格时补一格门洞，见 §14.8.2） |
 | `X` | 障碍块 | `?` | 秘密通道 |
 | `S` / `c` / `$` / `h` / `B` / `s` / `p` | 起始 / 战斗 / 特殊 / 隐藏 / Boss / 安全 / 原型 房的地面 | | |
 
@@ -2752,9 +2753,52 @@ PreUpdate → FixedUpdate×N → Update → LateUpdate → CommandFlush → 事�
 | 1000 | 1000 / 1000 | 0 / 1000 |
 | 10000 | 9997 / 10000 | **0 / 9997** |
 
-#### 14.8.1 「工具全绿」≠「游戏能开」：一次真实回归（2026-11-05 修复）
+#### 14.8.1 房间必须被墙包住：共享边是「一道墙 + 一个门洞」，不是一条通道（2026-11-12 修复）
 
-这一节记录一个**必须记住的教训**，因为它差点让 3D 实机彻底开不了而测试全绿。
+**现象（用户原话）**：「每个房间不是全封闭的，灰色的墙理论上应该包住整个房间」。
+在 `DungeonMap2D.tscn` 里，两个房间贴边的地方整条都是浅灰色，看起来像墙但不是墙。
+
+**根因**：`DungeonMapBuilder` 第 2 步对每条链路执行 `FillLine(..., DungeonCellKind.Corridor)`，
+而 `TryLinkSegment` 取的那条线（`direction == East ? ax1 : ax0`）正是**房间 A 右边界那一列 =
+本该是两房共享墙的那一列**。于是整条共享边被刷成 `Corridor` 色 `(0.62,0.63,0.66)` ——
+和 `Wall` 色 `(0.13,0.14,0.17)` 相比它更亮，用户读作「浅灰的墙」。
+**这条共享边从头到尾没有任何一格是墙**，8 格是通道 `,`、1 格是门 `+`。
+
+**这不是「没画墙」，而是「墙被通道替换了」**。而语义上 `Corridor` 的注释写的是
+「门外的缓冲格，两房共存这一行」—— 设计意图一直都是共享一道墙，实现从来没做到过。
+
+**修复口径（用户裁定）**：规划阶段**允许房间贴边**；贴边处**共用一道墙即可**；
+**没有贴边的地方必须有灰色墙格**。落到代码：
+
+| 步骤 | 改前 | 改后 |
+|---|---|---|
+| 2 链路 | 整条共享边刷成 `Corridor` | **什么都不做** —— 画布初始的 `Wall` 保留，两房共享这道墙 |
+| 3 门 | 门格写 `Door` | 不变（门就是墙上的那个开口，`Door` 本身可走） |
+| 4.5 补门洞 | 不存在 | 仅当门**没有**落在墙线所属线段上时，才把墙线离两门中点最近的**一格**写成 `Door`（`onlyIfWall: true`） |
+
+`SealLinkGaps` 保留 `TryLinkSegment` 的唯一用途：判断「这条共享墙的线段上有没有开口」。
+**正常布局（两房贴边相邻）补出来是 0 格** —— 门天然落在共享墙上，房间被墙严严实实包住；
+它只是不让「门偏半格」这种边缘情况把两个房间断开。
+
+**实测证据（7 个种子，种子 0 起连续可用）**：
+
+| 指标 | 改前 | 改后 |
+|---|---|---|
+| 非秘密链路共享边上的**非墙格** | 95/95 条链路**整条**非墙（样例行 `[,,,,+,,,,]`） | 95/95 条链路 **0 格**非墙 |
+| 地图里 `Corridor` 格数 | 每种子数百格 | **0 格**（7/7 种子） |
+| `DungeonMapCheck.Inspect` 问题数 | 0 | **0**（7/7 种子，连通性没被墙打断） |
+| 门格数 | — | 22~38（每个门洞仍可走，房与房照样连得通） |
+
+> **测量口径要小心（这一轮踩过）**：统计「房间边界外一圈有多少格不是墙」时，
+> 贴边相邻的那一段外围**是邻居房间自己的地板**（例如 R0 宽 12、R1 宽 10，
+> R1 覆盖的格 `roomSalt == 0`），它符合「贴边共用一道墙」的规则、不算洞。
+> 我第一次按「外一圈必须全是 Wall」量出 1000 个「洞」，**全是误报**。
+> 正确的判据只有一条：**两房共享的那条线上是不是墙**。
+
+**`SymbolFor` 的坑**：`ToArt()` 输出的是**房型符号**（`c` 战斗、`$` 特殊、`h` 隐藏、`B` Boss…），
+不是 `DungeonCellKinds.ToChar` 的 `.` `,` `#`。打印字符画时看到 `c` 别以为是走廊 ——
+要看原始格类型必须读 `map.Kind[]`。
+#### 14.8.2 「工具全绿」≠「游戏能开」：一次真实回归（2026-11-05 修复）
 
 **现象**：2D 层全部通过（10000 种子 0 失败）之后，`scenes/main/DungeonDebug.tscn` 一加载就报
 
