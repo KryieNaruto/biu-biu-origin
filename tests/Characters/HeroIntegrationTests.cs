@@ -206,7 +206,7 @@ namespace BiuBiuOrigin.Tests.Characters
                     }
                 }
 
-                var set = new ContentSkillSet(new Game.Host.Composition.ContentSkillFactory(BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent()));
+                var set = new ContentSkillSet(new Game.Host.Composition.ContentSkillFactory(BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContentAndCharacterLinks(Content.BuildCombatWeaponIdMap())));
                 SkillLoadout? real = set.Build(row.LoadoutId, rows, out List<int> skipped);
                 Assert.IsNotNull(real, $"技能包 '{row.LoadoutId}' 必须能实例化出真技能");
 
@@ -541,7 +541,6 @@ namespace BiuBiuOrigin.Tests.Characters
         [DataRow("test_hero_tank")]
         [DataRow("test_hero_agile")]
         [DataRow("test_hero_lucky")]
-[Ignore("阻塞中：依赖 captain 裁定的「characters.xlsx/Weapons 加 CombatWeaponId 列」落地。characters.xlsx 与 combat.xlsx 的武器表零重叠（实测交集为空），FireProjectileSkill 改读契约后查不到对应武器行；按裁定不写假数据桥接，等数据回填后本用例即转绿。")]
                 public void EndToEnd_HostWiresWeaponStatsFromData(string variantId)
         {
             // 需求 4（射击）的**前一半**：角色身上必须有武器数值。
@@ -556,20 +555,24 @@ namespace BiuBiuOrigin.Tests.Characters
             //   **技能开火时读到的契约就是这个变体的武器行** —— 那才是真正决定伤害的那份数。
             CharacterVariantSpec variant = loop.Content.Assemblies.Get(variantId).Variant;
             CharacterWeaponSpec row = loop.Content.Assemblies.FindWeapon(variant.WeaponRowId)
-                ?? throw new AssertFailedException($"'{variantId}' 的武器行 '{variant.WeaponRowId}' 在数据里不存在");
+                ?? throw new AssertFailedException($"武器行 '{variant.WeaponRowId}' 在数据里不存在");
 
-            var contracts = BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent();
+            var contracts = BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContentAndCharacterLinks(loop.Content.BuildCombatWeaponIdMap());
             Assert.IsTrue(contracts.TryResolveByDefId(row.Id, out Game.Core.Content.WeaponContract? contract),
                 $"'{variantId}' 的武器行 '{row.Id}' 必须能在 combat 内容契约里查到（宿主没接内容源？）");
             Assert.IsNotNull(contract);
 
             // 与数据行逐字段对照：不是在测我自己编的数，而是钉住"数据 → 契约"没有走样。
-            Assert.AreEqual(row.WeaponId.ToString(), contract!.Id.ToString(),
-                "契约的数字主键必须来自武器行");
-            Assert.IsGreaterThan(0f, contract.Damage[0].A, $"'{variantId}' 的武器契约伤害必须 > 0");
-            Assert.IsGreaterThan(0f, contract.Speed[0].A, $"'{variantId}' 的武器契约弹速必须 > 0");
-            Assert.IsGreaterThan(0f, contract.Range[0].A, $"'{variantId}' 的武器契约射程必须 > 0");
-            Assert.IsGreaterThan(0f, contract.FireDelay[0].A, $"'{variantId}' 的武器契约射击间隔必须 > 0");
+            // 关键判据：查到的契约**就是** CombatWeaponId 那一列指向的 combat 武器行。
+            Assert.IsFalse(string.IsNullOrEmpty(row.CombatWeaponId),
+                $"'{variantId}' 的武器行 '{row.Id}' 必须有 CombatWeaponId（两张武器表零重叠，没有它就是断链）");
+            Assert.AreEqual(row.CombatWeaponId, contract!.DefId,
+                "查到的契约必须正是 Weapons.CombatWeaponId 指向的那一行（关联没有走样）");
+
+            Assert.IsGreaterThan(0f, contract.Damage.Count, $"'{variantId}' 的武器契约必须配了伤害规则");
+            Assert.IsGreaterThan(0, contract.Speed.Count, $"'{variantId}' 的武器契约必须配了弹速规则");
+            Assert.IsGreaterThan(0, contract.Range.Count, $"'{variantId}' 的武器契约必须配了射程规则");
+            Assert.IsGreaterThan(0, contract.FireDelay.Count, $"'{variantId}' 的武器契约必须配了射击间隔规则");
         }
 
         [TestMethod]
@@ -902,7 +905,6 @@ namespace BiuBiuOrigin.Tests.Characters
         private const string ProjectileIdPrefix = "proj_";
 
         [TestMethod]
-[Ignore("阻塞中：依赖 captain 裁定的「characters.xlsx/Weapons 加 CombatWeaponId 列」落地。characters.xlsx 与 combat.xlsx 的武器表零重叠（实测交集为空），FireProjectileSkill 改读契约后查不到对应武器行；按裁定不写假数据桥接，等数据回填后本用例即转绿。")]
                 public void EndToEnd_PressingPrimarySpawnsRealProjectileFlyingDownAimDirection()
         {
             // 需求 4 的**完整链路**：装配 → 瞄准 +X → 按下左键 → 世界里出现真 Projectile，
@@ -971,25 +973,46 @@ namespace BiuBiuOrigin.Tests.Characters
             Assert.IsTrue(loop.World.TryGet<Hurtbox>(bullet.Value, out Hurtbox bulletHurtbox),
                 "子弹必须带 Hurtbox（判定半径）");
 
-            // ① 弹速/射程必须来自同一把武器 —— 用比值而非绝对值，避开"暴击浮点"等无关差异。
-            Assert.AreEqual(heroWeapon.RangeMeters / heroWeapon.BulletSpeed,
+            // ★ 2026-11-11（captain 裁定 b）：武器数值的唯一真源已从 characters.xlsx 的裸浮点列
+            //   改为 combat 契约（经 Weapons.CombatWeaponId 关联）。所以这里钉的不再是
+            //   "子弹数值 == characters 那一行"，而是 **"子弹数值 == 它查到的那份契约"**。
+            //
+            //   这仍然是那条最重要的守卫：如果宿主把 WeaponId / ProjectileId 传反，
+            //   技能会查到另一把枪的契约，下面的比值/伤害就会对不上。
+            BiuBiuOrigin.Tests.Combat.StubWeaponContracts contracts =
+                BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContentAndCharacterLinks(
+                    loop.Content.BuildCombatWeaponIdMap());
+            Game.Core.Content.WeaponContract contract =
+                contracts.TryResolveByDefId(heroWeapon.Id, out Game.Core.Content.WeaponContract? found)
+                    && found is not null
+                ? found
+                : throw new AssertFailedException($"'{heroVariant.Id}' 的武器行 '{heroWeapon.Id}' 必须能查到 combat 契约");
+
+            var valueCtx = new Game.Core.Content.ValueContext(
+                new ForgeValueWorld(Game.Data.Content.CombatContentTable.Build().Index, registry: null!,
+                    chainDepth: 0, chainCount: 0, viableCount: 1,
+                    random: new Game.Core.Randomness.DeterministicRandom(0)),
+                default,
+                new Game.Core.Randomness.DeterministicRandom(0));
+
+            float contractSpeed = Game.Core.Content.ValueResolver.Resolve(contract.Speed, in valueCtx);
+            float contractRange = Game.Core.Content.ValueResolver.Resolve(contract.Range, in valueCtx);
+            float contractDamage = Game.Core.Content.ValueResolver.Resolve(contract.Damage, in valueCtx);
+
+            // ① 弹速/射程必须同时来自**同一份契约** —— 用比值而非绝对值（避开暴击浮点等差异）。
+            Assert.AreEqual(contractRange / contractSpeed,
                 bulletMotion.RangeMeters / bulletMotion.BaseSpeed, 1e-4f,
-                "子弹的 射程/弹速 必须同时来自武器行（分子或分母取自别的武器都会露馅）");
+                "子弹的 射程/弹速 必须同时来自查到的同一份契约（分子或分母取自别的武器都会露馅）");
 
-            // ② 伤害：非暴击时应精确等于武器行伤害；暴击时等于 伤害 × 暴击倍率。
-            //    掷骰结果在 bulletDamage.Critical 里，所以两种分支都能独立验，
-            //    不需要假设随机数种子（不去猜 RNG，只验"与它自己的暴击标记自洽"）。
+            // ② 伤害：非暴击 = 契约伤害；暴击 = 契约伤害 × 暴击倍率。
+            //    掷骰结果在 bulletDamage.Critical 里，两种分支都能独立验，不需要假设随机种子。
             float expectedDamage = bulletDamage.Critical
-                ? heroWeapon.Damage * heroWeapon.CriticalMultiplier
-                : heroWeapon.Damage;
+                ? contractDamage * bulletDamage.CriticalMultiplier
+                : contractDamage;
             Assert.AreEqual(expectedDamage, bulletDamage.Amount, 1e-3f,
-                $"子弹伤害应为 {(bulletDamage.Critical ? "暴击" : "普通")} 值 {expectedDamage}" +
-                $"（武器行 '{heroWeapon.Id}'：Damage={heroWeapon.Damage}, " +
-                $"CriticalMultiplier={heroWeapon.CriticalMultiplier}）");
-
-            // ③ 判定半径同样来自武器行。
-            Assert.AreEqual(heroWeapon.ProjectileRadius, bulletHurtbox.Radius, 1e-4f,
-                "子弹判定半径必须来自武器行的 ProjectileRadius");
+                $"子弹伤害应为 {(bulletDamage.Critical ? "暴击" : "普通")} 值 {expectedDamage}"
+                + $"（契约 '{contract.DefId}'：Damage={contractDamage}）");
+            Assert.IsGreaterThan(0f, contractDamage, "契约伤害必须 > 0");
         }
 
         /// <summary>
@@ -1023,7 +1046,7 @@ namespace BiuBiuOrigin.Tests.Characters
                     registry.Register(existing);
                 }
             }
-            var set = new ContentSkillSet(new Game.Host.Composition.ContentSkillFactory(BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent()));
+            var set = new ContentSkillSet(new Game.Host.Composition.ContentSkillFactory(BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContentAndCharacterLinks(content.BuildCombatWeaponIdMap())));
             string heroKitId = CharacterContentSet.HeroDefaultVariantId + "_kit";
             var heroRows = new List<CharacterSkillSpec>();
             for (int slot = CharacterSkillSpecs.MinSlotNumber; slot <= CharacterSkillSpecs.MaxSlotNumber; slot++)

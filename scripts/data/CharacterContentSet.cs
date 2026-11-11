@@ -440,11 +440,11 @@ public sealed class CharacterContentSet
         // 先建武器行：技能包的**左键冷却直接取武器行的 ShotCooldown**（单一真源）。
         // arch-ok: 以下 4 行是 Excel Weapons 表的运行时镜像，逐项与 data/excel/characters.xlsx 一致，
         //          真源是 Excel；由 tools/data_pipeline/gen_characters_xlsx.py 生成并被回归用例钉住。
-        var pistol = new CharacterWeaponSpec("pistol_basic", 2001, 20f, 22f, 24f, 1.5f, 0.05f, 1.0f, 0.10f, 0.15f, 1); // arch-ok: 镜像 Weapons 表
-        var cannon = new CharacterWeaponSpec("cannon_heavy", 2002, 55f, 14f, 26f, 5.0f, 0.00f, 1.00f, 0.22f, 0.42f, 1); // arch-ok: 镜像 Weapons 表
-        var smg = new CharacterWeaponSpec("smg_light", 2003, 8f, 26f, 18f, 4.0f, 0.03f, 1.00f, 0.07f, 0.08f, 1); // arch-ok: 镜像 Weapons 表
-        var ricochet = new CharacterWeaponSpec("ricochet_lucky", 2004, 16f, 20f, 22f, 2.5f, 0.52f, 2.25f, 0.11f, 0.18f, 1); // arch-ok: 镜像 Weapons 表
-        var orbElemental = new CharacterWeaponSpec("orb_elemental", 2005, 12f, 16f, 30f, 3.0f, 0.08f, 1.90f, 0.14f, 0.22f, 1); // arch-ok: 镜像 Weapons 表
+        var pistol = new CharacterWeaponSpec("pistol_basic", 2001, 20f, 22f, 24f, 1.5f, 0.05f, 1.0f, 0.10f, 0.15f, 1, combatWeaponId: "pistol_101"); // arch-ok: 镜像 Weapons 表
+        var cannon = new CharacterWeaponSpec("cannon_heavy", 2002, 55f, 14f, 26f, 5.0f, 0.00f, 1.00f, 0.22f, 0.42f, 1, combatWeaponId: "revolver_103"); // arch-ok: 镜像 Weapons 表
+        var smg = new CharacterWeaponSpec("smg_light", 2003, 8f, 26f, 18f, 4.0f, 0.03f, 1.00f, 0.07f, 0.08f, 1, combatWeaponId: "smg_102"); // arch-ok: 镜像 Weapons 表
+        var ricochet = new CharacterWeaponSpec("ricochet_lucky", 2004, 16f, 20f, 22f, 2.5f, 0.52f, 2.25f, 0.11f, 0.18f, 1, combatWeaponId: "smg_102"); // arch-ok: 镜像 Weapons 表
+        var orbElemental = new CharacterWeaponSpec("orb_elemental", 2005, 12f, 16f, 30f, 3.0f, 0.08f, 1.90f, 0.14f, 0.22f, 1, combatWeaponId: "orb_501"); // arch-ok: 镜像 Weapons 表
         Assemblies.RegisterWeapon(pistol);
         Assemblies.RegisterWeapon(cannon);
         Assemblies.RegisterWeapon(smg);
@@ -664,7 +664,7 @@ public sealed class CharacterContentSet
         //    只按 SkillId 查会让后登记的包覆盖先登记的 —— 静默串味）。
         for (int i = 0; i < rows.Length; i++)
         {
-            _skillRows[rows[i].SkillId] = rows[i];
+            RegisterGlobalSkillRow(rows[i]);
             RegisterSkillRow(loadoutId, rows[i]);
             // 技能包 = 「槽位 → SkillId」映射（宿主工厂按它逐槽组装）。
             RecordLoadoutSlot(loadoutId, rows[i].Slot, rows[i].SkillId);
@@ -731,7 +731,7 @@ public sealed class CharacterContentSet
                 string.Empty, string.Concat("skill_", entries[i].SkillId.ToString()),
                 entries[i].Cooldown, entries[i].Mana,
                 CharacterSkillSpecs.ToSlotNumber(entries[i].Slot));
-            _skillRows[entries[i].SkillId] = placeholder;
+            RegisterGlobalSkillRow(placeholder);
             RegisterSkillRow(loadoutId, placeholder);
 
             // 技能包 = 「槽位 → SkillId」映射（宿主工厂按它逐槽组装）。
@@ -784,23 +784,23 @@ public sealed class CharacterContentSet
         var gruntClub = new CharacterWeaponSpec("club_goblin", 3001, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 6f, bulletSpeed: 0f, rangeMeters: 1.6f, spreadDegrees: 0f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.16f,
-            shotCooldown: 0.9f);
+            shotCooldown: 0.9f, combatWeaponId: "club_401");
         var archerBow = new CharacterWeaponSpec("bow_goblin", 3002, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 9f, bulletSpeed: 16f, rangeMeters: 14f, spreadDegrees: 3f,
             criticalChance: 0.05f, criticalMultiplier: 1.5f, projectileRadius: 0.09f,
-            shotCooldown: 1.4f);
+            shotCooldown: 1.4f, combatWeaponId: "bow_201");
         var ogreMaul = new CharacterWeaponSpec("maul_ogre", 3003, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 22f, bulletSpeed: 0f, rangeMeters: 2.2f, spreadDegrees: 0f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.4f,
-            shotCooldown: 1.8f);
+            shotCooldown: 1.8f, combatWeaponId: "club_401");
         var slimeSpit = new CharacterWeaponSpec("spit_slime", 3004, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 5f, bulletSpeed: 11f, rangeMeters: 9f, spreadDegrees: 6f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.13f,
-            shotCooldown: 1.6f);
+            shotCooldown: 1.6f, combatWeaponId: "smg_102");
         var slimeBomb = new CharacterWeaponSpec("bomb_slime", 3005, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 14f, bulletSpeed: 9f, rangeMeters: 8f, spreadDegrees: 0f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.22f,
-            shotCooldown: 2.2f);
+            shotCooldown: 2.2f, combatWeaponId: "orb_501");
 
         Assemblies.RegisterWeapon(gruntClub);
         Assemblies.RegisterWeapon(archerBow);
@@ -814,11 +814,11 @@ public sealed class CharacterContentSet
         var legacyPistol = new CharacterWeaponSpec("pistol_legacy", 100101, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 18f, bulletSpeed: 22f, rangeMeters: 24f, spreadDegrees: 1.5f,
             criticalChance: 0.05f, criticalMultiplier: 1.75f, projectileRadius: 0.10f,
-            shotCooldown: 0.12f, pelletsPerShot: 1);
+            shotCooldown: 0.12f, pelletsPerShot: 1, combatWeaponId: "pistol_101");
         var chosenOrb = new CharacterWeaponSpec("orb_chosen", 100102, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 14f, bulletSpeed: 18f, rangeMeters: 20f, spreadDegrees: 2f,
             criticalChance: 0.05f, criticalMultiplier: 1.75f, projectileRadius: 0.12f,
-            shotCooldown: 0.16f, pelletsPerShot: 1);
+            shotCooldown: 0.16f, pelletsPerShot: 1, combatWeaponId: "orb_501");
         Assemblies.RegisterWeapon(legacyPistol);
         Assemblies.RegisterWeapon(chosenOrb);
 
@@ -861,6 +861,54 @@ public sealed class CharacterContentSet
     /// </summary>
     /// <param name="definitionId">角色定义 id，如 <c>goblin_archer</c> / <c>test_hero</c>。</param>
     /// <returns>武器行；该角色没配武器（或不认识这个 id）返回 <c>null</c>。</returns>
+    /// <summary>
+    /// 构建「characters 武器行 id → combat 武器行 id」的关联表（来自 <c>Weapons.CombatWeaponId</c> 列）。
+    /// <para>
+    /// <b>为什么需要它</b>：<c>combat.xlsx/Weapons</c>（8 行）与 <c>characters.xlsx/Weapons</c>（11+ 行）
+    /// **零重叠** —— 技能行里写的是后者（如 <c>pistol_basic</c>），而运行期武器数值的唯一真源是前者。
+    /// 这一列就是两表之间的唯一关联键（ARCH §26.9-3）。
+    /// </para>
+    /// <para>
+    /// 只登记 <see cref="CharacterWeaponSpec.CombatWeaponId"/> 非空的行；空 = 该武器本轮还没有
+    /// combat 对应行（允许，运行期会明确失败而不是编造数值）。
+    /// </para>
+    /// </summary>
+    public IReadOnlyDictionary<string, string> BuildCombatWeaponIdMap()
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        IReadOnlyList<CharacterWeaponSpec> weapons = AllWeaponSpecs();
+        for (int i = 0; i < weapons.Count; i++)
+        {
+            CharacterWeaponSpec weapon = weapons[i];
+            if (!string.IsNullOrEmpty(weapon.CombatWeaponId))
+            {
+                map[weapon.Id] = weapon.CombatWeaponId;
+            }
+        }
+        return map;
+    }
+
+    /// <summary>本内容集登记过的全部武器行（去重；诊断与关联表构建用）。</summary>
+    private IReadOnlyList<CharacterWeaponSpec> AllWeaponSpecs()
+    {
+        var seen = new Dictionary<string, CharacterWeaponSpec>(StringComparer.Ordinal);
+        foreach (CharacterAssemblyOf<SkillLoadout> assembly in Assemblies.Assemblies)
+        {
+            if (assembly.Weapon is not null)
+            {
+                seen[assembly.Weapon.Id] = assembly.Weapon;
+            }
+        }
+        foreach (KeyValuePair<string, CharacterWeaponSpec> pair in _actorWeapons)
+        {
+            if (pair.Value is not null)
+            {
+                seen[pair.Value.Id] = pair.Value;
+            }
+        }
+        return new List<CharacterWeaponSpec>(seen.Values);
+    }
+
     public CharacterWeaponSpec? WeaponOfActor(string definitionId)
     {
         if (string.IsNullOrEmpty(definitionId))
@@ -1011,13 +1059,60 @@ public sealed class CharacterContentSet
             return null;
         }
 
-        // 包级行优先（同一个 SkillId 可以被多个包共享，但它们的武器/子弹可以不同）；
-        // 找不到再退回"按 SkillId 全局登记"的旧口径，保证 `RegisterLoadout` 建的占位行仍可查。
+        // 包级行优先（同一个 SkillId 可以被多个包共享，但它们的武器/子弹可以不同）。
+        // ★ 2026-11-11（reviewer D3 预检）：这里**不再**静默退回"按 SkillId 全局登记"的旧口径。
+        //   全局字典对共享 SkillId 持的是「最后写入者」，与任何真实包都可能无关
+        //   （实测：1102 被 slime 的占位行盖掉，而 goblin_kit 的真开火行只写了包级）。
+        //   以前退回全局 → 拿到别的包的武器/子弹，不报错不计数；现在改为：返回 null + 记一条可断言的警告。
         if (_loadoutRows.TryGetValue(LoadoutSlotKey(loadoutId, slotNumber), out CharacterSkillSpec row))
         {
             return row;
         }
-        return _skillRows.TryGetValue(skillId, out CharacterSkillSpec fallback) ? fallback : null;
+
+        // 去重 + 计数（reviewer 2026-11-11 指出：Warnings 是 List，若本方法进每帧路径会无限增长）。
+        // 键取「包#槽位」，同一处只记一次；计数供用例断言"合法内容下恒为 0"（比字符串匹配稳）。
+        ContentIssueCount++;
+        if (_reportedLoadoutGaps.Add(LoadoutSlotKey(loadoutId, slotNumber)))
+        {
+            _warnings.Add(string.Concat(
+                "技能包 '", loadoutId, "' 的槽位 ", slotNumber.ToString(), "（技能 ", skillId.ToString(),
+                "）只有全局行、没有包级行：SkillRowOf 返回 null，宿主会把它当空槽。",
+                "同一 SkillId 被多个包共享时，全局行可能是别的包的内容。"));
+        }
+        return null;
+    }
+
+    /// <summary>已报过的「缺包级行」位置（去重，避免热路径重复增长 <see cref="Warnings"/>）。</summary>
+    private readonly HashSet<string> _reportedLoadoutGaps = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 内容问题累计计数（**可断言**，reviewer D3）：目前统计「按包查技能行却缺包级行」这一类。
+    /// 合法内容下恒为 0；用例直接读它，不再靠字符串匹配 <see cref="Warnings"/>。
+    /// </summary>
+    public int ContentIssueCount { get; private set; }
+
+    /// <summary>
+    /// 全局技能行的登记（键 = SkillId）。**不是唯一依赖**：共享 SkillId 时以最后写入者为准，
+    /// 因此任何按包查询都必须走 <see cref="SkillRowOf"/>（包级行优先）。
+    /// <para>
+    /// <b>优先级</b>：真行（Kind != data）不许被占位行（Kind == data）盖回 —— 与 <see cref="RegisterSkillRow"/>
+    /// 同一条纪律。否则 `BuildMonsterKits` 这类"先写骨架"的路径跑在后面时，会把全局行抹成 data。
+    /// </para>
+    /// <para>
+    /// <b>为什么这里不记警告</b>：SkillId 被多个包共享是**既有设计**（1001 冲刺 / 1102 近战 / 1104 重砸 等号段
+    /// 本来就跨角色复用），共享本身不是数据错误；真正需要可见的是「某个包缺包级行」那一种，
+    /// 由 <see cref="SkillRowOf"/> 记警告。这里记的话会让 <c>Warnings</c> 常驻噪声，淹没真正的错误。
+    /// </para>
+    /// </summary>
+    private void RegisterGlobalSkillRow(in CharacterSkillSpec row)
+    {
+        if (_skillRows.TryGetValue(row.SkillId, out CharacterSkillSpec existing)
+            && existing.Kind != CharacterSkillSpec.KindData
+            && row.Kind == CharacterSkillSpec.KindData)
+        {
+            return;
+        }
+        _skillRows[row.SkillId] = row;
     }
 
     /// <summary>把一行技能数据登记到「技能包 + 槽位」上（真开火行与占位行都走这里）。</summary>

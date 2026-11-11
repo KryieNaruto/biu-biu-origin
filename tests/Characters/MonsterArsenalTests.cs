@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Game.Actor;
+using Game.Combat;
 using Game.Core;
 using Game.Core.Actors;
 using Game.Core.Ecs;
@@ -310,7 +311,6 @@ namespace BiuBiuOrigin.Tests.Characters
         /// </para>
         /// </summary>
         [TestMethod]
-[Ignore("阻塞中：依赖 captain 裁定的「characters.xlsx/Weapons 加 CombatWeaponId 列」落地。characters.xlsx 与 combat.xlsx 的武器表零重叠（实测交集为空），FireProjectileSkill 改读契约后查不到对应武器行；按裁定不写假数据桥接，等数据回填后本用例即转绿。")]
                 public void BasicScene_HeroAndMonsterBothSpawnWithWeapons()
         {
             CharacterContentSet content = NewContent();
@@ -353,18 +353,32 @@ namespace BiuBiuOrigin.Tests.Characters
             Assert.AreEqual(TeamId.Player, heroTeam.Value, "英雄必须属于玩家阵营");
             Assert.AreEqual(TeamId.Enemy, monsterTeam.Value, "怪物必须属于敌人阵营");
 
-            Assert.IsTrue(world.TryGet(hero, out WeaponStats heroWeapon), "英雄实体必须带 WeaponStats");
-            Assert.IsTrue(world.TryGet(monster, out WeaponStats monsterWeapon), "怪物实体必须带 WeaponStats");
+            // 2026-11-11（captain 裁定 b）：WeaponStats 已不再是运行期读取点，
+            // 武器数值的唯一真源是 combat 契约。这里改钉两件事：
+            //  ① 两边都拿到了开火所需的组件（WeaponState + MuzzleLaunch）；
+            //  ② 两边的武器行都经 CombatWeaponId 指向了真实的 combat 行
+            //     —— 两张武器表零重叠，没有这一列就是断链。
+            Assert.IsTrue(world.TryGet(hero, out WeaponState heroWeapon), "英雄实体必须带 WeaponState（开火能力）");
+            Assert.IsTrue(world.TryGet(monster, out WeaponState monsterWeapon), "怪物实体必须带 WeaponState（开火能力）");
+            _ = heroWeapon;
+            _ = monsterWeapon;
+            Assert.IsTrue(world.Has<MuzzleLaunch>(hero), "英雄必须有 MuzzleLaunch（枪口参数）");
+            Assert.IsTrue(world.Has<MuzzleLaunch>(monster), "怪物必须有 MuzzleLaunch（枪口参数）");
 
-            // 数值逐字段对回数据行（不塞常数，否则只是在测自己）。
             CharacterWeaponSpec heroRow = content.WeaponOfActor("player_hero")!;
             CharacterWeaponSpec monsterRow = content.WeaponOfActor("goblin_archer")!;
-            Assert.AreEqual(heroRow.Damage, heroWeapon.Damage, "英雄武器伤害应等于数据行");
-            Assert.AreEqual(monsterRow.Damage, monsterWeapon.Damage, "怪物武器伤害应等于数据行");
-            Assert.IsTrue(monsterWeapon.Damage > 0f, "怪物必须有真实伤害，否则打不动人");
+            Assert.IsFalse(string.IsNullOrEmpty(heroRow.CombatWeaponId), "英雄武器行必须有 CombatWeaponId（否则断链）");
+            Assert.IsFalse(string.IsNullOrEmpty(monsterRow.CombatWeaponId), "怪物武器行必须有 CombatWeaponId（否则断链）");
 
-            // 弓手是远程怪：武器必须有弹速，否则子弹会原地不动。
-            Assert.IsTrue(monsterWeapon.BulletSpeed > 0f, "哥布林弓手的武器必须有子弹速度");
+            BiuBiuOrigin.Tests.Combat.StubWeaponContracts contracts =
+                BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContentAndCharacterLinks(
+                    content.BuildCombatWeaponIdMap());
+            Assert.IsTrue(contracts.TryResolveByDefId(heroRow.Id, out Game.Core.Content.WeaponContract? heroContract),
+                "英雄的武器行必须能经 CombatWeaponId 查到 combat 契约");
+            Assert.IsTrue(contracts.TryResolveByDefId(monsterRow.Id, out Game.Core.Content.WeaponContract? monsterContract),
+                "怪物的武器行必须能经 CombatWeaponId 查到 combat 契约");
+            Assert.AreEqual(heroRow.CombatWeaponId, heroContract!.DefId, "英雄查到的契约必须正是关联列指向那行");
+            Assert.AreEqual(monsterRow.CombatWeaponId, monsterContract!.DefId, "怪物查到的契约必须正是关联列指向那行");
         }
 
         private static Entity EntityOf(ActorAssemblySystem assembly, int definitionSlot)

@@ -203,8 +203,11 @@ public sealed class CharacterSession : IDisposable
             + "允许为空会让『子弹不飞、打了不掉血』变成静默失效（captain 裁定 3）。",
             nameof(combatContent));
         // 技能工厂在这里就把武器契约来源接上：契约的唯一真源是 combat 内容索引。
+        // ★ 2026-11-11（captain 裁定 3）：两张武器表零重叠，所以必须带上「characters 武器行 → combat 武器行」
+        //   的关联表（来自 Weapons.CombatWeaponId 列）。没有它，技能行里的 pistol_basic 在 combat 索引里查不到。
         _skillSet = new ContentSkillSet(
-            new ContentSkillFactory(new ContentIndexWeaponContracts(_combatContent.Index)));
+            new ContentSkillFactory(new ContentIndexWeaponContracts(
+                _combatContent.Index, _content.BuildCombatWeaponIdMap())));
         SpawnPosition = spawnPosition;
 
         // ① 属性表：装配期把"折叠后的最终属性"缓存起来，HUD 与技能门控都读它（运行期零查表）。

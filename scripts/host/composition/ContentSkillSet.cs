@@ -84,7 +84,11 @@ public sealed class ContentSkillSet
                 row.ProjectileId,
                 row.CooldownSeconds,
                 row.ManaCost,
-                slot);
+                slot,
+                // ★ 2026-11-11（captain 裁定 b）：把"哪把枪"一并交给工厂。
+                //   ProjectileId 是**子弹外观 id**，不是武器行 id —— 两者都是 string，
+                //   传反了编译期毫无报错（本仓历史上真正出过这个手误）。
+                row.WeaponId);
             if (skill is NullSkill)
             {
                 // 未知种类：照样占住槽位（冷却/法力语义完整），但要能被看见。

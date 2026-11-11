@@ -61,7 +61,8 @@ public sealed class ContentSkillFactory : ISkillFactory
         string projectileId,
         float cooldownSeconds,
         float manaCost,
-        SkillSlot slot)
+        SkillSlot slot,
+        string weaponId = "")
     {
         if (string.Equals(kind, KindFireProjectile, StringComparison.OrdinalIgnoreCase))
         {
@@ -69,7 +70,7 @@ public sealed class ContentSkillFactory : ISkillFactory
             // 正好当 IWeaponContractSource 的字符串主键用：实体还没编址时按它查契约。
             return new FireProjectileSkill(
                 skillId, projectileId, cooldownSeconds, manaCost, slot,
-                content: _weaponContracts, weaponDefId: projectileId);
+                content: _weaponContracts, weaponDefId: weaponId);
         }
 
         if (string.Equals(kind, KindDash, StringComparison.OrdinalIgnoreCase))

@@ -143,6 +143,8 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("ProjectileRadius", "float", "子弹半径", "米"),
         ("ShotCooldown", "float", "射击间隔", "秒"),
         ("PelletsPerShot", "int", "每次弹丸数", ">=1"),
+        ("CombatWeaponId", "string", "combat武器行",
+         "指向 combat.xlsx/Weapons.Id；运行期武器数值的唯一真源。非空时必须命中该表（外键闭合检查）"),
     ],
 }
 
@@ -1503,6 +1505,23 @@ def _tag_list(v) -> "list[str]":
     return [s.strip() for s in _s(v).split(",") if s.strip()]
 
 
+def check_character_weapon_combat_ref(report: Report, w_t: Table,
+                                      combat_weapon_ids: "set[str]") -> None:
+    """characters.xlsx/Weapons.CombatWeaponId 的外键闭合。
+
+    运行期武器数值的唯一真源是 combat.xlsx/Weapons；本列说明"这张表的武器行指向 combat 的哪一行"。
+    非空时必须命中 combat 的 Id —— 查不到就是断链（运行期会抛 ContentException），
+    必须在建表期报出来，而不是等到开火时表现为"打了没反应"。
+    空值 = 该武器本轮尚无 combat 对应行（允许），但非空的行必须全部闭合。
+    """
+    for row, cells in w_t.rows:
+        key = _s(cells[0])
+        if not key:
+            continue
+        as_ref(report, w_t, row, "CombatWeaponId", key,
+               t_cell(w_t, cells, "CombatWeaponId"), combat_weapon_ids, "combat.xlsx/Weapons")
+
+
 def check_object_refs(report: Report, obj_t: Table, weapon_ids: "set[str]",
                       projectile_obj_ids: "set[str]") -> None:
     """Objects 四个引用列的外键校验。
@@ -2077,12 +2096,16 @@ def main(argv: "list[str]") -> int:
     # v4 结构表：read_sheet 已覆盖「列集合 + 类型 + 枚举」，这里再确认 Id 合法
     chars_vp_t = None
     chars_cam_t = None
+    chars_w_t = None
     for name in ("Assemblies", "VariantAssembly", "VisualPacks", "CameraPacks", "InputPacks", "Weapons"):
         v4_t = read_sheet(report, chars_path, name, CHARACTERS_COLUMNS[name])
         if v4_t is not None:
             # VisualPacks 在下面单独走 validate_visual_packs（要查磁盘存在性 + Scale/TintHex）
             if name == "VisualPacks":
                 chars_vp_t = v4_t
+            elif name == "Weapons":
+                chars_w_t = v4_t
+                validate_structure_only(report, v4_t)
             elif name == "CameraPacks":
                 # 镜头包除结构外还有手感参数的量纲约束（收敛速率 > 0 等）
                 chars_cam_t = v4_t
@@ -2121,6 +2144,10 @@ def main(argv: "list[str]") -> int:
     projectile_obj = {_s(t_cell(p_t, c, "ObjectId")): r for r, c in p_t.rows
                       if _s(t_cell(p_t, c, "ObjectId"))}
     check_object_refs(report, obj_t, weapon_ids, set(projectile_obj))
+    # ★ 2026-11-11（captain 裁定 3）：characters.xlsx/Weapons.CombatWeaponId 的外键闭合。
+    #   运行期武器数值的唯一真源是 combat.xlsx/Weapons；这一列是两表之间的关联键，
+    #   查不到 = 断链（运行期会抛 ContentException），必须在建表期报出来。
+    check_character_weapon_combat_ref(report, chars_w_t, weapon_ids)
     check_capabilities(report, obj_t, weapon_obj, projectile_obj)
     check_tag_axes_per_object(report, obj_t, tag_family)
     check_clusters(report, obj_t)
