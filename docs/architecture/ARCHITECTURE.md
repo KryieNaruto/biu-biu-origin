@@ -1,7 +1,9 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v21  最后更新: 2026-11-11（**退出期 RID 泄漏根治：`PackedScene.Pack` 是复制不是收养 —— 模板节点打包后必须 `Free()`**；训练房与 DungeonDebug 两个场景全部零泄漏） ｜ v20（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
-> 上一版: v20（§14.10 训练房验收：假人转正 + 走查三态 + 八个静默失效根治）
+> 状态: v22  最后更新: 2026-11-11（**§26 能力组合落地**：`Capability` 能力位 = 固定组件集合，唯一声明点 `CapabilitySets` + 唯一工厂入口 `CapabilityAssembler.TrySpawn`（一次 Create、零原型迁移），四条通用组件契约 `DamageProfile`/`IncomingDamage`/`DeathState`/`MuzzleLaunch`+`ProjectileMotion` 字段表，与既有 `Projectile`/`ProjectileState`/`WeaponState`/`WeaponStats`/`Hurtbox`/`Health` 的保留·废弃裁定，§26.11 engineer 实现清单，§26.12 对 engineer A~F 六问的裁定；**§26.9 三处静默失效根治**：`SystemPipeline.Build()` 末尾补 `InitializeAll()`（构建即初始化）+ `SystemBase.Tick()` 补 `EnsureInitialized()`（绕过管线的系统不再空引用）+ 穿透判据与记账收敛为 `CanStillHit`/`ConsumeHit` 同文件双函数并由表驱动用例钉住）
+> 上一版: v21（**退出期 RID 泄漏根治：`PackedScene.Pack` 是复制不是收养 —— 模板节点打包后必须 `Free()`**；训练房与 DungeonDebug 两个场景全部零泄漏）
+> 上一版: v20（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
+> 上一版: v19（§25 3D 方砖关卡：统一 6m 方砖 + 中房占屏 200% 取景）
 > 上一版: v18（P1~P4 文档/数据一致性修复：§15.5「代码 0 行」的真实前提 + §15.6 数量订正；§4.1 `data/generated/` 不存在、禁令属将来规则的现状口径；§14.5 `progression.xlsx` 不存在、地牢真源今天就是 `DungeonOptions`；`characters.xlsx` 补齐 3 个镜像独有角色使双向 parity 归零）  维护规则: 每个任务完成后**就地覆盖更新**本文件（SOP 见 `docs/rules/07-definition-of-done.md`），禁止另建 `ARCHITECTURE_v2.md`
 > 读取顺序: 本文件 → 相关章节 → `docs/rules/01~07` → 如有代码再读对应源文件
 
@@ -1214,8 +1216,758 @@ FitToViewport(host.Size);   // clamp(min(可用宽/格数, 可用高/格数), �
 
 ---
 
+## 26. 能力组合：能力 = 组件集合的**唯一声明点**（契约草稿，2026-11-11）
+
+> **本章状态：契约草稿（DRAFT），代码 0 行。** 本章只钉**形状与签名**，实现由 engineer 按 §26.11 的实现清单落地；
+> 落地完成后由实现方回写 §26.1「现状」与 §11 变更日志。
+> **一句话**：`Capability` 是一个 `[Flags]` 位集；**每个位恰好对应一套固定的组件集合**；这套集合**只在一处声明**
+> （`CapabilitySets`），**只在一次 `Create` 里被使用**（`CapabilityAssembler.Spawn`）。于是「新增一种能力」
+> = 加一个位 + 加一行组件集合，系统代码 0 行或 ≤2 个文件（规则7 预算）。
+
+### 26.1 现状（今天真实长什么样，含证据路径）
+
+**结论：能力位已经有了，但它只活在「数据表 + 契约对象」里，进了 ECS 就消失。**
+
+| # | 现状 | 证据（worktree `session/ecs-cap`，基线 `fceb76c`） |
+|---|---|---|
+| 1 | 数据侧有 7 个能力位：`Actor/Weapon/Projectile/Emitter/Trigger/Consumable/Structure`，`[Flags]`，注释明确写了「可任意组合」 | `scripts/core/Content/ObjectArchetype.cs:21-46` |
+| 2 | 绑定时**只有 3 个位**被真正解释（`tag.actor`/`tag.weapon`/`tag.projectile` 各自决定一件事），`Emitter/Trigger/Consumable/Structure` 是**没人读的位**（这正是 §3.4-D「成员闭合」要拦的东西） | `scripts/data/Content/ContentBinder.cs`、`combat.xlsx/Tags.Group` |
+| 3 | **运行期没有任何组件表达「这个实体有什么能力」**：系统只能靠「有没有某个组件」猜；能力与组件之间**没有一份可断言的映射** | 全仓 `grep capability` → `scripts/` 内 0 命中 |
+| 4 | 「一类产物的组件集合」被**硬编码在 3 处**：`ContentSpawner` 的 3 个构造期数组 / `ActorAssemblySystem` 的 `List<ComponentType>` / `DefaultRoomContentSpawner` 与 `TrainingRoomScene` 的手搓实体 | `scripts/combat/Factory/ContentSpawner.cs:52-79`、`scripts/actor/ActorAssemblySystem.cs:324-350` |
+| 5 | **平行契约（红线 11）已经成立**：子弹有三套组件集合（`ProjectileState` 契约式 / `Projectile` 命中快照式 / 「俩都没挂」的技能式），两条推进管线（`ProjectileSystem` vs `ProjectileAdvanceSystem`）并存，生产跑一条、契约测试跑另一条 | `scripts/combat/CombatComponents.cs:26-346`、`ProjectileSystem.cs`、`ProjectileAdvanceSystem.cs`、`CharacterSession.cs:396-413` |
+| 6 | **漏配（红线 12）已经成立**：`ContentSpawner.TrySpawnProjectile` 造出的子弹**没有 `Projectile`（命中快照）组件**，而 `HitDetectionSystem` 的查询是 `Query<Projectile, Transform3>` → 契约路径造出来的子弹**在几何上永远打不中人**；子弹还白挂着一个 `Hurtbox`，等于「子弹能打到别的子弹」 | `ContentSpawner.cs:52-61`、`HitDetectionSystem.cs:79-81` |
+| 7 | **受击契约的字段被并发写**：`Hurtbox` 同时装「形状（Radius/Height）」与「受击状态（无敌帧/闪白/击退抗性）」，写入方至少 3 个（工厂、装配系统、将来的受击系统） | `scripts/core/ecs/components/OfficialComponents.cs:236-255`、`ActorAssemblySystem.cs:407-415` |
+| 8 | **「0 兼做两种含义」（红线 15）已成立**：`WeaponState.AmmoMax <= 0` = 「不限弹」，而 `AmmoCurrent` 同时用 0 = 打空；`Hurtbox.FlashRemaining = 0` 既可能是「没闪白」也可能是「还没生成过」；`ProjectileState.Damage` / `Critical` / `DamageType` 在契约路径**从不写**，留着 default(0) | `CombatComponents.cs:32-53`、`ContentSpawner.cs:131-150` |
+| 9 | **「n 次原型迁移」已成立**：`ContentSpawner` 每造一个实体走 `CreateDeferred` 1 次 + `Set` 6~7 次（每次 `Set` 新组件都可能触发一次原型迁移） | `ContentSpawner.cs:122-159` |
+| 10 | 数据侧已有但运行期**零读取**的列：`Weapons.SpreadDeg/Knockback/Recoil/HitRadius/Lifetime/Pierce/Bounce/Count`、`Projectiles.Pierce/Bounce` 的消费只在局部；`characters.xlsx/Weapons` 与 `combat.xlsx/Weapons` **两张武器表并存** | `tools/data_pipeline/gen_combat_xlsx.py:91-121`、`gen_characters_xlsx.py:464-487` |
+
+> 上述 10 条里，第 5/6/8/9 条**全都是「没有唯一声明点」的直接后果**：没有一处地方能回答
+> 「一颗子弹到底该带什么」，于是每条路径各自回答一次，答案各不相同。
+
+### 26.2 目标（钉死成签名级契约）
+
+#### 26.2.1 能力枚举 `Capability`（唯一位定义点）
+
+```csharp
+// scripts/core/Capability.cs  —— Game.Core（零 Godot、零上层依赖）
+namespace Game.Core;
+
+/// <summary>
+/// 实体能力位。<b>一个位 = 一套固定组件集合</b>，集合的唯一声明点在
+/// <c>Game.Combat.Factory.CapabilitySets</c>（§26.2.2）。
+/// <para>
+/// <b>为什么放在 Game.Core 而不用既有的 ObjectCapability</b>：ECS 里每个系统族
+/// （Game.Combat / Game.Actor / Game.Skill / Game.Host）都要读它，而 Game.Core 是唯一不被任何族
+/// 反向依赖的层（docs/architecture/ECS.md §3 分层矩阵）；ObjectCapability 是「内容作者视角」（Excel 能填什么），
+/// Capability 是「运行期装配视角」（实体能做什么）—— 两者是<b>两个概念、两条契约</b>，不是同一概念的两种写法；
+/// 它们的翻译恰好是 1 对 1 且可断言（§26.2.5）。
+/// </para>
+/// <para>显式赋位、只加不改：位值会进存档/回放快照，改动会让旧存档错位。</para>
+/// </summary>
+[System.Flags]
+public enum Capability : uint
+{
+    /// <summary>无任何能力（数据错误或纯表现物件）。</summary>
+    None = 0,
+
+    /// <summary>有身份与出生位置：任何东西都得先「在世界里存在」。</summary>
+    Presence = 1u << 0,
+
+    /// <summary>可被世界命令移动（速度/意图/击退都从这里进来）。</summary>
+    Mover = 1u << 1,
+
+    /// <summary>有朝向目标（光标、锁定目标、AI 目标）。</summary>
+    Aimer = 1u << 2,
+
+    /// <summary>能开火：有武器状态与冷却。</summary>
+    Firers = 1u << 3,
+
+    /// <summary>开出的是「枪口发射」：需要枪口偏移 + 发射方向 + 散布。</summary>
+    MuzzleLaunch = 1u << 4,
+
+    /// <summary>产物会飞：需要弹道运动学参数。</summary>
+    ProjectileMotion = 1u << 5,
+
+    /// <summary>产出伤害：需要伤害快照（伤害/暴击/类型/来源武器）。</summary>
+    OutgoingDamage = 1u << 6,
+
+    /// <summary>能挨打：需要受击状态（无敌帧/闪白/击退抗性/最近伤害来源）。</summary>
+    IncomingDamage = 1u << 7,
+
+    /// <summary>有生死：血量 + 死亡状态。</summary>
+    Health = 1u << 8,
+
+    /// <summary>有可见几何（可被命中的形状）。与 IncomingDamage 分开：场景物有形状但不能挨打。</summary>
+    Hurtbox = 1u << 9,
+
+    /// <summary>有阵营与数值包。</summary>
+    Affiliation = 1u << 10,
+
+    /// <summary>受意图驱动（玩家输入 / AI / 回放）。</summary>
+    IntentDriven = 1u << 11,
+
+    /// <summary>有技能包与五槽冷却。</summary>
+    SkillCaster = 1u << 12,
+
+    /// <summary>会被渲染（视图租约 + 外观）。</summary>
+    Feedback = 1u << 13,
+
+    /// <summary>纯表现产物（特效飘字）：只活一段时长，无判定、无伤害。</summary>
+    Effect = 1u << 14,
+
+    /// <summary>会老化消失（所有非持久实体都带它，子弹的弹道寿命也由它兜底）。</summary>
+    Lifetime = 1u << 15,
+
+    /// <summary>可作为熔炉产物被选中（与 Observer 互斥，见 §26.3 约束⑤）。</summary>
+    Forgeable = 1u << 16,
+}
+```
+
+#### 26.2.2 唯一声明点：`CapabilitySets`（一张静态表）
+
+```csharp
+// scripts/combat/Factory/CapabilitySets.cs  —— Game.Combat.Factory
+namespace Game.Combat.Factory;
+
+/// <summary>
+/// <b>能力 → 组件集合的唯一声明点。</b>全工程只有这一个类能回答「某个能力位由哪些组件兑现」。
+/// <para>
+/// <b>为什么它不能是接口 + 多实现</b>（规则5 §3.4-A）：一旦允许「每个产物族各交一份表」，
+/// 就退回到今天的 3 处硬编码，测试（契约式）与生产（技能式）会再次各自漂移 —— 这正是红线 11 的成因。
+/// 所以它是 <c>static readonly</c> 的单例表，多态在<b>数据</b>（能力位组合）里，不在<b>表</b>里。
+/// </para>
+/// <para>
+/// <b>为什么组件按能力逐项列出（而不是按产物列出）</b>：按产物列（子弹/怪物/特效各一套）会让
+/// 「子弹也要挨打」这种组合变成第三套列表；按能力列，`Projectile | IncomingDamage` 的并集自动成立，
+/// 与 §17 的「能力位可任意组合」同构。
+/// </para>
+/// <para>
+/// <b>注册期 vs 运行期</b>：本表在 <see cref="Compile"/> 里一次性把 <see cref="System.Type"/> 翻成
+/// <see cref="ComponentType"/> 并做闭包/互斥/尺寸断言；热路径只读编译结果（零反射、零分配）。
+/// </para>
+/// </summary>
+public static class CapabilitySets
+{
+    /// <summary>按能力位声明组件集合（未列出的位 = 无组件，编译期报错要求显式写空）。</summary>
+    public static readonly IReadOnlyDictionary<Capability, Type[]> Sets;
+
+    /// <summary>互斥对：同时出现即断言失败（防「子弹也是角色」这类静默组合）。</summary>
+    public static readonly IReadOnlyList<(Capability A, Capability B)> Exclusions;
+
+    /// <summary>必需伴随：出现 A 就必须出现 B（否则某系统会静默跳过它）。</summary>
+    public static readonly IReadOnlyList<(Capability Requires, Capability Required)> Requirements;
+}
+```
+
+**组件集合逐位说明（为什么是这一组，每一行都要能回答「少了它，哪个系统会静默跳过」）**：
+
+| 能力位 | 组件集合 | 为什么在这一组（少了它的后果） |
+|---|---|---|
+| `Presence` | `Transform3`、`Team`、`View`、`ViewAppearance` | 位置是唯一真值（ECS.md §4.2）；`Team` 缺 → `HitDetectionSystem` 的 `Query<Hurtbox,Team,Transform3>` 看不见它、敌我判定无从谈起；`View`+`ViewAppearance` 必须成对（§17.11 的历史事故：只有其中一个 = 实体静默隐身）。**`Scale` 在 `Transform3` 里必须显式写 `Vector3.One`**（default 是 0 ⇒ 消失） |
+| `Mover` | `Velocity` | 缺 → 所有推进系统查不到它，实体「站着不动」且不报错 |
+| `Aimer` | `AimTarget` | 缺 → `AimAtCursorSystem`/AI 没有落点，射击方向只剩 `ActorIntent.AimX/Y/Z` 一条来源（今天正是这个分叉） |
+| `Firers` | `WeaponState` | `WeaponState` 是冷却/弹药/蓄力的唯一宿主；缺 → `WeaponFireSystem` 的 `Query<WeaponState, ...>` 看不见它，「枪在手但永远不开火」。**它定义在 `scripts/actor/`、消费在 `scripts/combat/`**，方向合法（只向下依赖）；本表因此必须放在 `Game.Combat.Factory`（不能放 `Game.Core`，否则 `Game.Core → Game.Actor` 反向依赖会被 `LayerDependencyTests` 判红） |
+| `MuzzleLaunch` | `MuzzleLaunch`（新组件，§26.2.4） | 缺 → 枪口偏移/散布只能局部从 `AimOffset`/`SpreadDegrees` 现算，`SpreadDeg` 成为死列（§3.4-C） |
+| `ProjectileMotion` | `ProjectileMotion`（新组件，§26.2.4） | 缺 → 「飞」无从谈起；今天它被塞进 `ProjectileState` 的 6 个字段里，与「命中快照」抢同一个组件 |
+| `OutgoingDamage` | `DamageProfile`（新组件，§26.2.4） | 缺 → 命中时拿不到「开火那一刻」的伤害/暴击/类型快照，会退化成命中时再查武器（飞行期间换武器/加 Buff 会污染已飞出的子弹） |
+| `IncomingDamage` | `Hurtbox`（瘦身为纯形状）、`IncomingDamage`（新组件，§26.2.4） | 缺 → 无敌帧/闪白/击退抗性无处可写；今天它们挤在 `Hurtbox` 里与形状字段共用一个组件的写入权 |
+| `Health` | `Health`（官方）、`DeathState`（新组件，§26.2.4） | `Health` 已有 `IsDead`，但**死亡原因/死亡帧**无处记（击杀统计、死亡动画、复活都需要）；把 `IsDead` 迁到 `DeathState` 后 `Health` 只留「当前/上限」 |
+| `Hurtbox` | `Hurtbox` | 有形状 ≠ 能挨打：场景物、子弹今天都挂了 `Hurtbox`，于是命中检测把它们也当目标 |
+| `Affiliation` | `Team`、`StatLayerSlots` | 阵营与数值包槽位是「我属于谁、我的数值从哪来」，缺 → 数值读取退化成硬编码 |
+| `IntentDriven` | `ActorIntent` | 缺 → 输入/AI 的意图写不进去，`WeaponFireSystem` 的 `With<ActorIntent>` 直接把它排除 |
+| `SkillCaster` | `SkillState`、`ActorIdentity`（带 `LoadoutSlot` 所属） | 缺 → `SkillCastSystem` 不可见，五槽冷却不成立 |
+| `Feedback` | `View`、`ViewAppearance`（与 `Presence` 同一对，幂等并集） | 表现层只租不解释；成对缺失 = 隐身 |
+| `Effect` | `Lifetime`、`View`、`ViewAppearance` | 特效 = 「活一段时间的可见物」，形状/伤害/受击一律**不带** |
+| `Lifetime` | `Lifetime`（官方） | 到期销毁的唯一依据；子弹的「射程到期」由 `ProjectileMotion` 自己判，二者共用实体但不共用字段（单写入者见 26.3④） |
+| `Forgeable` | （无组件） | 纯粹的「可被熔炉选中」标记，由 `ContentRegistry` 在装配期读内容契约；**不占实体字段** |
+| `Actor`（组合位） | `Presence｜Affiliation｜Mover｜Aimer｜IntentDriven｜SkillCaster｜Firers？｜Health｜IncomingDamage｜Hurtbox｜Feedback` | 人物与怪物**同一套**（§15 已定），差异只在数据行与是否带 `Firers` |
+| `Weapon`（组合位） | `Presence｜Affiliation？｜Firers｜MuzzleLaunch｜SkillCaster？` | 枪是「会开火的东西」，不必然可挨打、不必然可移动 |
+| `Projectile`（组合位） | `Presence｜Affiliation｜OutgoingDamage｜ProjectileMotion｜Feedback｜Lifetime` | 子弹**默认不带** `Hurtbox/IncomingDamage/Health`：子弹不该能被打、不该有血（今天 `ContentSpawner` 给它挂 `Hurtbox` 就是让子弹互撞的根因） |
+| `Effect`（组合位） | `Presence｜Effect｜Lifetime｜Feedback` | 特效**不带**形状/伤害/受击 |
+| `Prop`（组合位） | `Presence｜Affiliation？｜Hurtbox？｜Health？｜IncomingDamage？` | 可破坏物 / 场景遮挡：有形状、可选有血，但不可移动、不可开火 |
+
+> **表里为什么没有 `Actor`/`Weapon`/`Projectile` 这些「产物名」**：它们是**组合位**（`Actor = 若干原子位的并集`），
+> 以 `Capability.Actor = Presence | Affiliation | Mover | Aimer | ...` 的形式在同一枚举里命名（编译期算出的常量，不新增类型）。
+> 于是「新增一种产物」= 在枚举里加一个组合常量，`CapabilitySets` 一行都不改。
+
+#### 26.2.3 唯一工厂入口：`CapabilityAssembler.Spawn`（一次 `Create`）
+
+```csharp
+// scripts/combat/Factory/CapabilityAssembler.cs  —— Game.Combat.Factory
+namespace Game.Combat.Factory;
+
+/// <summary>
+/// <b>能力组合的唯一工厂入口</b>：给定能力位 + 一份<b>全部字段都填好</b>的初始值（<see cref="SpawnInit"/>），
+/// 一次性建出实体。
+/// <para>
+/// <b>为什么必须是「一次 Create」而不是 Create 之后 n 次 Set</b>：内核的每次 `Set` 会添加组件 ⇒ 触发一次
+/// 原型迁移（搬迁整行 chunk 数据）。今天的 `ContentSpawner` 是 1 次 `CreateDeferred` + 6~7 次 `Set`；
+/// 能力组合只会让这个数字继续涨（子弹以后还要带伤害/枪口/受击）。一次 `CreateDeferred(组件表)` + 一次
+/// 按列写初值，迁移次数恒为 0。
+/// </para>
+/// <para>
+/// <b>为什么初值用「预分配缓冲」而不是泛型参数</b>：内核只提供 ≤3 元泛型重载，而子弹需要 9~12 个组件；
+/// 用 <see cref="SpawnInit"/> 把值先写进缓冲、再按能力表的顺序一次性落地，能保持「零泛型爆炸 + 零装箱」。
+/// </para>
+/// </summary>
+public sealed class CapabilityAssembler
+{
+    /// <summary>构造：编译能力表并做缺口/互斥/尺寸断言（失败立刻抛，不留到首帧）。</summary>
+    public CapabilityAssembler(World world);
+
+    /// <summary>
+    /// 建一个实体：走 <c>World.Commands</c>（帧末落地，遍历期间调用安全）。返回的实体在提交前不可解引用。
+    /// </summary>
+    /// <param name="capabilities">能力位组合（未声明的位在编译期已断言）。</param>
+    /// <param name="init">初值载体：每个组件一个字段，<b>缺一不可</b>（见 §26.3① 的补全语义）。</param>
+    /// <param name="reason">产出原因（诊断/回放：技能开火 / 熔炉到期 / 刷怪 / 关卡摆放）。</param>
+    /// <param name="produced">新建实体（帧末才真正存在）。</param>
+    public bool TrySpawn(Capability capabilities, in SpawnInit init, SpawnReason reason, out Entity produced);
+
+    /// <summary>只算「这个组合会用到哪些组件」，不建实体（断言/诊断/编辑器预览用）。</summary>
+    public ReadOnlySpan<ComponentType> ComponentTypesOf(Capability capabilities);
+
+    /// <summary>编译期断言结果（缺口/互斥/尺寸），首帧诊断为 0 才是健康的。</summary>
+    public CapabilityAudit Audit { get; }
+
+    /// <summary>本帧被拒绝的创建次数（能力组合不支持某产物时的计数，<b>恒为 0</b> 才健康）。</summary>
+    public int RejectedCount { get; }
+}
+```
+
+```csharp
+// scripts/combat/Factory/SpawnInit.cs —— 初值载体（纯值类型，构造期一次预分配，稳态零分配）
+namespace Game.Combat.Factory;
+
+/// <summary>
+/// 一次创建的初值：<b>每个组件一个字段</b>，缺省值全部取「显式无」的哨兵（§26.3②）。
+/// 字段与 <see cref="CapabilitySets"/> 一一对应 —— 表里有的组件这里必有字段（编译期由用例钉住）。
+/// </summary>
+public struct SpawnInit
+{
+    public Transform3 Transform;          // Position/Rotation/Scale，Scale 必须 One
+    public Team Team;                     // 阵营
+    public Velocity Velocity;             // 仅 Mover
+    public AimTarget Aim;                 // 仅 Aimer
+    public WeaponState Weapon;            // 仅 Firers
+    public MuzzleLaunch Muzzle;           // 仅 MuzzleLaunch
+    public ProjectileMotion Motion;       // 仅 ProjectileMotion
+    public DamageProfile Damage;          // 仅 OutgoingDamage
+    public Hurtbox Hurtbox;               // 仅 Hurtbox（纯形状）
+    public IncomingDamage Incoming;       // 仅 IncomingDamage
+    public Health Health;                 // 仅 Health
+    public DeathState Death;              // 仅 Health
+    public Lifespan Lifetime;             // 仅 Lifetime（见 §26.2.4 的「寿命一分为二」）
+    public View View;                     // 仅 Feedback
+    public ViewAppearance Appearance;     // 仅 Feedback
+    public ActorIntent Intent;            // 仅 IntentDriven
+    public SkillState Skill;              // 仅 SkillCaster
+    public ActorIdentity Identity;        // 仅 Affiliation/SkillCaster
+    public StatLayerSlots Stats;          // 仅 Affiliation
+}
+```
+
+#### 26.2.4 四个（+2 个配套）通用组件契约
+
+> **命名纪律**：组件 = 裸 struct 名、**无 `Component/Data` 后缀**、**正好一个 `[Identity] Owner` 在第一位**、
+> 零方法、零托管引用（ECS.md J2）。单位一律**米 / 秒 / 度 / 米每秒 / 度每秒**，与 §25 方砖米制一致。
+> 「默认值来源」一律写 Excel 列名；**列名 = 唯一真源**，代码里不出现默认数值（规则4）。
+
+**(a) `DamageProfile` —— 产出伤害的快照**
+
+```csharp
+// scripts/combat/Components/DamageComponents.cs
+namespace Game.Combat;
+
+/// <summary>产出伤害：开火/铸造那一刻定死，随产物一起飞，命中结算只读它（不再回查武器）。</summary>
+public struct DamageProfile
+{
+    [Identity] public Entity Owner;
+
+    /// <summary>单发伤害（未计护甲；已含暴击倍率）。</summary>
+    public float Amount;
+    /// <summary>本次是否暴击（开火瞬间掷一次骰）。</summary>
+    public bool Critical;
+    /// <summary>暴击倍率（1 = 不暴击；&gt;= 1 由数据保证）。</summary>
+    public float CriticalMultiplier;
+    /// <summary>伤害类型（抗性查表用）。</summary>
+    public DamageType Type;
+    /// <summary>来源武器槽位号（`ContentIndex` 武器表下标；-1 = 非武器产出，如环境/技能）。</summary>
+    public int SourceWeaponSlot;
+    /// <summary>来源武器实体（可为 <c>Entity.None</c>）。</summary>
+    public Entity SourceWeapon;
+    /// <summary>命中时的击退力度（米；0 = 不击退，由受击方按抗性换算）。</summary>
+    public float Knockback;
+    /// <summary>穿透剩余次数（0 = 命中即消耗；-1 保留给「无限穿透」，由数据显式配置）。</summary>
+    public int PierceLeft;
+}
+```
+
+| 项 | 契约 |
+|---|---|
+| 单位 | `Amount` 点、`Knockback` 米、`CriticalMultiplier` 倍、`PierceLeft` 次 |
+| Excel 列 | `Weapons.BaseDamage`（→ `Amount`）/ `Weapons.Knockback` / `Weapons.Pierce` / `Weapons.DamageType` / `Projectiles.Damage`、`Projectiles.Pierce`；暴击来自 `characters.xlsx/Weapons.CriticalChance` + `CriticalMultiplier` 与 `StatId.CritChance/CritMultiplier` 之和 |
+| 默认值来源 | **没有任何代码内默认值**；装配期由 `ValueResolver.Resolve` 求值一次，缺列 ⇒ 数据校验期报错（不写 0） |
+| 不变量 | ① `Critical ⇒ CriticalMultiplier >= 1`；② `Type != DamageType.None`（`None` 只用于「本产物不产伤害」，而这种产物**不带**本组件）；③ `SourceWeaponSlot < 0 ⇔ SourceWeapon == Entity.None`；④ 本组件**只在铸造期写一次**，运行期零写入方（命中系统只读） |
+| 单写入方 | `CapabilityAssembler`（铸造系统经它调用） |
+
+**(b) `IncomingDamage` —— 受击状态**
+
+```csharp
+/// <summary>受击状态：谁能打我、我现在能不能被打、我刚被谁打过。与 <see cref="Hurtbox"/>（形状）分开。</summary>
+public struct IncomingDamage
+{
+    [Identity] public Entity Owner;
+
+    /// <summary>无敌帧剩余（秒；&gt; 0 时命中检测直接跳过，连"打中不扣血"的音效都不出）。</summary>
+    public float InvulnerableRemaining;
+    /// <summary>无敌帧总时长（秒；= 0 表示这套数据没有无敌帧，「重置」时用它还原）。</summary>
+    public float InvulnerableDuration;
+    /// <summary>受击闪白剩余（秒；逻辑层不解释，表现层读）。</summary>
+    public float FlashRemaining;
+    /// <summary>闪白总时长（秒；= 0 = 本实体不闪白）。</summary>
+    public float FlashDuration;
+    /// <summary>击退抗性（0 = 完全免疫，1 = 完整承受）。</summary>
+    public float KnockbackResistance;
+    /// <summary>最近一次受击的来源实体（<c>Entity.None</c> = 从未受过击；「一次性伤害来源」的唯一出口）。</summary>
+    public Entity LastAttacker;
+    /// <summary>最近一次伤害快照（护甲前的数值；用于复活/统计/护盾回放）。</summary>
+    public float LastDamageAmount;
+    /// <summary>最近一次受击的时间步（世界固定步计数；0 = 从未受击，步计数从 1 开始）。</summary>
+    public int LastHitStep;
+}
+```
+
+| 项 | 契约 |
+|---|---|
+| 单位 | 时间秒、抗性无量纲 0..1、伤害点、步整数 |
+| Excel 列 | 无敌帧读 `StatId.HurtInvulnTime`（**已存在**）；闪白时长读 `StatId.HitFlashDuration`（**OQ-3 待补**，缺则装配失败而不是填 0）；`KnockbackResistance` 来自 `StatId.KnockbackResist`（过渡期回退 `ArmorFlat`，见 §26.9-4） |
+| 默认值来源 | 装配期从数值包读；**没有数值包 ⇒ 装配失败**（不允许「0 就当没有」） |
+| 不变量 | ① `InvulnerableRemaining <= InvulnerableDuration`、`FlashRemaining <= FlashDuration`；② `LastAttacker == Entity.None ⇔ LastHitStep == 0`；③ 写入方唯一：`IncomingDamageSystem`（受击结算）；装配期写初值不算运行期写入 |
+| 单写入方 | `IncomingDamageSystem`（新，§26.6） |
+
+**(c) `DeathState` —— 生死状态**
+
+```csharp
+/// <summary>死亡状态：是否已死 / 因何而死 / 死在第几步。与 <see cref="Health"/>（当前值/上限）分开。</summary>
+public struct DeathState
+{
+    /// <summary>「未死」的显式取值：与任何 <see cref="Cause"/> 合法值不撞。</summary>
+    public const byte NotDead = 0;
+
+    [Identity] public Entity Owner;
+
+    /// <summary>是否已被判定死亡（同一帧多颗子弹只结算一次）。</summary>
+    public bool IsDead;
+    /// <summary>死亡原因（<see cref="NotDead"/> = 未死；其余为 <see cref="DeathCause"/> 的取值）。</summary>
+    public DeathCause Cause;
+    /// <summary>死亡发生在第几步（0 = 未死；世界固定步计数）。</summary>
+    public int DiedStep;
+    /// <summary>击杀者（<c>Entity.None</c> = 非他人击杀：自杀/环境/数据清除）。</summary>
+    public Entity Killer;
+}
+
+/// <summary>死亡原因枚举。**每个成员必须有实现**（§3.4-D）：无实现就删成员，不许落进静默 default。</summary>
+public enum DeathCause : byte
+{
+    None = 0,        // 未死（= DeathState.NotDead）
+    Damaged,         // 血量被打到 0
+    OutOfBounds,     // 出界（关卡边界）
+    Expired,         // 寿命到期
+    Despawned,       // 主动销毁（换关/回收）
+    Scripted,        // 剧情/调试强制
+}
+```
+
+| 项 | 契约 |
+|---|---|
+| Excel 列 | 无数值列；`DeathState` 由 `Health` 派生（`Health.Current <= 0 ⇒ Damaged`）。死亡表现走 `VisualPacks.AnimClips` 的 `death` 剪辑 |
+| 不变量 | ① `IsDead ⇔ Cause != None`；② `IsDead ⇒ DiedStep >= 1`；③ `!IsDead ⇒ DiedStep == 0 && Killer == Entity.None`；④ 只写一次（终态，不允许复活原地改：复活 = 新建实体） |
+| 单写入方 | `DamageResolutionSystem`（受击侧结算）；过期/出界由各自系统调用其**同一个** `DeathResolution.Kill(...)` 静态入口 |
+
+**(d) `MuzzleLaunch` —— 枪口发射参数**
+
+```csharp
+/// <summary>枪口发射：开火时的出生点、方向、散布。开火一刻求值一次后写进产物，之后不变。</summary>
+public struct MuzzleLaunch
+{
+    [Identity] public Entity Owner;
+
+    /// <summary>枪口在「朝向坐标系」里的偏移（米）：+Z 前、+X 右、+Y 上。零向量 = 枪口就是实体原点。</summary>
+    public System.Numerics.Vector3 Offset;
+    /// <summary>枪口朝向偏移（四元数；Identity = 与实体朝向一致，斜置枪管用）。</summary>
+    public System.Numerics.Quaternion RotationOffset;
+    /// <summary>散布全角（度；0 = 完全精准；开火时在 ±一半 内均匀取样）。</summary>
+    public float SpreadDegrees;
+    /// <summary>单次发射的弹数（1 = 单发；&gt;1 = 霰弹/连发档位）。</summary>
+    public int ProjectileCount;
+    /// <summary>后坐力（米；施给发射者，具体位移由移动系统按质量换算；0 = 无）。</summary>
+    public float Recoil;
+    /// <summary>本次开火的随机种子（开火瞬间从 <c>IRandomProvider</c> 取一次；回放靠它复现散布）。</summary>
+    public uint SpreadSeed;
+}
+```
+
+| 项 | 契约 |
+|---|---|
+| 单位 | 偏移米、角度度、弹数个、后坐力米 |
+| Excel 列 | `Weapons.SpreadDeg`（→ `SpreadDegrees`）/ `Weapons.Count`（→ `ProjectileCount`）/ `Weapons.Recoil`；**枪口偏移与枪口旋转本轮补列** `Weapons.MuzzleOffset`（`vec3` 规则值）/ `Weapons.MuzzleRotation`（`quat` 规则值），见 §26.10 OQ-1 |
+| 不变量 | ① `SpreadDegrees ∈ [0, 360)`；② `ProjectileCount >= 1`（近战/瞬时投送也按 1 处理，**不许用 0 表示「不发射」——那是「没有 Firers 位」**）；③ `SpreadDegrees > 0 ⇔ SpreadSeed != 0`；④ 本组件在「武器持有者」身上由装配写入，运行期**只读**；开火系统把散布结果写进产物的 `Transform3.Rotation`，不回写本组件 |
+| 单写入方 | `CapabilityAssembler`（装配）；消费方 `FiringSystem` |
+
+**(e) `ProjectileMotion` —— 弹道运动学**
+
+```csharp
+/// <summary>弹道运动学：速度/射程/重力/追踪/已飞距离。**唯一**的运动学真源（今天散落在 ProjectileState 的 6 个字段里）。</summary>
+public struct ProjectileMotion
+{
+    [Identity] public Entity Owner;
+
+    /// <summary>运动模式（Straight/Homing/Falling/Wave/Boomerang/Orbit/Spiral/Anchor）。</summary>
+    public Game.Core.Content.ProjectileMotionKind Mode;
+    /// <summary>发射瞬间的基准速率（米/秒）。所有模式围着它做加减。</summary>
+    public float BaseSpeed;
+    /// <summary>射程上限（米；&lt;= 0 = 只看寿命，不看射程）。</summary>
+    public float RangeMeters;
+    /// <summary>已飞距离（米；由 <c>ProjectileMotionSystem</c> 累加，唯一写入）。</summary>
+    public float Traveled;
+    /// <summary>重力加速度大小（米/秒²；仅 Falling 使用，方向固定 -Y，填负数 = 上升）。</summary>
+    public float Gravity;
+    /// <summary>追踪转向速率（度/秒；仅 Homing 使用；0 = 不追踪）。</summary>
+    public float HomingTurnDegrees;
+    /// <summary>发射瞬间的朝向（单位向量；Wave/Orbit/Spiral/Boomerang 的「原始轴」）。</summary>
+    public System.Numerics.Vector3 LaunchDirection;
+    /// <summary>已飞行时长（秒；Wave/Spiral 的相位、Anchor 的淡出用它）。</summary>
+    public float Age;
+    /// <summary>剩余穿透/弹跳次数（命中系统消费后递减；-1 = 无限，由数据显式配置）。</summary>
+    public int PierceLeft;
+    public int BounceLeft;
+    /// <summary>熔炉链深度（顶层 0；子弹再射子弹 +1，防无限递归）。</summary>
+    public int ChainDepth;
+}
+```
+
+| 项 | 契约 |
+|---|---|
+| 单位 | 速度米/秒、距离米、重力米/秒²、转向度/秒、时间秒 |
+| Excel 列 | `Projectiles.Motion` / `Speed` / `Radius`（→ 进 `Hurtbox.Radius`）/ `Lifetime`（→ 进 `Lifespan`）/ `Gravity` / `HomingTurn` / `Pierce` / `Bounce` / `MaxChainDepth`；射程 `Range` 来自 `Projectiles.Range`（**本轮补列**，今天射程只存在于 `characters.xlsx/Weapons.RangeMeters`，见 OQ-2） |
+| 默认值来源 | 全部经 `ValueResolver.Resolve` **在发射瞬间求值一次**并写进组件（`rand:` 类规则不得每步重算 —— 会让弹道逐帧漂移） |
+| 不变量 | ① `BaseSpeed > 0`（0 速度的产物不许存在：那是特效不是子弹）；② `Traveled >= 0` 且 `Traveled >= RangeMeters > 0 ⇒ 本步末销毁`；③ `Mode == Falling ⇔ Gravity != 0`；④ `Mode == Homing ⇔ HomingTurnDegrees > 0`；⑤ `LaunchDirection` 为**单位向量**；⑥ `PierceLeft/BounceLeft >= -1` |
+| 单写入方 | `ProjectileMotionSystem`（推进+累加，唯一运行期写入方）；`MuzzleLaunch` 的散布在**铸造瞬间**定进 `Transform3.Rotation`，之后 `ProjectileMotion` 不再改朝向（Homing 除外，仍由同一系统写） |
+
+**配套两个组件（为满足「不许并存两套契约」必须一起收敛）**
+
+```csharp
+/// <summary>寿命：把官方 <see cref="Lifetime"/> 的语义<b>显式化</b>为「一物一份」，并区分「射程到期」与「时间到期」。</summary>
+public struct Lifespan
+{
+    [Identity] public Entity Owner;
+    /// <summary>剩余秒数。</summary>
+    public float RemainingSeconds;
+    /// <summary>总秒数（重播/统计用）。</summary>
+    public float TotalSeconds;
+    /// <summary>到期原因（由 <c>LifespanSystem</c> 写进 <see cref="DeathState.Cause"/>）。</summary>
+    public DeathCause ExpireCause;
+}
+
+/// <summary>产出记录：这次铸造是<b>谁、在什么时候、按什么能力组合</b>造出来的（诊断/回放/回归用例读它）。</summary>
+public struct SpawnTrace
+{
+    [Identity] public Entity Owner;
+    /// <summary>本实体的能力位组合（= 造它时传进来的位集；运行期只读）。</summary>
+    public Capability Capabilities;
+    /// <summary>产出原因。</summary>
+    public SpawnReason Reason;
+    /// <summary>创建发生在第几步。</summary>
+    public int SpawnStep;
+    /// <summary>来源实体（子弹 = 射手；特效 = 触发者；<c>Entity.None</c> = 关卡摆放）。</summary>
+    public Entity Source;
+}
+```
+
+> **`SpawnTrace.Capabilities` 是「能力位进了 ECS」的唯一落点**：系统不再靠猜组件，可以直接
+> `Query<SpawnTrace>().With(...)` 或读它做断言；它也是 §26.3① 那条「漏配断言」的运行时依据。
+
+#### 26.2.5 `ObjectCapability → Capability` 的 1 对 1 翻译（数据 ↔ 运行期）
+
+| Excel 能力位（`ObjectCapability`） | 运行期能力位（`Capability`） | 说明 |
+|---|---|---|
+| `Actor` | `Presence｜Affiliation｜Mover｜Aimer｜IntentDriven｜SkillCaster｜Health｜IncomingDamage｜Hurtbox｜Feedback` | 人物/怪物同源 |
+| `Weapon` | `Presence｜Firers｜MuzzleLaunch｜SkillCaster？` | `SkillCaster` 仅当该行同时是 Actor |
+| `Projectile` | `Presence｜Affiliation｜OutgoingDamage｜ProjectileMotion｜Feedback｜Lifetime` | 不带 `Hurtbox/IncomingDamage/Health` |
+| `Emitter` | `Firers｜MuzzleLaunch`（无 `Presence` 时自动补 `Presence`） | 今天没人读的位，本轮**显式落地**（§3.4-D） |
+| `Trigger` | 无（触发是「事件 → 铸造」的一条数据行，不是组件集合） | 显式声明「不是能力」，避免再用一个位假装 |
+| `Consumable` | `Presence｜Lifetime｜Feedback` + `Prop` 可选 | |
+| `Structure` | `Presence｜Affiliation？｜Hurtbox｜Health？｜IncomingDamage？` | 不可移动、不可开火 |
+| `None` | **断言失败**（`None` 物件只允许作为 `Effect`，否则数据错误） | |
+
+**翻译的唯一入口**：`CapabilityBinder.Map(ObjectCapability) → Capability`（`scripts/data/Content/`），
+由 `ContentBinder` 在绑定期调用；`combat.xlsx/Objects` 不新增列（数据侧零改动）。
+
+### 26.3 五条硬约束（全部**机器可查**，不靠 Review 记性）
+
+| # | 约束 | 机器可查手段（哪条用例/断言会红） |
+|---|---|---|
+| ① | **同类产物必带同一套组件**（规则5 §3.4-B）：子弹/怪物/特效/武器必须带 §26.2.2 表里声明的**全集**，漏配在**工厂层**断言，不是在渲染层 | `CapabilityAssembler` 构造期 `Audit`（编译期）+ 用例 `Assembler_EveryCapability_MatchesDeclaredSet`（造出每一种组合，断言 `World` 里组件种类**完全相等**，多一个少一个都红）+ `Spawner_ProjectileIsHittableAndHitsTargets`（端到端：契约路径造出的子弹必须真的能打中，这是今天 #6 漏配的直接回归） |
+| ② | **显式「无」取值**（§3.4.2）：每一处「没有」都是与所有合法值不撞的哨兵，**不许 0/空串兼做两种含义** | 哨兵表（§26.8）+ 用例 `NoValue_Sentinels_DoNotCollide`（反射枚举所有组件的「无」常量，断言不与任何合法取值相撞）；已有反例（`AmmoMax<=0`、`FlashRemaining=0`、`WeaponId=0`）在本轮一并改为哨兵 |
+| ③ | **一次 Create**：能力组合的所有组件写在**同一次** `CreateDeferred` 里，禁止「先建后补」 | 用例 `Assembler_MigratesZeroTimes`：`WorldStats` 的原型迁移计数在造 N 个实体前后**增量必须为 0**（今天的 `ContentSpawner` 是 6~7 次/实体，会红） |
+| ④ | **每个组件有且只有一个写入方系统**：`CapabilitySets` 的每一行在文档里都登记「唯一写入方」；全仓同一组件出现 2 个 `World.Set` 写入点即违规 | 用例 `Writers_OnePerComponent`（扫描 `scripts/**` 里 `World.Set<X>`/`Commands.Set(entity, new X` 的调用点，对照 §26.7 写入方表）；文档侧由本节表格 + 实现时更新 `docs/architecture/ECS.md` §4.2「谁写」列 |
+| ⑤ | **规则7 预算**：新增一种能力 = 1 个 `[Flags]` 位 + 1 行组件集合（+ 至多 1 个新组件 struct 与它的写入方系统），**系统代码 0 行或 ≤2 个文件** | 用例 `NewCapability_TouchesAtMostTwoFiles`：对比 `Capability` 枚举成员数与 `CapabilitySets` 行数是否相等（漏一行的位 = 编译期断言）；并在 PR 自检里填「新增一种能力的文件清单」（`docs/rules/06` §8 登记表） |
+
+> 约束⑤的**验收口径**（避免自欺）：新增 `Capability.Burnable` 这类「纯数据型能力」= 0 个代码文件（位 + 行）；
+> 新增 `Capability.PhysicsGrab` 这类需要新逻辑的能力 = 组件 1 个文件 + 系统 1 个文件 = **2 个文件**，且
+> **不得修改** `CapabilityAssembler` / `CapabilitySets` 以外的既有文件。
+
+### 26.4 一帧内的新顺序（能力系统挂在哪）
+
+```text
+PreUpdate        CastSystem          → CapabilityAssembler.TrySpawn（子弹/怪物/特效，一次 Create）
+                 SkillCastSystem     → 五槽门控 → CastQueue
+FixedUpdate      ProjectileMotionSystem（原 ProjectileAdvanceSystem 的更名）
+                 HitDetectionSystem  几何命中 → HitBuffer（只写 IncomingDamage/ProjectileMotion 的"待消费"标记）
+                 IncomingDamageSystem  ← 新：无敌帧/闪白/击退抗性推进 + 最近来源
+                 DamageResolutionSystem← 新：读 HitBuffer + DamageProfile，扣 Health，写 DeathState
+                 LifespanSystem       ← 新：唯一递减 Lifespan，到期 → DeathState.Cause=Expired
+Update           FiringSystem        （原 WeaponFireSystem 的更名：只读 MuzzleLaunch）
+                 FeedbackSystem      （原 ImpactEventSystem：读 DeathState/Flash 出发事件与特效）
+```
+
+顺序纪律：**伤害结算必须在命中检测之后、生命周期销毁之前**；`IncomingDamageSystem` 在命中检测**之前**
+推进一步（否则「这一帧的无敌帧」到底算不算，会随系统顺序漂移）。
+
+### 26.5 与既有组件的关系（谁保留 / 谁废弃 / 为什么 —— 红线 11）
+
+| 既有组件 | 处置 | 理由（不许并存两套平行契约） |
+|---|---|---|
+| `Projectile`（hero-1 的命中快照） | **废弃** | 它的 11 个字段全部有归属：`Team→Team`、`Damage/Critical/DamageType/WeaponId→DamageProfile`、`Radius→Hurtbox`（作为「产物的几何形状」，见 §26.9-1）、`Speed/RangeMeters/Traveled→ProjectileMotion`、`Spent→` 改由 `ProjectileMotion.PierceLeft < 0` 派生、`ShooterIndex/ShooterGeneration→` 改存 `SpawnTrace.Source`（`Entity` 本身已含 index+generation，原先是「怕被当成句柄解引用」才拆成两个 int；现在由 `World.IsAlive` 复核）。**保留它就是保留第二套子弹契约** |
+| `ProjectileState`（契约式） | **拆分后废弃** | 契约槽位 `ContractSlot` 与 `ArchetypeDefId` → 迁进 `SpawnTrace`（+ `ContentSlot`）；`Damage/Radius` → `DamageProfile`/`Hurtbox`；`Speed/RangeMeters/Traveled/Gravity/HomingTurn/BaseSpeed/Age/LaunchDirection→ProjectileMotion`；`Lifetime→Lifespan`；`Pierce/Bounce/ChainDepth→ProjectileMotion`；`Critical/DamageType/WeaponId→DamageProfile`；`Spent→` 派生。**拆分是为了让「命中快照」与「运动学」各自只有一个写入方** |
+| `ProjectileSystem`（hero-1 推进） | **删除** | 与 `ProjectileAdvanceSystem` 是两条推进管线（同一颗子弹被推进两次 = 速度翻倍）。只保留一条，改名 `ProjectileMotionSystem` |
+| `ProjectileAdvanceSystem` | **保留并改名** → `ProjectileMotionSystem` | 它是对的（固定步长 + 契约驱动 + 到期派生）；把「到期」同时写 `Lifespan/DeathState` 即可 |
+| `WeaponState` | **保留** | 冷却/蓄弹/蓄力是「Firers」能力的运行时状态，字段全部独一无二（`CooldownRemaining/ChargeElapsed/AmmoCurrent/AmmoMax`）；只改两处：`AmmoMax<=0` 改为 `AmmoUnlimited = -1` 哨兵；与 `ProjectileState` 重叠的三个 `*DefId` 字段留给 `ContentSlot` 契约（见下表） |
+| `WeaponStats` | **保留，降级为「装配期的中间产物」** | 它活在 `scripts/actor/`（被测试工程直接编译、不许引用 `Game.Data`），是「数据 → 组件」的接缝，出厂即被 `CapabilityAssembler` 拆进 `WeaponState`/`MuzzleLaunch`/`DamageProfile`；**不允许它在运行期被系统读取**（今天的 `FireProjectileSkill` 读它，是第二条开火路径的根） |
+| `Hurtbox` | **保留，瘦身为「纯几何」** | 只留 `Radius/Height`（`Height=0` 表示纯球体）。`InvulnerableRemaining/FlashRemaining/KnockbackResistance` **迁进 `IncomingDamage`**；语义从「有 Hurtbox 就能挨打」改为「有 Hurtbox 才有形状」，**能不能挨打由 `IncomingDamage` 的存在表达**（于是子弹/场景物不再被命中检测当成目标） |
+| `Health` | **保留，只留 `Current/Max`** | `IsDead` 迁进 `DeathState`（死亡原因/步数无处安放，且 `IsDead` 会被「过期销毁」误用） |
+| `Lifetime`（官方） | **保留但只给「非游戏物件」用**（视图壳、调试实体）；游戏实体统一用 `Lifespan` | 今天 `ProjectileSystem` 与 `LifetimeSystem` **抢同一颗子弹**的寿命字段（注释里写明了这条坑）。`Lifespan` 让「谁递减」唯一 |
+| `WeaponFireSystem` / `WeaponFireRules` / `WeaponValues` | **保留并改名** → `FiringSystem` | 逻辑不变（触发方式/冷却/蓄力），只把枪口偏移与散布从「局部现算」改为读 `MuzzleLaunch` |
+
+**内容槽位怎么办（`ContentSlot`）**：`ProjectileState.ContractSlot/ArchetypeDefId`、`WeaponState.ContractSlot/ArchetypeDefId`
+这 4 个 int 统一迁到一个窄组件：
+
+```csharp
+/// <summary>内容槽位：这个实体对应内容表里的哪一行（装配期解析，运行期只读）。取代散落在各组件里的 *DefId。</summary>
+public struct ContentSlot
+{
+    [Identity] public Entity Owner;
+    public int ObjectSlot;        // Objects 表下标（-1 = 无：环境产物）
+    public int ContractSlot;      // 能力相关契约下标（Weapon/Projectile 二选一，由能力位决定；-1 = 无）
+    public Capability ContractKind; // 说明 ContractSlot 指向哪张表（只能是 Weapon 或 Projectile 位）
+}
+```
+
+### 26.6 唯一写入方系统清单（约束④的落地表）
+
+| 组件 | 唯一运行期写入方 | 只读者 |
+|---|---|---|
+| `Transform3` | `ProjectileMotionSystem`（子弹）/ `MovementSystem`（角色） | 其余全部 |
+| `Velocity` | `MovementSystem` | 表现层插值、命中检测（不读） |
+| `WeaponState` | `FiringSystem` | HUD |
+| `MuzzleLaunch` | （装配写入，运行期零写入） | `FiringSystem` |
+| `ProjectileMotion` | `ProjectileMotionSystem` | `HitDetectionSystem`、表现层 |
+| `DamageProfile` | （装配写入，运行期零写入） | `DamageResolutionSystem`、`FeedbackSystem` |
+| `IncomingDamage` | `IncomingDamageSystem` | `HitDetectionSystem`（读无敌帧）、`FeedbackSystem` |
+| `Health` | `DamageResolutionSystem` | HUD、`DeathState` 派生 |
+| `DeathState` | `DeathResolution.Kill(...)`（唯一静态入口，被伤害/寿命/出界三处调用） | 表现层、回收系统 |
+| `Lifespan` | `LifespanSystem` | HUD |
+| `Hurtbox` | （装配写入，运行期零写入） | `HitDetectionSystem` |
+| `Team` | 夺舍系统（唯一） | 命中检测 |
+| `View` | `VisualBridge`（宿主） | — |
+| `ViewAppearance` | `CapabilityAssembler`（装配写入） | `ActorViewDirector` |
+
+### 26.7 扩展成本核对（规则7 实操数字）
+
+| 我想做 | 改哪里 | 代码文件数 |
+|---|---|---|
+| 一颗「会爆炸、爆炸后射出碎片」的子弹 | `combat.xlsx/Projectiles` 加一行（`OnExpire=SpawnProjectile`） | **0** |
+| 一只「持枪射击的怪物」 | `characters.xlsx` + `combat.xlsx/Objects` 加行 | **0** |
+| 一只「会挨打的子弹」（弹幕对撞玩法） | `combat.xlsx/Objects.Tags` 给该行加 `tag.hurtable`（`Capability += IncomingDamage`） | **0** |
+| 新增一种能力「灼烧」（伤害 Tick） | `Capability` 加一位 + `CapabilitySets` 加一行（组件 `BurnState`）+ 一个 `BurnSystem.cs` | **2**（规则7 预算上限） |
+| 新增一种能力「击退」（无新状态） | `Capability` 加一位 + `CapabilitySets` 加一行 | **0**（复用 `Velocity`） |
+| 新增一件武器 / 一个特效 | Excel 加行 | **0** |
+
+### 26.8 显式「无」取值表（约束②的落地清单）
+
+| 概念 | 哨兵 | 与哪些合法值不撞 |
+|---|---|---|
+| 无实体 | `Entity.None` | 所有真实实体 |
+| 无内容槽位 | `ContentSlot.NoSlot = -1`（`ObjectSlot`/`ContractSlot` 共用） | 0 是合法下标 |
+| 无限弹药 | `WeaponState.AmmoUnlimited = -1`（`AmmoMax = -1`） | `AmmoCurrent >= 0` |
+| 无限穿透/弹跳 | `-1` | `>= 0` 的剩余次数 |
+| 非武器产出 | `DamageProfile.SourceWeaponSlot = -1` | 0 是合法武器下标 |
+| 未死 | `DeathState.NotDead = 0`（`Cause == None`） | 其余 `DeathCause` 成员从 1 起 |
+| 从未受击 | `LastAttacker = Entity.None` + `LastHitStep = 0`（步计数从 1 起） | — |
+| 无外观 | `ViewAppearance.UnresolvedVisualSlot = -1`（已落地） | 0 是合法外观槽 |
+| `None` 伤害类型 | `DamageType.None` **只允许**出现在「不带 `DamageProfile`」的实体上 | 带组件时由断言拒绝 |
+
+### 26.9 已知取舍与坦白（不粉饰）
+
+1. **`Hurtbox` 的双重语义只解决了一半**：本轮把手势瘦身为纯形状，但子弹的「判定半径」仍然放在 `Hurtbox.Radius` 上
+   —— 因为命中检测的查询 `Query<Hurtbox, Transform3>` 用它做几何。**没有新增 `HitSphere` 组件**是为了
+   避免「同一颗子弹两个半径」，代价是「子弹有 Hurtbox」这件事在字面上仍然成立（但**没有** `IncomingDamage`，
+   所以它不会被打）。若将来要「弹幕对撞」，只需给该行加 `IncomingDamage` 位，不改命中检测。
+2. **`WeaponStats` 与 `CharacterWeaponSpec` 暂不合并**：两者分别服务「角色装配」与「数据绑定」，字段几乎一样，
+   合并需要动 `scripts/actor/` 的接缝（被测试直接编译），本轮不做，登记为债务。
+3. **`combat.xlsx/Weapons` 与 `characters.xlsx/Weapons` 两张表并存**：本轮只声明「`combat.xlsx` 是运行期唯一真源」，
+   合并是数据侧的活（§26.10 OQ-4），代码不在本轮动。
+4. **`KnockbackResistance` 暂时回退 `StatId.ArmorFlat`**：真正的 `StatId.KnockbackResist` 要新增号段（规则5 §05），
+   本轮用同一条读取路径、只换 id。
+
+### 26.10 下一步 / 待定（owner：captain 裁定）
+
+| # | 开放问题 | 建议裁定 |
+|---|---|---|
+| OQ-1 | `Weapons` 补 `MuzzleOffset`/`MuzzleRotation` 两列（规则值 `vec3`/`quat`） | 批准：否则 `MuzzleLaunch` 有一半字段无数据来源（§3.4-C） |
+| OQ-2 | `Projectiles` 补 `Range` 列（今天射程只在 `characters.xlsx/Weapons.RangeMeters`） | 批准：子弹自己的射程应在子弹行上 |
+| OQ-3 | `StatPacks` 补 `StatId.HitFlashDuration`（闪白时长）。**注意 `StatId.HurtInvulnTime = 8` 已存在，无敌帧不用新加** | 批准新增 `HitFlashDuration`：否则 `IncomingDamage.FlashDuration` 无真源（把它留 0 就是红线 15） |
+| OQ-4 | 两张武器表合并到 `combat.xlsx` | 排期（数据任务） |
+| OQ-5 | `DeathCause.Scripted` 是否真需要 | 保留（调试/剧情），但**必须在 `DeathResolution` 里有分支**，否则违反 §3.4-D |
+| OQ-6 | 章节号：本章临时占用 §26（§25 之后）。若会话合并时 §26 已被别人占用，**立即改号并在变更日志写明旧号**，禁止出现两份文档 | 合并前由 captain 复核 |
+
+### 26.11 给 engineer 的实现清单（文件路径 + 类型名 + 构造函数签名）
+
+> **总则**：本清单里**只有第 0 步是新增**，第 1~6 步都是「改已有文件的唯一入口」，每一步都可以单独编译通过。
+> 全部改动落在 `session/ecs-cap` 分支的 worktree；`scripts/host/**` 的改动需 `-p:Configuration=Host` 才编译。
+
+**第 0 步（新增，共 6 个文件）**
+
+| # | 文件 | 类型名 | 构造/签名 | 备注 |
+|---|---|---|---|---|
+| 0.1 | `scripts/core/Capability.cs` | `enum Capability : uint` | — | §26.2.1 的位表；组合位（`Actor/Weapon/Projectile/Prop`）作为 `public const` 别名 |
+| 0.2 | `scripts/combat/Components/DamageComponents.cs` | `struct DamageProfile`、`struct IncomingDamage`、`struct DeathState`、`enum DeathCause : byte` | 无构造函数（纯数据 struct） | §26.2.4 (a)(b)(c) |
+| 0.3 | `scripts/combat/Components/LaunchComponents.cs` | `struct MuzzleLaunch`、`struct ProjectileMotion` | 无构造函数 | §26.2.4 (d)(e)；**`ProjectileMotion` 与 `Game.Core.Content.ProjectileMotionKind` 枚举同名前缀，枚举侧改名**（见 0.7） |
+| 0.4 | `scripts/combat/Components/SpawnComponents.cs` | `struct Lifespan`、`struct SpawnTrace`、`struct ContentSlot`、`enum SpawnReason : byte` | 无构造函数 | §26.2.4 配套 |
+| 0.5 | `scripts/combat/Factory/CapabilitySets.cs` | `static class CapabilitySets` | `public static readonly IReadOnlyDictionary<Capability, Type[]> Sets`、`Exclusions`、`Requirements` | 唯一声明点 |
+| 0.6 | `scripts/combat/Factory/CapabilityAssembler.cs` | `sealed class CapabilityAssembler`、`struct SpawnInit`、`sealed class CapabilityAudit` | `public CapabilityAssembler(World world)`；`public bool TrySpawn(Capability capabilities, in SpawnInit init, SpawnReason reason, out Entity produced)`；`public ReadOnlySpan<ComponentType> ComponentTypesOf(Capability capabilities)`；`public CapabilityAudit Audit { get; }`；`public int RejectedCount { get; }`；`Audit` 字段：`Missing Components`/`Conflicts`/`TooManyComponents`/`IsHealthy` | 唯一工厂入口；构造期做 §26.3①② 的断言 |
+
+**第 1 步（改数据映射，1 个文件）**
+
+| 文件 | 改动 | 签名 |
+|---|---|---|
+| `scripts/data/Content/CapabilityBinder.cs`（新增） | `ObjectCapability → Capability` 的 1 对 1 翻译（§26.2.5） | `public static Capability Map(Game.Core.Content.ObjectCapability data)`；`public static bool TryMap(Game.Core.Content.ObjectCapability data, out Capability runtime, out string reason)` |
+| `scripts/data/Content/ContentBinder.cs` | 绑定后**额外**算一次 `Capability` 并存进 `ObjectArchetype.Capabilities`（**新增属性**，不改既有属性） | `public Capability Capabilities` 加在 `ObjectArchetype`（`scripts/core/Content/ObjectArchetype.cs`） |
+
+**第 2 步（收敛工厂，2 个文件）**
+
+| 文件 | 改动 | 签名 |
+|---|---|---|
+| `scripts/combat/Factory/ContentSpawner.cs` | 三个「预建组件表 + 逐条 `Set`」改为「填 `SpawnInit` → `CapabilityAssembler.TrySpawn`」；`FillAppearanceBySlot` 保留为**唯一外观写入点**（挪进 `SpawnInit` 的装配） | `public bool TrySpawnProjectile(int projectileSlot, in SpawnInit init, out Entity produced)`；`public bool TrySpawnActor(int objectSlot, in SpawnInit init, out Entity produced)`；`public bool TrySpawnEffect(int objectSlot, in SpawnInit init, out Entity produced)` |
+| `scripts/combat/Factory/EcsObjectFactory.cs` | 只调上面的新签名；`OnExpire` 的 `default:` 改为**抛异常并说明未实现**（§3.4-D） | `public bool TrySpawnDeath(in ProjectileMotion motion, in NVector3 position, in NVector3 direction, TeamId team, Entity source, Entity sourceWeapon, int chainDepth, out Entity produced)` |
+
+**第 3 步（收敛推进与命中，3 个文件）**
+
+| 文件 | 改动 |
+|---|---|
+| `scripts/combat/ProjectileAdvanceSystem.cs` → 改名 `ProjectileMotionSystem.cs`（类名 `ProjectileMotionSystem`） | 查询改为 `Query<ProjectileMotion, Velocity, Transform3, Lifespan>`；寿命递减写 `Lifespan.RemainingSeconds`（**不再碰官方 `Lifetime`**）；到期写 `DeathState` |
+| `scripts/combat/ProjectileSystem.cs`（hero-1） | **删除** |
+| `scripts/combat/HitDetectionSystem.cs` | 查询改为 `Query<DamageProfile, Hurtbox, ProjectileMotion, Transform3>`（**不再有 `Projectile`/`Spent`**）；目标侧 `Query<IncomingDamage, Hurtbox, Team, Transform3>`；命中后只写 `HitBuffer`（不再直接置 `Spent`，改为写 `ProjectileMotion.PierceLeft--`） |
+
+**第 4 步（三个新系统，3 个文件）**
+
+| 文件 | 类型 | 构造签名 |
+|---|---|---|
+| `scripts/combat/IncomingDamageSystem.cs` | `sealed class IncomingDamageSystem : SystemBase` | `public IncomingDamageSystem()`（`[UpdateInGroup(FixedUpdate)]`，排在 `HitDetectionSystem` 之前） |
+| `scripts/combat/DamageResolutionSystem.cs` | `sealed class DamageResolutionSystem : SystemBase` | `public DamageResolutionSystem(HitBuffer hits)`（`[UpdateInGroup(FixedUpdate)]`，排在 `HitDetectionSystem` 之后） |
+| `scripts/combat/DeathResolution.cs` | `static class DeathResolution` | `public static void Kill(World world, Entity target, DeathCause cause, Entity killer)`（唯一「置死」入口，命令缓冲版：`KillDeferred(CommandBuffer, ...)`） |
+| `scripts/combat/LifespanSystem.cs` | `sealed class LifespanSystem : SystemBase` | `public LifespanSystem()`（`[UpdateInGroup(FixedUpdate)]`，排在伤害之后） |
+
+**第 5 步（改名 + 接枪口，2 个文件）**
+
+| 文件 | 改动 |
+|---|---|
+| `scripts/combat/WeaponFireSystem.cs` → `FiringSystem.cs`（类名 `FiringSystem`） | 查询 `Query<WeaponState, MuzzleLaunch, Transform3, Team>().With<ActorIntent>()`；`TryBuildRequest` 用 `MuzzleLaunch.Offset/RotationOffset/SpreadDegrees/ProjectileCount/SpreadSeed` 填 `CastRequest`（世界坐标枪口 + 已散布方向） |
+| `scripts/combat/CastQueue.cs` | `CastRequest` 增加三个字段：`public readonly int SpreadSeed;`、`public readonly int ProjectileCount;`、`public readonly float Recoil;` + 对应构造参数（**加在末尾，保持既有调用点编译**） |
+
+**第 6 步（装配与宿主接线，2 个文件）**
+
+| 文件 | 改动 |
+|---|---|
+| `scripts/actor/ActorAssemblySystem.cs` | 手写的 `List<ComponentType>`（324-350 行）删除，改调 `CapabilityAssembler.TrySpawn(Capability.Actor [| Capability.Firers], in init, SpawnReason.Spawned, out entity)`；`Hurtbox` 只写 `Radius/Height`，`Invulnerable/Flash/Knockback` 写进 `IncomingDamage` |
+| `scripts/host/CharacterSession.cs` | 发射阶段注册 `ProjectileMotionSystem`（**替代 `ProjectileSystem`**）+ `HitDetectionSystem` + `IncomingDamageSystem` + `DamageResolutionSystem` + `LifespanSystem` + `ImpactEventSystem`（注释里「若将来切到契约路线」的那段从此兑现） |
+
+**第 7 步（用例，5 个文件，是本清单的验收）**
+
+| 文件 | 断言 |
+|---|---|
+| `tests/Content/Factory/CapabilityAssemblerTests.cs` | `Assembler_EveryCapability_MatchesDeclaredSet`、`Assembler_MigratesZeroTimes`、`Assembler_UnsupportedCombination_IsRejectedNotSilent` |
+| `tests/Content/Factory/AppearanceCoverageTests.cs`（扩） | 四种产物（子弹/怪物/特效/武器）**组件集合逐项相等** |
+| `tests/Combat/ProjectilePipelineTests.cs` | 契约路径造的子弹**真的能打中**目标并扣血（今天 #6 的回归）；同一颗子弹**不被推进两次**（删除 `ProjectileSystem` 的回归） |
+| `tests/Combat/DamageContractTests.cs` | 无敌帧窗口内命中数 = 0；`LastAttacker/LastHitStep` 不变量；`DeathState.IsDead ⇔ Cause != None` |
+| `tests/Layers/WritersUniqueTests.cs` | `Writers_OnePerComponent`：全仓写入点对照 §26.6 表 |
+
+**不要改的东西**：`docs/architecture/ARCHITECTURE.md` 以外的既有文档（ECS.md 的 §4.2「谁写」列由实现方在落地时补）、
+`data/excel/*.xlsx`（OQ-1/2/3 未裁定前）、`tools/data_pipeline/**`、`scripts/skill/**` 的既有技能实现
+（只允许把 `FireProjectileSkill` 读懂 `MuzzleLaunch` 之后的 `CastRequest` 适配掉，若需要则计入第 5 步的 2 文件预算）。
+
+### 26.12 递交给实现方的裁定（2026-11-11，回应 engineer 的 A~F 六问）
+
+> 本节是**对契约的正式回答**，与 §26.1~§26.11 同等效力；两者冲突时以本节为准，并回来改正前文。
+> **实现顺序由此确定为串行**：`t1 落地（第 0~1 步）` → `t5 受击构型` → `t2 伤害结算` → `t4 射击构型` → `t6 ID 链路`。
+
+**A. 声明点：静态表是唯一真源，来自表里的能力位只是「输入」，不是第二条路。** ✅ 采纳 engineer 的「两者合一」方案，但口径收死：
+
+- `Capability`（运行期位，`Game.Core.Capability`）≠ `ObjectCapability`（数据侧位）。前者是**装配视角**，后者是**内容作者视角**；
+  两者之间的翻译只有一处：`CapabilityBinder.Map`（第 1 步）。
+- **组件集合只在 `CapabilitySets` 声明一次**；`ContentSpawner` 三段硬编码数组删除，改为消费 `CapabilityAssembler`。
+  因此 `CapabilityAssembly.cs` / `CapabilityBindings.Of(...)` 这**两个候选名字都不要**，落点按 §26.11 的第 0.5 / 0.6 行。
+- 唯一造实体入口的问题：**`CapabilityAssembler.TrySpawn` 是唯一入口**，`ContentSpawner` 与 `ActorAssemblySystem` 都是它的调用方
+  （两个调用方、一份实现，不是两条管线）。用例 `Writers_OnePerComponent` 会钉住这一点。
+
+**B. 伤害结算（t2）的三处口径**：
+
+1. **护甲读谁**：走 `StatLayerSlots` + 数值包仓库，**通过注入的委托**（与 `ForgeValueWorld.StatQuery` 同形），
+   宿主给真实现、测试给桩 —— **组件里不许缓存护甲**（缓存就会出现「第二个写入方」）。口径 `armor/(armor+K)`，
+   `K = StatId.ArmorK`，与 HUD `CharacterSession.BuildHudSnapshot` **同一实现**（抽公共纯函数，两处都调它）。
+2. **致命一击不销毁**：`DamageResolutionSystem` 只写 `Health.Current` 与 `DeathState`（`IsDead/Cause/Killer/DiedStep`），
+   **不投递 `Commands.Destroy`**；「死亡 → 销毁」留给表现/回收系统（死亡动画播完再收），这样回放与统计都不依赖销毁时机。
+3. **事件走 `HostEventSink` 够用**：`DamageApplied` / `ActorKilled` 沿用 `HostEventSink`（它已在 `Actor` 层、不在 `Core`，
+   与 `ImpactEventSystem` 一致）。**但系统本身不许 `using Godot`**：`DamageResolutionSystem` 只依赖 `HostEventSink` 这个抽象，
+   保持可裸测。另外 `DamageResolutionSystem` 要**排在 `ImpactEventSystem` 之前**（§26.4 的帧顺序），
+   因为 `ActorKilled` 事件可能触发特效/掉落，先扣除血再出表现，顺序才可推理。
+
+**C. 受击构型（t5）**：✅ 采纳，两处修正：
+
+- `Invuln`/`Flash`/`Knockback` 三个字段**迁进 `IncomingDamage`**（§26.2.4-b），`Hurtbox` 只留 `Radius/Height`。
+  你提的 `HurtFeedbackSystem` 就是本文的 **`IncomingDamageSystem`**（`FixedUpdate`，排在 `HitDetectionSystem` 之前）——
+  **不要另起第二个系统名**，否则写入方就变成两个。
+- **`StatId` 落地前先核名**：本 worktree 里**只有** `StatId.HurtInvulnTime = 8`（无敌帧时长，已有，直接用），
+  **没有**「闪白时长」对应的 `StatId`。所以落地时：无敌帧读 `HurtInvulnTime`；闪白时长按 §26.10 OQ-3 新增
+  `StatId.HitFlashDuration`（新号段，不与既有值相撞），并与 `tools/data_pipeline/gen_characters_xlsx.py` 的 `StatPacks` 列同步（数据侧 1 行，代码 0 行）。
+  **不许**把 `FlashDuration` 留成 0 当默认（那就是红线 15）。
+- **击退强度取 `WeaponContract.Knockback`** ✅（今天 0 消费者的死列，正好在 `DamageProfile.Knockback` 落地时变成活列）。
+  击退写进 `Velocity`、由 `MovementSystem` 积分，**不直接改位置** —— 这条与本文一致。
+
+**D. 怪物 AI 意图源（t4）**：选中规则**不进 `CapabilitySets`**（它不是一个能力位，而是「怎么用 Aimer/Firers」的策略）。
+落地为 `scripts/actor/MonsterArsenalAiSystem.cs`（`PreUpdate`），规则先做「最近敌对 + 射程内」，参数全部来自
+`WeaponStats`/数值包。**扩展点**：选中策略抽成 `ITargetSelector`（1 个接口 + 1 个实现），将来加 LOS/朝向锥只加实现，不改系统。
+
+**E. 近战怪与两条造人路径**：两条都**必须修，且都落在 t6**。
+
+- `ActorAssemblySystem` 与 `ContentSpawner` 的双入口不一致 = §26.3① 的直接违规，t6 的验收之一就是它俩收敛到 `CapabilityAssembler`；
+- 近战怪（`BulletSpeed=0`）左键永远失败：**不允许用 0 兼做「没有子弹」**（红线 15）。修法是「近战 = 武器行上 `ProjectileRef` 为空」这一**显式取值**，
+  由 `FireProjectileSkill` 显式分支处理（返回 `WeaponIsMelee` 而非 `TargetInvalid`），`BulletSpeed` 只做弹速、不承担「有没有子弹」的语义。
+
+**F. 落点与并行冲突**：t1 的契约**只落在** `docs/architecture/ARCHITECTURE.md`（§26 + §11 一行），**不碰任何代码文件**。
+你可以安全地在 `scripts/combat/*`、`scripts/actor/ActorComponents.cs`、`scripts/data/CharacterContentSet.cs`、
+`scripts/host/CharacterSession.cs` 里开工，唯一约束是「照着 §26.11 的文件路径与类型名落」，这样合并时不会有两套名字。
+**但在 t1 的第 0 步（`Capability`/`CapabilitySets`/`CapabilityAssembler` 三个文件）落地前，请不要在 `scripts/combat/` 里
+自造平行的能力表**——那正是红线 11。
+
+---
+
 ## 11. 变更日志
 
+| 日期 | 版本 | 任务 | 变更摘要 |
+|---|---|---|---|
+| 2026-11-11 | v21 | **§26 能力组合：能力 = 组件集合的唯一声明点（契约草稿，代码 0 行）** | 用户要求「以能力=组件集合作为唯一声明点，把 Excel 的 ID 关联数值转成运行期 ECS」。**诊断（带证据路径）**：能力位只活在 `ObjectCapability`（数据侧 7 位，其中 `Emitter/Trigger/Consumable/Structure` **零读取**），进 ECS 后消失；「一类产物带什么组件」硬编码在 3 处；于是已经长出**平行契约**（子弹三套组件 `Projectile`/`ProjectileState`/都没有 + 两条推进管线）与**漏配**（`ContentSpawner` 造的子弹没有 `Projectile` ⇒ `HitDetectionSystem` 永远打不中；子弹还白挂 `Hurtbox` ⇒ 子弹能打到子弹），以及「0 兼两义」（`AmmoMax<=0`、`FlashRemaining=0`）与「1 次 Create + 7 次 Set」的原型迁移。**契约**：① `Capability`（17 个原子位 + 4 个组合位）每位对应一张固定组件集合，**唯一声明点** `scripts/combat/Factory/CapabilitySets.cs`，**唯一工厂入口** `CapabilityAssembler.TrySpawn(capabilities, in SpawnInit, reason, out Entity)`（一次 `CreateDeferred`、零迁移）；② **五条硬约束逐一配机器检查**（组件集合完全相等 / 在工厂层断言 / 迁移数增量为 0 / 每组件唯一写入方 / 新增能力 ≤2 文件）；③ 四条组件字段表（`DamageProfile`、`IncomingDamage`、`DeathState`、`MuzzleLaunch`、`ProjectileMotion` + 配套 `Lifespan`/`SpawnTrace`/`ContentSlot`），每字段写明单位·Excel 列名·默认值来源·不变量；④ 与既有组件的裁定：`Projectile`/`ProjectileState`/`ProjectileSystem` **废弃**、`ProjectileAdvanceSystem`→`ProjectileMotionSystem`、`Hurtbox` **瘦身为纯几何**（受击三字段迁 `IncomingDamage`）、`Health` 只留当前/上限（`IsDead` 迁 `DeathState`）、`WeaponStats` 降级为装配中间产物；⑤ §26.11 给 engineer 的 7 步实现清单（文件路径 + 类型名 + 构造函数签名 + 5 个验收用例）；⑥ §26.12 裁定 engineer 的 A~F 六问（声明点=静态表为真源、伤害结算三口径、`IncomingDamageSystem` 并入受击、AI 选中策略走 `ITargetSelector`、近战「无子弹」用显式空引用而非 `BulletSpeed=0`、t1 只落文档）。**如实说明**：本章是**草稿**，未改任何代码；`StatId` 核名发现**只有** `HurtInvulnTime`，闪白时长需按 OQ-3 新增 `HitFlashDuration`。 | `docs/architecture/ARCHITECTURE.md` |
 > 写法：一行一句话 + 影响文件列表。只记「架构形状变了什么」，不记实现细节。
 > 不更新正文但改动了工程的任务（纯美术、纯调参、纯 bug 修复）也必须在此留一行，变更摘要里注明「未改架构」。
 
