@@ -43,7 +43,7 @@ CMAKE_DIR = r"D:\env\cmake\cmake-3.31.12-windows-x86_64\bin"
 # precisely what broke in §24.12.3.  This count is only a sanity assertion: if
 # CMakeLists.txt legitimately gains or loses a source file, update the number
 # here so the change is a deliberate, reviewable edit.
-EXPECTED_UNIT_COUNT = 20  # 19 -> 20：新增 src/core/shot_png.cpp（--shot 截图回读诊断）
+EXPECTED_UNIT_COUNT = 20  # 19 -> 20: src/core/shot_png.cpp (--shot 截图回读诊断) 加入 av_core
 
 # NOTE: no link-flag injection here by design.  dbghelp.lib and /DEBUG
 # /OPT:NOICF are declared in CMakeLists.txt (target_link_libraries /
@@ -146,10 +146,24 @@ def render(build_dir, commands):
         # A self-test that reads stale .obj is worse than no self-test.
         step1.append("if errorlevel 1 exit /b 1")
         step1.append("")
-    for lib in ("av_core.lib", "av_gpu.lib"):
+    # ★ av_imgui 必须在这里归档。它不在 discover_units() 里（那是链接进 exe 的
+    #   翻译单元清单，imgui 只进静态库），早先只有 av_core/av_gpu 两行，于是
+    #   凡是没有事先把 av_imgui.lib 建出来的构建目录，链接必然
+    #   `LNK1181 无法打开输入文件 av_imgui.lib` —— 而且只有换到全新 build 目录
+    #   才会暴露（老目录里旧 lib 一直在）。判据：本目录新增 target 时列表漏了它，
+    #   症状就是「编译全过、链接找不到 lib」。
+    for lib in ("av_core.lib", "av_gpu.lib", "av_imgui.lib"):
         step1.append(link_once(commands, lib, lib, must_contain=("lib.exe",)))
         step1.append("if errorlevel 1 exit /b 1")
         step1.append("")
+    # imgui 的 .obj 编译必须排在归档之前，而 ninja 给的 lib.exe 行只引用 obj，
+    # 不负责编译它们。这里把 av_imgui 目标本身交给 ninja 一次（幂等：已最新则
+    # 什么也不做），确保归档时 obj 一定存在且是最新的。
+    imgui_cmds = [c for c in commands if "av_imgui.dir" in c and "/Fo" in c]
+    if imgui_cmds:
+        step1.insert(len(lines), "call %s av_imgui.lib" % NINJA)
+        step1.insert(len(lines) + 1, "if errorlevel 1 exit /b 1")
+        step1.insert(len(lines) + 2, "")
 
     # --- step2a: link the exe, compile shaders ------------------------------
     step2 = list(lines)

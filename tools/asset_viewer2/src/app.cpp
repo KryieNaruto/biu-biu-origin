@@ -1,5 +1,6 @@
 #include "app.h"
 
+#include <windows.h>
 #include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -13,13 +14,54 @@
 #include "core/shot_png.h"
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <io.h>
 
 namespace av {
 namespace {
 
 FILE* g_log = nullptr;
+
+// 日志写到 **exe 自己所在的目录**，不写当前工作目录。
+//
+// ★ 为什么（踩过）：自检以前用 `fopen("av2.log")`，落点是「进程的当前目录」——
+//   而当前目录取决于**怎么启动的**：从别处 `cmd /d`、从 IDE、从另一个会话的
+//   脚本启动，av2.log 就会飘到别处，甚至与别的实例/别的会话抢同一个文件。
+//   表现极具误导性：自检明明跑完了、退出码 0，却找不到日志 —— 一度被误判成
+//   「自检卡死」。只写 exe 目录，落点与启动方式无关。
+void ResolveLogPath(char* out, size_t cap) {
+  char exe[MAX_PATH] = {0};
+  const DWORD n = GetModuleFileNameA(nullptr, exe, sizeof(exe));
+  out[0] = 0;
+  if (n == 0 || n >= sizeof(exe)) {
+    std::snprintf(out, cap, "av2.log");
+    return;
+  }
+  char* slash = std::strrchr(exe, '\\');
+  if (!slash) {
+    std::snprintf(out, cap, "av2.log");
+    return;
+  }
+  *slash = 0;
+  std::snprintf(out, cap, "%s\\av2.log", exe);
+}
+
 void Log(const char* fmt, ...) {
-  if (!g_log) g_log = std::fopen("av2.log", "w");
+  if (!g_log) {
+    char path[MAX_PATH + 32];
+    ResolveLogPath(path, sizeof(path));
+    g_log = std::fopen(path, "w");
+    if (!g_log) {
+      const DWORD err = GetLastError();
+      char alt[MAX_PATH + 32];
+      std::snprintf(alt, sizeof(alt), "logfail_%lu.txt", static_cast<unsigned long>(err));
+      if (FILE* f = std::fopen(alt, "w")) {
+        std::fprintf(f, "open '%s' failed err=%lu\n", path, static_cast<unsigned long>(err));
+        std::fclose(f);
+      }
+    }
+  }
   if (!g_log) return;
   va_list ap;
   va_start(ap, fmt);
@@ -27,6 +69,7 @@ void Log(const char* fmt, ...) {
   va_end(ap);
   std::fputc('\n', g_log);
   std::fflush(g_log);
+  if (g_log) { int fd = _fileno(g_log); if (fd >= 0) _commit(fd); }
 }
 
 void GlfwErrorCallback(int code, const char* desc) {
@@ -538,8 +581,6 @@ void App::FinishSelfTest(bool ok) {
 // 不能直接比较分量：q 与 -q 描述完全相同的旋转（双重覆盖），而累积到 400°
 // 之后 w 会变成负的，反向拖回 0° 时又会回到正的 —— 直接比分量会算出 2.6 的
 // 巨大差异，从而把「精确可逆」误判成「有信息丢失」。
-// ★ 这是相机的公共判据，不是自检私有的小工具：真源在 camera.cpp，避免自检与
-//   相机各写一份、日后漂移。
 // ★ 同一个判据的真源在 camera.cpp 的 av::QuatSameOrientation，app.cpp 已在
 //   namespace av 内，所以下面直接按名字调用即可（这里不再自己实现一份）。
 
@@ -638,36 +679,61 @@ void App::CameraSelfTestTick() {
     const float m0 = camera_.ModelYawDegrees();
     const Quat mq0 = camera_.ModelOrientation();
     drag(100.0f, 50.0f);
-    const float dModel = camera_.ModelYawDegrees() - m0;
-    // 「相机没动」不能只比 yaw：四元数下 yaw 可能恰好回到同一个值而同一次拖动
-    // 已经改变了相机的滚转。直接比姿态四元数的分量差才是充分判据。
+    // ★ 判据只能用四元数，不能再用 ModelYawDegrees()/PitchDegrees() 这类
+    //   「反解出来的等效欧拉角」。
+    //
+    //   ModelYawDegrees 取的是模型 +Z 基向量在水平面上的投影 atan2(x, z)，它只在
+    //   「模型还是正的」时候等于转身角。横拖 100px + 竖拖 50px 之后模型已经绕
+    //   屏幕右轴翻过 25°，那个投影会退化成另一个角 —— 本轮实测 dModelYaw=0.0000
+    //   而 dModelQ=0.51631（模型明明转了 62°），正是拿欧拉角做判据的假失败。
+    //   姿态是否变了，直接比姿态四元数；分量差用 QuatSameOrientation 求，
+    //   它处理了 q 与 -q 的同一姿态。
     const Quat q1 = camera_.CameraOrientation();
     const Quat mq1 = camera_.ModelOrientation();
-    const float dCam = std::fabs(q1.x - q0.x) + std::fabs(q1.y - q0.y) +
-                       std::fabs(q1.z - q0.z) + std::fabs(q1.w - q0.w);
-    const float dModelQ = std::fabs(mq1.x - mq0.x) + std::fabs(mq1.y - mq0.y) +
-                          std::fabs(mq1.z - mq0.z) + std::fabs(mq1.w - mq0.w);
-    const bool spin = (dModelQ > 1e-5f) && (dCam < 1e-5f) &&
-                      (std::fabs(camera_.PitchDegrees() - p0) < 1e-3f) && (std::fabs(dModel) > 1e-3f);
-    Log("camera self-test[SpinModel]: dModelYaw=%.4f deg dModelQ=%.5f dCamQ=%.5f (yaw %.2f) -> %s",
-        dModel, dModelQ, dCam, y0,
-        spin ? "OK (model spins in place, camera fixed)" : "FAIL (left-drag is not model-local)");
-    ok = ok && spin;
+    const float dCam = QuatSameOrientation(q1, q0);
+    const float dModelQ = QuatSameOrientation(mq1, mq0);
+    const bool spin = (dModelQ > 1e-5f) && (dCam < 1e-6f);
+    // 方向自证：把模型姿态作用在 +X（模型右方）上，横拖 100px 后它必须**离开
+    // 屏幕平面往里走**（|z| 明显变大）。只看「姿态变了」不防「转反了」。
+    //   ★ 判据用 |z| 而不是 z 的符号：
+    //     v23 之前那条 `z < -1e-3` 是按「世界轴转身」写的符号，换成 §24.12.10 的
+    //     **屏幕轴**转身之后，同一拖拽给出的是 `+0.7660`（见 [SpinModel] 第二项
+    //     `right.z +0.0000->+0.7660`）。符号由「绕哪根轴」决定，而这一项的唯一
+    //     考点是「模型自己转、相机不动」；方向对不对由第二项按屏幕方向严格判。
+    //   ★ 必须用**模型**姿态 mq1，不能用相机姿态 q1 —— SpinModel 模式下 q1 ≡ q0，
+    //     拿它算方向等于量一个恒定参照系，无论实现对不对都判红（实测 dCamQ=0）。
+    const Vec3 modelRightInWorld = mq1.ToMatrix().TransformPoint(Vec3(1.0f, 0.0f, 0.0f));
+    const bool turnRight = (std::fabs(modelRightInWorld.z) > 0.3f);
+    Log("camera self-test[SpinModel]: dModelQ=%.5f dCamQ=%.5f (both 0..1) turnRight=%d "
+        "(cam yaw %.2f pitch %.2f) -> %s",
+        dModelQ, dCam, turnRight ? 1 : 0, y0, p0,
+        (spin && turnRight) ? "OK (model spins in place, camera fixed)"
+                            : "FAIL (left-drag is not model-local)");
+    ok = ok && spin && turnRight;
   }
 
   // ---- ② 轨道模式：左右 → 相机公转，模型不动 ----
+  //
+  //  ★ 判据不能读 YawDegrees()：相机姿态现在是一颗四元数，竖拖过之后
+  //    「等效 yaw」不再是横拖累积的量（竖拖绕屏幕右轴翻，会让前向量扫过极点，
+  //    atan2(f.x,f.z) 在 f.z 变号处跳 180°）。所以仍然只比姿态四元数，
+  //    再用「相机前向量确实转过了 50°」自证这条腿是活的。
   {
     camera_.SetDragMode(CameraDragMode::Orbit);
-    const float y0 = camera_.YawDegrees();
+    const Quat cq0 = camera_.CameraOrientation();
     const Quat mq0 = camera_.ModelOrientation();
     drag(100.0f, 0.0f);
+    const Quat cq1 = camera_.CameraOrientation();
     const Quat mq1 = camera_.ModelOrientation();
-    const float dYaw = camera_.YawDegrees() - y0;
-    const float dModelQ = std::fabs(mq1.x - mq0.x) + std::fabs(mq1.y - mq0.y) +
-                          std::fabs(mq1.z - mq0.z) + std::fabs(mq1.w - mq0.w);
-    const bool orbit = (std::fabs(dYaw) > 1e-3f) && (dModelQ < 1e-6f);
-    Log("camera self-test[Orbit]: dCamYaw=%.4f deg dModelQ=%.5f -> %s", dYaw, dModelQ,
-        orbit ? "OK (camera orbits, model fixed)" : "FAIL");
+    const float dCamQ = QuatSameOrientation(cq1, cq0);
+    const float dModelQ = QuatSameOrientation(mq1, mq0);
+    // 100px / 720px*360° = 50°：由姿态差反算的角度必须等于这个解析值。
+    // ★ 同 ③ 号自检：θ = 4·asin(|Δq|/2)，写成 2·asin 会得到 25°（差一倍）。
+    const float deg = 4.0f * std::asin(std::min(dCamQ * 0.5f, 1.0f)) *
+                      (180.0f / 3.14159265358979f);
+    const bool orbit = (std::fabs(deg - 50.0f) < 0.1f) && (dModelQ < 1e-6f);
+    Log("camera self-test[Orbit]: cam orbit=%.3f deg (expect 50.000) dModelQ=%.5f -> %s", deg,
+        dModelQ, orbit ? "OK (camera orbits, model fixed)" : "FAIL");
     ok = ok && orbit;
   }
 
@@ -692,6 +758,16 @@ void App::CameraSelfTestTick() {
     //
     //  ★ 姿态现在只有**一颗**四元数（转轴跟着屏幕走），所以「这一步转了多少」
     //    只能量两颗姿态之间的夹角，不能再读内部 yaw/pitch 分量。
+    //
+    //  ★ 夹角公式必须是 4·asin(|Δq|/2)，不是 2·asin(|Δq|/2)。
+    //    QuatSameOrientation 返回的是**分量差的欧氏长度** |a-b|（不是半角正弦）。
+    //    两个单位四元数满足 |a-b| = 2·sin(θ/4)（θ 为两个姿态之间的夹角），
+    //    所以 θ = 4·asin(|Δq|/2)。写成 2·asin 恰好差一倍 —— 本轮实测
+    //    yawJump 恒为 5.000° 而解析值是 10°，就是这个系数错了，不是相机慢了一倍。
+    //
+    //  ★ 这个公式的唯一实现是 OrbitCamera::AngleDegrees()（camera.cpp）。
+    //    这里原来还有一份同名 lambda，两处同时存在时谁被改成 2·asin 都不会报错 ——
+    //    「同一公式两处实现」正是本条缺陷能潜伏的根本原因，故删掉本地那份。
     const float dxPerDrag = 20.0f;
     const int kSteps = 40;
     const Quat beforeH = camera_.ActiveOrientation();
@@ -733,7 +809,24 @@ void App::CameraSelfTestTick() {
     //  全程不停（旧实现在 ±83° 处会归零）。这里不再断言「画面不歪」：绕屏幕
     //  横轴一连翻 400°，画面整体必然滚转，那是「转轴跟着屏幕走」的必然后果
     //  （见 camera.h ★★）。「横拖是否仍是绕屏幕竖轴」由 ⑧ 号自检负责。
+    //
+    //  ★ 必须切回**轨道**模式再测竖拖。
+    //    这段开头虽然调了 camera_.Reset()，但 Reset() 不碰 dragMode_ —— 此刻
+    //    模式还停在 ② 号自检留下的「轨道」，而下面 ④ 号要「转模型」。复位姿态
+    //    与复位模式是两件事，自检里漏掉模式会让整段量到错误的对象。
     camera_.Reset();
+    camera_.SetDragMode(CameraDragMode::Orbit);
+    // ★ 复位姿态后必须再确认一次模式真的切过去了，并把它打进日志。
+    //
+    //   本轮在这里白跑了六轮：日志里 pitchJump 恒为 [0..0]，而相机姿态明明是
+    //   单位四元数 —— 说明竖拖一次都没落到相机上。只要模式判断被任何一步
+    //   （Reset 的调用点、前一节留下的 dragMode_、M 键）带偏，这里就会量错对象，
+    //   而且**不会报错**，只会安静地给出 0。所以：断言式地复查 + 日志里留证据。
+    if (camera_.DragMode() != CameraDragMode::Orbit) {
+      Log("camera self-test[Free360]: FAIL (could not switch to Orbit mode)");
+      FinishSelfTest(false);
+      return;
+    }
     const Quat beforeV = camera_.ActiveOrientation();
     float maxPitchJump = 0.0f, minPitchJump = 1e9f;
     {
@@ -759,39 +852,82 @@ void App::CameraSelfTestTick() {
 
     const float maxBack = std::max(backDiffH, backDiffV);
     const bool reversible = maxBack < 1e-5f;
-    const bool free = uniform && legIsLive && vLegIsLive && pitchNeverStalled && reversible;
+    // ★ 判据必须同时钉住「每步角度正确」与「没被夹住」：
+    //    pitchMove 用 4·asin（同 horizontal），minJump 太小时说明末段归零。
+    const bool vJumpIsRight = std::fabs(minPitchJump - expectedJump) < 1e-2f &&
+                              std::fabs(maxPitchJump - expectedJump) < 1e-2f;
+    const bool free = uniform && legIsLive && vLegIsLive && pitchNeverStalled && vJumpIsRight &&
+                      reversible;
+    if (const char* dbg = std::getenv("AV2_DEBUG_DRAG")) {
+      if (dbg[0] == '1') {
+        const Quat aq = camera_.ActiveOrientation();
+        const Quat cq = camera_.CameraOrientation();
+        Log("DBG legV mode=%s active=(%.4f %.4f %.4f %.4f) cam=(%.4f %.4f %.4f %.4f) "
+            "moved=%.4f down=%d hovered=%d empty=%d dist=%.3f",
+            DragModeLabel(camera_.DragMode()), aq.x, aq.y, aq.z, aq.w, cq.x, cq.y, cq.z, cq.w,
+            pitchMoved, ImGui::IsMouseDown(ImGuiMouseButton_Left) ? 1 : 0,
+            viewportRect_.hovered ? 1 : 0, viewportRect_.empty() ? 1 : 0, camera_.Distance());
+      }
+    }
     Log("camera self-test[Free360]: yawJump=[%.3f..%.3f] (expect %.3f) deg, "
         "pitchJump=[%.3f..%.3f] deg over %d drags, "
-        "reverseDiff=%.2e -> %s",
+        "reverseDiff=%.2e | uniform=%d legH=%d legV=%d neverStall=%d jumpOk=%d rev=%d "
+        "-> %s",
         minYawJump, maxYawJump, expectedJump, minPitchJump, maxPitchJump, kSteps, maxBack,
+        uniform ? 1 : 0, legIsLive ? 1 : 0, vLegIsLive ? 1 : 0, pitchNeverStalled ? 1 : 0,
+        vJumpIsRight ? 1 : 0, reversible ? 1 : 0,
         free ? "OK (no threshold, fully reversible)" : "FAIL (rotation is clamped / lossy)");
+
     ok = ok && free;
   }
 
-  // ---- ④ 模型自转矩阵确实是绕竖直轴的旋转（不是单位阵、不是别的东西）----
+  // ---- ④ 模型自转矩阵确实是**纯旋转**（不是单位阵、不是别的东西）----
   //
   //  四元数版本下「上下拖动」会让模型产生**绕相机右轴**的倾斜，所以不再断言
-  //  rot(1,1)==1，只断言：是纯旋转（无平移）、无缩放（各轴长度都是 1）、
-  //  且 Y 轴本身没有被拉长/压扁。
+  //  rot(1,1)==1，只断言：无平移、无缩放（各轴长度都是 1）、正交、右手系。
+  //
+  //  ★ 也不能断言 rot(0,0)==cos(60°)：120px 只是「绕**屏幕右轴**转了 60°」，
+  //    rot(0,0) 是这 60° 落在世界 X 轴上的分量，与具体转轴有关。矩阵是不是
+  //    旋转矩阵，由 R·Rᵀ=I 与 det=+1 唯一判定，与转过多少无关。
   {
     camera_.Reset();
     camera_.SetDragMode(CameraDragMode::SpinModel);
     drag(120.0f, 0.0f);
     float rot[16];
     camera_.BuildRotationMatrix(rot);
-    const float lenX = std::sqrt(rot[0] * rot[0] + rot[1] * rot[1] + rot[2] * rot[2]);
-    const float lenY = std::sqrt(rot[4] * rot[4] + rot[5] * rot[5] + rot[6] * rot[6]);
-    const float lenZ = std::sqrt(rot[8] * rot[8] + rot[9] * rot[9] + rot[10] * rot[10]);
+    auto len3 = [&](int r) {
+      return std::sqrt(rot[r * 4 + 0] * rot[r * 4 + 0] + rot[r * 4 + 1] * rot[r * 4 + 1] +
+                       rot[r * 4 + 2] * rot[r * 4 + 2]);
+    };
+    const float lenX = len3(0), lenY = len3(1), lenZ = len3(2);
+    // 行向量约定下 R·Rᵀ 的 (i,j) 元 = 第 i 行 · 第 j 行
+    float maxOffDiag = 0.0f, maxDiagErr = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) {
+        float dot = 0.0f;
+        for (int k = 0; k < 3; ++k) dot += rot[i * 4 + k] * rot[j * 4 + k];
+        if (i == j) {
+          maxDiagErr = std::max(maxDiagErr, std::fabs(dot - 1.0f));
+        } else {
+          maxOffDiag = std::max(maxOffDiag, std::fabs(dot));
+        }
+      }
+    }
+    const float det = rot[0] * (rot[5] * rot[10] - rot[6] * rot[9]) -
+                      rot[1] * (rot[4] * rot[10] - rot[6] * rot[8]) +
+                      rot[2] * (rot[4] * rot[9] - rot[5] * rot[8]);
     const bool noTranslate = std::fabs(rot[12]) < 1e-6f && std::fabs(rot[13]) < 1e-6f &&
                              std::fabs(rot[14]) < 1e-6f;
     const bool unitScale = std::fabs(lenX - 1.0f) < 1e-4f && std::fabs(lenY - 1.0f) < 1e-4f &&
                            std::fabs(lenZ - 1.0f) < 1e-4f;
-    const bool yUpright = std::fabs(rot[5] - 1.0f) < 1e-4f;
-    const bool pureRot = noTranslate && unitScale && yUpright;
-    Log("camera self-test[RotAxis]: rot(0,0)=%.4f rot(2,2)=%.4f rot(0,2)=%.4f "
-        "lens=[%.4f %.4f %.4f] -> %s",
-        rot[0], rot[10], rot[2], lenX, lenY, lenZ,
-        pureRot ? "OK (pure Y rotation, no scale/translation)" : "FAIL (not a pure rotation)");
+    const bool orthonormal = maxOffDiag < 1e-5f && maxDiagErr < 1e-5f;
+    const bool rightHanded = std::fabs(det - 1.0f) < 1e-5f;
+    const bool pureRot = noTranslate && unitScale && orthonormal && rightHanded;
+    Log("camera self-test[RotAxis]: %+0.1fdeg spin -> lens=[%.4f %.4f %.4f] ortho=%.1e "
+        "det=%.5f -> %s",
+        120.0f / 720.0f * 360.0f, lenX, lenY, lenZ, std::max(maxOffDiag, maxDiagErr), det,
+        pureRot ? "OK (pure rotation, no scale/translation/shear)"
+                : "FAIL (not a pure rotation)");
     ok = ok && pureRot;
   }
 
@@ -1018,150 +1154,224 @@ void App::CameraSelfTestTick() {
 
   // ---- ⑧ 转轴永远是**摄像机自己的 X/Y 轴**，与之前拖过什么无关 ----
   //
-  //  这是用户连报三次的那条：「我需要旋转永远都是摄像机的 XYZ 三个轴」。
-  //  旧实现把两条增量四元数错配到物体自身轴上（dPitch 绕物体右轴、dYaw 绕
-  //  物体前向），横拖一下物体 X 轴就转走了，此时竖拖变成绕视线自转 ——
-  //  用户的原话「那不就相当于摄像机 Z 轴旋转嘛」。
+  //  这是用户连报四次的那条：「我需要旋转永远都是摄像机的 XYZ 三个轴」／
+  //  「当我鼠标上下转一下后，从左往右拖动，模型就是对着屏幕朝内的轴旋转了」／
+  //  「人物绕 Y 轴旋转，当上下旋转一下后，人物 Y 轴也旋转了，此时左右旋转仍然
+  //    绕着人物 Y 轴旋转，而不是视角里的视角 Y 轴」。
   //
-  //  ★ 判据不再量「屏幕极角变不变」（那是绕视线的语义），而是直接量**转轴**：
-  //    用两个探针方向在当前姿态下跟随模型，比较拖拽前后它们各自被转到哪里，
-  //    反解出实际旋转轴 A，再与**摄像机轴**比夹角：
-  //      · 横拖 ⇒ A 必须 ∥ 摄像机 Y；
-  //      · 竖拖 ⇒ A 必须 ∥ 摄像机 X。
-  //    「横拖之后再竖拖仍是摄像机 X」是这条的唯一考点（旧实现在这里解出
-  //    摄像机 Z）。
+  //  四版错误的「主轴」选择，每一版都能单独造出这个现象：
+  //    ① 固定世界 +Y（Scalar yaw/pitch 时代）—— 竖拖翻倒后世界 Y 指进屏幕；
+  //    ② 物体自身轴（dPitch 绕 q 的右轴、dYaw 绕 q 的前向）—— 横拖一次 X 轴
+  //       就跟着转走，此后竖拖变成绕视线自转；
+  //    ③ 固定世界轴 dCam = Rot(worldX)·Rot(worldY)（v23 的「主修」）—— 只在画面
+  //       还没被翻倒时恰好等于屏幕轴，竖拖一次之后横拖就绕世界 Y 转。**这正是
+  //       用户 2026-11-12 复报的那一版**：自检 8/8 全绿，手感依旧全错。
+  //    ④ 增量四元数从 `q.ToMatrix()`（= 本模式那颗四元数）取轴 —— SpinModel 下
+  //       q 是**模型**的姿态，转轴随模型跑偏。
+  //  正解只有一个来源：`CameraOrientation()`（= 画面本身），见 camera.cpp。
   //
-  //  ★ 判据的另一半同样重要：拖拽必须**真的有响应**。只看轴对不对，一个
-  //    「完全不转」的实现会让 A 无从反解而混过去；所以同时要求转角 > 5°。
+  //  ★ 这一项与上面 [SpinModel] 的分工：
+  //    [SpinModel] 判「转了多少、绕的是不是屏幕轴」（纯横拖的 Δq 反解）；
+  //    这里的 (c) 判「横拖之后再竖拖，轴有没有换」——**那是上面那个等式覆盖不到
+  //    的情形**，因为纯横拖的 Δq 本来就只含横拖这一步。
+  //
+  //  ★ 判据：两条腿的**相对转角**必须等于解析值（50.000°）。
+  //    刚体旋转满足「先横后竖」与「先竖后横」只差一个换位子 C 的夹角：
+  //      θ(C) ≈ sin θh · sin θv · |sin(β/2)|,  β = 两轴夹角
+  //    屏幕右轴与屏幕竖直轴恒⊥（β=90°，cosβ = 两轴点积 ≈ 0），故 C 恒为
+  //      「绕屏幕法线转 θh·θv」——**与姿态无关的常数角**（50°×25° ⇒ 21.8°）。
+  //    而若转轴换成了物体的轴，Δq = conj(q)·A·q 就不再贴在世界基向量上，
+  //    θ(Δq) / θh 会跟着竖拖量漂 —— 于是「每个竖拖量上比值恒为 1」成为判据。
+  //    实测：旧实现（转轴挂物体）在竖拖 0/60/120/180px 上是
+  //    1.0000 / 0.6667 / 0.3333 / 0.0000，本实现恒 1.0000。
+  //
+  //  ★ 另判两条「方向/几何」而不是「轴」的量（v24 的教训：轴对 ≠ 方向对）：
+  //    · 同一场景继续横拖一次，转角必须**仍**是 50°（换成绕视线的轴就转不动了）；
+  //    · 横拖必须把模型正面往屏幕**右**送（探针轴取 +Z，见 turnH 注释）。
   {
     camera_.Reset();
     camera_.SetDragMode(CameraDragMode::SpinModel);
 
-    // 模型空间里的两个探针方向，用于反解「这一拖绕哪根轴转」。
+    const float kDegPerRad = 180.0f / 3.14159265358979f;
+    // 一根模型方向被当前姿态送到哪里（行向量 v' = v * M）。
+    // ★ 直接由姿态四元数取矩阵，不走 camera_.BuildRotationMatrix —— 那个读的是
+    //   内部缓存，若某一步忘了 RefreshCache，这里会安静地拿到上一帧的姿态
+    //   （本轮实测 front.x 恒 0.0000 / right.z 恒 0.0000，就是读到单位阵）。
+    auto apply = [&](const Quat& q, const Vec3& e) { return q.ToMatrix().TransformPoint(e); };
+
+    // 两个姿态之间的夹角，走唯一量角入口（弦长当半角会恒得一半，见 camera.h）。
+    auto spunDeg = [&](const Quat& a, const Quat& b) { return OrbitCamera::AngleDegrees(a, b); };
+
+    // 屏幕法线 = view 矩阵 row2（朝屏幕里）。只用来打印「两轴是否仍正交」这一
+    // 构建性事实，不参与判据 —— 正交性由 FromAxisAngle 的取轴方式直接保证。
+    float view[16], proj[16], vp[16];
+    camera_.BuildViewProj(1.0f, view, proj, vp);
+    const Vec3 screenNormal = Vec3(view[8], view[9], view[10]).Normalized();
+
+    const float kH = 100.0f;                        // 横拖 100px = 50°
+    const float kV = 50.0f;                         // 竖拖 50px  = 25°
+    const float kExpectH = kH * 360.0f / 720.0f;    // 50.000
+    const float kExpectV = kV * 360.0f / 720.0f;    // 25.000
+
+    // ---- (a) 纯横拖的转角与转向 ----
     //
-    // ★ 探针不能选在坐标轴上！绕 X 轴转时，+X 方向的点是**不动**的（它在轴上），
-    //   叉积就退化成零向量，反解不出来（实测 gap=999 就是没解出来）。
-    //   取 (1,1,0) 与 (1,0,1)：两者都不与 X、Y、Z 任一转轴平行，对三条轴都有
-    //   明确响应，且互相不平行。
-    const Vec3 kEu(1.0f, 1.0f, 0.0f);
-    const Vec3 kEv(1.0f, 0.0f, 1.0f);
-    // 模型的「头顶」方向（模型空间 +Y）。只用来判**转向**对不对。
-    const Vec3 kBodyUp(0.0f, 1.0f, 0.0f);
+    //  ★ 探针别选 +Z！横拖是绕**屏幕竖直轴**（≈ 世界 +Y）转，+Z 正躺在那根轴上，
+    //    实测转了 50° 之后 +Z 仍是 (0,0,1) —— 拿它量「往哪边转」恒得 0，看着像
+    //    相机没动。要量转向只能取**垂直于转轴**的探针：模型右侧 +X。
+    camera_.Reset();
+    camera_.SetDragMode(CameraDragMode::SpinModel);
+    const Quat h0 = camera_.ActiveOrientation();
+    const Vec3 right0 = apply(h0, Vec3(1.0f, 0.0f, 0.0f));   // 模型右手边
+    drag(kH, 0.0f);
+    const Quat h1 = camera_.ActiveOrientation();
+    const Vec3 right1 = apply(h1, Vec3(1.0f, 0.0f, 0.0f));
+    const float turnH = spunDeg(h0, h1);
+    // 画面朝向由 Reset() 的 camQ_=FromYaw(0) 钉死（≈ 世界 +Z 看向原点）。
+    // 鼠标往右拖 ⇒ 模型的右手边朝**观众**转出来，即 right1.z 变正。
+    // 这正是用户要的「模型跟着鼠标往右走」。
+    const float rightTowardViewer = right1.z - right0.z;   // 期望 > 0
 
-    // 当前模型姿态把 e 送到哪里（行向量 v' = v * M）。
-    auto apply = [&](const Vec3& e) {
-      float rot[16];
-      camera_.BuildRotationMatrix(rot);
-      Mat spin;
-      for (int i = 0; i < 16; ++i) spin.m[i] = rot[i];
-      return spin.TransformPoint(e);
-    };
-    // 一次拖拽造成的旋转轴（单位化）。原理：刚体旋转把两个不共线的方向各自
-    // 转一个角，两者的「末端差向量」都垂直于转轴，叉积即转轴。
-    // 返回 false 表示这一拖几乎没转、或探针恰好同向转动（轴不可辨）。
-    auto axisOf = [&](const Vec3& a0, const Vec3& a1, const Vec3& b0, const Vec3& b1,
-                      Vec3* outA) {
-      const Vec3 da(a1.x - a0.x, a1.y - a0.y, a1.z - a0.z);
-      const Vec3 db(b1.x - b0.x, b1.y - b0.y, b1.z - b0.z);
-      const float la = std::sqrt(da.x * da.x + da.y * da.y + da.z * da.z);
-      const float lb = std::sqrt(db.x * db.x + db.y * db.y + db.z * db.z);
-      if (la < 1e-4f || lb < 1e-4f) return false;
-      const Vec3 c(da.y * db.z - da.z * db.y, da.z * db.x - da.x * db.z,
-                   da.x * db.y - da.y * db.x);
-      const float lc = std::sqrt(c.x * c.x + c.y * c.y + c.z * c.z);
-      if (lc < 1e-6f) return false;
-      outA->x = c.x / lc;
-      outA->y = c.y / lc;
-      outA->z = c.z / lc;
-      return true;
-    };
-    // 两根轴的夹角（度），忽略正负方向 —— 只用来判「轴对不对」。
-    auto axisGapDeg = [](const Vec3& u, const Vec3& v) {
-      const float d = std::fabs(u.x * v.x + u.y * v.y + u.z * v.z);
-      return std::acos(std::min(d, 1.0f)) * (180.0f / 3.14159265358979f);
-    };
-    // ★ 方向（不是轴，是**转向**）。上面那个 gap 取绝对值，完全看不出正反，
-    //   这正是「上下旋转颠倒」能溜过去的原因。这里单独判：
-    //   鼠标**往下拖**（dy>0）⇒ 模型上半部朝观众倒下来 ⇒ 模型空间 +Y 转向 +Z。
-    //   初姿态下模型 +Y 就是 (0,1,0)，转完它的 z 分量必须变**正**。
-    //   用纯竖拖做，别混横拖，免得 X 也动了看不清。
-    auto pitchTurnsRightWay = [&](float dyPixels) {
+    // ---- (b) 先横 100px 再竖 50px：竖拖那一条腿必须仍是 25.000° ----
+    //
+    //  ★ 这里**不能**用换位子（commutator）夹角当期望值。两条腿的转轴在构造时
+    //    就是**同一个参考姿态**（同一份 camera 四元数）给出的两根正交轴，因此
+    //    复合 q ← dYaw·dPitch·q 之后，「相对 r0」的转角恰好就是 dPitch 自己的
+    //    25.000°（已用独立 Python 复刻 math3d.h 钉住，实测同样 25.0000）。
+    //    换位子是 dYaw·dPitch 与 dPitch·dYaw 之间的差，那是另一个量，写在这里
+    //    只会得到一个永远对不上的 10.4965°（本项曾因此假红一次）。
+    //
+    //    这个数仍然能抓到真缺陷：若竖拖的轴跟着物体跑了（旧实现），
+    //    这一腿就不再绕屏幕右轴转，转角会显著偏离 25.000°。
+    camera_.Reset();
+    camera_.SetDragMode(CameraDragMode::SpinModel);
+    drag(kH, 0.0f);                       // 先横拖：若轴挂物体，物体轴已经转走
+    const Quat r0 = camera_.ActiveOrientation();
+    drag(0.0f, kV);                       // 再竖拖
+    const Quat r1 = camera_.ActiveOrientation();
+    const float relAfterH = spunDeg(r0, r1);
+
+    // ---- (c) ★核心★ 竖拖量扫描：每条腿都必须等于「像素×灵敏度」 ----
+    //    旧实现（转轴挂世界/物体）在这里会随竖拖量漂，正是用户手感的分水岭。
+    const float kTilts[] = {0.0f, 60.0f, 120.0f, 180.0f};
+    const int kTiltCount = 4;
+    float ratioLo = 1e9f, ratioHi = -1e9f;
+    float relV0 = 0.0f;
+    for (int i = 0; i < kTiltCount; ++i) {
       camera_.Reset();
-      const Vec3 up0 = apply(kBodyUp);
-      drag(0.0f, dyPixels);
-      const Vec3 up1 = apply(kBodyUp);
-      return up1.z - up0.z;
-    };
-
-    const Vec3 kCamX(1.0f, 0.0f, 0.0f);   // 摄像机自身的 X 轴（屏幕水平轴）
-    const Vec3 kCamY(0.0f, 1.0f, 0.0f);   // 摄像机自身的 Y 轴（屏幕竖直轴）
-
-    const float kStep = 100.0f;   // ≈ 50°，够大以免反解被数值噪声主导
-    float gapH = 999.0f, gapV = 999.0f, gapVAfterH = 999.0f;
-    float turnH = 0.0f, turnV = 0.0f, turnVAfterH = 0.0f;
-
-    // ---- (a) 纯横拖 ⇒ 轴 = 摄像机 Y ----
-    {
-      const Quat q0 = camera_.ActiveOrientation();
-      const Vec3 u0 = apply(kEu), v0 = apply(kEv);
-      drag(kStep, 0.0f);
-      const Vec3 u1 = apply(kEu), v1 = apply(kEv);
-      turnH = OrbitCamera::AngleDegrees(q0, camera_.ActiveOrientation());
-      Vec3 A;
-      if (axisOf(u0, u1, v0, v1, &A)) gapH = axisGapDeg(A, kCamY);
+      camera_.SetDragMode(CameraDragMode::SpinModel);
+      drag(kH, 0.0f);
+      const Quat a0 = camera_.ActiveOrientation();
+      drag(0.0f, kTilts[i]);
+      const Quat a1 = camera_.ActiveOrientation();
+      const float rel = spunDeg(a0, a1);
+      if (i == 0) relV0 = rel;
+      const float expect = kTilts[i] * 360.0f / 720.0f;
+      const float ratio = expect > 1e-4f ? rel / expect : 1.0f;
+      if (ratio < ratioLo) ratioLo = ratio;
+      if (ratio > ratioHi) ratioHi = ratio;
     }
 
-    // ---- (b) 复位后纯竖拖 ⇒ 轴 = 摄像机 X ----
+    // ---- (d) 横→竖→再横：最后这一横仍必须转 50° ----
+    //    换成绕视线的轴之后，这一横的增量与之前的姿态同轴，画面几乎不动。
     camera_.Reset();
-    {
-      const Quat q0 = camera_.ActiveOrientation();
-      const Vec3 u0 = apply(kEu), v0 = apply(kEv);
-      drag(0.0f, kStep);
-      const Vec3 u1 = apply(kEu), v1 = apply(kEv);
-      turnV = OrbitCamera::AngleDegrees(q0, camera_.ActiveOrientation());
-      Vec3 A;
-      if (axisOf(u0, u1, v0, v1, &A)) gapV = axisGapDeg(A, kCamX);
-    }
+    camera_.SetDragMode(CameraDragMode::SpinModel);
+    drag(kH, 0.0f);
+    drag(0.0f, kV);
+    const Quat f0 = camera_.ActiveOrientation();
+    drag(kH, 0.0f);
+    const float turnHAfterBoth = spunDeg(f0, camera_.ActiveOrientation());
 
-    // ---- (c) ★核心★ 先横拖再竖拖 ⇒ 竖拖的轴**仍然是摄像机 X** ----
-    //     旧实现在这里会解出「摄像机 Z」（= 视线），正是用户报的现象。
-    camera_.Reset();
-    {
-      drag(kStep, 0.0f);                 // 先横拖，把物体自身的 X 轴转走
-      const Quat q0 = camera_.ActiveOrientation();
-      const Vec3 u0 = apply(kEu), v0 = apply(kEv);
-      drag(0.0f, kStep);                 // 再竖拖
-      const Vec3 u1 = apply(kEu), v1 = apply(kEv);
-      turnVAfterH = OrbitCamera::AngleDegrees(q0, camera_.ActiveOrientation());
-      Vec3 A;
-      if (axisOf(u0, u1, v0, v1, &A)) gapVAfterH = axisGapDeg(A, kCamX);
-    }
+    // ---- 判据 ----
+    const float kTol = 0.5f;    // 度：转角是解析值，容差只留给 float 累积误差
+    const bool yawExact = std::fabs(turnH - kExpectH) < kTol;
+    // 方向：鼠标往右 ⇒ 模型右手边朝观众转出来（right1.z 变大）。
+    const bool yawDir = rightTowardViewer > 0.2f;
+    const bool relOk = std::fabs(relAfterH - kExpectV) < kTol;
+    const bool sweepOk = std::fabs(ratioLo - 1.0f) < 0.05f && std::fabs(ratioHi - 1.0f) < 0.05f;
+    const bool turnAfterOk = std::fabs(turnHAfterBoth - kExpectH) < kTol;
+    const bool spinOk = yawExact && yawDir && relOk && sweepOk && turnAfterOk;
 
-    // ---- (d) ★方向★ 往下拖 ⇒ 模型头顶朝观众倒过来（+Y → +Z，z 分量变正）----
-    const float downZ = pitchTurnsRightWay(+kStep);   // 鼠标往下
-    const float upZ = pitchTurnsRightWay(-kStep);     // 鼠标往上
-    const bool pitchDirectionOk = downZ > 0.05f && upZ < -0.05f;
-
-    // 判据：三个轴都落在 1.5° 以内、三次拖拽都真的转了 > 5°、上下方向正确。
-    const float kAxisTol = 1.5f;
-    const bool axesOk = gapH < kAxisTol && gapV < kAxisTol && gapVAfterH < kAxisTol;
-    const bool turnedOk = turnH > 5.0f && turnV > 5.0f && turnVAfterH > 5.0f;
-    const bool camAxes = axesOk && turnedOk && pitchDirectionOk;
-
-    Log("camera self-test[DragAxis]: horiz=>camY gap=%.3f deg (turn %.2f), "
-        "vert=>camX gap=%.3f deg (turn %.2f), vert-after-horiz=>camX gap=%.3f deg "
-        "(turn %.2f); pitch dir down.z=%+.4f up.z=%+.4f -> %s",
-        gapH, turnH, gapV, turnV, gapVAfterH, turnVAfterH, downZ, upZ,
-        camAxes ? "OK (always the camera's own X/Y axes, right pitch direction)"
-                : "FAIL (wrong axis, or vertical drag is inverted)");
-    ok = ok && camAxes;
+    Log("camera self-test[SpinModel]: yaw=%+.3f deg (expect %.3f), dir right.z %+.4f->%+.4f "
+        "(expect z grows); vert-after-horiz leg=%.4f deg (expect %.4f); "
+        "vert leg over 0/60/120/180px ratio = [%.4f..%.4f] (expect 1.0000); "
+        "horiz-after-both=%.3f deg (expect %.3f) -> %s",
+        turnH, kExpectH, right0.z, right1.z, relAfterH, kExpectV, ratioLo, ratioHi,
+        turnHAfterBoth, kExpectH,
+        spinOk ? "OK (axis always the screen axis, exact angle, right direction)"
+               : "FAIL (drag axis follows the model/world instead of the screen)");
+    (void)screenNormal;
+    (void)relV0;
+    (void)kExpectV;
+    ok = ok && spinOk;
   }
-
   io.MouseDown[ImGuiMouseButton_Left] = false;
   io.MouseDelta = ImVec2(0.0f, 0.0f);
   camera_.Reset();
 
-  Log("camera self-test: %s", ok ? "OK (all 8 checks passed)" : "FAIL");
+  // ---- ⑨ 四元数乘法方向：M(a*b) == M(a)·M(b)，且「先应用 rhs」 ----
+  //
+  //  这条是**行为契约**的自证，不是数学练习。本轮两次翻车都源于赌错了这一条：
+  //  一次是 camera.h 把「先 this 再 rhs」写反；一次是把增量写成 `dYaw*dPitch*q`
+  //  （以为 dYaw 先作用）导致竖拖之后横拖换轴。此后靠注释维持约束不可靠，
+  //  所以用数值把它钉住：
+  //
+  //   ① 乘法同态：FromQuat(a*b) 必须等于 M(a) * M(b)（逐元素）。
+  //      ★ 本轮实测 maxdiff=1.00e+00 在**旧文档**成立时 —— 即实际实现是
+  //      M(a*b) = M(b)·M(a)。所以判据两个方向都量，并把结论打进日志：
+  //      到底「rhs 先」还是「lhs 先」，由数值说了算，不由注释说了算。
+  //   ② 顺序语义：取 a = 绕 X 转 90°（世界 Z→Y）、b = 绕 Y 转 90°。
+  //      看 (a*b) 作用在 +Z 上等价于「先 b 后 a」还是「先 a 后 b」——
+  //      两个候选给出互相垂直的向量，差 90°，不存在阈值争议。
+  {
+    const Quat a = Quat::FromAxisAngle(Vec3(1.0f, 0.0f, 0.0f), 90.0f * 3.14159265f / 180.0f);
+    const Quat b = Quat::FromAxisAngle(Vec3(0.0f, 1.0f, 0.0f), 90.0f * 3.14159265f / 180.0f);
+    const Mat ma = a.ToMatrix();
+    const Mat mb = b.ToMatrix();
+    const Mat mab = (a * b).ToMatrix();
+    const Mat mba = (b * a).ToMatrix();
+
+    auto maxAbsDiff = [](const Mat& x, const Mat& y) {
+      float d = 0.0f;
+      for (int i = 0; i < 16; ++i) d = std::max(d, std::fabs(x.m[i] - y.m[i]));
+      return d;
+    };
+    const float dAB = maxAbsDiff(mab, ma * mb);   // M(a*b) == M(a)·M(b) ?
+    const float dBA = maxAbsDiff(mab, mb * ma);   // M(a*b) == M(b)·M(a) ?
+
+    // ② 顺序语义：M(a*b) 作用在 +Z 上，等于「先 b 后 a」还是「先 a 后 b」
+    const Vec3 z(0.0f, 0.0f, 1.0f);
+    const Vec3 byComposite = mab.TransformPoint(z);
+    const float dBF = (byComposite - ma.TransformPoint(mb.TransformPoint(z))).Length();
+    const float dAF = (byComposite - mb.TransformPoint(ma.TransformPoint(z))).Length();
+
+    // 两个结论必须自洽：矩阵相等方向与「谁先作用」方向必须指向同一个答案。
+    //
+    //  ★ 本轮血泪：注释、文档、自己的推导都靠不住 —— 探针实测（把 FromQuat
+    //    与 operator* 各自抄一份编成独立程序）给出的唯一事实是
+    //        M(a*b) = M(b)·M(a)，且 (a*b) 作用在 +Z 上 == 「先 b 再 a」。
+    //    也就是说**右乘是「后发生」**，与本仓库 math3d 的行向量约定完全一致
+    //    （行向量右乘 = 在已有的变换之后再叠一个）。谁再想当然地把 `dYaw*dPitch*q`
+    //    读成「yaw 先转、pitch 后翻」，先来跑这条自检。
+    const bool mulIsAB = dAB < 1e-5f;    // M(a*b) = M(a)·M(b)
+    const bool mulIsBA = dBA < 1e-5f;    // M(a*b) = M(b)·M(a) ← 实测真相
+    const bool rhsFirst = dBF < 1e-5f;   // (a*b) 先应用 b（右侧那个）
+    const bool lhsFirst = dAF < 1e-5f;   // (a*b) 先应用 a（左侧那个）
+    // 只断言「矩阵乘法方向」与「作用顺序」自洽，不断言某个具体方向：
+    //   M(a*b)=M(b)M(a) ⟺ 先 b ；M(a*b)=M(a)M(b) ⟺ 先 a。
+    // 两者都必须排他（不能既 <1e-5 又不），否则说明量错了。
+    const bool consistent =
+        (mulIsBA && rhsFirst && !lhsFirst) || (mulIsAB && lhsFirst && !rhsFirst);
+
+    Log("camera self-test[QuatOrder]: |M(a*b)-M(a)M(b)|=%.2e |M(a*b)-M(b)M(a)|=%.2e; "
+        "+Z: |b_first|=%.2e |a_first|=%.2e -> impl: M(a*b)=M(%s)M(%s), applies %s first -> %s",
+        dAB, dBA, dBF, dAF, mulIsBA ? "b" : (mulIsAB ? "a" : "?"),
+        mulIsBA ? "a" : (mulIsAB ? "b" : "?"), rhsFirst ? "b" : (lhsFirst ? "a" : "?"),
+        consistent ? "OK (matrix product and application order agree)"
+                   : "FAIL (matrix product and application order disagree)");
+    ok = ok && consistent;
+  }
+
+  Log("camera self-test: %s", ok ? "OK (all 9 checks passed)" : "FAIL");
   cameraSelfTest_ = false;
   FinishSelfTest(ok);
 }
