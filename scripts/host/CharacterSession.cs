@@ -137,6 +137,8 @@ public sealed class CharacterSession : IDisposable
     private Query _appearanceQuery = null!;
     private WarningEventSink? _eventSink;
     private TopDownCameraRig? _cameraRig;
+    /// <summary>俯视跟随相机是否被外部停用（调试自由漫游 / 过场 / 截图）。见 <see cref="SuspendFollowCamera"/>。</summary>
+    private bool _followCameraSuspended;
     /// <summary>下一帧把相机硬贴到玩家身上（一次性；见 <see cref="SnapCameraToPlayer"/>）。</summary>
     private bool _snapCameraOnce;
     private ActorViewDirector? _viewDirector;
@@ -717,7 +719,8 @@ public sealed class CharacterSession : IDisposable
         Godot.Vector3 playerPos = ToGodot(PlayerPosition());
 
         // ⑤ 相机：跟玩家；玩家还没出生时跟出生点（避免第一帧相机在地图外）。
-        if (_cameraRig is not null)
+        //    ★ 被外部停用时整段跳过：否则每帧又把相机拽回俯视，外部接管等于没接管。
+        if (_cameraRig is not null && !_followCameraSuspended)
         {
             Godot.Vector3 aimDir = _cursorAim is not null ? _cursorAim.AimDirection : Godot.Vector3.Forward;
             if (_snapCameraOnce)
@@ -947,6 +950,44 @@ public sealed class CharacterSession : IDisposable
     /// </summary>
     public TopDownCameraRig? CameraRigForProbe => _cameraRig;
 
+    /// <summary>
+    /// 停掉会话自己的俯视跟随相机，把镜头控制权交出去（调试自由漫游 / 过场 / 截图用）。
+    /// <para>
+    /// <b>为什么必须显式停</b>：<see cref="Tick"/> 每帧都会 <c>_cameraRig.Tick(...)</c> 把相机摆回
+    /// "玩家身后俯视"。外部接管相机却不停这一套，表现就是「按了 WASD，画面纹丝不动」——
+    /// 输入、技能、ECS 全对，只有结果不对，是最难查的一类静默失效。
+    /// </para>
+    /// <para>
+    /// 停掉的是<b>这一套装置</b>，不是整个会话：人物照常移动、开火、结算，只是不再被镜头跟着。
+    /// 恢复时调用 <see cref="ResumeFollowCamera"/>（会先 Snap 一次，避免相机从旧位置慢慢飘过来）。
+    /// </para>
+    /// </summary>
+    /// <param name="reason">停用原因（写进日志，事后能查出"是谁把相机抢走了"）。</param>
+    public void SuspendFollowCamera(string reason)
+    {
+        if (_cameraRig is null || _followCameraSuspended)
+        {
+            return;
+        }
+        _followCameraSuspended = true;
+        GD.Print("[Hero] 俯视跟随相机已停用：", reason);
+    }
+
+    /// <summary>恢复会话自己的俯视跟随相机（并立刻 Snap 到玩家身上）。</summary>
+    public void ResumeFollowCamera()
+    {
+        if (_cameraRig is null || !_followCameraSuspended)
+        {
+            return;
+        }
+        _followCameraSuspended = false;
+        _snapCameraOnce = true;
+        GD.Print("[Hero] 俯视跟随相机已恢复。");
+    }
+
+    /// <summary>俯视跟随相机当前是否被外部停用。</summary>
+    public bool IsFollowCameraSuspended => _followCameraSuspended;
+
     private void OnWorldPointChanged(Godot.Vector3 point)
     {
         // 鼠标世界点由 CursorAimInputSource 提供，AimTarget 组件由 AimAtCursorSystem 消费；
@@ -979,17 +1020,22 @@ public sealed class CharacterSession : IDisposable
             }
         }
 
-        SkillLoadout? built = _skillSet.Build(loadoutId, rows, out List<int> skipped);
+        SkillLoadout? built = _skillSet.BuildWithReport(
+            loadoutId, rows, out List<int> skippedSlots, out List<int> placeholderSlots);
         if (built is null)
         {
             GD.PushWarning("[Hero] 技能包 ", loadoutId, " 没有任何可用技能。");
             return new SkillLoadout(loadoutId);
         }
 
-        if (skipped.Count > 0)
+        // ★ 「槽位非法」与「种类未实现」是两件完全不同的事，必须分开报：
+        //   前者是数据/解析错（槽位号越界，能打到就是数据坏了），后者是**玩法还没做**（数据完全合法）。
+        //   以前两者共用一个 skipped 列表，日志写的是「跳过了 3 行（槽位非法）：1201,1304,1401」，
+        //   而那三行槽位 3/4/5 完全合法 —— 于是排查方向被日志引得去改表，而真因是技能没实现。
+        if (skippedSlots.Count > 0)
         {
-            GD.PushWarning("[Hero] 技能包 ", loadoutId, " 跳过了 ", skipped.Count,
-                " 行（槽位非法）：", string.Join(",", skipped));
+            GD.PushWarning("[Hero] 技能包 ", loadoutId, " 跳过了 ", skippedSlots.Count,
+                " 行（槽位号非法，行没能进技能包）：", string.Join(",", skippedSlots));
         }
 
         // ★ 2026-11-11（t7 复核）：这里以前把「五槽里有几槽非空」报成「实例化了 N 个真技能」。
@@ -1002,7 +1048,8 @@ public sealed class CharacterSession : IDisposable
         if (placeholderSkills > 0)
         {
             GD.PushWarning("[Hero] 技能包 ", loadoutId, " 有 ", placeholderSkills,
-                " 个占位技能（行存在但 kind 未实现，施放是空操作）：", DescribePlaceholderSlots(built));
+                " 个占位技能（行存在、槽位合法，但 kind 还没实现，施放是空操作）：槽位 ",
+                string.Join(",", placeholderSlots));
         }
 
         GD.Print("[Hero] 技能包 ", loadoutId, " 实例化了 ", realSkills, " 个真技能 + ",
