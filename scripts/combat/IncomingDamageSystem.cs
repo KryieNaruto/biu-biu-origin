@@ -26,6 +26,7 @@ namespace Game.Combat;
 /// </summary>
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
 [UpdateBefore(typeof(HitDetectionSystem))]
+[Module("fire_primary")]
 public sealed class IncomingDamageSystem : SystemBase
 {
     private Query _query = null!;

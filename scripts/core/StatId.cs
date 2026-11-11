@@ -199,6 +199,13 @@ public enum StatId : ushort
 
     /// <summary>冲刺持续时间（秒）：这段时间内速度被强制为冲刺速度，与普通移动意图无关。</summary>
     DashDuration = 1056,
+
+    // ★ 2026-11-11（ARCH §26.10 OQ-3，captain 批准）：受击闪白时长。
+    //   为什么必须是一个**显式的数值**而不是靠 0 兜底：`IncomingDamage.FlashDuration = 0` 是一个
+    //   合法且有意义的取值（"这套数据不做闪白"），用它兼做"没配"会让两种语义永久同义 —— 红线 15。
+    //   落在追加区（≥1000），只加不改。
+    /// <summary>受击闪白时长（秒；0 = 本实体不闪白）。表现层读它做材质渐变，逻辑层不解释。</summary>
+    HitFlashDuration = 1057,
 }
 
 /// <summary><see cref="StatId"/> 的号段查询：给数据生成器与单测做构建期校验用。</summary>

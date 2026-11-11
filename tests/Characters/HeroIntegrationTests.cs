@@ -170,6 +170,8 @@ namespace BiuBiuOrigin.Tests.Characters
 
                 // 第一帧 dt=0：只做装配，不推进物理。
                 Pipeline.Execute(0f);
+                // 帧末提交：装配走 CapabilityAssembler（World.Commands），与宿主一样要靠 Flush 才落地。
+                World.Commands.Flush();
 
                 Assert.AreEqual(1, assembly.Assembled, $"'{variantId}' 必须被装配出一个实体");
                 Hero = assembly.LastAssembled[0];
@@ -232,6 +234,9 @@ namespace BiuBiuOrigin.Tests.Characters
                 for (int f = 0; f < frames; f++)
                 {
                     Pipeline.Execute(Dt);
+                    // 帧末提交：宿主的 FixedFramePipeline 每帧都会做这一步；
+                    // 纯管线用例不模拟它，就会看到"实体号已预留、组件尚未写入"的中间态。
+                    World.Commands.Flush();
                 }
             }
 

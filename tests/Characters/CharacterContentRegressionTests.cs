@@ -181,6 +181,8 @@ namespace BiuBiuOrigin.Tests.Characters
             ActorDefinition hero = Content.Definitions.Get(Content.Definitions.SlotOf("player_hero"))!;
             queue.Enqueue(new ActorSpawnRequest(Content.Definitions.SlotOf("player_hero"), System.Numerics.Vector3.Zero));
             pipeline.Execute(0f);
+            // ★ 2026-11-11（ARCH §26.3）：装配走 CapabilityAssembler → World.Commands，实体要帧末提交才落地。
+            world.Commands.Flush();
 
             Assert.AreEqual(1, assembly.Assembled, "应当装配出一个玩家");
             Entity entity = assembly.LastAssembled[0];

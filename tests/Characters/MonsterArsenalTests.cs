@@ -335,6 +335,9 @@ namespace BiuBiuOrigin.Tests.Characters
             queue.Enqueue(new ActorSpawnRequest(heroSlot, Vector3.Zero));
             queue.Enqueue(new ActorSpawnRequest(monsterSlot, new Vector3(6f, 0f, 0f)));
             pipeline.Execute(0f);
+            // ★ 2026-11-11（ARCH §26.3）：装配走 CapabilityAssembler → World.Commands，
+            //   实体要等帧末提交才落地（宿主的 FixedFramePipeline 每帧都做这一步）。
+            world.Commands.Flush();
 
             Assert.AreEqual(2, assembly.Assembled, "英雄与怪物必须都装配出实体");
             Assert.AreEqual(0, assembly.WeaponSourceMissingCount,

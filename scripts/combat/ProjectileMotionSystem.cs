@@ -32,6 +32,7 @@ namespace Game.Combat;
 /// </para>
 /// </summary>
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
+[Module("fire_primary")]
 public sealed class ProjectileMotionSystem : SystemBase
 {
     private readonly ContentIndex _index;

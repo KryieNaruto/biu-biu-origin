@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Game.Actor;
 using Game.Combat;
+using Game.Combat.Factory;
 using Game.Core;
 using Game.Core.Actors;
 using Game.Core.Ecs;
@@ -9,6 +10,7 @@ using Game.Core.Handles;
 using Game.Core.Randomness;
 using Game.Core.Skills;
 using Game.Data;
+using Game.Data.Content;
 using Game.Host.Bridge;
 using Game.Host.Composition;
 using Game.Host.Control;
@@ -72,6 +74,22 @@ public sealed class CharacterSession : IDisposable
     private IncomingDamageSystem? _incomingDamage;
     private DamageResolutionSystem? _damageResolution;
     private LifespanSystem? _lifespan;
+
+    /// <summary>
+    /// combat 内容首帧解析的确定性随机种子（结构性常量，不是玩法数值）。
+    /// <para>为什么是常量而不是 <c>Time.GetTicksUsec()</c>：战斗内容的规则值（<c>rand:</c>）必须可回放，
+    /// 而"这次运行抽到了哪个数"不该随启动时刻变化（ARCH §10 R9：同 seed 同结果）。</para>
+    /// </summary>
+    private const int CombatContentSeed = 0x0C0B47; // arch-ok: 确定性随机种子（结构性常量），不是玩法数值
+
+    /// <summary>子弹推进（仅在注入了 combat 内容源时注册；见 Install 的 ⑤）。</summary>
+    private ProjectileMotionSystem? _projectileMotion;
+
+    /// <summary>
+    /// combat 内容源（<c>combat.xlsx</c> → <c>ContentIndex</c>）。<c>null</c> = 本会话没有 combat 内容，
+    /// 子弹不会推进（会在 Build 之前打一次警告，**不静默**）。
+    /// </summary>
+    private readonly ContentSet? _combatContent;
     private DashSystem? _dashSystem;
     private MoveAimSystem? _moveAim;
     private AimAtCursorSystem? _aimAtCursor;
@@ -125,6 +143,14 @@ public sealed class CharacterSession : IDisposable
     /// 训练房这类「相机由场景自己摆在 .tscn 里」的场景传 <c>false</c>，否则相机会被装置接管、
     /// 场景里那把相机形同虚设（且视角突然变成跟随视角）。
     /// </param>
+    /// <param name="combatContent">
+    /// combat 内容源（<c>combat.xlsx</c> → <see cref="ContentSet"/>）。**可选**：
+    /// 传了 → 注册子弹推进系统（走真实契约路径）；没传 → 不注册并在 Build 前显式告警。
+    /// <para>
+    /// <b>为什么是可选而不是必填</b>：纯逻辑测试与"不射击的变体"不需要 combat 内容；
+    /// 但<b>绝不会</b>因为没传就静默少一个系统 —— 那正是本轮缺陷的形状（系统没装上，却没人知道）。
+    /// </para>
+    /// </param>
     public CharacterSession(
         Node3D owner,
         World world,
@@ -136,13 +162,15 @@ public sealed class CharacterSession : IDisposable
         WorldHostOptions? worldOptions = null,
         GameViewOptions? viewOptions = null,
         bool enableHud = true,
-        bool enableCamera = true)
+        bool enableCamera = true,
+        ContentSet? combatContent = null)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _world = world ?? throw new ArgumentNullException(nameof(world));
         _content = content ?? throw new ArgumentNullException(nameof(content));
         _viewOptions = viewOptions ?? new GameViewOptions();
         _assembly = _content.Assemblies.Get(variantId);
+        _combatContent = combatContent;
         SpawnPosition = spawnPosition;
 
         // ① 属性表：装配期把"折叠后的最终属性"缓存起来，HUD 与技能门控都读它（运行期零查表）。
@@ -402,6 +430,10 @@ public sealed class CharacterSession : IDisposable
         //    现在只剩 ProjectileMotionSystem 一条，且它读的是能力组合后统一的那套组件。
         //    ★ 帧内顺序（§26.4）：IncomingDamage（递减无敌帧/闪白）→ HitDetection（几何）→ DamageResolution（扣血置死）。
         //    ImpactEventSystem 在 Update 组，是 HitBuffer 的最后一个消费者，由它负责清空。
+        //
+        //    ★ 2026-11-11（captain 阻断裁定 1/3）：每个进 AddModule 的系统都**必须**带
+        //    `[Module("fire_primary")]`，否则管线 Build 时抛「没有声明模块」。缺的是 IncomingDamage /
+        //    DamageResolution / ProjectileMotion 三个 —— 已补齐（见各自的特性）。
         if (modules.Contains(CharacterModules.Fire))
         {
             HitBuffer hits = new HitBuffer();
@@ -415,12 +447,36 @@ public sealed class CharacterSession : IDisposable
                 _hitDetection,
                 _damageResolution,
                 _impacts);
+
+            // ★ 子弹推进需要**内容契约**（到期后派生什么、运动模式来自哪一行）。
+            //   没有内容源就不注册，并**显式告警** —— 绝不静默少一个系统（那正是本轮缺陷的形状）。
+            if (_combatContent is not null)
+            {
+                ContentRegistry registry = new ContentRegistry(_combatContent.Index);
+                // 战斗内容求值用的随机源：与会话同一个（同 seed 同结果，R9）。
+                // 现阶段只有"契约里的 rand: 规则值"会用到它；用确定性源而不是 system random。
+                IRandomProvider combatRandom = new DeterministicRandom(CombatContentSeed);
+                ContentSpawner spawner = new ContentSpawner(world, _combatContent.Index, combatRandom);
+                EcsObjectFactory factory = new EcsObjectFactory(spawner, _combatContent.Index, registry, combatRandom);
+                _projectileMotion = new ProjectileMotionSystem(_combatContent.Index, factory);
+                pipeline.AddModule(CharacterModules.Fire, _projectileMotion);
+            }
+            else
+            {
+                GD.PushWarning(
+                    "[Combat] 没有 combat 内容源（combat.xlsx → ContentIndex）：",
+                    "ProjectileMotionSystem 未注册，子弹不会飞、也不会到期 —— 射击闭环不成立。");
+            }
         }
 
         // ⑤b 寿命：Lifespan 的唯一递减方（子弹射程到期 / 特效播完都靠它置死）。
-        //     **无条件注册**（与 DashSystem 同理）：没有 Lifespan 组件的世界它纯空转。
+        //     ★ 2026-11-11（captain 裁定 2）：**无条件注册、且不挂任何模块**。
+        //     它的语义是「所有非持久实体都会老化」（§26.2.2），不是射击能力：
+        //     没有 Fire 模块的变体（纯摆件 / 近战 / UI 预览）照样要有效果流失效。
+        //     它自己会在查询里筛掉没有 Lifespan 的实体，对不射击的变体是纯空转。
+        //     （搬迁前这里写的是"无条件注册"却传了 Fire 模块 —— 注释与行为不一致，本身就是缺陷。）
         _lifespan = new LifespanSystem();
-        pipeline.AddModule(CharacterModules.Fire, _lifespan);
+        pipeline.Add(_lifespan, CharacterSessionRail.Fixed);
 
         // ⑤ 冲刺：把 DashState 翻译成 Velocity。
         //    **无条件注册**，不挂 CharacterModules：DashSystem 只在实体身上真有 DashState 时才做事
@@ -1417,6 +1473,16 @@ internal static class CharacterSessionRail
 
     /// <summary>技能施放（Update）。</summary>
     public const int Skill = 22; // arch-ok: 管线次序号（结构性常量）
+
+    /// <summary>
+    /// 固定步长脊线（不挂模块的系统统一从这里排）：受击/命中/结算/弹道/寿命都在 FixedUpdate 组。
+    /// <para>
+    /// 这些系统**不该**挂进 <c>fire_primary</c> 模块的次序里，因为它们之间的先后由
+    /// <c>[UpdateBefore]</c> / <c>[UpdateAfter]</c> 的拓扑排序决定（那是契约的一部分，见 §26.4），
+    /// 而不是由"谁先 Add"决定。
+    /// </para>
+    /// </summary>
+    public const int Fixed = 30; // arch-ok: 管线次序号（结构性常量，不是玩法数值）
 }
 
 /// <summary>本变体需要的模块 id（与数据层 <c>CharacterContentSet</c> 里声明的字符串一致）。</summary>

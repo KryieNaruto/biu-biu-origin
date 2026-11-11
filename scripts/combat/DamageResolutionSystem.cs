@@ -35,6 +35,7 @@ namespace Game.Combat;
 /// </summary>
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
 [UpdateAfter(typeof(HitDetectionSystem))]
+[Module("fire_primary")]
 public sealed class DamageResolutionSystem : SystemBase
 {
     private readonly HitBuffer _hits;

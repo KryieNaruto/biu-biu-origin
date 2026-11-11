@@ -124,6 +124,8 @@ namespace BiuBiuOrigin.Tests.Determinism
             pipeline.Build();
 
             pipeline.Execute(0f);
+            // ★ 2026-11-11（ARCH §26.3）：装配走 CapabilityAssembler → World.Commands，实体要帧末提交才落地。
+            world.Commands.Flush();
             Assert.AreEqual(1, assembly.Assembled, $"'{variantId}' 必须被装配出来（确定性用例的前提）");
             Entity hero = assembly.LastAssembled[0];
 
@@ -246,6 +248,8 @@ namespace BiuBiuOrigin.Tests.Determinism
             pipeline.Add(new MovementSystem(), 300);
             pipeline.Build();
             pipeline.Execute(0f);
+            // ★ 2026-11-11（ARCH §26.3）：装配走 CapabilityAssembler → World.Commands，实体要帧末提交才落地。
+            world.Commands.Flush();
             Entity hero = assembly.LastAssembled[0];
             CharacterVariantSpec row = content.Assemblies.Get(variantId).Variant;
             views[hero] = content.StatPacks.Compose(new StatPackageIds(row.BasePackageId, growth: row.GrowthPackageId));

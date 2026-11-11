@@ -34,11 +34,17 @@ public struct SpawnInit
     /// <summary>线速度 / 角速度（仅 <see cref="Capability.Mover"/>）。</summary>
     public Velocity Velocity;
 
+    /// <summary>移动意图（仅 <see cref="Capability.Mover"/>）：WASD / AI 决策的落点，由 MoveAimSystem 读成速度。</summary>
+    public MoveIntent Move;
+
     /// <summary>瞄准目标（仅 <see cref="Capability.Aimer"/>）。</summary>
     public AimTarget Aim;
 
     /// <summary>武器运行时（仅 <see cref="Capability.Firers"/>）。</summary>
     public WeaponState Weapon;
+
+    /// <summary>武器数值快照（仅 <see cref="Capability.Firers"/>）：装配期中间产物，射击技能当前直接读它。</summary>
+    public WeaponStats WeaponStats;
 
     /// <summary>枪口参数（仅 <see cref="Capability.MuzzleLaunch"/>）。</summary>
     public MuzzleLaunch Muzzle;
@@ -79,8 +85,14 @@ public struct SpawnInit
     /// <summary>角色身份（仅 <see cref="Capability.SkillCaster"/> / <see cref="Capability.Affiliation"/> 的一侧）。</summary>
     public ActorIdentity Identity;
 
+    /// <summary>装配来源（仅 <see cref="Capability.SkillCaster"/>）：装配清单槽位 + 变体号。</summary>
+    public ActorTag Tag;
+
     /// <summary>数值包槽位（仅 <see cref="Capability.Affiliation"/>）。</summary>
     public StatLayerSlots Stats;
+
+    /// <summary>法力（仅 <see cref="Capability.Affiliation"/>）：技能消耗的读数来源。</summary>
+    public Mana Mana;
 
     /// <summary>
     /// **谁造了它**（写进 <see cref="SpawnTrace.Source"/>）：子弹 = 射手，特效 = 触发者，
@@ -346,10 +358,14 @@ public sealed class CapabilityAssembler
         {
             // Team 由 Presence 写一次即可；Affiliation 额外带来数值包槽位。
             commands.Set(entity, init.Stats);
+            // Mana 跟 Affiliation 一起声明：技能门控要读它（见 CapabilitySets 的 Affiliation 行）。
+            commands.Set(entity, init.Mana);
         }
         if (capabilities.Has(Capability.Mover))
         {
             commands.Set(entity, init.Velocity);
+            // MoveIntent 与 Velocity 同属移动栈（见 CapabilitySets 的 Mover 行）：意图是输入，速度是结果。
+            commands.Set(entity, init.Move);
         }
         if (capabilities.Has(Capability.Aimer))
         {
@@ -358,6 +374,7 @@ public sealed class CapabilityAssembler
         if (capabilities.Has(Capability.Firers))
         {
             commands.Set(entity, init.Weapon);
+            commands.Set(entity, init.WeaponStats);
         }
         if (capabilities.Has(Capability.MuzzleLaunch))
         {
@@ -397,6 +414,8 @@ public sealed class CapabilityAssembler
             commands.Set(entity, init.Skill);
             // ActorIdentity 是"我是谁"（定义槽位/控制方案/五层包槽位），技能门控与 HUD 都要它。
             commands.Set(entity, init.Identity);
+            // ActorTag 是"我从哪份装配清单的哪个变体来"（HUD 小字、批量回收、夺舍归组）。
+            commands.Set(entity, init.Tag);
         }
     }
 

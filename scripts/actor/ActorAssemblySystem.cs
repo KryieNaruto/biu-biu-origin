@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Game.Combat;
+using Game.Combat.Factory;
 using Game.Core;
 using Game.Core.Actors;
 using Game.Core.Ecs;
@@ -200,6 +202,12 @@ public sealed class ActorAssemblySystem : SystemBase
     private readonly ActorSpawnQueue _queue;
 
     /// <summary>
+    /// 能力装配器（**唯一造实体入口**，ARCH §26.3）。延迟到 <see cref="OnInitialize"/> 建：
+    /// 它需要一个 <see cref="World"/>，而世界是在系统被挂进管线之后才注入的。
+    /// </summary>
+    private CapabilityAssembler? _assembler;
+
+    /// <summary>
     /// 出生帧意图源（可选）：生成时给新实体补一次意图，避免"按着键生成的实体在出生帧不响应"。
     /// <c>null</c> = 不补（纯逻辑测试或没有输入层的场景），下一帧起由意图系统正常采集。
     /// </summary>
@@ -276,6 +284,8 @@ public sealed class ActorAssemblySystem : SystemBase
     /// <inheritdoc />
     protected override void OnExecute(float deltaTime)
     {
+        // 懒初始化：装配器需要目标世界，而世界在系统挂进管线之后才注入（构造期还没有）。
+        _assembler ??= new CapabilityAssembler(World);
         Assembled = 0;
         Skipped = 0;
         _lastAssembled.Clear();
@@ -320,159 +330,183 @@ public sealed class ActorAssemblySystem : SystemBase
         float manaMax = stats.Get(StatId.ManaMax);
         TeamId team = request.TeamOverride ?? def.DefaultTeam;
 
-        // 组件清单显式列出（内核只提供 ≤3 元泛型重载，一次原型查找完成 —— 比逐条 Set 少 n-1 次原型迁移）。
-        var components = new List<ComponentType>(16) // arch-ok: 容量提示不是玩法数值
+        // ── 武器：生成请求优先（刷怪表/掉落/夺舍当场指定），否则按定义查表 ──
+        // 有枪的角色多一整套"开火"能力（Firers + MuzzleLaunch），没有枪的只有 Actor 组合位。
+        // 这样"有没有武器"由**能力位**表达，而不是先造一个无枪实体再 Set 补组件（那是 6~7 次原型迁移）。
+        WeaponStats weapon = default;
+        bool hasWeapon = request.WeaponOverride.HasValue
+            || (_weapons is not null && _weapons.TryResolve(request.DefinitionSlot, out weapon));
+        if (request.WeaponOverride.HasValue)
         {
-            World.Register<Transform3>(),
-            World.Register<Velocity>(),
-            World.Register<Team>(),
-            World.Register<Health>(),
-            World.Register<Mana>(),
-            World.Register<Hurtbox>(),
-            World.Register<ActorIdentity>(),
-            World.Register<SkillState>(),
-            World.Register<ActorIntent>(),
-            // ── 移动/瞄准/表现三个模块的"挂载点" ──
-            // 为什么在装配期就给空组件而不是等模块写：组件<u>存在与否</u>是查询的筛选条件（J3）。
-            // 一个角色生成时没有 Velocity，MovementSystem 的查询就看不见它，于是"第一个模块还没跑"的
-            // 那一帧它也不动 —— 这种"少一个空组件导致某系统永远跳过它"的 bug 极难定位。
-            // 空组件（全零）语义明确：意图为 0 = 不想动；瞄准无目标 = 不转身；表现槽位待定。
-            World.Register<MoveIntent>(),
-            World.Register<AimTarget>(),
-            // ★ View 必须和 ViewAppearance 一起注册：视图池按 View 租节点（VisualBridge.RentMissing），
-            //   外观按 View+ViewAppearance 找实体套样式（ActorViewDirector.ApplyAll）。
-            //   只给 ViewAppearance 不给 View，会话里"外观组件齐全"但视图永远租不出来 ——
-            //   症状就是人物隐形，屏幕上只剩 HUD 准星。Slot=0 是"待分配"哨兵，租出时由桥层写回。
-            World.Register<View>(),
-            World.Register<ViewAppearance>(),
-            World.Register<ActorTag>(),
-        };
-        Entity entity = World.Create(components);
-
-        World.Set(entity, new View { Slot = 0, Kind = 0, Dirty = true });
-
-        World.Set(entity, new Transform3
+            weapon = request.WeaponOverride.Value;
+        }
+        if (!hasWeapon && !_weaponSourceWarned)
         {
-            Position = request.Position,
-            Rotation = System.Numerics.Quaternion.Identity,
-            Scale = System.Numerics.Vector3.One,
-        });
+            // 没有任何武器来源 = 这个构建里"角色不带枪"。不是错误（近战小怪本来就没有枪），
+            // 但**必须让宿主知道**：否则表现是"左键没反应"，而原因藏在"忘了注入 IWeaponStatsSource"里。
+            _weaponSourceWarned = true;
+            WeaponSourceMissingCount++;
+        }
 
-        // 线速度/角速度从 0 起：由 MoveAimSystem 每帧写线速度，角速度暂留给旋转类实体自己维护。
-        World.Set(entity, new Velocity());
+        // ★ 2026-11-11（ARCH §26.11 第 6 步）：组件集合不再手写，交给唯一工厂入口。
+        //   搬迁前这里是第二份"角色长什么样"的清单（13 件），而 ContentSpawner 另有一份 6 件的 ——
+        //   同一概念两套组件集合（红线 11），症状是"子弹射出的怪物没有 Health，打上去不掉血"。
+        //   现在两条造人路径都只填 SpawnInit，组件集合由 CapabilitySets 唯一决定。
+        Capability capabilities = CapacityOf(hasWeapon);
+        SpawnInit init = BuildInit(in request, def, ids, stats, team, hpMax, manaMax, baseSlot, in weapon, hasWeapon);
+        CapabilityAssembler assembler = _assembler!;
+        if (!assembler.TrySpawn(capabilities, in init, SpawnReason.Placed, out Entity entity))
+        {
+            // 能力组合不支持 ⇒ 装配器已计数并写明原因；不生成半成品实体。
+            return Entity.None;
+        }
+        return entity;
+    }
 
-        // 意图清零：出生帧的意图由下面的 birthIntent 补（避免"按着键生成的角色出生帧不响应"）。
-        World.Set(entity, new MoveIntent());
+    /// <summary>
+    /// 角色的能力组合：<see cref="Capability.Actor"/> 打底，"有没有枪"决定是否追加开火与枪口。
+    /// <para>
+    /// 为什么不做成"有枪就多一整套武器能力"以外的分支：<c>Actor | Firers | MuzzleLaunch</c> 的并集
+    /// 自动包含了角色的全部原子位（见 <c>Capability.Actor</c> 的定义），所以不需要第三套组件集合。
+    /// </para>
+    /// </summary>
+    private static Capability CapacityOf(bool hasWeapon) =>
+        hasWeapon ? Capability.Actor | Capability.Firers | Capability.MuzzleLaunch : Capability.Actor;
 
-        // 瞄准初始"朝 +Z、无目标"：方向给一个合法的单位向量而不是零向量，
-        // 因为零向量在"归一化朝向"的代码里没有意义（等于"朝哪都不对"），而 +Z 是模型的默认前方。
-        World.Set(entity, new AimTarget
+    /// <summary>
+    /// 把角色定义与武器行填成一次创建的初值（每个组件一个字段，缺省值取显式哨兵）。
+    /// </summary>
+    private SpawnInit BuildInit(
+        in ActorSpawnRequest request,
+        ActorDefinition def,
+        in StatPackageIds ids,
+        IReadOnlyStatView stats,
+        TeamId team,
+        float hpMax,
+        float manaMax,
+        int baseSlot,
+        in WeaponStats weapon,
+        bool hasWeapon)
+    {
+        ControlScheme control = request.ControlOverride ?? def.Control;
+
+        SpawnInit init = SpawnInit.At(request.Position, team);
+        init.Velocity = new Velocity();
+        init.Move = new MoveIntent();
+        init.Mana = new Mana { Current = manaMax, Max = manaMax };
+
+        // 瞄准初始"朝 +Z、无目标"：方向给一个合法的单位向量而不是零向量
+        // （零向量在"归一化朝向"的代码里没有意义，而 +Z 是模型的默认前方）。
+        init.Aim = new AimTarget
         {
             Point = request.Position + System.Numerics.Vector3.UnitZ,
             Direction = System.Numerics.Vector3.UnitZ,
             HasTarget = false,
-        });
+        };
 
         // 外观与标签：来自注入的接缝（数据行 → VisualKey/调色板/缩放 + 装配槽位/变体号）。
         ViewAppearance appearance = default;
         ActorTag tag = default;
-        // 外观来源没注入（纯逻辑装配）或解析失败时，仍然要给出「可用的」外观引用：
-        // 用定义槽位号兜底。为什么不写 NoVisualSource（-1）：视觉槽位是视图层拿外观的<u>唯一</u>
-        // 索引，写 -1 等于「这台机器上没有外观」—— 玩家角色会直接看不见，而这不该是「没配装饰源」
-        // 的默认后果。定义槽位号在任何情况下都是稳定且非负的，先让人看得见，外观再补。
-        bool hasDecor = _decor is not null
-            && _decor.TryResolve(request.DefinitionSlot, out appearance, out tag);
-
+        // 外观来源没注入（纯逻辑装配）或解析失败时，仍然要给出「可用的」外观引用：用定义槽位号兜底。
+        // 为什么不写 NoVisualSource（-1）：视觉槽位是视图层拿外观的唯一索引，写 -1 等于「这台上没有外观」
+        // —— 玩家角色会直接看不见，而这不该是「没配装饰源」的默认后果。
+        bool hasDecor = _decor is not null && _decor.TryResolve(request.DefinitionSlot, out appearance, out tag);
         if (!hasDecor)
         {
             appearance.Scale = 1f; // arch-ok: 中性的"原始尺寸"填充值；真实缩放来自数据行（1 = 不缩放）
             tag.AssemblySlot = request.DefinitionSlot;
             tag.VariantIndex = request.DefinitionSlot;
         }
-
-        // VisualSlotIndex 由装配系统统一填写（不让每个 IActorDecorSource 实现复述同一语义）：
-        // 有外观来源 = 定义槽位号（"这套外观属于哪个定义"的稳定引用）；没有来源时同样落到定义槽位号，
+        // VisualSlotIndex 由装配系统统一填写：有来源与没来源都落到定义槽位号，
         // 因为"没有外观来源"和"没有外观"是两件事 —— 前者是宿主配置问题，不应该让角色隐形。
-        // NoVisualSource（-1）保留给调用方显式想要"不画"的场合（如纯逻辑实体），装配路径不写它。
         appearance.VisualSlotIndex = request.DefinitionSlot;
-        World.Set(entity, appearance);
-        World.Set(entity, tag);
+        init.Appearance = appearance;
+        init.Tag = tag;
 
-        World.Set(entity, new Team { Value = team });
+        init.Health = new Health { Current = hpMax, Max = hpMax };
+        init.Death = DeathResolution.Alive(Entity.None);
 
-        World.Set(entity, new Health { Current = hpMax, Max = hpMax, IsDead = false });
+        init.Hurtbox = new Hurtbox { Radius = def.HitRadius, Height = def.HitHeight };
 
-        World.Set(entity, new Mana { Current = manaMax, Max = manaMax });
-
-        World.Set(entity, new Hurtbox
+        // 受击状态：无敌帧/闪白时长/击退抗性全部来自数值包（规则6）。
+        // 缺包 ⇒ 装配失败（由下面的 Base 检查兜住），**不用 0 兜底** —— 0 会兼做"没配"与"配成 0"（红线 15）。
+        init.Incoming = new IncomingDamage
         {
-            Radius = def.HitRadius,
-            Height = def.HitHeight,
-            InvulnerableRemaining = 0f,
-            FlashRemaining = 0f,
-            // 击退抗性当前借用 ArmorFlat；正式伤害公式落地后改由 Armor 换算（见 ARCHITECTURE §6.2）。
+            InvulnerableDuration = stats.Get(StatId.HurtInvulnTime),
+            FlashDuration = stats.Get(StatId.HitFlashDuration),
+            // 击退抗性过渡期回退 ArmorFlat（§26.9-4：真正的 StatId.KnockbackResist 待补号段）。
             KnockbackResistance = stats.Get(StatId.ArmorFlat),
-        });
+            LastAttacker = Entity.None,
+        };
 
-        World.Set(entity, new ActorIdentity
+        init.Identity = new ActorIdentity
         {
             Kind = def.Kind,
             Team = team,
-            Control = request.ControlOverride ?? def.Control,
+            Control = control,
             DefinitionSlot = request.DefinitionSlot,
             BasePackageSlot = baseSlot,
             GrowthPackageSlot = _slots.Resolve(ids.Growth),
             EquipmentPackageSlot = _slots.Resolve(ids.Equipment),
             BuffPackageSlot = _slots.Resolve(ids.Buff),
             TemporaryPackageSlot = _slots.Resolve(ids.Temporary),
-        });
+        };
 
-        World.Set(entity, new SkillState
+        init.Skill = new SkillState
         {
             LoadoutSlot = _loadouts.SlotOf(def.SkillLoadoutId),
             LastFailure = SkillCastFailure.None,
             RequestedSlot = SkillSlot.None,
             RequestedHold = false,
             CastThisFrame = false,
-        });
+        };
 
-        ControlScheme control = request.ControlOverride ?? def.Control;
+        init.Stats = new StatLayerSlots
+        {
+            BaseId = baseSlot,
+            GrowthId = init.Identity.GrowthPackageSlot,
+            EquipmentId = init.Identity.EquipmentPackageSlot,
+            BuffId = init.Identity.BuffPackageSlot,
+            TemporaryId = init.Identity.TemporaryPackageSlot,
+        };
+
+        // 出生帧意图：避免"按着键生成的角色出生帧不响应"。
         InputIntent birthIntent = _intentSource is null
             ? default
-            : _intentSource.PollFor(control, entity.Index);
+            : _intentSource.PollFor(control, 0);
         var actorIntent = default(ActorIntent);
         IntentRules.Apply(in birthIntent, ref actorIntent);
-        World.Set(entity, actorIntent);
+        init.Intent = actorIntent;
 
-        // ── 武器：生成请求优先（刷怪表/掉落/夺舍当场指定），否则按定义查表 ──
-        // 为什么放在最后而不是塞进上面的组件清单：不是所有角色都有枪（近战小怪没有），
-        // 有枪的角色多一个组件 → 走一次原型变更。用 Set 而不是 Create 里的清单，
-        // 让"有没有武器"成为<u>运行期事实</u>而非"两种原型"，查询侧继续用 With<WeaponStats>/Without。
-        WeaponStats weapon;
-        if (request.WeaponOverride.HasValue)
+        if (hasWeapon)
         {
-            weapon = request.WeaponOverride.Value;
-        }
-        else if (_weapons is not null && _weapons.TryResolve(request.DefinitionSlot, out WeaponStats resolved))
-        {
-            weapon = resolved;
-        }
-        else
-        {
-            // 没有任何武器来源 = 这个构建里"角色不带枪"。不写组件、不抛异常（近战小怪本来就没有枪），
-            // 但**必须让宿主知道**：否则表现是"左键没反应"，而原因藏在"忘了注入 IWeaponStatsSource"里。
-            // 只警告一次：装配是每帧都可能发生的（刷怪），逐次警告会淹没真正的日志。
-            if (!_weaponSourceWarned)
+            // 武器的运行时状态（冷却/弹药）与枪口参数（偏移/散布）各归其组件。
+            init.Weapon = new WeaponState
             {
-                _weaponSourceWarned = true;
-                WeaponSourceMissingCount++;
-            }
-            return entity;
+                ContractSlot = WeaponState.NoContractSlot,
+                AmmoCurrent = 0,
+                AmmoMax = WeaponState.AmmoUnlimited,
+                CooldownRemaining = 0f,
+                ChargeElapsed = 0f,
+                TeamLayer = team,
+            };
+            // 武器数值快照：装配期中间产物（§26.5）。射击技能当前直接读它，所以必须在这里落地。
+            // Owner 由内核在提交时写入（[Identity] 字段），这里不需要也无法预填。
+            init.WeaponStats = weapon;
+            init.Muzzle = new MuzzleLaunch
+            {
+                Offset = System.Numerics.Vector3.Zero,
+                RotationOffset = System.Numerics.Quaternion.Identity,
+                SpreadDegrees = weapon.SpreadDegrees,
+                ProjectileCount = weapon.PelletsPerShot > 0 ? weapon.PelletsPerShot : 1,
+                Recoil = 0f,
+                SpreadSeed = 0u,
+            };
         }
 
-        // 组件里的第一字段是 [Identity] Owner：内核 Set 时会自己填，这里是纯值拷贝。
-        weapon.Owner = entity;
-        World.Set(entity, weapon);
-        return entity;
+        // Mana 不在能力集合里（它不是能力位带来的），但技能门控要读它 —— 由装配在这里补。
+        // （Mana 属于"角色这条数据行的数值"，不属于"能力组合"；能力组合只决定组件形状。）
+        init.Source = Entity.None;
+        return init;
     }
 }

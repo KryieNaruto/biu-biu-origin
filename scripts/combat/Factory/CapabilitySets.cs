@@ -53,9 +53,12 @@ public static class CapabilitySets
         },
 
         // MovementSystem 的查询要求 Velocity；缺了则"速度有值而人不走"。
+        // MoveIntent 是"意图"（输入/AI 写），Velocity 是"结果"（移动系统写）—— 两者是移动栈的两端，
+        // 一起声明才不会出现"意图写进去了却没有人读"或"有速度却没有意图来源"的半套。
         [Capability.Mover] = new[]
         {
             typeof(Velocity),
+            typeof(MoveIntent),
         },
 
         // AimAtCursorSystem 与 AI 都往 AimTarget 写落点；缺了则射击方向只剩 ActorIntent.AimX/Y/Z 一条来源。
@@ -65,9 +68,14 @@ public static class CapabilitySets
         },
 
         // 冷却/弹药/蓄力的唯一宿主。WeaponFireSystem 的 Query<WeaponState,...> 看不见它 ⇒「枪在手但永远不开火」。
+        // ★ WeaponStats 也在这一组：它是**装配期中间产物**（§26.5 降级但保留），
+        //   因为 `FireProjectileSkill` 目前直接读它来决定伤害/弹速/射程/散布/暴击。
+        //   等技能改为读 MuzzleLaunch + DamageProfile 之后，它就可以从这一行删掉（那是"开火路径收敛"的后续任务）。
+        //   在它被读的这一天把它从组件集合里删掉 = 射击链路当场静默断掉（子弹伤害恒为 0）。
         [Capability.Firers] = new[]
         {
             typeof(WeaponState),
+            typeof(WeaponStats),
         },
 
         // 枪口偏移/散布进组件，SpreadDeg 才不再是死数据列（§3.4-C）。
@@ -108,10 +116,13 @@ public static class CapabilitySets
         },
 
         // 阵营与数值包槽位。StatLayerSlots 缺 → 数值读取退化成硬编码。
+        // Mana 跟着 Affiliation 走：它是"角色这条数据行的资源值"（技能门控要读），
+        // 与阵营/数值包同属"我是一个有资源的实体"这一层。
         [Capability.Affiliation] = new[]
         {
             typeof(Team),
             typeof(StatLayerSlots),
+            typeof(Mana),
         },
 
         // ActorIntent 是输入/AI 的写入目标；缺了则 WeaponFireSystem 的 With<ActorIntent> 直接把它排除。
@@ -121,9 +132,14 @@ public static class CapabilitySets
         },
 
         // 五槽技能门控的槽位号（J2：组件只存 int，不存技能包引用）。
+        // ActorIdentity 回答"我是哪一行角色"（定义槽位/控制方案/五层包槽位），ActorTag 回答
+        // "我是由哪份装配清单的哪个变体造出来的"（HUD 小字、批量回收、夺舍归组都要）。
+        // 两者都是"这个实体的身份"，跟着技能宿主一起声明 —— 少了 ActorTag，HUD 就不知道显示哪一版角色。
         [Capability.SkillCaster] = new[]
         {
             typeof(SkillState),
+            typeof(ActorIdentity),
+            typeof(ActorTag),
         },
 
         // 表现层只租不解释（ViewRegistry 按 View 租节点、ActorViewDirector 按两者套外观）。
