@@ -309,6 +309,19 @@ public partial class DungeonOptions : Resource
     /// <summary>2D 障碍密度默认值（沿用 <see cref="Game.Spawn.Rooms.DungeonMapConfig"/> 的口径）。</summary>
     public const float MapObstacleDensityDefault = 0.08f; // arch-ok: 表现/关卡手感默认值，由 .tres 覆盖
 
+    /// <summary>
+    /// **关掉场景里所有光照**：太阳平行光与环境光全部不创建，材质改用不受光的
+    /// <see cref="BaseMaterial3D.ShadingModeEnum.Unshaded"/> 并直接输出房型色，
+    /// 画面只显示材质本来的颜色（不被光照提亮、压暗或投下阴影）。
+    /// <para>
+    /// 为 true 时 <see cref="AmbientEnergy"/>/<see cref="SunEnergy"/>/<see cref="SunColor"/>/
+    /// <see cref="SunPitchDegrees"/>/<see cref="RoomEmissiveEnergy"/> 全部不生效（不是调成 0，而是根本不参与渲染），
+    /// 因为「无光照」是一个开关而不是一组强度值——靠把强度调成 0 会留下色偏与阴影残留。
+    /// </para>
+    /// </summary>
+    [Export]
+    public bool LightingDisabled { get; set; } = true;
+
     /// <summary>环境光颜色。</summary>
     [Export]
     public Color AmbientColor { get; set; } = new(0.42f, 0.46f, 0.55f); // arch-ok: 资源默认值，可被 .tres 覆盖，不是硬编码玩法数值

@@ -348,6 +348,13 @@ public sealed class ActorViewDirector
             Roughness = _options.ActorRoughness,
             Metallic = 0f,
         };
+        if (_options.LightingDisabled)
+        {
+            // 无光照：像素 = 外观包颜色原值（自发光在 unshaded 下无意义，忽略）。
+            material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+            _materialCache[key] = material;
+            return material;
+        }
         float emission = _options.ActorEmissionEnergy;
         if (emission > 0f)
         {

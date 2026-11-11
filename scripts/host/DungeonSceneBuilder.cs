@@ -66,7 +66,7 @@ public sealed class DungeonSceneBuilder
         _options = options;
         _board = options.ToBoardGeometry();
         _geometry = DungeonRoomGeometry.FromCellSize(options.CellSizeMeters);
-        _materials = new DungeonMaterialSet(_styles, options.RoomEmissiveEnergy, checkerShade, options.VoidColor);
+        _materials = new DungeonMaterialSet(_styles, options.RoomEmissiveEnergy, checkerShade, options.VoidColor, options.LightingDisabled);
         _backend = backend;
         // 可选加载：目录不存在 → 空目录 → 装饰退回 BoxMesh 标记（不崩、不刷屏）。
         _decorCatalog = decorCatalog ?? DungeonDecorCatalog.TryLoad();

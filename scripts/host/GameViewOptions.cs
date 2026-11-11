@@ -171,8 +171,16 @@ public partial class GameViewOptions : Resource
     public float ActorNoseThicknessRatio { get; set; } = ActorNoseThicknessRatioDefault;
 
     /// <summary>
+    /// **关掉光照**：角色白模改用不受光的材质，像素颜色 = 外观包颜色原值。
+    /// 与 <see cref="DungeonOptions.LightingDisabled"/> 必须同时为 true，由场景在 `_Ready` 里统一下发，
+    /// 否则会出现「地牢无光照、人物却被点亮」的不一致画面。
+    /// </summary>
+    [Export]
+    public bool LightingDisabled { get; set; } = true;
+
+    /// <summary>
     /// 白模表面的自发光强度（0 = 纯漫反射）。俯视射击里给一点自发光能让高饱和配色在阴影中仍然可读，
-    /// 与地牢材质（<c>DungeonMaterialSet</c>）的处理一致。
+    /// 与地牢材质（<c>DungeonMaterialSet</c>）的处理一致。无光照模式下忽略。
     /// </summary>
     [Export(PropertyHint.Range, "0,1,0.01")]
     public float ActorEmissionEnergy { get; set; } = ActorEmissionEnergyDefault;

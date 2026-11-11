@@ -547,7 +547,7 @@ public sealed class DungeonTileView
             DungeonPropKind.Solid => SolidColor,
             _ => BuildingColor,
         };
-        return DungeonMaterialSet.CreateSurface(color, _materials.Emissive);
+        return DungeonMaterialSet.CreateSurface(color, _materials.Emissive, _materials.Unshaded);
     }
 
     private static float Lerp(float a, float b, float t) => a + ((b - a) * t);

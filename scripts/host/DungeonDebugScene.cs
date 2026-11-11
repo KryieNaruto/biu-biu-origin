@@ -681,7 +681,7 @@ public sealed partial class DungeonDebugScene : Node3D
         _dungeonRoot = GetNodeOrNull<Node3D>("Dungeon") ?? CreateNode("Dungeon");
         float cell = _dungeonOptions!.CellSizeMeters;
         float side = cell * PlaceholderCellsPerSide;
-        StandardMaterial3D floorMat = DungeonMaterialSet.CreateSurface(_dungeonOptions.PlaceholderFloorColor, _dungeonOptions.RoomEmissiveEnergy);
+        StandardMaterial3D floorMat = DungeonMaterialSet.CreateSurface(_dungeonOptions.PlaceholderFloorColor, _dungeonOptions.RoomEmissiveEnergy, _dungeonOptions.LightingDisabled);
         MeshInstance3D floor = new MeshInstance3D
         {
             Name = "PlaceholderFloor",
@@ -692,7 +692,7 @@ public sealed partial class DungeonDebugScene : Node3D
         _dungeonRoot.AddChild(floor);
 
         // 测试标记：每格中心一个方块，便于肉眼确认格边长与相机取景。
-        StandardMaterial3D markerMat = DungeonMaterialSet.CreateSurface(_dungeonOptions.PlaceholderMarkerColor, _dungeonOptions.RoomEmissiveEnergy);
+        StandardMaterial3D markerMat = DungeonMaterialSet.CreateSurface(_dungeonOptions.PlaceholderMarkerColor, _dungeonOptions.RoomEmissiveEnergy, _dungeonOptions.LightingDisabled);
         for (int x = 0; x < PlaceholderCellsPerSide; x++)
         {
             for (int z = 0; z < PlaceholderCellsPerSide; z++)
@@ -734,14 +734,40 @@ public sealed partial class DungeonDebugScene : Node3D
         Godot.Environment env = worldEnv.Environment ?? new Godot.Environment();
         env.BackgroundMode = Godot.Environment.BGMode.Color;
         env.BackgroundColor = options.VoidColor.Darkened(EnvBackgroundDarken);
+        // 白盒关卡要「颜色可辨」，不要电影感：Filmic 会抬中间调，把相邻房型压成同一个亮色。
+        // Linear 是无光照时的恒等映射（像素 = 材质色），所以两种模式都保留它。
+        env.TonemapMode = Godot.Environment.ToneMapper.Linear;
+
+        DirectionalLight3D? sun = GetNodeOrNull<DirectionalLight3D>("Sun");
+
+        if (options.LightingDisabled)
+        {
+            // ── 无光照：只保留材质颜色 ──
+            // 环境光与环境反射全部关掉且**不设颜色**：留下颜色源会让 unshaded 之外的任何材质
+            // （例如关灯前就已存在的节点、或别人新建的裸材质）重新被点亮，等于光照没关干净。
+            env.AmbientLightSource = Godot.Environment.AmbientSource.Disabled;
+            env.ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled;
+            env.AmbientLightEnergy = 0f;
+            env.TonemapExposure = 1f;
+            worldEnv.Environment = env;
+
+            // 太阳节点直接从场景里删掉而不是「强度设 0」：Light3D 即使能量为 0 仍会参与
+            // 阴影/环境光的收集，且节点留在树里会让人以为还有灯。
+            if (sun is not null)
+            {
+                RemoveChild(sun);
+                sun.QueueFree();
+            }
+            GD.Print("[光照] 已关闭：太阳与环境光全部移除，材质按原色输出（unshaded）");
+            return;
+        }
+
         env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
         env.AmbientLightColor = options.AmbientColor;
         env.AmbientLightEnergy = options.AmbientEnergy;
-        // 白盒关卡要「颜色可辨」，不要电影感：Filmic 会抬中间调，把相邻房型压成同一个亮色。
-        env.TonemapMode = Godot.Environment.ToneMapper.Linear;
         worldEnv.Environment = env;
 
-        DirectionalLight3D sun = GetNodeOrNull<DirectionalLight3D>("Sun") ?? CreateNode<DirectionalLight3D>("Sun");
+        sun ??= CreateNode<DirectionalLight3D>("Sun");
         sun.LightColor = options.SunColor;
         sun.LightEnergy = options.SunEnergy;
         sun.ShadowEnabled = true;
@@ -901,6 +927,11 @@ public sealed partial class DungeonDebugScene : Node3D
 
         string variantId = ResolveHeroVariant();
         System.Numerics.Vector3 spawn = ResolveHeroSpawnPoint();
+        GameViewOptions viewOptions = ViewOptions ?? new GameViewOptions();
+        // 光照开关是**场景级**裁定：地牢关灯时必须把人物/准星一起关，否则人物被点亮、场景是平色，
+        // 画面会自相矛盾。这里统一以地牢选项为准下发，ViewOptions 上那一份只是它自己的默认值。
+        viewOptions.LightingDisabled = _dungeonOptions?.LightingDisabled ?? viewOptions.LightingDisabled;
+
         _character = new CharacterSession(
             this,
             _world!,
@@ -910,7 +941,7 @@ public sealed partial class DungeonDebugScene : Node3D
             spawn,
             _camera,
             WorldOptions,
-            ViewOptions ?? new GameViewOptions());
+            viewOptions);
 
         if (_cameraProbeWanted && _camera is not null)
         {
@@ -1020,7 +1051,7 @@ public sealed partial class DungeonDebugScene : Node3D
         {
             Name = "Bullet",
             Mesh = DungeonRoomView.CreateBoxMesh(Vector3.One),
-            MaterialOverride = DungeonMaterialSet.CreateSurface(resolved.SmokeBulletColor, resolved.SmokeBulletEmissive),
+            MaterialOverride = DungeonMaterialSet.CreateSurface(resolved.SmokeBulletColor, resolved.SmokeBulletEmissive, resolved.LightingDisabled),
         };
         PackedScene scene = new PackedScene();
         Error err = scene.Pack(mesh);
