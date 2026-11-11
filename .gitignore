@@ -43,6 +43,21 @@ gdextension_interface.json
 # data/generated/ 由 Excel 经 tools/data_pipeline 生成，可随时重建；
 # 真源是 data/excel/，手改生成物违反规则4
 data/generated/
+
+# ============================================================================
+# 运行期/工具链产物（可随时重建，不是真源）
+# ============================================================================
+# AgentTeams 团队协作的运行时状态（任务/信箱/会话）；
+# 它是执行过程记录，不是工程真源，任何会话都可重建
+.agent-teams/
+# 只读探针的输出目录（截帧、色板等临时证据）
+tools/probes/_out/
+# native 的 CMake 构建目录是产物；但其 .gdignore 是本机必需的（见 AGENTS.md §6 / tools/fix_godot_scan_dirs.ps1），
+# 而 git 无法用 ! 规则重新包含「被排除目录内的文件」，所以这里不做整目录忽略，只忽略已知的生成物
+native/build-debug/.ninja_deps
+native/build-debug/.ninja_log
+native/build-debug/cmake_install.cmake
+native/build-debug/godot-cpp/
 # 注意：*.import 不能忽略！Godot 靠它记录资源导入参数，
 # 删掉会导致每次打开编辑器都重新导入、且丢失自定义导入设置
 
