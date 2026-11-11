@@ -329,7 +329,11 @@ public sealed class ViewRegistry : IDisposable
             _slots[i] = default;
             if (node is not null && GodotObject.IsInstanceValid(node))
             {
-                node.QueueFree();
+                // ★ 用 Free 而不是 QueueFree：Dispose 的主要调用点是场景退出（_ExitTree），
+                //   而 QueueFree 只是排队，要等下一次主循环才真正销毁 —— 退出阶段主循环已经停了，
+                //   队列永远不被处理 → 节点带着 Mesh 的 RID 活到进程结束（"RID leaked at exit"）。
+                //   Free 是同步销毁，场景退出与运行期换图两条路径都正确。
+                node.Free();
             }
         }
         _slotCount = 0;

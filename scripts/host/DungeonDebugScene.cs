@@ -1018,6 +1018,10 @@ public sealed partial class DungeonDebugScene : Node3D
         };
         PackedScene scene = new PackedScene();
         Error err = scene.Pack(mesh);
+        // ★ 与 CharacterSession.BuildViewShellPrefab 同一个坑：Pack 是复制，不是收养。
+        //   不 Free 模板 = 每次进场泄漏一个 MeshInstance3D（连带它的 BoxMesh 与材质），
+        //   退出时报 "RID allocations ... leaked at exit"。
+        mesh.Free();
         if (err != Error.Ok)
         {
             throw new InvalidOperationException("冒烟子弹预制体打包失败：" + err);
