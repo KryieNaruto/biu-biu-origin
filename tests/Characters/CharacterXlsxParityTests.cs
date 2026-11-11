@@ -12,6 +12,60 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace BiuBiuOrigin.Tests.Characters
 {
     /// <summary>
+    /// 把 <c>characters.xlsx</c> 的某张 Sheet 读成「列名 → 值」的字典列表（**唯一一份**读法）。
+    /// <para>
+    /// 约定：前 4 行表头、第 5 行是 <c>#data</c> 标记，**数据从第 6 行（grid 下标 5）开始**。
+    /// 空行（首列为空）跳过；首列以 <c>#</c> 开头的行视为注释跳过。
+    /// </para>
+    /// <para>
+    /// <b>为什么单独抽成一个内部类</b>：t12 的 <c>DashLoadoutRegressionTests</c> 也要直读
+    /// <c>SkillLoads</c> 的 Kind 列。复制一份"向上找工程根 + 跳过表头"的逻辑，就等于制造
+    /// 第二份表结构约定 —— 将来表头行数一变，两份会各自漂移，而漂移的那份不会报错，
+    /// 只会读到 0 行然后"恰好"全绿。所以只留这一份。
+    /// </para>
+    /// </summary>
+    internal static class XlsxRows
+    {
+        /// <summary>读整张表的数据行。</summary>
+        public static List<Dictionary<string, string>> Read(string sheetName)
+        {
+            Content.Data.XlsxReader reader =
+                Content.Data.XlsxReader.Open(CharacterXlsxParityTests.XlsxPathForTests);
+            string[][] grid = reader.ReadSheet(sheetName);
+            Assert.IsTrue(grid.Length > 5,
+                string.Concat("characters.xlsx/", sheetName,
+                    " 没有数据行（按约定数据从第 6 行起，前 4 行表头 + 第 5 行 #data 标记）"));
+
+            string[] header = grid[0];
+            var rows = new List<Dictionary<string, string>>();
+            for (int r = 5; r < grid.Length; r++)
+            {
+                string first = grid[r].Length > 0 ? grid[r][0].Trim() : string.Empty;
+                if (first.Length == 0 || first.StartsWith("#", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                var row = new Dictionary<string, string>(StringComparer.Ordinal);
+                for (int c = 0; c < header.Length; c++)
+                {
+                    string key = header[c] == null ? string.Empty : header[c].Trim();
+                    if (key.Length == 0)
+                    {
+                        continue;
+                    }
+                    row[key] = c < grid[r].Length ? (grid[r][c] ?? string.Empty).Trim() : string.Empty;
+                }
+                rows.Add(row);
+            }
+            return rows;
+        }
+
+        /// <summary>按列名取值；列不存在返回空串（缺列本身由 <c>CharacterXlsxBinder</c> 抛异常保证）。</summary>
+        public static string Cell(Dictionary<string, string> row, string column) =>
+            row.TryGetValue(column, out string? v) ? v : string.Empty;
+    }
+
+    /// <summary>
     /// **真表比对**：直接打开 <c>data/excel/characters.xlsx</c>，与运行期内置副本逐项对比。
     /// <para>
     /// <b>为什么必须有这组用例</b>：在这组用例存在之前，"Excel 是唯一真源"这句话是**没有自动证据**的 ——
@@ -43,22 +97,31 @@ namespace BiuBiuOrigin.Tests.Characters
             _builtin ??= new CharacterContentSet().BuildBuiltinV1();
 
         /// <summary>从测试输出目录往上找工程根，再定位 data/excel/characters.xlsx。</summary>
-        private static string FindCharactersXlsx()
+        private static string FindCharactersXlsx() => XlsxPathForTests;
+
+        /// <summary>
+        /// 真表路径（供其它测试组复用，避免各自复制一份"向上找工程根"的逻辑）。
+        /// <para>t12 的 <c>DashLoadoutRegressionTests</c> 要用它直接读 <c>SkillLoads</c> 的 Kind 列。</para>
+        /// </summary>
+        internal static string XlsxPathForTests
         {
-            DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
-            while (dir is not null)
+            get
             {
-                if (File.Exists(Path.Combine(dir.FullName, "BiuBiuOrigin.csproj")))
+                DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+                while (dir is not null)
                 {
-                    string path = Path.Combine(dir.FullName, "data", "excel", "characters.xlsx");
-                    Assert.IsTrue(File.Exists(path),
-                        "找不到 characters.xlsx：" + path + "。它必须在工程根的 data/excel/ 下（Excel 是唯一真源）。");
-                    return path;
+                    if (File.Exists(Path.Combine(dir.FullName, "BiuBiuOrigin.csproj")))
+                    {
+                        string path = Path.Combine(dir.FullName, "data", "excel", "characters.xlsx");
+                        Assert.IsTrue(File.Exists(path),
+                            "找不到 characters.xlsx：" + path + "。它必须在工程根的 data/excel/ 下（Excel 是唯一真源）。");
+                        return path;
+                    }
+                    dir = dir.Parent;
                 }
-                dir = dir.Parent;
+                Assert.Fail("向上找不到 BiuBiuOrigin.csproj，无法定位工程根目录。");
+                return string.Empty;
             }
-            Assert.Fail("向上找不到 BiuBiuOrigin.csproj，无法定位工程根目录。");
-            return string.Empty;
         }
 
         // ────────────────────────────────────────────────────────────────────────
@@ -72,40 +135,11 @@ namespace BiuBiuOrigin.Tests.Characters
         /// 空行（首列为空）跳过；首列以 <c>#</c> 开头的行视为注释跳过。
         /// </para>
         /// </summary>
-        private static List<Dictionary<string, string>> ReadRows(string sheetName)
-        {
-            Content.Data.XlsxReader reader = Content.Data.XlsxReader.Open(FindCharactersXlsx());
-            string[][] grid = reader.ReadSheet(sheetName);
-            Assert.IsTrue(grid.Length > 5,
-                string.Concat("characters.xlsx/", sheetName,
-                    " 没有数据行（按约定数据从第 6 行起，前 4 行表头 + 第 5 行 #data 标记）"));
-
-            string[] header = grid[0];
-            var rows = new List<Dictionary<string, string>>();
-            for (int r = 5; r < grid.Length; r++)
-            {
-                string first = grid[r].Length > 0 ? grid[r][0].Trim() : string.Empty;
-                if (first.Length == 0 || first.StartsWith("#", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-                var row = new Dictionary<string, string>(StringComparer.Ordinal);
-                for (int c = 0; c < header.Length; c++)
-                {
-                    string key = header[c] == null ? string.Empty : header[c].Trim();
-                    if (key.Length == 0)
-                    {
-                        continue;
-                    }
-                    row[key] = c < grid[r].Length ? (grid[r][c] ?? string.Empty).Trim() : string.Empty;
-                }
-                rows.Add(row);
-            }
-            return rows;
-        }
+        private static List<Dictionary<string, string>> ReadRows(string sheetName) =>
+            XlsxRows.Read(sheetName);
 
         private static string Cell(Dictionary<string, string> row, string column) =>
-            row.TryGetValue(column, out string? v) ? v : string.Empty;
+            XlsxRows.Cell(row, column);
 
         private static float CellFloat(Dictionary<string, string> row, string column, string sheet, int excelRow) =>
             float.Parse(Cell(row, column), CultureInfo.InvariantCulture);

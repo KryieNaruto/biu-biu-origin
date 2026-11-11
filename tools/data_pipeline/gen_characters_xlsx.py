@@ -178,6 +178,13 @@ def main(out: "Path | None" = None) -> int:
             ["player_base", "Base", "HurtInvulnTime", 0.6],
             ["player_base", "Base", "HitFlashDuration", 0.15],
             ["player_base", "Base", "KnockbackResist", 0.35],
+            # ★ 2026-11-12（t12）：冲刺数值。此前 player_base **两行都没有**，而 player_kit 的
+            #   Dash 槽真的是 Kind=dash —— 于是 `DashSkill.CanCast` 里 `DurationOf(ctx) <= 0f`
+            #   恒成立，按 Shift 永远冲不起来且不报任何错（红线 15，见 ARCH §26.9-8）。
+            #   取值与其它变体的"标准档"对齐（test_hero_base 2.2 / 0.18），
+            #   使 player_hero 与 test_hero 这两个玩家角色的冲刺手感一致。
+            ["player_base", "Base", "DashSpeedMul", 2.2],
+            ["player_base", "Base", "DashDuration", 0.18],
             ["player_growth_demo", "Growth", "HpMax", 10],
             ["player_growth_demo", "Growth", "Strength", 1],
             # ── 测试人物 · 标准（均衡基准）──
@@ -341,6 +348,14 @@ def main(out: "Path | None" = None) -> int:
             ["ogre_base", "Base", "AiReactionTime", 0.7],
             ["ogre_base", "Base", "AiTargetMemory", 0.4],
             ["ogre_base", "Base", "AiAimHeight", 1.4],
+            # ★ 2026-11-12（t12）：`ogre_kit` 的 **Signature 槽**备注写着「冲锋（精英独有）」，
+            #   但它配的技能行（1302）是 `Kind=data`（占位，施放不产出），并不是 `dash`。
+            #   也就是说**表里声明的是「不做」，代码也没有做** —— 两处一致，因此本包刻意
+            #   **不补** DashSpeedMul / DashDuration：给一个没有冲刺能力的包装上冲刺数值，
+            #   才会造出「数值在那儿、却没人读」的假配置（那正是 t10 死列检查要抓的东西）。
+            #   将来要把食人魔的「冲锋」做成真技能时，改这一行台账的顺序是：
+            #   ① 把 1302 改成 Kind=dash；② 回来给 ogre_base 补这两行 —— 缺一步，
+            #   validate_dash_kit_stats 都会红（它只认 Kind=dash，不认备注）。
             # ── 天选者（第二个玩家角色：验证「换数值包 = 换角色」）──
             ["chosen_base", "Base", "Hp", 150],
             ["chosen_base", "Base", "HpMax", 150],
