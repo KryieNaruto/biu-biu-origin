@@ -56,6 +56,15 @@ class App : public UiHost {
     animSelfTestFrames_ = frames > 0 ? frames : 240;
   }
 
+  // 截图模式（临时诊断）：--shot=<png> [--shot-asset=<名字子串>] [--shot-frames=N]
+  // 选中指定资产、按屏幕右键「俯视正面」视角画 N 帧后把交换链读回成 PNG 再退出。
+  // 用途：把「画面长什么样」变成可断言的产物，而不是靠人眼描述。
+  void EnableShot(const std::string& pngPath, const std::string& assetNeedle, int frames) {
+    shotPath_ = pngPath;
+    shotAsset_ = assetNeedle;
+    shotFrames_ = frames > 0 ? frames : 3;
+  }
+
   // UiHost
   void OnSelectAsset(int index) override;
   void OnFrameSelected() override;
@@ -160,6 +169,13 @@ class App : public UiHost {
   float animSelfTestBBox_ = 0.0f;       // 蒙皮后包围盒最长边
   float animSelfTestEdgeRatio_ = 1.0f;  // 顶点对距离 / 绑定姿态距离
   int animSelfTestNaN_ = 0;             // 非有限坐标个数
+
+  // 截图模式
+  std::string shotPath_;
+  std::string shotAsset_;
+  int shotFrames_ = 3;
+  int shotFrame_ = 0;
+  bool shotDone_ = false;
 
   // 上一帧已经写进 GPU 的动画状态，用来避免重复求值/重复上传
   int animUploadedModel_ = -1;

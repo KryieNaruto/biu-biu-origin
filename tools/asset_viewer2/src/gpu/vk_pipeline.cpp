@@ -777,7 +777,8 @@ void RenderPipeline::ReleaseModelDescriptors(VkContext& ctx, GpuModel& model) {
 
 void RenderPipeline::DrawModel(VkContext& ctx, VkCommandBuffer cb, GpuModel& model,
                                const ModelData& md, const float modelMatrix[16],
-                               const float viewProj[16], float exposure) {
+                               const float viewProj[16], float exposure,
+                               const std::vector<float>* perPrimitiveModel) {
   (void)ctx;
   if (!model.Valid() || model.IndexCount() == 0) return;
   // 蒙皮描述符缺失时整帧跳过：绑定空描述符会触发校验层报错并可能设备丢失。
@@ -805,27 +806,38 @@ void RenderPipeline::DrawModel(VkContext& ctx, VkCommandBuffer cb, GpuModel& mod
     const Primitive& p = md.primitives[pi];
     if (p.indexCount == 0) continue;
 
-    // ★ 逐网格矩阵：primitive 所属网格若有自己的世界矩阵，就乘在传入的
-    //   modelMatrix（= 相机自转 × 整体适配）**之后**（行向量：v' = v * mesh * model）。
-    //   这样角色和它手里的小斧头各按各自尺度摆放，而不是被同一个全局缩放
-    //   强行拉到一样大。没有 meshDraws 的模型（绝大多数）走原路径，零行为变化。
-    //   meshDraws 与 primitive 一一对应（loader 侧每个 primitive 一条），
-    //   所以下标必须是 pi 而不是 p.mesh —— 多 primitive 的网格用 p.mesh 会取错行。
-    float meshModel[16];
-    const float* useModel = modelMatrix;
-    if (pi < md.meshDraws.size()) {
-      const Mat4& mm = md.meshDraws[pi].modelMatrix;
-      MulRowMajor(mm.data(), modelMatrix, meshModel);
-      useModel = meshModel;
+    // ★ 逐网格变换：**由 loader 乘法，渲染端不再乘**。
+    //
+    //   历史（v19~v21 一直带着的错误）：这里曾把 `md.meshDraws[pi].modelMatrix`
+    //   再乘一次到 modelMatrix 上，理由是「让角色和斧头各按各自尺度摆放」。
+    //   但 loader 侧的 MeshDraw 定义是**一对**表示同一件事的数据：
+    //     · modelMatrix   = 顶点 → 渲染空间（已含 unit 归一到 ~1 单位）
+    //     · bboxMin/Max   = 该矩阵**作用之后**的包围盒（ModelData::RecomputeBounds
+    //                       直接把它们当渲染空间全域包围盒）
+    //   bbox 已经是「乘过 modelMatrix 的样子」，再乘一遍 modelMatrix 就是二次变换。
+    //
+    //   症状（用户报「斧头极小、人物极大」「人物扭曲」的真因）：
+    //     · Cube.117 的 modelMatrix det≈1.4e5 ⇒ 立方根 52，角色被二次放大 52 倍，
+    //       屏幕上只剩几片巨大的灰色面糊满视口；proj_probe 实测角色 NDC 角点到 ±44.8；
+    //     · 斧头被放大**同一个** 52 倍，于是「斧头/人物」的比例反而没变 ——
+    //       自检 [MeshScale] 量的正是比例，照样报 OK。**自检绿、画面全错。**
+    //   （修复前实测 axe ndc x∈[-3.31,1.61]，char ndc x∈[-44.8,44.8]，
+    //     ratio 仍是 0.4425 —— 这就是那条自检为何没能拦住它。）
+    //
+    //   现在：调用方（app.cpp）把「逐网格矩阵 × 相机自转 × MakeFitMatrix」合成好，
+    //   通过 perPrimitiveModel 传进来；本函数只负责挑那一份、**不再叠加任何矩阵**。
+    const float* primModel = modelMatrix;
+    if (perPrimitiveModel && perPrimitiveModel->size() >= (pi + 1) * 16) {
+      primModel = perPrimitiveModel->data() + pi * 16;
     }
 
     PushConstants push{};
-    ToColumnMajor(useModel, push.model);
+    ToColumnMajor(primModel, push.model);
     ToColumnMajor(viewProj, push.viewProj);
 
     // 法线矩阵也从**合成后**的矩阵算，否则非均匀缩放会让光照错。
     float normalMat[16];
-    InverseTranspose(useModel, normalMat);
+    InverseTranspose(primModel, normalMat);
     ToColumnMajor(normalMat, push.normalMatrix);
 
     const Material* mat = p.material >= 0 && p.material < (int)md.materials.size()

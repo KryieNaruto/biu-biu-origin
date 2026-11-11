@@ -15,6 +15,7 @@
 
 #include "core/math3d.h"
 #include "core/model_data.h"
+#include "core/anim.h"
 #include "loaders/wic_util.h"
 
 namespace av {
@@ -279,29 +280,18 @@ void BuildMeshDraws(const cgltf_data* data, ModelData& md) {
       world = MulM(local, world);
       topNode = ni;
     }
-    // ★ 挂在骨骼之下的非蒙皮网格（Anne.glb 的斧头挂在 Middle1.L 下）与蒙皮网格
-    //   本来不在同一套坐标系里：蒙皮网格的 meshWorld 是单位阵（顶点由 IBM 直接
-    //   摆到骨骼空间，不含 CharacterArmature 的 scale=100），而斧头的父链乘积
-    //   **含**这个 100（det≈1e6）。直接相乘会让斧头比人体大 100 倍。
-    //   判据：与蒙皮网格（det≈1）比行列式，差三个数量级以上就折回骨骼空间。
-    if (topNode >= 0) {
-      float skinnedDet = 0.0f;
-      bool anySkinned = false;
-      for (std::size_t sj = 0; sj < meshCount; ++sj) {
-        if (!skinned[sj]) continue;
-        anySkinned = true;
-        const float d = Det3(meshWorld[sj]);
-        if (d > 0.0f && d < 1e30f) skinnedDet = std::max(skinnedDet, d);
-      }
-      const float thisDet = Det3(world);
-      if (anySkinned && skinnedDet > 0.0f && thisDet > skinnedDet * 1e3f) {
-        const float f = std::cbrt(skinnedDet / thisDet);
-        if (std::isfinite(f) && f > 0.0f) {
-          for (int r = 0; r < 3; ++r)
-            for (int c = 0; c < 3; ++c) world[r * 4 + c] *= f;
-        }
-      }
-    }
+    // ★ 这里**不再**做「与蒙皮网格比行列式、差三个数量级就缩回骨骼空间」的折回。
+    //
+    //   那个分支的前提是「蒙皮网格 meshWorld 是单位阵、顶点停在 0.019 空间」，
+    //   而斧头的父链乘积含 CharacterArmature 的 scale=100（det≈1e6），于是要把
+    //   斧头缩 100 倍才对得上。前提已经不成立了 —— 我们把蒙皮网格的顶点按绑定
+    //   姿态 LBS 到了真实骨骼空间（人体 ≈1.9），那里斧头的父链世界矩阵本来就
+    //   是同一套空间的正确结果（0.85）。再折回一次就把斧头缩成了 0.0106 ——
+    //   自检 [MeshScale] 的 axe edge 正是这个数，画面上斧头缩成一个点。
+    //
+    //   判据（保留下来备查）：[MeshScale] 要求 ratio 落在 0.2~0.8 量级，
+    //   即斧头约占人体 2~8 成；现在是 0.0106/2.0 = 0.0053，差两个数量级。
+    (void)topNode;
     meshWorld[mi] = world;
   }
 
@@ -310,8 +300,54 @@ void BuildMeshDraws(const cgltf_data* data, ModelData& md) {
   //   目标：让所有网格处在同一个「渲染单位」里，同时保住它们彼此的相对大小。
   //   做法：对每个网格量出「顶点 × 网格矩阵」之后的世界尺寸，取最大者作为基准，
   //   让整个模型归一化到 ~1 单位，所有网格乘同一个 unit —— 相对大小因此被保住。
+  // ★★ 蒙皮网格的顶点**不能直接用 md.vertices 量尺寸**。
+  //
+  //   蒙皮网格（人物 Cube.117）的原始顶点在「绑定姿态空间」，只有 ~0.019 长；
+  //   真正撑到人体尺度的是**骨架蒙皮矩阵**（IBM x jointWorld）。上面 if (skinned[mi])
+  //   分支把 meshWorld[mi] 设成单位阵，所以拿 0.019 当尺寸算归一化基准，结果是：
+  //
+  //     worldExtent = max(斧头 0.85, 人物 0.019) = 0.85   <- 基准取成了斧头
+  //     unit        = 2.0 / 0.85                = 2.35
+  //     人物渲染尺寸 = 0.019 * 2.35 = 0.045，斧头渲染尺寸 = 2.0
+  //
+  //   相机按整体 bbox 取景、渲染端再按最长边 2.0 归一，画面里就只剩一把斧头，
+  //   人物小到只剩边缘碎块 —— 这正是「人不见了 / 人扭曲」的根因。
+  //   所以蒙皮网格必须先跑一遍**绑定姿态 LBS**，用蒙皮后的位置去量。
+  auto skinMatsForMesh = [&](std::size_t mi, std::vector<float>* outMats) -> bool {
+    if (mi >= skinned.size() || !skinned[mi]) return false;
+    if (!md.vertexSkin || md.vertexSkin->size() != md.vertices.size()) return false;
+    EvaluateSkinMatricesFor(md, -1, 0.0f, outMats);
+    return outMats->size() >= md.vertices.size() * 64;
+  };
+  // 取「蒙皮后的顶点 x 网格矩阵」= 该顶点最终落在渲染空间的位置。
+  auto shadedPoint = [&](const Vertex& v, std::size_t vi, const Mat4& m,
+                        const std::vector<float>& skinMats, bool hasSkin, float out[3]) {
+    float x = v.px, y = v.py, z = v.pz;
+    if (hasSkin) {
+      const SkinBinding& sb = (*md.vertexSkin)[vi];
+      float sx = 0.0f, sy = 0.0f, sz = 0.0f, wsum = 0.0f;
+      if (sb.bound) {
+        for (int k = 0; k < 4; ++k) {
+          const float w = sb.weight[k];
+          if (w <= 0.0f) continue;
+          const float* sm = &skinMats[vi * 64 + k * 16];
+          sx += (v.px * sm[0] + v.py * sm[4] + v.pz * sm[8] + sm[12]) * w;
+          sy += (v.px * sm[1] + v.py * sm[5] + v.pz * sm[9] + sm[13]) * w;
+          sz += (v.px * sm[2] + v.py * sm[6] + v.pz * sm[10] + sm[14]) * w;
+          wsum += w;
+        }
+      }
+      if (wsum > 1e-6f) { x = sx; y = sy; z = sz; }
+    }
+    const float* e = m.data();
+    out[0] = x * e[0] + y * e[4] + z * e[8] + e[12];
+    out[1] = x * e[1] + y * e[5] + z * e[9] + e[13];
+    out[2] = x * e[2] + y * e[6] + z * e[10] + e[14];
+  };
   auto meshWorldExtent = [&](std::size_t mi) -> float {
     const Mat4& m = meshWorld[mi];
+    std::vector<float> skinMats;
+    const bool skin = skinMatsForMesh(mi, &skinMats);
     Vec3 mn{1e30f, 1e30f, 1e30f}, mx{-1e30f, -1e30f, -1e30f};
     bool any = false;
     for (const Primitive& p : md.primitives) {
@@ -319,13 +355,10 @@ void BuildMeshDraws(const cgltf_data* data, ModelData& md) {
       for (std::uint32_t k = 0; k < p.indexCount; ++k) {
         const std::uint32_t vi = md.indices[p.indexStart + k];
         if (vi >= md.vertices.size()) continue;
-        const Vertex& v = md.vertices[vi];
-        const float* e = m.data();
-        const float x = v.px * e[0] + v.py * e[4] + v.pz * e[8] + e[12];
-        const float y = v.px * e[1] + v.py * e[5] + v.pz * e[9] + e[13];
-        const float z = v.px * e[2] + v.py * e[6] + v.pz * e[10] + e[14];
-        mn = Min(mn, Vec3{x, y, z});
-        mx = Max(mx, Vec3{x, y, z});
+        float q[3];
+        shadedPoint(md.vertices[vi], vi, m, skinMats, skin, q);
+        mn = Min(mn, Vec3{q[0], q[1], q[2]});
+        mx = Max(mx, Vec3{q[0], q[1], q[2]});
         any = true;
       }
     }
@@ -353,9 +386,14 @@ void BuildMeshDraws(const cgltf_data* data, ModelData& md) {
       worldExtent = std::max(worldExtent, meshWorldExtent(mi));
   }
 
-  // 全模型基准尺寸 → 1.0 单位。
-  const float unit = worldExtent > 1e-9f ? 1.0f / worldExtent : 1.0f;
-  if (!std::isfinite(unit) || unit <= 0.0f) return;   // 数据坏了：不分网格，交给全局归一化
+  // 全模型基准尺寸 → 2.0 单位。
+  //
+  // ★ 目标必须是 2.0 而不是 1.0：渲染端 MakeFitMatrix 的契约就是「把整体 bbox
+  //   的最长边归一化到 2.0（半径 1）」。两边各自写一套（这里 1.0、那边 2.0）的
+  //   结果是净放大 2 倍，而且**两边代码看起来都对**、没有任何日志会报错。
+  //   取同一个尺度后 MakeFitMatrix 对这份数据就是恒等变换，叠加次数不再敏感。
+  constexpr float kRenderExtent = 2.0f;
+  const float unit = worldExtent > 1e-9f ? kRenderExtent / worldExtent : 1.0f;
 
   draws.reserve(md.primitives.size());
   for (const Primitive& p : md.primitives) {
@@ -374,18 +412,20 @@ void BuildMeshDraws(const cgltf_data* data, ModelData& md) {
   //    渲染时整体 MakeFitMatrix 需要这些包围盒的并集，才能把全部网格框进画面。
   for (std::size_t di = 0; di < draws.size(); ++di) {
     ModelData::MeshDraw& d = draws[di];
-    const Primitive& p = md.primitives[di];    Vec3 mn{1e30f, 1e30f, 1e30f}, mx{-1e30f, -1e30f, -1e30f};
+    const Primitive& p = md.primitives[di];
+    // ★ 与 meshWorldExtent 同理：蒙皮网格的 bbox 必须是**蒙皮后**的位置，
+    //   否则 ModelData::RecomputeBounds 会把整体包围盒算成「斧头盒子 U 0.019 的盒子」，
+    //   相机按它取景时人物同样被挤出画面。
+    std::vector<float> skinMats;
+    const bool skin = skinMatsForMesh(static_cast<std::size_t>(p.mesh), &skinMats);
+    Vec3 mn{1e30f, 1e30f, 1e30f}, mx{-1e30f, -1e30f, -1e30f};
     for (std::uint32_t k = 0; k < p.indexCount; ++k) {
       const std::uint32_t vi = md.indices[p.indexStart + k];
       if (vi >= md.vertices.size()) continue;
-      const Vertex& v = md.vertices[vi];
-      const float* m = d.modelMatrix.data();
-      // 行向量：v' = v * M
-      const float x = v.px * m[0] + v.py * m[4] + v.pz * m[8] + m[12];
-      const float y = v.px * m[1] + v.py * m[5] + v.pz * m[9] + m[13];
-      const float z = v.px * m[2] + v.py * m[6] + v.pz * m[10] + m[14];
-      mn = Min(mn, Vec3{x, y, z});
-      mx = Max(mx, Vec3{x, y, z});
+      float q[3];
+      shadedPoint(md.vertices[vi], vi, d.modelMatrix, skinMats, skin, q);
+      mn = Min(mn, Vec3{q[0], q[1], q[2]});
+      mx = Max(mx, Vec3{q[0], q[1], q[2]});
     }
     if (mn.x <= mx.x) {
       d.bboxMin[0] = mn.x; d.bboxMin[1] = mn.y; d.bboxMin[2] = mn.z;

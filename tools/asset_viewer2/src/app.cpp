@@ -282,7 +282,34 @@ void App::UploadSelected() {
     pipeline_.PrepareModel(ctx_, gpuModel_);
 
     gpuModelIndex_ = sel;
-    camera_.FrameBounds(md->bboxMin, md->bboxMax);
+    // ★ 相机必须框「MakeFitMatrix 作用**之后**」的包围盒，而不是 loader 的原始 bbox。
+    //
+    //   渲染时模型矩阵 = spin × fit，fit 已经把 bbox 中心搬到原点、最长边缩到 2；
+    //   所以画面上模型的中心**就在世界原点**。若把原始 bbox（中心在
+    //   (-0.022, 0.958, 0.143)）交给 FrameBounds，相机会去看那个点，
+    //   而模型其实已经搬到原点了 —— 结果是整个模型在画面上方偏出半个屏，
+    //   用户看到的正是「人只剩底下一小块 / 人不见了」。
+    //   这一层与「逐网格矩阵只负责相对大小」是同一件事的两面，必须一致。
+    float fitForCam[16];
+    MakeFitMatrix(md->bboxMin, md->bboxMax, fitForCam);
+    {
+      float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+      for (int c = 0; c < 8; ++c) {
+        const float px = (c & 1) ? md->bboxMax[0] : md->bboxMin[0];
+        const float py = (c & 2) ? md->bboxMax[1] : md->bboxMin[1];
+        const float pz = (c & 4) ? md->bboxMax[2] : md->bboxMin[2];
+        const float x = px * fitForCam[0] + py * fitForCam[4] + pz * fitForCam[8] + fitForCam[12];
+        const float y = px * fitForCam[1] + py * fitForCam[5] + pz * fitForCam[9] + fitForCam[13];
+        const float z = px * fitForCam[2] + py * fitForCam[6] + pz * fitForCam[10] + fitForCam[14];
+        lo[0] = std::min(lo[0], x); hi[0] = std::max(hi[0], x);
+        lo[1] = std::min(lo[1], y); hi[1] = std::max(hi[1], y);
+        lo[2] = std::min(lo[2], z); hi[2] = std::max(hi[2], z);
+      }
+      camera_.FrameBounds(lo, hi);
+    }
+    // FrameBounds 已经按当前 aspect_ 定好距离；这里再 Reset 一次把姿态摆正，
+    // Reset 内部同样用 aspect_ 重算距离，所以顺序不能反。
+    camera_.Reset();
     Log("gpu upload ok: asset=%d verts=%zu prims=%zu texs=%zu idx=%u bbox=[%.3f %.3f %.3f]-[%.3f %.3f %.3f]",
         sel, md->vertices.size(), md->primitives.size(), md->textures.size(),
         gpuModel_.IndexCount(), md->bboxMin[0], md->bboxMin[1], md->bboxMin[2],
@@ -311,19 +338,15 @@ void App::FinishSelfTest(bool ok) {
   running_ = false;
 }
 
-// 两个四元数是否表示**同一个旋转**。
+// 两个四元数是否表示**同一个旋转** → 直接调用 camera.h 的 QuatSameOrientation。
 //
 // 不能直接比较分量：q 与 -q 描述完全相同的旋转（双重覆盖），而累积到 400°
 // 之后 w 会变成负的，反向拖回 0° 时又会回到正的 —— 直接比分量会算出 2.6 的
 // 巨大差异，从而把「精确可逆」误判成「有信息丢失」。
-// 正确判据取 min(|q-p|, |q+p|)。
-static float QuatSameOrientation(const Quat& a, const Quat& b) {
-  const float dp = std::fabs(a.x - b.x) + std::fabs(a.y - b.y) + std::fabs(a.z - b.z) +
-                   std::fabs(a.w - b.w);
-  const float dm = std::fabs(a.x + b.x) + std::fabs(a.y + b.y) + std::fabs(a.z + b.z) +
-                   std::fabs(a.w + b.w);
-  return dp < dm ? dp : dm;
-}
+// ★ 这是相机的公共判据，不是自检私有的小工具：真源在 camera.cpp，避免自检与
+//   相机各写一份、日后漂移。
+// ★ 同一个判据的真源在 camera.cpp 的 av::QuatSameOrientation，app.cpp 已在
+//   namespace av 内，所以下面直接按名字调用即可（这里不再自己实现一份）。
 
 // 角度差，折回 [-180, 180]。yaw 跨过 ±180 时函数值会跳 360°，那不是漂移。
 static float DeltaDeg(float now, float was) {
@@ -471,30 +494,35 @@ void App::CameraSelfTestTick() {
     //
     //  灵敏度 720px = 360°，所以每次 20px 必须恰好推进 10°。方向无关紧要
     //  （正负号只决定往左还是往右），关键的是「每一次增量都相等」且「可逆」。
+    //
+    //  ★ 姿态现在只有**一颗**四元数（转轴跟着屏幕走），所以「这一步转了多少」
+    //    只能量两颗姿态之间的夹角，不能再读内部 yaw/pitch 分量。
     const float dxPerDrag = 20.0f;
     const int kSteps = 40;
-    const Quat beforeH = camera_.YawQuat();
-    const Quat beforeHPitch = camera_.PitchQuat();
-    float prevYaw = camera_.YawDegrees();
+    const Quat beforeH = camera_.ActiveOrientation();
     float maxYawJump = -1e9f, minYawJump = 1e9f;
-    for (int i = 0; i < kSteps; ++i) {
-      drag(dxPerDrag, 0.0f);
-      float dYaw = camera_.YawDegrees() - prevYaw;
-      // yaw 折回 [-180,180]，跨边界时补 360（这是函数值的折返，不是夹取）
-      if (dYaw < -180.0f) dYaw += 360.0f;
-      if (dYaw > 180.0f) dYaw -= 360.0f;
-      if (dYaw > maxYawJump) maxYawJump = dYaw;
-      if (dYaw < minYawJump) minYawJump = dYaw;
-      prevYaw = camera_.YawDegrees();
+    {
+      Quat prev = beforeH;
+      for (int i = 0; i < kSteps; ++i) {
+        drag(dxPerDrag, 0.0f);
+        const Quat now = camera_.ActiveOrientation();
+        // 夹角 = 2*asin(|Δq|/2)，Δq 取 ± 中较小的那个（同一姿态的两种表示）
+        const float diff = QuatSameOrientation(now, prev);
+        const float dYaw = 2.0f * std::asin(std::min(diff * 0.5f, 1.0f)) *
+                           (180.0f / 3.14159265358979f);
+        if (dYaw > maxYawJump) maxYawJump = dYaw;
+        if (dYaw < minYawJump) minYawJump = dYaw;
+        prev = now;
+      }
     }
     // 灵敏度 720px = 360°，20px 应恰好 10°
     const float expectedJump = dxPerDrag / 720.0f * 360.0f;
     const bool uniform = std::fabs(maxYawJump - expectedJump) < 1e-2f &&
                          std::fabs(minYawJump - expectedJump) < 1e-2f;
 
-    // 用拆开的原始四元数自证「测试确实在量这条腿」：正向拖完必须真的动了，
+    // 用姿态本身自证「测试确实在量这条腿」：正向拖完必须真的动了，
     // 否则「位移被忽略」这类 bug 会伪装成「完全可逆」。
-    const float yawMoved = QuatSameOrientation(camera_.YawQuat(), beforeH);
+    const float yawMoved = QuatSameOrientation(camera_.ActiveOrientation(), beforeH);
     const bool legIsLive = yawMoved > 0.3f;
 
     // 反向拖同样步数必须精确回到起点。注意 kSteps × 20px = 800px = 400°，
@@ -502,57 +530,47 @@ void App::CameraSelfTestTick() {
     for (int i = 0; i < kSteps; ++i) {
       drag(-dxPerDrag, 0.0f);
     }
-    const float backDiffH = QuatSameOrientation(camera_.YawQuat(), beforeH);
-    const float backPitchH = QuatSameOrientation(camera_.PitchQuat(), beforeHPitch);
+    const float backDiffH = QuatSameOrientation(camera_.ActiveOrientation(), beforeH);
 
-    // ---- (b) 纯竖直：越过旧的 ±83° 极点后仍在动，且可逆，且不偏航 ----
+    // ---- (b) 纯竖直：越过旧的 ±83° 极点后仍在动，且可逆 ----
     //
-    //  pitch 只绕世界 +X 转，yaw 只绕世界 +Y 转，两者是不同的四元数。
-    //  所以纯竖直拖动时 yaw 一根像素都没被碰到 —— 这里断言：
-    //    1) 每一步 pitch 增量恒等（10°），全程不停（旧实现在 ±83° 处会归零）；
-    //    2) 姿态没有「歪」：拖的是模型的竖直平面，姿态整体必须落在
-    //       「世界 +X 左右轴固定」的子群里，也就是不含任何绕视线轴的滚转。
-    //
-    //  判「歪」用 up 向量的 x 分量（up.x 在纯 pitch+yaw 下恒为 0），
-    //  而不是用等效 yaw：航向 yaw 在 |pitch|→90° 时由俯仰主导，atan2 分解
-    //  会给出 +180° 的等价取值，那是参数化退化，不是姿态变歪（实测每次
-    //  越过极点都会跳变一次，然后再精确跳回来）。
+    //  每个竖拖增量都绕**当前屏幕右轴**，所以每步推进的角度必须恒为 10°、
+    //  全程不停（旧实现在 ±83° 处会归零）。这里不再断言「画面不歪」：绕屏幕
+    //  横轴一连翻 400°，画面整体必然滚转，那是「转轴跟着屏幕走」的必然后果
+    //  （见 camera.h ★★）。「横拖是否仍是绕屏幕竖轴」由 ⑧ 号自检负责。
     camera_.Reset();
-    const Quat beforeV = camera_.PitchQuat();
-    const Quat beforeVYaw = camera_.YawQuat();
-    float prevPitch = camera_.PitchAngleDegrees();
+    const Quat beforeV = camera_.ActiveOrientation();
     float maxPitchJump = 0.0f, minPitchJump = 1e9f;
-    float maxTilt = 0.0f;  // max |up.x|：姿态是否被拧歪
-    for (int i = 0; i < kSteps; ++i) {
-      drag(0.0f, dxPerDrag);
-      const float dPitch = std::fabs(camera_.PitchAngleDegrees() - prevPitch);
-      if (dPitch > maxPitchJump) maxPitchJump = dPitch;
-      if (dPitch < minPitchJump) minPitchJump = dPitch;
-      prevPitch = camera_.PitchAngleDegrees();
-      const float tilt = std::fabs(camera_.TiltDegrees());
-      if (tilt > maxTilt) maxTilt = tilt;
+    {
+      Quat prev = beforeV;
+      for (int i = 0; i < kSteps; ++i) {
+        drag(0.0f, dxPerDrag);
+        const Quat now = camera_.ActiveOrientation();
+        const float diff = QuatSameOrientation(now, prev);
+        const float dPitch = 2.0f * std::asin(std::min(diff * 0.5f, 1.0f)) *
+                             (180.0f / 3.14159265358979f);
+        if (dPitch > maxPitchJump) maxPitchJump = dPitch;
+        if (dPitch < minPitchJump) minPitchJump = dPitch;
+        prev = now;
+      }
     }
     // 40 × 20px = 800px ≈ 400°，远超旧的 ±83° 区间；若存在夹取，最后若干次增量会是 0
     const bool pitchNeverStalled = minPitchJump > 1e-3f;
-    const bool noRollNoYawBleed = maxTilt < 1e-3f;
 
-    const float pitchMoved = QuatSameOrientation(camera_.PitchQuat(), Quat{});
+    const float pitchMoved = QuatSameOrientation(camera_.ActiveOrientation(), beforeV);
     const bool vLegIsLive = pitchMoved > 0.3f;
     for (int i = 0; i < kSteps; ++i) {
       drag(0.0f, -dxPerDrag);
     }
-    const float backDiffV = QuatSameOrientation(camera_.PitchQuat(), beforeV);
-    const float backYawV = QuatSameOrientation(camera_.YawQuat(), beforeVYaw);
+    const float backDiffV = QuatSameOrientation(camera_.ActiveOrientation(), beforeV);
 
-    const float maxBack = std::max({backDiffH, backPitchH, backDiffV, backYawV});
+    const float maxBack = std::max(backDiffH, backDiffV);
     const bool reversible = maxBack < 1e-5f;
-    const bool free = uniform && legIsLive && vLegIsLive && pitchNeverStalled &&
-                      noRollNoYawBleed && reversible;
+    const bool free = uniform && legIsLive && vLegIsLive && pitchNeverStalled && reversible;
     Log("camera self-test[Free360]: yawJump=[%.3f..%.3f] (expect %.3f) deg, "
-        "pitchJump=[%.3f..%.3f] deg over %d drags, tilt=%.2e deg, "
+        "pitchJump=[%.3f..%.3f] deg over %d drags, "
         "reverseDiff=%.2e -> %s",
-        minYawJump, maxYawJump, expectedJump, minPitchJump, maxPitchJump, kSteps, maxTilt,
-        maxBack,
+        minYawJump, maxYawJump, expectedJump, minPitchJump, maxPitchJump, kSteps, maxBack,
         free ? "OK (no threshold, fully reversible)" : "FAIL (rotation is clamped / lossy)");
     ok = ok && free;
   }
@@ -805,11 +823,95 @@ void App::CameraSelfTestTick() {
     }
   }
 
+  // ---- ⑧ 转轴恒为屏幕轴：横拖永远是「绕屏幕竖轴转身」，与之前竖拖无关 ----
+  //
+  //  这是用户 2026-11-11 报「旋转时会改变旋转轴：先左右拖是从左往右转，上下拖
+  //  一下之后再左右拖，就变成对着屏幕朝里的轴转」的回归用例。
+  //
+  //  ★ 判据必须用「屏幕上的实际运动」，不能用相机内部的 yaw/pitch：
+  //    旧实现（固定世界轴）在相机**没有俯仰**时，绕世界 Y 转出来的点投影到
+  //    屏幕上恰好是不动的 —— 两侧完全一样，量不出来。所以下面第 ② 步先
+  //    竖拖 220px 把物体翻倒（这正是用户「鼠标上下转一下」的动作），
+  //    这时「世界竖直轴」在屏幕上已经指向屏幕里，两种实现就彻底分开了。
+  //
+  //  量什么：探针点相对模型中心的**屏幕极角**（atan2(y,x)，屏幕 y 向下）。
+  //    · 绕屏幕竖直轴转 ⇒ 极角不变、半径不变（就在屏幕平面里转）；
+  //    · 绕屏幕朝里的轴转 ⇒ 极角原地扫过一个大角（旧实现在这里实测 +43°，
+  //      本实现实测 0.00°）。
+  //  探针点取模型空间的「头顶 0.65」与「躯干上部 0.3」：都靠近包围盒中心，
+  //  转一圈也不会跑到视锥外面。
+  {
+    camera_.Reset();
+    camera_.SetDragMode(CameraDragMode::SpinModel);
+
+    const Vec3 kHead(0.0f, 0.65f, 0.0f);
+    const Vec3 kBody(0.0f, 0.3f, 0.0f);
+
+    // 点 → 屏幕 NDC。模型矩阵与渲染端同构：spin（绕拟合后的原点=包围盒中心）
+    // × viewProj。行向量约定 v' = v * M。
+    auto toScreen = [&](const Vec3& o) {
+      float view[16], proj[16], vp[16], rot[16];
+      camera_.BuildViewProj(1.0f, view, proj, vp);
+      camera_.BuildRotationMatrix(rot);
+      Mat spin;
+      for (int i = 0; i < 16; ++i) spin.m[i] = rot[i];
+      const Vec3 p = spin.TransformPoint(o);
+      const float w = p.x * vp[3] + p.y * vp[7] + p.z * vp[11] + vp[15];
+      const float iw = std::fabs(w) < 1e-9f ? (w < 0.0f ? -1e-9f : 1e-9f) : w;
+      return Vec3((p.x * vp[0] + p.y * vp[4] + p.z * vp[8] + vp[12]) / iw,
+                  (p.x * vp[1] + p.y * vp[5] + p.z * vp[9] + vp[13]) / iw, 0.0f);
+    };
+    auto polarDeg = [](const Vec3& s) {
+      return std::atan2(s.y, s.x) * (180.0f / 3.14159265358979f);
+    };
+    auto radiusOf = [](const Vec3& s) { return std::sqrt(s.x * s.x + s.y * s.y); };
+
+    const float kSpinStep = 100.0f;   // ≈ 50°
+    const float kTiltStep = 220.0f;   // ≈ 110°，足以让世界竖直轴指向屏幕里
+
+    // ---- ② 竖拖翻倒之后，横拖必须仍在**屏幕平面内**转 ----
+    drag(0.0f, kTiltStep);
+    const Vec3 h0 = toScreen(kHead);
+    const Vec3 b0 = toScreen(kBody);
+    drag(kSpinStep, 0.0f);
+    const Vec3 h1 = toScreen(kHead);
+    const Vec3 b1 = toScreen(kBody);
+    const float dHead = polarDeg(h1) - polarDeg(h0);
+    const float dBody = polarDeg(b1) - polarDeg(b0);
+    const float rHeadA = radiusOf(h0), rHeadB = radiusOf(h1);
+
+    // 判据：屏幕极角不变（< 1°）、屏幕半径不变（相对变化 < 5%）、
+    //       而且这一拖**确实动了**（不是没响应）—— 用矩阵本身的变化确认。
+    const float rRel = rHeadA > 1e-6f ? std::fabs(rHeadB - rHeadA) / rHeadA : 1.0f;
+    const bool angleStays = std::fabs(dHead) < 1.0f && std::fabs(dBody) < 1.0f;
+    const bool radiusStays = rRel < 0.05f;
+    const bool moved =
+        QuatSameOrientation(camera_.ModelOrientation(), Quat{}) > 0.3f;
+
+    // ---- ③ 纯竖直拖动：绕屏幕**水平**轴翻，不得退化成屏幕里的原地打转 ----
+    camera_.Reset();
+    const Vec3 f0 = toScreen(kHead);
+    drag(0.0f, kSpinStep);
+    const Vec3 f1 = toScreen(kHead);
+    const float dVert = polarDeg(f1) - polarDeg(f0);
+    // 绕屏幕水平轴翻 ⇒ 头顶在屏幕极坐标里扫过大角（实测约 ±50°），
+    // 而不是「极角不变」（那是绕屏幕竖直轴，属于横拖的语义）。
+    const bool vertIsPitch = std::fabs(dVert) > 20.0f;
+
+    const bool axisIsScreen = angleStays && radiusStays && moved && vertIsPitch;
+    Log("camera self-test[DragAxis]: after %+.0fpx tilt, %+.0fpx drag => screen polar "
+        "dHead=%+.2f dBody=%+.2f deg, radius %.4f->%.4f (rel %.2e); vertical drag dPolar=%+.2f -> %s",
+        kTiltStep, kSpinStep, dHead, dBody, rHeadA, rHeadB, rRel, dVert,
+        axisIsScreen ? "OK (left/right always turns about the on-screen vertical axis)"
+                     : "FAIL (rotation axis follows the world, not the screen)");
+    ok = ok && axisIsScreen;
+  }
+
   io.MouseDown[ImGuiMouseButton_Left] = false;
   io.MouseDelta = ImVec2(0.0f, 0.0f);
   camera_.Reset();
 
-  Log("camera self-test: %s", ok ? "OK (all 7 checks passed)" : "FAIL");
+  Log("camera self-test: %s", ok ? "OK (all 8 checks passed)" : "FAIL");
   cameraSelfTest_ = false;
   FinishSelfTest(ok);
 }
@@ -1297,6 +1399,11 @@ void App::Frame() {
 
     const float aspect = vpH > 0.0f ? vpW / vpH : 1.0f;
 
+    // ★ 必须先把**真实视口**宽高比交给相机，再算距离/投影。
+    //   停靠布局下 3D 视口是 788×930 的竖长矩形（aspect≈0.85），
+    //   只按垂直 FOV 取景会让模型左右溢出到 NDC ±1.25 被裁掉。
+    //   FrameBounds 在加载时就用这个值定了距离，所以这里每帧同步一次。
+    camera_.SetAspect(aspect);
 
     float view[16], proj[16], viewProj[16];
     camera_.BuildViewProj(aspect, view, proj, viewProj);
@@ -1304,6 +1411,15 @@ void App::Frame() {
     // 模型矩阵 = 相机给的「模型自转」× MakeFitMatrix。
     // 顺序不能反：Fit 先把包围盒中心搬到原点，自转的枢轴才是模型中心；
     // 写成 fit * rot 会变成「绕世界原点自转」，模型会画着一个大圈跑。
+    //
+    // ★ 有逐网格矩阵时：**仍要用 MakeFitMatrix 做整体归一化**，但只能对
+    //   「逐网格矩阵作用之后」的 bbox 做 —— 而那正是 md.bboxMin/Max
+    //   （loader 用 meshDraws 的并集算出，见 ModelData::RecomputeBounds）。
+    //   所以这里用 MakeFitMatrix(bbox) 是对的：它把这个并集缩到最长边 2、中心归零。
+    //
+    //   ★ 关键约束：逐网格矩阵只负责**相对大小**，整体尺度/居中必须由这里统一定，
+    //   否则两个来源各自归一化会互相打架（历史事故：loader 目标 1.0 与这里目标 2.0
+    //   叠加成额外 2 倍；另一头又把 fit 关掉，于是角色带着 104 倍的网格缩放直接上屏）。
     float fit[16];
     MakeFitMatrix(md->bboxMin, md->bboxMax, fit);
     float spin[16];
@@ -1321,7 +1437,117 @@ void App::Frame() {
     }
 
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_.Pipeline());
-    pipeline_.DrawModel(ctx_, cb, gpuModel_, *md, modelMatrix, viewProj);
+
+    // ---- 逐网格矩阵：在这里**一次性**合成好 ----
+    // 行向量约定下顶点要经过的顺序是：v * mesh → * spin → * fit。
+    // （mesh 由 loader 给出：顶点 → 渲染空间；spin 是「转模型」姿态；fit 归一化。）
+    // 合成后每个 primitive 得到**唯一一个**最终矩阵，交给 DrawModel 直接用。
+    //
+    // ★ 为什么合成必须发生在这里、而且只发生一次：
+    //   md.meshDraws[].modelMatrix 与 md.meshDraws[].bboxMin/Max 是同一件事的
+    //   两个表示 —— bbox 就是 modelMatrix 作用之后的结果（loader 用它算全域包围盒）。
+    //   v19~v21 在 DrawModel 里又把 modelMatrix 乘了一次，于是角色被放大 52 倍、
+    //   铺满视口（用户看到的「人物巨大 + 扭曲」），而斧头同样放大 52 倍，
+    //   比例不变 → [MeshScale] 自检照样通过。这里只乘一次就彻底消掉那个分支。
+    std::vector<float> perPrim;
+    if (!md->meshDraws.empty()) {
+      perPrim.assign(md->primitives.size() * 16, 0.0f);
+      for (std::size_t pi = 0; pi < md->primitives.size(); ++pi) {
+        // 没有对应绘制项（理论上不会发生）时退回统一的 modelMatrix。
+        const float* m = pi < md->meshDraws.size() ? md->meshDraws[pi].modelMatrix.data()
+                                                   : nullptr;
+        float* out = perPrim.data() + pi * 16;
+        if (!m) {
+          for (int k = 0; k < 16; ++k) out[k] = modelMatrix[k];
+          continue;
+        }
+        // out = mesh * spin * fit   ==   mesh * modelMatrix
+        for (int r = 0; r < 4; ++r) {
+          for (int c = 0; c < 4; ++c) {
+            float s = 0.0f;
+            for (int k = 0; k < 4; ++k) s += m[r * 4 + k] * modelMatrix[k * 4 + c];
+            out[r * 4 + c] = s;
+          }
+        }
+      }
+    }
+
+    pipeline_.DrawModel(ctx_, cb, gpuModel_, *md, modelMatrix, viewProj, 1.0f,
+                        perPrim.empty() ? nullptr : &perPrim);
+
+    // 一次性诊断：只在截图模式下打印真实生效的矩阵链，用来把「探针算的」与
+    // 「渲染实际用的」对齐。逐帧打会把日志刷屏，所以用一个只触发一次的静态标志。
+    static bool diagOnce = false;
+    if (!shotPath_.empty() && !diagOnce) {
+      diagOnce = true;
+      const float* pm = perPrim.empty() ? modelMatrix : perPrim.data();
+      Log("draw diag: aspect=%.4f vp=[%.1f %.1f %.1f %.1f] draws=%zu prims=%zu fit=[%.3f %.3f %.3f %.3f]",
+          aspect, vpW, vpH, viewportRect_.x, viewportRect_.y, md->meshDraws.size(),
+          md->primitives.size(), fit[0], fit[5], fit[12], fit[13]);
+      Log("draw diag: modelMatrix t=(%.3f %.3f %.3f) diag=(%.3f %.3f %.3f)", modelMatrix[12],
+          modelMatrix[13], modelMatrix[14], modelMatrix[0], modelMatrix[5], modelMatrix[10]);
+      Log("draw diag: viewProj row3=(%.3f %.3f %.3f %.3f)", viewProj[3], viewProj[7], viewProj[11],
+          viewProj[15]);
+      Log("draw diag: bbox=[%.3f %.3f %.3f]-[%.3f %.3f %.3f] camTarget=(%.3f %.3f %.3f) dist=%.3f",
+          md->bboxMin[0], md->bboxMin[1], md->bboxMin[2], md->bboxMax[0], md->bboxMax[1],
+          md->bboxMax[2], camera_.Target()[0], camera_.Target()[1], camera_.Target()[2],
+          camera_.Distance());
+      Log("draw diag: spin=[%.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f]", spin[0], spin[1],
+          spin[2], spin[4], spin[5], spin[6], spin[8], spin[9], spin[10]);
+      // 真顶点验证：把「顶点 → 蒙皮 → mesh 矩阵 → modelMatrix → viewProj」整套跑一遍，
+      // 打印落在 NDC 的什么位置。上面那些矩阵都在纸面上看着对，只有这一步能证明
+      // 几何到底画在哪。
+      {
+        std::vector<float> sm;
+        EvaluateSkinMatricesFor(*md, -1, 0.0f, &sm);
+        const bool haveSkin = md->vertexSkin && md->vertexSkin->size() == md->vertices.size() &&
+                              sm.size() >= md->vertices.size() * 64;
+        for (std::size_t pi = 0; pi < md->primitives.size() && pi < md->meshDraws.size(); ++pi) {
+          const Primitive& p = md->primitives[pi];
+          float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+          for (std::uint32_t k = 0; k < p.indexCount; ++k) {
+            const std::uint32_t vi = md->indices[p.indexStart + k];
+            if (vi >= md->vertices.size()) continue;
+            const Vertex& v = md->vertices[vi];
+            float x = v.px, y = v.py, z = v.pz;
+            if (haveSkin) {
+              const auto& sb = (*md->vertexSkin)[vi];
+              float sx = 0, sy = 0, sz = 0, ws = 0;
+              if (sb.bound) {
+                for (int k2 = 0; k2 < 4; ++k2) {
+                  const float w = sb.weight[k2];
+                  if (w <= 0.0f) continue;
+                  const float* m2 = &sm[static_cast<std::size_t>(vi) * 64 + k2 * 16];
+                  sx += (v.px * m2[0] + v.py * m2[4] + v.pz * m2[8] + m2[12]) * w;
+                  sy += (v.px * m2[1] + v.py * m2[5] + v.pz * m2[9] + m2[13]) * w;
+                  sz += (v.px * m2[2] + v.py * m2[6] + v.pz * m2[10] + m2[14]) * w;
+                  ws += w;
+                }
+              }
+              if (ws > 1e-6f) { x = sx; y = sy; z = sz; }
+            }
+            const float* mm = perPrim.data() + pi * 16;
+            const float wx = x * mm[0] + y * mm[4] + z * mm[8] + mm[12];
+            const float wy = x * mm[1] + y * mm[5] + z * mm[9] + mm[13];
+            const float wz = x * mm[2] + y * mm[6] + z * mm[10] + mm[14];
+            const float cw = wx * viewProj[3] + wy * viewProj[7] + wz * viewProj[11] + viewProj[15];
+            if (std::fabs(cw) < 1e-9f) continue;
+            const float nx = (wx * viewProj[0] + wy * viewProj[4] + wz * viewProj[8] + viewProj[12]) / cw;
+            const float ny = (wx * viewProj[1] + wy * viewProj[5] + wz * viewProj[9] + viewProj[13]) / cw;
+            lo[0] = std::min(lo[0], nx); hi[0] = std::max(hi[0], nx);
+            lo[1] = std::min(lo[1], ny); hi[1] = std::max(hi[1], ny);
+            lo[2] = std::min(lo[2], cw); hi[2] = std::max(hi[2], cw);
+          }
+          Log("draw diag: VERT prim[%zu] ndcX=[%.3f %.3f] ndcY=[%.3f %.3f] w=[%.3f %.3f]" , pi,
+              lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
+        }
+      }
+      for (std::size_t pi = 0; pi < md->primitives.size(); ++pi) {
+        const float* m = pm + pi * 16;
+        Log("draw diag: prim[%zu] mesh=%d t=(%.3f %.3f %.3f) diag=(%.4f %.4f %.4f)", pi,
+            md->primitives[pi].mesh, m[12], m[13], m[14], m[0], m[5], m[10]);
+      }
+    }
 
     // 还原成全屏，ImGui 的绘制数据是按整窗坐标算的。
     VkViewport fullVp{0, 0, static_cast<float>(ctx_.SwapExtent().width),
@@ -1360,7 +1586,7 @@ int App::Run() {
       Log("scan done: dirs=%zu assets=%zu", cache_.Tree().dirs.size(),
           cache_.Tree().assets.size());
     }
-    if (cache_.ScanDone() && ui_.selected < 0) {
+    if (cache_.ScanDone() && ui_.selected < 0 && !cache_.Tree().assets.empty()) {
       // 默认选中第一个**有贴图**的 glb，让用户一打开就看到带纹理的角色
       int pick = 0;
       const std::string want = shotAsset_.empty() ? std::string("Anne") : shotAsset_;
