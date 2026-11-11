@@ -145,8 +145,15 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
     {
         for (int i = 0; i < count; i++)
         {
-            // 已经打穿了：剩余穿透 < 0 表示"无限穿透"，否则 <= 0 = 命中即消耗，本帧不再参与判定。
-            if (motions[i].PierceLeft < ProjectileMotion.Infinite)
+            // 已经打穿完了：剩余穿透 <= 0 表示"命中即消耗，本帧起不再参与判定"。
+            // 无限穿透用**负数哨兵**（ProjectileMotion.Infinite = -1），它不该被跳过。
+            //
+            // ★ 2026-11-11 修复（真实缺陷）：这里的条件原来写成
+            //     if (motions[i].PierceLeft < ProjectileMotion.Infinite) continue;
+            //   而 Infinite = -1，于是「PierceLeft >= -1」对 0/1/2/3 **全部成立** ⇒ 永远不跳过
+            //   ⇒ 有限穿透的子弹会无限命中同一个目标。正确判据是"用完了"（<= 0）且不是无限。
+            //   尖刺用例（PierceExhaustionTests）当场抓到了它：期望 3 次、实际 35 次。
+            if (motions[i].PierceLeft != ProjectileMotion.Infinite && motions[i].PierceLeft <= 0)
             {
                 continue;
             }

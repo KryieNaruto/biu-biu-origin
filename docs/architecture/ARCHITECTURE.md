@@ -1,6 +1,6 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v22  最后更新: 2026-11-11（**§26 能力组合落地**：`Capability` 能力位 = 固定组件集合，唯一声明点 `CapabilitySets` + 唯一工厂入口 `CapabilityAssembler.TrySpawn`（一次 Create、零原型迁移），四条通用组件契约 `DamageProfile`/`IncomingDamage`/`DeathState`/`MuzzleLaunch`+`ProjectileMotion` 字段表，与既有 `Projectile`/`ProjectileState`/`WeaponState`/`WeaponStats`/`Hurtbox`/`Health` 的保留·废弃裁定，§26.11 engineer 实现清单，§26.12 对 engineer A~F 六问的裁定；**§26.9 三处静默失效根治**：`SystemPipeline.Build()` 末尾补 `InitializeAll()`（构建即初始化）+ `SystemBase.Tick()` 补 `EnsureInitialized()`（绕过管线的系统不再空引用）+ 穿透判据与记账收敛为 `CanStillHit`/`ConsumeHit` 同文件双函数并由表驱动用例钉住）
+> 状态: v22  最后更新: 2026-11-11（**§26 能力组合落地**：`Capability` 能力位 = 固定组件集合，唯一声明点 `CapabilitySets` + 唯一工厂入口 `CapabilityAssembler.TrySpawn`（一次 Create、零原型迁移），四条通用组件契约 `DamageProfile`/`IncomingDamage`/`DeathState`/`MuzzleLaunch`+`ProjectileMotion` 字段表，与既有 `Projectile`/`ProjectileState`/`WeaponState`/`WeaponStats`/`Hurtbox`/`Health` 的保留·废弃裁定，§26.11 engineer 实现清单，§26.12 对 engineer A~F 六问的裁定；**§26.9 三处静默失效根治**：`SystemPipeline.Build()` 末尾补 `InitializeAll()`（构建即初始化）+ `SystemBase.Tick()` 补 `EnsureInitialized()`（绕过管线的系统不再空引用）+ 穿透判据与记账收敛为 `CanStillHit`/`ConsumeHit` 同文件双函数并由表驱动用例钉住；**§26.9-3 两表映射的玩家可感数值差异逐条补全 + 穿透归零缺陷修复补记 + RID 泄漏登记**）
 > 上一版: v21（**退出期 RID 泄漏根治：`PackedScene.Pack` 是复制不是收养 —— 模板节点打包后必须 `Free()`**；训练房与 DungeonDebug 两个场景全部零泄漏）
 > 上一版: v20（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
 > 上一版: v19（§25 3D 方砖关卡：统一 6m 方砖 + 中房占屏 200% 取景）
@@ -1235,7 +1235,7 @@ FitToViewport(host.Size);   // clamp(min(可用宽/格数, 可用高/格数), �
 | 3 | **运行期没有任何组件表达「这个实体有什么能力」**：系统只能靠「有没有某个组件」猜；能力与组件之间**没有一份可断言的映射** | 全仓 `grep capability` → `scripts/` 内 0 命中 |
 | 4 | 「一类产物的组件集合」被**硬编码在 3 处**：`ContentSpawner` 的 3 个构造期数组 / `ActorAssemblySystem` 的 `List<ComponentType>` / `DefaultRoomContentSpawner` 与 `TrainingRoomScene` 的手搓实体 | `scripts/combat/Factory/ContentSpawner.cs:52-79`、`scripts/actor/ActorAssemblySystem.cs:324-350` |
 | 5 | **平行契约（红线 11）已经成立**：子弹有三套组件集合（`ProjectileState` 契约式 / `Projectile` 命中快照式 / 「俩都没挂」的技能式），两条推进管线（`ProjectileSystem` vs `ProjectileAdvanceSystem`）并存，生产跑一条、契约测试跑另一条 | `scripts/combat/CombatComponents.cs:26-346`、`ProjectileSystem.cs`、`ProjectileAdvanceSystem.cs`、`CharacterSession.cs:396-413` |
-| 6 | **漏配（红线 12）已经成立**：`ContentSpawner.TrySpawnProjectile` 造出的子弹**没有 `Projectile`（命中快照）组件**，而 `HitDetectionSystem` 的查询是 `Query<Projectile, Transform3>` → 契约路径造出来的子弹**在几何上永远打不中人**；子弹还白挂着一个 `Hurtbox`，等于「子弹能打到别的子弹」 | `ContentSpawner.cs:52-61`、`HitDetectionSystem.cs:79-81` |
+| 6 | **漏配（红线 12）已经成立，但只落在契约路径**（2026-11-11 reviewer 订正适用范围）：`ContentSpawner.TrySpawnProjectile` 造出的子弹**没有 `Projectile`（命中快照）组件**，而 `HitDetectionSystem` 的查询是 `Query<Projectile, Transform3>` → **契约路径**（`ContentSpawner` + `CastSystem`/`EcsObjectFactory`）造的子弹在几何上永远打不中人。**现网生产路径（`FireProjectileSkill`）写了 `Projectile`，玩家/怪物开枪是能打中的** —— 两者不能混为一谈。子弹还白挂着一个 `Hurtbox`，等于「子弹能打到别的子弹」 | `ContentSpawner.cs:52-61`、`HitDetectionSystem.cs:79-81`、`FireProjectileSkill.cs:191-238` |
 | 7 | **受击契约的字段被并发写**：`Hurtbox` 同时装「形状（Radius/Height）」与「受击状态（无敌帧/闪白/击退抗性）」，写入方至少 3 个（工厂、装配系统、将来的受击系统） | `scripts/core/ecs/components/OfficialComponents.cs:236-255`、`ActorAssemblySystem.cs:407-415` |
 | 8 | **「0 兼做两种含义」（红线 15）已成立**：`WeaponState.AmmoMax <= 0` = 「不限弹」，而 `AmmoCurrent` 同时用 0 = 打空；`Hurtbox.FlashRemaining = 0` 既可能是「没闪白」也可能是「还没生成过」；`ProjectileState.Damage` / `Critical` / `DamageType` 在契约路径**从不写**，留着 default(0) | `CombatComponents.cs:32-53`、`ContentSpawner.cs:131-150` |
 | 9 | **「n 次原型迁移」已成立**：`ContentSpawner` 每造一个实体走 `CreateDeferred` 1 次 + `Set` 6~7 次（每次 `Set` 新组件都可能触发一次原型迁移） | `ContentSpawner.cs:122-159` |
@@ -1297,8 +1297,16 @@ public enum Capability : uint
     /// <summary>有生死：血量 + 死亡状态。</summary>
     Health = 1u << 8,
 
-    /// <summary>有可见几何（可被命中的形状）。与 IncomingDamage 分开：场景物有形状但不能挨打。</summary>
-    Hurtbox = 1u << 9,
+    /// <summary>
+    /// 有可被命中的**形状**（几何体）。与 <see cref="IncomingDamage"/> 分开：场景物有形状但不能挨打。
+    /// <para>
+    /// <b>为什么叫 <c>HitVolume</c> 而不叫 <c>Hurtbox</c></b>（2026-11-11 契约定稿，t1 预审 A1）：
+    /// 组件 <c>Hurtbox</c> 与能力位若同名，在同时 <c>using Game.Core;</c> + <c>using Game.Core.Ecs;</c> 的文件里
+    /// 读代码无法区分「位」和「组件」；更糟的是本能力被瘦身成「只有形状」之后，子弹**带组件却不带这个位**，
+    /// 名字会说谎。能力位表达「我要一个命中体积」，组件表达「体积多大」，两者各叫各的名字。
+    /// </para>
+    /// </summary>
+    HitVolume = 1u << 9,
 
     /// <summary>有阵营与数值包。</summary>
     Affiliation = 1u << 10,
@@ -1364,7 +1372,7 @@ public static class CapabilitySets
 | 能力位 | 组件集合 | 为什么在这一组（少了它的后果） |
 |---|---|---|
 | `Presence` | `Transform3`、`Team`、`View`、`ViewAppearance` | 位置是唯一真值（ECS.md §4.2）；`Team` 缺 → `HitDetectionSystem` 的 `Query<Hurtbox,Team,Transform3>` 看不见它、敌我判定无从谈起；`View`+`ViewAppearance` 必须成对（§17.11 的历史事故：只有其中一个 = 实体静默隐身）。**`Scale` 在 `Transform3` 里必须显式写 `Vector3.One`**（default 是 0 ⇒ 消失） |
-| `Mover` | `Velocity` | 缺 → 所有推进系统查不到它，实体「站着不动」且不报错 |
+| `Mover` | `Velocity`、`MoveIntent` | 缺 → 所有推进系统查不到它，实体「站着不动」且不报错。**`MoveIntent` 同属移动栈**：意图是输入（WASD/AI 写），速度是结果（移动系统写），只给其一等于「有结果没输入」或「有输入没落点」（实现时实测缺 `MoveIntent` 会让玩家按键无效） |
 | `Aimer` | `AimTarget` | 缺 → `AimAtCursorSystem`/AI 没有落点，射击方向只剩 `ActorIntent.AimX/Y/Z` 一条来源（今天正是这个分叉） |
 | `Firers` | `WeaponState` | `WeaponState` 是冷却/弹药/蓄力的唯一宿主；缺 → `WeaponFireSystem` 的 `Query<WeaponState, ...>` 看不见它，「枪在手但永远不开火」。**它定义在 `scripts/actor/`、消费在 `scripts/combat/`**，方向合法（只向下依赖）；本表因此必须放在 `Game.Combat.Factory`（不能放 `Game.Core`，否则 `Game.Core → Game.Actor` 反向依赖会被 `LayerDependencyTests` 判红） |
 | `MuzzleLaunch` | `MuzzleLaunch`（新组件，§26.2.4） | 缺 → 枪口偏移/散布只能局部从 `AimOffset`/`SpreadDegrees` 现算，`SpreadDeg` 成为死列（§3.4-C） |
@@ -1373,16 +1381,16 @@ public static class CapabilitySets
 | `IncomingDamage` | `Hurtbox`（瘦身为纯形状）、`IncomingDamage`（新组件，§26.2.4） | 缺 → 无敌帧/闪白/击退抗性无处可写；今天它们挤在 `Hurtbox` 里与形状字段共用一个组件的写入权 |
 | `Health` | `Health`（官方）、`DeathState`（新组件，§26.2.4） | `Health` 已有 `IsDead`，但**死亡原因/死亡帧**无处记（击杀统计、死亡动画、复活都需要）；把 `IsDead` 迁到 `DeathState` 后 `Health` 只留「当前/上限」 |
 | `Hurtbox` | `Hurtbox` | 有形状 ≠ 能挨打：场景物、子弹今天都挂了 `Hurtbox`，于是命中检测把它们也当目标 |
-| `Affiliation` | `Team`、`StatLayerSlots` | 阵营与数值包槽位是「我属于谁、我的数值从哪来」，缺 → 数值读取退化成硬编码 |
+| `Affiliation` | `Team`、`StatLayerSlots`、`Mana` | 阵营与数值包槽位是「我属于谁、我的数值从哪来」，缺 → 数值读取退化成硬编码。**`Mana` 跟着它走**：法力是「角色这条数据行的资源」，技能门控要读它 |
 | `IntentDriven` | `ActorIntent` | 缺 → 输入/AI 的意图写不进去，`WeaponFireSystem` 的 `With<ActorIntent>` 直接把它排除 |
-| `SkillCaster` | `SkillState`、`ActorIdentity`（带 `LoadoutSlot` 所属） | 缺 → `SkillCastSystem` 不可见，五槽冷却不成立 |
+| `SkillCaster` | `SkillState`、`ActorIdentity`、`ActorTag` | 缺 → `SkillCastSystem` 不可见，五槽冷却不成立。`ActorIdentity` 回答「我是哪一行角色」，`ActorTag` 回答「我是哪个变体」（HUD 小字 / 批量回收 / 夺舍归组） |
 | `Feedback` | `View`、`ViewAppearance`（与 `Presence` 同一对，幂等并集） | 表现层只租不解释；成对缺失 = 隐身 |
 | `Effect` | `Lifetime`、`View`、`ViewAppearance` | 特效 = 「活一段时间的可见物」，形状/伤害/受击一律**不带** |
 | `Lifetime` | `Lifetime`（官方） | 到期销毁的唯一依据；子弹的「射程到期」由 `ProjectileMotion` 自己判，二者共用实体但不共用字段（单写入者见 26.3④） |
 | `Forgeable` | （无组件） | 纯粹的「可被熔炉选中」标记，由 `ContentRegistry` 在装配期读内容契约；**不占实体字段** |
 | `Actor`（组合位） | `Presence｜Affiliation｜Mover｜Aimer｜IntentDriven｜SkillCaster｜Firers？｜Health｜IncomingDamage｜Hurtbox｜Feedback` | 人物与怪物**同一套**（§15 已定），差异只在数据行与是否带 `Firers` |
 | `Weapon`（组合位） | `Presence｜Affiliation？｜Firers｜MuzzleLaunch｜SkillCaster？` | 枪是「会开火的东西」，不必然可挨打、不必然可移动 |
-| `Projectile`（组合位） | `Presence｜Affiliation｜OutgoingDamage｜ProjectileMotion｜Feedback｜Lifetime` | 子弹**默认不带** `Hurtbox/IncomingDamage/Health`：子弹不该能被打、不该有血（今天 `ContentSpawner` 给它挂 `Hurtbox` 就是让子弹互撞的根因） |
+| `Projectile`（组合位） | `Presence｜Affiliation｜Mover｜OutgoingDamage｜ProjectileMotion｜Feedback｜Lifetime` | 子弹**默认不带** `Hurtbox/IncomingDamage/Health`：子弹不该能被打、不该有血。**但需要 `Mover`**：`Velocity` 是弹道积分与命中检测的输入（推进系统每步写回它）；这里的 `Mover` 不含意图解算 —— 子弹的速度由弹道系统独占写入（§26.6 写入方表） |
 | `Effect`（组合位） | `Presence｜Effect｜Lifetime｜Feedback` | 特效**不带**形状/伤害/受击 |
 | `Prop`（组合位） | `Presence｜Affiliation？｜Hurtbox？｜Health？｜IncomingDamage？` | 可破坏物 / 场景遮挡：有形状、可选有血，但不可移动、不可开火 |
 
@@ -1696,10 +1704,17 @@ public struct SpawnTrace
 | `Weapon` | `Presence｜Firers｜MuzzleLaunch｜SkillCaster？` | `SkillCaster` 仅当该行同时是 Actor |
 | `Projectile` | `Presence｜Affiliation｜OutgoingDamage｜ProjectileMotion｜Feedback｜Lifetime` | 不带 `Hurtbox/IncomingDamage/Health` |
 | `Emitter` | `Firers｜MuzzleLaunch`（无 `Presence` 时自动补 `Presence`） | 今天没人读的位，本轮**显式落地**（§3.4-D） |
-| `Trigger` | 无（触发是「事件 → 铸造」的一条数据行，不是组件集合） | 显式声明「不是能力」，避免再用一个位假装 |
+| `Trigger` | **本轮抛中文异常**（`CapabilityBinder.Map` 遇 `Trigger` → `ContentException("能力位 Trigger 本轮未实现：触发是「事件 → 铸造」的数据行，不是组件集合；在实现之前不允许静默映射成 None")`） | 预审 A4 采纳：映射成 `None` 等于用「静默 default」吞掉一个枚举成员（红线 14）。`combat.xlsx` 当前无物件带 `Trigger` 位，所以抛异常不会误伤已有数据；将来真要用时再给它补一个能力位。 |
 | `Consumable` | `Presence｜Lifetime｜Feedback` + `Prop` 可选 | |
-| `Structure` | `Presence｜Affiliation？｜Hurtbox｜Health？｜IncomingDamage？` | 不可移动、不可开火 |
-| `None` | **断言失败**（`None` 物件只允许作为 `Effect`，否则数据错误） | |
+| `Structure` | `Presence｜Affiliation？｜HitVolume｜Health？｜IncomingDamage？` | 不可移动、不可开火 |
+| `None` | **断言失败**（`None` 物件只允许作为 `Effect`，否则数据错误） | 由 `CapabilityBinder.Map` 判（见下方「谁判 None」） |
+
+**`ObjectCapability.None` 由谁判**（预审 A4）：`CapabilityBinder.Map` 收到 `None` 就抛中文异常；
+唯一的放行路径是调用方**显式**走 `Capability.Forgeable`/`Effect` 组合位（§26.2.2 的 `Effect` 组合位自己带 `Presence`），
+也就是「没有能力位的物件」必须由铸造方在装配期指名「我要它当特效」，不许靠"恰好什么都没填"推断。
+
+**编译期防撞车**（预审 A1 的机器检查）：用例 `CapabilityMember_DoesNotCollideWithComponentOrNamespace` —
+对 `Capability` 的每个成员名，断言它不等于任何 `unmanaged` 组件的类型名，也不等于 `Game.Actor` / `Game.Core` 里已有的命名空间末段。
 
 **翻译的唯一入口**：`CapabilityBinder.Map(ObjectCapability) → Capability`（`scripts/data/Content/`），
 由 `ContentBinder` 在绑定期调用；`combat.xlsx/Objects` 不新增列（数据侧零改动）。
@@ -1810,16 +1825,53 @@ public struct ContentSlot
 
 ### 26.9 已知取舍与坦白（不粉饰）
 
-1. **`Hurtbox` 的双重语义只解决了一半**：本轮把手势瘦身为纯形状，但子弹的「判定半径」仍然放在 `Hurtbox.Radius` 上
+**§26.9-3（2026-11-11 落地补记）· 两张武器表并存 = 已建立关联列，合并仍未做**
+
+`characters.xlsx/Weapons`（11 行，裸浮点）与 `combat.xlsx/Weapons`（8 行，规则值 `wstat:`/`rand:`）**零重叠**（实测交集为空）。本轮按 captain 裁定做了**数据回填**而非运行期适配器：
+新增关联列 `CombatWeaponId`（指向 `combat.xlsx/Weapons.Id`；校验器外键闭合，非空必须命中），`ContentIndexWeaponContracts` 查不到时经它跳一次再查，仍查不到则抛中文异常、**不兜底**。
+
+**已知债务（如实列出，不要以为它们在生效）**：`characters.xlsx/Weapons` 的下列 7 列**当前没有任何运行期读取方**，只在两处起作用之外的地方存在：
+
+`Damage`、`BulletSpeed`、`RangeMeters`、`SpreadDegrees`、`CriticalChance`、`CriticalMultiplier`、`ProjectileRadius`。
+
+仍在用的只有两列：`ShotCooldown`（受「必须 == `SkillLoads` 左键行 `CooldownSeconds`」校验）与整数主键 `WeaponId`（存档/网络用）。
+
+**这就意味着「接了 ID 链路」不是免费的：数值会变。** 映射是按**武器形态**挑的（手枪→手枪、冲锋枪→冲锋枪、弓→弓、棍→棍、法球→法球），不是按数值挑的，所以下面 4 行的玩家可感数值发生了**实质性变化**，逐条如实列出，不要以为换了之后手感和之前一样：
+
+| characters 武器（旧真源） | → combat 行（新真源） | 玩家可感的变化 |
+|---|---|---|
+| `cannon_heavy` 伤害 55 / 弹速 14 | `revolver_103` 伤害 22 / 弹速 32 | **高伤变低伤，慢弹变快弹**（重炮手感变成左轮手感） |
+| `ricochet_lucky` 暴击 0.52 × 2.25 | `smg_102` | **暴击归零**（暴击恰好就在上面那 7 个死列里，combat 表没有对应列） |
+| `spit_slime` 伤害 5 / 弹速 11 | `smg_102` 伤害 6 / 弹速 22 | **弹速翻倍** |
+| `pistol_basic` 伤害 20 | `pistol_101` 伤害 10 | **伤害腰斩**（基础手枪直接掉一半） |
+
+**为什么 11 行要共用 8 行里的几行**：`combat.xlsx/Weapons` 只有 8 行，`characters.xlsx/Weapons` 有 11 行，按形态归类必然出现共用（`smg_102` 被 `smg_light`/`ricochet_lucky`/`spit_slime` 三行共用，`club_401` 被 `club_goblin`/`maul_ogre` 共用，`pistol_101` 被 `pistol_basic`/`pistol_legacy` 共用，`orb_501` 被 `orb_chosen`/`bomb_slime` 共用）。
+共用**不等于**这三把枪变成同一把枪：共用 `smg_102` 的三把枪伤害仍不同，因为最终伤害来自角色 `WeaponDamage` 数值包，恰恰证明路径是对的 —— 武器行给的是「弹道与基础伤害」这一层，角色数值包在其上做乘算/加算，两条来源各司其职、没有互相顶掉。
+
+**OQ-4（两表合并）仍未做**：合并时应把上表 7 列删除，把 `characters.xlsx/Weapons` 收成 `(Id, CombatWeaponId, WeaponId, ShotCooldown)` 四列。合并完成后本表中的「数值变化」会自然消失（只剩一张表，没有映射），这才是最终形态。
+
+
+1. **`Hurtbox` 的双重语义只解决了一半**：本轮把它瘦身为纯形状，但子弹的「判定半径」仍然放在 `Hurtbox.Radius` 上
    —— 因为命中检测的查询 `Query<Hurtbox, Transform3>` 用它做几何。**没有新增 `HitSphere` 组件**是为了
-   避免「同一颗子弹两个半径」，代价是「子弹有 Hurtbox」这件事在字面上仍然成立（但**没有** `IncomingDamage`，
+   避免「同一颗子弹两个半径」，代价是「子弹有 Hurtbox 组件」这件事在字面上仍然成立（但**没有** `IncomingDamage`，
    所以它不会被打）。若将来要「弹幕对撞」，只需给该行加 `IncomingDamage` 位，不改命中检测。
+   **2026-11-11 预审 A1 补充（能力位侧已修，组件侧登记为债务）**：能力位已从 `Hurtbox` 改名为 `HitVolume`，
+   所以「能力位」与「组件」不再同名；但**组件本身仍叫 `Hurtbox`**，子弹带着它却没有对应能力位的字面矛盾依然存在。
+   彻底解决 = 组件改名 `HitVolume`，牵动 `HitDetectionSystem` / `ActorAssemblySystem` / `ContentSpawner` /
+   `DefaultRoomContentSpawner` / 多个用例（≈8 个文件），**本轮不做**，登记为债务；改名的判据是「有人要对撞/弹幕时」。
 2. **`WeaponStats` 与 `CharacterWeaponSpec` 暂不合并**：两者分别服务「角色装配」与「数据绑定」，字段几乎一样，
    合并需要动 `scripts/actor/` 的接缝（被测试直接编译），本轮不做，登记为债务。
 3. **`combat.xlsx/Weapons` 与 `characters.xlsx/Weapons` 两张表并存**：本轮只声明「`combat.xlsx` 是运行期唯一真源」，
    合并是数据侧的活（§26.10 OQ-4），代码不在本轮动。
 4. **`KnockbackResistance` 暂时回退 `StatId.ArmorFlat`**：真正的 `StatId.KnockbackResist` 要新增号段（规则5 §05），
    本轮用同一条读取路径、只换 id。
+5. **`TrainingRoom.tscn` headless 退出期有 RID 泄漏报错（已知，非本轮引入）**：
+   ```
+   ERROR: 1 RID allocations of type 'N17RendererSceneCull8InstanceE' were leaked at exit.
+   ```
+   已定位为「加载了 `TrainingRoom.tscn` + headless 退出」这一组合下的渲染资源回收时序问题：
+   **不加 `--walk` 同样复现，而裸 `--quit` 不加载该场景时不复现** ⇒ 与本轮的能力组合 / 数据链路改动无关，
+   `--walk` 跑出的战斗结论不受影响（它打印的 `PASS walked=...` 在泄漏报错之前就已输出）。**登记为已知问题，本轮不修。**
 
 ### 26.10 下一步 / 待定（owner：captain 裁定）
 
@@ -1967,6 +2019,8 @@ public struct ContentSlot
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-11 | 缺陷修复 | **有限穿透子弹「永不过期」的静默失效 + 两张武器表的玩家可感数值差异补全** | ① **真实缺陷修复**（`scripts/combat/HitDetectionSystem.cs`）：穿透归零的跳过判据写成 `if (motions[i].PierceLeft < ProjectileMotion.Infinite) continue;`，而 `Infinite = -1`，于是「`PierceLeft >= -1`」对 0/1/2/3 **全部成立** ⇒ 有限穿透的子弹**永不停止命中**，`Pierce=3` 实际打出 35 次。改为 `if (PierceLeft != Infinite && PierceLeft <= 0) continue;`。**反向自证**：把这个修复撤回去，`PierceExhaustionTests` 立刻 2 条红、`Pierce_InfiniteNeverExhausts` 仍绿 —— 证明修复只掐有限穿透（期望行为），**没有**把无限穿透一起掐死（若连无限穿透也跳过，那是新引入的静默失效）。新增 4 条用例（`Pierce=3` 恰好 3 次且第 4 个靶子打不到 / `PierceLeft` 每命中精确 −1 / 哨兵 −1 不与合法值 0 撞 / `Infinite` 五个靶子一个不漏），**接管**搬迁时删掉的旧 `Projectile.Spent` 那个行为保障。② §26.9-3 补齐 4 行**玩家可感**数值差异（`cannon_heavy` 55 伤 14 速 → `revolver_103` 22 伤 32 速「高伤变低伤、慢弹变快弹」；`ricochet_lucky` 暴击 0.52×2.25 → `smg_102` **暴击归零**，因暴击正好在 7 个死列里；`spit_slime` 5 伤 11 速 → `smg_102` 6 伤 22 速「弹速翻倍」；`pistol_basic` 20 伤 → `pistol_101` 10 伤「伤害腰斩」）+ 共用行理由（「共用 `smg_102` 的三把枪伤害仍不同，因为最终伤害来自角色 `WeaponDamage` 数值包，恰恰证明路径是对的」）；③ 登记 `TrainingRoom.tscn` headless 退出期 `N17RendererSceneCull8InstanceE` RID 泄漏为已知问题（不加 `--walk` 同样复现、裸 `--quit` 不复现，与本轮无关） | `scripts/combat/HitDetectionSystem.cs`、`tests/Combat/PierceExhaustionTests.cs`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-11 | 契约订正 | **能力组合落地后的表格与债补记** | ① §26.2.2 的位表按实现同步五处：`Mover += MoveIntent`、`Affiliation += Mana`、`SkillCaster += ActorIdentity/ActorTag`、`Projectile` 组合位 `+= Mover`（每条都写了「少了哪个系统会静默跳过」）；② §26.9-3 补记两张武器表的现状：新增关联列 `CombatWeaponId`（外键闭合），如实列出 `Damage/BulletSpeed/RangeMeters/SpreadDegrees/CriticalChance/CriticalMultiplier/ProjectileRadius` **7 列当前无运行期读取方**，OQ-4 合并时删除 | `docs/architecture/ARCHITECTURE.md` |
 | 2026-11-11 | v21 | **§26 能力组合：能力 = 组件集合的唯一声明点（契约草稿，代码 0 行）** | 用户要求「以能力=组件集合作为唯一声明点，把 Excel 的 ID 关联数值转成运行期 ECS」。**诊断（带证据路径）**：能力位只活在 `ObjectCapability`（数据侧 7 位，其中 `Emitter/Trigger/Consumable/Structure` **零读取**），进 ECS 后消失；「一类产物带什么组件」硬编码在 3 处；于是已经长出**平行契约**（子弹三套组件 `Projectile`/`ProjectileState`/都没有 + 两条推进管线）与**漏配**（`ContentSpawner` 造的子弹没有 `Projectile` ⇒ `HitDetectionSystem` 永远打不中；子弹还白挂 `Hurtbox` ⇒ 子弹能打到子弹），以及「0 兼两义」（`AmmoMax<=0`、`FlashRemaining=0`）与「1 次 Create + 7 次 Set」的原型迁移。**契约**：① `Capability`（17 个原子位 + 4 个组合位）每位对应一张固定组件集合，**唯一声明点** `scripts/combat/Factory/CapabilitySets.cs`，**唯一工厂入口** `CapabilityAssembler.TrySpawn(capabilities, in SpawnInit, reason, out Entity)`（一次 `CreateDeferred`、零迁移）；② **五条硬约束逐一配机器检查**（组件集合完全相等 / 在工厂层断言 / 迁移数增量为 0 / 每组件唯一写入方 / 新增能力 ≤2 文件）；③ 四条组件字段表（`DamageProfile`、`IncomingDamage`、`DeathState`、`MuzzleLaunch`、`ProjectileMotion` + 配套 `Lifespan`/`SpawnTrace`/`ContentSlot`），每字段写明单位·Excel 列名·默认值来源·不变量；④ 与既有组件的裁定：`Projectile`/`ProjectileState`/`ProjectileSystem` **废弃**、`ProjectileAdvanceSystem`→`ProjectileMotionSystem`、`Hurtbox` **瘦身为纯几何**（受击三字段迁 `IncomingDamage`）、`Health` 只留当前/上限（`IsDead` 迁 `DeathState`）、`WeaponStats` 降级为装配中间产物；⑤ §26.11 给 engineer 的 7 步实现清单（文件路径 + 类型名 + 构造函数签名 + 5 个验收用例）；⑥ §26.12 裁定 engineer 的 A~F 六问（声明点=静态表为真源、伤害结算三口径、`IncomingDamageSystem` 并入受击、AI 选中策略走 `ITargetSelector`、近战「无子弹」用显式空引用而非 `BulletSpeed=0`、t1 只落文档）。**如实说明**：本章是**草稿**，未改任何代码；`StatId` 核名发现**只有** `HurtInvulnTime`，闪白时长需按 OQ-3 新增 `HitFlashDuration`。 | `docs/architecture/ARCHITECTURE.md` |
 > 写法：一行一句话 + 影响文件列表。只记「架构形状变了什么」，不记实现细节。
 > 不更新正文但改动了工程的任务（纯美术、纯调参、纯 bug 修复）也必须在此留一行，变更摘要里注明「未改架构」。
