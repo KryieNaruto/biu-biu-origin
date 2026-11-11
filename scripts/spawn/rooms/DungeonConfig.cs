@@ -68,6 +68,19 @@ public sealed class DungeonConfig
     public float CellSizeMeters { get; init; }
 
     /// <summary>
+    /// 相邻两间房之间**随机空隙**的下界（格）。0 = 允许紧贴 → 紧贴时两房融合成一间大房间。
+    /// <para>
+    /// 与 <see cref="MaxRoomGap"/> 一起构成「0~N 的随机空隙」：空隙 &gt; 0 时两房之间会生成一条真正的走廊；
+    /// 空隙 = 0 时两房直接连通、合并为一个大房间（元气骑士式的「大房间」）。
+    /// 这个下界同时是走廊的最短长度（用户口径：门与门之间最短 3 格）。
+    /// </para>
+    /// </summary>
+    public int MinRoomGap { get; init; }
+
+    /// <summary>相邻两间房之间随机空隙的上界（格）。必须 ≥ <see cref="MinRoomGap"/>。</summary>
+    public int MaxRoomGap { get; init; }
+
+    /// <summary>
     /// 校验：所有约束必须自洽。**在生成前调用一次**（<see cref="DungeonPlanner"/> 的构造里），
     /// 让配置错误在启动期变成一条明确的中文异常，而不是运行时随机的死循环。
     /// </summary>
@@ -92,6 +105,8 @@ public sealed class DungeonConfig
             nameof(SpecialOnCriticalPathChance), SpecialOnCriticalPathChance);
         Require(MinHiddenDepth >= 0, nameof(MinHiddenDepth), MinHiddenDepth);
         Require(LoopDistance >= 0, nameof(LoopDistance), LoopDistance);
+        Require(MinRoomGap >= 0, nameof(MinRoomGap), MinRoomGap);
+        Require(MaxRoomGap >= MinRoomGap, nameof(MaxRoomGap), MaxRoomGap);
         Require(CellSizeMeters > 0f, nameof(CellSizeMeters), CellSizeMeters);
         Require(StartRoomSide <= GridWidth && StartRoomSide <= GridHeight, nameof(StartRoomSide), StartRoomSide);
         Require(BossRoomSide <= GridWidth && BossRoomSide <= GridHeight, nameof(BossRoomSide), BossRoomSide);

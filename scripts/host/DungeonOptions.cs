@@ -35,12 +35,20 @@ public partial class DungeonOptions : Resource
     // 1. 房间图网格与尺寸（对应 DungeonConfig 的同名字段）
     // ─────────────────────────────────────────────────────────────
 
-    /// <summary>地牢图网格宽（格）。</summary>
-    [Export(PropertyHint.Range, "1,32,1")]
+    /// <summary>
+    /// 网格宽默认值（格）。
+    /// <para>
+    /// <b>为什么是 24 而不是 16</b>：每个房间四周都要独占一圈墙（<see cref="MapMarginCells"/> 同理），
+    /// 一间 4×4 的房实际占 6×6；默认目标 7 间普通房 + 起点 + Boss + 1 间隐藏房 ≈ 10 间 × 36 格 = 360 格，
+    /// 而 16×16 只有 256 格 —— 实测 200 个种子里 153 个直接规划失败（「只长出 3~7 间房」）。
+    /// 那属于容量不够，不是几何 bug。24×24 = 576 格才能稳定摆下。
+    /// </para>
+    /// </summary>
+    [Export(PropertyHint.Range, "1,64,1")]
     public int GridWidth { get; set; } = GridWidthDefault;
 
-    /// <summary>地牢图网格高（格）。</summary>
-    [Export(PropertyHint.Range, "1,32,1")]
+    /// <summary>网格高默认值（格）。取值理由同 <see cref="GridWidth"/>。</summary>
+    [Export(PropertyHint.Range, "1,64,1")]
     public int GridHeight { get; set; } = GridHeightDefault;
 
     /// <summary>普通房边长（格）。</summary>
@@ -98,6 +106,23 @@ public partial class DungeonOptions : Resource
     /// <summary>关键路径循环捷径距离（0 = 不连环形捷径）。</summary>
     [Export(PropertyHint.Range, "0,16,1")]
     public int LoopDistance { get; set; } = LoopDistanceDefault;
+
+    /// <summary>
+    /// 相邻房间之间随机空隙的下界（格）。0 = 允许紧贴 → 紧贴时两房**融合成一个大房间**。
+    /// 与 <see cref="MaxRoomGap"/> 一起构成「0~N 的随机空隙」。
+    /// <para>
+    /// <b>为什么默认 3</b>：两间房之间是 <c>A 地板 → ①A 的墙 → ②中间 → ③B 的墙 → B 地板</c>，
+    /// 空隙 2 格时中间那一格同时是双方的墙 —— 拓扑上根本铺不出走廊；空隙 3 格才有 1 格是真正的走道。
+    /// 这不是「通道多长才好看」的选择，是几何下限：规划器另有一道硬门槛
+    /// <c>BranchDungeonPlanner.MinOpenGapCells</c>，配置填 0 或 1、或随机滚出小值，都会被它拦下重试。
+    /// </para>
+    /// </summary>
+    [Export(PropertyHint.Range, "0,16,1")]
+    public int MinRoomGap { get; set; } = MinRoomGapDefault;
+
+    /// <summary>相邻房间之间随机空隙的上界（格）。必须 ≥ <see cref="MinRoomGap"/>。</summary>
+    [Export(PropertyHint.Range, "0,16,1")]
+    public int MaxRoomGap { get; set; } = MaxRoomGapDefault;
 
     // ─────────────────────────────────────────────────────────────
     // 3. 尺度与随机
@@ -238,9 +263,16 @@ public partial class DungeonOptions : Resource
     // 6.6 2D 栅格化参数（3D 方砖路径直接复用 2D 规则的全部开关）
     // ─────────────────────────────────────────────────────────────
 
-    /// <summary>2D 图留白（格）。</summary>
+    /// <summary>
+    /// 2D 图留白（格）。**默认 1 = 最外圈房间也有一道墙**。
+    /// <para>
+    /// 留白 0 时，贴着画布边缘的房间外圈没有格子可画墙 —— 用户看到的「灰色墙没包住房间」
+    /// 在整张图最外圈是**必然**发生的，与走廊逻辑无关。这里必须是 ≥ 1；
+    /// <see cref="Game.Spawn.Rooms.DungeonMapConfig"/> 的默认值同样是 1，两边不能各写一个数。
+    /// </para>
+    /// </summary>
     [Export(PropertyHint.Range, "0,4,1")]
-    public int MapMarginCells { get; set; } = 0;
+    public int MapMarginCells { get; set; } = Game.Spawn.Rooms.DungeonMapConfig.MarginDefault;
 
     /// <summary>是否在房间内撒障碍。</summary>
     [Export]
@@ -474,11 +506,11 @@ public partial class DungeonOptions : Resource
     // 结构性默认值（集中一处；Inspector / .tres 可覆盖）
     // ─────────────────────────────────────────────────────────────
 
-    /// <summary>网格宽默认值（格）。</summary>
-    public const int GridWidthDefault = 16;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
+    /// <summary>网格宽默认值（格）。理由见 <see cref="GridWidth"/> 的注释（每间房要多占一圈墙）。</summary>
+    public const int GridWidthDefault = 24;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
 
     /// <summary>网格高默认值（格）。</summary>
-    public const int GridHeightDefault = 16;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
+    public const int GridHeightDefault = 24;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
 
     /// <summary>普通房边长默认值（格）。</summary>
     public const int RoomSideDefault = 4;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
@@ -518,6 +550,12 @@ public partial class DungeonOptions : Resource
 
     /// <summary>循环捷径距离默认值。</summary>
     public const int LoopDistanceDefault = 0;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
+
+    /// <summary>房间间隙下界默认值：3 格 → 门与门相距 5 格，两堵墙之间留得出一条完整走廊。理由见 <see cref="MinRoomGap"/>。</summary>
+    public const int MinRoomGapDefault = 3;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
+
+    /// <summary>房间间隙上界默认值：随机到 4 格以内，房间之间铺走廊。</summary>
+    public const int MaxRoomGapDefault = 4;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
 
     /// <summary>每格米数默认值。</summary>
     public const float CellSizeMetersDefault = 6f;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
@@ -687,6 +725,8 @@ public partial class DungeonOptions : Resource
             SpecialOnCriticalPathChance = SpecialOnCriticalPathChance,
             MinHiddenDepth = MinHiddenDepth,
             LoopDistance = LoopDistance,
+            MinRoomGap = MinRoomGap,
+            MaxRoomGap = MaxRoomGap,
             CellSizeMeters = CellSizeMeters,
         };
     }

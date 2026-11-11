@@ -46,7 +46,12 @@ public sealed class DungeonMapConfig
     public int ReportedRouteCount { get; init; } = ReportedRouteCountDefault;
 
     /// <summary>留白默认值。</summary>
-    public const int MarginDefault = 0; // arch-ok: 排版默认值，由 .tres 覆盖
+    /// <remarks>
+    /// 必须是 1 而不是 0：画布正好等于房间包围盒时，最外圈房间的**那一圈墙就落在画布外**，
+    /// 于是地图边缘看起来是「地面直接顶到边界、没有墙」——这正是用户报的
+    /// 「房间周围并没有包围一圈墙壁」。留 1 格让最外圈房间也有一整圈墙。
+    /// </remarks>
+    public const int MarginDefault = 1; // arch-ok: 排版默认值，由 .tres 覆盖
 
     /// <summary>障碍默认开关。</summary>
     public const bool ObstaclesEnabledDefault = true;

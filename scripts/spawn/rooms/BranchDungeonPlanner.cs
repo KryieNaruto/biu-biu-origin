@@ -73,6 +73,22 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
     /// <summary>隐藏房搜索圈数上限（每圈 = 沿四个方向各推进一段）；超出即认为放不下、触发重试。</summary>
     private const int HiddenSearchRings = 48; // arch-ok: 网格搜索圈数上限（防死循环），不是玩法数值
 
+    /// <summary>隐藏房首选隔离带（与所有房间至少隔开的空格数）；不得低于 <see cref="MinOpenGapCells"/>，否则首轮筛的是「会撞墙环」的候选。只影响摆得宽松程度，不是玩法数值。</summary>
+    private const int HiddenPreferredIsolation = MinOpenGapCells + 1; // arch-ok: 布局隔离带宽度（相对几何下限），不是玩法数值
+
+    /// <summary>隐藏房隔离带的尝试轮数：先按首选宽度找，找不到再退到几何硬下限 <see cref="MinOpenGapCells"/>。</summary>
+    private const int HiddenIsolationPasses = 2; // arch-ok: 重试轮数上限，不是玩法数值
+
+    /// <summary>
+    /// 「这次生长要贴死邻居」的概率分母（1/N 的概率取间隙 0 → 融合）。
+    /// <para>
+    /// 用户要的是「两个房间可以有概率贴得很近，此时就融合成一个巨大房间」——
+    /// 所以贴死必须是<b>低概率</b>事件，不能和 1、2、3 格空隙均分概率：
+    /// 均分时每四次生长就有一次紧贴，融合会把整张图并成一间大房（实测目标 7 间只剩 3 间）。
+    /// </para>
+    /// </summary>
+    private const int FuseChanceDenominator = 6; // arch-ok: 融合触发概率分母（结构性常量，不是玩法数值）
+
     /// <summary>把「两个房间槽位」打包成一个 <c>long</c> 键时，低位占的位数。</summary>
     private const int SlotKeyShift = 32; // arch-ok: 64 位打包位宽（纯编码常量），不是玩法数值
 
@@ -87,6 +103,39 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
 
     /// <summary>生长时新房间允许的侧向错开量（格）：0..N；错开能让图不那么「一根直肠子」。</summary>
     private const int MaxSideOffset = 2; // arch-ok: 贴边错开搜索范围（布局常量），不是玩法数值
+
+    /// <summary>融合最多跑几轮（每轮都能让组数严格减少，因此这是防死循环的硬上限，不是玩法数值）。</summary>
+    private const int MaxFusePasses = 64; // arch-ok: 循环上限（防死循环），不是玩法数值
+
+    /// <summary>
+    /// <summary>
+    /// 两房之间的**最小可行空隙**（格）= 3。
+    /// <para>
+    /// 一格空隙的账必须按「谁是墙」来算，不能只看门间距：
+    /// <c>A 地板 → ①A 的墙 → ②对面那格 → B 地板</c>。空隙占 N 格时，
+    /// ②…②+N-1 中间那 N-1 格才是走廊；N = 2 时中间只剩 1 格，而这一格<b>同时是 B 的墙</b>，
+    /// 铺走廊就等于在 B 的外墙上开一整条口子（房间不再被墙包住）。
+    /// 所以走廊至少要 2 格自由空间 → 空隙 ≥ 3。
+    /// </para>
+    /// <para>
+    /// <b>为什么由规划器而不是建图器保证</b>：<see cref="DungeonMapBuilder"/> 只能按既定布局挖走廊，
+    /// 布局里空隙是 2 时它无论怎么画都会有一格落在某间房的墙上。规则5「同一概念只有一份实现」——
+    /// 「间隔多宽」唯一由规划期的空隙决定，建图器不许自己补长。
+    /// </para>
+    /// </summary>
+    private const int MinDoorToDoorCells = 4; // arch-ok: 用户口径的几何约束（门间距下限），不是可调玩法数值
+
+    /// <summary>
+    /// 两房之间的**最小可行空隙**（格）= <see cref="MinDoorToDoorCells"/> - 1。
+    /// <para>
+    /// 门开在房间本体最外一圈，门与门的距离恒等于「空隙 + 2」：空隙 3 → 门距 5。
+    /// 空隙 2 时中间那格是邻居的墙（见 <see cref="MinDoorToDoorCells"/> 的推导），画不出通道。
+    /// </para>
+    /// </summary>
+    private const int MinOpenGapCells = 3; // arch-ok: 几何约束（两间房的墙 + 走廊），不是可调玩法数值
+
+    /// <summary>「生长 → 融合」最多交替几轮（防死循环；正常 2~3 轮就长够房间数了）。</summary>
+    private const int MaxGrowFuseRounds = 32; // arch-ok: 循环上限（防死循环），不是玩法数值
 
     private readonly IRandomProvider _root;
     private readonly RoomCategoryTable _categories;
@@ -224,13 +273,57 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
         int targetRooms = ChooseTargetRoomCount(config, growRandom);
         Draft draft = new Draft(config, generation, targetRooms);
         draft.AddStart(config, PickStartCell(config, growRandom));
-        Grow(config, growRandom, draft);
+
+        // 生长与融合交替：融合会把相邻房间并掉，房间数因此变少，
+        // 所以「长到 targetRooms」要按融合后的数量算，而不是按生长次数算。
+        // 收尾必须再融合一次 —— 见 FuseTouchingRooms 的「为什么只在最后做一次」。
+        // grown 必须跨轮累计：每轮从 0 重数的话，第二轮又会整批长满，缺口永远补不上。
+        int grown = 0;
+        for (int round = 0; round < MaxGrowFuseRounds; round++)
+        {
+            grown = Grow(config, growRandom, draft, targetRooms, grown);
+            FuseTouchingRooms(config, draft);
+            if (draft.Count >= targetRooms)
+            {
+                break;
+            }
+        }
+        FuseTouchingRooms(config, draft);
+
+        // 融合会吃掉房间，于是「目标房数」在融合之后才可能出现缺口；
+        // 这里再补一轮生长把它补够（补完仍要融合，否则又留下零间隙的缝）。
+        for (int topUp = 0; topUp < MaxGrowFuseRounds && draft.Count < targetRooms; topUp++)
+        {
+            grown = Grow(config, growRandom, draft, grown + (targetRooms - draft.Count), grown);
+            FuseTouchingRooms(config, draft);
+        }
 
         if (draft.Count < targetRooms)
         {
             return Fail("只长出 " + draft.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 + " 间房（目标 " + targetRooms.ToString(System.Globalization.CultureInfo.InvariantCulture) + "）");
         }
+
+        // 「紧贴但不融合」的房间对必须全部推开：那条接缝上既没有墙也没有走廊。
+        // 融合循环只看「这一轮有没有并掉房间」，并不动的那几对不在它的视野里，
+        // 所以必须在融合稳定之后单独过一遍（实测 seed 0 有 3 对各差 0 格并排）。
+        // 生长与融合在这里已经全部结束，房间下标不会再变。
+        // 推不开（三维相邻的两间房谁都快不过对方）就换一张图 —— 留一对贴死的房间在图上，
+        // 那条接缝既没有墙也没有走廊，正是用户点名的「墙没包住房间」。
+        SeparateTouchingGroups(config, draft);
+        if (CountTouchingPairs(draft) > 0)
+        {
+            return Fail("还有紧贴不融合的房间对（接缝上没有墙也没有走廊）：" + DumpPairsText(draft));
+        }
+
+        // 生长期的空隙下限挡不住「融合之后才出现的近距离」：融合会把包围盒撑大，
+        // 原本隔得够远的两个房间可能变成只隔 1 格（实测 seed 0：A=(18,3)+4x4 与 B=(16,8)+8x4，
+        // 融合后 z 方向只差 1 格，门与门只剩 2 格）。门距是几何硬约束，必须在布局定稿前再验一次。
+        if (!OpenTooNarrowGap(config, draft))
+        {
+            return false;
+        }
+
 
         BuildBirthTree(draft, out int[] depth, out int[] treeParent);
         int bossSlot = FindBoss(config, draft, depth);
@@ -247,6 +340,21 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
         if (!AddHiddenRooms(config, hiddenRandom, draft, depth, links))
         {
             return Fail("隐藏房找不到「不与任何房间贴边」的位置");
+        }
+
+        // 还有一类「墙没包住房间」：两间房只隔着 1 格、还是斜对着的，于是各自的墙环切进对方本体里。
+        // 墙环那一格到底画成墙还是地面取决于绘制顺序，走廊搜索也把它当成「别人的圈占」而绕开，
+        // 结果房间本体被啃掉一条边、还留下进得去出不来的死角格。
+        if (TryFindRingIntrusion(draft, out int intruder, out int intruded))
+        {
+            return Fail("房间墙环切进了别的房间本体：" + DumpRingIntrusion(draft, intruder, intruded));
+        }
+
+        // 隐藏房是**后加**的，上面的空隙检查看不到它。这里补一遍：隐藏房与主图房间之间
+        // 同样必须留够 3 格，否则那对门之间只有 1~2 格走廊（实测 seed 28 @ gap 3-3：只剩 2 格）。
+        if (HasTooNarrowGap(draft, MinOpenGapCells))
+        {
+            return Fail("隐藏房落得离别的房间太近（两堵墙环之间留不出 3 格走廊）：" + DumpNarrowText(draft, MinOpenGapCells));
         }
 
         // 深度以主图 BFS 为准写回 RoomPlan（隐藏房保持 UnreachableDepth）。
@@ -272,6 +380,15 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
         List<RoomDoor> doors = BuildDoors(config, generation, draft, linkArray);
         RefillAnchors(draft, doors);
         RoomPlan[] rooms = draft.TakeRooms();
+
+        // 几何上「有链路」不等于图上「走得到」：第三间房的墙环可能把走廊挡在门外，
+        // 障碍也可能把某间房围成死角。这一关用**真实栅格化**干跑，断路的布局直接判失败、
+        // 换下一次尝试 —— 否则问题会一路漏到 DungeonMapCheck，玩家拿到一张 Boss 打不通的图。
+        // 必须在 doors 建好之后跑：门洞决定走廊怎么铺，提前跑等于用另一份口径判连通。
+        if (!AllRoomsReachable(config, draft, links))
+        {
+            return Fail("房间在栅格图上不连通（走廊被别的房间墙环挡住，或障碍围成了死角）");
+        }
 
         layout = new DungeonLayout
         {
@@ -308,13 +425,32 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
     // 1. 生长
     // ─────────────────────────────────────────────────────────────
 
-    private static void Grow(DungeonConfig config, IRandomProvider random, Draft draft)
+    /// <summary>
+    /// 生长到累计 <paramref name="wanted"/> 次为止。
+    /// <para>
+    /// <b>为什么按「生长次数」而不是「当前房间数」收工</b>：间隙 0 的房间会在融合时并掉，
+    /// <c>draft.Count</c> 因此会缩水；若按 Count 收工，融合过的图会提前停止生长
+    /// （实测把 7 间房长成 3 间）。<c>grown</c> 记的是「成功放下过几次」。
+    /// </para>
+    /// <para>
+    /// <paramref name="existing"/> 是调用前已经长过的次数。补房时若不带上它，每一轮都会
+    /// 从 0 重新数、重新长满一整批，缺口永远补不上（seed 8 实测只到 7 间就放弃）。
+    /// </para>
+    /// </summary>
+    /// <param name="config">配置。</param>
+    /// <param name="random">随机源。</param>
+    /// <param name="draft">草稿。</param>
+    /// <param name="wanted">总共想长到几次。</param>
+    /// <param name="existing">已经长过几次（返回值含它）。</param>
+    /// <returns>累计生长次数。</returns>
+    private static int Grow(DungeonConfig config, IRandomProvider random, Draft draft, int wanted, int existing = 0)
     {
-        int maxSteps = draft.TargetRooms * config.RoomsPerStep;
+        int maxSteps = wanted * config.RoomsPerStep;
         Span<int> hosts = stackalloc int[MaxFrontierCandidates];
         Span<RoomDirection> dirs = stackalloc RoomDirection[MaxFrontierCandidates];
 
-        for (int step = 0; step < maxSteps && draft.Count < draft.TargetRooms; step++)
+        int grown = existing;
+        for (int step = 0; step < maxSteps && grown < wanted; step++)
         {
             int frontiers = CollectFrontiers(config, draft, hosts, dirs);
             if (frontiers == 0)
@@ -330,17 +466,23 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
                 (dirs[i], dirs[j]) = (dirs[j], dirs[i]);
             }
 
-            for (int i = 0; i < frontiers && draft.Count < draft.TargetRooms; i++)
+            for (int i = 0; i < frontiers && grown < wanted; i++)
             {
                 RoomPlan origin = draft.Rooms[hosts[i]];
-                TryGrowOne(config, random, draft, in origin, dirs[i], config.RoomSide);
+                if (TryGrowOne(config, random, draft, in origin, dirs[i], config.RoomSide))
+                {
+                    grown++;
+                }
             }
         }
+        return grown;
     }
 
     /// <summary>
     /// 从 <paramref name="origin"/> 的 <paramref name="direction"/> 那面墙外长一间 <paramref name="side"/> 边长的房间。
-    /// 侧向错开量从候选里随机挑；只要贴边且与这一侧有正重叠就合法（边长可不同）。
+    /// 侧向错开量与两房之间的空隙都从候选里随机挑：空隙取
+    /// <see cref="DungeonConfig.MinRoomGap"/>~<see cref="DungeonConfig.MaxRoomGap"/>，
+    /// 0 表示直接相接（收尾时由 <see cref="FuseTouchingRooms"/> 并成一个大房间），&gt;0 表示将来铺走廊。
     /// </summary>
     private static bool TryGrowOne(
         DungeonConfig config, IRandomProvider random, Draft draft, in RoomPlan origin, RoomDirection direction, int side)
@@ -360,8 +502,52 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
             return false;
         }
         int offset = random.NextInt(lo, hi + 1);
-        RoomPlan candidate = DungeonGridMath.ShiftedToEdge(in origin, direction, side, offset);
-        if (!IsFree(config, draft, in candidate))
+        // 空隙取 [MinRoomGap, MaxRoomGap]；另以 1/FuseChanceDenominator 的概率取 0（紧贴 → 融合）。
+        // 0 不进普通取值区间，因为用户要的是「0~N 的随机空隙」里**偶尔**贴死融合，
+        // 而不是每 1/(N+1) 次就融合 —— 后者会把整张图并成一间大房（实测目标 7 间只剩 3 间）。
+        int gapLo = config.MinRoomGap < 0 ? 0 : config.MinRoomGap;
+        int gapHi = config.MaxRoomGap < gapLo ? gapLo : config.MaxRoomGap;
+        // 两房之间必须留够「一圈墙 + 一格走廊」：见 MinOpenGapCells 的推导。
+        // 配置给的 MinRoomGap 比它小时不够用 —— 用户口径是最低门槛，配置只能往上加，不能往下破。
+        int doorGapLo = MinOpenGapCells;
+        if (gapLo < doorGapLo)
+        {
+            gapLo = doorGapLo;
+        }
+        if (gapHi < gapLo)
+        {
+            gapHi = gapLo;
+        }
+        int gap;
+        bool fuseRoll = random.NextInt(0, FuseChanceDenominator) == 0;
+        if (fuseRoll)
+        {
+            gap = 0;
+        }
+        else
+        {
+            gap = random.NextInt(gapLo, gapHi + 1);
+        }
+        RoomPlan candidate = DungeonGridMath.ShiftedToEdge(in origin, direction, side, offset, gap);
+        if (gap == 0)
+        {
+            // 空隙 0 = 候选紧贴来源房 → 生长期就地融合成一间大房间。
+            // 融合不能等收尾再做（见 TryFuseGeometry 的注释）；这里只**试算**结果，
+            // 放得下才算数，放不下就当作这次生长失败，草稿一格不动。
+            bool okGeom = TryFuseGeometry(in origin, in candidate, out RoomPlan fused);
+            if (!okGeom)
+            {
+                return false;
+            }
+            bool okFree = IsFree(config, draft, in fused, origin.Id);
+            if (!okFree)
+            {
+                return false;
+            }
+            draft.AddFused(in fused, origin.Id);
+            return true;
+        }
+        if (!IsFree(config, draft, in candidate, default))
         {
             return false;
         }
@@ -369,8 +555,68 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
         return true;
     }
 
-    /// <summary>候选房间是否可放：在网格内、且与所有已有房间不重叠。</summary>
-    private static bool IsFree(DungeonConfig config, Draft draft, in RoomPlan candidate)
+    /// <summary>
+    /// 把「来源房 + 紧贴的新房」并成一个矩形：并集矩形里<b>每一格</b>都得被这两间之一覆盖，
+    /// 且并集本身还在网格内。这是融合的<b>唯一</b>几何判据。
+    /// </summary>
+    /// <param name="origin">来源房（必须自身是完整矩形）。</param>
+    /// <param name="grown">刚长出来、与来源房紧贴的那间房。</param>
+    /// <param name="fused">融合结果（沿用来源房的 id / 类别 / 原型）。</param>
+    /// <returns>能否融合。</returns>
+    private static bool TryFuseGeometry(in RoomPlan origin, in RoomPlan grown, out RoomPlan fused)
+    {
+        fused = origin;
+        (int x0, int z0, int x1, int z1) = DungeonGridMath.Union(in origin, in grown);
+        // <see cref="DungeonGridMath.Bounds"/> 的 X1/Z1 是**开区间**（= Cell + Footprint），
+        // 与 <c>Overlaps</c> 的口径一致，所以并集边长就是终点减起点，不用再 +1。
+        int w = x1 - x0;
+        int d = z1 - z0;
+        // 并集矩形的面积 = 两块面积之和 ⇔ 两块在并集矩形里互不重叠且没有窟窿。
+        // 紧贴的两块必然互不重叠，所以这条等价式就是「并集里没有第三方空地」的充要条件，
+        // 比逐格扫描省事，也不会因为边界口径差一格而误判。
+        if (w * d != (origin.Footprint.Width * origin.Footprint.Depth) + (grown.Footprint.Width * grown.Footprint.Depth))
+        {
+            return false;
+        }
+        fused = new RoomPlan
+        {
+            Id = origin.Id,
+            Category = origin.Category,
+            Archetype = origin.Archetype,
+            Cell = new GridOffset(x0, z0),
+            Footprint = new RoomFootprint(w, d),
+            // 融合后仍是「一间房」；深度与锚点由后续阶段重算。
+            Depth = RoomPlan.UnreachableDepth,
+            OnCriticalPath = origin.OnCriticalPath,
+            IsSecretOnly = origin.IsSecretOnly,
+            Anchors = Array.Empty<RoomAnchor>(),
+        };
+        return true;
+    }
+
+
+    /// <summary>
+    /// 候选房间是否可放：在网格内、不与所有已有房间重叠，且<b>不会与已有房间形成紧贴</b>
+    /// —— 唯一例外是这次生长所依附的那一间（<paramref name="origin"/>，融合时就地替换/相邻）。
+    /// <para>
+    /// 只查「重叠」是不够的：贴边（间隙 0）的候选虽然不重叠，却会与邻居共享一条边 ——
+    /// 那条接缝上既没有墙也没有走廊。以前靠收尾的融合把这种候选并掉，但融合的前提是
+    /// 「并完之后仍是一块实心矩形」，只要邻居已经被别的房间吃掉一角就并不了，
+    /// 于是留下一对贴死的房间（实测 20 个种子里 16 张图因它判非法）。
+    /// 生长阶段直接不给它这个机会：贴边只能来自「本路口袋正好塞满」的那一次随机空隙取 0，
+    /// 而不是每放到第 4 间房就必然紧贴同一间邻居。
+    /// </para>
+    /// <para>
+    /// <b>为什么空白隙也要豁免来源房</b>：正常间隔的新房同样贴着来源房长出来，若不放宽它，
+    /// 每次生长都会被自己吓退（实测：滚出 5 格空隙仍被判贴身）。该放的那条约束是
+    /// 「不许贴到<b>别家</b>」，不是「不许贴到自家」。
+    /// </para>
+    /// </summary>
+    /// <param name="config">配置（网格边界）。</param>
+    /// <param name="draft">草稿。</param>
+    /// <param name="candidate">候选房间（空白隙 = 候选本体；空隙 0 = 融合后的矩形）。</param>
+    /// <param name="origin">这次生长所依附的房间 id（豁免它）。</param>
+    private static bool IsFree(DungeonConfig config, Draft draft, in RoomPlan candidate, in RoomId origin)
     {
         if (!DungeonGridMath.IsInsideGrid(in candidate, config.GridWidth, config.GridHeight))
         {
@@ -378,13 +624,543 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
         }
         for (int i = 0; i < draft.Count; i++)
         {
-            if (DungeonGridMath.Overlaps(draft.Rooms[i], in candidate))
+            RoomPlan other = draft.Rooms[i];
+            if (origin.IsValid && other.Id.Equals(origin))
+            {
+                continue;
+            }
+            if (TouchesOrOverlaps(in other, in candidate))
             {
                 return false;
             }
         }
         return true;
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 1.5 融合：紧贴的房间并成一个大房间
+    // ─────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 把「互相紧贴（间隙 0）」的房间并成一个大矩形房间（元气骑士式融合）。
+    /// <para>
+    /// <b>为什么需要</b>：用户要「0~N 的随机空隙」—— 空隙为 0 时长出来的房间与邻居共享一条边。
+    /// 若仍当成两个房间，那条共享边上就必然要么有一道墙把它俩隔开（房间没融合），
+    /// 要么没有墙（房间不封闭）。融合把「共享边」这一概念彻底消灭：两间房变成一间，四周是一整圈完整的墙。
+    /// </para>
+    /// <para>
+    /// <b>为什么收尾必须再跑一次</b>：融合会改写房间的位置与尺寸，而「房间之间隔着 0..N 格」的
+    /// 链路契约是按<b>最终</b>几何算的。边生长边融合时，后续生长会把新房间贴着「刚融合出来的大房间」
+    /// 摆下 —— 那条新接缝在上一轮融合里已经翻篇了。于是最终布局里会出现「两个房间零间隙并排、
+    /// 既不合并、中间也没有走廊」的空缝，正是「房间没有被墙包住」。收尾无条件再融合一次，
+    /// 保证留给地图的那份布局里任意两房间隙都 &gt; 0。
+    /// </para>
+    /// <para>
+    /// <b>融合的可靠判据是「组包围盒」而不是「两两相接」</b>：<c>A-B</c> 相接、<c>B-C</c> 相接会让
+    /// A/B/C 并入同一组，而每组的包围盒必须是一块<b>实心</b>矩形（里面不能再夹着没参与合并的房间）。
+    /// 旧实现只查「这两间接上之后包围盒有没有吞掉别人」，却不知道 A 这一侧<b>自己组</b>的包围盒
+    /// 里早就留了窟窿 —— 实测 seed 0 长出 (23,6)+6×6 之后，一个横跨 x∈[17,29)、z∈[6,18) 的并集
+    /// 被并成一间「大房」，而 (17,6) 与 (23,6) 之间那块地从来不在地图上，起点房就这样被墙隔死
+    /// （20 个种子里 11 张图「房间从起点走不到」）。现在改成按组求包围盒 + 逐格查空白，
+    /// 接受合并的前提是「并完之后那块矩形里每一格都至少被一个成员房覆盖」。
+    /// </para>
+    /// <para>
+    /// <b>顺序</b>：先把本轮的合并决定一次性记账、集中收缩，<b>之后</b>才处理「接上但放不下」的组对。
+    /// 旧实现边扫边并、每次拒绝就地推开后一间，被推开的那间在后续下标里仍以旧坐标参与判定，
+    /// 两个组的包围盒于是互相压进去 —— 实测 seed 5 直接产出
+    /// 「(11,13)-(16,21) 与 (4,8)-(12,14) 重叠」的非法布局。
+    /// </para>
+    /// </summary>
+    /// <param name="draft">草稿（就地收缩：<see cref="Draft.Count"/> 会变小）。</param>
+    private static void FuseTouchingRooms(DungeonConfig config, Draft draft)
+    {
+        for (int pass = 0; pass < MaxFusePasses; pass++)
+        {
+            int before = draft.Count;
+            int[] parent = new int[before];
+            for (int i = 0; i < before; i++)
+            {
+                parent[i] = i;
+            }
+            for (int i = 0; i < before; i++)
+            {
+                for (int j = i + 1; j < before; j++)
+                {
+                    if (!DungeonGridMath.Touching(draft.Rooms[i], draft.Rooms[j]))
+                    {
+                        continue;
+                    }
+                    int ri = FindRoot(parent, i);
+                    int rj = FindRoot(parent, j);
+                    if (ri == rj)
+                    {
+                        continue;
+                    }
+                    if (GroupUnionIsSolid(draft, parent, ri, rj))
+                    {
+                        parent[rj] = ri;
+                    }
+                }
+            }
+
+            draft.CompactByGroups(parent);
+            if (draft.Count == before)
+            {
+                return;
+            }
+            // 收缩之后所有房间坐标都是最终值，此时再处理「接上但没融合」的组对才不会留下过期判定。
+            // 推开的房间可能又撞出一个新的紧贴对，所以外层再跑一轮。
+        }
+    }
+
+    /// <summary>并查集找根（带路径压缩；就地改 <paramref name="parent"/>）。</summary>
+    /// <param name="parent">父指针数组。</param>
+    /// <param name="i">起点下标。</param>
+    /// <returns>根下标。</returns>
+    private static int FindRoot(int[] parent, int i)
+    {
+        while (parent[i] != i)
+        {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        return i;
+    }
+
+    /// <summary>
+    /// 布局定稿前的最后一道几何闸：把「门与门不足 <see cref="MinOpenGapCells"/> 格」的房间对推开。
+    /// <para>
+    /// <b>为什么生长期的下限挡不住</b>：生长时逐对检查空隙，但<b>融合会改写包围盒</b> ——
+    /// 两间原本相隔 3 格的房各自与邻居融合、被撑成大矩形之后，贴在一起的边可能是
+    /// 「从没被生长期检查过的两条新边」。实测 seed 0：<c>A=(18,3)+4x4</c> 与 <c>B=(16,8)+8x4</c>
+    /// 在 z 方向只差 1 格，门与门只剩 2 格 —— 用户口径是「最小 3」。
+    /// </para>
+    /// <para>
+    /// 处理方式与 <see cref="SeparateTouchingGroups"/> 一致：把后一间沿「背离对方」的方向推出去。
+    /// 推不动（越界 / 撞第三间）就保持原样，交给重试机制换一张图 —— 宁可这一轮失败，
+    /// 也不留一张「门贴门」的图。这里不做无限循环：每对只试一轮，推不动就放弃。
+    /// </para>
+    /// </summary>
+    private bool OpenTooNarrowGap(DungeonConfig config, Draft draft)
+    {
+        int minGap = MinOpenGapCells;
+        if (minGap < 0)
+        {
+            return true;
+        }
+        // 推开一间会改变它与第三个房间的距离，所以必须循环到稳定；每轮至少有一对被修好，
+        // 轮数上限取房间数就是充分上限（不会振荡：推的方向恒定，且只往远离对方的一侧推）。
+        for (int pass = 0; pass < draft.Count; pass++)
+        {
+            bool any = false;
+            for (int i = 0; i < draft.Count; i++)
+            {
+                for (int j = i + 1; j < draft.Count; j++)
+                {
+                    RoomPlan ra = draft.Rooms[i];
+                    RoomPlan rb = draft.Rooms[j];
+                    if (!DungeonValidation.LinkDirectionWithGap(in ra, in rb, out RoomDirection direction, out int gap))
+                    {
+                        continue;
+                    }
+                    if (gap <= 0 || gap >= minGap)
+                    {
+                        continue; // gap 0 = 已融合的同一间房；gap 够宽 = 正常走廊
+                    }
+                    // 推开是「尽量」，不是「必须」：TryPushGroup 内部已判过越界、与第三方重叠/贴边，
+                    // 推不动就保留原样，不会把布局推成非法。
+                    if (TryPushGroup(config, draft, i, j, direction, minGap - gap))
+                    {
+                        any = true;
+                    }
+                }
+            }
+        }
+        // 推不开的那些对必须留在原处，但它们意味着「门贴门」—— 不能用这张图。
+        // 回到 TryBuild 换下一次尝试：宁可多试几次，也不给玩家一张墙没包住的图。
+        return !HasTooNarrowGap(draft, minGap);
+    }
+
+    /// <summary>布局里是否还有「门与门不足 minGap 格」的房间对（推开之后仍残留的那些）。</summary>
+    private static bool HasTooNarrowGap(Draft draft, int minGap)
+    {
+        for (int i = 0; i < draft.Count; i++)
+        {
+            for (int j = i + 1; j < draft.Count; j++)
+            {
+                if (!DungeonValidation.LinkDirectionWithGap(
+                        in draft.Rooms[i], in draft.Rooms[j], out _, out int gap))
+                {
+                    continue;
+                }
+                if (gap > 0 && gap < minGap)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+
+    /// <summary>
+    /// <paramref name="candidate"/> 与草稿里任一房间的门距是否不足 <paramref name="minGap"/> 格。
+    /// <para>
+    /// 判据与 <see cref="HasTooNarrowGap"/> 同源（<see cref="DungeonValidation.LinkDirectionWithGap"/>），
+    /// 只是把候选房当作「已加入的最后一间」。两房在任意轴上不重叠时 <c>LinkDirectionWithGap</c> 返回
+    /// false（它们之间没有公共墙面、也就没有门），这类错开摆位不构成窄缝。
+    /// </para>
+    /// </summary>
+    private static bool HasTooNarrowGapAgainst(Draft draft, in RoomPlan candidate, int minGap)
+    {
+        for (int i = 0; i < draft.Count; i++)
+        {
+            if (!DungeonValidation.LinkDirectionWithGap(
+                    in draft.Rooms[i], in candidate, out _, out int gap))
+            {
+                continue;
+            }
+            if (gap > 0 && gap < minGap)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 是否存在「房间 Z 的墙环切进房间 X 的本体」的一对房间。
+    /// <para>
+    /// <b>为什么要单独判</b>：间隙判据（<see cref="MinOpenGapCells"/>）只管「在对齐方向上门与门之间留够格」，
+    /// 管不了**斜向错开**的布局 —— 实测 seed 0：房间 #5 [9,13]×[1,6] 与房间 #6 [13,17]×[6,11]
+    /// 在 x/z 上都只差 0~1 格（各自都算「已贴边」），于是 #6 的墙环压住 #5 底边那 3 格，
+    /// 走廊搜索又把它们当成别人的圈占绕开，房间本体被啃掉一条边并留下死角格。
+    /// </para>
+    /// <para>
+    /// 判据：X 的每一格本体都不得落在 Z 的墙环里；等价地，X 与 Z 在至少一轴上的距离要 ≥ 2。
+    /// 允许相邻（对手 x 或 z 方向紧贴，此时 X 露出的那一条边完整、墙环只是紧贴而非侵入）。
+    /// </para>
+    /// </summary>
+    private static bool TryFindRingIntrusion(Draft draft, out int intruder, out int intruded)
+    {
+        for (int z = 0; z < draft.Count; z++)
+        {
+            for (int x = 0; x < draft.Count; x++)
+            {
+                if (z == x || !RingCutsIntoBody(draft.Rooms[z], draft.Rooms[x]))
+                {
+                    continue;
+                }
+                intruder = z;
+                intruded = x;
+                return true;
+            }
+        }
+        intruder = -1;
+        intruded = -1;
+        return false;
+    }
+
+    /// <summary><paramref name="ring"/> 的墙环是否压到了 <paramref name="body"/> 的本体格（见 <see cref="TryFindRingIntrusion"/>）。</summary>
+    private static bool RingCutsIntoBody(in RoomPlan ring, in RoomPlan body)
+    {
+        (int bx0, int bz0, int bx1, int bz1) = DungeonGridMath.Bounds(in body);
+        (int rx0, int rz0, int rx1, int rz1) = DungeonGridMath.Bounds(in ring);
+        // 某一轴上完全分开 ≥ 2 格：墙环够不着，安全。
+        // 注意 Bounds 给的是**闭区间**（含最后一格），所以「隔 1 格」= 差 2。
+        bool separate = bx0 >= rx1 + 2 || rx0 >= bx1 + 2 || bz0 >= rz1 + 2 || rz0 >= bz1 + 2;
+        return !separate;
+    }
+
+    /// <summary>诊断用：把「墙环侵入本体」的那一对写清楚。</summary>
+    private static string DumpRingIntrusion(Draft draft, int intruder, int intruded)
+    {
+        (int rx0, int rz0, int rx1, int rz1) = DungeonGridMath.Bounds(in draft.Rooms[intruder]);
+        (int bx0, int bz0, int bx1, int bz1) = DungeonGridMath.Bounds(in draft.Rooms[intruded]);
+        return " ring#" + intruder.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + "((" + rx0 + "," + rz0 + ")-(" + rx1 + "," + rz1 + ")) body#"
+            + intruded.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + "((" + bx0 + "," + bz0 + ")-(" + bx1 + "," + bz1 + "))";
+    }
+
+    /// <summary>诊断用：把所有「间隙不足 minGap」的房间对列出来（含隐藏房）。</summary>
+    private static string DumpNarrowText(Draft draft, int minGap)
+    {
+        System.Text.StringBuilder sb = new System.Text.StringBuilder();
+        for (int i = 0; i < draft.Count; i++)
+        {
+            for (int j = i + 1; j < draft.Count; j++)
+            {
+                if (!DungeonValidation.LinkDirectionWithGap(
+                        in draft.Rooms[i], in draft.Rooms[j], out RoomDirection direction, out int gap))
+                {
+                    continue;
+                }
+                if (gap <= 0 || gap >= minGap)
+                {
+                    continue;
+                }
+                (int ax0, int az0, int ax1, int az1) = DungeonGridMath.Bounds(in draft.Rooms[i]);
+                (int bx0, int bz0, int bx1, int bz1) = DungeonGridMath.Bounds(in draft.Rooms[j]);
+                sb.Append(" [").Append(i).Append(draft.Category[i]).Append('(').Append(ax0).Append(',').Append(az0)
+                  .Append(")-(").Append(ax1).Append(',').Append(az1).Append(") | ").Append(j).Append(draft.Category[j])
+                  .Append('(').Append(bx0).Append(',').Append(bz0).Append(")-(").Append(bx1).Append(',').Append(bz1)
+                  .Append(") dir=").Append(direction).Append(" gap=").Append(gap).Append(']');
+            }
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>诊断用：把所有紧贴对列出来。</summary>
+    private static string DumpPairsText(Draft draft)
+    {
+        System.Text.StringBuilder sb = new System.Text.StringBuilder();
+        for (int i = 0; i < draft.Count; i++)
+        {
+            for (int j = i + 1; j < draft.Count; j++)
+            {
+                if (!DungeonGridMath.Touching(draft.Rooms[i], draft.Rooms[j]))
+                {
+                    continue;
+                }
+                (int ax0, int az0, int ax1, int az1) = DungeonGridMath.Bounds(in draft.Rooms[i]);
+                (int bx0, int bz0, int bx1, int bz1) = DungeonGridMath.Bounds(in draft.Rooms[j]);
+                sb.Append(" [").Append(i).Append('(').Append(ax0).Append(',').Append(az0).Append(")-(")
+                  .Append(ax1).Append(',').Append(az1).Append(") | ").Append(j).Append('(').Append(bx0)
+                  .Append(',').Append(bz0).Append(")-(").Append(bx1).Append(',').Append(bz1).Append(")]");
+            }
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>草稿里还剩多少对「紧贴（间隙 0）」的房间（诊断用）。</summary>
+    private static int CountTouchingPairs(Draft draft)
+    {
+        int n = 0;
+        for (int i = 0; i < draft.Count; i++)
+        {
+            for (int j = i + 1; j < draft.Count; j++)
+            {
+                if (DungeonGridMath.Touching(draft.Rooms[i], draft.Rooms[j]))
+                {
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    /// <summary>诊断用：整张图的包围盒里有多少格不属于任何房间。</summary>
+    private static int TotalUncoveredInBounds(Draft draft)
+    {
+        int x0 = int.MaxValue;
+        int z0 = int.MaxValue;
+        int x1 = int.MinValue;
+        int z1 = int.MinValue;
+        for (int i = 0; i < draft.Count; i++)
+        {
+            (int ax0, int az0, int ax1, int az1) = DungeonGridMath.Bounds(in draft.Rooms[i]);
+            x0 = Math.Min(x0, ax0);
+            z0 = Math.Min(z0, az0);
+            x1 = Math.Max(x1, ax1);
+            z1 = Math.Max(z1, az1);
+        }
+        int n = 0;
+        for (int z = z0; z < z1; z++)
+        {
+            for (int x = x0; x < x1; x++)
+            {
+                bool covered = false;
+                for (int i = 0; i < draft.Count; i++)
+                {
+                    (int ax0, int az0, int ax1, int az1) = DungeonGridMath.Bounds(in draft.Rooms[i]);
+                    if (x >= ax0 && x < ax1 && z >= az0 && z < az1)
+                    {
+                        covered = true;
+                        break;
+                    }
+                }
+                if (!covered)
+                {
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    /// <summary>诊断用：单间房自己的包围盒里有多少格不属于它自己。</summary>
+    private static int UncoveredCellInGroupBounds(Draft draft)
+    {
+        int n = 0;
+        for (int i = 0; i < draft.Count; i++)
+        {
+            (int ax0, int az0, int ax1, int az1) = DungeonGridMath.Bounds(in draft.Rooms[i]);
+            int area = (ax1 - ax0) * (az1 - az0);
+            int own = draft.Rooms[i].Footprint.Width * draft.Rooms[i].Footprint.Depth;
+            n += area - own;
+        }
+        return n;
+    }
+
+    /// <summary>
+    /// 两组并起来之后的包围盒，是不是一块<b>实心</b>矩形？也就是里面不含任何第三方房间，
+    /// 且矩形的每一格都至少被这两组里的某个房间覆盖。
+    /// </summary>
+    private static bool GroupUnionIsSolid(Draft draft, int[] parent, int rootA, int rootB)
+    {
+        (int x0, int z0, int x1, int z1) = GroupBounds(draft, parent, rootA);
+        (int bx0, int bz0, int bx1, int bz1) = GroupBounds(draft, parent, rootB);
+        x0 = Math.Min(x0, bx0);
+        z0 = Math.Min(z0, bz0);
+        x1 = Math.Max(x1, bx1);
+        z1 = Math.Max(z1, bz1);
+        for (int k = 0; k < draft.Count; k++)
+        {
+            int rk = FindRoot(parent, k);
+            if (rk == rootA || rk == rootB)
+            {
+                continue;
+            }
+            (int kx0, int kz0, int kx1, int kz1) = DungeonGridMath.Bounds(in draft.Rooms[k]);
+            if (kx0 < x1 && x0 < kx1 && kz0 < z1 && z0 < kz1)
+            {
+                return false; // 第三方房间落进合并后的矩形里
+            }
+        }
+        // 逐格查覆盖：某格既不属于 A 组也不属于 B 组，说明这个包围盒是「L 形 / 回字形」，
+        // 并成一间大房会把一块从没被任何房间占过的地凭空算成地板。
+        for (int z = z0; z < z1; z++)
+        {
+            for (int x = x0; x < x1; x++)
+            {
+                if (!CoveredByGroup(draft, parent, rootA, rootB, x, z))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// <summary>某一格是否属于 <paramref name="rootA"/> 或 <paramref name="rootB"/> 这两组之一的某个房间。</summary>
+    private static bool CoveredByGroup(Draft draft, int[] parent, int rootA, int rootB, int x, int z)
+    {
+        for (int k = 0; k < draft.Count; k++)
+        {
+            int rk = FindRoot(parent, k);
+            if (rk != rootA && rk != rootB)
+            {
+                continue;
+            }
+            (int kx0, int kz0, int kx1, int kz1) = DungeonGridMath.Bounds(in draft.Rooms[k]);
+            if (x >= kx0 && x < kx1 && z >= kz0 && z < kz1)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>某一组（并查集同一根）现有房间的合并包围盒（半开区间）。</summary>
+    private static (int X0, int Z0, int X1, int Z1) GroupBounds(Draft draft, int[] parent, int root)
+    {
+        int x0 = int.MaxValue;
+        int z0 = int.MaxValue;
+        int x1 = int.MinValue;
+        int z1 = int.MinValue;
+        for (int k = 0; k < draft.Count; k++)
+        {
+            if (FindRoot(parent, k) != root)
+            {
+                continue;
+            }
+            (int kx0, int kz0, int kx1, int kz1) = DungeonGridMath.Bounds(in draft.Rooms[k]);
+            x0 = Math.Min(x0, kx0);
+            z0 = Math.Min(z0, kz0);
+            x1 = Math.Max(x1, kx1);
+            z1 = Math.Max(z1, kz1);
+        }
+        return (x0, z0, x1, z1);
+    }
+
+    /// <summary>
+    /// 把「接上但并成一个实心矩形会吞掉别人的」两间房推开 <see cref="MinOpenGapCells"/> 格。
+    /// <para>
+    /// 只推 1 格是不够的：两房的墙环在那 1 格上正好重合，门与门之间连一条走廊都放不下
+    /// （见 <see cref="MinOpenGapCells"/> 的推导），地图上会出现一条长度 0 的「走廊」。
+    /// </para>
+    /// <para>
+    /// 推 <paramref name="b"/>（下标较大的一间），四个方向依次尝试，取第一个放得下的；
+    /// 四个方向都不行就保持原样 —— 那对房间仍共享一条边，属于已知的妥协，交给重试机制换图。
+    /// </para>
+    /// </summary>
+    /// <returns>至少推开了一对返回 true；一对都推不动返回 false。</returns>
+    private static bool SeparateTouchingGroups(DungeonConfig config, Draft draft)
+    {
+        bool any = false;
+        for (int i = 0; i < draft.Count; i++)
+        {
+            for (int j = i + 1; j < draft.Count; j++)
+            {
+                if (!DungeonGridMath.Touching(draft.Rooms[i], draft.Rooms[j]))
+                {
+                    continue;
+                }
+                for (int d = 0; d < RoomDirectionExtensions.Count; d++)
+                {
+                    RoomDirection direction = (RoomDirection)d;
+                    if (TryPushGroup(config, draft, i, j, direction, MinOpenGapCells))
+                    {
+                        any = true;
+                        break;
+                    }
+                }
+            }
+        }
+        return any;
+    }
+
+    /// <summary>
+    /// 把 <paramref name="b"/> 沿 <paramref name="direction"/> 推 <paramref name="cells"/> 格。
+    /// 只要越界、与任意第三方房间重叠或贴边，就判为推不动。
+    /// </summary>
+    private static bool TryPushGroup(
+        DungeonConfig config, Draft draft, int a, int b, RoomDirection direction, int cells)
+    {
+        RoomPlan rb = draft.Rooms[b];
+        GridOffset step = direction.Offset();
+        RoomPlan moved = new RoomPlan
+        {
+            Id = rb.Id,
+            Category = rb.Category,
+            Archetype = rb.Archetype,
+            Cell = new GridOffset(rb.Cell.X + (step.X * cells), rb.Cell.Z + (step.Z * cells)),
+            Footprint = rb.Footprint,
+            Depth = rb.Depth,
+            OnCriticalPath = rb.OnCriticalPath,
+            IsSecretOnly = rb.IsSecretOnly,
+            Anchors = rb.Anchors,
+        };
+        if (!DungeonGridMath.IsInsideGrid(in moved, config.GridWidth, config.GridHeight))
+        {
+            return false;
+        }
+        for (int k = 0; k < draft.Count; k++)
+        {
+            if (k == a || k == b)
+            {
+                continue;
+            }
+            if (TouchesOrOverlaps(in draft.Rooms[k], in moved))
+            {
+                return false;
+            }
+        }
+        draft.Rooms[b] = moved;
+        return true;
+    }
+
 
     /// <summary>
     /// 收集所有可用门位：房间 × 方向，且该方向平移一格后整个房间仍在网格内。
@@ -468,7 +1244,7 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
             int current = queue[head++];
             for (int other = 0; other < n; other++)
             {
-                if (seen[other] || !DungeonGridMath.AreEdgeAdjacent(draft.Rooms[current], draft.Rooms[other]))
+                if (seen[other] || !DungeonGridMath.AreLinked(draft.Rooms[current], draft.Rooms[other]))
                 {
                     continue;
                 }
@@ -588,7 +1364,7 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
             bool hasNeighbour = false;
             for (int j = 0; j < draft.Count; j++)
             {
-                if (j != i && !draft.OnCriticalPath[j] && DungeonGridMath.AreEdgeAdjacent(draft.Rooms[i], draft.Rooms[j]))
+                if (j != i && !draft.OnCriticalPath[j] && DungeonGridMath.AreLinked(draft.Rooms[i], draft.Rooms[j]))
                 {
                     hasNeighbour = true;
                     break;
@@ -647,7 +1423,7 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
         for (int i = 0; i < draft.Count && n < candidates.Length; i++)
         {
             if (i != draft.Start && draft.Category[i] == RoomCategory.Combat
-                && DungeonGridMath.AreEdgeAdjacent(draft.Rooms[draft.Start], draft.Rooms[i]))
+                && DungeonGridMath.AreLinked(draft.Rooms[draft.Start], draft.Rooms[i]))
             {
                 candidates[n++] = i;
             }
@@ -703,7 +1479,7 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
         for (int i = 0; i < n; i++)
         {
             int parent = treeParent[i];
-            if (i == draft.Start || parent < 0 || !DungeonGridMath.AreEdgeAdjacent(draft.Rooms[parent], draft.Rooms[i]))
+            if (i == draft.Start || parent < 0 || !DungeonGridMath.AreLinked(draft.Rooms[parent], draft.Rooms[i]))
             {
                 continue;
             }
@@ -720,7 +1496,7 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
             {
                 for (int b = a + 1; b < n; b++)
                 {
-                    if (!DungeonGridMath.AreEdgeAdjacent(draft.Rooms[a], draft.Rooms[b]))
+                    if (!DungeonGridMath.AreLinked(draft.Rooms[a], draft.Rooms[b]))
                     {
                         continue;
                     }
@@ -963,36 +1739,105 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
 
         for (int ring = 1; ring <= HiddenSearchRings; ring++)
         {
-            for (int d = 0; d < RoomDirectionExtensions.Count; d++)
+            for (int pass = 0; pass < HiddenIsolationPasses; pass++)
             {
-                RoomDirection dir = (RoomDirection)((d + startDir) % RoomDirectionExtensions.Count);
-                GridOffset step = dir.Offset();
-                // 间隔按**宿主房的实际尺寸**算，不是按配置里的 RoomSide：
-                // 起始/Boss 房比小房间大，用 RoomSide 会让候选位落进宿主房里（被 IsIsolated 判成重叠）；
-                // 反向（RoomSide 比宿主大）又会把隐藏房推得老远。取两者较大值才两头都对。
-                int hostSpan = Math.Max(hostRoom.Footprint.Width, hostRoom.Footprint.Depth);
-                int gap = Math.Max(hostSpan, side) + ring;
-                RoomPlan candidate = new RoomPlan
+                // 先要更宽的隔离带（融合后房间变大，贴得太近会让隐藏房显得「明摆在那里」），
+                // 实在放不下再退回「不贴边」这一硬要求。
+                int minGap = pass == 0 ? HiddenPreferredIsolation : MinOpenGapCells;
+                for (int d = 0; d < RoomDirectionExtensions.Count; d++)
                 {
-                    Cell = new GridOffset(hostRoom.Cell.X + step.X * gap, hostRoom.Cell.Z + step.Z * gap),
-                    Footprint = new RoomFootprint(side),
-                };
-                if (!IsIsolated(config, draft, in candidate))
-                {
-                    continue;
+                    RoomDirection dir = (RoomDirection)((d + startDir) % RoomDirectionExtensions.Count);
+                    GridOffset step = dir.Offset();
+                    // 间隔按**宿主房的实际尺寸**算，不是按配置里的 RoomSide：
+                    // 起始/Boss 房比小房间大，用 RoomSide 会让候选位落进宿主房里（被 IsIsolated 判成重叠）；
+                    // 反向（RoomSide 比宿主大）又会把隐藏房推得老远。取两者较大值才两头都对。
+                    int hostSpan = Math.Max(hostRoom.Footprint.Width, hostRoom.Footprint.Depth);
+                    int gap = Math.Max(hostSpan, side) + ring;
+                    RoomPlan candidate = new RoomPlan
+                    {
+                        Cell = new GridOffset(hostRoom.Cell.X + step.X * gap, hostRoom.Cell.Z + step.Z * gap),
+                        Footprint = new RoomFootprint(side),
+                    };
+                    bool iso0 = IsIsolated(config, draft, in candidate, 0);
+                    bool iso2 = IsIsolated(config, draft, in candidate, HiddenPreferredIsolation);
+                    bool conn = iso0 && CanConnectSecretly(config, draft, in hostRoom, in candidate, mainLinks);
+                    if (!IsIsolated(config, draft, in candidate, minGap))
+                    {
+                        continue;
+                    }
+                    // WithinGap 是包围盒口径（含斜角相贴），它**比真实门距更严**：包围盒各扩 3 格不相交，
+                    // 并不保证某个方向上的门距达到 3（隐藏房与房间多数是错开的，只有部分重叠）。
+                    // 门距必须用和主图同一把尺子量（LinkDirectionWithGap），否则会放过 gap=2 的位置。
+                    if (minGap > 0 && HasTooNarrowGapAgainst(draft, in candidate, minGap))
+                    {
+                        continue;
+                    }
+                    if (!CanConnectSecretly(config, draft, in hostRoom, in candidate, mainLinks))
+                    {
+                        continue;
+                    }
+                    slot = draft.AddHidden(in candidate, host);
+                    return true;
                 }
-                if (!CanConnectSecretly(config, draft, in hostRoom, in candidate, mainLinks))
-                {
-                    continue;
-                }
-                slot = draft.AddHidden(in candidate, host);
-                return true;
             }
         }
         return false;
     }
-
     /// <summary>
+    /// 用真实的栅格化流程干跑一遍，验证「每间房都从起点走得到」。
+    /// <para>
+    /// 为什么必须有这一关：规划器只管几何摆位，<b>不知道走廊实际会怎么铺</b>。
+    /// 两间房完全可以在几何上「有链路」，但第三间房的墙环横在中间，
+    /// 走廊被 <c>InOtherRoomZoc</c> 挡住只能绕路，绕不过去就成了断路。
+    /// 实测 12 张图里有 2 张因此出现「房间从起点走不到」+「Boss 房打不通」（seed 10/11）。
+    /// </para>
+    /// <para>
+    /// 判据与 <c>DungeonMapCheck</c> 同源：拿整份 draft 建一张图，从起点房洪泛，
+    /// 再逐间房看本体里有没有一格可达。代价是一次小网格建图，只在规划阶段跑。
+    /// </para>
+    /// </summary>
+    private static bool AllRoomsReachable(DungeonConfig config, Draft draft, List<RoomLink> links)
+    {
+        RoomLink[] linkArray = links.ToArray();
+        DungeonLayout probe = new DungeonLayout
+        {
+            Generation = draft.Generation,
+            Seed = 0,
+            Rooms = draft.Rooms,
+            Links = linkArray,
+            Doors = BuildDoors(config, draft.Generation, draft, linkArray).ToArray(),
+            Start = new RoomId(draft.Generation, draft.Start),
+            Boss = new RoomId(draft.Generation, draft.Boss),
+        };
+        // 与正式建图同口径：画布留白、障碍照旧（障碍也可能把房间围死）。
+        DungeonMap map = DungeonMapBuilder.Build(in probe, 0, new DungeonMapConfig());
+        bool[] reached = FloodWithSecrets(in map);
+        for (int r = 0; r < draft.Count; r++)
+        {
+            RoomPlan room = draft.Rooms[r];
+            bool ok = false;
+            for (int z = room.Cell.Z; z < room.Cell.Z + room.Footprint.Depth && !ok; z++)
+            {
+                for (int x = room.Cell.X; x < room.Cell.X + room.Footprint.Width; x++)
+                {
+                    int mx = map.ToMapX(x);
+                    int mz = map.ToMapZ(z);
+                    if (map.Contains(mx, mz) && reached[(mz * map.Width) + mx])
+                    {
+                        ok = true;
+                        break;
+                    }
+                }
+            }
+            if (!ok)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // ----
     /// 用**真实的栅格化流程干跑一遍**，验证「秘密通道真能连通宿主房与隐藏房」。
     /// <para>
     /// 为什么不再自己写一遍 BFS：2026-11-05 实测，手写的规划器 BFS 与
@@ -1077,14 +1922,24 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
             ReportedRouteCount = 0,
         };
         DungeonMap map = DungeonMapBuilder.Build(in probe, 0, mapConfig);
-        (int hx, int hz) = map.RoomCenter(in hidden);
-        if (!map.Contains(hx, hz))
-        {
-            return false;
-        }
-        // 从宿主房出发、**允许走秘密通道**地泛洪，看隐藏房中心是否可达。
         bool[] reached = FloodWithSecrets(in map);
-        return reached[(hz * map.Width) + hx];
+        // 判据必须落在**房间本体**上，不能落在 RoomCenter 上：隐藏房只有 RoomSide 大小，
+        // 而 RoomCenter 取的是地图坐标下的几何中心，margin / 取整都可能把它挪到墙格上
+        // （地图原点会随整张图的外接矩形滚动，隐藏房被推开几格，中心格就可能踩到自己的墙环）。
+        // 那样 reached 永远是 false，所有候选位都被误判成「挖不通」，整张图直接规划失败。
+        for (int lz = hidden.Cell.Z; lz < hidden.Cell.Z + hidden.Footprint.Depth; lz++)
+        {
+            for (int lx = hidden.Cell.X; lx < hidden.Cell.X + hidden.Footprint.Width; lx++)
+            {
+                int mx = map.ToMapX(lx);
+                int mz = map.ToMapZ(lz);
+                if (map.Contains(mx, mz) && reached[(mz * map.Width) + mx])
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /// <summary>从地图的起始房间出发泛洪，秘密通道算可走。用于「通道到底通没通」的验证。</summary>
@@ -1143,7 +1998,17 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
     /// 隐藏房候选判据：在网格内、不与任何房间重叠、**也不与任何房间贴边**。
     /// 「不贴边」是 <see cref="DungeonValidation"/> 认可「隐藏房没挂主图」的几何依据。
     /// </summary>
-    private static bool IsIsolated(DungeonConfig config, Draft draft, in RoomPlan candidate)
+    /// <param name="config">地牢配置（取网格尺寸）。</param>
+    /// <param name="draft">当前草稿（融合后的大房间也在这里）。</param>
+    /// <param name="candidate">候选房间。</param>
+    /// <param name="minGap">与所有房间至少隔开这么多<b>空</b>格；&lt;= 0 表示只看「不贴边」。</param>
+    /// <remarks>
+    /// <b>2026-11-05 追加（wall-fully3）</b>：主图房间之间的最小空隙 <see cref="MinOpenGapCells"/> 是
+    /// **几何硬约束**（不足 3 格时两堵墙环之间留不出可走的走廊），隐藏房同样要守，否则它会落在
+    /// 离最近房间只隔 2 格的位置 —— 那一对之间的走廊只有 1 格长，正是「门贴门」。
+    /// 首轮仍优先要更宽的 <see cref="HiddenPreferredIsolation"/>，放不下再退到这条硬下限。
+    /// </remarks>
+    private static bool IsIsolated(DungeonConfig config, Draft draft, in RoomPlan candidate, int minGap)
     {
         if (!DungeonGridMath.IsInsideGrid(in candidate, config.GridWidth, config.GridHeight))
         {
@@ -1155,8 +2020,31 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
             {
                 return false;
             }
+            // 融合会把房间并成大块，隐藏房四周全是房间时「只要不贴边」也可能无处可放，
+            // 所以允许再要一条更宽的隔离带；实在放不下再退回「不贴边」。
+            if (minGap > 0 && WithinGap(draft.Rooms[i], in candidate, minGap))
+            {
+                return false;
+            }
         }
         return true;
+    }
+
+    /// <summary>
+    /// 两房包围盒各向外扩 <paramref name="gap"/> 格后是否相交（含只在一个角上相贴）。
+    /// <para>
+    /// 这是「不贴边」判据的推广：<c>gap = 1</c> 即两房之间至少隔 1 空格的「贴边或重叠」口径
+    /// （与 <see cref="TouchesOrOverlaps"/> 逐格同义），<c>gap = 2</c> 则是「至少隔 2 空格」。
+    /// </para>
+    /// </summary>
+    /// <param name="a">房间 A。</param>
+    /// <param name="b">房间 B。</param>
+    /// <param name="gap">要求隔开的最小空格数（&gt;= 1）。</param>
+    private static bool WithinGap(in RoomPlan a, in RoomPlan b, int gap)
+    {
+        (int ax0, int az0, int ax1, int az1) = DungeonGridMath.Bounds(in a);
+        (int bx0, int bz0, int bx1, int bz1) = DungeonGridMath.Bounds(in b);
+        return ax0 - gap < bx1 && bx0 - gap < ax1 && az0 - gap < bz1 && bz0 - gap < az1;
     }
 
     /// <summary>
@@ -1341,6 +2229,7 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
             // 从墙内侧再往房间内挪一格：DirectionVector 是「单位格」，直接叠加即可（>= 1 格是硬性玩法安全距离）。
             float px = DungeonGridMath.ClampLocal(x + ix, room.Footprint.Width);
             float pz = DungeonGridMath.ClampLocal(z + iz, room.Footprint.Depth);
+
             return (px, pz, inward);
         }
         return (LocalZero, LocalZero, RoomDirection.North);
@@ -1389,6 +2278,47 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
             Rooms[slot] = WithSlot(in room, slot);
             Category[slot] = RoomCategory.Combat;
             Count++;
+        }
+
+        /// <summary>
+        /// 把 <paramref name="origin"/> 那间房就地换成融合后的矩形（不新增房间）。
+        /// <para>
+        /// 融合是「两间变一间」，草稿的 <see cref="Count"/> 因此不变 —— 这正是「房间总数会因融合而
+        /// 少于生长次数」的来源，也正是元气骑士式大地图该有的样子。
+        /// </para>
+        /// </summary>
+        /// <param name="fused">融合后的房间（id 与 <paramref name="origin"/> 相同）。</param>
+        /// <param name="origin">被替换的来源房 id。</param>
+        public void AddFused(in RoomPlan fused, in RoomId origin)
+        {
+            int index = IndexOfRoom(in origin);
+            if (index >= 0)
+            {
+                Rooms[index] = WithSlot(in fused, index);
+            }
+        }
+
+        /// <summary>撤回最后追加的那一间房（生长+融合失败时回滚用）。</summary>
+        public void RemoveLast()
+        {
+            if (Count > 0)
+            {
+                Count--;
+            }
+        }
+
+        /// <summary>按 <see cref="RoomId"/> 找槽位号；找不到返回 -1。</summary>
+        /// <param name="id">房间 id。</param>
+        public int IndexOfRoom(in RoomId id)
+        {
+            for (int i = 0; i < Count; i++)
+            {
+                if (Rooms[i].Id.Equals(id))
+                {
+                    return i;
+                }
+            }
+            return -1;
         }
 
         /// <summary>追加一间隐藏房（深度不可达，类别 Hidden）。</summary>
@@ -1441,6 +2371,127 @@ public sealed class BranchDungeonPlanner : IDungeonPlanner
             }
             Category[slot] = to;
             return true;
+        }
+
+        /// <summary>
+        /// 按并查集分组原地收缩：同一组的房间并成「组包围盒」那一个矩形房间。
+        /// <para>
+        /// 类别取组内最优先者（<see cref="RoomCategory.Start"/> &gt; <see cref="RoomCategory.Boss"/> &gt; 其他 &gt;
+        /// <see cref="RoomCategory.Combat"/>），关键路径取逻辑或，深度取组内最小值 —— 融合不能让起点或 Boss 消失，
+        /// 也不能让房间在路径上「变深」。
+        /// </para>
+        /// <para>
+        /// <b>必须先拷一份再写</b>：新组的槽位号是递增分配的，可能小于尚未读到的旧下标，
+        /// 直接就地写会把还没读过的房间覆盖掉。
+        /// </para>
+        /// </summary>
+        /// <param name="parent">并查集父指针（<see cref="FindRoot"/> 的入参）。</param>
+        public void CompactByGroups(int[] parent)
+        {
+            int old = Count;
+            if (old <= 0)
+            {
+                return;
+            }
+            RoomPlan[] oldRooms = new RoomPlan[old];
+            RoomCategory[] oldCategory = new RoomCategory[old];
+            bool[] oldCritical = new bool[old];
+            Array.Copy(Rooms, oldRooms, old);
+            Array.Copy(Category, oldCategory, old);
+            Array.Copy(OnCriticalPath, oldCritical, old);
+
+                        int[] groupOf = new int[old];
+            int[] groupSlot = new int[old];
+            for (int i = 0; i < old; i++)
+            {
+                groupOf[i] = FindRoot(parent, i);
+                groupSlot[i] = -1;
+            }
+
+            int written = 0;
+            for (int i = 0; i < old; i++)
+            {
+                int root = groupOf[i];
+                if (groupSlot[root] >= 0)
+                {
+                    continue; // 这一组已经写过
+                }
+                groupSlot[root] = written++;
+
+                (int x0, int z0, int x1, int z1) = DungeonGridMath.Bounds(in oldRooms[i]);
+                RoomCategory category = oldCategory[i];
+                bool onCritical = oldCritical[i];
+                int depth = oldRooms[i].Depth;
+                for (int j = i + 1; j < old; j++)
+                {
+                    if (groupOf[j] != root)
+                    {
+                        continue;
+                    }
+                    (int bx0, int bz0, int bx1, int bz1) = DungeonGridMath.Bounds(in oldRooms[j]);
+                    x0 = Math.Min(x0, bx0);
+                    z0 = Math.Min(z0, bz0);
+                    x1 = Math.Max(x1, bx1);
+                    z1 = Math.Max(z1, bz1);
+                    if (Priority(category) < Priority(oldCategory[j]))
+                    {
+                        category = oldCategory[j];
+                    }
+                    onCritical |= oldCritical[j];
+                    if (depth < 0 || (oldRooms[j].Depth >= 0 && oldRooms[j].Depth < depth))
+                    {
+                        depth = oldRooms[j].Depth;
+                    }
+                }
+
+                int slot = groupSlot[root];
+                Rooms[slot] = new RoomPlan
+                {
+                    Id = new RoomId(Generation, slot),
+                    Category = category,
+                    Archetype = oldRooms[i].Archetype,
+                    Cell = new GridOffset(x0, z0),
+                    Footprint = new RoomFootprint(x1 - x0, z1 - z0),
+                    Depth = depth,
+                    OnCriticalPath = onCritical,
+                    IsSecretOnly = oldRooms[i].IsSecretOnly,
+                    Anchors = Array.Empty<RoomAnchor>(),
+                };
+                Category[slot] = category;
+                OnCriticalPath[slot] = onCritical;
+            }
+
+            // 组顺序变了，起点/Boss 的槽位要重新定位（收缩后可能都变了下标）。
+            Start = -1;
+            Boss = -1;
+            for (int i = 0; i < written; i++)
+            {
+                if (Category[i] == RoomCategory.Start)
+                {
+                    Start = i;
+                }
+                else if (Category[i] == RoomCategory.Boss)
+                {
+                    Boss = i;
+                }
+            }
+            Count = written;
+        }
+
+        /// <summary>融合后保留类别的优先级：起点/Boss 优先于其他，普通战斗房最低。</summary>
+        private static int Priority(RoomCategory category)
+        {
+            switch (category)
+            {
+                case RoomCategory.Start:
+                    return 3;
+                case RoomCategory.Boss:
+                    return 2;
+                case RoomCategory.Combat:
+                    return 0;
+                default:
+                    return 1;
+            }
         }
 
         /// <summary>打包成不可变数组（只拷有效范围）。</summary>

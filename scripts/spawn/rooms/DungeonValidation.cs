@@ -137,7 +137,8 @@ public static class DungeonValidation
             {
                 if (Overlaps(in room, in rooms[j]))
                 {
-                    errors.Add("房间重叠： " + room + " 与 " + rooms[j] + "。");
+                    errors.Add("房间重叠： " + room + " 与 " + rooms[j] + "。"
+                        + "矩形前者 = " + DescribeRect(in room) + "，后者 = " + DescribeRect(in rooms[j]) + "。");
                 }
             }
         }
@@ -192,9 +193,9 @@ public static class DungeonValidation
                 }
                 continue;
             }
-            if (!AdjacentLinkDirection(in a, in b, out RoomDirection expected))
+            if (!LinkDirectionWithGap(in a, in b, out RoomDirection expected, out _))
             {
-                errors.Add("链路 #" + i + " 两端房间既不相邻也不重叠（必须在某一轴上贴边、另一轴上区间有正重叠）：" + link + "。");
+                errors.Add("链路 #" + i + " 两端房间既不相邻也不重叠（必须在某一轴上相对、另一轴上区间有正重叠）：" + link + "。");
                 continue;
             }
             if (expected != link.DirectionAB)
@@ -366,6 +367,16 @@ public static class DungeonValidation
         return ax0 < bx1 && bx0 < ax1 && az0 < bz1 && bz0 < az1;
     }
 
+    // 把房间占位矩形写成 (x0,z0)-(x1,z1)（右/下边界为开区间），报错时能直接对上坐标。
+    private static string DescribeRect(in RoomPlan room)
+    {
+        int x0 = room.Cell.X;
+        int z0 = room.Cell.Z;
+        int x1 = x0 + room.Footprint.Width;
+        int z1 = z0 + room.Footprint.Depth;
+        return "(" + x0 + "," + z0 + ")-(" + x1 + "," + z1 + ")";
+    }
+
     // ─────────────────────────────────────────────────────────────
     // 4. 邻接判定（公开纯函数：规划器、内容规划器、测试共用同一份语义）
     // ─────────────────────────────────────────────────────────────
@@ -387,7 +398,14 @@ public static class DungeonValidation
     /// <param name="b">房间 B。</param>
     /// <param name="directionAB">A 看向 B 的朝向。</param>
     public static bool AreAdjacent(in RoomPlan a, in RoomPlan b, out RoomDirection directionAB)
-        => AdjacentLinkDirection(in a, in b, out directionAB);
+    {
+        if (!LinkDirectionWithGap(in a, in b, out directionAB, out int gap))
+        {
+            return false;
+        }
+        // 「贴边相邻」= 间隙正好 0：这是**融合**的判据，不能放宽，否则隔着走廊的房间也会被合并。
+        return gap == 0;
+    }
 
     /// <summary>
     /// 邻接判定的唯一实现（内部与公开同一口径）。返回 false 时不保证 <paramref name="directionAB"/> 有效。
@@ -396,6 +414,21 @@ public static class DungeonValidation
     /// <param name="b">房间 B。</param>
     /// <param name="directionAB">A 看向 B 的朝向。</param>
     public static bool AdjacentLinkDirection(in RoomPlan a, in RoomPlan b, out RoomDirection directionAB)
+        => LinkDirectionWithGap(in a, in b, out directionAB, out _);
+
+    /// <summary>
+    /// 相邻判定 + 间隙：两房在某一轴上<b>隔着 0..N 格</b>、另一轴区间有正长度重叠，即为一条合法链路。
+    /// <para>
+    /// <paramref name="gap"/> 是两房之间空出来的格数：0 表示直接相接（这种房间在规划期就被融合成
+    /// 一个大房间，所以正常情况下链路里不会出现 0），&gt;0 表示那几格将来铺走廊。
+    /// 这是 <see cref="AdjacentLinkDirection"/> 的超集：旧语义（边缘坐标严格相等）等价于 gap == 0。
+    /// </para>
+    /// </summary>
+    /// <param name="a">房间 A。</param>
+    /// <param name="b">房间 B。</param>
+    /// <param name="directionAB">A 看向 B 的朝向。</param>
+    /// <param name="gap">两房之间的空隙（格）。</param>
+    public static bool LinkDirectionWithGap(in RoomPlan a, in RoomPlan b, out RoomDirection directionAB, out int gap)
     {
         int ax0 = a.Cell.X;
         int az0 = a.Cell.Z;
@@ -406,27 +439,32 @@ public static class DungeonValidation
         int bx1 = bx0 + b.Footprint.Width;
         int bz1 = bz0 + b.Footprint.Depth;
 
-        if (bx0 == ax1 && OverlapLength(az0, az1, bz0, bz1) > 0)
+        if (bx0 >= ax1 && OverlapLength(az0, az1, bz0, bz1) > 0)
         {
             directionAB = RoomDirection.East;
+            gap = bx0 - ax1;
             return true;
         }
-        if (ax0 == bx1 && OverlapLength(az0, az1, bz0, bz1) > 0)
+        if (ax0 >= bx1 && OverlapLength(az0, az1, bz0, bz1) > 0)
         {
             directionAB = RoomDirection.West;
+            gap = ax0 - bx1;
             return true;
         }
-        if (bz0 == az1 && OverlapLength(ax0, ax1, bx0, bx1) > 0)
+        if (bz0 >= az1 && OverlapLength(ax0, ax1, bx0, bx1) > 0)
         {
             directionAB = RoomDirection.South;
+            gap = bz0 - az1;
             return true;
         }
-        if (az0 == bz1 && OverlapLength(ax0, ax1, bx0, bx1) > 0)
+        if (az0 >= bz1 && OverlapLength(ax0, ax1, bx0, bx1) > 0)
         {
             directionAB = RoomDirection.North;
+            gap = az0 - bz1;
             return true;
         }
         directionAB = (RoomDirection)byte.MaxValue;
+        gap = 0;
         return false;
     }
 

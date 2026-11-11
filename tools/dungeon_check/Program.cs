@@ -366,11 +366,11 @@ internal static class Program
     private static DungeonConfig DungeonOptionsDefaults() => new DungeonConfig
     {
         // 以下逐项对应 DungeonOptions 的 *Default 常量
-        GridWidth = 11,
-        GridHeight = 11,
-        RoomSide = 2,
-        StartRoomSide = 2,
-        BossRoomSide = 2,
+        GridWidth = 24,
+        GridHeight = 24,
+        RoomSide = 4,
+        StartRoomSide = 4,
+        BossRoomSide = 6,
         TargetRoomCount = 7,
         RoomCountTolerance = 1,
         HiddenRoomCount = 1,
@@ -381,27 +381,33 @@ internal static class Program
         SpecialOnCriticalPathChance = 0f,
         MinHiddenDepth = 2,
         LoopDistance = 0,
-        CellSizeMeters = 12f,
+        // 两房之间是「A 地板 → A 墙 → 中间 → B 墙 → B 地板」，空隙 < 3 时中间那格同时是双方的墙，
+        // 拓扑上铺不出走廊；规划器另有 MinOpenGapCells 硬门槛，这里必须与 DungeonOptions 一致。
+        MinRoomGap = 3,
+        MaxRoomGap = 4,
+        CellSizeMeters = 6f,
     };
 
     private static DungeonConfig BuildConfig() => new DungeonConfig
     {
-        GridWidth = 13,
-        GridHeight = 30,
+        GridWidth = 40,
+        GridHeight = 40,
         RoomSide = 4,
-        StartRoomSide = 5,
-        BossRoomSide = 5,
-        TargetRoomCount = 9,
+        StartRoomSide = 4,
+        BossRoomSide = 6,
+        TargetRoomCount = 12,
         RoomCountTolerance = 2,
         HiddenRoomCount = 1,
         MinSpecialRooms = 1,
         MaxSpecialRooms = 3,
-        MinBossDepth = 3,
-        RoomsPerStep = 6,
+        MinBossDepth = 2,
+        RoomsPerStep = 1,
         SpecialOnCriticalPathChance = 0.2f,
         MinHiddenDepth = 2,
         LoopDistance = 2,
-        CellSizeMeters = 2f,
+        MinRoomGap = 3,
+        MaxRoomGap = 4,
+        CellSizeMeters = 6f,
     };
 
     private static RoomContentConfig BuildContentConfig() => new RoomContentConfig
@@ -434,7 +440,8 @@ internal static class Program
             RoomPlan x = a.Rooms[i];
             RoomPlan y = b.Rooms[i];
             if (x.Id != y.Id || x.Category != y.Category || x.Cell != y.Cell || x.Depth != y.Depth
-                || x.Footprint.Side != y.Footprint.Side || x.OnCriticalPath != y.OnCriticalPath)
+                || x.Footprint.Width != y.Footprint.Width || x.Footprint.Depth != y.Footprint.Depth
+                || x.OnCriticalPath != y.OnCriticalPath)
             {
                 return false;
             }
@@ -460,7 +467,7 @@ internal static class Program
               .Append((int)r.Category).Append(',')
               .Append(r.Cell.X).Append(',')
               .Append(r.Cell.Z).Append(',')
-              .Append(r.Footprint.Side).Append(',')
+              .Append(r.Footprint.Width).Append(',').Append(r.Footprint.Depth).Append(',')
               .Append(r.Depth).Append(';');
         }
         for (int i = 0; i < layout.LinkCount; i++)

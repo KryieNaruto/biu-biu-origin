@@ -11,27 +11,37 @@ namespace Game.Spawn.Rooms;
 /// </summary>
 public readonly struct RoomFootprint
 {
-    /// <summary>边长（格），≥ 1。</summary>
-    public int Side { get; }
+    /// <summary>宽（格，X 轴），≥ 1。</summary>
+    public int Width { get; }
 
-    /// <summary>构造；非正值收敛为 1（数据错误在加载期校验，这里不炸）。</summary>
+    /// <summary>深（格，Z 轴），≥ 1。</summary>
+    public int Depth { get; }
+
+    /// <summary>构造正方形房间；非正值收敛为 1（数据错误在加载期校验，这里不炸）。</summary>
     public RoomFootprint(int side)
     {
-        Side = side < 1 ? 1 : side;
+        Width = side < 1 ? 1 : side;
+        Depth = Width;
     }
 
-    /// <summary>边长（格）。</summary>
-    public int Width => Side;
+    /// <summary>构造矩形房间（融合后的房间必然是矩形）；非正值收敛为 1。</summary>
+    /// <param name="width">宽（格，X 轴）。</param>
+    /// <param name="depth">深（格，Z 轴）。</param>
+    public RoomFootprint(int width, int depth)
+    {
+        Width = width < 1 ? 1 : width;
+        Depth = depth < 1 ? 1 : depth;
+    }
 
-    /// <summary>边长（格）。</summary>
-    public int Depth => Side;
+    /// <summary>是否正方形（没融合过的房间）。</summary>
+    public bool IsSquare => Width == Depth;
 
     /// <summary>房间占的总格数。</summary>
-    public int Area => Side * Side;
+    public int Area => Width * Depth;
 
     /// <inheritdoc />
-    public override string ToString() => Side.ToString(System.Globalization.CultureInfo.InvariantCulture) + "x"
-        + Side.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public override string ToString() => Width.ToString(System.Globalization.CultureInfo.InvariantCulture) + "x"
+        + Depth.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 
 /// <summary>
@@ -142,6 +152,30 @@ public readonly struct DungeonLayout
 
     /// <summary>入口门（从上一层进来 / 玩家出生用的那条门）。</summary>
     public DoorId Entrance { get; init; }
+
+    /// <summary>
+    /// 栅格化后的地图里，布局坐标要**减掉**的列基准（<c>mapX = layoutX - ToMapOriginX</c>）。
+    /// <para>
+    /// <b>为什么写在布局上而不是地图上</b>：地图画布 = 「房间并集包围盒 + Margin」，这份信息是
+    /// <see cref="DungeonMapBuilder"/> 从布局算出来的。以前只存进 <c>DungeonMap</c>，于是
+    /// ① 拿布局坐标去问地图（<c>DungeonMap.RoomCenter</c>）时靠地图自己的一份拷贝兜住；
+    /// ② 规划期干跑布局（<see cref="DungeonMapBuilder.Build"/> 的入参）里这份信息**没人填**，
+    /// 同一套换算在干跑与正式建图之间悄悄分叉。
+    /// 现在栅格化时回填到布局上，两处永远是同一份数。
+    /// </para>
+    /// </summary>
+    public int ToMapOriginX { get; init; }
+
+    /// <summary>栅格化后的地图里，布局坐标要**减掉**的行基准（<c>mapZ = layoutZ - ToMapOriginZ</c>）。</summary>
+    public int ToMapOriginZ { get; init; }
+
+    /// <summary>布局列 → 栅格化地图列（<c>ToMapOriginX</c> 为 0 时是恒等，即「还没栅格化过」）。</summary>
+    /// <param name="layoutX">布局列。</param>
+    public int ToMapX(int layoutX) => layoutX - ToMapOriginX;
+
+    /// <summary>布局行 → 栅格化地图行。</summary>
+    /// <param name="layoutZ">布局行。</param>
+    public int ToMapZ(int layoutZ) => layoutZ - ToMapOriginZ;
 
     /// <summary>房间数。</summary>
     public int RoomCount => Rooms is null ? 0 : Rooms.Length;
