@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿using System;
+﻿﻿﻿﻿using System;
 using System.Collections.Generic;
 using Game.Actor;
 using Game.Combat;
@@ -346,11 +346,13 @@ public sealed class CharacterSession : IDisposable
         //    ★ 意图必须声明成模块（而不是无条件 Add）：变体的装配清单本来就写了 "input_cursor"，
         //    意思就是「这个变体由键鼠驱动」。无条件 Add 会让「不归你管的实体」也被写意图；
         //    不 Add 又会静默得到「人物能跑、能开火，但按键完全没反应」。声明式写法两头都不出错。
+        //    ★ 判定查 HasModule 而不是看 AddModule 的返回值：系统在上面那行 Add 里已经进管线了，
+        //    AddModule 对「已注册的系统」只补模块标签、返回 0，拿它当「有没有装上」判据会恒假。
         pipeline.Add(_intentSystem, CharacterSessionRail.Intent);
-        int intentModules = pipeline.AddModule(CharacterModules.IntentCursor, _intentSystem);
-        intentModules += pipeline.AddModule(CharacterModules.IntentKeyboard, _intentSystem);
+        pipeline.AddModule(CharacterModules.IntentCursor, _intentSystem);
+        pipeline.AddModule(CharacterModules.IntentKeyboard, _intentSystem);
         pipeline.AddModule(CharacterModules.IntentGamepad, _intentSystem);
-        if (intentModules == 0)
+        if (!pipeline.HasModule(CharacterModules.IntentCursor))
         {
             GD.PushWarning("[Hero] 变体 ", _assembly.Id, " 没有声明输入模块（", CharacterModules.IntentCursor, "），它的角色不会被键鼠驱动。");
         }

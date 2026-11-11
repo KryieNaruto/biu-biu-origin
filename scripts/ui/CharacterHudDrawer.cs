@@ -135,6 +135,12 @@ public partial class CharacterHudDrawer : Control
     // --- 预分配的点集与描边盒（_Draw 里只写入复用，绝不 new）---
     private readonly Vector2[] _points = new Vector2[PointBufferSize];
     private readonly Color[] _uvs = new Color[PointBufferSize];
+
+    /// <summary>
+    /// 三角面索引缓冲：每次最多 (PointBufferSize-2) 个三角形 × 3 = 索引数。
+    /// 与 <see cref="_points"/> 同生命周期复用，_Draw 里绝不 new。
+    /// </summary>
+    private readonly int[] _indices = new int[(PointBufferSize - 2) * 3];
     private readonly StyleBoxFlat _box = new StyleBoxFlat { AntiAliasing = true };
 
     private bool _warnedNoSkin;
@@ -410,7 +416,7 @@ public partial class CharacterHudDrawer : Control
             RebuildGeometry(skin, viewSize);
         }
 
-        var ctx = new DrawCtx(this, skin, new Color(1f, 1f, 1f, opacity), _points, _uvs, _box, _scale);
+        var ctx = new DrawCtx(this, skin, new Color(1f, 1f, 1f, opacity), _points, _uvs, _indices, _box, _scale);
 
         if (_snapshot.HasCharacter)
         {
@@ -1163,6 +1169,12 @@ public partial class CharacterHudDrawer : Control
         private readonly Color[] _uvs;
         private readonly StyleBoxFlat _box;
 
+        /// <summary>
+        /// 三角面索引缓冲（扇形最多 count-2 个三角形）。由外层 <see cref="CharacterHudDrawer"/> 持有并预分配，
+        /// 这里只写只读字段指向它 —— <c>DrawCtx</c> 是 readonly struct，字段本身不能可变。
+        /// </summary>
+        private readonly int[] _indices;
+
         public readonly CharacterHudSkin Skin;
 
         /// <summary>
@@ -1171,7 +1183,7 @@ public partial class CharacterHudDrawer : Control
         /// </summary>
         public readonly float Scale;
 
-        public DrawCtx(CanvasItem canvas, CharacterHudSkin skin, Color tint, Vector2[] points, Color[] uvs, StyleBoxFlat box, float scale)
+        public DrawCtx(CanvasItem canvas, CharacterHudSkin skin, Color tint, Vector2[] points, Color[] uvs, int[] indices, StyleBoxFlat box, float scale)
         {
             _canvas = canvas;
             Skin = skin;
@@ -1179,6 +1191,7 @@ public partial class CharacterHudDrawer : Control
             _points = points;
             _uvs = uvs;
             _box = box;
+            _indices = indices;
             Scale = scale;
         }
 
@@ -1238,6 +1251,48 @@ public partial class CharacterHudDrawer : Control
             _canvas.DrawCircle(center, radius, color * _tint);
         }
 
+        /// <summary>
+        /// 以「扇形三角片」（点 0 = 扇心，点 1..count-1 = 弧点）直接提交三角面。
+        /// <para>
+        /// <b>为什么不用 <c>DrawPolygon</c></b>：它内部走耳切三角化，扇形的弧点近似共线/重合时
+        /// 会打 <c>Invalid polygon data, triangulation failed.</c> 并把整块**静默丢弃** —— 每帧刷屏、
+        /// 把真正的错误淹掉。扇形本来就是 (count-2) 个三角形，索引直接算得出来，不需要三角化。
+        /// </para>
+        /// </summary>
+        private void SubmitTriangles(Vector2[] points, Color[] colors, int count)
+        {
+            if (count < 3)
+            {
+                return;
+            }
+
+            // 三角面数 = count - 2，每个 3 个索引；缓冲复用，不在 _Draw 里 new。
+            var indexCount = (count - 2) * 3;
+            if (_indices.Length < indexCount)
+            {
+                // 缓冲由外层预分配成 PointBufferSize*3，正常永远够用；这里只防御。
+                return;
+            }
+
+            for (var fan = 1; fan < count - 1; fan++)
+            {
+                var at = (fan - 1) * 3;
+                _indices[at] = 0;
+                _indices[at + 1] = fan;
+                _indices[at + 2] = fan + 1;
+            }
+
+            RenderingServer.CanvasItemAddTriangleArray(
+                _canvas.GetCanvasItem(),
+                _indices.AsSpan(0, indexCount),
+                points.AsSpan(0, count),
+                colors.AsSpan(0, count),
+                ReadOnlySpan<Vector2>.Empty,
+                ReadOnlySpan<int>.Empty,
+                ReadOnlySpan<float>.Empty,
+                default,
+                -1);
+        }
         public void DrawTriangle(Vector2 a, Vector2 b, Vector2 c, Color color)
         {
             var tinted = color * _tint;
@@ -1249,7 +1304,7 @@ public partial class CharacterHudDrawer : Control
                 _uvs[i] = tinted;
             }
 
-            _canvas.DrawPolygon(_points.AsSpan(0, 3), _uvs.AsSpan(0, 3), ReadOnlySpan<Vector2>.Empty, null);
+            SubmitTriangles(_points, _uvs, 3);
         }
 
         public void DrawText(Font font, Vector2 pos, string text, int size, Color color)
@@ -1350,7 +1405,7 @@ public partial class CharacterHudDrawer : Control
                 count++;
             }
 
-            _canvas.DrawPolygon(_points.AsSpan(0, count), _uvs.AsSpan(0, count), ReadOnlySpan<Vector2>.Empty, null);
+            SubmitTriangles(_points, _uvs, count);
         }
     }
 }

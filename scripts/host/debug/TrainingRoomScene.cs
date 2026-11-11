@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using System;
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using System;
 using Godot;
 using Game.Actor;
 using Game.Combat;
@@ -498,10 +498,6 @@ public partial class TrainingRoomScene : Node3D
         // 判「测不了」而不是「走不动」：让机器说测不了，比给它判个假的结论诚实。
         // ⚠ 不能当场收口：引擎要跑完几帧才把窗口建起来并进入渲染回路，开头那几帧天生很粗。
         //   只在「时间轴还没走完」时标记，等真正收口那一刻再看标记（EmitWalkReport 用三态结论）。
-        if (_drive is not null && WalkDebugFrameCounter++ < 40)
-        {
-            GD.Print("[训练房 走查] f=", _frameCount, " el=", _driveElapsed, " skipped=", _drive.SkippedCount, " in=", _character?.LastDriveX, "/", _character?.LastDriveY, " pos=", _character?.PlayerPosition(), " vel=", VelocityOf(), " pl=", _character?.Player.Index);
-        }
         if (_drive is not null && _driveElapsed < WalkTimelineSeconds && delta >= WalkMaxFrameSeconds)
         {
             _walkInconclusive = true;
@@ -528,8 +524,6 @@ public partial class TrainingRoomScene : Node3D
 
     /// <summary>时间轴起点（走查第一次推进时的秒数）：驱动一旦创建，时间就从这里累计。</summary>
     private float _driveElapsed;
-
-    private int WalkDebugFrameCounter;
 
     /// <summary>
     /// 走查采样（每帧）：
@@ -597,15 +591,6 @@ public partial class TrainingRoomScene : Node3D
     private const float WalkSettleSeconds = 1.5f; // arch-ok: 自检时序参数（等弹时间），非玩法数值
 
     /// <summary>走查报告：位移 / 射出数 / 打中 / 假人是否还在原地（白模不动）。</summary>
-    private string VelocityOf()
-    {
-        Entity p = _character?.Player ?? Entity.None;
-        if (_world is null || !_world.TryGet<Game.Core.Ecs.Velocity>(p, out Game.Core.Ecs.Velocity v))
-        {
-            return "none";
-        }
-        return string.Format(System.Globalization.CultureInfo.InvariantCulture, "({0:F2},{1:F2})", v.Linear.X, v.Linear.Z);
-    }
 
     private void EmitWalkReport()
     {
