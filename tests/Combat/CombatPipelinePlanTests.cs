@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
+using Game.Actor;
 using Game.Combat;
 using Game.Core.Ecs;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -208,4 +209,187 @@ public sealed class CombatPipelinePlanTests
         }
         throw new AssertFailedException("守卫失效：找不到仓库根（含 BiuBiuOrigin.csproj 的目录）。");
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // ③ 初始化时机：装配顺序不得影响「系统能看见哪些实体」
+    // ─────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// <b><c>Build()</c> 之后每个系统都必须已初始化 —— 即使它一次都没被执行过。</b>
+    /// <para>
+    /// <b>这条用例钉的是 §26.9-9 那个内核实例，而它的根因是「初始化时机」，不是「漏实体」。</b>
+    /// （t5 当时的诊断写错过一遍，这里把正确模型写清楚，免得下一个人照错的模型排查。）
+    /// </para>
+    /// <para>
+    /// <b>不是</b>「懒初始化导致后建的实体永远进不了查询」：<c>Query.EnsureFresh()</c> 会在
+    /// 原型数变化时增量 <c>Refresh()</c>，<b>后建的实体照样能被看见</b>。实测：先 <c>Build()</c>
+    /// 再建实体，跑一帧 <c>Execute()</c>，计数器拿到的实体数是<b>对的</b>。
+    /// </para>
+    /// <para>
+    /// <b>真正的问题</b>：<c>OnInitialize</c>（建 Query 的地方）此前只在
+    /// <c>SystemPipeline.Execute</c> 里逐个系统懒触发，而 <c>SystemBase.Tick</c> <b>不调</b>
+    /// <c>EnsureInitialized</c>。于是<b>任何绕过 pipeline 直接 <c>Tick</c> 某个系统的调用方</b>
+    /// —— t5 受击链台架的 <c>SettleOnly</c> / <c>AdvanceTimers</c> 就是逐个 <c>Tick</c> 的 ——
+    /// 拿到的是 <c>OnExecute</c> 里那个<b>还从未被赋值</b>的 <c>_query</c>，在
+    /// <c>_query.ForEach</c> 处直接空引用。症状是崩，不是「静默漏实体」。
+    /// </para>
+    /// <para>
+    /// 修法是两条一起（缺一不可）：
+    /// ① <c>SystemPipeline.Build()</c> 末尾 <c>InitializeAll()</c> —— 把初始化时机与「谁先被执行」解耦；
+    /// ② <c>SystemBase.Tick()</c> 开头补一次 <c>EnsureInitialized()</c>（幂等）—— 让「直接 Tick」这条
+    /// 路径自己兜底，不再依赖 pipeline 是否已经跑过。
+    /// </para>
+    /// <para>
+    /// <b>为什么断言在 <c>Execute()</c> 之前读 <c>IsInitialized</c>，而不是最后比实体数</b>：
+    /// <c>Execute()</c> 自己会在 <c>Tick</c> 前逐个补调 <c>EnsureInitialized()</c>，会把缺陷
+    /// <b>自愈</b>掉。第一版用例两个分支都跑了 <c>Execute()</c> 再比数字，于是把 <c>InitializeAll()</c>
+    /// 注释掉也照样绿 —— 假绿。要分离自变量，断言就必须落在 <c>Execute()</c> <b>之前</b>。
+    /// </para>
+    /// </summary>
+    [TestMethod]
+    public void Build_InitializesEverySystem_EvenTheOnesThatNeverExecute()
+    {
+        // ── 顺序 A：先建实体，再 Build（宿主/大部分用例的形状）──
+        AssemblyState entitiesFirst = RunAssembly(entitiesFirst: true);
+
+        // ── 顺序 B：先 Build，再建实体（t5 台架踩到的形状）──
+        AssemblyState buildFirst = RunAssembly(entitiesFirst: false);
+
+        // 台架自检：两个系统都必须真的"看见"实体，否则后面的对比是在比 0 和 0。
+        Assert.IsGreaterThan(0, entitiesFirst.SeenByOneArity, "顺序 A：1 元查询一个实体都没看见，台架本身失效");
+        Assert.IsGreaterThan(0, entitiesFirst.SeenByTwoArity, "顺序 A：2 元查询一个实体都没看见，台架本身失效");
+        Assert.AreEqual(entitiesFirst.InWorld, entitiesFirst.SeenByOneArity, "顺序 A：1 元查询看见的 != 世界里的真值");
+        Assert.AreEqual(entitiesFirst.InWorld, entitiesFirst.SeenByTwoArity, "顺序 A：2 元查询看见的 != 世界里的真值");
+
+        // ★ 本用例的断言：Build() 之后，**两个**系统都已初始化。
+        //   顺序 B 的实体是在 Build() 之后才建的，所以 B 里"看见几个"不是重点；
+        //   重点是"查询建了没有"。未初始化 = 执行时会拿 null 查询 → 静默漏掉所有实体（或空引用）。
+        Assert.IsTrue(buildFirst.InitializedAfterBuild,
+            "SystemPipeline.Build() 之后仍有系统未初始化：建 Query 的时机又绑回了「该系统第一次被执行」。"
+            + "后果是任何**不经过 Execute()** 就驱动系统的调用方（t5 受击链台架的 SettleOnly/AdvanceTimers "
+            + "就是逐个 Tick 的）都会撞上 null 查询 —— 静默漏掉全部实体，或直接空引用。"
+            + "修法：Build() 末尾对全部已注册系统调 InitializeAll()，把初始化时机与执行顺序解耦。");
+    }
+
+    /// <summary>
+    /// <b>绕过 pipeline 直接 <c>Tick</c> 一个系统，不能崩、而且必须真的看见实体。</b>
+    /// <para>
+    /// 这条覆盖的是 §26.9-9 的第二个修点（<c>SystemBase.Tick</c> 开头补 <c>EnsureInitialized</c>）。
+    /// 光有 <c>Build()</c> 里的 <c>InitializeAll()</c> 不够：那只能保证「<c>Build</c> 跑过的 pipeline」
+    /// 里的系统是初始化好的；而测试台架、将来的慢放/回放/按需插帧都会**绕过 pipeline 直接驱动系统**。
+    /// 那条路径上一旦 <c>Tick</c> 不自己兜底，<c>_query</c> 就是 null。
+    /// </para>
+    /// <para>
+    /// <b>这里刻意不建 pipeline、不 Build、不 Execute</b>：只要有任何一步替系统做了初始化，
+    /// 这条用例就又会退化成「测别的东西」。
+    /// </para>
+    /// </summary>
+    [TestMethod]
+    public void Tick_MakeSystemUsable_WithoutGoingThroughPipeline()
+    {
+        using var world = new World();
+
+        // 直接建系统并挂上世界，**不进 pipeline、不 Build**。
+        // 测试工程把 scripts/core 的源码原样编进来，所以 internal 的 Attach/Tick 在这里可见
+        // （MonsterHurtChainTests 的台架也是这么逐个 Tick 的）。
+        var incoming = new IncomingDamageSystem();
+        incoming.Attach(world);
+
+        CreateHurtableEntities(world);
+
+        Assert.IsFalse(incoming.IsInitialized,
+            "台架自检：挂上世界之后、第一次 Tick 之前，系统不应已初始化 —— 否则这条用例的前提没了");
+
+        // ★ 这一句以前会抛 NullReferenceException（_query 还是 OnInitialize 里那个从未赋值的 null）。
+        incoming.Tick(0f);
+
+        Assert.IsTrue(incoming.IsInitialized, "Tick() 之后系统必须已初始化（Tick 要自己兜底，不能只依赖 pipeline）");
+        Assert.AreEqual(IncomingInWorld(world), incoming.AdvancedLastFrame,
+            "绕过 pipeline 直接 Tick 也必须真的遍历到实体；为 0 就是「静默什么都没做」");
+    }
+
+    /// <summary>一次装配的可观测结果。</summary>
+    private readonly record struct AssemblyState(
+        bool InitializedAfterBuild,
+        int SeenByOneArity,
+        int SeenByTwoArity,
+        int InWorld);
+
+    /// <summary>
+    /// 跑一次装配，返回「系统自己看见的实体数」。
+    /// <para>
+    /// <b>怎么读"系统自己看见的"</b>：<see cref="IncomingDamageSystem.AdvancedLastFrame"/> 是它
+    /// <c>OnExecute</c> 里亲手累加的计数器 —— 世界里有几个它就跑了几次，为 0 就是"一个都没看见"。
+    /// 让 <see cref="SystemPipeline.Execute"/> 跑一帧，再读这个数，问的就是系统本身而不是世界。
+    /// </para>
+    /// <para>
+    /// 同时用 <see cref="MovementSystem"/> 覆盖 <b>2 元查询</b>（<c>Query&lt;Transform3, Velocity&gt;</c>），
+    /// <see cref="IncomingDamageSystem"/> 覆盖 <b>1 元查询</b>（<c>Query&lt;IncomingDamage&gt;</c>）——
+    /// 两种元数各测一遍，避免只钉住了某一个泛型重载。
+    /// </para>
+    /// <para>
+    /// <b>为什么必须读 <see cref="SystemBase.IsInitialized"/>，而不是只比实体数</b>（第一版就在这里翻车）：
+    /// <see cref="SystemPipeline.Execute"/> 自己会在 <c>Tick</c> 前逐个调 <c>EnsureInitialized()</c>，
+    /// 所以"跑过一帧 Execute"会把这个缺陷<b>自愈</b>掉 —— 第一版用例走了 Execute，于是撤掉修复也照样绿。
+    /// 真正会踩坑的是不经过 <c>Execute</c>、直接 <c>Tick</c> 某个系统的调用方，它们拿到的是 null 查询。
+    /// 故本用例直接问 Build() 之后的初始化状态。
+    /// </para>
+    /// </summary>
+    /// <param name="entitiesFirst">
+    /// <c>true</c> = 先造实体再 <c>Build()</c>；<c>false</c> = 先 <c>Build()</c> 再造实体。
+    /// </param>
+    private static AssemblyState RunAssembly(bool entitiesFirst)
+    {
+        using var world = new World();
+        var pipeline = new SystemPipeline(world);
+        var movement = new MovementSystem();
+        var incoming = new IncomingDamageSystem();
+
+        pipeline.Add(movement, 10);
+        pipeline.Add(incoming, 20);
+
+        if (entitiesFirst)
+        {
+            CreateHurtableEntities(world);
+            pipeline.Build();
+        }
+        else
+        {
+            pipeline.Build();          // ★ 空世界上 Build —— 靠 Build 里的 InitializeAll() 把查询建起来
+            CreateHurtableEntities(world);
+        }
+
+        bool initializedAfterBuild = movement.IsInitialized && incoming.IsInitialized;
+
+        // 再跑一帧读"系统看见几个"。注意 Execute 会自愈未初始化的系统，
+        // 所以这一步只是为了抓台架自检（0 vs 0 的对比没有意义），不是本用例的判据。
+        pipeline.Execute(0f);
+
+        return new AssemblyState(
+            initializedAfterBuild,
+            incoming.AdvancedLastFrame,
+            world.Query<Transform3, Velocity>().Count,
+            IncomingInWorld(world));
+    }
+
+    /// <summary>世界里「组件齐备、本该被 <see cref="IncomingDamageSystem"/> 看见」的实体数。</summary>
+    private static int IncomingInWorld(World world) => world.Query<IncomingDamage>().Count;
+
+    /// <summary>造 3 个「可受击」实体（带 <c>IncomingDamage</c> + <c>Transform3</c> + <c>Velocity</c>）。</summary>
+    private static void CreateHurtableEntities(World world)
+    {
+        for (int i = 0; i < HurtableEntityCount; i++)
+        {
+            // 一次 Create 把三个组件一起挂上（内核有 3 元重载），避免 Set 触发多次原型迁移。
+            Entity e = world.Create(
+                new Transform3 { Position = new System.Numerics.Vector3(i, 0f, 0f) },
+                new Velocity(),
+                new IncomingDamage());
+            _ = e;
+        }
+        world.Commands.Flush();
+    }
+
+    /// <summary>本用例造的实体数（3 个 = 足够暴露"一个都没看见"，又不至于让断言信息难读）。</summary>
+    private const int HurtableEntityCount = 3; // arch-ok: 用例的检验输入（造几个实体），不是玩法数值
 }

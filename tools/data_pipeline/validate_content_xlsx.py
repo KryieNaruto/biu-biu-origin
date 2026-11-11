@@ -217,43 +217,60 @@ def family_tier(family: str) -> str:
         return "Logic"
     return ""
 
-# StatId 全名集 + 数值。必须与 scripts/core/StatId.cs 一致（另一位队友在该文件里加
-# Weapon* / Projectile* 号段）。新增属性时**两处都要加**：StatId.cs 与本文件。
-STAT_ID_VALUES: "dict[str, int]" = {
-    # [1..99] 生存
-    "Hp": 1, "HpMax": 2, "ArmorFlat": 4, "HurtInvulnTime": 8,
-    # [100..199] 移动
-    "MoveSpeed": 100, "MoveSpeedMul": 101,
-    # [200..299] 攻击
-    "Damage": 200, "DamageMul": 201, "CritChance": 202, "CritMultiplier": 203,
-    # [900..999] 预留
-    "Reserved900": 900,
-    # [1000+] 角色抽象（已在 StatId.cs）
-    "Mana": 1000, "ManaMax": 1001, "ManaRegenPerSec": 1002, "Armor": 1003, "ArmorK": 1004,
-    "Strength": 1010, "Dexterity": 1011, "Luck": 1012,
-    "StrengthMul": 1013, "DexterityMul": 1014, "LuckMul": 1015,
-    "Stamina": 1020, "StaminaMax": 1021, "StaminaRegenPerSec": 1022,
-    # hero-1：手感三项（加速度 / 转身 / 瞄准距离），与 StatId.cs 1023~1025 逐项一致
-    "MoveAccelTime": 1023, "TurnResponseTime": 1024, "AimRange": 1025,
-    # [1030..] 武器号段（本任务新增）
-    "WeaponFireRate": 1030, "WeaponDamage": 1031, "WeaponProjectileSpeed": 1032,
-    "WeaponProjectileCount": 1033, "WeaponSpread": 1034, "WeaponRange": 1035,
-    "WeaponPierce": 1036, "WeaponKnockback": 1037, "WeaponRecoil": 1038,
-    "WeaponChargeTime": 1039, "WeaponCritChance": 1040, "WeaponCritMultiplier": 1041,
-    # [1050..] 弹体号段（本任务新增）
-    "ProjectileLifeTime": 1050, "ProjectileRadius": 1051, "ProjectileBounce": 1052,
-    "ProjectileHomingSpeed": 1053, "ProjectileGravity": 1054,
-    # [1055..] 冲刺号段（dash-skill，与 StatId.cs 1055/1056 逐项一致）
-    "DashSpeedMul": 1055, "DashDuration": 1056,
-    # [1058..] AI 感知号段（t4 怪物持枪射击构型，与 StatId.cs 1058~1060 逐项一致）
-    "AiReactionTime": 1058, "AiAimHeight": 1059, "AiTargetMemory": 1060,
-    # t5 怪物受击构型补登记：HitFlashDuration 早在 OQ-3 就加进了 StatId.cs（1057），
-    #   但校验器一直没登记它 —— 于是它是"表里写不了、代码却在读"的一条死列（红线 13）。
-    #   直到 t5 真的往表里填它才暴露：不补这一行，任何包都配不上闪白时长。
-    "HitFlashDuration": 1057,
-    # t5 怪物受击构型：击退**抵抗比例**（0 = 完整承受，1 = 完全免疫）。
-    "KnockbackResist": 1061,
-}
+# ── StatId 全名集 + 数值：**从 StatId.cs 解析，不再手抄** ──────────────────
+# 历史教训（t5）：这张表原是手抄的副本，StatId.cs 每加一个成员就得记得在这里补一行。
+# 事实上漏过两次 —— HitFlashDuration(1057) 先加进 StatId.cs 却没登记，于是它成了
+# 「表里写不了、代码却在读」的死列（红线 13），直到真往表里填才暴露；KnockbackResist(1061)
+# 则是加进代码的同一刻又漏了一次。**两份手写清单永远会漂移**，所以改成从 C# 真源解析。
+#
+# 为什么解析 C# 而不是让 C# 生成一份 json：校验器的唯一职责是「拒绝不合规的数据」，
+# 它必须能独立运行、不依赖先跑构建；一旦依赖生成物，忘了重新生成就会拿旧清单校验新表，
+# 那正是漂移换了个地方复发。解析源码则永远读的是当前真源，且不需要额外产物与维护成本。
+#
+# 解析规则只认「枚举体里的 名字 = 字面量」这一种形状（含尾随逗号）。
+# 这是刻意的：StatId.cs 里没有任何计算式成员，若将来出现，本解析会直接抛错而不是猜。
+_STAT_ID_CS = PIPELINE_DIR.parent.parent / "scripts" / "core" / "StatId.cs"
+
+_STAT_ENUM_RE = re.compile(r"public\s+enum\s+StatId\s*:\s*ushort\s*\{(.*?)\n\}", re.DOTALL)
+_STAT_MEMBER_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?\d+)\s*,?\s*$", re.MULTILINE)
+
+
+def _load_stat_id_values(cs_path: Path = _STAT_ID_CS) -> "dict[str, int]":
+    """从 ``scripts/core/StatId.cs`` 解析出 ``{成员名: 数值}``。
+
+    只取 ``StatId`` 这个枚举体（``StatIdRanges`` 里的号段常量不是属性 id，必须排除）。
+    ``None`` 是哨兵（0 = 无属性），**不登记** —— 表里写 ``stat:None`` 永远是错误。
+    """
+    if not cs_path.is_file():
+        raise SystemExit(
+            "FATAL: 找不到 StatId 真源 " + str(cs_path) + "\n"
+            "       校验器不再手抄 StatId 清单，必须能读到 scripts/core/StatId.cs。")
+    body = cs_path.read_text(encoding="utf-8-sig")
+    enum_match = _STAT_ENUM_RE.search(body)
+    if enum_match is None:
+        raise SystemExit(
+            "FATAL: 在 " + str(cs_path) + " 里没找到 `public enum StatId : ushort { ... }`。\n"
+            "       若枚举声明形状变了，请同步更新 _STAT_ENUM_RE / _STAT_MEMBER_RE。")
+
+    values: "dict[str, int]" = {}
+    for name, raw in _STAT_MEMBER_RE.findall(enum_match.group(1)):
+        if name == "None":
+            continue  # 哨兵，不是可配置属性
+        value = int(raw)
+        if value in values.values():
+            raise SystemExit(
+                "FATAL: StatId.cs 里数值 " + str(value) + " 被两个成员占用（" + name + " 与其前一个）。\n"
+                "       同一数值两个名字会让数值包静默串值。")
+        values[name] = value
+
+    if not values:
+        raise SystemExit(
+            "FATAL: 从 " + str(cs_path) + " 解析出的 StatId 成员为空。\n"
+            "       这几乎一定是解析规则与源码形状不匹配，不要放行（空清单会让所有 stat: 引用静默通过）。")
+    return values
+
+
+STAT_ID_VALUES: "dict[str, int]" = _load_stat_id_values()
 STAT_IDS = set(STAT_ID_VALUES)
 
 RULE_LITERAL_RE = re.compile(r"^-?\d+(?:\.\d+)?$")

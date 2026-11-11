@@ -219,24 +219,10 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
             TargetSnapshot hit = _targets[best];
             HitCount++;
 
-            // 穿透记账（**这是全类唯一改 PierceLeft / PierceSpent 的地方**，与唯一判定点 CanStillHit 成对）：
-            //   无限穿透 —— 配额概念不适用，两个字段都不动。
-            //   有限穿透 —— 本次命中消耗一格配额；减到 0 就**同时**标记用完
-            //   （`Pierce=N` 的语义是"总共能命中 N 个目标"，用例钉死：Pierce=3 ⇒ 恰好 3 次）。
-            //   配了 0（"命中即消耗"）的子弹：配额本就是 0，命中这一次后同样标记用完 ⇒ 只中 1 个。
-            //   PierceLeft 只会从 N 递减到 0，**永远不会变成负数**（负数会撞 Infinite 哨兵）。
-            if (motions[i].PierceLeft != ProjectileMotion.Infinite)
-            {
-                if (motions[i].PierceLeft > 0)
-                {
-                    motions[i].PierceLeft--;
-                }
-                if (motions[i].PierceLeft == 0)
-                {
-                    motions[i].PierceSpent = true;
-                }
-            }
-            motions[i].LastHitTarget = hit.Entity;
+            // 记一次命中。**判据与记账是两个方法、紧挨着、同文件**（CanStillHit / ConsumeHit）：
+            // 这条规则在本轮改错过三次，全是因为"还能不能打"和"打完扣不扣"分散在两处、
+            // 各自对 PierceLeft 的 0 做不同推理。现在调用点只有这一行，改一处必须同时看另一处。
+            ConsumeHit(ref motions[i], hit.Entity);
 
             _hits.Add(new HitRecord(
                 projectile,
@@ -309,6 +295,54 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
         // ③ 配额是否用完：由专门的记账位回答，**不对 PierceLeft 的 0 做任何推理**。
         //    0 在这里永远是"还能打最后一次"（配了 0 穿透 = 命中即消耗）；用完是独立的 bool。
         return !motion.PierceSpent;
+    }
+
+    /// <summary>
+    /// <b>唯一记账点：把"这一发打中了 <paramref name="target"/>"写进组件。</b>
+    /// <para>
+    /// <b>与 <see cref="CanStillHit"/> 是这条规则的<b>两面</b>，必须成对修改</b>：
+    /// 判定回答"能不能再打"，记账回答"打完变成什么状态"，而记账写出来的状态正是判定
+    /// 下一帧要读的输入。两者曾经隔着 11 行分散在同一方法里，各写一套对
+    /// <see cref="ProjectileMotion.PierceLeft"/> 的推理 —— 那正是本轮三次改错的落地土壤。
+    /// </para>
+    /// <para>
+    /// 与 <see cref="CanStillHit"/> 共用<b>同一组</b>判断，逐项对应：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><b>无限穿透</b>：配额概念不适用 ⇒ 只记 <c>LastHitTarget</c>，两个配额字段都不动
+    ///       （动了就会撞 <c>Infinite</c> 哨兵）。</item>
+    /// <item><b>有限穿透</b>：本次命中消耗一格 —— 但只在 <c>PierceLeft &gt; 0</c> 时减，
+    ///       保证它<b>只从 N 递减到 0，永远不为负</b>（负数会与 <c>Infinite</c> 混淆）。
+    ///       减完（或本来就是 0）就用独立的 <c>PierceSpent</c> 标记用完。</item>
+    /// <item><b>语义</b>：<c>Pierce = N</c> 表示"总共能命中 N 个目标"，故 <c>Pierce = 0</c>
+    ///       是"命中即消耗"（打中第一个就耗尽），不是"不能命中"。</item>
+    /// </list>
+    /// <para>
+    /// <c>internal</c> 的理由同 <see cref="CanStillHit"/>：表驱动用例要逐格断言"打完之后的
+    /// 组件状态"，而不只是判定返回值 —— 只测判定的话，记账写错会被完全漏掉。
+    /// </para>
+    /// </summary>
+    /// <param name="motion">子弹的运动学组件（被写入）。</param>
+    /// <param name="target">本次命中的目标。</param>
+    internal static void ConsumeHit(ref ProjectileMotion motion, Entity target)
+    {
+        // ① 无限穿透：配额概念不适用，只记目标。
+        if (motion.PierceLeft != ProjectileMotion.Infinite)
+        {
+            // ② 有限穿透：还有配额就减一格；已经到 0（"命中即消耗"的子弹）就不再减，避免为负。
+            if (motion.PierceLeft > 0)
+            {
+                motion.PierceLeft--;
+            }
+
+            // ③ 归零即用完 —— 由独立的 bool 回答，与 CanStillHit 的 ③ 是同一件事的写入侧。
+            if (motion.PierceLeft == 0)
+            {
+                motion.PierceSpent = true;
+            }
+        }
+
+        motion.LastHitTarget = target;
     }
 
     /// <summary>目标快照（值类型：把窄相位需要的数据从 chunk 里搬出来，避免在双层循环里反复查列）。</summary>

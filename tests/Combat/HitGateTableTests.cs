@@ -189,6 +189,143 @@ public sealed class HitGateTableTests
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "表里只允许 0/1/2 三种'上次命中'编码"),
     };
 
+    // ─────────────────────────────────────────────────────────────
+    // ⑤ 记账侧：ConsumeHit 打完之后的组件状态（与判定侧同一张表，逐格成对）
+    // ─────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// <b>记账真值表：判据说"能打"之后调用 <see cref="HitDetectionSystem.ConsumeHit"/>，
+    /// 组件的两个配额字段 + 上次命中目标必须变成下面这样。</b>
+    /// <para>
+    /// <b>为什么判定和记账要共用一套表</b>：这两个方法是同一条规则的<b>两面</b>，记账写出来的
+    /// 状态正是判定下一帧要读的输入。只测判定的话，记账写错（少减一格 / 减成负数 /
+    /// 无限穿透也去减配额 / 忘了写 LastHitTarget）会被完全漏掉 —— 而那条链的每一个错误都在本轮
+    /// 真实发生过。
+    /// </para>
+    /// <para>
+    /// 读这张表的两个要点：
+    /// </para>
+    /// <list type="bullet">
+    /// <item><b>无限穿透</b>：<c>PierceLeft</c> 与 <c>PierceSpent</c> <b>一律不动</b>。
+    ///       动了配额就会撞 <c>Infinite</c> 这个 -1 哨兵，把"无限"变成"欠一格"。</item>
+    /// <item><b>有限配额</b>：只有 <c>&gt; 0</c> 才减，所以<b>永远不为负</b>；
+    ///       减到 0 就置 <c>PierceSpent</c>。<c>Pierce = N</c> 的语义是"总共能命中 N 个目标"，
+    ///       故 <c>Pierce=0</c> 是"命中即消耗"（打中第一个就耗尽）。</item>
+    /// </list>
+    /// <para>
+    /// 每格的三元组是 <c>(期望 PierceLeft, 期望 PierceSpent, 期望 LastHitTarget)</c>。
+    /// </para>
+    /// </summary>
+    [DataTestMethod]
+    // ── 无限穿透：打完之后配额字段必须原样不动（哪怕调用前 PierceSpent 被错误置位）──
+    [DataRow(ProjectileMotion.Infinite, false, 0, ProjectileMotion.Infinite, false, 2,
+        DisplayName = "记账·无限/未用完/没打过 → 配额不变，只记目标")]
+    [DataRow(ProjectileMotion.Infinite, false, 1, ProjectileMotion.Infinite, false, 2,
+        DisplayName = "记账·无限/未用完/打过别的 → 配额不变，目标改成它")]
+    [DataRow(ProjectileMotion.Infinite, false, 2, ProjectileMotion.Infinite, false, 2,
+        DisplayName = "记账·无限/打过它自己 → 再来一次仍然什么都不变")]
+    [DataRow(ProjectileMotion.Infinite, true, 0, ProjectileMotion.Infinite, true, 2,
+        DisplayName = "记账·无限/已被错误标用完 → 不修正也不恶化（无限穿透不碰配额字段）")]
+    // ── 有限配额：减一格；减到 0 就置用完；已到 0 的不再减（永不为负）──
+    [DataRow(3, false, 0, 2, false, 2, DisplayName = "记账·配额3/没打过 → 3→2，还没用完")]
+    [DataRow(2, false, 0, 1, false, 2, DisplayName = "记账·配额2/没打过 → 2→1，还没用完")]
+    [DataRow(1, false, 0, 0, true, 2, DisplayName = "记账·配额1/没打过 → 1→0 且标记用完（这是最后一个目标）")]
+    [DataRow(0, false, 0, 0, true, 2, DisplayName = "记账·配额0/没打过 → 停在 0 且标记用完（命中即消耗，不打到负数）")]
+    [DataRow(0, false, 1, 0, true, 2, DisplayName = "记账·配额0/打过别的 → 同上，目标被更新")]
+    public void ConsumeHit_WritesExpectedState(
+        int pierceLeft, bool spent, int lastHitKind,
+        int expectedLeft, bool expectedSpent, int expectedLastHitKind)
+    {
+        var motion = Motion(pierceLeft, spent, LastHitOf(lastHitKind));
+
+        HitDetectionSystem.ConsumeHit(ref motion, Target);
+
+        Descriptor actual = new Descriptor(motion.PierceLeft, motion.PierceSpent, motion.LastHitTarget);
+        Descriptor expected = new Descriptor(expectedLeft, expectedSpent, LastHitOf(expectedLastHitKind));
+
+        Assert.AreEqual(expected.Describe(), actual.Describe(),
+            "记账结果不符。输入：" + Describe(pierceLeft, spent, lastHitKind));
+    }
+
+    /// <summary>
+    /// <b>判定与记账必须互相对得上：把记账结果喂回判定，命中总数必须恰好等于 <c>Pierce</c>。</b>
+    /// <para>
+    /// 这条是跨两个方法的不变量（单格表测不到）：<c>Pierce = N</c> 的语义是
+    /// <b>「总共能命中 N 个目标」</b>，所以连续打 N 个<b>不同</b>目标后必须恰好耗尽，
+    /// 第 N+1 个必须被判定拒绝。判据或记账任何一侧改错，这个计数就会偏 —— 偏一个都在这儿红。
+    /// （写这条时我自己先推成 N+1 错了一版：`PierceLeft` 从 N 减到 0 是 N 次减法，
+    /// 不是 N+1 次。产品代码是对的，是表里的期望值写错了 —— 已按
+    /// `PierceExhaustionTests`「Pierce=3 ⇒ 恰好 3 次」的口径对齐。）
+    /// </para>
+    /// <para>
+    /// 注意每轮都换一个<b>不同的</b>目标：同一个目标会被"同目标不连击"挡下，
+    /// 那会让计数停在 1 而不是 N，掩盖配额本身的 bug。
+    /// </para>
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(0, 1, DisplayName = "配额0 → 恰好命中 1 个目标（命中即消耗）")]
+    [DataRow(1, 1, DisplayName = "配额1 → 恰好命中 1 个目标")]
+    [DataRow(2, 2, DisplayName = "配额2 → 恰好命中 2 个目标")]
+    [DataRow(3, 3, DisplayName = "配额3 → 恰好命中 3 个目标（与 proj_arrow_202 真实取值对齐）")]
+    [DataRow(10, 10, DisplayName = "配额10 → 恰好命中 10 个目标")]
+    public void ConsumeThenGate_HitsExactlyTheAllowedNumberOfDistinctTargets(int pierce, int expectedHits)
+    {
+        var motion = Motion(pierce, spent: false, lastHit: Entity.None);
+        int hits = 0;
+
+        // 上限给足，避免判据坏了变成死循环：一旦超出预期就直接失败。
+        for (int i = 0; i < expectedHits + 5; i++)
+        {
+            var target = new Entity(i, 1);
+            if (!HitDetectionSystem.CanStillHit(in motion, target))
+            {
+                break;
+            }
+
+            HitDetectionSystem.ConsumeHit(ref motion, target);
+            hits++;
+        }
+
+        Assert.AreEqual(expectedHits, hits,
+            "配额 " + pierce.ToString() + " 的子弹应恰好命中 " + expectedHits.ToString()
+            + " 个不同目标，实际 " + hits.ToString()
+            + "。判定（CanStillHit）与记账（ConsumeHit）对不上，或记账把配额减错了。");
+    }
+
+    /// <summary>
+    /// 「同一个目标连打」只消耗<b>一格</b>：同目标不连击是判据拦的，记账根本不会被调用第二次。
+    /// <para>
+    /// 这条钉的是"重复命中同一目标不重复扣配额"——否则一发子弹打在一个血厚的怪身上
+    /// 会先把配额耗光，穿透数形同虚设。
+    /// </para>
+    /// </summary>
+    [TestMethod]
+    public void SameTargetRepeatedly_ConsumesOnlyOneSlot()
+    {
+        var motion = Motion(pierceLeft: 3, spent: false, lastHit: Entity.None);
+
+        Assert.IsTrue(HitDetectionSystem.CanStillHit(in motion, Target), "第一次打它，必须可打");
+        HitDetectionSystem.ConsumeHit(ref motion, Target);
+        Assert.AreEqual(2, motion.PierceLeft, "第一次命中后配额 3→2");
+
+        for (int i = 0; i < 5; i++)
+        {
+            Assert.IsFalse(HitDetectionSystem.CanStillHit(in motion, Target),
+                "同一个目标不能被连续打第二次（第 " + (i + 2).ToString() + " 次仍判定为可打）");
+        }
+
+        Assert.AreEqual(2, motion.PierceLeft, "同目标被拒绝时不得再扣配额");
+        Assert.IsFalse(motion.PierceSpent, "只命中了一个目标，配额 2 还没用完");
+    }
+
+    /// <summary>记账之后的三个字段，只为让断言失败信息可读（否则只看得到两个不等的 record）。</summary>
+    private readonly record struct Descriptor(int Left, bool Spent, Entity LastHit)
+    {
+        public string Describe() => "PierceLeft=" + Left.ToString()
+            + " PierceSpent=" + Spent.ToString()
+            + " LastHitTarget=(" + LastHit.Index.ToString() + "," + LastHit.Generation.ToString() + ")";
+    }
+
     /// <summary>失败时打印这一格的完整输入，避免"只看到一个 false"。</summary>
     private static string Describe(int pierceLeft, bool spent, int lastHitKind) =>
         "PierceLeft=" + pierceLeft.ToString()

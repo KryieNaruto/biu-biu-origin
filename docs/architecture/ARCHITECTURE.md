@@ -1885,11 +1885,14 @@ public struct ContentSlot
      `StatId.cs` 共 **53** 个成员，校验器登记 **52** 个，差集只有 `None`（`0` = 未配置哨兵，**本就不该出现在表里**）；
      反向差集为空（校验器没有"代码里不存在的僵尸 id"）；**值不一致 0 条**。
      结论：**今天是干净的**，但这个干净是"人肉同步碰巧对了"的结果，没有任何机制保证明天还是对的。
-   - **治本方向（本轮不做，登记为债务）**：`STAT_ID_VALUES` 应当**从 `StatId.cs` 生成**而不是手抄 ——
-     加一个生成器（或校验器启动时正则解析 `StatId.cs`），让"新增一个 StatId 却忘了登记"在构建期直接失败，
-     而不是等到有人想往表里写这一行才发现。判据：**下一轮任何新增 `StatId` 的任务，都必须先把这条生成做掉**，
-     否则同一类错误会以同样的方式再来一次。
-7. **（2026-11-11 t5 新增）受击反馈三件组（HurtInvulnTime / HitFlashDuration / KnockbackResist）由校验器成组强制**
+   - **治本方向（t5 只登记，**t7 已落地**）**：`STAT_ID_VALUES` 应当**从 `StatId.cs` 生成**而不是手抄。
+      **2026-11-11 t7 已做**：`validate_content_xlsx.py` 里的 52 行手抄字典整段删除，改为
+      `_load_stat_id_values()` 在**模块加载时解析** `scripts/core/StatId.cs` 的 `StatId` 枚举体。
+      选"解析源码"而不是"生成一份 json"的理由：**校验器必须能独立运行**，一旦依赖生成物，
+      "忘了重新生成"就成了漂移的新复发点 —— 那只是把人肉同步换成了生成器同步；解析源码则永远
+      读的是当前真源，也不需要额外产物。三处硬失败（找不到文件 / 枚举声明形状变了 / 解析出空清单），
+      其中**空清单最危险**：它会让所有 `stat:` 引用静默通过。`None` 继续排除（哨兵），
+      并新增"同一数值被两个成员占用"检查。7. **（2026-11-11 t5 新增）受击反馈三件组（HurtInvulnTime / HitFlashDuration / KnockbackResist）由校验器成组强制**
    - 校验器新增 `HURT_FEEDBACK_GROUP` 检查：**任一数值包出现 `HurtInvulnTime`，另外两个必须同时存在**。
      理由：这三者是同一个概念（"挨打之后会怎样"）的三个分量，只配一个等于另外两个静默为 0。
    - **这条检查一上线就抓到 4 个包**（`slime_401_base` / `slime_402_base` / `slime_403_base` / `goblin_shaman_base`
@@ -1903,18 +1906,67 @@ public struct ContentSlot
    | 闪白 | `FlashDuration` 数值表**整行不存在** ⇒ 恒 0 | 新增 `HitFlashDuration` 数据行（12+4 个包） |
    | 击退 | `KnockbackResistance` 借 `ArmorFlat`，而 `ArmorFlat` 全表零配置 ⇒ 恒 0 ⇒ 永远推不动 | 新增 `StatId.KnockbackResist`（抵抗比例）+ 数据行 |
    | 死亡 | `DeathState` 只在致死分支写，但"死后不许再扣血"没有守住 | 受击链用例钉住"死亡只发生一次、死后不再进受击流程" |
-9. **（2026-11-11 t5 新增，内核级）`SystemPipeline.Build()` 现在统一初始化所有系统**
-   - **病灶**：初始化此前是**懒**的（`Execute` 里第一次跑到谁才建谁的 Query）。建 Query 那一刻的**原型表快照**
-     会参与匹配，于是"这个系统能看见哪些实体"取决于"它第一次被执行时世界长什么样"。
-     同一个系统在宿主里（原型早在 `Build` 之前就存在）正常，换到别的装配顺序就**静默漏掉全部实体**。
-   - **实测症状**：受击链台架上 `IncomingDamageSystem` 一个实体都没匹配到，`AdvancedLastFrame == 0`，
-     然后在 `Advance` 里拿空实体 `Entity.None` 去 `World.TryGet` → `NullReferenceException`。
-     排查时先后误判了三次（归属守卫、执行器反查校正、Query 可变性），最后靠"在 `Execute` 里重建 Query 就好了"
-     这个对照实验定位到**时机**而不是**内容**。
-   - **修法**：`Build()` 末尾调 `InitializeAll()`，对全部已注册系统调一次 `EnsureInitialized()`（幂等）。
-     初始化时机从此**与执行顺序解耦**：先全部建好，再开始跑帧。
-   - **代价**：`Build()` 从"纯排序"变成"排序 + 初始化"，初始化期抛的异常（能力表自检等）会在 `Build` 时炸而不是首帧。
-     这是**想要的**：早炸。
+9. **（2026-11-11 t5 新增，内核级；2026-11-11 t7 复核逐句更正根因）`SystemPipeline.Build()` 统一初始化所有系统**
+    - ⚠ **先读这段纠正**：本节初版把根因写成「懒初始化 ⇒ 后建的实体永远进不了查询 ⇒ 静默漏实体」。
+      **那是错的。** `Query.EnsureFresh()`（`scripts/core/ecs/Query.cs`）在原型数变化时会自动增量
+      `Refresh()`，后建的实体**照样能被看见** —— 实测"先 `Build()` 再建实体、跑一帧 `Execute()`"
+      计数器拿到的实体数是**对的**；源码注释也明写过「只认构造时原型就是数据丢失级 bug」。
+      **把错误根因留在文档里比 bug 本身更危险**，故误判过程原样留档（见下），但正确模型以本段为准。
+    - **真正的病灶：初始化时机不确定 + `Tick` 绕过初始化。**
+      `OnInitialize()`（建 Query 的地方）此前**只**由 `SystemPipeline.Execute` 在 `Tick` 前逐个懒触发，
+      而 `SystemBase.Tick()` 本身**不调** `EnsureInitialized()`（旧实现直接转调 `OnExecute`）。
+      于是任何**绕过 pipeline 直接驱动系统**的调用方 —— t5 受击链台架的 `SettleOnly` / `AdvanceTimers`
+      就是逐个 `Tick` 的 —— 拿到的是 `_query` 那个**从未被赋值**的 null，在
+      `IncomingDamageSystem.OnExecute` 的 `_query.ForEach` 处直接空引用。
+      **症状是崩，不是「静默漏实体」。**
+    - **实测取证（变异自证）**：注释掉 `SystemPipeline.cs` 的 `InitializeAll();` →
+      `build-server shutdown` + 删 `tests/bin`、`tests/obj` → 干净重编译 → 全套 **1 红 / 504 绿**，
+      红的就是 H1 那条哨兵 `Build_InitializesEverySystem_EvenTheOnesThatNeverExecute`。
+    - ⚠ **同一变异在 M1 落地之前是 8 红 / 481 绿**（7 条 `MonsterHurtChainTests` + 刚写的 H1）。
+      **这两个数字都留着，因为它们说的是两件不同的事，别当成用例退化**：
+      M1 落地前 `Tick` 不调 `EnsureInitialized()`，那 7 条台架用例（`SettleOnly` / `AdvanceTimers` 逐个 `Tick`）
+      直接撞上未赋值的 `_query`，真实失败点是 `IncomingDamageSystem.OnExecute` **L71 `_query.ForEach` 空引用**
+      （堆栈经 `SystemBase.Tick` ← 台架 `SettleOnly`）；M1 给 `Tick` 补上 `EnsureInitialized()` 之后，
+      **那 7 条被修点②兜住了**（它们验的是"链能跑通"，修点②让它跑得通），于是同一变异下只剩
+      H1 这条**专守 `Build()` 那道门**的哨兵还红。**变红条数变少不是守得松了，是守卫分工变清楚了** ——
+      修点① 由 H1 守（`Build()` 之后每个系统都得已初始化），修点② 由 `Tick_MakeSystemUsable_WithoutGoingThroughPipeline` 守。
+      两者的独立性也用变异分别验过：只关①→ 只红 H1；只关②→ 只红 Tick 那条；两个都关→ 两者同红。
+    - 而 `Execute()` 之所以显得"能自愈"，是因为它在逐系统 `Tick` 前补调了 `EnsureInitialized()`
+      —— **这个自愈正是第一版用例假绿的成因**。
+    - **修法（两条一起，缺一不可）**：
+      ① `SystemPipeline.Build()` 末尾 `InitializeAll()` —— 把初始化时机与「谁先被执行」解耦；
+      ② `SystemBase.Tick()` 开头补一次 `EnsureInitialized()`（幂等）—— 让「绕过 pipeline 直接 Tick」
+      这条路径自己兜底，不再依赖 pipeline 是否已经跑过。
+    - **影响面（内核改动）**：`Tick` 是所有 `SystemBase` 子类共同的执行入口。改动后**每个子类的
+      Tick 路径都多一次 `EnsureInitialized()` 调用**，它靠 `if (_initialized) return;` 幂等早退，
+      正常帧内就是一次布尔判断，无分配、无虚调用。真正的行为差异只出现在
+      「系统此前从未被初始化」这一种情况下 —— 而那正是要修的。
+    - **误判留档（保留，因为它比结论更值钱）**：排查时先后误判三次（归属守卫 → 执行器反查校正 →
+      Query 可变性），第四次靠"在 `Execute` 里重建 Query 就好了"这个对照实验定位到**时机**而非**内容**。
+      但即便定位到"时机"，初版把机制解释成"漏实体"**仍然是错的**：对照实验能证明"改动 X 有效"，
+      **不能证明"X 有效的原因是我以为的那个"**。直到做变异自证、读到 `_query.ForEach` 那一行空引用，
+      机制才被钉死。
+    - **代价**：`Build()` 从"纯排序"变成"排序 + 初始化"，初始化期抛的异常（能力表自检等）会在 `Build` 时炸而不是首帧。
+      这是**想要的**：早炸。
+
+10. **（2026-11-11 t7 新增）"假绿"是怎么发生的 —— 以及一条必须遵守的验证纪律**
+    - **事故**：t5 给 §26.9-9 配的用例 `TwoOppositeAssemblyOrders_SeeTheSameEntityCount` 号称
+      "两个装配顺序看见的实体数必须一样"。reviewer 注释掉 `InitializeAll();` 后**它仍然绿**。
+      原因：两个分支最后都调了 `pipeline.Execute(0f)`，而 `Execute()` 自己会补 `EnsureInitialized()` ——
+      现象上把缺陷**自愈**掉了，比较的两个数都是"自愈之后"的数。**自变量根本没被分离。**
+    - **修法**：断言移到 `Build()` 之后、`Execute()` **之前**，直接读 `system.IsInitialized`；
+      另补一条不建 pipeline、不 `Build`、直接 `Tick` 的用例，覆盖修点②。
+      两态实测：干净树 **505/505 绿**；注释掉 `InitializeAll();` 后**这条用例红**，全套 **1 红 / 504 绿**
+      （同上：M1 落地**前**同一变异是 8 红 / 481 绿，那 7 条 `MonsterHurtChainTests` 现在被修点②兜住了，
+      不是用例退化 —— 详见上一节的逐条说明）。
+    - **验证纪律（血的教训，必须遵守）**：任何"红/绿"结论之前，必须先
+      `dotnet build-server shutdown` + 删 `tests/bin`、`tests/obj` 再编译。
+      实测过一次 `dotnet build` **增量缓存静默漏编了新用例** —— 类里只跑到 6 条测试，
+      二进制里连用例名字符串都搜不到，屏幕上却显示"0 个错误"。
+      **这条对变异自证同样适用，而且更致命**：自证的全部价值在于"变异一定被编译进去了"，
+      缓存漏编会让自证本身变成一次假绿 —— 你以为证明了什么，其实什么都没跑。
+    - **口径**：变异自证必须留下红/绿两态的具体数字（几条红、几条绿、失败在哪一行），
+      不能只写"已自证"。
 
 ### 26.10 下一步 / 待定（owner：captain 裁定）
 

@@ -90,13 +90,28 @@ public abstract class SystemBase
     /// <summary>每帧执行本体。系统必须在里面手写 <c>for</c> 循环，不允许每实体回调。</summary>
     protected abstract void OnExecute(float deltaTime);
 
-    /// <summary>由 pipeline 调用：处理启用标志后转调 <see cref="OnExecute"/>。</summary>
+    /// <summary>
+    /// 由 pipeline 调用：处理启用标志后转调 <see cref="OnExecute"/>。
+    /// <para>
+    /// <b>★ 2026-11-11 这里必须先 <see cref="EnsureInitialized"/></b>（见 ARCHITECTURE §26.9-9）：
+    /// 在此之前 <see cref="Tick"/> 直接转调 <see cref="OnExecute"/>，把「谁负责初始化」这件事
+    /// 完全押在 <see cref="SystemPipeline.Execute"/> 身上。于是任何<b>绕过 pipeline 直接驱动系统</b>
+    /// 的调用方（测试台架逐系统 <c>Tick</c>、将来按需插帧/慢放/回放只跑某几个系统）都会拿到
+    /// <c>OnInitialize</c> 里还没建出来的 <c>_query</c> —— 表现为 <c>ForEach</c> 处空引用，
+    /// 或者更糟：静默地一个实体都不遍历。
+    /// </para>
+    /// <para>
+    /// 幂等（<c>_initialized</c> 已置位时直接返回），重复调用零成本；
+    /// 正常路径上 pipeline 的 <see cref="InitializeAll"/> 已经跑过，这里是一次布尔判断。
+    /// </para>
+    /// </summary>
     internal void Tick(float deltaTime)
     {
         if (!_enabled)
         {
             return;
         }
+        EnsureInitialized();
         OnExecute(deltaTime);
     }
 

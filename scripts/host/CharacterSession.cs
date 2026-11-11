@@ -989,26 +989,69 @@ public sealed class CharacterSession : IDisposable
         if (skipped.Count > 0)
         {
             GD.PushWarning("[Hero] 技能包 ", loadoutId, " 跳过了 ", skipped.Count,
-                " 行（槽位非法或种类未实现）：", string.Join(",", skipped));
+                " 行（槽位非法）：", string.Join(",", skipped));
         }
 
-        GD.Print("[Hero] 技能包 ", loadoutId, " 实例化 ", CountSkills(built),
-            " 个真技能（工厂=", _skillSet.Factory.GetType().Name, "）");
+        // ★ 2026-11-11（t7 复核）：这里以前把「五槽里有几槽非空」报成「实例化了 N 个真技能」。
+        //   五槽里可以坐着 NullSkill（技能行存在、但 kind 没有实现），它也占一格 ——
+        //   于是数据里只有 2 个真技能、3 个占位时，日志照样说「5 个真技能」。
+        //   **日志说谎比没有日志更糟**：它会让人以为"数据接线通了"，从而不去查为什么按 R 没反应。
+        //   口径改成两条分开报：真实现（能被施放）+ 占位（占着槽位但施放是空操作）。
+        //   两个数相加恒等于槽位数（若五槽全填），所以也不会掩盖"槽位是空的"这种第三种情况。
+        CountSkills(built, out int realSkills, out int placeholderSkills, out int emptySlots);
+        if (placeholderSkills > 0)
+        {
+            GD.PushWarning("[Hero] 技能包 ", loadoutId, " 有 ", placeholderSkills,
+                " 个占位技能（行存在但 kind 未实现，施放是空操作）：", DescribePlaceholderSlots(built));
+        }
+
+        GD.Print("[Hero] 技能包 ", loadoutId, " 实例化了 ", realSkills, " 个真技能 + ",
+            placeholderSkills, " 个占位、", emptySlots, " 个空槽（工厂=", _skillSet.Factory.GetType().Name, "）");
         return built;
     }
 
-    /// <summary>技能包里有几个技能（五个固定槽里非空的个数）。</summary>
-    private static int CountSkills(SkillLoadout loadout)
+    /// <summary>
+    /// 统计技能包的四个口径：真实现 / 占位 / 空槽。
+    /// <para>
+    /// 为什么要分「真实现」和「占位」：<see cref="NullSkill"/> 表示"这一行有数据、但没有对应的实现类"，
+    /// 它占住五槽之一且冷却/法力语义完整，所以它<b>在结构上是齐的、在玩法上是空的</b>。
+    /// 把它们算成一个数，正是上一版日志说谎的来源。
+    /// </para>
+    /// </summary>
+    private static void CountSkills(SkillLoadout loadout, out int real, out int placeholder, out int empty)
     {
-        int count = 0;
+        real = 0;
+        placeholder = 0;
+        empty = 0;
         for (int slotNumber = CharacterSkillSpecs.MinSlotNumber; slotNumber <= CharacterSkillSpecs.MaxSlotNumber; slotNumber++)
         {
-            if (loadout.Get((SkillSlot)slotNumber) is not null)
+            switch (loadout.Get((SkillSlot)slotNumber))
             {
-                count++;
+                case null:
+                    empty++;
+                    break;
+                case NullSkill:
+                    placeholder++;
+                    break;
+                default:
+                    real++;
+                    break;
             }
         }
-        return count;
+    }
+
+    /// <summary>把「哪几槽是占位」写成 <c>槽名(行id)</c> 列表，让警告能直接指到数据行。</summary>
+    private static string DescribePlaceholderSlots(SkillLoadout loadout)
+    {
+        var names = new List<string>();
+        for (int slotNumber = CharacterSkillSpecs.MinSlotNumber; slotNumber <= CharacterSkillSpecs.MaxSlotNumber; slotNumber++)
+        {
+            if (loadout.Get((SkillSlot)slotNumber) is NullSkill)
+            {
+                names.Add(slotNumber.ToString() + "(" + ((SkillSlot)slotNumber).ToString() + ")");
+            }
+        }
+        return string.Join(",", names);
     }
 
     private void BuildHudSnapshot()
