@@ -149,7 +149,14 @@ public sealed class FireProjectileSkill : ISkill
             //   （技能行的 ProjectileId 留空），不是"弹速填成 0"。两者混用会让近战怪的左键
             //   永远以 TargetInvalid 失败 —— 冷却不起、命中没有、日志还看不出原因。
             //   这里返回专有原因，让 HUD/日志能区分「这枪是近战」与「这枪坏了」。
-            return SkillCastResult.Fail(SkillCastFailure.WeaponIsMelee);
+            //
+            // ★ t4 修正：近战**不是失败**，是"挥出去了，只是没有弹道"。
+            //   返回 Fail 会让 SkillCastSystem 跳过扣冷却 → 近战怪每帧都在重试，
+            //   攻击节奏完全由帧率决定（ArmedFireChain 用例一开就红）。
+            //   所以走 OkNoCooldown(...)：施放成立、进入冷却，但不生成任何子弹实体，
+            //   并把"这次是近战"作为**显式原因**带回给调用方（SkillState.LastFailure），
+            //   既区分「这枪是近战」与「这枪坏了」，又不再把合法攻击当成拒绝。
+            return SkillCastResult.Melee();
         }
 
         // ★ 2026-11-11（captain 裁定 b）：武器数值的唯一真源是**契约**，不是实体上的快照组件。

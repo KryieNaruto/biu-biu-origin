@@ -221,6 +221,20 @@ public readonly struct SkillCastResult
     /// <summary>成功但不进冷却。</summary>
     public static SkillCastResult OkNoCooldown() => new(true, false, SkillCastFailure.None);
 
+    /// <summary>
+    /// <b>近战施放</b>：算成功（进冷却、算施放次数），但<b>不产生任何产物</b>，
+    /// 并把 <see cref="SkillCastFailure.WeaponIsMelee"/> 作为**显式原因**带回去。
+    /// <para>
+    /// <b>为什么不是 <see cref="Fail"/></b>（t4 修正）：近战是"挥出去了，只是没有弹道"，
+    /// 不是"这枪坏了"。返回 Fail 会让 <c>SkillCastSystem</c> 跳过扣冷却
+    /// （它只在成功后起冷却），于是近战怪每帧都在重试 —— 攻击节奏完全由帧率决定，
+    /// 而日志里只能看到一条像错误的记录。<c>Failure</c> 字段在这里的语义是
+    /// 「这条攻击为什么没有弹道」，不是「这次攻击失败」；HUD/日志据此区分
+    /// 「这枪是近战」与「这枪坏了」（后者会是 <see cref="Success"/> = false）。
+    /// </para>
+    /// </summary>
+    public static SkillCastResult Melee() => new(true, true, SkillCastFailure.WeaponIsMelee);
+
     /// <summary>失败。</summary>
     public static SkillCastResult Fail(SkillCastFailure reason) => new(false, false, reason);
 

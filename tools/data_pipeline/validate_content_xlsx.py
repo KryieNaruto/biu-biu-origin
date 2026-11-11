@@ -245,6 +245,8 @@ STAT_ID_VALUES: "dict[str, int]" = {
     "ProjectileHomingSpeed": 1053, "ProjectileGravity": 1054,
     # [1055..] 冲刺号段（dash-skill，与 StatId.cs 1055/1056 逐项一致）
     "DashSpeedMul": 1055, "DashDuration": 1056,
+    # [1058..] AI 感知号段（t4 怪物持枪射击构型，与 StatId.cs 1058~1060 逐项一致）
+    "AiReactionTime": 1058, "AiAimHeight": 1059, "AiTargetMemory": 1060,
 }
 STAT_IDS = set(STAT_ID_VALUES)
 

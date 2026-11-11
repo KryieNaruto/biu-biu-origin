@@ -232,6 +232,10 @@ public sealed class CharacterSession : IDisposable
         _skillSet.PublishTo(_runtimeLoadouts);
 
         // ③ 意图：鼠标瞄准源**包住**键位源（键位映射只有一处，见 PlayerInputIntentSource）。
+        //    ★ 2026-11-11（t4）：AI 槽从 NullIntentSource 换成真的 AiIntentSource —— 怪物因此和玩家
+        //    写进**同一组** ActorIntent 位（按下/保持/PrimaryAttack），由同一个 SkillCastSystem 消费。
+        //    怪物没有自己的射击分支，这就是"玩家与怪物同源"在意图层的落地。
+        //    ★ 依赖顺序：它读数值包（反应延迟/视野/瞄准高度），所以必须在 _statReader 之后构造（见 ①）。
         _cameraProvider = new GodotCameraProvider(owner, camera);
         InputIntentSource = new PlayerInputIntentSource();
         _cursorAim = new CursorAimInputSource(
@@ -239,7 +243,7 @@ public sealed class CharacterSession : IDisposable
             _cameraProvider.GetCamera,
             _cameraProvider.GetViewport,
             InputIntentSource);
-        _intentSystem = new ActorIntentSystem(_cursorAim, NullIntentSource.Instance, NullIntentSource.Instance);
+        _intentSystem = new ActorIntentSystem(_cursorAim, new AiIntentSource(world, _statReader), NullIntentSource.Instance);
 
         // ④ ECS 系统：按变体声明的模块拼进管线（本方法结束时管线已经 Build 过）。
         //    世界 / 管线 / 意图源 / 装配队列是**注入**的：同一份内容集上新开的人物（例如训练房的假人）

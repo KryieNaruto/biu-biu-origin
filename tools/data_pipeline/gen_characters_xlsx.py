@@ -112,6 +112,13 @@ def main() -> int:
              "ogre_base", "", "", "ogre_kit", 0.9, 2.6, 4],
             ["chosen_hero", "actor.chosen_hero", "Player", "Player", "PlayerInput",
              "chosen_base", "", "", "chosen_kit", 0.5, 2.0, 5],
+            # ── 元素法弹人物 + 两种史莱姆（CharacterContentSet 有定义与数值包，表里不能缺）──
+            ["test_hero_elemental", "actor.test_hero_elemental", "Player", "Player", "PlayerInput",
+             "test_hero_elemental_base", "", "", "test_hero_elemental_kit", 0.45, 1.9, 6],
+            ["slime_401", "actor.slime_401", "Monster", "Enemy", "Ai",
+             "slime_base", "", "", "slime_kit", 0.5, 1.0, 7],
+            ["slime_403", "actor.slime_403", "Monster", "Enemy", "Ai",
+             "slime_bomb_base", "", "", "slime_bomb_kit", 0.6, 1.2, 8],
         ],
     )
 
@@ -253,6 +260,11 @@ def main() -> int:
             ["goblin_base", "Base", "Dexterity", 3],
             ["goblin_base", "Base", "Luck", 1],
             ["goblin_base", "Base", "HurtInvulnTime", 0.2],
+            # t4：AI 感知四件（视野 / 反应 / 记忆 / 瞄准高度）—— 由 AiIntentSource 读取
+            ["goblin_base", "Base", "AimRange", 6],
+            ["goblin_base", "Base", "AiReactionTime", 0.25],
+            ["goblin_base", "Base", "AiTargetMemory", 0.3],
+            ["goblin_base", "Base", "AiAimHeight", 0.6],
             # ── 哥布林弓手 ──
             ["goblin_archer_base", "Base", "Hp", 32],
             ["goblin_archer_base", "Base", "HpMax", 32],
@@ -265,6 +277,10 @@ def main() -> int:
             ["goblin_archer_base", "Base", "Dexterity", 5],
             ["goblin_archer_base", "Base", "Luck", 1],
             ["goblin_archer_base", "Base", "HurtInvulnTime", 0.2],
+            ["goblin_archer_base", "Base", "AimRange", 14],
+            ["goblin_archer_base", "Base", "AiReactionTime", 0.5],
+            ["goblin_archer_base", "Base", "AiTargetMemory", 0.6],
+            ["goblin_archer_base", "Base", "AiAimHeight", 0.6],
             # ── 食人魔精英 ──
             ["ogre_base", "Base", "Hp", 300],
             ["ogre_base", "Base", "HpMax", 300],
@@ -277,6 +293,10 @@ def main() -> int:
             ["ogre_base", "Base", "Dexterity", 2],
             ["ogre_base", "Base", "Luck", 0],
             ["ogre_base", "Base", "HurtInvulnTime", 0.3],
+            ["ogre_base", "Base", "AimRange", 3.5],
+            ["ogre_base", "Base", "AiReactionTime", 0.7],
+            ["ogre_base", "Base", "AiTargetMemory", 0.4],
+            ["ogre_base", "Base", "AiAimHeight", 1.4],
             # ── 天选者（第二个玩家角色：验证「换数值包 = 换角色」）──
             ["chosen_base", "Base", "Hp", 150],
             ["chosen_base", "Base", "HpMax", 150],
@@ -294,6 +314,61 @@ def main() -> int:
             ["chosen_base", "Base", "HurtInvulnTime", 0.8],
             ["chosen_base", "Base", "DashSpeedMul", 2.0],
             ["chosen_base", "Base", "DashDuration", 0.2],
+            # ── 元素法弹人物（test_hero_elemental）──
+            ["test_hero_elemental_base", "Base", "Hp", 70],
+            ["test_hero_elemental_base", "Base", "HpMax", 70],
+            ["test_hero_elemental_base", "Base", "Mana", 180],
+            ["test_hero_elemental_base", "Base", "ManaMax", 180],
+            ["test_hero_elemental_base", "Base", "ManaRegenPerSec", 14],
+            ["test_hero_elemental_base", "Base", "Stamina", 90],
+            ["test_hero_elemental_base", "Base", "StaminaMax", 90],
+            ["test_hero_elemental_base", "Base", "StaminaRegenPerSec", 10],
+            ["test_hero_elemental_base", "Base", "Armor", 3],
+            ["test_hero_elemental_base", "Base", "ArmorK", 100],
+            ["test_hero_elemental_base", "Base", "MoveSpeed", 4.4],
+            ["test_hero_elemental_base", "Base", "MoveAccelTime", 0.14],
+            ["test_hero_elemental_base", "Base", "TurnResponseTime", 0.12],
+            ["test_hero_elemental_base", "Base", "AimRange", 26],
+            ["test_hero_elemental_base", "Base", "Strength", 2],
+            ["test_hero_elemental_base", "Base", "Dexterity", 5],
+            ["test_hero_elemental_base", "Base", "Luck", 6],
+            ["test_hero_elemental_base", "Base", "CritChance", 0.08],
+            ["test_hero_elemental_base", "Base", "CritMultiplier", 1.9],
+            ["test_hero_elemental_base", "Base", "HurtInvulnTime", 0.5],
+            ["test_hero_elemental_base", "Base", "DashSpeedMul", 2.0],
+            ["test_hero_elemental_base", "Base", "DashDuration", 0.20],
+            # ── 分裂史莱姆 ──
+            ["slime_base", "Base", "Hp", 30],
+            ["slime_base", "Base", "HpMax", 30],
+            ["slime_base", "Base", "Mana", 0],
+            ["slime_base", "Base", "ManaMax", 0],
+            ["slime_base", "Base", "Armor", 0],
+            ["slime_base", "Base", "ArmorK", 100],
+            ["slime_base", "Base", "MoveSpeed", 2.6],
+            ["slime_base", "Base", "Strength", 2],
+            ["slime_base", "Base", "Dexterity", 2],
+            ["slime_base", "Base", "Luck", 1],
+            ["slime_base", "Base", "HurtInvulnTime", 0.15],
+            ["slime_base", "Base", "AimRange", 10],
+            ["slime_base", "Base", "AiReactionTime", 0.6],
+            ["slime_base", "Base", "AiTargetMemory", 0.5],
+            ["slime_base", "Base", "AiAimHeight", 0.4],
+            # ── 爆炸史莱姆 ──
+            ["slime_bomb_base", "Base", "Hp", 55],
+            ["slime_bomb_base", "Base", "HpMax", 55],
+            ["slime_bomb_base", "Base", "Mana", 0],
+            ["slime_bomb_base", "Base", "ManaMax", 0],
+            ["slime_bomb_base", "Base", "Armor", 4],
+            ["slime_bomb_base", "Base", "ArmorK", 100],
+            ["slime_bomb_base", "Base", "MoveSpeed", 2.2],
+            ["slime_bomb_base", "Base", "Strength", 6],
+            ["slime_bomb_base", "Base", "Dexterity", 1],
+            ["slime_bomb_base", "Base", "Luck", 0],
+            ["slime_bomb_base", "Base", "HurtInvulnTime", 0.2],
+            ["slime_bomb_base", "Base", "AimRange", 8],
+            ["slime_bomb_base", "Base", "AiReactionTime", 0.35],
+            ["slime_bomb_base", "Base", "AiTargetMemory", 0.5],
+            ["slime_bomb_base", "Base", "AiAimHeight", 0.4],
         ],
     )
 
@@ -354,6 +429,15 @@ def main() -> int:
             ["chosen_kit", "WeaponSwap", 1201, 0.0, 0, "data", "", "", "切换武器"],
             ["chosen_kit", "Signature", 1303, 8.0, 40, "data", "", "", "天选者：时间减速"],
             ["chosen_kit", "Interact", 1401, 0.0, 0, "data", "", "", "交互"],
+            # ── 元素法弹人物 ──
+            ["test_hero_elemental_kit", "Dash", 1001, 1.2, 8, "dash", "", "", "冲刺（Shift）"],
+            ["test_hero_elemental_kit", "PrimaryAttack", 1109, 0.22, 0, "fire_projectile", "orb_elemental", "proj_orb_elemental", "元素法弹（弹速慢、判定大）"],
+            ["test_hero_elemental_kit", "WeaponSwap", 1201, 0.0, 0, "data", "", "", "切换武器（Q）"],
+            ["test_hero_elemental_kit", "Signature", 1308, 12.0, 30, "data", "", "", "角色独有技能（R）"],
+            ["test_hero_elemental_kit", "Interact", 1401, 0.0, 0, "data", "", "", "交互（F）"],
+            # ── 史莱姆 ──
+            ["slime_kit", "PrimaryAttack", 1110, 1.6, 0, "fire_projectile", "spit_slime", "proj_spit_slime", "吐酸液"],
+            ["slime_bomb_kit", "PrimaryAttack", 1111, 2.2, 0, "fire_projectile", "bomb_slime", "proj_bomb_slime", "抛炸弹"],
         ],
     )
 
@@ -408,15 +492,25 @@ def main() -> int:
         "VisualPacks",
         [
             ("Id", "string", "外观包id", "指向 VariantAssembly.VisualPack"),
-            ("ModelPath", "string", "模型路径", "res:// 或 素材/ 相对路径"),
-            ("Scale", "float", "缩放", "1.0 = 原始大小"),
-            ("TintHex", "string", "染色", "#RRGGBB；表现层解读，逻辑层不读"),
+            ("ModelPath", "string", "模型路径",
+             "项目资源路径；★ 空 = 暂用白模（构建期校验磁盘真实存在）"),
+            ("Scale", "float", "缩放", "1.0 = 原始大小，必须 > 0"),
+            ("TintHex", "string", "染色", "#RRGGBB；空 = 不染色"),
+            # ★ 2026-11-11（t4 顺带）：这两列在代码里已经没有读取方（§17.10 收敛成
+            #   "外观只有一个入口 VisualPack"），但生成器还在写"只有表头、没有值"的两列，
+            #   于是**生成器一跑，校验器就报「第 2 行表头为空」** —— 脚本化重建 xlsx 永远失败，
+            #   只能靠手改 xlsx 绕过。这里补齐这两列的表头（值全空 = 本表不提供它们的数据）。
+            ("AnimClips", "string", "动画剪辑", "保留列（当前无运行期读取方）"),
+            ("Note", "string", "备注", "人读说明"),
         ],
         [
-            ["lit_test_hero", "res://素材/Characters/TestHero.glb", 1.0, "#7FB2D8"],
-            ["lit_test_hero_tank", "res://素材/Characters/TestHero.glb", 1.12, "#8C7B63"],
-            ["lit_test_hero_agile", "res://素材/Characters/TestHero.glb", 0.94, "#7FCFA8"],
-            ["lit_test_hero_lucky", "res://素材/Characters/TestHero.glb", 1.0, "#D8C67F"],
+            # ★ 2026-11-11：ModelPath/TintHex 清空 —— 全项目「先跑白模」（ARCH §17.10.1）。
+            #   生成器若继续写 res://素材/... 的实际路径，validate_content_xlsx.py 会按
+            #   "构建期校验磁盘真实存在"报 4 个错误；而白模决策后这些路径本就不该存在。
+            ["lit_test_hero", None, 1.0, None, None, "标准变体：待选资产（当前白模）"],
+            ["lit_test_hero_tank", None, 1.12, None, None, "重甲变体：待选资产（当前白模）"],
+            ["lit_test_hero_agile", None, 0.94, None, None, "敏捷变体：待选资产（当前白模）"],
+            ["lit_test_hero_lucky", None, 1.0, None, None, "幸运变体：待选资产（当前白模）"],
         ],
     )
 
@@ -485,6 +579,18 @@ def main() -> int:
             ["cannon_heavy", 2002, 55.0, 14.0, 26.0, 5.0, 0.00, 1.00, 0.22, 0.42, 1, "revolver_103"],
             ["smg_light", 2003, 8.0, 26.0, 18.0, 4.0, 0.03, 1.00, 0.07, 0.08, 1, "smg_102"],
             ["ricochet_lucky", 2004, 16.0, 20.0, 22.0, 2.5, 0.52, 2.25, 0.11, 0.18, 1, "smg_102"],
+            # ── 怪物武器行（t4 怪物持枪射击构型）──
+            # club_goblin / maul_ogre 的 BulletSpeed=0 与 combatWeaponId=club_401（combat 侧 "Melee 投送，
+            # 不发射子弹"）同源：近战 = 武器行的 ProjectileId 留空这一**显式取值**（红线 15），
+            # 弹速只是弹速。所以近战怪的左键以 SkillCastFailure.WeaponIsMelee 失败，且**不产生子弹实体**。
+            ["club_goblin", 3001, 6.0, 0.0, 1.6, 0.0, 0.0, 1.0, 0.16, 0.9, 1, "club_401"],
+            ["bow_goblin", 3002, 9.0, 16.0, 14.0, 3.0, 0.05, 1.5, 0.09, 1.4, 1, "bow_201"],
+            ["maul_ogre", 3003, 22.0, 0.0, 2.2, 0.0, 0.0, 1.0, 0.4, 1.8, 1, "club_401"],
+            ["spit_slime", 3004, 5.0, 11.0, 9.0, 6.0, 0.0, 1.0, 0.13, 1.6, 1, "smg_102"],
+            ["bomb_slime", 3005, 14.0, 9.0, 8.0, 0.0, 0.0, 1.0, 0.22, 2.2, 1, "orb_501"],
+            # ── 旧版玩家武器行（player_hero / chosen_hero：无 VariantAssembly，武器只能走显式登记表）──
+            ["pistol_legacy", 100101, 18.0, 22.0, 24.0, 1.5, 0.05, 1.75, 0.10, 0.12, 1, "pistol_101"],
+            ["orb_chosen", 100102, 14.0, 18.0, 20.0, 2.0, 0.05, 1.75, 0.12, 0.16, 1, "orb_501"],
         ],
     )
 
