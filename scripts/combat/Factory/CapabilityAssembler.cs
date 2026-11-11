@@ -43,8 +43,6 @@ public struct SpawnInit
     /// <summary>武器运行时（仅 <see cref="Capability.Firers"/>）。</summary>
     public WeaponState Weapon;
 
-    /// <summary>武器数值快照（仅 <see cref="Capability.Firers"/>）：装配期中间产物，射击技能当前直接读它。</summary>
-    public WeaponStats WeaponStats;
 
     /// <summary>枪口参数（仅 <see cref="Capability.MuzzleLaunch"/>）。</summary>
     public MuzzleLaunch Muzzle;
@@ -374,7 +372,6 @@ public sealed class CapabilityAssembler
         if (capabilities.Has(Capability.Firers))
         {
             commands.Set(entity, init.Weapon);
-            commands.Set(entity, init.WeaponStats);
         }
         if (capabilities.Has(Capability.MuzzleLaunch))
         {

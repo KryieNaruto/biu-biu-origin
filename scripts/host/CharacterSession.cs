@@ -59,7 +59,14 @@ public sealed class CharacterSession : IDisposable
     private readonly ActorSpawnQueue _spawnQueue = new ActorSpawnQueue();
     private readonly ActorIntentSystem _intentSystem;
     /// <summary>宿主侧技能包集：把数据行翻译成真技能（数据层只能放占位）。</summary>
-    private readonly ContentSkillSet _skillSet = new ContentSkillSet();
+    /// <summary>
+    /// 宿主侧技能包集（把数据行翻译成真技能）。
+    /// <para>
+    /// ★ 2026-11-11（captain 裁定 b）：工厂必须拿到 <see cref="IWeaponContractSource"/> ——
+    /// 射击技能的伤害/弹速/射程来自 combat 契约，不是实体上的快照组件。内容源在构造期注入。
+    /// </para>
+    /// </summary>
+    private readonly ContentSkillSet _skillSet;
     private readonly SkillLoadoutRegistry _runtimeLoadouts = new SkillLoadoutRegistry();
     private readonly SkillLoadout _playerLoadout;
     private readonly StatSnapshotTable _stats;
@@ -89,7 +96,7 @@ public sealed class CharacterSession : IDisposable
     /// combat 内容源（<c>combat.xlsx</c> → <c>ContentIndex</c>）。<c>null</c> = 本会话没有 combat 内容，
     /// 子弹不会推进（会在 Build 之前打一次警告，**不静默**）。
     /// </summary>
-    private readonly ContentSet? _combatContent;
+    private readonly ContentSet _combatContent;
 
     /// <summary>
     /// 「说了要装、实际没装」的系统名清单（**由差集求得，不是手写计数**）。
@@ -190,7 +197,14 @@ public sealed class CharacterSession : IDisposable
         _content = content ?? throw new ArgumentNullException(nameof(content));
         _viewOptions = viewOptions ?? new GameViewOptions();
         _assembly = _content.Assemblies.Get(variantId);
-        _combatContent = combatContent;
+        _combatContent = combatContent ?? throw new ArgumentException(
+            "CharacterSession 必须注入 combat 内容源（CombatContentTable.Build()）。"
+            + "射击技能的武器数值来自 combat 契约，子弹推进也要它 —— "
+            + "允许为空会让『子弹不飞、打了不掉血』变成静默失效（captain 裁定 3）。",
+            nameof(combatContent));
+        // 技能工厂在这里就把武器契约来源接上：契约的唯一真源是 combat 内容索引。
+        _skillSet = new ContentSkillSet(
+            new ContentSkillFactory(new ContentIndexWeaponContracts(_combatContent.Index)));
         SpawnPosition = spawnPosition;
 
         // ① 属性表：装配期把"折叠后的最终属性"缓存起来，HUD 与技能门控都读它（运行期零查表）。

@@ -1,5 +1,6 @@
 using System;
 using Game.Core;
+using Game.Core.Content;
 using Game.Core.Skills;
 using Game.Skill;
 
@@ -21,6 +22,28 @@ namespace Game.Host.Composition;
 /// </summary>
 public sealed class ContentSkillFactory : ISkillFactory
 {
+    /// <summary>
+    /// 武器契约来源（**构造期由宿主注入**）。
+    /// <para>
+    /// 为什么在构造期注入而不是每次 <see cref="Create"/> 传：内容源在整个会话生命周期里是同一个对象，
+    /// 而 <see cref="ISkillFactory.Create"/> 的签名要服务所有技能种类（冲刺不需要它）。
+    /// 注入在构造期，缺了就在**构造期抛中文异常** —— 不留"运行期才发现"的口子（captain 裁定 b）。
+    /// </para>
+    /// </summary>
+    private readonly IWeaponContractSource _weaponContracts;
+
+    /// <summary>构造。</summary>
+    /// <param name="weaponContracts">
+    /// 武器契约来源（必需）。射击技能靠它读伤害/弹速/射程 —— 没有它就只能打 0 伤害的子弹。
+    /// </param>
+    public ContentSkillFactory(IWeaponContractSource weaponContracts)
+    {
+        _weaponContracts = weaponContracts
+            ?? throw new ArgumentException(
+                "ContentSkillFactory 必须注入 IWeaponContractSource：射击技能的武器数值来自 combat 内容契约。",
+                nameof(weaponContracts));
+    }
+
     /// <summary>技能种类：发射一颗投射物（左键射击 / 部分独有技能）。</summary>
     public const string KindFireProjectile = "fire_projectile";
 
@@ -42,7 +65,11 @@ public sealed class ContentSkillFactory : ISkillFactory
     {
         if (string.Equals(kind, KindFireProjectile, StringComparison.OrdinalIgnoreCase))
         {
-            return new FireProjectileSkill(skillId, projectileId, cooldownSeconds, manaCost, slot);
+            // projectileId 在数据里存的是**武器行 id**（见 CharacterSkillSpec 的注释），
+            // 正好当 IWeaponContractSource 的字符串主键用：实体还没编址时按它查契约。
+            return new FireProjectileSkill(
+                skillId, projectileId, cooldownSeconds, manaCost, slot,
+                content: _weaponContracts, weaponDefId: projectileId);
         }
 
         if (string.Equals(kind, KindDash, StringComparison.OrdinalIgnoreCase))

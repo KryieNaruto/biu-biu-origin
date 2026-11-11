@@ -68,14 +68,13 @@ public static class CapabilitySets
         },
 
         // 冷却/弹药/蓄力的唯一宿主。WeaponFireSystem 的 Query<WeaponState,...> 看不见它 ⇒「枪在手但永远不开火」。
-        // ★ WeaponStats 也在这一组：它是**装配期中间产物**（§26.5 降级但保留），
-        //   因为 `FireProjectileSkill` 目前直接读它来决定伤害/弹速/射程/散布/暴击。
-        //   等技能改为读 MuzzleLaunch + DamageProfile 之后，它就可以从这一行删掉（那是"开火路径收敛"的后续任务）。
-        //   在它被读的这一天把它从组件集合里删掉 = 射击链路当场静默断掉（子弹伤害恒为 0）。
+        // ★ 2026-11-11（captain 裁定 b）：WeaponStats 已从本行删除。
+        //   武器数值的唯一真源是内容契约（combat.xlsx 的 Weapons 行 → WeaponContract），
+        //   由 FireProjectileSkill 经 IWeaponContractSource 读取。快照组件不再是运行期读取点，
+        //   留在能力集合里就等于把"第二套真源"合法化 —— 那正是本轮要消灭的形状。
         [Capability.Firers] = new[]
         {
             typeof(WeaponState),
-            typeof(WeaponStats),
         },
 
         // 枪口偏移/散布进组件，SpreadDeg 才不再是死数据列（§3.4-C）。

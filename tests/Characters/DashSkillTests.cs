@@ -155,7 +155,7 @@ namespace BiuBiuOrigin.Tests.Characters
         [TestMethod]
         public void Factory_KindDash_ProducesRealDashSkill_NotNullSkill()
         {
-            var factory = new ContentSkillFactory();
+            var factory = new ContentSkillFactory(BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent());
 
             ISkill dash = factory.Create(1001, ContentSkillFactory.KindDash, string.Empty, 1.2f, 8f, SkillSlot.Dash);
             Assert.IsInstanceOfType(dash, typeof(DashSkill), "kind=dash 必须造出 DashSkill（不是 NullSkill 占位）");

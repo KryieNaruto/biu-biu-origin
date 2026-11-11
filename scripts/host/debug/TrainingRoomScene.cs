@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using System;
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using System;
 using Godot;
 using Game.Actor;
 using Game.Combat;
@@ -7,6 +7,7 @@ using Game.Core.Actors;
 using Game.Core.Skills;
 using Game.Core.Ecs;
 using Game.Data;
+using Game.Data.Content;
 using Game.Host;
 
 namespace Game.Host.Debug;
@@ -165,6 +166,10 @@ public partial class TrainingRoomScene : Node3D
 
         // 相机不开装置接管：本场景的 MainCamera 在 .tscn 里按房间尺寸摆好（见 FrameCameraToRoom），
         // CharacterSession 只读它做「鼠标 → 世界点」的换算。HUD 照建（复用同一个 HeroHudPanel）。
+        //
+        // ★ 2026-11-11（t6）：注入 combat 内容源 —— 这是"子弹真的会飞、真的会打中、真的会扣血"的前提。
+        //   没有它，ProjectileMotionSystem 装不上（会话构造会直接抛，不再静默降级）。
+        CombatContentTable combatContent = CombatContentTable.Build();
         _character = new CharacterSession(
             this,
             _world,
@@ -176,7 +181,8 @@ public partial class TrainingRoomScene : Node3D
             worldOptions,
             new GameViewOptions(),
             EnableHud,
-            enableCamera: false);
+            enableCamera: false,
+            combatContent: combatContent.Set);
 
         // 假人：往**同一个世界**的装配队列里塞一行，下一次 Tick 由同一个装配系统生下它。
         _dummy = SpawnDummy(content);
