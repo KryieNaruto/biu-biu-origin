@@ -111,6 +111,19 @@
       该文件零 Godot 依赖（System.Text.Json 是 BCL）；一旦有人加 `using Godot`，本工程立刻编译失败。
     -->
     <GeneratedSourceGlob>..\scripts\data\GeneratedContentSet.cs</GeneratedSourceGlob>
+
+    <!--
+      ★ 2026-11-12 dungeon-debug-fix 任务：调试自由漫游摄像机的**纯数学内部件**
+      （`scripts/core/Camera/DebugFlight.cs`，由上面 `CoreSourceGlob` 的 `scripts\core\**\*.cs` 覆盖，
+       **不要**再单独 `<Compile Include>` 一次 —— 会触发 NETSDK1022「包含了重复的 Compile 项」）。
+      为什么要它可被测：DebugFreeCamera 里真正会出错的只有三样东西 ——
+      「视角 → 前向量」的约定（yaw=0 朝哪、pitch 正负朝上还是朝下）、
+      「一帧飞行多远」（速度 × 秒，而不是速度 × 帧）、以及「夹在边界里」（不是走过去才发现穿模）。
+      这三条**在工程里没有任何用例能看见**，因为宿主层（scripts/host/**）不被本工程编译；
+      而它们一旦写错，症状是「摄像机往反方向飞」这种编译期、守卫、日志全都抓不到的静默失效
+      （与 §24.12、§26.9 同形）。故把这一层抽成零 Godot 依赖的 static 类裸测。
+      该文件若出现 `using Godot`，本工程立刻编译失败 —— 与上面几组是同一道硬守卫。
+    -->
   </PropertyGroup>
 
   <ItemGroup>

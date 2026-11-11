@@ -66,6 +66,103 @@ namespace Game.Host.Debug
             CheckMouseLook();
             CheckFlightMovesAlongYaw();
             CheckBoundsClamp();
+            CheckKeyRouting();
+        }
+
+        /// <summary>
+        /// ⑨ <b>键位接线</b>：按前进键真的会让机位沿朝向前进。分两层验，因为两层失效的长相不同。
+        /// <para>
+        /// <b>层一（任何模式都验）：动作 → 位移。</b>用 <c>Input.ActionPress</c> 把动作置为按下，
+        /// 走一帧 <see cref="DebugFreeCamera.Tick"/>，读回 <c>Camera3D.global_position</c>。
+        /// 这一层钉的是「<c>MoveForwardAction</c> 指向的动作名真的能驱动位移」——
+        /// 前八项全部直接调 <c>SetPose</c>，所以动作名写错时它们照样全绿，
+        /// 而用户看到的就是「相机接管了、但按 WASD 纹丝不动」。
+        /// </para>
+        /// <para>
+        /// <b>层二（有真实输入时验）：物理键 → 动作。</b>用 <c>Input.ParseInputEvent</c> 喂一个 W 按下事件，
+        /// 验 InputMap 里确实有「W → 该动作」这条映射。
+        /// <c>--headless</c> 下<b>没有任何输入事件被派发</b>（实测：事件解析不出错，
+        /// 但 <c>IsActionPressed</c> 恒为 false），所以这一层在 headless 里只报告不判定 ——
+        /// 若强行判定，headless 断言会永久红，真正的问题就淹没在噪声里了。
+        /// </para>
+        /// </summary>
+        private void CheckKeyRouting()
+        {
+            string action = _camera.Options.MoveForwardAction;
+            if (string.IsNullOrEmpty(action) || !InputMap.HasAction(action))
+            {
+                Check(false, "前进动作已注册在 InputMap 上", "action=" + (action ?? "null"));
+                return;
+            }
+
+            // 该动作必须真的绑着一个按键，否则「前进」这条路等于没接。
+            int boundKeys = 0;
+            foreach (InputEvent @event in InputMap.ActionGetEvents(action))
+            {
+                if (@event is InputEventKey)
+                {
+                    boundKeys++;
+                }
+            }
+            Check(boundKeys > 0, "前进动作绑定了实体按键", "action=" + action + " keys=" + boundKeys);
+
+            // ① 层一：动作按下 → 一定得有位移。
+            Vector3 start = FlightProbeStart;
+            _camera.SetPose(start, 0f, 0f);
+            _camera.Tick(0f);
+
+            Input.ActionPress(action);
+            float strength = Input.GetActionStrength(action);
+            _camera.Tick(KeyProbeSeconds);
+            Vector3 afterAction = _node.GlobalPosition;
+            Input.ActionRelease(action);
+
+            float movedBy = start.DistanceTo(afterAction);
+            Check(strength > 0f && movedBy > Tiny,
+                "前进动作按下后相机机位真的变了（动作 → 位移接线通）",
+                "Δ=" + movedBy.ToString("0.####") + "m strength=" + strength.ToString("0.##")
+                + " state=" + _camera.State);
+            Check(afterAction.Z < start.Z, "前进是往相机朝向飞（不是往世界别的方向）",
+                "z " + start.Z.ToString("0.##") + " → " + afterAction.Z.ToString("0.##"));
+
+            // ② 层二：物理键 → 动作。headless 没有输入事件，只报告不判定。
+            _camera.SetPose(start, 0f, 0f);
+            _camera.Tick(0f);
+            Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = Key.W, Pressed = true });
+            bool keyReached = Input.IsActionPressed(action);
+            Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = Key.W, Pressed = false });
+
+            if (!InputEventsUsable())
+            {
+                GD.Print("[debug-camera] SKIP 物理键 → 动作映射（此运行形态不派发输入事件） | W→"
+                    + action + " reached=" + keyReached + " driver=" + DisplayServer.GetName());
+            }
+            else
+            {
+                Check(keyReached, "物理键 W 映射到前进动作（键位表接线通）",
+                    "reached=" + keyReached + " driver=" + DisplayServer.GetName());
+            }
+        }
+
+        /// <summary>
+        /// 本运行形态下 <c>Input.ParseInputEvent</c> 是否真的会把事件送进 InputMap。
+        /// <para>
+        /// 判据不能是 <c>DisplayServer.GetName()</c>：实测加 <c>--display-driver windows</c> 后
+        /// 引擎会建出真窗口、名字却仍按 headless 报；<c>DisplayServer.CanCreateWindow</c> 在 4.7 里也不存在。
+        /// 所以直接做一次<b>可证伪的探测</b>：喂一个键按下事件，看 <c>Input</c> 报不报。
+        /// </para>
+        /// <para>
+        /// <b>必须探测 <c>ParseInputEvent</c> 而不是 <c>ActionPress</c></b>：实测 headless 下
+        /// <c>ActionPress</c> 是生效的（<c>IsActionPressed</c> 立刻为真），失效的只有"事件派发"这一层。
+        /// 拿 <c>ActionPress</c> 当判据会让 headless 永远判红 —— 这个坑本轮真踩过。
+        /// </para>
+        /// </summary>
+        private static bool InputEventsUsable()
+        {
+            Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = InputEventsProbeKey, Pressed = true });
+            bool usable = Input.IsPhysicalKeyPressed(InputEventsProbeKey);
+            Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = InputEventsProbeKey, Pressed = false });
+            return usable;
         }
 
         /// <summary>① 接管后必须是透视：正交相机凑近看不出细节，"贴近看"这个诉求根本不成立。</summary>
@@ -246,5 +343,11 @@ namespace Game.Host.Debug
 
         /// <summary>飞行探针的起点机位（米）。</summary>
         private static readonly Vector3 FlightProbeStart = new Vector3(50f, 40f, 50f); // arch-ok: 探针输入机位，不是玩法数值
+
+        /// <summary>键位接线探针吃进的帧时长（秒）：一小段就够，只要位移可测。</summary>
+        private const float KeyProbeSeconds = 0.5f; // arch-ok: 探针输入时长，不是玩法数值
+
+        /// <summary>探测「Input 是否派发事件」用的物理键（取 W，本场景必有映射，与相机无关）。</summary>
+        private const Key InputEventsProbeKey = Key.W;
     }
 }

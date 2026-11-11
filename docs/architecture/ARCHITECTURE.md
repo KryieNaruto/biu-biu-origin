@@ -6,7 +6,7 @@
 > 状态: v28  最后更新: 2026-11-12（**§24.12 3D 素材查看器：滚轮「最大值」+ Anne.glb 斧头/人物比例**：用户报「滚轮仍然有最大值！导致我的模型显示不全」「Anne.glb 为什么斧头这么小，人物这么巨大」。① 「滚轮有最大值」**不是灵敏度问题而是近平面裁剪**——`zNear = distance_*0.01` 跟着距离一起变大，滚到最远（`radius_*40`）时 `zNear=0.4` 而模型半径 1，整个模型 40% 被裁掉；远限抬到 `radius_*200`、`zNear` 下限压到 `1e-4`，实测 `nearGap=197.0000` `farRatio=200.00`。② 斧头/人物**不是大小不同而是两套坐标系**：`Weapon_DoubleAxe` 无 skin、父链带 `scale=100`（行列式≈1e6），`Cube.117` 有 skin、顶点已在 IBM 空间；新增 `ModelData::meshDraws` 按网格求世界矩阵，蒙皮网格默认单位阵并用 `SkinnedBindScale()` 实测比例兜底，非蒙皮网格挂在骨骼下时按行列式比折回骨骼空间，归一化基准取**蒙皮网格**尺寸，且**蒙皮标记必须单独走一趟**（否则 mesh0 的斧头在 mesh1 被标记前就下结论）。实测 `ratio=0.4425`（双刃斧占人体 44%，合理）。③ 修掉两个静默坑：`BuildMeshDraws` 曾写在 `cgltf_free` 之后（读已释放内存）、`meshDraws` 改为逐 primitive 后渲染端仍用 `p.mesh` 索引。④ **本轮最重要的发现**：`step1.bat` 只有 8 条 `cl.exe`，19 个编译单元里 `gltf_loader.cpp` 等 **11 个从未被编译**，`lib.exe` 拿旧 `.obj` 重新打包仍打印 `ALLDONE` —— 前十几轮自检白跑；现由 `build/mksteps.py` 从 `ninja -t commands` 生成，并给每条命令加 `errorlevel` 门禁。自检 **7/7**，全套 `CODE=0`）
 > 状态: v31  最后更新: 2026-11-12（**§14.8.1 2D 房间被墙包住：共享边 = 一道墙 + 一个门洞**：用户报「每个房间不是全封闭的，灰色的墙理论上应该包住整个房间」。**根因不是没画墙，是墙被通道替换**——DungeonMapBuilder 第 2 步对每条链路 FillLine(..., Corridor)，而 TryLinkSegment 取的正是「两房共享墙那一列/行」，整条共享边被刷成 Corridor 色（比 Wall 亮，读作「浅灰的墙」），**8 格通道 + 1 格门，没有一格是墙**。按用户裁定修复（允许贴边、贴边共用一道墙、没贴边处必须有墙）：第 2 步整段删除、画布初填的 Wall 保留，门照旧写 Door，新增 SealLinkGaps 只在门没落墙线时补**一格**门洞。实测 7 种子：共享边非墙格 **95/95 条从「整条」降到 0**；Corridor 格数**全部归零**；DungeonMapCheck 问题数 7/7 **仍为 0**。同类经验：按「外一圈必须全 Wall」量出的 1000 个「洞」全是误报（贴边处外围是邻居自己的地板），ToArt() 打的是房型符号 c $ h B 不是 , . #）
 > 状态: v27  最后更新: 2026-11-12（**§24.11 3D 素材查看器：四元数自由旋转 + 无阈值缩放 + 动画几何自检**：用户报「视角旋转有阈值！缩放有阈值。使用四元数，360 度自由旋转」与「动画有了，但模型极度扭曲」。① 相机改为**两颗四元数分开累积** `World = pitchQ * yawQ`（yaw 绕世界 +Y 只由左右拖改、pitch 绕世界 +X 只由上下拖改），`Clamp()` 只夹距离、角度一格不夹 → 旧版「pitch 夹 ±83° 拖到头就停」的阈值消失，实测 40 次 20px 上下拖 `pitchJump=[10.000..10.000]`、`tilt=1.71e-06`、`reverseDiff=3.58e-07`；复合顺序**必须是 `pitchQ * yawQ`**（另一种顺序实测把 `up.x` 推到 0.56，画面被拧歪）；② 缩放删掉 `0.125` 量子累加器——它把触控板的 `0.01` 增量**逐个丢弃**，正是阈值来源；改为按原值指数缩放（`stepRatio=2.0000`，无平台）；③ `--selftest-anim` 增加**蒙皮后顶点几何**判定（`edgeRatio≈1.0` / `nan=0` / `bboxSize`），不再只比矩阵；④ 记录三个**测试脚手架**假失败根因（`io.MouseDelta` 被 ImGui 重算、`PitchDegrees()` 非线性、可逆性基线取错位置）与 `all.bat` 的**假成功**（多行 `cl.exe` 只看最后一行返回码 → 打了 `ALLDONE` 却仍是旧二进制，本轮曾因此白跑近十轮自检）。自检 5/5，全套 `CODE=0`，守卫 `errors=0`）
-> 状态: v32  最后更新: 2026-11-12（**§27 调试自由漫游摄像机 + 启动报错根治**：用户要「Debug 摄像机，启用后自由漫游」。① `DungeonDebug.tscn` 一进场景就炸在「找不到变体 test_hero」——`BuildFromGenerated` 只读了 9 张生成表里的 4 张，`Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 从未被读、`Assemblies.Resolve` 从未被调，现在补齐；② `SkillId` 段位解码把 `1401` 算成 slot 4（百位是**零基**段号 + 地板除），改为 `serial = offset % 100` 再换算，并用 `SkillLoads.Slot` 列交叉校验；③ 「槽位非法」与「kind 未实现」两类告警从此分开，不再用一句 `skipped` 把「行丢了」说成「行在但没实现」；④ 新增 §27：`DebugCameraOptions`（数值全走 Resource）+ `DebugFreeCamera`（四态状态机）+ `--debug-camera-probe` **18 项**引擎内自检 + `--debug-camera` / F10 热切换，启用时**同时**挂起棋盘跟拍与会话随拍（否则两套相机抢 `Current`，症状是「按 W 没反应」）；⑤ 飞行数学下沉到零引擎的 `DebugFlight` 并写 11 条裸用例 —— **立刻抓到两处方向错误**（按 W 会倒退、旋转符号与 `Forward` 相反）。测试 559 → **560 全绿**，build 0/0，守卫 `new=0 existing=0 errors=0`）
+> 状态: v33  最后更新: 2026-11-12（**§27 调试自由漫游摄像机 + 启动报错根治**：用户要「Debug 摄像机，启用后自由漫游」。① `DungeonDebug.tscn` 一进场景就炸在「找不到变体 test_hero」——`BuildFromGenerated` 只读了 9 张生成表里的 4 张，`Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 从未被读、`Assemblies.Resolve` 从未被调，现在补齐；② `SkillId` 段位解码把 `1401` 算成 slot 4（百位是**零基**段号 + 地板除），改为 `serial = offset % 100` 再换算，并用 `SkillLoads.Slot` 列交叉校验；③ 「槽位非法」与「kind 未实现」两类告警从此分开，不再用一句 `skipped` 把「行丢了」说成「行在但没实现」；④ 新增 §27：`DebugCameraOptions`（数值全走 Resource）+ `DebugFreeCamera`（四态状态机）+ `--debug-camera-probe` **18 项**引擎内自检 + `--debug-camera` / F10 热切换，启用时**同时**挂起棋盘跟拍与会话随拍（否则两套相机抢 `Current`，症状是「按 W 没反应」）；⑤ 飞行数学下沉到零引擎的 `DebugFlight` 并写 11 条裸用例 —— **立刻抓到两处方向错误**（按 W 会倒退、旋转符号与 `Forward` 相反）。测试 559 → **560 全绿**，build 0/0，守卫 `new=0 existing=0 errors=0`）
 > 上一版: v31 最后更新: 2026-11-12（**§24.11 3D 素材查看器：四元数自由旋转 + 无阈值缩放 + 动画几何自检**：用户报「视角旋转有阈值！缩放有阈值。使用四元数，360 度自由旋转」与「动画有了，但模型极度扭曲」。① 相机改为**两颗四元数分开累积** `World = pitchQ * yawQ`（yaw 绕世界 +Y 只由左右拖改、pitch 绕世界 +X 只由上下拖改），`Clamp()` 只夹距离、角度一格不夹 → 旧版「pitch 夹 ±83° 拖到头就停」的阈值消失，实测 40 次 20px 上下拖 `pitchJump=[10.000..10.000]`、`tilt=1.71e-06`、`reverseDiff=3.58e-07`；复合顺序**必须是 `pitchQ * yawQ`**（另一种顺序实测把 `up.x` 推到 0.56，画面被拧歪）；② 缩放删掉 `0.125` 量子累加器——它把触控板的 `0.01` 增量**逐个丢弃**，正是阈值来源；改为按原值指数缩放（`stepRatio=2.0000`，无平台）；③ `--selftest-anim` 增加**蒙皮后顶点几何**判定（`edgeRatio≈1.0` / `nan=0` / `bboxSize`），不再只比矩阵；④ 记录三个**测试脚手架**假失败根因（`io.MouseDelta` 被 ImGui 重算、`PitchDegrees()` 非线性、可逆性基线取错位置）与 `all.bat` 的**假成功**（多行 `cl.exe` 只看最后一行返回码 → 打了 `ALLDONE` 却仍是旧二进制，本轮曾因此白跑近十轮自检）。自检 5/5，全套 `CODE=0`，守卫 `errors=0`）
 > 状态: v26  最后更新: 2026-11-12（**t12 冲刺静默失效结清**：`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，而 `SkillLoads` 有 7 行 `Kind=dash` —— `DashSkill.CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立，**按 Shift 永远冲不起来**，且 build/test/guard/validator 四道门全绿（`0` 同时表示「合法值」与「未配置」，红线 15）。修法三处：① `player_base` 补 `2.2 / 0.18`（生成器 + C# 镜像两边同步，parity 逐值钉住）；② 新增 `validate_dash_kit_stats`（`Kind=dash` ⇒ 使用者数值包必须有这两行且 > 0）；③ 新增 `DashLoadoutRegressionTests` 直接断言「真实装配后 CanCast 为 true 且位移 > 0」；检查数 6079 → **6102**、用例 508 → **510**。同轮踩到并修掉两个"我以为"（把 `VariantAssembly` 当使用者全集；按对象类型而非 `Kind` 扫角色）。详见 §26.9-11。
 > 状态: v26  最后更新: 2026-11-12（**§24.10 3D 素材查看器：相机拖拽模式 + GPU 蒙皮 + 动画播放器**：① 用户报的「鼠标左右移动转的不是模型而是固定世界 Y」被确认为**语义错位**而非参数bug——旧实现只转 `view` 的 `yaw`，模型一格没动；现在 `CameraDragMode::SpinModel`（默认，模型绕自身轴自转）与 `Orbit`（相机公转）是**两个具名模式**，`--selftest-camera` 用两个独立视角证明 `dModelYaw`/`dCamYaw` 各自为 0.8 而另一方为 0；② 动画播放器落地（clip 下拉/播放暂停/进度/速度/循环），采样 T/R/S 三条曲线 × 24.9 的 `bindWorld` 求出 `skinMat`；③ **GPU 蒙皮踩到最硬的一个坑**：`vkCmdBindDescriptorSets(descriptorSetCount=3)` 与 `VkPipelineLayoutCreateInfo.setLayoutCount=1` 不一致，驱动读不存在的 set 1/2 → `0xC0000005`，Windows 事件日志只有 `模块 unknown / 偏移 0x0`；管线改为**三个独立 setLayout**（set0 贴图 / set1 joints / set2 矩阵）+ 池必须带 `FREE_DESCRIPTOR_SET_BIT` 且 storage 集要归还；④ 顺手堵住 `GpuModel::Upload` 里 `vkMapMemory` 返回值未检查的潜伏空指针。**自检全绿**：`--selftest-camera` / `--selftest-anim`（`matrixDelta=0.488279`）/ `--selftest-thumb`（358/358）/ `--stress 60` / `loader_test` 358/358 全部 `CODE=0`）
@@ -2413,6 +2413,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 |---|---|---|---|
 | 2026-11-12 | v31 | **2D 房间被墙包住：共享边 = 一道墙 + 一个门洞（§14.8.1）** | 用户报「每个房间不是全封闭的，灰色的墙理论上应该包住整个房间」。**根因不是没画墙，是墙被通道替换**：DungeonMapBuilder 第 2 步对每条链路 FillLine(..., Corridor)，而 TryLinkSegment 取的正是「两房共享墙那一列/行」（`direction == East ? ax1 : ax0`），于是整条共享边被刷成 `Corridor` 色 `(0.62,0.63,0.66)`（比 `Wall` 的 `(0.13,0.14,0.17)` 亮，读作「浅灰的墙」）——**8 格通道 ` , ` + 1 格门 `+`，没有一格是墙**。`Corridor` 的注释（「门外的缓冲格，两房共存这一行」）说明设计意图一直是共享一道墙，实现从未做到。**修复按用户裁定**（「规划阶段允许房间贴边；没贴边的地方要有墙；贴边共用一个墙即可」）：① 第 2 步**整段删掉**，画布初填的 `Wall` 保留 → 两房共享那道墙；② 门照旧写 `Door`（门就是墙上的开口，本身可走）；③ 新增 `SealLinkGaps` 只在门**没落在墙线上**时才补**一格**门洞（`onlyIfWall: true`），正常贴边布局补 0 格。**实测（7 种子）**：非秘密链路共享边上的非墙格 **95/95 条从「整条」降到 0 格**；地图 `Corridor` 格数每种子数百 → **0**；`DungeonMapCheck.Inspect` 问题数 7/7 **仍为 0**（连通性没被墙打断，门格 22~38）。**测量口径的坑（如实记录）**：按「房间外一圈必须是 Wall」量出 1000 个「洞」全是**误报** —— 贴边那段外围是**邻居房间自己的地板**（如 R0 宽 12 / R1 宽 10，R1 覆盖的格 `roomSalt==0`），符合「贴边共用一道墙」；另 `ToArt()` 输出的是**房型符号** `c $ h B` 而非 `. , #`，看字符画别把 `c` 当走廊。**范围**：只改 2D 栅格化，3D 铺砖层与玩法寻路未动 | `scripts/spawn/rooms/DungeonMapBuilder.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v32 | **调试自由漫游摄像机（§27）+ 生成物接线全通** | 用户要「Debug 摄像机，启用后自由漫游」，同时报地牢调试场景启动即炸。① **启动报错根治**：`CharacterContentSet.BuildFromGenerated` 只读前 4 张表，`Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 五张**从未被读**、也从不调 `Assemblies.Resolve`，于是 `CharacterSession` 查 `test_hero` 得到「已解析的变体：〈尚未解析〉」。补齐五张表的填充与收尾 `Resolve`，并把「技能包必须在 Flush 之前按 builder 查表」这条前提放宽。② **`SkillId` 段位解码写错**：`1401` 被算成 slot 4（应 5）。`1000 + slot·100 + serial` 里百位是**零基**段号，且 `offset/100` 对 `1001` 得 0 是地板除；改为 `serial = offset % 100`、`slotNo = (offset - serial)/100`，返回 `slotNo + 1`，并用 `SkillLoads.Slot` 列做**交叉校验**（两说不一致即抛，不再静默取其一）。③ **日志不再说谎**：以前把「槽位号非法（行丢了）」与「kind 还没实现（行在、施放是空操作）」混成一条 `skipped`。`ContentSkillSet.BuildWithReport` 拆成 `skippedSlots` / `placeholderSlots`，两条告警各自说清后果。④ **调试自由漫游相机落地**（新增 §27）：`DebugCameraOptions`（全部数值走 Resource）+ `DebugFreeCamera`（四态状态机 `Inactive/Active/Disabled/Stalled`）+ `DebugCameraSelfCheck`（`--debug-camera-probe` **18 项**，全部读回 `Camera3D` 真实位姿）+ 宿主 `--debug-camera` / F10 热切换；启用时**同时**挂起棋盘跟拍与 `CharacterSession` 随拍——否则两套相机抢 `Current`，表现是「按 W 没反应」。⑤ **把飞行数学抽成零引擎的 `DebugFlight`**（`scripts/core/Camera/`）并写 11 条裸用例：宿主层不被测试工程编译，方向类错误只能靠“看画面”。**这层立刻兑现价值** —— 用例抓到并修正了**两处**方向错误：前进沿局部 `+Z`（按 W 会倒退）、绕 Y 旋转符号与 `Forward` 相反（yaw=+90° 时按 W 往 +X 飞）。**验证**：`dotnet build` 0 错 0 警；`dotnet test` 559 → **560 全绿**；`--debug-camera-probe` **18/18**；headless 主场景 120 帧 **0 ERROR**；架构守卫 `new=0 existing=0 errors=0 warnings=50`（50 条全为既有，本轮文件零命中） | `scripts/data/CharacterContentSet.cs`、`scripts/data/CharacterAssemblySpec.cs`、`scripts/host/composition/ContentSkillSet.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/core/Camera/DebugFlight.cs`、`scripts/host/debug/DebugFreeCamera.cs`、`scripts/host/debug/DebugCameraOptions.cs`、`scripts/host/debug/DebugCameraSelfCheck.cs`、`project.godot`、`tests/Camera/DebugFlightTests.cs`、`tests/Characters/CharacterGeneratedPathTests.cs`、`tests/Characters/SkillPlaceholderLoggingTests.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-12 | v33 | **「加了 --debug-camera 却无法漫游」根因根治（§27.8）+ 键位接线自检补齐** | 用户报「我运行 DungeonDebug 无法漫游！」。**功能一行代码都没错，错在它从没被打开**：① **根因 `OS.GetCmdlineUserArgs()` 只返回 `--` 之后的参数** —— `godot --path . --debug-camera` 里的开关落在 `--` 之前，被归进 `OS.GetCmdlineArgs()`，`GetCmdlineUserArgs()` 返回**空数组**，`Array.IndexOf(...)>=0` 恒 false，相机永远不建，**不报错不告警日志连一行都没有**（实测 `ARGPROBE user=[] all=[--debug-camera] enabled=False`）。新增唯一入口 `DebugUserArguments()`（合并两段），全场景 **11 处**调用一律改走 `HasDebugArg` / `FindDebugArgValue`，覆盖 `--debug-camera` / `--debug-camera-probe` / `--debug-camera-height=` / `--hero-variant=` / `--shots` / `--shot-plain` / `--smoke-bullets` / `--hero-fire` / `--camera-probe`；**两种写法都认**，文档不再要求 `--`（旧 §27.5 写成 `-- --debug-camera` 恰好掩盖了这个缺陷）。② **第二接缝**：`Current=true` 只在创建那一刻成立，而 `BoardFraming.Apply` / `TopDownCameraRig.ApplyStaticProjection` / `TryFocusRoom` 三处每帧会写它；`TickDebugFreeCamera` 改为**每帧**复查 `if (!Current) MakeCurrent()`，并停掉会话跟随相机。③ **诊断行**：开启后每 60 帧打「live 相机名（调试相机在拍｜★ 不是调试相机，已被顶掉）+ 机位 + 投影」，三种失败长相（没启用 / 被顶掉 / 没输入）从此一眼可分。④ **补齐被漏掉的自检层**：原先八项全走 `SetPose`，注定看不见「按键没接线」。新增第 ⑨ 项**键位接线**，分两层 —— ① 动作→位移（`ActionPress`+`Tick`+读 `GlobalPosition`，**任何模式都判定**） ② 物理键→动作（`ParseInputEvent` 后查 `IsActionPressed`，**headless 下 SKIP**）。**踩坑记录**：headless 下 `ActionPress` 生效、失效的只有事件派发，一开始拿它当「输入可用」判据导致 headless 永远判红（真问题被淹没），改为直接**行为探测 `ParseInputEvent`**，不用 `DisplayServer.GetName()`（实测 `--display-driver windows` 会建真窗口而名字仍报 headless）。**验证**：窗口化 `PASS 前进动作按下后相机机位真的变了 \| Δ=6m strength=1 state=Active`、`21 项检查 0 失败`；headless 21 项 0 失败（1 项 SKIP）；`dotnet build` 0/0；`dotnet test` **560/560 全绿**；headless 主场景 120 帧 **0 ERROR**；架构守卫 `new=50 existing=0 errors=0 warnings=50`（与基线同，本轮文件零命中）。**同时修**：`tests/BiuBiuOrigin.Tests.csproj` 里 `scripts/core/Camera/DebugFlight.cs` 被 `CoreSourceGlob` 与单独 `Compile` 重复收录（`NETSDK1022`，v32 合并后测试工程整个编不过），删掉多余那条、保留说明注释 | `scripts/host/DungeonDebugScene.cs`、`scripts/host/debug/DebugCameraSelfCheck.cs`、`scripts/host/debug/DebugFreeCamera.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v27 | **t13 `data/generated/` 生成链落地 + ADR（§4.10）** | **此前没有派生物**：运行期读 `CharacterContentSet` 的 C# 内置副本，xlsx 只被校验器与测试读。本轮四件事：① **生成器** `tools/data_pipeline/gen_content_json.py`：4 行表头 / `#data` 口径**复用校验器**（不另写一份解析），把两份 xlsx 的**全部 Sheet 原样**渲成 JSON（`columns` + `rows`，行按全列字典序、浮点 `repr` 最短往返、`ensure_ascii=False`、UTF-8 无 BOM / LF），**同一份 xlsx 重跑逐字节相同**（用例双向断言）；`--check` 可做「生成物是否与表同步」的 dry-run。② **加载器** `scripts/data/GeneratedContentSet.cs`（**运行期唯一内容入口**，落在 `scripts/data/` 而不是 `scripts/host/` —— 后者不被测试工程编译，验证不了失败路径）：缺目录 / 缺单个文件 / `schemaVersion` 不符 / `formatVersion` 不符 / 未知根属性 / 行里出现列清单外的列 / 带 BOM / 非法 JSON **七类坏输入全部抛中文 `ContentLoadException` 并带绝对路径与两边数字**，永不返回空内容集（红线 15）。③ **唯一入口裁定（红线 11）**：`BuildBuiltinV1()` **不删、降身份**为「测试用兜底 + 生成物对照尺」，运行期改由新增的 `CharacterContentSet.BuildFromGenerated()` 填充；两个宿主场景（`DungeonDebugScene` / `TrainingRoomScene`）迁到 `BuildFromGeneratedFiles()`。不删的理由写在 §4.10.3：它同时是 `CharacterXlsxParityTests` 的被比对方（删掉 = 拆掉「表 ↔ 运行期」唯一防漂移机制），且让 510 个用例不依赖外部 Python 进程；并给了**真正可删的退出条件**。机器判据：用例扫 `scripts/**`（排除 `scripts/data/**`）禁止 `BuildBuiltinV1(` 调用点。④ **踩到并修掉一个真缺陷（自测抓的）**：初版加载器把两份生成物的表压成一张全局「表名 → 表」，第一份合法生成物就撞 `_Meta` 重名 —— 不是坏数据，**是契约定错了**（`StatPacks`/`VisualPacks` 在两份 xlsx 里各有一份，同构不同内容）。改为**表名作用域 = 工作簿**（`RequireSheet(document, sheet)`），并加用例钉住「跨文档同名的三张表各自独立可查且内容不同」。**验收**：生成器 `--check` exit 0；`dotnet build` 0/0；`dotnet test` 510 → **525 全绿**（新增 15 条 `GeneratedContentTests`）；架构守卫 `new=50 existing=0 errors=0 warnings=50`（与基线同）；校验器 `OK: 6102`。**如实说明**：`Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 五张表**仍未接进运行期**（与运行期是不同词汇，无一一对应），登记为 §4.10.5 的 OQ-1/2/3 待裁；`data/generated/` 仍**不入 git**，干净检出后须先跑一次生成器。ADR 全文见 **§4.10**（D1~D9 决策表 + 加载时机表 + 未决项） | `tools/data_pipeline/gen_content_json.py`、`scripts/data/GeneratedContentSet.cs`、`scripts/data/CharacterContentSet.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`tests/Content/Data/GeneratedContentTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | t10 | **表↔镜像 parity 盲区补齐 + 死数据列机器判据 + 两处「文档说查了其实没查」订正** | ① **死数据列检查（红线 13）落地为机器判据**（`tools/data_pipeline/validate_content_xlsx.py`，新增约 700 行）：判据不硬编码任何列名，按「字符串键 / 标识符读取位置 / 转存到组件字段后下游是否有读取方」四种可机读形状判定；覆盖全部表全部列；19 条**被打印的豁免**（`DEAD_COLUMN_EXEMPTIONS`，每条写明「为什么暂时没有消费方 + 预计由哪个任务补」），且反查「清单里的列在表里已不存在」直接报错，防白名单腐烂。**变异自证**：删掉 `BulletSpeed` 一条豁免 → 校验器精确报「死数据列（红线 13）：本列有非空数据（首次出现在第 6 行），但 scripts/ 下没有任何代码读取它」exit=1 → 恢复后 `OK: 5380` exit=0。② **§26.9-3 订正：死列是 5 个不是 7 个** —— `SpreadDegrees`/`PelletsPerShot` 实测是活的（经 `MuzzleLaunch` 到 `FireProjectileSkill:218/225`），原文把它们列进死列是错的。③ **新增跨表检查 `check_weapon_cooldown_matches_skillload`**：两张表表头都写着「`Weapons.ShotCooldown` 必须 == `SkillLoads` 左键行 `CooldownSeconds`」，但此前**一条都没查**，两边已漂移（`player_kit` 0.15 vs `pistol_basic` 0.12，运行期症状是表里改了冷却不生效）。**变异自证**：改坏 `pistol_basic` → 校验器精确报出两处「与武器行不一致」并给出两表各自行号列号。**覆盖边界如实写明**：`club_goblin`/`bow_goblin`/`maul_ogre` 在 `SkillLoads` 里 `WeaponId` 为空，本检查管不到，靠 parity 用例守。④ **`CharacterXlsxParityTests` 补 3 条双向用例**（武器逐字段 / 技能包逐字段 / 五张无表侧读取器的表如实判「parity 未建立」），报错文本一律「哪张表哪一行哪个列、期望值 vs 实际值」；**parity 变异自证**：把镜像 `pistol_basic` 冷却改成 0.77 → 两条独立用例同时红。⑤ **修出的真实数据缺陷**：`orb_elemental` 断外键（`Characters` 与 `SkillLoads` 早就引用，`Weapons` 表漏行，运行期症状「元素变体按左键没反应」）、`VariantAssembly.test_hero_elemental` 与 `VisualPacks.lit_test_hero_elemental` 缺行、`player_kit` 镜像绑错武器（绑了 `pistol_legacy` 而真表是 `pistol_basic`）、`slime_kit`/`slime_bomb_kit` 镜像借用 `goblin_kit`/`ogre_kit` 的 SkillId（真表已给 1110/1111）。测试 505 → **508 全绿**；架构守卫 errors=0（reported=103 未变） | `tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/gen_characters_xlsx.py`、`data/excel/characters.xlsx`、`scripts/data/CharacterContentSet.cs`、`tests/Characters/CharacterXlsxBinder.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-11 | 缺陷修复 | **有限穿透子弹「永不过期」的静默失效 + 两张武器表的玩家可感数值差异补全** | ① **真实缺陷修复**（`scripts/combat/HitDetectionSystem.cs`）：穿透归零的跳过判据写成 `if (motions[i].PierceLeft < ProjectileMotion.Infinite) continue;`，而 `Infinite = -1`，于是「`PierceLeft >= -1`」对 0/1/2/3 **全部成立** ⇒ 有限穿透的子弹**永不停止命中**，`Pierce=3` 实际打出 35 次。改为 `if (PierceLeft != Infinite && PierceLeft <= 0) continue;`。**反向自证**：把这个修复撤回去，`PierceExhaustionTests` 立刻 2 条红、`Pierce_InfiniteNeverExhausts` 仍绿 —— 证明修复只掐有限穿透（期望行为），**没有**把无限穿透一起掐死（若连无限穿透也跳过，那是新引入的静默失效）。新增 4 条用例（`Pierce=3` 恰好 3 次且第 4 个靶子打不到 / `PierceLeft` 每命中精确 −1 / 哨兵 −1 不与合法值 0 撞 / `Infinite` 五个靶子一个不漏），**接管**搬迁时删掉的旧 `Projectile.Spent` 那个行为保障。② §26.9-3 补齐 4 行**玩家可感**数值差异（`cannon_heavy` 55 伤 14 速 → `revolver_103` 22 伤 32 速「高伤变低伤、慢弹变快弹」；`ricochet_lucky` 暴击 0.52×2.25 → `smg_102` **暴击归零**，因暴击正好在 7 个死列里；`spit_slime` 5 伤 11 速 → `smg_102` 6 伤 22 速「弹速翻倍」；`pistol_basic` 20 伤 → `pistol_101` 10 伤「伤害腰斩」）+ 共用行理由（「共用 `smg_102` 的三把枪伤害仍不同，因为最终伤害来自角色 `WeaponDamage` 数值包，恰恰证明路径是对的」）；③ 登记 `TrainingRoom.tscn` headless 退出期 `N17RendererSceneCull8InstanceE` RID 泄漏为已知问题（不加 `--walk` 同样复现、裸 `--quit` 不复现，与本轮无关） | `scripts/combat/HitDetectionSystem.cs`、`tests/Combat/PierceExhaustionTests.cs`、`docs/architecture/ARCHITECTURE.md` |
@@ -5192,9 +5193,11 @@ Shift（actor_dash）      加速（× BoostMultiplier）
 命令行：
 
 ```powershell
-& $godot --headless --path . -- --debug-camera --debug-camera-probe   # 18 项自检，退出码即判定
-& $godot --path . -- --debug-camera --debug-camera-height=60          # 以 60 米高开机位启动
+& $godot --headless --path . --debug-camera --debug-camera-probe   # 21 项自检（headless 下 1 项 SKIP）
+& $godot --path . --debug-camera --debug-camera-height=60          # 以 60 米高开机位启动
 ```
+
+> ⚠️ **`--` 不是必需的，也别只写在 `--` 后面** —— 见 §27.8：本场景的开关**两种写法都认**。
 
 **不新增 InputMap 动作**（除 F10 开关本身）：飞行复用地牢调试场景已有的
 `actor_move_*` / `actor_aim_*` / `actor_dash`。理由：新增动作要手改 `project.godot`（引擎维护文件），
@@ -5202,10 +5205,92 @@ Shift（actor_dash）      加速（× BoostMultiplier）
 
 ### 27.6 自检为什么不模拟按键
 
-`Input.ParseInputEvent` 在 headless 下要走一遍 InputMap 路由，结果依赖键位表、窗口焦点与帧时序，
-失败时很难判断「是键位没接上」还是「相机算错了」。因此探针直接调 `SetPose` / `ReceiveMouseLook`
-这类**确定性入口**，验的是相机本体的数学与写回；键位接线由状态机 `Stalled` 加上启动日志覆盖。
-探针全部读**数值**（`GlobalPosition` / `GlobalBasis.Z` 点积 / `Projection`），不看画面。
+`Input.ParseInputEvent` 在 headless 下**完全不派发事件**（实测：事件解析不报错，`IsActionPressed` 恒为 false），
+结果还依赖键位表、窗口焦点与帧时序，失败时很难判断「是键位没接上」还是「相机算错了」。
+因此前八项探针直接调 `SetPose` / `ReceiveMouseLook` 这类**确定性入口**，验相机本体的数学与写回。
+
+**但纯确定性入口会漏掉最难发现的一类缺陷** —— 见 §27.8：当初就是八项全绿、功能全废。
+故补第 ⑨ 项「键位接线」，分两层验（详见 §27.8.4）。探针全部读**数值**
+（`GlobalPosition` / `GlobalBasis.Z` 点积 / `Projection`），不看画面。
+
+### 27.8 「加了 --debug-camera 却无法漫游」的根因（2026-11-12 二修）
+
+用户原话：「我运行 DungeonDebug 无法漫游！」。**功能其实一行代码都没错**，错在它从没被打开。
+
+#### 27.8.1 根因：`OS.GetCmdlineUserArgs()` 只返回 `--` 之后的参数
+
+Godot 把命令行切成两段：
+
+- `OS.GetCmdlineArgs()` —— 全部参数；
+- `OS.GetCmdlineUserArgs()` —— **只有 `--` 分隔符之后**的那些（Godot 的「用户参数」约定）。
+
+所以 `godot --path . --debug-camera` 里的 `--debug-camera` 落在 `--` **之前**，
+`GetCmdlineUserArgs()` 返回**空数组**，`Array.IndexOf(...) >= 0` 恒为 false，相机永远不建。
+**不报错、不告警、日志里连一行都没有** —— 正是本仓反复吃亏的那种静默失效（§24.12 / §26.9 同形）。
+
+实测证据（临时探针打印，用完即删）：
+
+```text
+[DungeonDebug] ARGPROBE user=[] all=[--debug-camera] enabled=False
+```
+
+**修法**：新增唯一入口 `DebugUserArguments()`（合并「用户参数」+「引擎参数」），
+全场景 11 处 `OS.GetCmdlineUserArgs()` 一律改走 `HasDebugArg(name)` / `FindDebugArgValue(prefix)`：
+`--debug-camera` / `--debug-camera-probe` / `--debug-camera-height=` / `--hero-variant=` /
+`--shots` / `--shot-plain` / `--smoke-bullets` / `--hero-fire` / `--camera-probe`。
+
+> **教训**：文档把用法写成 `-- --debug-camera`（旧 §27.5 就是这么写的）**恰好掩盖了这个缺陷** ——
+> 照文档抄能跑，按直觉写就不跑，而且两种都不报错。现在两种写法都认，文档也不再要求 `--`。
+
+#### 27.8.2 第二个接缝：三处代码会抢 `Camera3D.Current`
+
+即便相机建出来了，`Current = true` 也只在**创建那一刻**成立。本场景有三处会主动写它：
+
+| 位置 | 何时 |
+|---|---|
+| `BoardFraming.Apply`（经 `ApplyBoardFollow`） | 每帧 |
+| `TopDownCameraRig.ApplyStaticProjection`（经 `CharacterSession.Tick`） | 每帧 |
+| `TryFocusRoom` 的 `cam.MakeCurrent()` | 截图路径 |
+
+任何一处在本帧之后执行，画面就回到俯视，而**调试相机自己的数学完全正确**（八项自检照样全绿）。
+修法：`TickDebugFreeCamera` 每帧检查 `if (!_freeCameraNode.Current) MakeCurrent();`，并停掉会话跟随相机。
+
+#### 27.8.3 诊断行（现在能一眼分辨三种失败长相）
+
+开启漫游后每 60 帧打一行，把「画面上到底是哪把相机」与机位并排写出来：
+
+```text
+[DungeonDebug] 漫游：state=Disabled pos=72.00,30.00,60.84 yaw=0.0 pitch=-35.0 | live=DebugFreeCamera（调试相机在拍） 投影=Perspective
+```
+
+- **没有这一行** → 压根没启用（参数没解析到，即 §27.8.1）；
+- `live=MainCamera（★ 不是调试相机，已被顶掉）` → 启用后被抢（即 §27.8.2）；
+- `state=Disabled` → 已接管但本帧没输入，**按 WASD 时应变 `Active` 且 `pos` 跟着变**。
+
+#### 27.8.4 第 ⑨ 项自检：键位接线（这次漏掉的正是它）
+
+前八项全绿而功能全废，说明**自检的覆盖面本身有洞**。补的一项分两层：
+
+| 层 | 做法 | 钉住什么 | headless |
+|---|---|---|---|
+| ① 动作 → 位移 | `Input.ActionPress(action)` + `Tick` + 读 `GlobalPosition` | `MoveForwardAction` 指的动作名真能驱动位移 | ✅ 判定 |
+| ② 物理键 → 动作 | `Input.ParseInputEvent(W 按下)` 后查 `IsActionPressed` | InputMap 里确有「W → 该动作」映射 | ⏭ SKIP |
+
+**headless 的分层是有意为之**：`ActionPress` 在 headless 下**是生效的**，失效的只有事件派发（层②）。
+一开始拿 `ActionPress` 当「输入是否可用」的判据，导致 headless 永远判红、真问题被淹没 ——
+这个坑本轮真踩过一次，故判据改为**直接探测 `ParseInputEvent` 本身**（可证伪的行为探测；
+不用 `DisplayServer.GetName()`：实测加 `--display-driver windows` 后引擎会建真窗口而名字仍报 headless）。
+
+窗口化实测：`PASS 前进动作按下后相机机位真的变了 | Δ=6m strength=1 state=Active`，`21 项检查，0 失败`。
+
+#### 27.8.5 排查方法记（比结论更该被复用）
+
+1. **先证明「功能有没有被打开」，再查「功能算得对不对」。** 日志里缺一句「已启用」就直接指向参数解析，
+   比读相机数学快一个数量级。
+2. **自检全绿 ≠ 功能可用。** 要问「这些检查有没有哪一条能看见用户看到的那个症状」——
+   八项都走 `SetPose`，就注定看不见「按键没接线」。
+3. **headless 与窗口化必须分开下结论**：headless 收不到输入事件，任何依赖输入事件的断言在那里都是假绿/假红。
+4. 临时探针打完就删；本轮 `ARGPROBE` / `KEYDIAG` 两处诊断代码用完即清除，未留在提交里。
 
 ### 27.7 约束与下一步
 

@@ -227,12 +227,27 @@ public sealed partial class DungeonDebugScene : Node3D
     /// <summary>命令行参数前缀：直接指定调试摄像机的起点高度（米），如 <c>--debug-camera-height=25</c>。</summary>
     public const string DebugCameraHeightArgPrefix = "--debug-camera-height=";
 
+    /// <summary>
+    /// 命令行参数：调试摄像机<b>任意键</b>唤醒（<c>--debug-camera-any-key</c>）。
+    /// <para>
+    /// 默认只认 <c>debug_free_camera</c>（F10）。若键位表被改、或按键没送进 Godot
+    /// （窗口没焦点、输入法拦截），F10 就成了唯一入口——而此时画面与"没启用漫游"完全一样。
+    /// 带上这个开关后，<b>任何一次按键</b>都会唤醒漫游，用于排查"到底是不是没打开"。
+    /// </para>
+    /// </summary>
+    public const string DebugCameraAnyKeyArgName = "--debug-camera-any-key";
+
+    /// <summary>调试摄像机是否接受任意按键唤醒（见 <see cref="DebugCameraAnyKeyArgName"/>）。</summary>
+    private bool _debugCameraAnyKey;
+
     /// <inheritdoc />
     public override void _Ready()
     {
         // ★ 必须先于 BuildHost：会话在 BuildHost 里创建，探针也挂在那里。
-        _cameraProbeWanted = Array.IndexOf(OS.GetCmdlineUserArgs(), CameraFollowSelfCheck.ArgName) >= 0;
-        DebugFreeCameraEnabled |= Array.IndexOf(OS.GetCmdlineUserArgs(), DebugCameraArgName) >= 0;
+        //   注意一律用 HasDebugArg / FindDebugArgValue，不要用 OS.GetCmdlineUserArgs()（见 DebugUserArguments）。
+        _cameraProbeWanted = HasDebugArg(CameraFollowSelfCheck.ArgName);
+        DebugFreeCameraEnabled |= HasDebugArg(DebugCameraArgName);
+        _debugCameraAnyKey = HasDebugArg(DebugCameraAnyKeyArgName);
 
         try
         {
@@ -245,10 +260,10 @@ public sealed partial class DungeonDebugScene : Node3D
             GD.PushError("地牢调试场景初始化失败：" + ex);
             return;
         }
-        _wantShots = Array.IndexOf(OS.GetCmdlineUserArgs(), ShotArgName) >= 0;
-        _shotPlain = Array.IndexOf(OS.GetCmdlineUserArgs(), ShotPlainArgName) >= 0;
-        SpawnSmokeBullets |= Array.IndexOf(OS.GetCmdlineUserArgs(), SmokeBulletsArgName) >= 0;
-        SmokeFire |= Array.IndexOf(OS.GetCmdlineUserArgs(), SmokeFireArgName) >= 0;
+        _wantShots = HasDebugArg(ShotArgName);
+        _shotPlain = HasDebugArg(ShotPlainArgName);
+        SpawnSmokeBullets |= HasDebugArg(SmokeBulletsArgName);
+        SmokeFire |= HasDebugArg(SmokeFireArgName);
         _statsTimer = (long)Time.GetTicksMsec();
     }
 
@@ -318,6 +333,14 @@ public sealed partial class DungeonDebugScene : Node3D
                 CharacterStatsSuffix());
         }
 
+        // ★ 漫游启用时，统计行里必须能看见「画面上到底是哪一把相机」。
+        //   用户报过「无法漫游」，而错误要么是"没启用"、要么是"启用了但被别的相机顶掉"，
+        //   两者的日志长得一模一样。这里把 live 相机名与调试机位并排打出来，一眼可分。
+        if (_freeCamera is not null && _freeCameraSuspendedOthers && _frameCounter % DebugCameraStatsFrames == 0)
+        {
+            LogFreeCameraLiveState();
+        }
+
         // 方砖路径：相机每帧钉在「中房占屏 200%」的取景上，并跟随玩家。
         // ★ 调试自由漫游接管时整段跳过 —— 否则每帧把相机摆回俯视整层，
         //   表现就是"按了 WASD 画面纹丝不动"（技能/输入全对，只有结果不对）。
@@ -374,7 +397,7 @@ public sealed partial class DungeonDebugScene : Node3D
         GD.Print("[DungeonDebug] 调试自由漫游相机已启用：", _freeCamera.Describe(),
             "（WASD 移动 / QE 升降 / Shift 加速 / 方向键转向 / 右键拖拽转视角）");
 
-        if (Array.IndexOf(OS.GetCmdlineUserArgs(), DebugCameraSelfCheck.ArgName) >= 0)
+        if (HasDebugArg(DebugCameraSelfCheck.ArgName))
         {
             var selfCheck = new DebugCameraSelfCheck(_freeCamera);
             selfCheck.RunAll();
@@ -401,6 +424,17 @@ public sealed partial class DungeonDebugScene : Node3D
             // 棋盘取景已由 _Process 跳过；这里额外把会话的俯视跟随装置停掉，
             // 否则它会在 CharacterSession.Tick 里继续改这把相机（它持有的正是 current 相机）。
             _character?.SuspendFollowCamera("调试自由漫游相机接管");
+        }
+
+        // ★ 每帧把调试相机抢回 current。
+        //   Godot 的「一次性置 false」只能保证创建那一刻没被顶掉，但本场景里有三处会
+        //   主动写 Current：BoardFraming.Apply / TopDownCameraRig.ApplyStaticProjection /
+        //   TryFocusRoom 的 cam.MakeCurrent()。任何一处在本帧之后执行，画面就回到俯视，
+        //   而**调试相机自己的数学完全正确**（自检 18/18 全绿也发现不了）——
+        //   症状正是用户报的「无法漫游」。这是本功能唯一可能静默失效的接缝，故显式钉住。
+        if (!_freeCameraNode!.Current)
+        {
+            _freeCameraNode.MakeCurrent();
         }
 
         _freeCamera.Tick(deltaSeconds);
@@ -440,7 +474,15 @@ public sealed partial class DungeonDebugScene : Node3D
             return true;
         }
 
-        if (!Input.IsActionJustPressed(DebugCameraToggleAction) || !InputMap.HasAction(DebugCameraToggleAction))
+        // ★ 三个键都算「开启」：F10（默认）、--debug-camera、以及临时用 --debug-camera-any-key
+        //   做"任意键开机"的排查模式 —— 后者用来把「键位没注册」与「相机没被接管」两件事分开。
+        bool triggered = InputMap.HasAction(DebugCameraToggleAction)
+            && Input.IsActionJustPressed(DebugCameraToggleAction);
+        if (!triggered && _debugCameraAnyKey)
+        {
+            triggered = Input.IsAnythingPressed();
+        }
+        if (!triggered)
         {
             return false;
         }
@@ -450,25 +492,95 @@ public sealed partial class DungeonDebugScene : Node3D
         return _freeCamera is not null;
     }
 
-    /// <summary>运行时切换自由漫游的动作名（F10；<c>project.godot</c> 里注册）。</summary>
+    /// <summary>
+    /// 把「谁在拍」打到日志里：live 相机名 + 是否就是调试相机 + 调试机位。
+    /// <para>
+    /// 为什么值得占用一行日志：本功能失败只有两种长相 ——
+    /// ① 压根没启用（日志里有「已启用」却没有本行前的 state 变化）；
+    /// ② 启用了但 <c>GetViewport().GetCamera3D()</c> 不是调试相机（有人把 Current 抢回去了）。
+    /// 只靠「画面没动」这一条线索，两者无法区分，而后者是本场景的真实风险点。
+    /// </para>
+    /// </summary>
+    private void LogFreeCameraLiveState()
+    {
+        Camera3D? live = GetViewport().GetCamera3D();
+        string liveName = live is null ? "NULL" : live.Name.ToString();
+        bool liveIsDebug = live is not null && live == _freeCameraNode;
+        GD.Print("[DungeonDebug] 漫游：", _freeCamera!.Describe(),
+            " | live=", liveName,
+            liveIsDebug ? "（调试相机在拍）" : "（★ 不是调试相机，已被顶掉）",
+            " 投影=", live is null ? "-" : live.Projection.ToString());
+    }
+
+    /// <summary>漫游诊断行每多少帧打一次（只在调试相机启用时生效）。</summary>
+    private const int DebugCameraStatsFrames = 60; // arch-ok: 日志节流，不是玩法数值
+
+    /// <summary>运行时要切换自由漫游的动作名（F10；<c>project.godot</c> 里注册）。</summary>
     public const string DebugCameraToggleAction = "debug_free_camera";
+
+    /// <summary>
+    /// 本场景自有的命令行开关（<c>--debug-camera</c> / <c>--hots</c> / <c>--hero-fire</c> …）。
+    /// <para>
+    /// <b>必须走这里，不许直接用 <c>OS.GetCmdlineUserArgs()</c>。</b>
+    /// 后者只返回命令行里 <c>--</c> <b>之后</b>的参数（Godot 的「用户参数」约定）；
+    /// 而 <c>godot --path X --debug-camera</c> 里的 <c>--debug-camera</c> 落在 <c>--</c> 之前，
+    /// 于是被归到 <c>OS.GetCmdlineArgs()</c> 里 —— <c>GetCmdlineUserArgs()</c> 返回空数组，
+    /// 开关<b>静默失效</b>、不报任何错。这正是「加 --debug-camera 却无法漫游」的根因。
+    /// </para>
+    /// <para>
+    /// 两种写法都认：合并「用户参数」与「引擎参数」后按名字查。
+    /// 引擎参数里同名的（如 <c>--headless</c>）本来就不是我们的开关，撞名也不影响。
+    /// </para>
+    /// </summary>
+    private static string[] DebugUserArguments()
+    {
+        string[] userArgs = OS.GetCmdlineUserArgs();
+        string[] allArgs = OS.GetCmdlineArgs();
+        if (userArgs.Length == 0)
+        {
+            return allArgs;
+        }
+
+        var merged = new string[allArgs.Length + userArgs.Length];
+        Array.Copy(allArgs, merged, allArgs.Length);
+        Array.Copy(userArgs, 0, merged, allArgs.Length, userArgs.Length);
+        return merged;
+    }
+
+    /// <summary>命令行里是否带了这个开关（精确匹配）。</summary>
+    /// <param name="name">开关全名，如 <c>--debug-camera</c>。</param>
+    private static bool HasDebugArg(string name)
+    {
+        return Array.IndexOf(DebugUserArguments(), name) >= 0;
+    }
+
+    /// <summary>找到第一个以 <paramref name="prefix"/> 开头的开关，返回其后半段；没有则返回 null。</summary>
+    /// <param name="prefix">开关前缀，如 <c>--debug-camera-height=</c>。</param>
+    private static string? FindDebugArgValue(string prefix)
+    {
+        foreach (string arg in DebugUserArguments())
+        {
+            if (arg.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return arg.Substring(prefix.Length);
+            }
+        }
+        return null;
+    }
 
     /// <summary>调试相机的起点高度：命令行 <c>--debug-camera-height=</c> 优先，否则用整层高度的若干倍。</summary>
     private float ResolveDebugCameraHeight(DebugCameraOptions options)
     {
-        foreach (string arg in OS.GetCmdlineUserArgs())
+        string? heightText = FindDebugArgValue(DebugCameraHeightArgPrefix);
+        if (heightText is not null)
         {
-            if (arg.StartsWith(DebugCameraHeightArgPrefix, StringComparison.Ordinal))
+            if (float.TryParse(heightText, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out float parsed)
+                && parsed > 0f)
             {
-                string text = arg.Substring(DebugCameraHeightArgPrefix.Length);
-                if (float.TryParse(text, System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture, out float parsed)
-                    && parsed > 0f)
-                {
-                    return parsed;
-                }
-                GD.PushWarning("[DungeonDebug] ", DebugCameraHeightArgPrefix, text, " 不是合法的正数，改用默认高度。");
+                return parsed;
             }
+            GD.PushWarning("[DungeonDebug] ", DebugCameraHeightArgPrefix, heightText, " 不是合法的正数，改用默认高度。");
         }
         return Mathf.Max(options.DefaultStartHeightMeters, _boardBounds.Size.Y * options.StartHeightBoardRatio);
     }
@@ -1155,17 +1267,10 @@ public sealed partial class DungeonDebugScene : Node3D
     /// <summary>解析要生成的变体 id：命令行 <c>--hero-variant=</c> 优先，其次 Inspector。</summary>
     private string ResolveHeroVariant()
     {
-        string[] args = OS.GetCmdlineUserArgs();
-        foreach (string arg in args)
+        string? variantId = FindDebugArgValue(HeroVariantArgPrefix);
+        if (!string.IsNullOrEmpty(variantId))
         {
-            if (arg.StartsWith(HeroVariantArgPrefix, StringComparison.Ordinal))
-            {
-                string id = arg.Substring(HeroVariantArgPrefix.Length);
-                if (!string.IsNullOrEmpty(id))
-                {
-                    return id;
-                }
-            }
+            return variantId;
         }
         return HeroVariantId;
     }
