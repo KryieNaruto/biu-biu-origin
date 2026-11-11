@@ -8,7 +8,16 @@ namespace Game.Core.Content;
 /// 弹道系统按本枚举实现一次运动积分，新增一种运动 = 加一个枚举值 + 一处实现。
 /// </para>
 /// </summary>
-public enum ProjectileMotion : byte
+/// <remarks>
+/// ★ 2026-11-11（ARCHITECTURE §26.11 第 0.3 行）**改名**：本枚举原名 <c>ProjectileMotionKind</c>，
+/// 与运行期组件 <c>Game.Combat.ProjectileMotionKind</c> 撞名。数据契约（"表里填的是哪种运动"）与
+/// 运行期状态（"这颗子弹此刻怎么飞"）是两个概念，同一个类型名会让
+/// 「<c>Game.Core.Content</c> 与 <c>Game.Combat</c> 同时 using」的文件里出现歧义，
+/// 也会让人误以为可以把契约对象直接塞进 chunk（J2 一票否决，它带 string）。
+/// 故契约侧加 <c>Kind</c> 后缀，运行期侧保持组件裸名（ECS.md §4.2 命名铁律）。
+/// 语义与成员一字未变。
+/// </remarks>
+public enum ProjectileMotionKind : byte
 {
     /// <summary>直线匀速（最常见）。</summary>
     Straight = 0,
@@ -114,7 +123,7 @@ public sealed class ProjectileContract
         int id,
         string defId,
         int objectDefId,
-        ProjectileMotion motion = ProjectileMotion.Straight,
+        ProjectileMotionKind motion = ProjectileMotionKind.Straight,
         ProjectileHitPolicy hitPolicy = ProjectileHitPolicy.Single,
         ProjectileDeath onExpire = ProjectileDeath.None,
         int maxChainDepth = 0,
@@ -169,7 +178,7 @@ public sealed class ProjectileContract
     public int ObjectDefId { get; }
 
     /// <summary>运动学。</summary>
-    public ProjectileMotion Motion { get; }
+    public ProjectileMotionKind Motion { get; }
 
     /// <summary>命中策略。</summary>
     public ProjectileHitPolicy HitPolicy { get; }

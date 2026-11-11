@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using System;
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using System;
 using Godot;
 using Game.Actor;
 using Game.Combat;
@@ -7,6 +7,7 @@ using Game.Core.Actors;
 using Game.Core.Skills;
 using Game.Core.Ecs;
 using Game.Data;
+using Game.Data.Content;
 using Game.Host;
 
 namespace Game.Host.Debug;
@@ -165,6 +166,10 @@ public partial class TrainingRoomScene : Node3D
 
         // 相机不开装置接管：本场景的 MainCamera 在 .tscn 里按房间尺寸摆好（见 FrameCameraToRoom），
         // CharacterSession 只读它做「鼠标 → 世界点」的换算。HUD 照建（复用同一个 HeroHudPanel）。
+        //
+        // ★ 2026-11-11（t6）：注入 combat 内容源 —— 这是"子弹真的会飞、真的会打中、真的会扣血"的前提。
+        //   没有它，ProjectileMotionSystem 装不上（会话构造会直接抛，不再静默降级）。
+        CombatContentTable combatContent = CombatContentTable.Build();
         _character = new CharacterSession(
             this,
             _world,
@@ -176,7 +181,8 @@ public partial class TrainingRoomScene : Node3D
             worldOptions,
             new GameViewOptions(),
             EnableHud,
-            enableCamera: false);
+            enableCamera: false,
+            combatContent: combatContent.Set);
 
         // 假人：往**同一个世界**的装配队列里塞一行，下一次 Tick 由同一个装配系统生下它。
         _dummy = SpawnDummy(content);
@@ -549,12 +555,16 @@ public partial class TrainingRoomScene : Node3D
             : _world.Get<Transform3>(dummy).Position;
         float radiusSquared = DummyHitRadiusMeters * DummyHitRadiusMeters;
 
-        Query projectiles = _world.Query<Projectile, Transform3>();
-        projectiles.ForEach<Projectile, Transform3>((Span<Projectile> ps, Span<Transform3> ts) =>
+        // ★ 2026-11-11（ARCH §26.5）：子弹的唯一真源从 Game.Combat.Projectile 改为
+        //   DamageProfile（+ ProjectileMotion 表示"这是一颗会飞的产物"）。旧组件已废弃。
+        Query projectiles = _world.Query<DamageProfile, ProjectileMotion, Transform3>();
+        projectiles.ForEach<DamageProfile, ProjectileMotion, Transform3>((Span<DamageProfile> ps, Span<ProjectileMotion> ms, Span<Transform3> ts) =>
         {
             for (int i = 0; i < ps.Length; i++)
             {
-                if (ps[i].Team != TeamId.Player)
+                _ = ms;
+                // 阵营要读 Team 组件（旧组件的 Team 字段已迁出）。
+                if (!_world.TryGet(ps[i].Owner, out Team bulletTeam) || bulletTeam.Value != TeamId.Player)
                 {
                     continue;
                 }

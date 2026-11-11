@@ -177,7 +177,7 @@ public sealed class ContentBinderTests
         ContentSet set = BuildRealSet();
         ProjectileContract arrow = set.Index.GetProjectile(set.Index.ProjectileSlotOf("arrow_202"));
 
-        Assert.AreEqual(ProjectileMotion.Straight, arrow.Motion, "Motion 列应绑成枚举。");
+        Assert.AreEqual(ProjectileMotionKind.Straight, arrow.Motion, "Motion 列应绑成枚举。");
         Assert.AreEqual(ProjectileHitPolicy.Pierce, arrow.HitPolicy, "HitPolicy 列应绑成枚举。");
         Assert.AreEqual(ProjectileDeath.SpawnProjectile, arrow.OnExpire, "OnExpire 列应绑成枚举。");
         Assert.IsFalse(arrow.OnExpireProjectile.IsEmpty, "OnExpireProjectile 不应是空引用。");

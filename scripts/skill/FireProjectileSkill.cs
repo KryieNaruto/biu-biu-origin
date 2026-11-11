@@ -3,6 +3,7 @@ using System.Numerics;
 using Game.Actor;
 using Game.Combat;
 using Game.Core;
+using Game.Core.Content;
 using Game.Core.Ecs;
 using Game.Core.Skills;
 
@@ -46,6 +47,12 @@ public sealed class FireProjectileSkill : ISkill
     /// <summary>法力消耗。</summary>
     private readonly float _manaCost;
 
+    /// <summary>武器契约来源（必需依赖；见构造函数与 <see cref="IWeaponContractSource"/>）。</summary>
+    private readonly IWeaponContractSource? _content;
+
+    /// <summary>本技能的武器定义 id（表主键；实体上还没有编址槽位时按它查契约）。</summary>
+    private readonly string _weaponDefId;
+
     /// <summary>
     /// 构造。
     /// </summary>
@@ -59,13 +66,25 @@ public sealed class FireProjectileSkill : ISkill
         string projectileId,
         float cooldownSeconds,
         float manaCost = 0f,
-        SkillSlot slot = SkillSlot.PrimaryAttack)
+        SkillSlot slot = SkillSlot.PrimaryAttack,
+        IWeaponContractSource? content = null,
+        string weaponDefId = "")
     {
         if (id <= 0)
         {
             // 0 在 ISkill 契约里表示"空技能"：如果允许 id=0，那么技能包里"装了"和"没装"就无法区分。
             throw new ArgumentOutOfRangeException(nameof(id), id, "射击技能的 id 必须 > 0（0 表示空技能）。");
         }
+        // ★ 2026-11-11（captain 裁定 b）：内容源是**必需依赖**，不是可选兜底。
+        //   缺了它，本技能就拿不到武器契约，只能打出 0 伤害的子弹 —— 那比"当场炸"难查一百倍。
+        //   测试里若需要"没有契约"的场景，注入一个**显式**返回 null 的假实现，而不是靠"忘了注入"。
+        _content = content
+            ?? throw new ArgumentException(
+                "FireProjectileSkill 必须注入 IWeaponContractSource：武器数值的唯一真源是 combat 内容契约，"
+                + "不允许退回读实体上的快照组件（那会造成两套真源并存）。"
+                + "若这是测试场景，请注入一个显式返回 null 的假实现。",
+                nameof(content));
+        _weaponDefId = weaponDefId ?? string.Empty;
         _id = id;
         _projectileId = projectileId ?? string.Empty;
         _cooldownSeconds = cooldownSeconds > 0f ? cooldownSeconds : 0f;
@@ -104,7 +123,9 @@ public sealed class FireProjectileSkill : ISkill
         ctx.IsOffCooldown
         && ctx.HasMana(_manaCost)
         && ctx.World.Ecs is not null
-        && ctx.World.Ecs.TryGet<WeaponStats>(ctx.CasterEntity, out _);
+        // ★ 2026-11-11（captain 裁定 b）：判据从"实体身上有没有 WeaponStats 快照"改为
+        //   "能不能查到武器契约" —— 契约是唯一真源；快照组件已不再是运行期读取点。
+        && TryReadContract(ctx.World.Ecs, in ctx, out _);
 
     /// <summary>
     /// 开火：读武器数据 → 掷暴击 → 加散布 → 通过命令门面排出一颗子弹。
@@ -117,40 +138,131 @@ public sealed class FireProjectileSkill : ISkill
     {
         LastCastSpawned = false;
         World? world = ctx.World.Ecs;
-        if (world is null || !world.TryGet<WeaponStats>(ctx.CasterEntity, out WeaponStats weapon))
+        if (world is null)
         {
             return SkillCastResult.Fail(SkillCastFailure.TargetInvalid);
         }
 
-        if (weapon.BulletSpeed <= 0f)
+        if (string.IsNullOrEmpty(_projectileId))
         {
-            // 弹速 0 = 子弹不会动，等于"开了火但没有子弹"。这是数据错误，宁可失败也不要静默生成。
+            // ★ 2026-11-11（ARCH §26.12-E / 红线 15）：「近战」= 武器行没有抛射物，这是一个**显式取值**
+            //   （技能行的 ProjectileId 留空），不是"弹速填成 0"。两者混用会让近战怪的左键
+            //   永远以 TargetInvalid 失败 —— 冷却不起、命中没有、日志还看不出原因。
+            //   这里返回专有原因，让 HUD/日志能区分「这枪是近战」与「这枪坏了」。
+            //
+            // ★ t4 修正：近战**不是失败**，是"挥出去了，只是没有弹道"。
+            //   返回 Fail 会让 SkillCastSystem 跳过扣冷却 → 近战怪每帧都在重试，
+            //   攻击节奏完全由帧率决定（ArmedFireChain 用例一开就红）。
+            //   所以走 OkNoCooldown(...)：施放成立、进入冷却，但不生成任何子弹实体，
+            //   并把"这次是近战"作为**显式原因**带回给调用方（SkillState.LastFailure），
+            //   既区分「这枪是近战」与「这枪坏了」，又不再把合法攻击当成拒绝。
+            return SkillCastResult.Melee();
+        }
+
+        // ★ 2026-11-11（captain 裁定 b）：武器数值的唯一真源是**契约**，不是实体上的快照组件。
+        //   优先级：① WeaponState.ContractSlot（装配期编址好的权威槽位）
+        //           ② 技能包里的武器定义 id（旧角色行还没编址时）
+        //   两处都问不到 ⇒ 这枪的数据没接上，明确失败（不静默打 0 伤害子弹）。
+        if (!TryReadContract(world, ctx, out WeaponContract contract))
+        {
             return SkillCastResult.Fail(SkillCastFailure.TargetInvalid);
         }
 
-        Vector3 origin = MuzzleOrigin(ctx, weapon);
+        ValueContext valueContext = new ValueContext(
+            new ForgeValueWorld(_content!.Index, registry: null!, chainDepth: 0, chainCount: 0, viableCount: 1,
+                random: ctx.World.Random!),
+            default,
+            ctx.World.Random!);
+
+        float speed = ValueResolver.Resolve(contract.Speed, in valueContext);
+        if (speed <= 0f)
+        {
+            // 有抛射物却没有弹速 = 数据错误（子弹不会动）。宁可失败也不要静默生成一颗不动的子弹。
+            return SkillCastResult.Fail(SkillCastFailure.TargetInvalid);
+        }
+        float range = ValueResolver.Resolve(contract.Range, in valueContext);
+        float damage = ValueResolver.Resolve(contract.Damage, in valueContext);
+        float knockback = ValueResolver.Resolve(contract.Knockback, in valueContext);
+
+        // 穿透次数来自**武器契约那一行**（combat.xlsx/Weapons.Pierce）。
+        //
+        // ★ 2026-11-11（t6 修复）：这两处原先写死 `PierceLeft = 0`，等于**这条路径根本没接数据**。
+        //   症状不是报错而是静默：`0` 在命中检测里是"命中即消耗"，于是 `smg_102`（Pierce=2）、
+        //   `sniper_203`（Pierce=3）、`proj_arrow_202`（Pierce=3）全部退化成单发命中 ——
+        //   表里配了穿透，运行期没有一条路径读它。
+        //
+        //   哨兵口径：契约的 `Pierce` 未配置时求值 0，而 0 就是合法值（命中即消耗），
+        //   "没配"与"配成 0"在本语义下同义，不需要额外哨兵（红线 15 禁止的是
+        //   "0 同时兼做未配置与另一种合法含义"，这里不存在第二种含义）。
+        int pierceLeft = (int)ValueResolver.Resolve(contract.Pierce, in valueContext);
+        pierceLeft = Math.Max(pierceLeft, 0);
+
+        // 子弹判定半径来自**子弹自己的**数据（Weapons.HitRadius），不是射手身体的半径。
+        float bulletRadius = ValueResolver.Resolve(contract.HitRadius, in valueContext);
+
+        // 枪口参数（偏移 / 散布 / 弹数）来自**实体上的 MuzzleLaunch**（装配期从同一行数据写进来的），
+        // 而不是再查一次契约 —— 这样"这把枪现在装的是什么"只需读组件，且热路径不碰内容表。
+        MuzzleLaunch muzzle = world.TryGet<MuzzleLaunch>(ctx.CasterEntity, out MuzzleLaunch muzzleState)
+            ? muzzleState
+            : default;
+
+        Vector3 origin = MuzzleOrigin(ctx, in muzzle);
         Vector3 direction = AimDirectionOf(ctx);
 
         IRandomProvider random = ctx.World.Random;
-        bool critical = random is not null && weapon.CriticalChance > 0f && random.NextFloat() < weapon.CriticalChance;
-        float damage = critical ? weapon.Damage * weapon.CriticalMultiplier : weapon.Damage;
+        // 暴击率/倍率来自**角色数值包**（幸运/敏捷影响暴击是角色属性），契约只管武器本身的伤害。
+        float critChance = ctx.World.StatsOf(ctx.CasterActorId)?.Get(StatId.CritChance) ?? 0f;
+        float critMultiplier = ctx.World.StatsOf(ctx.CasterActorId)?.Get(StatId.CritMultiplier) ?? 1f;
+        bool critical = random is not null && critChance > 0f && random.NextFloat() < critChance;
+        float finalDamage = critical ? damage * critMultiplier : damage;
+        float spread = muzzle.SpreadDegrees;
 
         // 生命周期 = 射程 / 弹速（由数据算出来，不在代码里写秒数）。
-        // 射程未配置时用"存活到本帧结束"的极小值兜底，由 ProjectileSystem 的寿命判据立即回收 ——
+        // 射程未配置时用"存活到本帧结束"的极小值兜底，由寿命系统立即回收 ——
         // 这样"数据漏配射程"不会留下永远飞行的实体。
-        float lifetime = weapon.RangeMeters > 0f
-            ? weapon.RangeMeters / weapon.BulletSpeed
-            : 0f;
+        float lifetime = range > 0f ? range / speed : 0f;
 
-        int pellets = weapon.PelletsPerShot > 0 ? weapon.PelletsPerShot : 1;
+        int pellets = muzzle.ProjectileCount > 0 ? muzzle.ProjectileCount : 1;
         for (int shot = 0; shot < pellets; shot++)
         {
-            Vector3 shotDirection = ApplySpread(direction, weapon.SpreadDegrees, random);
-            SpawnProjectile(world, ctx, weapon, shotDirection, origin, damage, critical, lifetime);
+            Vector3 shotDirection = ApplySpread(direction, spread, random);
+            SpawnProjectile(world, ctx, shotDirection, origin, finalDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius);
         }
 
         LastCastSpawned = true;
         return SkillCastResult.Ok();
+    }
+
+    /// <summary>
+    /// 取本次开火的武器契约：先按实体上的编址槽位，再按技能包里的武器定义 id。
+    /// <para>两条都问不到就是"数据没接上"，返回 <c>false</c> 让上层明确失败。</para>
+    /// </summary>
+    private bool TryReadContract(World world, in SkillContext ctx, out WeaponContract contract)
+    {
+        contract = null!;
+        if (_content is null)
+        {
+            return false;
+        }
+
+        if (world.TryGet<WeaponState>(ctx.CasterEntity, out WeaponState weaponState)
+            && weaponState.ContractSlot >= 0
+            && _content.TryResolve(weaponState.ContractSlot, out WeaponContract? bySlot)
+            && bySlot is not null)
+        {
+            contract = bySlot;
+            return true;
+        }
+
+        if (!string.IsNullOrEmpty(_weaponDefId)
+            && _content.TryResolveByDefId(_weaponDefId, out WeaponContract? byId)
+            && byId is not null)
+        {
+            contract = byId;
+            return true;
+        }
+
+        return false;
     }
 
     /// <inheritdoc />
@@ -173,35 +285,56 @@ public sealed class FireProjectileSkill : ISkill
     private void SpawnProjectile(
         World world,
         in SkillContext ctx,
-        in WeaponStats weapon,
         Vector3 direction,
         Vector3 origin,
         float damage,
         bool critical,
-        float lifetime)
+        float lifetime,
+        float speed,
+        float range,
+        float knockback,
+        float criticalMultiplier,
+        int pierceLeft,
+        float bulletRadius)
     {
         Quaternion rotation = MoveAimSystem.LookTowards(direction);
         var at = new SpawnPoint(origin, rotation);
-        var launch = new LaunchVector(direction, weapon.BulletSpeed);
+        var launch = new LaunchVector(direction, speed);
 
         // ① 让宿主/数据侧知道"要生成一颗定义 id 为 X 的子弹"（外观、池化、统计都在那边）。
         ctx.World.Commands.SpawnProjectile(_projectileId, in at, in launch, ctx.CasterTeam);
 
-        // ② 真正的实体由命令缓冲生成：返回值是<u>已预留</u>的实体号，可以立刻被后续命令引用（J5 的预留机制）。
-        var projectile = new Game.Combat.Projectile
+        // ★ 2026-11-11（ARCH §26.5）：子弹的组件集合从「hero-1 的 Projectile + Lifetime」改为
+        //   能力组合后统一的那一套 —— DamageProfile（伤害快照）/ ProjectileMotion（运动学）/
+        //   Lifespan（寿命）/ Hurtbox（判定半径）/ SpawnTrace（谁打的）。这样它与
+        //   **契约路径**（ContentSpawner 造的子弹）挂的是**同一套**组件，命中检测只认一套口径。
+        var damageProfile = new DamageProfile
         {
-            ShooterIndex = ctx.CasterActorId,
-            ShooterGeneration = ctx.CasterEntity.Generation,
-            Team = ctx.CasterTeam,
-            Damage = damage,
-            Radius = weapon.ProjectileRadius,
-            Speed = weapon.BulletSpeed,
-            RangeMeters = weapon.RangeMeters,
+            Amount = damage,
             Critical = critical,
-            WeaponId = weapon.WeaponId,
-            DamageType = DamageType.Kinetic,
+            CriticalMultiplier = criticalMultiplier,
+            Type = DamageType.Kinetic,
+            SourceWeaponSlot = DamageProfile.NoSourceWeapon,
+            SourceWeapon = ctx.CasterEntity,
+            Knockback = knockback,
+        };
+
+        var motion = new ProjectileMotion
+        {
+            Mode = Game.Core.Content.ProjectileMotionKind.Straight,
+            BaseSpeed = speed,
+            RangeMeters = range,
             Traveled = 0f,
-            Spent = false,
+            Gravity = 0f,
+            HomingTurnDegrees = 0f,
+            LaunchDirection = direction,
+            Age = 0f,
+            PierceLeft = pierceLeft,
+            BounceLeft = 0,
+            ChainDepth = 0,
+            // ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
+            //   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
+            LastHitTarget = Entity.None,
         };
 
         var transform = new Transform3
@@ -213,28 +346,45 @@ public sealed class FireProjectileSkill : ISkill
 
         var velocity = new Velocity
         {
-            Linear = direction * weapon.BulletSpeed,
+            Linear = direction * speed,
             Angular = Vector3.Zero,
         };
 
-        // 寿命组件：倒计时与销毁都由 ProjectileSystem 负责（不交给 LifetimeSystem），
-        // 这里只提供初值 —— 三条死法（命中/射程/寿命）必须收在同一个系统里才能保证销毁恰好一次。
-        var life = new Lifetime
+        // 寿命：倒计时由 LifespanSystem 唯一递减，到期由它写 DeathState（不再与推进系统抢同一个字段）。
+        var life = new Lifespan
         {
-            Remaining = lifetime,
-            Duration = lifetime,
+            RemainingSeconds = lifetime,
+            TotalSeconds = lifetime,
+            ExpireCause = DeathCause.Expired,
         };
+
+        // 判定半径：**子弹自己的**数据（Weapons.HitRadius），不是射手身体的半径。
+        //
+        // ★ 2026-11-11（t6 修复）：这一行原先写的是
+        //       world.TryGet<Hurtbox>(ctx.CasterEntity, out Hurtbox casterBox) ? casterBox.Radius : 0f
+        //   —— 读的是**射手**的受击盒，即"子弹的判定半径 = 开枪那个人的身体半径"。
+        //   射手是角色时它拿到 0.45m（比子弹大一个数量级），子弹带着一个巨大的判定球在场上飞；
+        //   射手没有 Hurtbox 时它又静默变成 0（永远打不中）。两种结果都不报错。
+        var hurtbox = new Hurtbox { Radius = bulletRadius, Height = 0f };
 
         var team = new Team { Value = ctx.CasterTeam };
 
-        // Create<T> 只支持一个组件；多组件用 CreateDeferred（预留实体号），随后逐条 SetValue ——
-        // 两条命令按写入顺序执行，因此"创建 → 填值"的先后是确定的。
+        // 先 CreateDeferred（预留实体号），随后逐条 Set —— 命令按写入顺序执行，"创建 → 填值"先后确定。
         Entity entity = world.Commands.CreateDeferred(CreateTypes(world));
-        world.Commands.Set(entity, projectile);
+        world.Commands.Set(entity, damageProfile);
+        world.Commands.Set(entity, motion);
         world.Commands.Set(entity, transform);
         world.Commands.Set(entity, velocity);
         world.Commands.Set(entity, life);
+        world.Commands.Set(entity, hurtbox);
         world.Commands.Set(entity, team);
+        world.Commands.Set(entity, new SpawnTrace
+        {
+            Capabilities = Capability.Bullet,
+            Reason = SpawnReason.Fired,
+            SpawnStep = 0,
+            Source = ctx.CasterEntity,
+        });
     }
 
     /// <summary>
@@ -253,25 +403,55 @@ public sealed class FireProjectileSkill : ISkill
             return _bulletTypes;
         }
 
-        _bulletTypes = new System.Collections.Generic.List<ComponentType>(5) // arch-ok: 列表初始容量（与游戏数值无关），下面是 5 个组件
+        _bulletTypes = new System.Collections.Generic.List<ComponentType>(9) // arch-ok: 列表初始容量（与游戏数值无关），下面是 9 个组件
         {
-            world.Register<Game.Combat.Projectile>(),
+            world.Register<Game.Combat.DamageProfile>(),
+            world.Register<Game.Combat.ProjectileMotion>(),
             world.Register<Transform3>(),
             world.Register<Velocity>(),
-            world.Register<Lifetime>(),
+            world.Register<Game.Combat.Lifespan>(),
+            world.Register<Hurtbox>(),
             world.Register<Team>(),
+            world.Register<SpawnTrace>(),
+            world.Register<Game.Combat.ContentSlot>(),
         };
         _bulletTypesOwner = registry;
         return _bulletTypes;
     }
 
     /// <summary>枪口位置：施放者位置 + 沿瞄准方向的枪口偏移（偏移来自武器数据；0 = 从身体中心出发）。</summary>
-    private static Vector3 MuzzleOrigin(in SkillContext ctx, in WeaponStats weapon)
+    private static Vector3 MuzzleOrigin(in SkillContext ctx, in MuzzleLaunch muzzle)
     {
-        _ = weapon;
-        // 为什么目前不偏移：武器数据里还没有"枪口偏移"这一列，凭空造一个默认值就等于在代码里写数值（规则4）。
-        // 需要时由 packages 在武器表加一列 OffsetForward，届时这里改一行。
-        return ctx.Origin;
+        // 枪口偏移来自 MuzzleLaunch（装配期由武器行的 MuzzleOffset 列写进来，规则4：数值在表里）。
+        // 零向量 = 枪口就是实体原点（绝大多数枪如此，只有塔防/双管炮需要偏移）。
+        // 偏移是在实体**朝向坐标系**里的：这里用施放者的 AimTarget.Direction 做基，没有就退回世界基。
+        Vector3 offset = muzzle.Offset;
+        if (offset.LengthSquared() <= float.Epsilon)
+        {
+            return ctx.Origin;
+        }
+
+        Vector3 forward = offset;
+        World? world = ctx.World.Ecs;
+        Vector3 forwardAxis = ctx.AimDirection;
+        if (world is not null && world.TryGet<AimTarget>(ctx.CasterEntity, out AimTarget aim)
+            && aim.Direction.LengthSquared() > float.Epsilon)
+        {
+            forwardAxis = aim.Direction;
+        }
+        float axisLengthSquared = forwardAxis.LengthSquared();
+        forwardAxis = axisLengthSquared > float.Epsilon
+            ? forwardAxis / System.MathF.Sqrt(axisLengthSquared)
+            : Vector3.UnitZ;
+
+        Vector3 up = MathF.Abs(forwardAxis.Y) < 0.5f ? Vector3.UnitY : Vector3.UnitX; // arch-ok: 叉乘退化阈值（数学常量）
+        Vector3 right = Vector3.Normalize(Vector3.Cross(up, forwardAxis));
+        Vector3 correctedUp = Vector3.Cross(forwardAxis, right);
+
+        return ctx.Origin
+            + forwardAxis * forward.Z
+            + right * forward.X
+            + correctedUp * forward.Y;
     }
 
     /// <summary>

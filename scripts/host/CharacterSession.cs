@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Game.Actor;
 using Game.Combat;
+using Game.Combat.Factory;
 using Game.Core;
 using Game.Core.Actors;
 using Game.Core.Ecs;
@@ -9,6 +10,7 @@ using Game.Core.Handles;
 using Game.Core.Randomness;
 using Game.Core.Skills;
 using Game.Data;
+using Game.Data.Content;
 using Game.Host.Bridge;
 using Game.Host.Composition;
 using Game.Host.Control;
@@ -57,7 +59,14 @@ public sealed class CharacterSession : IDisposable
     private readonly ActorSpawnQueue _spawnQueue = new ActorSpawnQueue();
     private readonly ActorIntentSystem _intentSystem;
     /// <summary>宿主侧技能包集：把数据行翻译成真技能（数据层只能放占位）。</summary>
-    private readonly ContentSkillSet _skillSet = new ContentSkillSet();
+    /// <summary>
+    /// 宿主侧技能包集（把数据行翻译成真技能）。
+    /// <para>
+    /// ★ 2026-11-11（captain 裁定 b）：工厂必须拿到 <see cref="IWeaponContractSource"/> ——
+    /// 射击技能的伤害/弹速/射程来自 combat 契约，不是实体上的快照组件。内容源在构造期注入。
+    /// </para>
+    /// </summary>
+    private readonly ContentSkillSet _skillSet;
     private readonly SkillLoadoutRegistry _runtimeLoadouts = new SkillLoadoutRegistry();
     private readonly SkillLoadout _playerLoadout;
     private readonly StatSnapshotTable _stats;
@@ -69,7 +78,45 @@ public sealed class CharacterSession : IDisposable
     private SessionSkillContext? _skillContext;
     private ImpactEventSystem? _impacts;
     private HitDetectionSystem? _hitDetection;
-    private ProjectileSystem? _projectileSystem;
+    private IncomingDamageSystem? _incomingDamage;
+    private DamageResolutionSystem? _damageResolution;
+    private LifespanSystem? _lifespan;
+
+    /// <summary>
+    /// combat 内容首帧解析的确定性随机种子（结构性常量，不是玩法数值）。
+    /// <para>为什么是常量而不是 <c>Time.GetTicksUsec()</c>：战斗内容的规则值（<c>rand:</c>）必须可回放，
+    /// 而"这次运行抽到了哪个数"不该随启动时刻变化（ARCH §10 R9：同 seed 同结果）。</para>
+    /// </summary>
+    private const int CombatContentSeed = 0x0C0B47; // arch-ok: 确定性随机种子（结构性常量），不是玩法数值
+
+    /// <summary>子弹推进（仅在注入了 combat 内容源时注册；见 Install 的 ⑤）。</summary>
+    private ProjectileMotionSystem? _projectileMotion;
+
+    /// <summary>
+    /// combat 内容源（<c>combat.xlsx</c> → <c>ContentIndex</c>）。<c>null</c> = 本会话没有 combat 内容，
+    /// 子弹不会推进（会在 Build 之前打一次警告，**不静默**）。
+    /// </summary>
+    private readonly ContentSet _combatContent;
+
+    /// <summary>
+    /// 「说了要装、实际没装」的系统名清单（**由差集求得，不是手写计数**）。
+    /// <para>
+    /// <b>为什么必须是差集</b>（captain 裁定 1）：<c>GD.PushWarning</c> 在无头 CI 里没人看，而手写的
+    /// <c>++</c> 永远会对 —— 两者都等于"说了但没人查"。唯一可靠的判据是
+    /// 「<see cref="CombatPipelinePlan"/> 声明该装的」相对「管线里实际 <c>Contains</c> 的」求差。
+    /// </para>
+    /// <para>
+    /// 用例断言两向：接了 combat 内容源 ⇒ 本清单**为空**；没接 ⇒ **非空**（且必须含
+    /// <see cref="ProjectileMotionSystem"/>，因为它是唯一依赖内容源的系统）。
+    /// </para>
+    /// </summary>
+    private IReadOnlyList<string> _missingRequiredSystems = Array.Empty<string>();
+
+    /// <summary>
+    /// 「声明该装、实际没装」的系统名（差集结果；空 = 健康）。见 <see cref="_missingRequiredSystems"/>。
+    /// </summary>
+    public IReadOnlyList<string> MissingRequiredSystems => _missingRequiredSystems;
+
     private DashSystem? _dashSystem;
     private MoveAimSystem? _moveAim;
     private AimAtCursorSystem? _aimAtCursor;
@@ -123,6 +170,14 @@ public sealed class CharacterSession : IDisposable
     /// 训练房这类「相机由场景自己摆在 .tscn 里」的场景传 <c>false</c>，否则相机会被装置接管、
     /// 场景里那把相机形同虚设（且视角突然变成跟随视角）。
     /// </param>
+    /// <param name="combatContent">
+    /// combat 内容源（<c>combat.xlsx</c> → <see cref="ContentSet"/>）。**可选**：
+    /// 传了 → 注册子弹推进系统（走真实契约路径）；没传 → 不注册并在 Build 前显式告警。
+    /// <para>
+    /// <b>为什么是可选而不是必填</b>：纯逻辑测试与"不射击的变体"不需要 combat 内容；
+    /// 但<b>绝不会</b>因为没传就静默少一个系统 —— 那正是本轮缺陷的形状（系统没装上，却没人知道）。
+    /// </para>
+    /// </param>
     public CharacterSession(
         Node3D owner,
         World world,
@@ -134,13 +189,25 @@ public sealed class CharacterSession : IDisposable
         WorldHostOptions? worldOptions = null,
         GameViewOptions? viewOptions = null,
         bool enableHud = true,
-        bool enableCamera = true)
+        bool enableCamera = true,
+        ContentSet? combatContent = null)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _world = world ?? throw new ArgumentNullException(nameof(world));
         _content = content ?? throw new ArgumentNullException(nameof(content));
         _viewOptions = viewOptions ?? new GameViewOptions();
         _assembly = _content.Assemblies.Get(variantId);
+        _combatContent = combatContent ?? throw new ArgumentException(
+            "CharacterSession 必须注入 combat 内容源（CombatContentTable.Build()）。"
+            + "射击技能的武器数值来自 combat 契约，子弹推进也要它 —— "
+            + "允许为空会让『子弹不飞、打了不掉血』变成静默失效（captain 裁定 3）。",
+            nameof(combatContent));
+        // 技能工厂在这里就把武器契约来源接上：契约的唯一真源是 combat 内容索引。
+        // ★ 2026-11-11（captain 裁定 3）：两张武器表零重叠，所以必须带上「characters 武器行 → combat 武器行」
+        //   的关联表（来自 Weapons.CombatWeaponId 列）。没有它，技能行里的 pistol_basic 在 combat 索引里查不到。
+        _skillSet = new ContentSkillSet(
+            new ContentSkillFactory(new ContentIndexWeaponContracts(
+                _combatContent.Index, _content.BuildCombatWeaponIdMap())));
         SpawnPosition = spawnPosition;
 
         // ① 属性表：装配期把"折叠后的最终属性"缓存起来，HUD 与技能门控都读它（运行期零查表）。
@@ -165,6 +232,10 @@ public sealed class CharacterSession : IDisposable
         _skillSet.PublishTo(_runtimeLoadouts);
 
         // ③ 意图：鼠标瞄准源**包住**键位源（键位映射只有一处，见 PlayerInputIntentSource）。
+        //    ★ 2026-11-11（t4）：AI 槽从 NullIntentSource 换成真的 AiIntentSource —— 怪物因此和玩家
+        //    写进**同一组** ActorIntent 位（按下/保持/PrimaryAttack），由同一个 SkillCastSystem 消费。
+        //    怪物没有自己的射击分支，这就是"玩家与怪物同源"在意图层的落地。
+        //    ★ 依赖顺序：它读数值包（反应延迟/视野/瞄准高度），所以必须在 _statReader 之后构造（见 ①）。
         _cameraProvider = new GodotCameraProvider(owner, camera);
         InputIntentSource = new PlayerInputIntentSource();
         _cursorAim = new CursorAimInputSource(
@@ -172,7 +243,7 @@ public sealed class CharacterSession : IDisposable
             _cameraProvider.GetCamera,
             _cameraProvider.GetViewport,
             InputIntentSource);
-        _intentSystem = new ActorIntentSystem(_cursorAim, NullIntentSource.Instance, NullIntentSource.Instance);
+        _intentSystem = new ActorIntentSystem(_cursorAim, new AiIntentSource(world, _statReader), NullIntentSource.Instance);
 
         // ④ ECS 系统：按变体声明的模块拼进管线（本方法结束时管线已经 Build 过）。
         //    世界 / 管线 / 意图源 / 装配队列是**注入**的：同一份内容集上新开的人物（例如训练房的假人）
@@ -393,24 +464,60 @@ public sealed class CharacterSession : IDisposable
             pipeline.AddModule(CharacterModules.Aim, _aimAtCursor);
         }
 
-        // ⑤ 射击：推进 / 命中检测 / 命中事件三件套一起上，缺一不可。
-        //    注意：推进用的是 ProjectileSystem（hero-1），不是 main 的 ProjectileAdvanceSystem ——
-        //    后者按契约只管"飞"，碰撞/伤害刻意不做；本项目当前的可玩闭环需要"会飞的子弹也能打中并结算"，
-        //    所以由 ProjectileSystem 独占推进 + 三条死法（命中 / 射程 / 寿命）。
-        //    两者**不能同时注册**，否则同一颗子弹被推进两次（速度翻倍、射程判断提前）。
-        //    若将来切到契约路线：删掉 ProjectileSystem，并把命中检测接到 ProjectileAdvanceSystem 的到期产物上。
+        // ⑤ 射击闭环：推进 / 受击窗口 / 命中检测 / 伤害结算 / 命中表现 五件套，缺一不可。
+        //    ★ 2026-11-11（ARCH §26.5）：这里原先是**两条推进管线**里的一条 —— hero-1 的 ProjectileSystem
+        //    读 Game.Combat.Projectile，而契约式的 ProjectileAdvanceSystem 读 ProjectileState；
+        //    生产跑一条、契约测试跑另一条，同一颗子弹若两个系统都注册就被推进两次（速度翻倍）。
+        //    现在只剩 ProjectileMotionSystem 一条，且它读的是能力组合后统一的那套组件。
+        //    ★ 帧内顺序（§26.4）：IncomingDamage（递减无敌帧/闪白）→ HitDetection（几何）→ DamageResolution（扣血置死）。
+        //    ImpactEventSystem 在 Update 组，是 HitBuffer 的最后一个消费者，由它负责清空。
+        //
+        //    ★ 2026-11-11（captain 阻断裁定 1/3）：每个进 AddModule 的系统都**必须**带
+        //    `[Module("fire_primary")]`，否则管线 Build 时抛「没有声明模块」。缺的是 IncomingDamage /
+        //    DamageResolution / ProjectileMotion 三个 —— 已补齐（见各自的特性）。
         if (modules.Contains(CharacterModules.Fire))
         {
-            _projectileSystem = new ProjectileSystem();
             HitBuffer hits = new HitBuffer();
+            _incomingDamage = new IncomingDamageSystem();
             _hitDetection = new HitDetectionSystem(hits);
+            _damageResolution = new DamageResolutionSystem(hits, _eventSink, _statReader);
             _impacts = new ImpactEventSystem(hits, _eventSink, _skillContext, new ImpactSettings(string.Empty));
             pipeline.AddModule(
                 CharacterModules.Fire,
-                _projectileSystem,
+                _incomingDamage,
                 _hitDetection,
+                _damageResolution,
                 _impacts);
+
+            // ★ 子弹推进需要**内容契约**（到期后派生什么、运动模式来自哪一行）。
+            //   没有内容源就不注册，并**显式告警** —— 绝不静默少一个系统（那正是本轮缺陷的形状）。
+            if (_combatContent is not null)
+            {
+                ContentRegistry registry = new ContentRegistry(_combatContent.Index);
+                // 战斗内容求值用的随机源：与会话同一个（同 seed 同结果，R9）。
+                // 现阶段只有"契约里的 rand: 规则值"会用到它；用确定性源而不是 system random。
+                IRandomProvider combatRandom = new DeterministicRandom(CombatContentSeed);
+                ContentSpawner spawner = new ContentSpawner(world, _combatContent.Index, combatRandom);
+                EcsObjectFactory factory = new EcsObjectFactory(spawner, _combatContent.Index, registry, combatRandom);
+                _projectileMotion = new ProjectileMotionSystem(_combatContent.Index, factory);
+                pipeline.AddModule(CharacterModules.Fire, _projectileMotion);
+            }
+            else
+            {
+                GD.PushWarning(
+                    "[Combat] 没有 combat 内容源（combat.xlsx → ContentIndex）：",
+                    "ProjectileMotionSystem 未注册，子弹不会飞、也不会到期 —— 射击闭环不成立。");
+            }
         }
+
+        // ⑤b 寿命：Lifespan 的唯一递减方（子弹射程到期 / 特效播完都靠它置死）。
+        //     ★ 2026-11-11（captain 裁定 2）：**无条件注册、且不挂任何模块**。
+        //     它的语义是「所有非持久实体都会老化」（§26.2.2），不是射击能力：
+        //     没有 Fire 模块的变体（纯摆件 / 近战 / UI 预览）照样要有效果流失效。
+        //     它自己会在查询里筛掉没有 Lifespan 的实体，对不射击的变体是纯空转。
+        //     （搬迁前这里写的是"无条件注册"却传了 Fire 模块 —— 注释与行为不一致，本身就是缺陷。）
+        _lifespan = new LifespanSystem();
+        pipeline.Add(_lifespan, CharacterSessionRail.Fixed);
 
         // ⑤ 冲刺：把 DashState 翻译成 Velocity。
         //    **无条件注册**，不挂 CharacterModules：DashSystem 只在实体身上真有 DashState 时才做事
@@ -422,6 +529,10 @@ public sealed class CharacterSession : IDisposable
         pipeline.AddModule(CharacterModules.Dash, _dashSystem);
 
         // ⑥ 收口：所有系统就位后才初始化（OnInitialize 里会建查询）。
+        //    ★ 2026-11-11（captain 裁定 1）：Build 之前先算一次「期望清单 − 实际注册清单」，
+        //    差集就是"说了要装却没装"的系统名。**不是手写 ++** —— 手写的计数器永远会对，
+        //    而这里比的是真实现（见 CombatPipelinePlan 与 MissingRequiredSystems）。
+        _missingRequiredSystems = ComputeMissingSystems(pipeline, modules);
         pipeline.Build();
 
         // ⑦ 视图池与桥：实体 → 节点。视图池的预制体是一个空壳，外观由 ActorViewDirector 往里塞。
@@ -878,26 +989,69 @@ public sealed class CharacterSession : IDisposable
         if (skipped.Count > 0)
         {
             GD.PushWarning("[Hero] 技能包 ", loadoutId, " 跳过了 ", skipped.Count,
-                " 行（槽位非法或种类未实现）：", string.Join(",", skipped));
+                " 行（槽位非法）：", string.Join(",", skipped));
         }
 
-        GD.Print("[Hero] 技能包 ", loadoutId, " 实例化 ", CountSkills(built),
-            " 个真技能（工厂=", _skillSet.Factory.GetType().Name, "）");
+        // ★ 2026-11-11（t7 复核）：这里以前把「五槽里有几槽非空」报成「实例化了 N 个真技能」。
+        //   五槽里可以坐着 NullSkill（技能行存在、但 kind 没有实现），它也占一格 ——
+        //   于是数据里只有 2 个真技能、3 个占位时，日志照样说「5 个真技能」。
+        //   **日志说谎比没有日志更糟**：它会让人以为"数据接线通了"，从而不去查为什么按 R 没反应。
+        //   口径改成两条分开报：真实现（能被施放）+ 占位（占着槽位但施放是空操作）。
+        //   两个数相加恒等于槽位数（若五槽全填），所以也不会掩盖"槽位是空的"这种第三种情况。
+        CountSkills(built, out int realSkills, out int placeholderSkills, out int emptySlots);
+        if (placeholderSkills > 0)
+        {
+            GD.PushWarning("[Hero] 技能包 ", loadoutId, " 有 ", placeholderSkills,
+                " 个占位技能（行存在但 kind 未实现，施放是空操作）：", DescribePlaceholderSlots(built));
+        }
+
+        GD.Print("[Hero] 技能包 ", loadoutId, " 实例化了 ", realSkills, " 个真技能 + ",
+            placeholderSkills, " 个占位、", emptySlots, " 个空槽（工厂=", _skillSet.Factory.GetType().Name, "）");
         return built;
     }
 
-    /// <summary>技能包里有几个技能（五个固定槽里非空的个数）。</summary>
-    private static int CountSkills(SkillLoadout loadout)
+    /// <summary>
+    /// 统计技能包的四个口径：真实现 / 占位 / 空槽。
+    /// <para>
+    /// 为什么要分「真实现」和「占位」：<see cref="NullSkill"/> 表示"这一行有数据、但没有对应的实现类"，
+    /// 它占住五槽之一且冷却/法力语义完整，所以它<b>在结构上是齐的、在玩法上是空的</b>。
+    /// 把它们算成一个数，正是上一版日志说谎的来源。
+    /// </para>
+    /// </summary>
+    private static void CountSkills(SkillLoadout loadout, out int real, out int placeholder, out int empty)
     {
-        int count = 0;
+        real = 0;
+        placeholder = 0;
+        empty = 0;
         for (int slotNumber = CharacterSkillSpecs.MinSlotNumber; slotNumber <= CharacterSkillSpecs.MaxSlotNumber; slotNumber++)
         {
-            if (loadout.Get((SkillSlot)slotNumber) is not null)
+            switch (loadout.Get((SkillSlot)slotNumber))
             {
-                count++;
+                case null:
+                    empty++;
+                    break;
+                case NullSkill:
+                    placeholder++;
+                    break;
+                default:
+                    real++;
+                    break;
             }
         }
-        return count;
+    }
+
+    /// <summary>把「哪几槽是占位」写成 <c>槽名(行id)</c> 列表，让警告能直接指到数据行。</summary>
+    private static string DescribePlaceholderSlots(SkillLoadout loadout)
+    {
+        var names = new List<string>();
+        for (int slotNumber = CharacterSkillSpecs.MinSlotNumber; slotNumber <= CharacterSkillSpecs.MaxSlotNumber; slotNumber++)
+        {
+            if (loadout.Get((SkillSlot)slotNumber) is NullSkill)
+            {
+                names.Add(slotNumber.ToString() + "(" + ((SkillSlot)slotNumber).ToString() + ")");
+            }
+        }
+        return string.Join(",", names);
     }
 
     private void BuildHudSnapshot()
@@ -1059,6 +1213,61 @@ public sealed class CharacterSession : IDisposable
             ActorBodyShape.Capsule,
             string.IsNullOrEmpty(visual.ModelPath) ? null : visual.ModelPath,
             visual.ModelScale);
+    }
+
+    /// <summary>
+    /// 求「期望清单 − 实际注册清单」的差集（captain 裁定 1 的落地）。
+    /// <para>
+    /// 期望 = <see cref="CombatPipelinePlan.AlwaysOnSystems"/>（无条件注册）
+    ///      + 本变体启用了 Fire 模块时的 <see cref="CombatPipelinePlan.FireModuleSystems"/>。
+    /// 只有 Fire 模块被数据启用时才要求那五个 —— 否则"不射击的变体"会被误判成缺件。
+    /// </para>
+    /// <para>
+    /// <b>额外的一条</b>：没接 combat 内容源时，<c>ProjectileMotionSystem</c> 必然缺席（它依赖内容契约）。
+    /// 把它的名字并进差集，是为了让"没接内容源"这件事在计数器里**可断言**，
+    /// 而不是只靠一行 <c>GD.PushWarning</c>（无头 CI 里没人看）。
+    /// </para>
+    /// </summary>
+    private IReadOnlyList<string> ComputeMissingSystems(SystemPipeline pipeline, CharacterModuleSet modules)
+    {
+        var missing = new List<string>();
+        Check(CombatPipelinePlan.AlwaysOnSystems);
+
+        if (modules.Contains(CharacterModules.Fire))
+        {
+            Check(CombatPipelinePlan.FireModuleSystems);
+            if (_combatContent is null && !missing.Contains(nameof(ProjectileMotionSystem)))
+            {
+                // 内容源缺席 ⇒ 推进系统按设计不注册。它必须在缺件清单里出现（可断言）。
+                missing.Add(nameof(ProjectileMotionSystem));
+            }
+        }
+
+        return missing;
+
+        void Check(Type[] expected)
+        {
+            for (int i = 0; i < expected.Length; i++)
+            {
+                if (!IsRegistered(pipeline, expected[i]) && !missing.Contains(expected[i].Name))
+                {
+                    missing.Add(expected[i].Name);
+                }
+            }
+        }
+    }
+
+    /// <summary>管线里是否真的装着某个系统类型（按类型精确匹配，不做子类匹配）。</summary>
+    private static bool IsRegistered(SystemPipeline pipeline, Type type)
+    {
+        for (int i = 0; i < pipeline.ExecutionCount; i++)
+        {
+            if (pipeline.SystemAt(i).GetType() == type)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static PackedScene BuildViewShellPrefab()
@@ -1407,6 +1616,16 @@ internal static class CharacterSessionRail
 
     /// <summary>技能施放（Update）。</summary>
     public const int Skill = 22; // arch-ok: 管线次序号（结构性常量）
+
+    /// <summary>
+    /// 固定步长脊线（不挂模块的系统统一从这里排）：受击/命中/结算/弹道/寿命都在 FixedUpdate 组。
+    /// <para>
+    /// 这些系统**不该**挂进 <c>fire_primary</c> 模块的次序里，因为它们之间的先后由
+    /// <c>[UpdateBefore]</c> / <c>[UpdateAfter]</c> 的拓扑排序决定（那是契约的一部分，见 §26.4），
+    /// 而不是由"谁先 Add"决定。
+    /// </para>
+    /// </summary>
+    public const int Fixed = 30; // arch-ok: 管线次序号（结构性常量，不是玩法数值）
 }
 
 /// <summary>本变体需要的模块 id（与数据层 <c>CharacterContentSet</c> 里声明的字符串一致）。</summary>

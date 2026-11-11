@@ -222,7 +222,7 @@ public sealed class CharacterContentSet
             (StatId.Hp, 120f), (StatId.HpMax, 120f), (StatId.Mana, 80f), (StatId.ManaMax, 80f),
             (StatId.ManaRegenPerSec, 4f), (StatId.Armor, 6f), (StatId.ArmorK, 100f),
             (StatId.MoveSpeed, 5.2f), (StatId.Strength, 5f), (StatId.Dexterity, 6f), (StatId.Luck, 3f),
-            (StatId.CritChance, 0.05f), (StatId.CritMultiplier, 1.75f), (StatId.HurtInvulnTime, 0.6f),
+            (StatId.CritChance, 0.05f), (StatId.CritMultiplier, 1.75f), (StatId.HurtInvulnTime, 0.6f), (StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 0.35f),
         });
         RegisterPack("player_growth_demo", StatLayer.Growth, new (StatId, float)[]
         {
@@ -234,6 +234,9 @@ public sealed class CharacterContentSet
             (StatId.Hp, 40f), (StatId.HpMax, 40f), (StatId.Mana, 0f), (StatId.ManaMax, 0f),
             (StatId.Armor, 2f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 3.4f),
             (StatId.Strength, 3f), (StatId.Dexterity, 3f), (StatId.Luck, 1f), (StatId.HurtInvulnTime, 0.2f),
+            // AI 感知三件（t4）：看得多远 / 反应多慢 / 记住多久。近战哥布林视野短、反应快 = 冲上来就砍。
+            (StatId.AimRange, 6f), (StatId.AiReactionTime, 0.25f),
+            (StatId.AiTargetMemory, 0.3f), (StatId.AiAimHeight, 0.6f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.1f),
         });
 
         RegisterPack("goblin_archer_base", StatLayer.Base, new (StatId, float)[]
@@ -241,6 +244,9 @@ public sealed class CharacterContentSet
             (StatId.Hp, 32f), (StatId.HpMax, 32f), (StatId.Mana, 20f), (StatId.ManaMax, 20f),
             (StatId.Armor, 1f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 3.0f),
             (StatId.Strength, 2f), (StatId.Dexterity, 5f), (StatId.Luck, 1f), (StatId.HurtInvulnTime, 0.2f),
+            // 弓手：视野远（14 = 和 bow_goblin 武器行的射程对齐）、反应稍慢、记得更久（放手对射）。
+            (StatId.AimRange, 14f), (StatId.AiReactionTime, 0.5f),
+            (StatId.AiTargetMemory, 0.6f), (StatId.AiAimHeight, 0.6f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.1f),
         });
 
         RegisterPack("ogre_base", StatLayer.Base, new (StatId, float)[]
@@ -248,6 +254,9 @@ public sealed class CharacterContentSet
             (StatId.Hp, 300f), (StatId.HpMax, 300f), (StatId.Mana, 0f), (StatId.ManaMax, 0f),
             (StatId.Armor, 25f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 2.2f),
             (StatId.Strength, 18f), (StatId.Dexterity, 2f), (StatId.Luck, 0f), (StatId.HurtInvulnTime, 0.3f),
+            // 食人魔：看得近（和 maul_ogre 的 2.2 米近战距离同量级）、反应最慢、瞄准点高。
+            (StatId.AimRange, 3.5f), (StatId.AiReactionTime, 0.7f),
+            (StatId.AiTargetMemory, 0.4f), (StatId.AiAimHeight, 1.4f), (StatId.HitFlashDuration, 0.1f), (StatId.KnockbackResist, 0.75f),
         });
 
         RegisterPack("chosen_base", StatLayer.Base, new (StatId, float)[]
@@ -256,7 +265,7 @@ public sealed class CharacterContentSet
             (StatId.ManaRegenPerSec, 9f), (StatId.Armor, 4f), (StatId.ArmorK, 100f),
             (StatId.MoveSpeed, 4.8f), (StatId.Strength, 4f), (StatId.Dexterity, 7f), (StatId.Luck, 8f),
             (StatId.CritChance, 0.12f), (StatId.CritMultiplier, 2.0f), (StatId.HurtInvulnTime, 0.8f),
-            (StatId.DashSpeedMul, 2.0f), (StatId.DashDuration, 0.2f),
+            (StatId.DashSpeedMul, 2.0f), (StatId.DashDuration, 0.2f), (StatId.HitFlashDuration, 0.2f), (StatId.KnockbackResist, 0.6f),
         });
 
         // ── 怪物/旧角色的技能包（v1 遗留：只有槽位 + 技能 id + 冷却/消耗，没有 Kind）──
@@ -364,7 +373,7 @@ public sealed class CharacterContentSet
             (StatId.MoveAccelTime, 0.12f), (StatId.TurnResponseTime, 0.10f), (StatId.AimRange, 18f),
             (StatId.Strength, 5f), (StatId.Dexterity, 6f), (StatId.Luck, 3f),
             (StatId.CritChance, 0.05f), (StatId.CritMultiplier, 1.75f), (StatId.HurtInvulnTime, 0.6f),
-            (StatId.DashSpeedMul, 2.2f), (StatId.DashDuration, 0.18f),
+            (StatId.DashSpeedMul, 2.2f), (StatId.DashDuration, 0.18f), (StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 0.35f),
         });
         RegisterPack("test_hero_growth", StatLayer.Growth, new (StatId, float)[]
         {
@@ -379,7 +388,7 @@ public sealed class CharacterContentSet
             (StatId.MoveAccelTime, 0.20f), (StatId.TurnResponseTime, 0.18f), (StatId.AimRange, 16f),
             (StatId.Strength, 9f), (StatId.Dexterity, 3f), (StatId.Luck, 2f),
             (StatId.CritChance, 0.03f), (StatId.CritMultiplier, 1.5f), (StatId.HurtInvulnTime, 0.8f),
-            (StatId.DashSpeedMul, 1.8f), (StatId.DashDuration, 0.22f),
+            (StatId.DashSpeedMul, 1.8f), (StatId.DashDuration, 0.22f), (StatId.HitFlashDuration, 0.2f), (StatId.KnockbackResist, 0.75f),
         });
         RegisterPack("test_hero_agile_base", StatLayer.Base, new (StatId, float)[]
         {
@@ -390,7 +399,7 @@ public sealed class CharacterContentSet
             (StatId.MoveAccelTime, 0.06f), (StatId.TurnResponseTime, 0.05f), (StatId.AimRange, 20f),
             (StatId.Strength, 3f), (StatId.Dexterity, 11f), (StatId.Luck, 4f),
             (StatId.CritChance, 0.08f), (StatId.CritMultiplier, 1.6f), (StatId.HurtInvulnTime, 0.4f),
-            (StatId.DashSpeedMul, 2.8f), (StatId.DashDuration, 0.16f),
+            (StatId.DashSpeedMul, 2.8f), (StatId.DashDuration, 0.16f), (StatId.HitFlashDuration, 0.1f), (StatId.KnockbackResist, 0.2f),
         });
         RegisterPack("test_hero_lucky_base", StatLayer.Base, new (StatId, float)[]
         {
@@ -401,7 +410,7 @@ public sealed class CharacterContentSet
             (StatId.MoveAccelTime, 0.12f), (StatId.TurnResponseTime, 0.10f), (StatId.AimRange, 18f),
             (StatId.Strength, 4f), (StatId.Dexterity, 6f), (StatId.Luck, 15f),
             (StatId.CritChance, 0.15f), (StatId.CritMultiplier, 2.0f), (StatId.HurtInvulnTime, 0.6f),
-            (StatId.DashSpeedMul, 2.4f), (StatId.DashDuration, 0.18f),
+            (StatId.DashSpeedMul, 2.4f), (StatId.DashDuration, 0.18f), (StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 0.35f),
         });
         // 元素法师：蓝量与回蓝最高、瞄准距离最远，但血量最低、移速慢 —— 靠技能输出
         RegisterPack("test_hero_elemental_base", StatLayer.Base, new (StatId, float)[]
@@ -413,7 +422,7 @@ public sealed class CharacterContentSet
             (StatId.MoveAccelTime, 0.14f), (StatId.TurnResponseTime, 0.12f), (StatId.AimRange, 26f),
             (StatId.Strength, 2f), (StatId.Dexterity, 5f), (StatId.Luck, 6f),
             (StatId.CritChance, 0.08f), (StatId.CritMultiplier, 1.9f), (StatId.HurtInvulnTime, 0.5f),
-            (StatId.DashSpeedMul, 2.0f), (StatId.DashDuration, 0.20f),
+            (StatId.DashSpeedMul, 2.0f), (StatId.DashDuration, 0.20f), (StatId.HitFlashDuration, 0.12f), (StatId.KnockbackResist, 0.3f),
         });
 
         // ── 新增怪物：两种史莱姆（把怪物补齐到 5 种） ──
@@ -425,6 +434,9 @@ public sealed class CharacterContentSet
             (StatId.Armor, 0f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 2.6f),
             (StatId.Strength, 2f), (StatId.Dexterity, 2f), (StatId.Luck, 1f),
             (StatId.HurtInvulnTime, 0.15f),
+            // AI 感知三件（t4）：史莱姆吐得远但反应慢（"黏糊糊地反应过来"）。
+            (StatId.AimRange, 10f), (StatId.AiReactionTime, 0.6f),
+            (StatId.AiTargetMemory, 0.5f), (StatId.AiAimHeight, 0.4f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.1f),
         });
         // 爆炸史莱姆：血稍厚、更慢，死亡爆散
         RegisterPack("slime_bomb_base", StatLayer.Base, new (StatId, float)[]
@@ -434,17 +446,20 @@ public sealed class CharacterContentSet
             (StatId.Armor, 4f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 2.2f),
             (StatId.Strength, 6f), (StatId.Dexterity, 1f), (StatId.Luck, 0f),
             (StatId.HurtInvulnTime, 0.2f),
+            // 炸弹史莱姆：扔得近、反应最快（"憋好了就扔"）。
+            (StatId.AimRange, 8f), (StatId.AiReactionTime, 0.35f),
+            (StatId.AiTargetMemory, 0.5f), (StatId.AiAimHeight, 0.4f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.15f),
         });
 
         // ── 武器行（WeaponStats 的数据来源） ──
         // 先建武器行：技能包的**左键冷却直接取武器行的 ShotCooldown**（单一真源）。
         // arch-ok: 以下 4 行是 Excel Weapons 表的运行时镜像，逐项与 data/excel/characters.xlsx 一致，
         //          真源是 Excel；由 tools/data_pipeline/gen_characters_xlsx.py 生成并被回归用例钉住。
-        var pistol = new CharacterWeaponSpec("pistol_basic", 2001, 20f, 22f, 24f, 1.5f, 0.05f, 1.0f, 0.10f, 0.15f, 1); // arch-ok: 镜像 Weapons 表
-        var cannon = new CharacterWeaponSpec("cannon_heavy", 2002, 55f, 14f, 26f, 5.0f, 0.00f, 1.00f, 0.22f, 0.42f, 1); // arch-ok: 镜像 Weapons 表
-        var smg = new CharacterWeaponSpec("smg_light", 2003, 8f, 26f, 18f, 4.0f, 0.03f, 1.00f, 0.07f, 0.08f, 1); // arch-ok: 镜像 Weapons 表
-        var ricochet = new CharacterWeaponSpec("ricochet_lucky", 2004, 16f, 20f, 22f, 2.5f, 0.52f, 2.25f, 0.11f, 0.18f, 1); // arch-ok: 镜像 Weapons 表
-        var orbElemental = new CharacterWeaponSpec("orb_elemental", 2005, 12f, 16f, 30f, 3.0f, 0.08f, 1.90f, 0.14f, 0.22f, 1); // arch-ok: 镜像 Weapons 表
+        var pistol = new CharacterWeaponSpec("pistol_basic", 2001, 20f, 22f, 24f, 1.5f, 0.05f, 1.0f, 0.10f, 0.15f, 1, combatWeaponId: "pistol_101"); // arch-ok: 镜像 Weapons 表
+        var cannon = new CharacterWeaponSpec("cannon_heavy", 2002, 55f, 14f, 26f, 5.0f, 0.00f, 1.00f, 0.22f, 0.42f, 1, combatWeaponId: "revolver_103"); // arch-ok: 镜像 Weapons 表
+        var smg = new CharacterWeaponSpec("smg_light", 2003, 8f, 26f, 18f, 4.0f, 0.03f, 1.00f, 0.07f, 0.08f, 1, combatWeaponId: "smg_102"); // arch-ok: 镜像 Weapons 表
+        var ricochet = new CharacterWeaponSpec("ricochet_lucky", 2004, 16f, 20f, 22f, 2.5f, 0.52f, 2.25f, 0.11f, 0.18f, 1, combatWeaponId: "smg_102"); // arch-ok: 镜像 Weapons 表
+        var orbElemental = new CharacterWeaponSpec("orb_elemental", 2005, 12f, 16f, 30f, 3.0f, 0.08f, 1.90f, 0.14f, 0.22f, 1, combatWeaponId: "orb_501"); // arch-ok: 镜像 Weapons 表
         Assemblies.RegisterWeapon(pistol);
         Assemblies.RegisterWeapon(cannon);
         Assemblies.RegisterWeapon(smg);
@@ -664,7 +679,7 @@ public sealed class CharacterContentSet
         //    只按 SkillId 查会让后登记的包覆盖先登记的 —— 静默串味）。
         for (int i = 0; i < rows.Length; i++)
         {
-            _skillRows[rows[i].SkillId] = rows[i];
+            RegisterGlobalSkillRow(rows[i]);
             RegisterSkillRow(loadoutId, rows[i]);
             // 技能包 = 「槽位 → SkillId」映射（宿主工厂按它逐槽组装）。
             RecordLoadoutSlot(loadoutId, rows[i].Slot, rows[i].SkillId);
@@ -731,7 +746,7 @@ public sealed class CharacterContentSet
                 string.Empty, string.Concat("skill_", entries[i].SkillId.ToString()),
                 entries[i].Cooldown, entries[i].Mana,
                 CharacterSkillSpecs.ToSlotNumber(entries[i].Slot));
-            _skillRows[entries[i].SkillId] = placeholder;
+            RegisterGlobalSkillRow(placeholder);
             RegisterSkillRow(loadoutId, placeholder);
 
             // 技能包 = 「槽位 → SkillId」映射（宿主工厂按它逐槽组装）。
@@ -784,23 +799,23 @@ public sealed class CharacterContentSet
         var gruntClub = new CharacterWeaponSpec("club_goblin", 3001, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 6f, bulletSpeed: 0f, rangeMeters: 1.6f, spreadDegrees: 0f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.16f,
-            shotCooldown: 0.9f);
+            shotCooldown: 0.9f, combatWeaponId: "club_401");
         var archerBow = new CharacterWeaponSpec("bow_goblin", 3002, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 9f, bulletSpeed: 16f, rangeMeters: 14f, spreadDegrees: 3f,
             criticalChance: 0.05f, criticalMultiplier: 1.5f, projectileRadius: 0.09f,
-            shotCooldown: 1.4f);
+            shotCooldown: 1.4f, combatWeaponId: "bow_201");
         var ogreMaul = new CharacterWeaponSpec("maul_ogre", 3003, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 22f, bulletSpeed: 0f, rangeMeters: 2.2f, spreadDegrees: 0f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.4f,
-            shotCooldown: 1.8f);
+            shotCooldown: 1.8f, combatWeaponId: "club_401");
         var slimeSpit = new CharacterWeaponSpec("spit_slime", 3004, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 5f, bulletSpeed: 11f, rangeMeters: 9f, spreadDegrees: 6f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.13f,
-            shotCooldown: 1.6f);
+            shotCooldown: 1.6f, combatWeaponId: "smg_102");
         var slimeBomb = new CharacterWeaponSpec("bomb_slime", 3005, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 14f, bulletSpeed: 9f, rangeMeters: 8f, spreadDegrees: 0f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.22f,
-            shotCooldown: 2.2f);
+            shotCooldown: 2.2f, combatWeaponId: "orb_501");
 
         Assemblies.RegisterWeapon(gruntClub);
         Assemblies.RegisterWeapon(archerBow);
@@ -814,11 +829,11 @@ public sealed class CharacterContentSet
         var legacyPistol = new CharacterWeaponSpec("pistol_legacy", 100101, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 18f, bulletSpeed: 22f, rangeMeters: 24f, spreadDegrees: 1.5f,
             criticalChance: 0.05f, criticalMultiplier: 1.75f, projectileRadius: 0.10f,
-            shotCooldown: 0.12f, pelletsPerShot: 1);
+            shotCooldown: 0.12f, pelletsPerShot: 1, combatWeaponId: "pistol_101");
         var chosenOrb = new CharacterWeaponSpec("orb_chosen", 100102, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 14f, bulletSpeed: 18f, rangeMeters: 20f, spreadDegrees: 2f,
             criticalChance: 0.05f, criticalMultiplier: 1.75f, projectileRadius: 0.12f,
-            shotCooldown: 0.16f, pelletsPerShot: 1);
+            shotCooldown: 0.16f, pelletsPerShot: 1, combatWeaponId: "orb_501");
         Assemblies.RegisterWeapon(legacyPistol);
         Assemblies.RegisterWeapon(chosenOrb);
 
@@ -861,6 +876,54 @@ public sealed class CharacterContentSet
     /// </summary>
     /// <param name="definitionId">角色定义 id，如 <c>goblin_archer</c> / <c>test_hero</c>。</param>
     /// <returns>武器行；该角色没配武器（或不认识这个 id）返回 <c>null</c>。</returns>
+    /// <summary>
+    /// 构建「characters 武器行 id → combat 武器行 id」的关联表（来自 <c>Weapons.CombatWeaponId</c> 列）。
+    /// <para>
+    /// <b>为什么需要它</b>：<c>combat.xlsx/Weapons</c>（8 行）与 <c>characters.xlsx/Weapons</c>（11+ 行）
+    /// **零重叠** —— 技能行里写的是后者（如 <c>pistol_basic</c>），而运行期武器数值的唯一真源是前者。
+    /// 这一列就是两表之间的唯一关联键（ARCH §26.9-3）。
+    /// </para>
+    /// <para>
+    /// 只登记 <see cref="CharacterWeaponSpec.CombatWeaponId"/> 非空的行；空 = 该武器本轮还没有
+    /// combat 对应行（允许，运行期会明确失败而不是编造数值）。
+    /// </para>
+    /// </summary>
+    public IReadOnlyDictionary<string, string> BuildCombatWeaponIdMap()
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        IReadOnlyList<CharacterWeaponSpec> weapons = AllWeaponSpecs();
+        for (int i = 0; i < weapons.Count; i++)
+        {
+            CharacterWeaponSpec weapon = weapons[i];
+            if (!string.IsNullOrEmpty(weapon.CombatWeaponId))
+            {
+                map[weapon.Id] = weapon.CombatWeaponId;
+            }
+        }
+        return map;
+    }
+
+    /// <summary>本内容集登记过的全部武器行（去重；诊断与关联表构建用）。</summary>
+    private IReadOnlyList<CharacterWeaponSpec> AllWeaponSpecs()
+    {
+        var seen = new Dictionary<string, CharacterWeaponSpec>(StringComparer.Ordinal);
+        foreach (CharacterAssemblyOf<SkillLoadout> assembly in Assemblies.Assemblies)
+        {
+            if (assembly.Weapon is not null)
+            {
+                seen[assembly.Weapon.Id] = assembly.Weapon;
+            }
+        }
+        foreach (KeyValuePair<string, CharacterWeaponSpec> pair in _actorWeapons)
+        {
+            if (pair.Value is not null)
+            {
+                seen[pair.Value.Id] = pair.Value;
+            }
+        }
+        return new List<CharacterWeaponSpec>(seen.Values);
+    }
+
     public CharacterWeaponSpec? WeaponOfActor(string definitionId)
     {
         if (string.IsNullOrEmpty(definitionId))
@@ -1011,13 +1074,60 @@ public sealed class CharacterContentSet
             return null;
         }
 
-        // 包级行优先（同一个 SkillId 可以被多个包共享，但它们的武器/子弹可以不同）；
-        // 找不到再退回"按 SkillId 全局登记"的旧口径，保证 `RegisterLoadout` 建的占位行仍可查。
+        // 包级行优先（同一个 SkillId 可以被多个包共享，但它们的武器/子弹可以不同）。
+        // ★ 2026-11-11（reviewer D3 预检）：这里**不再**静默退回"按 SkillId 全局登记"的旧口径。
+        //   全局字典对共享 SkillId 持的是「最后写入者」，与任何真实包都可能无关
+        //   （实测：1102 被 slime 的占位行盖掉，而 goblin_kit 的真开火行只写了包级）。
+        //   以前退回全局 → 拿到别的包的武器/子弹，不报错不计数；现在改为：返回 null + 记一条可断言的警告。
         if (_loadoutRows.TryGetValue(LoadoutSlotKey(loadoutId, slotNumber), out CharacterSkillSpec row))
         {
             return row;
         }
-        return _skillRows.TryGetValue(skillId, out CharacterSkillSpec fallback) ? fallback : null;
+
+        // 去重 + 计数（reviewer 2026-11-11 指出：Warnings 是 List，若本方法进每帧路径会无限增长）。
+        // 键取「包#槽位」，同一处只记一次；计数供用例断言"合法内容下恒为 0"（比字符串匹配稳）。
+        ContentIssueCount++;
+        if (_reportedLoadoutGaps.Add(LoadoutSlotKey(loadoutId, slotNumber)))
+        {
+            _warnings.Add(string.Concat(
+                "技能包 '", loadoutId, "' 的槽位 ", slotNumber.ToString(), "（技能 ", skillId.ToString(),
+                "）只有全局行、没有包级行：SkillRowOf 返回 null，宿主会把它当空槽。",
+                "同一 SkillId 被多个包共享时，全局行可能是别的包的内容。"));
+        }
+        return null;
+    }
+
+    /// <summary>已报过的「缺包级行」位置（去重，避免热路径重复增长 <see cref="Warnings"/>）。</summary>
+    private readonly HashSet<string> _reportedLoadoutGaps = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 内容问题累计计数（**可断言**，reviewer D3）：目前统计「按包查技能行却缺包级行」这一类。
+    /// 合法内容下恒为 0；用例直接读它，不再靠字符串匹配 <see cref="Warnings"/>。
+    /// </summary>
+    public int ContentIssueCount { get; private set; }
+
+    /// <summary>
+    /// 全局技能行的登记（键 = SkillId）。**不是唯一依赖**：共享 SkillId 时以最后写入者为准，
+    /// 因此任何按包查询都必须走 <see cref="SkillRowOf"/>（包级行优先）。
+    /// <para>
+    /// <b>优先级</b>：真行（Kind != data）不许被占位行（Kind == data）盖回 —— 与 <see cref="RegisterSkillRow"/>
+    /// 同一条纪律。否则 `BuildMonsterKits` 这类"先写骨架"的路径跑在后面时，会把全局行抹成 data。
+    /// </para>
+    /// <para>
+    /// <b>为什么这里不记警告</b>：SkillId 被多个包共享是**既有设计**（1001 冲刺 / 1102 近战 / 1104 重砸 等号段
+    /// 本来就跨角色复用），共享本身不是数据错误；真正需要可见的是「某个包缺包级行」那一种，
+    /// 由 <see cref="SkillRowOf"/> 记警告。这里记的话会让 <c>Warnings</c> 常驻噪声，淹没真正的错误。
+    /// </para>
+    /// </summary>
+    private void RegisterGlobalSkillRow(in CharacterSkillSpec row)
+    {
+        if (_skillRows.TryGetValue(row.SkillId, out CharacterSkillSpec existing)
+            && existing.Kind != CharacterSkillSpec.KindData
+            && row.Kind == CharacterSkillSpec.KindData)
+        {
+            return;
+        }
+        _skillRows[row.SkillId] = row;
     }
 
     /// <summary>把一行技能数据登记到「技能包 + 槽位」上（真开火行与占位行都走这里）。</summary>

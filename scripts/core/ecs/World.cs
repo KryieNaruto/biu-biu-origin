@@ -737,7 +737,40 @@ public sealed class World : IDisposable
         return archetype >= 0;
     }
 
-    /// <summary>把实体的槽位索引改到新位置（swap-remove / 迁移后由 Archetype 调用）。</summary>
+    /// <summary>
+    /// 尝试按**实体号 Index** 取回当前版（含 generation）的实体；不存在返回 false。
+    /// <para>
+    /// <b>为什么需要它</b>：<see cref="Entity"/> 的相等比较含 generation（同一槽位复用后会变），
+    /// 而若干契约只传递 Index（<c>IIntentSource.Poll(int actorId)</c>、
+    /// <c>ISkillContext.StatsOf(int actorId)</c>）。这些地方要拿 Entity 做字典键或调
+    /// <see cref="IsAlive"/> 时，必须先把 generation 补齐 —— 否则会得到一个"永远查不到"的过期号，
+    /// 症状是沉默的（AI 找不到自己、属性读不到），不会抛异常。
+    /// </para>
+    /// <para>
+    /// 与 <see cref="IsAlive"/> 的关系：本方法返回的实体一定满足 <c>IsAlive == true</c>，
+    /// 因此调用方拿到之后仍应把它的组件当作"本帧有效"来处理。
+    /// </para>
+    /// </summary>
+    public bool TryGetEntity(int index, out Entity entity)
+    {
+        if ((uint)index >= (uint)_index.SlotCapacity)
+        {
+            entity = Entity.None;
+            return false;
+        }
+        int generation = _index.GenerationAt(index);
+        if (generation <= 0 || !_index.IsAlive(index, generation))
+        {
+            entity = Entity.None;
+            return false;
+        }
+        entity = new Entity(index, generation);
+        return true;
+    }
+
+    /// <summary>
+    /// 把实体的槽位索引改到新位置（swap-remove / 迁移后由 Archetype 调用）。
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void SetEntityLocation(Entity entity, int archetype, int chunk, int slot)
     {

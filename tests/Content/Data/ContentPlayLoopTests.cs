@@ -71,7 +71,7 @@ public sealed class ContentPlayLoopTests
 
         Assert.IsTrue(rig.World.IsAlive(produced), "产物必须真的落地到世界里。");
         Assert.IsTrue(rig.World.Has<Hurtbox>(produced), "武器射出的怪物必须是可被命中检测看见的角色实体。");
-        Assert.IsFalse(rig.World.Has<ProjectileState>(produced), "走造人分支时不该带子弹组件（否则会像子弹一样被判飞行/到期）。");
+        Assert.IsFalse(rig.World.Has<ProjectileMotion>(produced), "走造人分支时不该带弹道运动学（否则会像子弹一样被判飞行/到期）。");
     }
 
     /// <summary>
@@ -113,16 +113,10 @@ public sealed class ContentPlayLoopTests
         Assert.IsTrue(rig.Factory.TryCast(in request, out Entity firstBolt), "第一段子弹应铸造成功。");
         rig.World.Commands.Flush();
         Assert.IsTrue(rig.World.IsAlive(firstBolt), "第一段子弹必须落地。");
-        Assert.IsTrue(rig.World.Has<ProjectileState>(firstBolt), "武器射出的应是子弹实体（带 ProjectileState）。");
+        Assert.IsTrue(rig.World.Has<ProjectileMotion>(firstBolt), "武器射出的应是会飞的子弹实体（带 ProjectileMotion）。");
 
         // 第二段：让 arrow_202 到期，派生 OnExpireProjectile 指定的那颗。
-        var arrowState = new ProjectileState
-        {
-            ContractSlot = arrowSlot,
-            Source = Entity.None,
-            Lifetime = 0f,
-            ChainDepth = 0,
-        };
+        var arrowState = new ProjectileMotion { ChainDepth = 0 };
 
         Assert.IsTrue(rig.Factory.TrySpawnDeath(
             arrow,
@@ -130,18 +124,21 @@ public sealed class ContentPlayLoopTests
             direction: NVector3.UnitX,
             team: TeamId.Player,
             state: in arrowState,
+            source: Entity.None,
+            sourceWeapon: Entity.None,
             produced: out Entity second), "到期应派生第二段子弹。");
         rig.World.Commands.Flush();
 
         Assert.IsTrue(rig.World.IsAlive(second), "派生出的第二段必须真的落地。");
-        ref ProjectileState secondState = ref rig.World.Get<ProjectileState>(second);
+        ContentSlot secondSlot = rig.World.Get<ContentSlot>(second);
+        ProjectileMotion secondMotion = rig.World.Get<ProjectileMotion>(second);
 
         // 第二段的契约必须就是 OnExpireProjectile 指定的那颗（在真表里是 bullet_201 → proj_bullet_201）。
         string expectedDef = arrow.OnExpireProjectile.Id;
-        string actualDef = set.Index.ProjectileIdOf(secondState.ContractSlot);
+        string actualDef = set.Index.ProjectileIdOf(secondSlot.ContractSlot);
         Assert.AreEqual(expectedDef, actualDef,
             "第二段子弹的契约应是 OnExpireProjectile 指定的 '" + expectedDef + "'，实际 '" + actualDef + "'。");
-        Assert.AreEqual(arrowState.ChainDepth + 1, secondState.ChainDepth, "派生时链深必须 +1（递归边界）。");
+        Assert.AreEqual(arrowState.ChainDepth + 1, secondMotion.ChainDepth, "派生时链深必须 +1（递归边界）。");
     }
 
     /// <summary>
@@ -163,13 +160,7 @@ public sealed class ContentPlayLoopTests
         Assert.IsFalse(bomb.OnExpireActor.IsEmpty, "bullet_301 的 OnExpireActor 非空（子弹变成怪物）。");
 
         var rig = BuildRig(set);
-        var state = new ProjectileState
-        {
-            ContractSlot = bombSlot,
-            Source = Entity.None,
-            Lifetime = 0f,
-            ChainDepth = 0,
-        };
+        var state = new ProjectileMotion { ChainDepth = 0 };
 
         Assert.IsTrue(rig.Factory.TrySpawnDeath(
             bomb,
@@ -177,12 +168,14 @@ public sealed class ContentPlayLoopTests
             direction: NVector3.UnitX,
             team: TeamId.Enemy,
             state: in state,
+            source: Entity.None,
+            sourceWeapon: Entity.None,
             produced: out Entity spawned), "到期应派生出怪物实体。");
         rig.World.Commands.Flush();
 
         Assert.IsTrue(rig.World.IsAlive(spawned), "派生出的怪物必须落地。");
         Assert.IsTrue(rig.World.Has<Hurtbox>(spawned), "子弹变成的怪物必须是个角色（可被命中）。");
-        Assert.IsFalse(rig.World.Has<ProjectileState>(spawned), "变成怪物后不该带子弹组件。");
+        Assert.IsFalse(rig.World.Has<ProjectileMotion>(spawned), "变成怪物后不该带弹道运动学。");
     }
 
     /// <summary>

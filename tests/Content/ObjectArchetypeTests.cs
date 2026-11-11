@@ -215,7 +215,7 @@ namespace BiuBiuOrigin.Tests.Content
             id: 201,
             defId: "bullet_pistol",
             objectDefId: 0,
-            motion: ProjectileMotion.Straight,
+            motion: ProjectileMotionKind.Straight,
             hitPolicy: ProjectileHitPolicy.Single,
             onExpire: ProjectileDeath.SpawnEffect,
             speed: ValueSet.From(ValueRef.OfWeaponStat(StatId.WeaponProjectileSpeed, percent: false, a: 20f)),

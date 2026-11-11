@@ -129,46 +129,68 @@ public sealed class SpawnDirectorSystem : SystemBase
             Scale = new NVector3(scale, scale, scale),
         };
         Velocity vel = new Velocity { Linear = velocity, Angular = NVector3.Zero };
-        Lifetime life = new Lifetime { Remaining = _settings.LifetimeSeconds, Duration = _settings.LifetimeSeconds };
-        Team team = new Team { Value = projectileTeam };
-        Projectile projectile = new Projectile
+        // ★ 2026-11-11（ARCH §26.5）：子弹契约收敛为「伤害快照 / 运动学 / 寿命 / 判定形状」四件 + 产出记录。
+        //   冒烟子弹由场景机关发射、不参与结算：伤害快照给 0，来源武器 = -1（非武器产出哨兵）。
+        DamageProfile damageProfile = new DamageProfile
         {
-            // 无射手：冒烟子弹由场景机关发射，不属于任何实体。HitDetectionSystem 的「自己不打自己」
-            // 判据是 (槽位号, 世代号) 同时相等，这两个哨兵值永远匹配不上真实实体，因此不会误伤/误放行。
-            ShooterIndex = Entity.None.Index,
-            ShooterGeneration = Entity.None.Generation,
-            Team = projectileTeam,
-            // 伤害：冒烟子弹不参与对角色结算（没有 Hurtbox 目标时命中检测直接跳过），
-            // 这里只填"不产生结算"的零值，不给它编一个玩法数值。
-            Damage = 0f,
-            // 判定半径：沿用冒烟场景既有的池化尺寸 —— ProjectileScale 是这颗子弹的"视觉直径缩放"，
-            // 它的实际模型约为 1 米，因此半径 = 缩放的一半，跟视觉体积对得上。
-            // arch-ok: 由 Resource 的 ProjectileScale 派生，不是硬编码玩法数值（Excel 落地后改读 Def 的 CollisionRadius）
-            Radius = scale * SampleRadiusRatio,
-            Speed = speed,
-            // 射程：0 = 不看射程，只靠 Lifetime 兜底（与 ProjectileSystem 的约定一致），
-            // 冒烟的模型就是"飞到寿命结束"，所以不给它编一个射程数值。
-            RangeMeters = 0f,
+            Amount = 0f,
             Critical = false,
-            WeaponId = 0,
-            DamageType = DamageType.Kinetic,
-            Traveled = 0f,
-            Spent = false,
+            CriticalMultiplier = 1f, // arch-ok: "不暴击"的中性倍率（冒烟子弹不掷暴击）
+            Type = DamageType.Kinetic,
+            SourceWeaponSlot = DamageProfile.NoSourceWeapon,
+            SourceWeapon = Entity.None,
+            Knockback = 0f,
         };
+        // arch-ok: 由 Resource 的 ProjectileScale 派生，不是硬编码玩法数值（Excel 落地后改读 Def 的 CollisionRadius）
+        float hitRadius = scale * SampleRadiusRatio;
+        Hurtbox hurtbox = new Hurtbox { Radius = hitRadius, Height = 0f };
+        ProjectileMotion motion = new ProjectileMotion
+        {
+            Mode = Game.Core.Content.ProjectileMotionKind.Straight,
+            BaseSpeed = speed,
+            // 射程：0 = 不看射程，只靠寿命兜底；冒烟的模型就是"飞到寿命结束"。
+            RangeMeters = 0f,
+            Traveled = 0f,
+            Gravity = 0f,
+            HomingTurnDegrees = 0f,
+            LaunchDirection = velocity / speed,
+            Age = 0f,
+            PierceLeft = 0,
+            BounceLeft = 0,
+            ChainDepth = 0,
+        };
+        Lifespan life = new Lifespan
+        {
+            RemainingSeconds = _settings.LifetimeSeconds,
+            TotalSeconds = _settings.LifetimeSeconds,
+            ExpireCause = DeathCause.Expired,
+        };
+        Team team = new Team { Value = projectileTeam };
         View view = new View { Slot = 0, Kind = 0, Dirty = false };
+
+        // 一次性按完整原型预留（见下方注释：先 Create<T> 再 Set 会白迁移一次）。
+        Entity entity = World.Commands.CreateDeferred(ViewModel.Components(World));
+        World.Commands.Set(entity, damageProfile);
+        World.Commands.Set(entity, motion);
+        World.Commands.Set(entity, hurtbox);
+        World.Commands.Set(entity, transform);
+        World.Commands.Set(entity, vel);
+        World.Commands.Set(entity, life);
+        World.Commands.Set(entity, team);
+        World.Commands.Set(entity, view);
+        World.Commands.Set(entity, new SpawnTrace
+        {
+            Capabilities = Capability.Bullet,
+            Reason = SpawnReason.Placed,
+            SpawnStep = 0,
+            Source = Entity.None,
+        });
 
         // 走命令缓冲：世界结构在 Flush 阶段才变（J5）。
         //
         // 先 CreateDeferred 定号，再逐个 Set 补初值。为什么不用单组件的 World.Commands.Create<T>：
         // 那会先把实体放进「只有 T 一个组件」的原型，后续 Set 追加组件要触发一次迁移——
         // 每生成一颗子弹白迁移一次，还多建一个原型。这里一次性按完整原型预留，Set 只是原地写值。
-        Entity entity = World.Commands.CreateDeferred(ViewModel.Components(World));
-        World.Commands.Set(entity, projectile);
-        World.Commands.Set(entity, transform);
-        World.Commands.Set(entity, vel);
-        World.Commands.Set(entity, life);
-        World.Commands.Set(entity, team);
-        World.Commands.Set(entity, view);
 
         LastSpawned++;
     }

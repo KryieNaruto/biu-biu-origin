@@ -478,6 +478,24 @@ public sealed class CharacterWeaponSpec
     /// <summary>每次射击的弹丸数（1 = 单发；&gt;1 = 霰弹/多弹丸）。</summary>
     public int PelletsPerShot { get; }
 
+    /// <summary>
+    /// <b>combat 武器行 id</b>（指向 <c>combat.xlsx/Weapons.Id</c>，如 <c>pistol_101</c>）。
+    /// <para>
+    /// <b>这是运行期武器数值的唯一入口</b>：本类里的 <see cref="Damage"/> / <see cref="BulletSpeed"/> /
+    /// <see cref="RangeMeters"/> / <see cref="SpreadDegrees"/> / <see cref="CriticalChance"/> /
+    /// <see cref="CriticalMultiplier"/> / <see cref="ProjectileRadius"/> 七个字段**当前没有运行期读取方**
+    /// （ARCH §26.9-3 已登记为债务），开火时真正用的是这一列指向的那条 <c>WeaponContract</c>。
+    /// </para>
+    /// <para>
+    /// ⚠️ <b>注意指向的是「武器行」不是「物件行」</b>：<c>WeaponContract</c> 走
+    /// <c>combat.xlsx/Weapons.Id</c>，而 <c>ProjectileContract</c> 走 <c>combat.xlsx/Objects.Id</c>。
+    /// 两处取值恰好可能相同（<c>pistol_101</c> 既是武器行 id 也是物件 id），光看数据分辨不出来，
+    /// 改这一列时务必对照 <c>Weapons</c> 表而不是 <c>Objects</c> 表。
+    /// </para>
+    /// <para>空串 = 该武器本轮还没有 combat 对应行（允许）；此时开火会明确失败，不静默打 0 伤害。</para>
+    /// </summary>
+    public string CombatWeaponId { get; }
+
     /// <summary>构造（全部字段来自数据表一行）。</summary>
     public CharacterWeaponSpec(
         string id,
@@ -490,7 +508,8 @@ public sealed class CharacterWeaponSpec
         float criticalMultiplier,
         float projectileRadius,
         float shotCooldown,
-        int pelletsPerShot = 1)
+        int pelletsPerShot = 1,
+        string combatWeaponId = "")
     {
         if (string.IsNullOrEmpty(id))
         {
@@ -507,6 +526,7 @@ public sealed class CharacterWeaponSpec
         ProjectileRadius = projectileRadius;
         ShotCooldown = shotCooldown;
         PelletsPerShot = pelletsPerShot;
+        CombatWeaponId = combatWeaponId ?? string.Empty;
     }
 
     /// <inheritdoc />

@@ -176,6 +176,11 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
                 loadout.StartCooldown(requested);
             }
             state[i].CastThisFrame = true;
+
+            // 成功也可能带"原因"：近战施放成立但没有弹道（SkillCastResult.Melee）。
+            // 这不是拒绝 —— 冷却已起、施放已计数 —— 但 HUD/日志必须能区分
+            // 「这枪是近战」与「这枪坏了」（后者走上面的 !result.Success 分支）。
+            state[i].LastFailure = result.Failure;
             CastCount++;
         }
     }

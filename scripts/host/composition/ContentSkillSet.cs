@@ -37,8 +37,16 @@ public sealed class ContentSkillSet
     public ISkillFactory Factory { get; }
 
     /// <summary>构造。</summary>
-    /// <param name="factory">技能工厂；null → 默认工厂。</param>
-    public ContentSkillSet(ISkillFactory? factory = null) => Factory = factory ?? new ContentSkillFactory();
+    /// <param name="factory">
+    /// 技能工厂（**必需**）。搬迁前这里是 <c>null ⇒ new ContentSkillFactory()</c> 的兜底，
+    /// 但新工厂需要 <see cref="IWeaponContractSource"/>（武器数值的唯一真源），
+    /// 而"没注入就自己 new 一个"等于让调用方以为"没配也能跑" —— 运行期只会打出 0 伤害的子弹。
+    /// 所以这里改成必需依赖：缺了在构造期就炸（captain 裁定 b）。
+    /// </param>
+    public ContentSkillSet(ISkillFactory factory)
+    {
+        Factory = factory ?? throw new ArgumentNullException(nameof(factory));
+    }
 
     /// <summary>
     /// 按「技能包 id + 槽位表」建一个真技能包。
@@ -76,7 +84,11 @@ public sealed class ContentSkillSet
                 row.ProjectileId,
                 row.CooldownSeconds,
                 row.ManaCost,
-                slot);
+                slot,
+                // ★ 2026-11-11（captain 裁定 b）：把"哪把枪"一并交给工厂。
+                //   ProjectileId 是**子弹外观 id**，不是武器行 id —— 两者都是 string，
+                //   传反了编译期毫无报错（本仓历史上真正出过这个手误）。
+                row.WeaponId);
             if (skill is NullSkill)
             {
                 // 未知种类：照样占住槽位（冷却/法力语义完整），但要能被看见。

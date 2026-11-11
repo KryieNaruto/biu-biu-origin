@@ -143,6 +143,8 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("ProjectileRadius", "float", "子弹半径", "米"),
         ("ShotCooldown", "float", "射击间隔", "秒"),
         ("PelletsPerShot", "int", "每次弹丸数", ">=1"),
+        ("CombatWeaponId", "string", "combat武器行",
+         "指向 combat.xlsx/Weapons.Id；运行期武器数值的唯一真源。非空时必须命中该表（外键闭合检查）"),
     ],
 }
 
@@ -215,35 +217,60 @@ def family_tier(family: str) -> str:
         return "Logic"
     return ""
 
-# StatId 全名集 + 数值。必须与 scripts/core/StatId.cs 一致（另一位队友在该文件里加
-# Weapon* / Projectile* 号段）。新增属性时**两处都要加**：StatId.cs 与本文件。
-STAT_ID_VALUES: "dict[str, int]" = {
-    # [1..99] 生存
-    "Hp": 1, "HpMax": 2, "ArmorFlat": 4, "HurtInvulnTime": 8,
-    # [100..199] 移动
-    "MoveSpeed": 100, "MoveSpeedMul": 101,
-    # [200..299] 攻击
-    "Damage": 200, "DamageMul": 201, "CritChance": 202, "CritMultiplier": 203,
-    # [900..999] 预留
-    "Reserved900": 900,
-    # [1000+] 角色抽象（已在 StatId.cs）
-    "Mana": 1000, "ManaMax": 1001, "ManaRegenPerSec": 1002, "Armor": 1003, "ArmorK": 1004,
-    "Strength": 1010, "Dexterity": 1011, "Luck": 1012,
-    "StrengthMul": 1013, "DexterityMul": 1014, "LuckMul": 1015,
-    "Stamina": 1020, "StaminaMax": 1021, "StaminaRegenPerSec": 1022,
-    # hero-1：手感三项（加速度 / 转身 / 瞄准距离），与 StatId.cs 1023~1025 逐项一致
-    "MoveAccelTime": 1023, "TurnResponseTime": 1024, "AimRange": 1025,
-    # [1030..] 武器号段（本任务新增）
-    "WeaponFireRate": 1030, "WeaponDamage": 1031, "WeaponProjectileSpeed": 1032,
-    "WeaponProjectileCount": 1033, "WeaponSpread": 1034, "WeaponRange": 1035,
-    "WeaponPierce": 1036, "WeaponKnockback": 1037, "WeaponRecoil": 1038,
-    "WeaponChargeTime": 1039, "WeaponCritChance": 1040, "WeaponCritMultiplier": 1041,
-    # [1050..] 弹体号段（本任务新增）
-    "ProjectileLifeTime": 1050, "ProjectileRadius": 1051, "ProjectileBounce": 1052,
-    "ProjectileHomingSpeed": 1053, "ProjectileGravity": 1054,
-    # [1055..] 冲刺号段（dash-skill，与 StatId.cs 1055/1056 逐项一致）
-    "DashSpeedMul": 1055, "DashDuration": 1056,
-}
+# ── StatId 全名集 + 数值：**从 StatId.cs 解析，不再手抄** ──────────────────
+# 历史教训（t5）：这张表原是手抄的副本，StatId.cs 每加一个成员就得记得在这里补一行。
+# 事实上漏过两次 —— HitFlashDuration(1057) 先加进 StatId.cs 却没登记，于是它成了
+# 「表里写不了、代码却在读」的死列（红线 13），直到真往表里填才暴露；KnockbackResist(1061)
+# 则是加进代码的同一刻又漏了一次。**两份手写清单永远会漂移**，所以改成从 C# 真源解析。
+#
+# 为什么解析 C# 而不是让 C# 生成一份 json：校验器的唯一职责是「拒绝不合规的数据」，
+# 它必须能独立运行、不依赖先跑构建；一旦依赖生成物，忘了重新生成就会拿旧清单校验新表，
+# 那正是漂移换了个地方复发。解析源码则永远读的是当前真源，且不需要额外产物与维护成本。
+#
+# 解析规则只认「枚举体里的 名字 = 字面量」这一种形状（含尾随逗号）。
+# 这是刻意的：StatId.cs 里没有任何计算式成员，若将来出现，本解析会直接抛错而不是猜。
+_STAT_ID_CS = PIPELINE_DIR.parent.parent / "scripts" / "core" / "StatId.cs"
+
+_STAT_ENUM_RE = re.compile(r"public\s+enum\s+StatId\s*:\s*ushort\s*\{(.*?)\n\}", re.DOTALL)
+_STAT_MEMBER_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?\d+)\s*,?\s*$", re.MULTILINE)
+
+
+def _load_stat_id_values(cs_path: Path = _STAT_ID_CS) -> "dict[str, int]":
+    """从 ``scripts/core/StatId.cs`` 解析出 ``{成员名: 数值}``。
+
+    只取 ``StatId`` 这个枚举体（``StatIdRanges`` 里的号段常量不是属性 id，必须排除）。
+    ``None`` 是哨兵（0 = 无属性），**不登记** —— 表里写 ``stat:None`` 永远是错误。
+    """
+    if not cs_path.is_file():
+        raise SystemExit(
+            "FATAL: 找不到 StatId 真源 " + str(cs_path) + "\n"
+            "       校验器不再手抄 StatId 清单，必须能读到 scripts/core/StatId.cs。")
+    body = cs_path.read_text(encoding="utf-8-sig")
+    enum_match = _STAT_ENUM_RE.search(body)
+    if enum_match is None:
+        raise SystemExit(
+            "FATAL: 在 " + str(cs_path) + " 里没找到 `public enum StatId : ushort { ... }`。\n"
+            "       若枚举声明形状变了，请同步更新 _STAT_ENUM_RE / _STAT_MEMBER_RE。")
+
+    values: "dict[str, int]" = {}
+    for name, raw in _STAT_MEMBER_RE.findall(enum_match.group(1)):
+        if name == "None":
+            continue  # 哨兵，不是可配置属性
+        value = int(raw)
+        if value in values.values():
+            raise SystemExit(
+                "FATAL: StatId.cs 里数值 " + str(value) + " 被两个成员占用（" + name + " 与其前一个）。\n"
+                "       同一数值两个名字会让数值包静默串值。")
+        values[name] = value
+
+    if not values:
+        raise SystemExit(
+            "FATAL: 从 " + str(cs_path) + " 解析出的 StatId 成员为空。\n"
+            "       这几乎一定是解析规则与源码形状不匹配，不要放行（空清单会让所有 stat: 引用静默通过）。")
+    return values
+
+
+STAT_ID_VALUES: "dict[str, int]" = _load_stat_id_values()
 STAT_IDS = set(STAT_ID_VALUES)
 
 RULE_LITERAL_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
@@ -1352,6 +1379,51 @@ def validate_statpacks(report: Report, t: Table, packs: "dict[str, dict[str, set
             packs.setdefault(pid, {}).setdefault(layer, set()).add(stat)
 
 
+# ★ 2026-11-11（t5 怪物受击构型）：受击反馈「成组三件套」。
+#
+# 为什么必须在建表期卡「要么都有、要么都没有」：
+# 运行期 `ActorAssemblySystem` 对这三个字段一律 `stats.Get(...)` 无兜底地读，
+# 而 `IReadOnlyStatView.Get` 对**未配置的属性返回 0**。偏偏 0 在这三个字段上都是**合法取值**：
+#   · HurtInvulnTime = 0    → 受击后不无敌（连击型玩法会用到）
+#   · HitFlashDuration = 0  → 这只怪不闪白
+#   · KnockbackResist = 0   → 完整承受击退（一打就飞）
+# 于是「没配」与「配成 0」在运行期**完全同义**（红线 15）。游戏里的表现不是报错，而是
+# 「闪白从来没有出现过」「击退从来没有生效过」——本项目实测就是这么躺了两轮没人发现。
+# 校验器是唯一能在"改了哪行 Excel"还近的时候把这件事说清楚的地方。
+HURT_FEEDBACK_GROUP = ("HurtInvulnTime", "HitFlashDuration", "KnockbackResist")
+
+
+def validate_hurt_feedback_group(report: Report, t: Table, packs: "dict[str, dict[str, set[str]]]") -> None:
+    """受击反馈三件套成组存在性检查（任意一层出现其一，就必须三件齐全）。
+
+    只看**有 HurtInvulnTime 的包**作为触发器：这三个字段里只有它是搬迁前就有的，
+    历史包天然带上它；另外两个是 t5 新增的。要求"有旧的就必须有新的"，
+    才能保证老包不会因为"忘了补新列"而静默退化成 0。
+
+    行号取该包第一次出现 HurtInvulnTime 的那一行，方便直接跳到表里改。
+    """
+    first_row: "dict[str, int]" = {}
+    for row, cells in t.rows:
+        pid = _s(cells[0])
+        if pid and _s(t.cell(cells, "StatId")) == "HurtInvulnTime":
+            first_row.setdefault(pid, row)
+
+    for pid, row in first_row.items():
+        present = set()
+        for stats in packs.get(pid, {}).values():
+            present |= stats
+        missing = [s for s in HURT_FEEDBACK_GROUP if s not in present]
+        if missing:
+            report.cell(t.file, t.name, row, t.col("StatId"), pid, "StatId",
+                        f"数值包「{pid}」配了 HurtInvulnTime，却缺少 {('、'.join(missing))} —— "
+                        f"受击反馈三件套（{'、'.join(HURT_FEEDBACK_GROUP)}）必须成组存在。"
+                        f"缺的那个在运行期会被读成 0，而 0 在这三个字段上都是合法取值，"
+                        f"于是「没配」与「配成 0」不可区分（红线 15），表现是"
+                        f"「闪白/击退从未生效」且不报任何错")
+        else:
+            report.ok()
+
+
 def validate_camera_packs(report: Report, t: Table) -> None:
     """CameraPacks：Id 唯一 / FollowRatePerSecond > 0 / LookAheadRatio >= 0 / LookAheadMaxMeters >= 0。
 
@@ -1501,6 +1573,23 @@ def validate_skillloads(report: Report, t: Table, loadouts: "dict[str, set[str]]
 
 def _tag_list(v) -> "list[str]":
     return [s.strip() for s in _s(v).split(",") if s.strip()]
+
+
+def check_character_weapon_combat_ref(report: Report, w_t: Table,
+                                      combat_weapon_ids: "set[str]") -> None:
+    """characters.xlsx/Weapons.CombatWeaponId 的外键闭合。
+
+    运行期武器数值的唯一真源是 combat.xlsx/Weapons；本列说明"这张表的武器行指向 combat 的哪一行"。
+    非空时必须命中 combat 的 Id —— 查不到就是断链（运行期会抛 ContentException），
+    必须在建表期报出来，而不是等到开火时表现为"打了没反应"。
+    空值 = 该武器本轮尚无 combat 对应行（允许），但非空的行必须全部闭合。
+    """
+    for row, cells in w_t.rows:
+        key = _s(cells[0])
+        if not key:
+            continue
+        as_ref(report, w_t, row, "CombatWeaponId", key,
+               t_cell(w_t, cells, "CombatWeaponId"), combat_weapon_ids, "combat.xlsx/Weapons")
 
 
 def check_object_refs(report: Report, obj_t: Table, weapon_ids: "set[str]",
@@ -2077,12 +2166,16 @@ def main(argv: "list[str]") -> int:
     # v4 结构表：read_sheet 已覆盖「列集合 + 类型 + 枚举」，这里再确认 Id 合法
     chars_vp_t = None
     chars_cam_t = None
+    chars_w_t = None
     for name in ("Assemblies", "VariantAssembly", "VisualPacks", "CameraPacks", "InputPacks", "Weapons"):
         v4_t = read_sheet(report, chars_path, name, CHARACTERS_COLUMNS[name])
         if v4_t is not None:
             # VisualPacks 在下面单独走 validate_visual_packs（要查磁盘存在性 + Scale/TintHex）
             if name == "VisualPacks":
                 chars_vp_t = v4_t
+            elif name == "Weapons":
+                chars_w_t = v4_t
+                validate_structure_only(report, v4_t)
             elif name == "CameraPacks":
                 # 镜头包除结构外还有手感参数的量纲约束（收敛速率 > 0 等）
                 chars_cam_t = v4_t
@@ -2111,6 +2204,10 @@ def main(argv: "list[str]") -> int:
     combat_packs: "dict[str, dict[str, set[str]]]" = {}
     validate_statpacks(report, csp_t, combat_packs)
     validate_statpacks(report, chsp_t, char_packs)
+    # ★ 受击反馈三件套成组存在性（t5）：两张表的数值包都要查 ——
+    #   角色装配走 characters，物件/契约造人走 combat，任一侧漏配都会静默退化成 0。
+    validate_hurt_feedback_group(report, csp_t, combat_packs)
+    validate_hurt_feedback_group(report, chsp_t, char_packs)
     loadouts: "dict[str, set[str]]" = {}
     validate_skillloads(report, sl_t, loadouts)
     validate_characters(report, ct_t, char_packs, loadouts)
@@ -2121,6 +2218,10 @@ def main(argv: "list[str]") -> int:
     projectile_obj = {_s(t_cell(p_t, c, "ObjectId")): r for r, c in p_t.rows
                       if _s(t_cell(p_t, c, "ObjectId"))}
     check_object_refs(report, obj_t, weapon_ids, set(projectile_obj))
+    # ★ 2026-11-11（captain 裁定 3）：characters.xlsx/Weapons.CombatWeaponId 的外键闭合。
+    #   运行期武器数值的唯一真源是 combat.xlsx/Weapons；这一列是两表之间的关联键，
+    #   查不到 = 断链（运行期会抛 ContentException），必须在建表期报出来。
+    check_character_weapon_combat_ref(report, chars_w_t, weapon_ids)
     check_capabilities(report, obj_t, weapon_obj, projectile_obj)
     check_tag_axes_per_object(report, obj_t, tag_family)
     check_clusters(report, obj_t)

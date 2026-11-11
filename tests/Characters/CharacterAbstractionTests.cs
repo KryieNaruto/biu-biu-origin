@@ -190,9 +190,20 @@ namespace BiuBiuOrigin.Tests.Characters
                 int slot = Definitions.SlotOf(definitionId);
                 Assert.IsTrue(slot >= 0, "测试夹具缺少角色定义 " + definitionId);
                 Queue.Enqueue(new ActorSpawnRequest(slot, new System.Numerics.Vector3(x, 0f, 0f), team, control));
+
+                // ★ 2026-11-11（ARCH §26.3）：装配走 CapabilityAssembler → World.Commands，
+                //   实体要**帧末提交**才落地（宿主的 FixedFramePipeline 每帧都做这一步，见 §26.4）。
+                //   所以"出生"被拆成两步：① 本帧装配 + 提交；② 下一帧实体已可寻址，意图与技能才看得见它。
+                //   搬迁前是同步 World.Create，一帧就能"出生即施放"；现在这个"多一帧"是命令缓冲的固有语义，
+                //   生产路径同样如此（宿主每帧 Tick，玩家按键也在下一帧生效）。
                 Pipeline.Execute(0f);
+                World.Commands.Flush();
                 Assert.AreEqual(1, Assembly.LastAssembled.Count, "预期本帧装配出一个角色实体");
-                return Assembly.LastAssembled[0];
+                Entity born = Assembly.LastAssembled[0];
+
+                Pipeline.Execute(0f);
+                World.Commands.Flush();
+                return born;
             }
 
             public Entity FindNewest()
@@ -416,7 +427,6 @@ namespace BiuBiuOrigin.Tests.Characters
         {
             var fixture = new Fixture(Press(SkillSlot.Dash));
             Entity hero = fixture.Spawn("player_hero");
-
             Assert.AreEqual(1, fixture.Dash.Casts, "按下冲刺槽应当施放冲刺");
             Assert.AreEqual(1, fixture.Sink.Projectiles.Count, "技能通过命令门面生成内容（不直接改世界）");
             Assert.IsTrue(fixture.Loadouts.Get(fixture.World.Get<SkillState>(hero).LoadoutSlot)!.CooldownRemaining(SkillSlot.Dash) > 0f);
@@ -428,6 +438,7 @@ namespace BiuBiuOrigin.Tests.Characters
             var intent = Press(SkillSlot.Dash);
             var fixture = new Fixture(intent);
             fixture.Spawn("player_hero");
+            SkillState ss = fixture.World.Get<SkillState>(fixture.FindNewest());
             Assert.AreEqual(1, fixture.Dash.Casts);
 
             fixture.Pipeline.Execute(0.1f); // 冷却 1s，还没到

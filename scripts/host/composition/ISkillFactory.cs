@@ -42,7 +42,8 @@ public interface ISkillFactory
         string projectileId,
         float cooldownSeconds,
         float manaCost,
-        SkillSlot slot);
+        SkillSlot slot,
+        string weaponId = "");
 }
 
 /// <summary>
@@ -61,7 +62,8 @@ public sealed class NullSkillFactory : ISkillFactory
         string projectileId,
         float cooldownSeconds,
         float manaCost,
-        SkillSlot slot) =>
+        SkillSlot slot,
+        string weaponId = "") =>
         new NullSkill(skillId, projectileId, cooldownSeconds, manaCost, slot);
 }
 

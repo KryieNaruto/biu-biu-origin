@@ -250,7 +250,16 @@ public struct Hurtbox
     /// <summary>受击闪白剩余时长（秒，供表现层读，逻辑层不解释）。</summary>
     public float FlashRemaining;
 
-    /// <summary>击退抗性（0 = 完全不受击退，1 = 完整承受）。</summary>
+    /// <summary>
+    /// 击退抵抗比例（<b>0 = 完整承受</b>，<b>1 = 完全免疫</b>）。
+    /// <para>
+    /// ★ 2026-11-11 订正：本行注释此前写的是「0 = 完全不受击退，1 = 完整承受」，与代码方向相反 ——
+    /// 而那时的代码把该字段当"承受系数"乘（0 就推不动），于是「注释错、代码也对不上名字、三者互不一致」。
+    /// 现在统一为<b>抵抗</b>语义：字段名 = 注释 = 公式 <c>push * (1 - res)</c> 三者对齐。
+    /// 业务域的对应组件是 <c>Game.Combat.IncomingDamage.KnockbackResistance</c>（同一口径）。
+    /// </para>
+    /// <para>此字段是 hero-1 时期的遗留副本，受击反馈已迁至 <c>Game.Combat.IncomingDamage</c>；保留以免破坏旧路径。</para>
+    /// </summary>
     public float KnockbackResistance;
 }
 

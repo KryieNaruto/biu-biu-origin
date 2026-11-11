@@ -119,6 +119,10 @@ namespace BiuBiuOrigin.Tests.Characters
             queue.Enqueue(new ActorSpawnRequest(slot, at));
             bootstrap.Build();
             bootstrap.Execute(0f);
+            // ★ 2026-11-11（ARCH §26.3）：装配走 CapabilityAssembler → World.Commands，
+            //   实体要等**帧末提交**才真正落地（与宿主 FixedFramePipeline 的 CommandFlush 同一步）。
+            //   少了这一步，拿到的只是"已预留、尚未写入组件"的句柄。
+            World.Commands.Flush();
 
             Assert.AreEqual(1, assembly.Assembled, $"'{variantId}' 必须被装配出一个实体");
             Entity entity = assembly.LastAssembled[0];

@@ -138,14 +138,18 @@ public sealed class EcsObjectFactory : IObjectFactory
     /// <param name="position">到期位置。</param>
     /// <param name="direction">到期时的飞行方向。</param>
     /// <param name="team">阵营。</param>
-    /// <param name="state">到期子弹的状态（取发射者、链深）。</param>
+    /// <param name="state">到期子弹的运动学（取链深）。</param>
+    /// <param name="source">原始发射者（派生出的产物记得是谁打的）。</param>
+    /// <param name="sourceWeapon">链上的武器实体（可空）。</param>
     /// <param name="produced">派生出的实体。</param>
     public bool TrySpawnDeath(
         ProjectileContract deathContract,
         in NVector3 position,
         in NVector3 direction,
         TeamId team,
-        in ProjectileState state,
+        in ProjectileMotion state,
+        Entity source,
+        Entity sourceWeapon,
         out Entity produced)
     {
         produced = Entity.None;
@@ -161,7 +165,7 @@ public sealed class EcsObjectFactory : IObjectFactory
                 }
                 int slot = _index.ProjectileSlotOf(deathContract.OnExpireProjectile);
                 bool ok = _spawner.TrySpawnProjectile(
-                    slot, in position, in direction, team, state.Source, state.SourceWeapon,
+                    slot, in position, in direction, team, source, sourceWeapon,
                     state.ChainDepth + 1, DamageScaleOf(null), out produced);
                 if (ok)
                 {
@@ -197,12 +201,38 @@ public sealed class EcsObjectFactory : IObjectFactory
             case ProjectileDeath.SpawnEffect:
             {
                 // 特效表本轮未接（特效物件没有独立的表，需要与渲染层协商一个 effect 表）。
-                // 显式返回 false 而不是静默走默认分支：调用方能从 RejectCount 看出"数据里配了一个还没实现的到期行为"。
+                // 显式拒绝并计数，**不静默吞掉**（规则5 §3.4-D）。
+                _rejectCount++;
+                return false;
+            }
+
+            case ProjectileDeath.Explode:
+            {
+                // 范围爆炸结算属于"命中/范围判定"系统（本轮明确不做，见 ARCH §26.9）。
+                // 这里显式拒绝并计数，而不是让它落进一个什么都做的 default。
+                _rejectCount++;
+                return false;
+            }
+
+            case ProjectileDeath.Inherit:
+            {
+                // 「继承发射者的消亡行为」需要链上的来源武器契约（SourceWeapon → WeaponContract → Projectile），
+                // 而本条路径只拿到子弹契约本身。显式拒绝，不猜。
+                _rejectCount++;
                 return false;
             }
 
             default:
-                return false;
+            {
+                // ★ 规则5 §3.4-D / 红线 14：**不许**用 `default: return false;` 把"未实现"伪装成
+                // "业务上不该发生"。`ProjectileDeath` 每加一个成员，这里就多一个必须面对的选择：
+                // 实现它，或显式拒绝并计数。静默落进 default 会让"数据里配了到期行为、运行期什么都没发生"
+                // 变成一件查不出原因的事 —— 这正是本仓库反复踩到的那类静默失效。
+                throw new GameEcsException(string.Concat(
+                    "ProjectileDeath.", deathContract.OnExpire.ToString(),
+                    " 尚未在 EcsObjectFactory.TrySpawnDeath 里实现分支。",
+                    "请实现它，或在 switch 里显式拒绝并计数 —— 不要让它落进 default。"));
+            }
         }
     }
 

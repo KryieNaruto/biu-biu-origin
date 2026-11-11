@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿using System;
+﻿﻿﻿using System;
 using System.Numerics;
 using Game.Core;
 using Game.Core.Ecs;
@@ -50,6 +50,9 @@ public sealed class ActorIntentSystem : SystemBase, ISpanAction<ActorIdentity, A
     /// <summary>本帧采集过的实体数（调试用）。</summary>
     public int PolledCount { get; private set; }
 
+    /// <summary>本系统实际在用的 AI 意图源（是本类新增能力的唯一入口；<c>null</c> = 主键 AI 走的不是本类）。</summary>
+    public AiIntentSource? AiSource => _ai as AiIntentSource;
+
     /// <summary>
     /// 按控制方案给某个实体采集一次意图的公开入口（生成/夺舍系统用它给<u>本帧新建</u>的实体补意图）。
     /// <para>为什么需要：意图系统在 PreUpdate 早于装配运行；新实体要到装配之后才存在，
@@ -78,6 +81,14 @@ public sealed class ActorIntentSystem : SystemBase, ISpanAction<ActorIdentity, A
     protected override void OnExecute(float deltaTime)
     {
         PolledCount = 0;
+        // ★ 2026-11-29（t4）：带上时间。AI 意图源的反应延迟/目标记忆是**时间**量，
+        //   必须每帧推进一次；而它每帧会被 Poll N 次（每个 AI 实体一次 + 出生帧补采），
+        //   在 Poll 里涨时间会让 N 只怪的反应延迟缩短 N 倍。所以推进点只有这里一处。
+        //   玩家/脚本源不关心时间，接口保持 IIntentSource 不变（新增能力走类型判断，不加接口成员）。
+        if (_ai is AiIntentSource aiSource)
+        {
+            aiSource.BeginFrame(deltaTime);
+        }
         _query.ForEach<ActorIdentity, ActorIntent, Transform3>(in _action);
     }
 
