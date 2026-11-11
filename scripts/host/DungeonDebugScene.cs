@@ -341,6 +341,16 @@ public sealed partial class DungeonDebugScene : Node3D
             LogFreeCameraLiveState();
         }
 
+        // ★ 每帧先看一次开关（F1 / F10）。
+        //   不能只靠 _UnhandledInput：那条路只有事件没被 HUD / 人物输入 / 俯视跟随装置吃掉、
+        //   真的走到本节点时才成立；_Process 里的 Input.IsActionJustPressed 是轮询式的，
+        //   不依赖事件路由，两条路互为备份，任一条通就能开。
+        //   EnsureDebugCameraStarted 自己有「已建则直接返回」的短路，每帧调的成本就是一次字段判空。
+        if (_freeCamera is null)
+        {
+            EnsureDebugCameraStarted();
+        }
+
         // 方砖路径：相机每帧钉在「中房占屏 200%」的取景上，并跟随玩家。
         // ★ 调试自由漫游接管时整段跳过 —— 否则每帧把相机摆回俯视整层，
         //   表现就是"按了 WASD 画面纹丝不动"（技能/输入全对，只有结果不对）。
@@ -395,7 +405,7 @@ public sealed partial class DungeonDebugScene : Node3D
             options.InitialPitchDegrees);
 
         GD.Print("[DungeonDebug] 调试自由漫游相机已启用：", _freeCamera.Describe(),
-            "（WASD 移动 / QE 升降 / Shift 加速 / 方向键转向 / 右键拖拽转视角）");
+            "（WASD 移动 / QE 升降 / Shift 加速 / 鼠标转向 / 右键拖拽转视角）");
 
         if (HasDebugArg(DebugCameraSelfCheck.ArgName))
         {
@@ -446,24 +456,30 @@ public sealed partial class DungeonDebugScene : Node3D
     /// <param name="event">输入事件。</param>
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (EnsureDebugCameraStarted())
-        {
-            return;
-        }
-
-        if (@event is InputEventMouseMotion motion
+        // ★ 不能用 EnsureDebugCameraStarted() 的返回值当「相机存在」的判据：
+        //   它在入参为任意键分支里会先返回 false，而在「已建好」分支直接返回 true ——
+        //   但本场景还有一条路能让返回 true 时 _freeCamera 仍是空（开关按下、但建相机因参数没通过校验而没建起来）。
+        //   直接判空，绝不写作 _freeCamera!.。
+        if (EnsureDebugCameraStarted() && _freeCamera is not null
+            && @event is InputEventMouseMotion motion
             && Input.IsMouseButtonPressed(MouseButton.Right))
         {
-            _freeCamera!.ReceiveMouseLook(motion.Relative);
+            _freeCamera.ReceiveMouseLook(motion.Relative);
         }
     }
 
     /// <summary>
-    /// 运行时按键开关：<c>F10</c> 切换自由漫游（命令行 <c>--debug-camera</c> 则一开局就启用）。
+    /// 运行时按键开关：<c>F1</c>（主）/ <c>F10</c>（兼容旧习惯）切换自由漫游，
+    /// 命令行 <c>--debug-camera</c> 则一开局就启用。
     /// <para>
     /// 为什么有开关而不是只有命令行：命令行要重启进程，而"相机卡在俯视"这件事
     /// 往往是在看某个具体场景时才想改的。开关走 <see cref="EnsureDebugCameraStarted"/> 懒建，
     /// 因此<b>不启用时一个节点都不多</b>（headless/CI 的行为完全不变）。
+    /// </para>
+    /// <para>
+    /// <b>键位表在 <c>project.godot</c>，不在代码里</b>：本方法只认动作名
+    /// <see cref="DebugCameraToggleAction"/>，F1 与 F10 是同一个动作的两个绑定，
+    /// 想再加/改键只动 <c>project.godot</c>，C# 0 行改动。
     /// </para>
     /// </summary>
     /// <returns>本帧是否由调试相机接管（调用方据此跳过其它取景）。</returns>
@@ -474,8 +490,9 @@ public sealed partial class DungeonDebugScene : Node3D
             return true;
         }
 
-        // ★ 三个键都算「开启」：F10（默认）、--debug-camera、以及临时用 --debug-camera-any-key
-        //   做"任意键开机"的排查模式 —— 后者用来把「键位没注册」与「相机没被接管」两件事分开。
+        // ★ 三条路都算「开启」：F1/F10（project.godot 里的同一个动作）、--debug-camera、
+        //   以及临时用 --debug-camera-any-key 做"任意键开机"的排查模式 ——
+        //   后者用来把「键位没注册」与「相机没被接管」两件事分开。
         bool triggered = InputMap.HasAction(DebugCameraToggleAction)
             && Input.IsActionJustPressed(DebugCameraToggleAction);
         if (!triggered && _debugCameraAnyKey)
