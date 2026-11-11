@@ -1,6 +1,6 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v23  最后更新: 2026-11-11（**§26 能力组合落地**：`Capability` 能力位 = 固定组件集合，唯一声明点 `CapabilitySets` + 唯一工厂入口 `CapabilityAssembler.TrySpawn`（一次 Create、零原型迁移），四条通用组件契约 `DamageProfile`/`IncomingDamage`/`DeathState`/`MuzzleLaunch`+`ProjectileMotion` 字段表，与既有 `Projectile`/`ProjectileState`/`WeaponState`/`WeaponStats`/`Hurtbox`/`Health` 的保留·废弃裁定，§26.11 engineer 实现清单，§26.12 对 engineer A~F 六问的裁定；**§26.9 三处静默失效根治**：`SystemPipeline.Build()` 末尾补 `InitializeAll()`（构建即初始化）+ `SystemBase.Tick()` 补 `EnsureInitialized()`（绕过管线的系统不再空引用）+ 穿透判据与记账收敛为 `CanStillHit`/`ConsumeHit` 同文件双函数并由表驱动用例钉住；**§26.9-3 两表映射的玩家可感数值差异逐条补全 + 穿透归零缺陷修复补记 + RID 泄漏登记**；**t5 怪物受击构型：无敌帧/闪白/击退/死亡四件事从"死字段"变成真功能 + `StatId`↔校验器全量对账**）
+> 状态: v24  最后更新: 2026-11-12（**t10 表↔镜像 parity 盲区补齐 + 死数据列机器判据**：① `validate_content_xlsx.py` 新增红线 13「死数据列」自动检查（判据不硬编码列名，覆盖全表全列；19 条**被打印的豁免**并反查清单腐烂；变异自证「删豁免即红」）；② 新增跨表检查 `Weapons.ShotCooldown == SkillLoads 左键行 CooldownSeconds` —— **两张表的表头都这么写，此前一条都没查**，两边已漂移；③ §26.9-3 订正「7 列死列」为实测 **5 列**（`SpreadDegrees`/`PelletsPerShot` 经 `MuzzleLaunch` 到 `FireProjectileSkill` 是活的）；④ `CharacterXlsxParityTests` 补武器/技能包逐字段双向用例 + 五张无表侧读取器的表如实判「parity 未建立」；⑤ 修出真实缺陷：`orb_elemental` 断外键、`player_kit` 绑错武器、两只史莱姆借用他人 SkillId；测试 508 全绿、守卫 errors=0）
 > 上一版: v22（**退出期 RID 泄漏根治：`PackedScene.Pack` 是复制不是收养 —— 模板节点打包后必须 `Free()`**；训练房与 DungeonDebug 两个场景全部零泄漏）
 > 上一版: v20（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
 > 上一版: v19（§25 3D 方砖关卡：统一 6m 方砖 + 中房占屏 200% 取景）
@@ -1834,7 +1834,29 @@ public struct ContentSlot
 
 `Damage`、`BulletSpeed`、`RangeMeters`、`SpreadDegrees`、`CriticalChance`、`CriticalMultiplier`、`ProjectileRadius`。
 
-仍在用的只有两列：`ShotCooldown`（受「必须 == `SkillLoads` 左键行 `CooldownSeconds`」校验）与整数主键 `WeaponId`（存档/网络用）。
+仍在用的只有两列：`ShotCooldown`（与 `SkillLoads` 左键行 `CooldownSeconds` 同值，见下方订正）与整数主键 `WeaponId`（存档/网络用）。
+
+**★ 2026-11-12 t10 订正（原文有两处与代码不符，逐条纠正）**
+
+1. **「7 列死列」是错的，实测 5 列**。`SpreadDegrees` 与 `PelletsPerShot` 是**活的**：
+   `SpreadDegrees → MuzzleLaunch.SpreadDegrees → FireProjectileSkill:218 float spread = muzzle.SpreadDegrees;`（读取方 `ActorAssemblySystem.cs:504`），
+   `PelletsPerShot → MuzzleLaunch.ProjectileCount → FireProjectileSkill:225`。
+   真正零读取方的是：`BulletSpeed`、`RangeMeters`、`CriticalChance`、`CriticalMultiplier`、`ProjectileRadius`（5 列）。
+   死列清单现在由 `validate_content_xlsx.py` 的**机器判据**自动算出（红线 13），这 5 列作为**被打印的豁免**登记在 `DEAD_COLUMN_EXEMPTIONS`，
+   每条写明「为什么暂时没有消费方 + 预计由哪个任务补」；清单里若出现表里已不存在的列，校验器直接报错，防止白名单腐烂。
+
+2. **「`ShotCooldown` 受『必须 == `SkillLoads` 左键行 `CooldownSeconds`』校验」—— 这句话在 2026-11-12 之前是假的**。
+   两张表的**表头**都这么写，但校验器**一条都没查**，于是两边各自漂移且全程绿灯。实测漂移：
+   `player_kit` 0.15 vs `pistol_basic` 0.12（运行期症状：`RegisterMonsterKit` 用 `weapon.ShotCooldown` 建技能行并原地替换槽位，
+   表里改了冷却**不会生效**）。本轮把表头那句话变成真检查 `check_weapon_cooldown_matches_skillload`，
+   并修正了 `player_kit` 的绑定（真表 `SkillLoads.player_kit.WeaponId = pistol_basic`，镜像原先绑的是 `pistol_legacy`）。
+   **覆盖边界**：该检查只覆盖「`SkillLoads` 里有行带非空 `WeaponId`」的武器；`club_goblin`/`bow_goblin`/`maul_ogre`
+   的左键槽在 `SkillLoads` 里 `WeaponId` 为空，**本检查管不到**，靠回归用例
+   `CharacterXlsxParityTests.EveryWeapon_FromXlsx_MatchesBuiltinFieldByField` 守。
+
+3. **`orb_elemental` 曾是一条断掉的外键**：`Characters.test_hero_elemental` 与 `SkillLoads.test_hero_elemental_kit` 早就引用它，
+   但 `Weapons` 表漏了这一行（生成器同样漏）。运行期症状是元素变体按左键查不到武器数值、开火没反应。本轮补进生成器并生成。
+   同类还有 `VariantAssembly.test_hero_elemental` / `VisualPacks.lit_test_hero_elemental`。
 
 **这就意味着「接了 ID 链路」不是免费的：数值会变。** 映射是按**武器形态**挑的（手枪→手枪、冲锋枪→冲锋枪、弓→弓、棍→棍、法球→法球），不是按数值挑的，所以下面 4 行的玩家可感数值发生了**实质性变化**，逐条如实列出，不要以为换了之后手感和之前一样：
 
@@ -2114,6 +2136,7 @@ public struct ContentSlot
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-12 | t10 | **表↔镜像 parity 盲区补齐 + 死数据列机器判据 + 两处「文档说查了其实没查」订正** | ① **死数据列检查（红线 13）落地为机器判据**（`tools/data_pipeline/validate_content_xlsx.py`，新增约 700 行）：判据不硬编码任何列名，按「字符串键 / 标识符读取位置 / 转存到组件字段后下游是否有读取方」四种可机读形状判定；覆盖全部表全部列；19 条**被打印的豁免**（`DEAD_COLUMN_EXEMPTIONS`，每条写明「为什么暂时没有消费方 + 预计由哪个任务补」），且反查「清单里的列在表里已不存在」直接报错，防白名单腐烂。**变异自证**：删掉 `BulletSpeed` 一条豁免 → 校验器精确报「死数据列（红线 13）：本列有非空数据（首次出现在第 6 行），但 scripts/ 下没有任何代码读取它」exit=1 → 恢复后 `OK: 5380` exit=0。② **§26.9-3 订正：死列是 5 个不是 7 个** —— `SpreadDegrees`/`PelletsPerShot` 实测是活的（经 `MuzzleLaunch` 到 `FireProjectileSkill:218/225`），原文把它们列进死列是错的。③ **新增跨表检查 `check_weapon_cooldown_matches_skillload`**：两张表表头都写着「`Weapons.ShotCooldown` 必须 == `SkillLoads` 左键行 `CooldownSeconds`」，但此前**一条都没查**，两边已漂移（`player_kit` 0.15 vs `pistol_basic` 0.12，运行期症状是表里改了冷却不生效）。**变异自证**：改坏 `pistol_basic` → 校验器精确报出两处「与武器行不一致」并给出两表各自行号列号。**覆盖边界如实写明**：`club_goblin`/`bow_goblin`/`maul_ogre` 在 `SkillLoads` 里 `WeaponId` 为空，本检查管不到，靠 parity 用例守。④ **`CharacterXlsxParityTests` 补 3 条双向用例**（武器逐字段 / 技能包逐字段 / 五张无表侧读取器的表如实判「parity 未建立」），报错文本一律「哪张表哪一行哪个列、期望值 vs 实际值」；**parity 变异自证**：把镜像 `pistol_basic` 冷却改成 0.77 → 两条独立用例同时红。⑤ **修出的真实数据缺陷**：`orb_elemental` 断外键（`Characters` 与 `SkillLoads` 早就引用，`Weapons` 表漏行，运行期症状「元素变体按左键没反应」）、`VariantAssembly.test_hero_elemental` 与 `VisualPacks.lit_test_hero_elemental` 缺行、`player_kit` 镜像绑错武器（绑了 `pistol_legacy` 而真表是 `pistol_basic`）、`slime_kit`/`slime_bomb_kit` 镜像借用 `goblin_kit`/`ogre_kit` 的 SkillId（真表已给 1110/1111）。测试 505 → **508 全绿**；架构守卫 errors=0（reported=103 未变） | `tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/gen_characters_xlsx.py`、`data/excel/characters.xlsx`、`scripts/data/CharacterContentSet.cs`、`tests/Characters/CharacterXlsxBinder.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-11 | 缺陷修复 | **有限穿透子弹「永不过期」的静默失效 + 两张武器表的玩家可感数值差异补全** | ① **真实缺陷修复**（`scripts/combat/HitDetectionSystem.cs`）：穿透归零的跳过判据写成 `if (motions[i].PierceLeft < ProjectileMotion.Infinite) continue;`，而 `Infinite = -1`，于是「`PierceLeft >= -1`」对 0/1/2/3 **全部成立** ⇒ 有限穿透的子弹**永不停止命中**，`Pierce=3` 实际打出 35 次。改为 `if (PierceLeft != Infinite && PierceLeft <= 0) continue;`。**反向自证**：把这个修复撤回去，`PierceExhaustionTests` 立刻 2 条红、`Pierce_InfiniteNeverExhausts` 仍绿 —— 证明修复只掐有限穿透（期望行为），**没有**把无限穿透一起掐死（若连无限穿透也跳过，那是新引入的静默失效）。新增 4 条用例（`Pierce=3` 恰好 3 次且第 4 个靶子打不到 / `PierceLeft` 每命中精确 −1 / 哨兵 −1 不与合法值 0 撞 / `Infinite` 五个靶子一个不漏），**接管**搬迁时删掉的旧 `Projectile.Spent` 那个行为保障。② §26.9-3 补齐 4 行**玩家可感**数值差异（`cannon_heavy` 55 伤 14 速 → `revolver_103` 22 伤 32 速「高伤变低伤、慢弹变快弹」；`ricochet_lucky` 暴击 0.52×2.25 → `smg_102` **暴击归零**，因暴击正好在 7 个死列里；`spit_slime` 5 伤 11 速 → `smg_102` 6 伤 22 速「弹速翻倍」；`pistol_basic` 20 伤 → `pistol_101` 10 伤「伤害腰斩」）+ 共用行理由（「共用 `smg_102` 的三把枪伤害仍不同，因为最终伤害来自角色 `WeaponDamage` 数值包，恰恰证明路径是对的」）；③ 登记 `TrainingRoom.tscn` headless 退出期 `N17RendererSceneCull8InstanceE` RID 泄漏为已知问题（不加 `--walk` 同样复现、裸 `--quit` 不复现，与本轮无关） | `scripts/combat/HitDetectionSystem.cs`、`tests/Combat/PierceExhaustionTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-11 | 契约订正 | **能力组合落地后的表格与债补记** | ① §26.2.2 的位表按实现同步五处：`Mover += MoveIntent`、`Affiliation += Mana`、`SkillCaster += ActorIdentity/ActorTag`、`Projectile` 组合位 `+= Mover`（每条都写了「少了哪个系统会静默跳过」）；② §26.9-3 补记两张武器表的现状：新增关联列 `CombatWeaponId`（外键闭合），如实列出 `Damage/BulletSpeed/RangeMeters/SpreadDegrees/CriticalChance/CriticalMultiplier/ProjectileRadius` **7 列当前无运行期读取方**，OQ-4 合并时删除 | `docs/architecture/ARCHITECTURE.md` |
 | 2026-11-11 | v21 | **§26 能力组合：能力 = 组件集合的唯一声明点（契约草稿，代码 0 行）** | 用户要求「以能力=组件集合作为唯一声明点，把 Excel 的 ID 关联数值转成运行期 ECS」。**诊断（带证据路径）**：能力位只活在 `ObjectCapability`（数据侧 7 位，其中 `Emitter/Trigger/Consumable/Structure` **零读取**），进 ECS 后消失；「一类产物带什么组件」硬编码在 3 处；于是已经长出**平行契约**（子弹三套组件 `Projectile`/`ProjectileState`/都没有 + 两条推进管线）与**漏配**（`ContentSpawner` 造的子弹没有 `Projectile` ⇒ `HitDetectionSystem` 永远打不中；子弹还白挂 `Hurtbox` ⇒ 子弹能打到子弹），以及「0 兼两义」（`AmmoMax<=0`、`FlashRemaining=0`）与「1 次 Create + 7 次 Set」的原型迁移。**契约**：① `Capability`（17 个原子位 + 4 个组合位）每位对应一张固定组件集合，**唯一声明点** `scripts/combat/Factory/CapabilitySets.cs`，**唯一工厂入口** `CapabilityAssembler.TrySpawn(capabilities, in SpawnInit, reason, out Entity)`（一次 `CreateDeferred`、零迁移）；② **五条硬约束逐一配机器检查**（组件集合完全相等 / 在工厂层断言 / 迁移数增量为 0 / 每组件唯一写入方 / 新增能力 ≤2 文件）；③ 四条组件字段表（`DamageProfile`、`IncomingDamage`、`DeathState`、`MuzzleLaunch`、`ProjectileMotion` + 配套 `Lifespan`/`SpawnTrace`/`ContentSlot`），每字段写明单位·Excel 列名·默认值来源·不变量；④ 与既有组件的裁定：`Projectile`/`ProjectileState`/`ProjectileSystem` **废弃**、`ProjectileAdvanceSystem`→`ProjectileMotionSystem`、`Hurtbox` **瘦身为纯几何**（受击三字段迁 `IncomingDamage`）、`Health` 只留当前/上限（`IsDead` 迁 `DeathState`）、`WeaponStats` 降级为装配中间产物；⑤ §26.11 给 engineer 的 7 步实现清单（文件路径 + 类型名 + 构造函数签名 + 5 个验收用例）；⑥ §26.12 裁定 engineer 的 A~F 六问（声明点=静态表为真源、伤害结算三口径、`IncomingDamageSystem` 并入受击、AI 选中策略走 `ITargetSelector`、近战「无子弹」用显式空引用而非 `BulletSpeed=0`、t1 只落文档）。**如实说明**：本章是**草稿**，未改任何代码；`StatId` 核名发现**只有** `HurtInvulnTime`，闪白时长需按 OQ-3 新增 `HitFlashDuration`。 | `docs/architecture/ARCHITECTURE.md` |

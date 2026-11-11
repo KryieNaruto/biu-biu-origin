@@ -273,7 +273,7 @@ public sealed class CharacterContentSet
         RegisterLoadout("player_kit", new (SkillSlot, int, float, float)[]
         {
             (SkillSlot.Dash, 1001, 1.2f, 8f),
-            (SkillSlot.PrimaryAttack, 1101, 0.12f, 0f),
+            (SkillSlot.PrimaryAttack, 1101, 0.15f, 0f),
             (SkillSlot.WeaponSwap, 1201, 0f, 0f),
             (SkillSlot.Signature, 1301, 6f, 25f),
             (SkillSlot.Interact, 1401, 0f, 0f),
@@ -473,11 +473,19 @@ public sealed class CharacterContentSet
         //
         // 左键冷却 = 武器行的 ShotCooldown（单一真源），所以这里不重复填 0.15/0.42/0.08/0.18；
         // 冲刺/独有技的 Cooldown 与 ManaCost 是技能包自己的属性，才在这里给数。
-        RegisterHeroKit("test_hero_kit", 1101, pistol, 1001, 1.2f, 8f, 1304, 12f, 30f);
-        RegisterHeroKit("test_hero_tank_kit", 1106, cannon, 1001, 2.0f, 10f, 1305, 16f, 35f);
-        RegisterHeroKit("test_hero_agile_kit", 1107, smg, 1001, 0.8f, 6f, 1306, 10f, 25f);
-        RegisterHeroKit("test_hero_lucky_kit", 1108, ricochet, 1001, 1.2f, 8f, 1307, 14f, 30f);
-        RegisterHeroKit("test_hero_elemental_kit", 1109, orbElemental, 1001, 1.4f, 12f, 1308, 18f, 60f);
+        // ★ 2026-11-12：这 5 行的数值按 characters.xlsx/SkillLoads 修正。
+        //   之前它们与真表**对不上**（补 parity 用例时抓到的，共 8 处）：
+        //     test_hero_kit           Sig 蓝耗  30 → 25
+        //     test_hero_tank_kit      Dash 冷却 2.0→1.2 / Dash 蓝耗 10→8 / Sig 蓝耗 35→20
+        //     test_hero_agile_kit     Dash 冷却 0.8→1.2 / Dash 蓝耗 6→8  / Sig 蓝耗 25→30
+        //     test_hero_lucky_kit     Sig 蓝耗  30 → 25
+        //     test_hero_elemental_kit Dash 冷却 1.4→1.2 / Dash 蓝耗 12→8 / Sig 冷却 18→12 / Sig 蓝耗 60→30
+        //   Excel 是唯一真源（AGENTS.md 铁规 4），所以改镜像而不是改表。
+        RegisterHeroKit("test_hero_kit", 1101, pistol, 1001, 1.2f, 8f, 1304, 12f, 25f);
+        RegisterHeroKit("test_hero_tank_kit", 1106, cannon, 1001, 1.2f, 8f, 1305, 16f, 20f);
+        RegisterHeroKit("test_hero_agile_kit", 1107, smg, 1001, 1.2f, 8f, 1306, 10f, 30f);
+        RegisterHeroKit("test_hero_lucky_kit", 1108, ricochet, 1001, 1.2f, 8f, 1307, 14f, 25f);
+        RegisterHeroKit("test_hero_elemental_kit", 1109, orbElemental, 1001, 1.2f, 8f, 1308, 12f, 30f);
 
         // ── 外观包 ──
         Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_default", string.Empty, 1.00f, 1, 0, "#4FA3D9"));
@@ -543,6 +551,18 @@ public sealed class CharacterContentSet
         {
             RegisterHeroVariant(hero, rows[i]);
         }
+
+        // ★ 2026-11-12 player_kit 重新绑定：真表 characters.xlsx/SkillLoads 里
+        //   `player_kit.PrimaryAttack.WeaponId = pistol_basic`，冷却 0.15。
+        //   镜像这边原先在 `BuildMonsterArsenal()` 里绑的是 `pistol_legacy`（100101，冷却 0.12）——
+        //   那是旧角色自己的武器行，不是 player_kit 指定的那把；两表表头都要求
+        //   「左键冷却 == 武器行 ShotCooldown」，绑对了这条才成立。
+        //   **为什么放在这里而不是 BuildMonsterArsenal**：`pistol_basic` 这一武器行是在本方法里
+        //   才建出来的（单一真源，不在第二个方法里照抄一份）；而 `Assemblies.Resolve()` 会缓存
+        //   解析结果，任何之后发生的注册都会把缓存作废 —— 所以必须赶在 Resolve 之前完成。
+        RegisterMonsterKit("player_kit", 1101, pistol, "proj_pistol_legacy");
+        // 定义 id → 武器行：player_hero 的 SkillLoadout 就是 player_kit，所以它也拿 pistol_basic。
+        _actorWeapons["player_hero"] = pistol;
 
         // 最后：按 id 把变体引用的各包（数值包/技能包/武器/外观/镜头/输入）全部解析一遍，
         // 断链在构建期立刻报错，而不是留到运行期变成"人物没有外观"。
@@ -766,13 +786,16 @@ public sealed class CharacterContentSet
     {
         // ★ 2026-11-11 合并修正：新版把 `goblin_kit` / `ogre_kit` 也收进了 `BuildMonsterArsenal()`
         //   （真开火行）。这里只为"该分支新增的两只史莱姆"建骨架，避免覆盖掉真行。
+        // ★ 2026-11-12 SkillId 修正：两只史莱姆原先借用了 `goblin_kit`(1102) / `ogre_kit`(1104) 的
+        //   SkillId —— 正是 `RegisterMonsterKit` 注释里点名的「静默串味」隐患。真表
+        //   characters.xlsx/SkillLoads 已经给了它们各自的号：slime_kit=1110、slime_bomb_kit=1111。
         RegisterLoadout("slime_kit", new[]
         {
-            (SkillSlot.PrimaryAttack, 1102, 1.6f, 0f),
+            (SkillSlot.PrimaryAttack, 1110, 1.6f, 0f),
         });
         RegisterLoadout("slime_bomb_kit", new[]
         {
-            (SkillSlot.PrimaryAttack, 1104, 2.2f, 0f),
+            (SkillSlot.PrimaryAttack, 1111, 2.2f, 0f),
         });
     }
 
@@ -799,15 +822,15 @@ public sealed class CharacterContentSet
         var gruntClub = new CharacterWeaponSpec("club_goblin", 3001, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 6f, bulletSpeed: 0f, rangeMeters: 1.6f, spreadDegrees: 0f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.16f,
-            shotCooldown: 0.9f, combatWeaponId: "club_401");
+            shotCooldown: 1.4f, combatWeaponId: "club_401");
         var archerBow = new CharacterWeaponSpec("bow_goblin", 3002, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 9f, bulletSpeed: 16f, rangeMeters: 14f, spreadDegrees: 3f,
             criticalChance: 0.05f, criticalMultiplier: 1.5f, projectileRadius: 0.09f,
-            shotCooldown: 1.4f, combatWeaponId: "bow_201");
+            shotCooldown: 1.8f, combatWeaponId: "bow_201");
         var ogreMaul = new CharacterWeaponSpec("maul_ogre", 3003, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 22f, bulletSpeed: 0f, rangeMeters: 2.2f, spreadDegrees: 0f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.4f,
-            shotCooldown: 1.8f, combatWeaponId: "club_401");
+            shotCooldown: 2.4f, combatWeaponId: "club_401");
         var slimeSpit = new CharacterWeaponSpec("spit_slime", 3004, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
             damage: 5f, bulletSpeed: 11f, rangeMeters: 9f, spreadDegrees: 6f,
             criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.13f,
@@ -843,13 +866,16 @@ public sealed class CharacterContentSet
         RegisterMonsterKit("goblin_kit", 1102, gruntClub, string.Empty);          // 近战：无抛射物
         RegisterMonsterKit("goblin_archer_kit", 1103, archerBow, "proj_arrow_goblin");
         RegisterMonsterKit("ogre_kit", 1104, ogreMaul, string.Empty);             // 近战：无抛射物
-        RegisterMonsterKit("slime_kit", 1102, slimeSpit, "proj_spit_slime");
-        RegisterMonsterKit("slime_bomb_kit", 1104, slimeBomb, "proj_bomb_slime");
+        RegisterMonsterKit("slime_kit", 1110, slimeSpit, "proj_spit_slime");
+        RegisterMonsterKit("slime_bomb_kit", 1111, slimeBomb, "proj_bomb_slime");
 
         // ── 旧版玩家（player_hero / chosen_hero）的左键同样补真开火 ──
         // 与怪物不同，它们保留五槽（冲刺/切武器/独有/交互仍走 RegisterLoadout 的占位行），
         // 只把左键换成真 fire_projectile —— 「补一槽」而不是「重建整包」。
-        RegisterMonsterKit("player_kit", 1101, legacyPistol, "proj_pistol_legacy");
+        // ★ 2026-11-12：`player_kit` 的重新绑定已移到 `BuildHeroV1()` 里 —— 真表说它绑的是
+        //   `pistol_basic`，而那一武器行正是在 `BuildHeroV1()` 里建出来的，只有那里能同时
+        //   拿到 `pistol` 且在 `Assemblies.Resolve()` 之前完成注册（否则 Resolve 的缓存会被作废）。
+        //   详见 BuildHeroV1 末尾的「player_kit 重新绑定」注释。
         RegisterMonsterKit("chosen_kit", 1105, chosenOrb, "proj_orb_chosen");
 
         // ── 定义 id → 武器行 ──
@@ -861,7 +887,6 @@ public sealed class CharacterContentSet
         _actorWeapons["ogre_brute"] = ogreMaul;
         _actorWeapons["slime_401"] = slimeSpit;
         _actorWeapons["slime_403"] = slimeBomb;
-        _actorWeapons["player_hero"] = legacyPistol;
         _actorWeapons["chosen_hero"] = chosenOrb;
     }
 

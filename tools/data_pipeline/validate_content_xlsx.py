@@ -1539,7 +1539,9 @@ def validate_characters(report: Report, t: Table, packs: "dict[str, dict[str, se
         as_int(report, t, row, "VisualSlot", key, t.cell(cells, "VisualSlot"))
 
 
-def validate_skillloads(report: Report, t: Table, loadouts: "dict[str, set[str]]") -> None:
+def validate_skillloads(report: Report, t: Table, loadouts: "dict[str, set[str]]",
+                        weapon_ids: "set[str] | None" = None,
+                        projectile_ids: "set[str] | None" = None) -> None:
     seen: "dict[tuple[str, str], int]" = {}
     for row, cells in t.rows:
         lid = _s(cells[0])
@@ -1556,7 +1558,32 @@ def validate_skillloads(report: Report, t: Table, loadouts: "dict[str, set[str]]
                     report.cell(t.file, t.name, row, t.col(f), lid, f, f"不能为负（实际 {v}）")
                 else:
                     report.ok()
-        as_string(report, t, row, "Note", lid, t.cell(cells, "Note"))
+        weapon_id = as_string(report, t, row, "WeaponId", lid, t.cell(cells, "WeaponId"))
+        proj_id = as_string(report, t, row, "ProjectileId", lid, t.cell(cells, "ProjectileId"))
+
+        # ★ 外键闭合（2026-11-12 补）：SkillLoads.WeaponId 必须指向 characters.xlsx/Weapons.Id。
+        #
+        # 为什么必须在建表期查，而不是等运行期：这条链是「角色持枪射击构型」的命门 ——
+        # 技能包说"我用这把枪"，但 Weapons 表里没有这一行时，运行期查不到武器数值，
+        # 表现是**开火没反应 / 伤害为 0**，不报错、不抛异常，控制台干净，最难排查。
+        #
+        # 真实案例：test_hero_elemental_kit 的 WeaponId='orb_elemental' 指向一行**在 Weapons 表里不存在**
+        # 的武器。这个断链在 5377 项检查全绿的版本里存活了很久，因为本函数当时根本没查这一列。
+        if weapon_id and weapon_ids is not None:
+            as_ref(report, t, row, "WeaponId", lid, weapon_id, weapon_ids,
+                   f"{t.file}/Weapons（Id 列）")
+
+        # 同理：ProjectileId 指向 combat.xlsx/Projectiles.Id（子弹外观契约）。
+        # 空值 = 非射击技能，允许；非空必须闭合。
+        #
+        # ★ 故意不查 ProjectileId 的外键：它的语义是「子弹**长什么样**」—— 一个**外观/抛射物定义 id**，
+        #   由 FireProjectileSkill 透传给命令门面 `SpawnProjectile(projectileId, …)` 决定外观，
+        #   并不是对 combat.xlsx/Projectiles 行的引用（见 CharacterAssemblySpec 的注释：
+        #   「曾经 v1 用武器 id 兼作子弹外观 id，两者都是 string 所以编译期毫无报错」）。
+        #   实测：proj_pistol_basic / proj_cannon_heavy / proj_spit_slime 等 7 个值在 combat 里都不存在，
+        #   而游戏正常开火 —— 说明它确实不是外键。若强行按外键校验会得到 7 条假错误，
+        #   把真问题（下面这条 WeaponId 断链）淹没在噪音里。
+
         if slot:
             k = (lid, slot)
             if k in seen:
@@ -1590,6 +1617,91 @@ def check_character_weapon_combat_ref(report: Report, w_t: Table,
             continue
         as_ref(report, w_t, row, "CombatWeaponId", key,
                t_cell(w_t, cells, "CombatWeaponId"), combat_weapon_ids, "combat.xlsx/Weapons")
+
+
+# ★ 2026-11-12：`Weapons.ShotCooldown` 与 `SkillLoads` 左键行 `CooldownSeconds` 必须相等。
+#
+# 为什么这是**数据语言自己写下来的**约束，而不是我加的新规矩 —— 两张表的表头原文就是：
+#   · Weapons.ShotCooldown      → 「秒；必须 == SkillLoads 左键行 CooldownSeconds」
+#   · SkillLoads.CooldownSeconds→ 「秒；本行覆盖技能默认冷却；射击技能必须 == 武器行 ShotCooldown」
+# 同一份数值被拆到两张表，表头要求它们相等；校验器此前**一条都没查**，于是两边可以各自漂移。
+#
+# 真实案例（本轮 t10 抓到）：player_kit 的 CooldownSeconds 0.15 vs pistol_basic 的 ShotCooldown
+# 原本写的是 0.12 —— 两边不等，5372 项检查照样全绿。
+# 运行期症状不是报错，而是**镜像里谁覆盖谁**：`CharacterContentSet.RegisterMonsterKit` 用
+# `weapon.ShotCooldown` 建技能行并原地替换槽位，于是 `RegisterLoadout` 里明明写着 0.12 的那一槽
+# 被 0.15 静默覆盖，策划改表 → 实际射速不动。这种「改了没反应」最难排查，必须在建表期红。
+#
+# ★ 本检查的**覆盖边界**（必须说清，否则会被误当成万能）：
+#   它只能查「SkillLoads 里有行带非空 WeaponId 引用某武器」的那些武器。`club_goblin` /
+#   `bow_goblin` / `maul_ogre` 三行的左键槽在 SkillLoads 里 **WeaponId 是空的**（那些 kit 的
+#   Kind 写的是 data），所以**本检查管不到它们**；这三行的冷却对齐靠回归用例
+#   `CharacterXlsxParityTests.EveryWeapon_FromXlsx_MatchesBuiltinFieldByField`（表 vs 镜像逐字段）守着。
+#   换言之：数值一致性有两条防线，一条是这里的跨表检查，一条是 parity 用例，缺一不可。
+#
+# 判据（可机读，不硬编码任何行）：
+#   对 `SkillLoads` 里**每一行**，若它带非空 `WeaponId`，取 `Weapons` 中该 id 的那一行，
+#   比较两边的冷却值；不等即报错，报错文本同时指出**两张表各自的行号与列**。
+#   · 只查带 `WeaponId` 的行 —— 这正是表头说的「射击技能」（冲刺/切武器/交互/大招没有武器行）。
+#   · `WeaponId` 空 = 不是射击技能，表头那句「射击技能必须 ==」对它不成立，跳过是对的。
+#   · 浮点比较用绝对容差 EPS_COOLDOWN，因为 xlsx 存的是 IEEE754 双精度，
+#     0.15 这类值读回来可能是 0.15000000000000002；容差 1e-6 远小于任何有意义的射速差异
+#     （最快的 0.08 与次快 0.12 相差 0.04，比容差大 4 个数量级）。
+EPS_COOLDOWN = 1e-6
+
+
+def _as_plain_float(v):
+    """只做「能读成浮点吗」的判断，**不往 report 里记检查项**（类型错误由各表的类型校验负责）。
+
+    刻意不复用 `as_float`：那个函数每读一个合法值就 `report.ok()` 一次，
+    会让「检查项总数」随本函数的实现细节浮动，也会把同一列数两遍。
+    """
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        f = float(v)
+        return None if (f != f or f in (float("inf"), float("-inf"))) else f
+    s = _s(v)
+    return float(s) if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", s) else None
+
+
+def check_weapon_cooldown_matches_skillload(report: Report, w_t: Table,
+                                            sl_t: Table) -> None:
+    """`Weapons.ShotCooldown` == 引用它的 `SkillLoads` 行的 `CooldownSeconds`。
+
+    两张表的表头各自都写着「必须相等」，这里把它变成一条真正的检查。
+    详见上方 ★ 注释里的真实案例。
+    """
+    weapon_rows = {_s(cells[0]): (row, cells) for row, cells in w_t.rows if _s(cells[0])}
+
+    for row, cells in sl_t.rows:
+        lid = _s(cells[0])
+        if not lid:
+            continue
+        weapon_id = _s(t_cell(sl_t, cells, "WeaponId"))
+        if not weapon_id:
+            continue  # 非射击技能：表头那句约束对它不成立
+        if weapon_id not in weapon_rows:
+            continue  # 外键问题，validate_skillloads 已经报过，这里不重复报
+        w_row, w_cells = weapon_rows[weapon_id]
+
+        skill_cd = _as_plain_float(t_cell(sl_t, cells, "CooldownSeconds"))
+        weapon_cd = _as_plain_float(t_cell(w_t, w_cells, "ShotCooldown"))
+        if skill_cd is None or weapon_cd is None:
+            continue  # 空白/非数值由各自的类型检查负责，这里不抢着报
+
+        if abs(skill_cd - weapon_cd) <= EPS_COOLDOWN:
+            report.ok()
+            continue
+
+        report.cell(
+            sl_t.file, sl_t.name, row, sl_t.col("CooldownSeconds"), lid, "CooldownSeconds",
+            f"与武器行不一致：本行 {skill_cd}，而 {w_t.file}/{w_t.name} 第 {w_row} 行"
+            f"「{weapon_id}」的 ShotCooldown 是 {weapon_cd}。"
+            f"两张表的表头都要求这两个值相等 —— 请把其中一处改成同一个数"
+            f"（真源是策划填的技能包冷却，通常改武器行对齐本行）。"
+            f"不修的运行期症状：镜像 RegisterMonsterKit/RegisterHeroKit 用武器行冷却建技能行并"
+            f"原地替换槽位，实际射速会静默变成 {weapon_cd}，改了本表也不生效。")
 
 
 def check_object_refs(report: Report, obj_t: Table, weapon_ids: "set[str]",
@@ -1944,6 +2056,730 @@ def check_projectile_has_base_pack(report: Report, p_t: Table, obj_t: Table,
 
 
 # ════════════════════════════════════════════════════════════════════════════
+# 7. 死数据列检查（红线 13：「数据列无运行期读取方」）
+# ════════════════════════════════════════════════════════════════════════════
+#
+# ── 为什么要在这里做，而不是靠人肉 review ──
+# 红线 13 说的是：表里有一列**有人在填**，但 `scripts/` 里没有任何运行期代码把它的值读出来用。
+# 这种列最坏的地方是「完全不报错」：表看着有数、编译绿、测试绿、跑起来就是没效果。
+# 人工 review 靠不住 —— 同一个概念在 C# 里往往有 3~4 处出现（属性声明 / 构造参数 / 赋值 / 注释），
+# 按「列名出现过几次」去判会把纯声明的列误判成有消费方（实测 `CriticalChance` 在 scripts/ 里
+# 有 13 处命中，而它正是本轮要抓的死列之一）。所以判据必须是**机器可判定的**，不是数量。
+#
+# ── 「有没有消费方」的机器判据（四种形状任一成立即算**有消费方**）──
+#   (A) 字符串键 —— 列名以字符串字面量形式被「取值函数」接受：
+#       `Rule(row, "Damage")` / `ParseIntCell(row, "BitMask")` / `Required(row, "PackId")` …
+#       （函数名单见 `_KEY_ARG_FUNCS`），或该字面量出现在列清单数组初始化里。
+#   (B) 标识符读取 —— 列名处于**读取位置**：
+#       ① `X.` / `X[`（X 自己是接收者）；
+#       ② `obj.X` 且它不是「同行赋值语句的右值来源」（见 `_identifier_reads` 的注释）。
+#       声明（`public T X { get; }`）、直接赋值（`X = …`）、纯出现都**不算**。
+#   (C) 转存进组件字段 —— `Lhs = obj.X`，且 `Lhs` 这个字段**另有一处真正的读取点**
+#       （由 `_component_field_is_read` 判）。`ProjectileCount = weapon.PelletsPerShot` 属此类。
+#   (C') 作为构造实参 —— `obj.X` 传进某个类型，该类型把它存进「有人读」的形参/字段
+#       （由 `_ctor_arg_used_in_file` + `_ctor_param_name` 判，必须**整文件跨行**匹配）。
+#
+# ★ 为什么不能只按「列名出现几次」或「出现过读取位置」判 —— 本轮实测的两个反例：
+#   · `SpreadDegrees = weapon.SpreadDegrees`（→ `MuzzleLaunch.SpreadDegrees`）与
+#     `ProjectileCount = weapon.PelletsPerShot`（→ `MuzzleLaunch.ProjectileCount`）
+#     **上游写法完全相同**，区别只在下游有没有人读那个目标字段 → 必须走 (C) 的下一跳。
+#   · `ProjectileMotion.RangeMeters` 与 `CharacterWeaponSpec.RangeMeters` 是**两个不同结构
+#     的同名字段**；只按名字匹配会把 `characters.xlsx/Weapons.RangeMeters` 误判成活的
+#     （真正喂 `ProjectileMotion.RangeMeters` 的是 `contract.Range` = combat.xlsx，不是它）。
+#     所以 (B) 的判定天然只能给出「疑似有消费方」，最终结论要靠本表的豁免清单来收敛 ——
+#     清单是**人工确认过的结论**，且每次运行都打印（被看见的豁免）。
+#
+# 于是：**某一列 A/B/C/C' 全部不成立，且它在表里至少有一个非空单元格 → 死列**。
+#
+# ── 唯一豁免渠道（「被看见的豁免」）──
+# 已经确认是死列、但本轮不修的那些，**登记在下面的 DEAD_COLUMN_EXEMPTIONS 里**，
+# 每条必须写清「为什么暂时没有消费方」+「预计由哪个任务补」。校验器每次运行都会把整份清单
+# 打印出来（不是静默跳过），并且反查：清单里若有**表里已不存在的列/表**，直接报错
+# （防止删表改名后清单腐烂成一张骗人的白名单）。
+
+# ── 怎么从「表/列」映射到「C# 里怎么读到它」──
+# 关键事实（本轮实测，决定了整个判据的形状）：本工程读 xlsx 的两条通道都是**按列名字符串**取值，
+# 不是按 C# 标识符：
+#   ① `scripts/data/Content/ContentBinder.cs`：`Rule(row, "Damage")` / `ParseIntCell(row, "BitMask")`
+#      —— 列名是**字符串实参**；
+#   ② `tests/Characters/CharacterXlsxBinder.cs`（装配层，运行期内容由 `CharacterContentSet` 镜像：
+#      `new CharacterWeaponSpec(...)` 的位置实参 / `Damage = value` 这类成员写入）。
+# 所以「有消费方」有**两种**机器可判定的形状，任一种成立即算：
+#   (A) 字符串键：`scripts/**` 里有一处非注释的字符串字面量 `"<列名>"`，且该字面量被用作
+#       **取值函数的实参**（`Rule(`, `Required(`, `Optional`, `Parse*Cell(`, `Cell(`, `ReadSheet(`,
+#       `GetColumn(`, `IndexOf(` … 见 `_KEY_ARG_FUNCS`），或出现在列清单数组初始化（`string[] { "A", "B" }`）里；
+#   (B) 标识符读取：`scripts/**` 里该标识符处于**读取位置**（成员访问 `.` / 索引 `[`）。
+#       声明（`public T X { get;`）、赋值（`X =`）、构造位置实参（`new T(…, x, …)`）都**不算**
+#       —— 这正是「镜像副本填了数、没人用」的典型长相。
+# 「出现过几次」永远不是判据（实测 `CriticalChance` 在 scripts/ 里 13 处命中，全是声明/赋值）。
+#
+# 列名与 C# 标识符不一致的列在这里显式登记（只影响形状 B；形状 A 用表头原文匹配）。
+COLUMN_IDENTIFIER_OVERRIDES: "dict[tuple[str, str], list[str]]" = {
+    # characters.xlsx/VisualPacks：表头 `Scale` 在 C# 里叫 `ModelScale`（避免与节点缩放混淆）
+    ("characters.xlsx", "Scale"): ["ModelScale"],
+    # characters.xlsx/CameraPacks：表的 `Height` 是正交相机可视高度，C# 侧叫 `Distance`；
+    # 表的 `FovDegrees` 在 C# 侧是俯仰角 `PitchDeg`。两处都只是改名，不是另一个概念。
+    ("characters.xlsx", "Height"): ["Distance"],
+    ("characters.xlsx", "FovDegrees"): ["PitchDeg"],
+    # characters.xlsx/VariantAssembly：表列 `Weapon` 在 C# 侧是 `WeaponRowId`
+    ("characters.xlsx", "Weapon"): ["WeaponRowId"],
+    # 同表的引用列在 C# 侧统一加了 `Id` 后缀（`CharacterVariantSpec.CameraPackId` /
+    # `InputPackId`），值就是表里的包 id，是同一个概念。
+    ("characters.xlsx", "CameraPack"): ["CameraPackId"],
+    ("characters.xlsx", "InputPack"): ["InputPackId"],
+}
+
+# 「同名但长在别的结构体上」——只影响死列检查的形状 C 下一跳，不影响任何数据含义。
+#
+# 为什么需要这张表：死列检查问的是「这一列的值最终有没有人读」。当前实现靠**字段名**去下游找读取点，
+# 于是同名字段会被张冠李戴。实测的确切例子：
+#   · characters.xlsx/Weapons.RangeMeters 被写进 `WeaponStats.RangeMeters`
+#     （`CharacterSession.cs:1346` `RangeMeters = w.RangeMeters,`），该字段**全仓零读取**；
+#   · 而 `ProjectileMotion.RangeMeters` 是被读的（`ProjectileMotionSystem.cs:191`
+#     `bool rangeOver = motion.RangeMeters > 0f && motion.Traveled >= motion.RangeMeters;`），
+#     但它的来源是 combat.xlsx 的 `contract.Range`（`FireProjectileSkill.cs:183/326`），
+#     与 characters.xlsx 无关。
+# 纯按名字判 ⇒ 这一列被误判成"活列"，正好漏掉本轮要抓的死列。
+#
+# 每条都必须写明「为什么两者无关」；这是**判据修正**，不是放行白名单 ——
+# 它只排除「名字撞车」，不豁免任何真的没人读的列。
+SAME_NAME_OTHER_STRUCT: "dict[tuple[str, str, str], str]" = {
+    # 三键 = (文件, 表, 列) → 需要排除在外的「同名但无关的结构体」
+    ("characters.xlsx", "Weapons", "RangeMeters"): "ProjectileMotion",
+}
+
+# 形状 A 的「取值函数」名单：字符串字面量作为这些函数的实参 = 在按列名取数。
+# 名单是**判据的一部分**，写在代码里而不是靠人记（新增一类读取函数时改这里）。
+_KEY_ARG_FUNCS = (
+    "Rule(", "Required(", "OptionalCell(", "Optional(",
+    "ParseIntCell(", "ParseFloatCell(", "ParseBoolCell(", "ParseEnumOrCell(",
+    # `*CellOr` 是带缺省值的同名家族（`ParseIntCellOr(row, "ChainDepthLimit", 0)`），
+    # 名字里含 `ParseIntCell` 但接的是 `Or(` 而不是 `( `，子串匹配对不上 —— 必须显式列出。
+    "ParseIntCellOr(", "ParseFloatCellOr(", "ParseBoolCellOr(", "ParseEnumOrCellOr(",
+    "Cell(", "ReadSheet(", "GetColumn(", "ColumnOf(", "IndexOf(",
+    "t_cell(", "as_string(", "as_ref(", "as_int(", "as_float(",
+    # 本工程 `ContentRow` 的按列名取值 API（`row.Get("Cluster")` / `row.Has("ClusterWeight")` /
+    # `row.WhereOf("BitMask")`）—— 这才是 scripts/ 里最常见的「读某一列」的写法。
+    "Get(", "Has(", "WhereOf(",
+    # `ContentBinder` 的引用解析：`ResolveRef(row, "ProjectileRef", RefDomain.Objects)` ——
+    # 第二个实参就是列名，值被解析成 `ContentRef`。漏掉它会把 ProjectileRef/ActorRef/EffectRef
+    # 三列误判成死列（实测踩过）。
+    "ResolveRef(",
+    # `CharacterAssemblySpec` 的包引用校验：`CheckPack(owner, "BasePackage", variant.BasePackageId, …)`
+    # —— 第二个实参是列名，第三个实参是该列的值，是真读取。
+    "CheckPack(",
+)
+_RESULT_LITERAL_RE = re.compile(r'"([A-Za-z_][A-Za-z0-9_]*)"')
+
+# ── 豁免清单：能被看见的豁免，不是被藏起来的豁免 ──
+# 键 = (文件, 表, 列)。值 = (为什么暂时没有消费方, 预计由哪个任务补)。
+# ★ 每条都必须能回答「谁在读这个值」这个问题；答不上来就不该进这张表。
+DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
+    # ── characters.xlsx/Weapons：只有 3 列是死列（**不是 6 列**，依据见下）──
+    #
+    # 这 3 列的运行期路径：`CharacterContentSet` 登记 → `CharacterSession.ContentWeaponStatsSource`
+    # 写进 `WeaponStats` 组件 → **之后无人读**。实测依据（`IWeaponReader` 在全仓 0 个调用方，
+    # `weapon.BulletSpeed` / `w.RangeMeters` 等去掉 CharacterSession 装配点后 0 处读取位置）。
+    #
+    # ★ 为什么不是 6 列 —— 与 captain 口径的差异，已用运行期代码核实：
+    #   · `ShotCooldown`：`CharacterSkillSpec.CooldownSeconds → SkillCastSystem` 冷却门控，**是活的**；
+    #   · `PelletsPerShot`：`MuzzleLaunch.ProjectileCount → FireProjectileSkill:225` 决定弹数，**是活的**；
+    #   · `SpreadDegrees`：`MuzzleLaunch.SpreadDegrees → FireProjectileSkill:218 → ApplySpread`，**是活的**。
+    #   这三列与 `BulletSpeed` 在**写法上同形**，唯一区别是下游有没有人读那个目标字段 ——
+    #   所以判据必须是「沿着转存链看下游」，不能只看这一行（这正是上面 (C)/(C') 的理由）。
+    ("characters.xlsx", "Weapons", "BulletSpeed"):
+        ("弹速的唯一真源是 combat.xlsx/Weapons.ProjectileSpeed："
+         "`FireProjectileSkill` 用 `contract.Speed` 定弹速，从不读 `WeaponStats.BulletSpeed`",
+         "待「武器数值收敛到 combat 单源」任务（ARCH §26.9-3 债务项）"),
+    ("characters.xlsx", "Weapons", "RangeMeters"):
+        ("射程的唯一真源是 combat.xlsx/Weapons.Range：`FireProjectileSkill:183` 读 `contract.Range`，"
+         "再经 `SpawnProjectile → ProjectileMotion.RangeMeters` 传下去；"
+         "`WeaponStats.RangeMeters` 同名但**不是那条链的一环**，从不被读",
+         "待「武器数值收敛到 combat 单源」任务（ARCH §26.9-3 债务项）"),
+    ("characters.xlsx", "Weapons", "ProjectileRadius"):
+        ("弹丸半径的唯一真源是 combat.xlsx/Weapons.HitRadius：开火时读 `contract.HitRadius`"
+         "（`FireProjectileSkill:201`），`WeaponStats.ProjectileRadius` 从不被读",
+         "待「武器数值收敛到 combat 单源」任务（ARCH §26.9-3 债务项）"),
+    ("characters.xlsx", "Weapons", "CriticalChance"):
+        ("暴击走**角色数值包**（`StatId.CritChance`，`FireProjectileSkill:214`），"
+         "武器表这一列不在那条链上",
+         "待「武器数值收敛到 combat 单源」任务（ARCH §26.9-3 债务项）"),
+    ("characters.xlsx", "Weapons", "CriticalMultiplier"):
+        ("同上：暴击倍率走 `StatId.CritMultiplier`（`FireProjectileSkill:215`），本列不读",
+         "待「武器数值收敛到 combat 单源」任务（ARCH §26.9-3 债务项）"),
+
+    # ── 备注列：全工程的统一约定是「给人看的说明」，运行期永不读取 ──
+    # 它们**不是**「忘了接」的债，而是**有意不接**：删掉会丢掉策划写下的解释。
+    # 逐表登记（而不是给 `Note` 设一条通配）是为了让「哪个表的 Note 还存在」随时可数。
+    ("combat.xlsx", "Tags", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("combat.xlsx", "Objects", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("combat.xlsx", "Weapons", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("combat.xlsx", "Projectiles", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("combat.xlsx", "VisualPacks", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("characters.xlsx", "SkillLoads", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("characters.xlsx", "VisualPacks", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("characters.xlsx", "Assemblies", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+
+    # ── combat.xlsx 的配方/链式两列：`ContentBinder` 里只有**声明**，没有调用点 ──
+    # 实测：`ParseRecipeList` 与 `RecipeOf` 在全仓 **0 个调用方**（含 `RecipeOf` 自己也没人调）。
+    # 也就是说这一列的解析函数写好了、但整条链没接上 —— 属于真正的「读了但没用」。
+    ("combat.xlsx", "Weapons", "Recipe"):
+        ("解析函数 `ContentBinder.ParseRecipeList` 存在但**全仓 0 个调用方**（配方字链未接线）",
+         "待「熔炉配方字接线」任务（与 ARCH §17 熔炉 ForgeRules 一并）"),
+    ("combat.xlsx", "Projectiles", "Recipe"):
+        ("同上：`ParseRecipeList` 无调用方", "待「熔炉配方字接线」任务（与 ARCH §17 熔炉 ForgeRules 一并）"),
+
+    # ── VariantAssembly.AssemblyId：值恒等于 Assemblies 表唯一那行 `hero` ──
+    # `CharacterContentSet` 直接用 `HeroAssemblyId` 常量建装配，从不读这一列。
+    ("characters.xlsx", "VariantAssembly", "AssemblyId"):
+        ("运行期用 `CharacterContentSet.HeroAssemblyId` 常量直接建装配，从不读这一列；"
+         "表里这一列恒为 `hero`，尚无第二个装配",
+         "待「多装配 / 角色-装配分离」任务"),
+
+    # ── InputPacks 的 3 列：`CharacterInputPack` 根本没有对应字段 ──
+    # 镜像里 `CharacterInputPack` 存的是 5 个 action 名（MoveAction/AimAxisAction/…），
+    # 与这 3 列（手感标量）**不是同一个概念** —— 真正的「无镜像载体」，不是漏接。
+    ("characters.xlsx", "InputPacks", "LookSensitivity"):
+        ("`CharacterInputPack` 没有对应字段（它存的是 action 名，不是手感标量）："
+         "本列无镜像载体，属真实缺失而非漏接",
+         "待「输入手感接入」任务（需先给 `CharacterInputPack` 补标量字段）"),
+    ("characters.xlsx", "InputPacks", "StickDeadZone"):
+        ("同上：`CharacterInputPack` 无死区字段", "待「输入手感接入」任务"),
+    ("characters.xlsx", "InputPacks", "AimAssistStrength"):
+        ("同上：`CharacterInputPack` 无瞄准辅助字段", "待「输入手感接入」任务"),
+}
+
+
+def _strip_cs_comments(line: str) -> str:
+    """剥掉一行 C# 的行注释与文档注释（制表符保留，位置不移动）。"""
+    cut = line.find("//")
+    return line if cut < 0 else line[:cut]
+
+
+def _key_literal_used(line: str, field: str) -> bool:
+    """形状 A：这一行里 `"<field>"` 这个字符串字面量**被当作列名取数**。
+
+    两种接受形状（都要求字面量本身完整、不被相邻字符粘连）：
+      · 出现在 `_KEY_ARG_FUNCS` 里某个函数的实参位置：`Rule(row, "Damage")`；
+      · 出现在列清单数组初始化里：`string[] Cols = { "Id", "ObjectId", ... }`
+        （判定：该行含 `{` 或 `= {`，且整行的字符串字面量不止这一个 —— 列清单就是一堆字符串）。
+    """
+    needle = '"' + field + '"'
+    at = line.find(needle)
+    while at >= 0:
+        # 字面量完整：它前面一个引号之前不是标识符字符（防 `"xDamage"`）
+        if at > 0 and (line[at - 1].isalnum() or line[at - 1] == "_"):
+            at = line.find(needle, at + 1)
+            continue
+        head = line[:at]
+        if any(fn in head for fn in _KEY_ARG_FUNCS):
+            return True
+        if ("{" in line or "= {" in line) and len(_RESULT_LITERAL_RE.findall(line)) > 1:
+            return True
+        at = line.find(needle, at + 1)
+    return False
+
+
+_MEMBER_ACCESS_PUNCT = (".", "[")
+# 赋值 `Lhs = Rhs`（`==` 是比较=读取，故用 `=(?!=)` 排除）。
+# Lhs 允许带类型前缀（`float spread = …`），也允许 `obj.Prop = …`（取最后一段作字段名）。
+_ASSIGN_LHS_RE = re.compile(
+    r"(?<![A-Za-z0-9_.=!<>+\-*/%&|^?])"
+    r"(?:[A-Za-z_][A-Za-z0-9_.<>\[\]]*\s+)?"
+    r"([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.*)$")
+# `obj.field` —— 取出「被读的字段名」与「承载它的对象」
+_MEMBER_OF_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\s*\.\s*(?P<field>[A-Za-z_][A-Za-z0-9_]*)")
+# `new TypeName(` 及其后的实参（`[^()]*` 内允许换行：本工程的构造调用常跨行书写）
+_CTOR_ARG_RE = re.compile(r"new\s+(?P<type>[A-Za-z_][A-Za-z0-9_.]*)\s*\((?P<args>[^()]*)\)")
+# `Name(args)` —— 用于判「某个标识符有没有出现在取值函数的实参里」
+_CALL_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(([^()]*)\)")
+# `private const string XxxColumn = "列名";` —— 列名被提成常量后再传给取值函数
+_COLUMN_CONST_RE = re.compile(
+    r"const\s+string\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\"([A-Za-z_][A-Za-z0-9_]*)\"")
+_IDENT_CHAR_RE = re.compile(r"[A-Za-z0-9_]")
+
+
+def _identifier_reads(line: str, ident: str) -> bool:
+    """形状 B：`ident` 在这一行是否处于**读取位置**。
+
+    两种接受形状（任一条成立即算「有人把这个值读出来用」）：
+      ① 接收者位置：`ident.` / `ident[`；
+      ② 成员取值：`obj.ident`，且 `ident` **不是本行赋值的来源**。
+
+    ★ ②为什么要排除「本行赋值来源」：这是被实测逼出来的。
+      `SpreadDegrees = weapon.SpreadDegrees`（→ `MuzzleLaunch.SpreadDegrees`，下游无人读）
+      与 `ProjectileCount = weapon.PelletsPerShot`（→ `MuzzleLaunch.ProjectileCount`，
+      被 `FireProjectileSkill` 消费）在**语法上是同一种写法**，单看一行分不出来。
+      所以「转存进字段」这一类统一走形状 C / C' 的下一跳去判；形状 B 只认
+      「读出来直接用」的样子（`if (skill.CooldownSeconds <= 0f)`、
+      `float ratio = remaining / skill.CooldownSeconds;`、`new DataSkill(…, row.CooldownSeconds, …)`）。
+
+    **不接受**：声明（`public T X { get;`）、直接赋值（`X = …`）、纯出现。
+    """
+    assignment_rhs = None
+    m = _ASSIGN_LHS_RE.search(line)
+    if m:
+        lhs_name = m.group(1)
+        member = _MEMBER_OF_RE.match(m.group(2).lstrip())
+        # 只有「**同名字段** = obj.ident」这种纯转存才算赋值来源；
+        # `SpreadDegrees = weapon.SpreadDegrees` → 转存（走形状 C 判下一跳）；
+        # `float spread = muzzle.SpreadDegrees` / `float cost = skill.ManaCost`
+        # → 读出来赋给**别的**变量（局部量/另一个字段），下游会不会用是下一跳的事，
+        #   但对「这个字段有没有人读」而言，**这里就是一处读取**。
+        if member and member.group("field") == ident and lhs_name == ident:
+            assignment_rhs = m.start(2)
+    start = 0
+    while True:
+        at = line.find(ident, start)
+        if at < 0:
+            return False
+        start = at + len(ident)
+        after_at = at + len(ident)
+        # 词边界：前后不能是标识符字符（否则 `Damage` 会匹配到 `BaseDamage`）
+        before = line[at - 1] if at > 0 else " "
+        after = line[after_at] if after_at < len(line) else " "
+        if (before.isalnum() or before == "_") or (after.isalnum() or after == "_"):
+            continue
+        # ① 接收者位置
+        if line[after_at:].lstrip()[:1] in _MEMBER_ACCESS_PUNCT:
+            return True
+        # ② 成员取值 `obj.ident`，但不是「本行赋值的来源」
+        if before == "." and (assignment_rhs is None or at < assignment_rhs):
+            return True
+        # 其余形状（`ident = …` 赋值、`T ident;` 声明、`new T(…, ident, …)` 构造实参、纯出现）一律不算
+
+
+def _field_flows_to_reader(line: str, ident: str) -> bool:
+    """形状 C：`obj.ident` 的取值在这一行**被转存进一个有名组件字段**，且那个字段有人读。
+
+    `ProjectileCount = weapon.PelletsPerShot` 的写法：`ident` 后面除了 `,` / 运算符没有别的，
+    左边是 `Lhs =` 或 `Lhs =` 在 `{ … }` 初始化器里 —— 值被写进组件 `Lhs`。
+    只判「有没有写进组件」仍然不够（`SpreadDegrees = weapon.SpreadDegrees` 同形），
+    所以真正去重的是下一跳：`Lhs` 必须能走到一个**读取点**。
+    这一跳由 `_component_field_is_read` 完成；本函数只负责找出 `Lhs` 候选。
+    """
+    for m in _ASSIGN_LHS_RE.finditer(line):
+        rhs = m.group(2)
+        # RHS 必须以 `obj.ident` 开头（允许 `weapon.PelletsPerShot > 0 ? …` 这类后续运算）
+        if not _MEMBER_OF_RE.match(rhs, 0):
+            continue
+        if _MEMBER_OF_RE.match(rhs, 0).group("field") != ident:
+            continue
+        return True
+    return False
+
+
+def _assign_targets(line: str, ident: str) -> "list[str]":
+    """找出本行里 `Lhs = …obj.ident…` 的 `Lhs`（「这个值被存进了哪个组件字段」）。"""
+    out: "list[str]" = []
+    for m in _ASSIGN_LHS_RE.finditer(line):
+        rhs = m.group(2)
+        hit = _MEMBER_OF_RE.match(rhs, 0)
+        if hit and hit.group("field") == ident:
+            out.append(m.group(1))
+    return out
+
+
+def _ctor_arg_consumed_in_file(joined: str, ident: str,
+                               sources: "dict[Path, list[str]]") -> "Path | None":
+    """形状 C'：`obj.ident` 作为**构造实参**传进某个类型，且那个类型把这个实参存进
+    「有人读的」字段/属性。
+
+    为什么必须单独判：`new CharacterSkillSpec(…, weapon.ShotCooldown, …)` 里
+    `ShotCooldown` 不是接收者、也没有 `Lhs =`，前三种形状全都看不见它 —— 但它确实是
+    「武器表的这一列被读出来、交给了技能冷却」。实测若漏掉这一形状，`ShotCooldown`
+    会被判死，而运行期 `SkillCastSystem` 明确用它做冷却门控。
+
+    ★ **必须整文件拼接后再匹配**：本工程的构造调用与 record 声明都是多行写法
+      （`new CharacterSkillSpec(attackSkillId, …,` 换行才到实参；
+       `public readonly record struct CharacterSkillSpec(\n int SkillId,\n …`），
+      逐行正则一个都匹配不到 —— 这是「按行扫描」这个做法的硬边界，实测踩过。
+    对齐方式：按**实参位置**把值对到构造声明的形参名，形参名再交给
+    `_component_field_is_read` 判下一跳。
+    """
+    for m in _CTOR_ARG_RE.finditer(joined):
+        type_name, args = m.group("type"), m.group("args")
+        hit = _find_member_of(args, ident)
+        if hit is None:
+            continue
+        index = _ctor_arg_index(args, hit)
+        if index is None:
+            continue
+        param = _ctor_param_name(type_name, index, sources)
+        if param is None:
+            continue
+        found = _component_field_is_read(param, sources)
+        if found is not None:
+            return found
+    return None
+
+
+def _find_member_of(args: str, ident: str) -> "int | None":
+    """在 `args` 里找 `obj.ident`，返回 `ident` 的起始偏移；找不到返回 None。"""
+    for m in _MEMBER_OF_RE.finditer(args):
+        if m.group("field") == ident:
+            return m.start("field")
+    return None
+
+
+def _ctor_arg_index(args: str, pos: int) -> "int | None":
+    """`args[pos]` 是第几个顶层实参（按括号深度为 0 的逗号切分）。"""
+    depth = 0
+    index = 0
+    for ch in args[:pos]:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            index += 1
+    return index
+
+
+def _ctor_param_name(type_name: str, index: int,
+                     sources: "dict[Path, list[str]]") -> "str | None":
+    """回查 `type_name` 的构造声明，取第 `index` 个形参的名字（构造实参 → 形参 → 字段）。
+
+    ★ 也必须跨行：record struct 的形参列表常写成
+      `public readonly record struct CharacterSkillSpec(\n int SkillId,\n … float CooldownSeconds,…`。
+    所以先把整个文件拼成一串再匹配，匹配到之后剥掉注释只是为了不再被 `//` 干扰。
+    """
+    simple = type_name.rsplit(".", 1)[-1]
+    head = re.compile(r"(?:public|internal|private|protected)?\s*"
+                      r"(?:readonly\s+)?(?:record\s+struct\s+|class\s+|struct\s+)?"
+                      + re.escape(simple) + r"\s*\(")
+    for path, lines in sources.items():
+        text = _joined_source(lines)
+        if simple not in text:
+            continue
+        for m in head.finditer(text):
+            depth = 0
+            end = -1
+            for i in range(m.end() - 1, len(text)):
+                if text[i] == "(":
+                    depth += 1
+                elif text[i] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        end = i
+                        break
+            if end < 0:
+                continue
+            params = text[m.end():end]
+            if not params.strip():
+                continue
+            parts = _split_top_level(params)
+            if index >= len(parts):
+                return None
+            name = parts[index].split("=")[0].split()[-1].strip().lstrip("@")
+            return name or None
+    return None
+
+
+def _joined_source(lines: "list[str]") -> str:
+    """把一个文件的源码行拼成一整串（保留换行，注释已剥）。用于跨行匹配。"""
+    return "\n".join(_strip_cs_comments(line) for line in lines)
+
+
+def _split_top_level(params: str) -> "list[str]":
+    """按括号深度 0 的逗号切分形参列表。"""
+    out: "list[str]" = []
+    depth = 0
+    cur: "list[str]" = []
+    for ch in params:
+        if ch in "([{<":
+            depth += 1
+        elif ch in ")]}>":
+            depth -= 1
+        if ch == "," and depth == 0:
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    if cur:
+        out.append("".join(cur))
+    return out
+
+
+def _component_field_is_read(lhs: str, sources: "dict[Path, list[str]]",
+                             exclude_type: "str | None" = None) -> "Path | None":
+    """`lhs` 这个组件字段在 scripts/** 里有没有**真正的读取点**。
+
+    「读取点」= 该字段处于 `X.lhs` / `lhs.` / `lhs[` 位置，且**不是**本行自己的写入。
+    字段名太泛（`Offset` / `RotationOffset` / `Damage`…）会造成误判，所以额外要求
+    「除写入行之外至少还有一处」reads —— 只有写入没有读取 = 写了个没人用的字段。
+
+    ★ **`exclude_type`（接收者类型限定，2026-11-12 补）**：同名字段长在不同结构体上是**两回事**。
+      实测的确定例子：`ProjectileMotion.RangeMeters` 被 `ProjectileMotionSystem:191`
+      读来做射程耗尽判定，而 `characters.xlsx/Weapons.RangeMeters` 写进的是
+      `WeaponStats.RangeMeters`（`CharacterSession:1346`），该字段**全仓无人读**。
+      两者都叫 RangeMeters；纯按名字判会把这一列判成"活列"，正好漏掉本轮要抓的死列。
+
+      判据（机器可判）：读取行的接收者变量的**全部声明类型**里都不含 `exclude_type`
+      ⇒ 这条读取与目标结构体无关，不计入。
+      `_var_types_in` 从 `T name = …` 与形参 `in T name` 收集；变量名有多种声明类型时
+      （如 `weapon` 在本仓有 5 种）保守当作"可能是目标类型"，**不排除** —— 宁可漏报，
+      也不误伤活列。
+    """
+    write_sites: "set[tuple[Path, int]]" = set()
+    read_sites: "list[tuple[Path, int]]" = []
+    needle = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(lhs) + r"(?![A-Za-z0-9_])")
+    var_types = _var_types_in(sources) if exclude_type else {}
+    for path, lines in sources.items():
+        for idx, line in enumerate(lines):
+            code = _strip_cs_comments(line)
+            if not needle.search(code):
+                continue
+            if _identifier_reads(code, lhs):
+                if exclude_type and _read_by_excluded_type(code, lhs, var_types, exclude_type):
+                    continue
+                read_sites.append((path, idx))
+            elif _ASSIGN_LHS_RE.search(code):
+                write_sites.add((path, idx))
+    # 至少一处读取，且读取点不全是「读进来又存回同名」的自我传递
+    for path, idx in read_sites:
+        if (path, idx) not in write_sites:
+            return path
+    return None
+
+
+def _var_types_in(sources: "dict[Path, list[str]]") -> "dict[str, set[str]]":
+    """收集「变量名 → 它在本仓里出现过的声明类型集合」。
+
+    来源两种，都是机器可判的语法形状：
+      · 局部声明 `WeaponStats weapon = …;` / `var x = new WeaponStats { … };`
+      · 形参声明 `in MuzzleLaunch muzzle,` / `ProjectileMotion motion`
+    同名变量在不同文件里可能是不同类型，所以值是**集合**；判定时保守处理：
+    只有当某个变量名的所有声明类型都是 `exclude_type`（或不含目标类型）时才排除 ——
+    宁可多算消费方（漏报），也不误伤活列（假红）。
+    """
+    decl = re.compile(
+        r"(?<![A-Za-z0-9_])"
+        r"(?P<type>[A-Z][A-Za-z0-9_]*)"
+        r"\s+(?:in\s+)?(?P<name>[a-z_][A-Za-z0-9_]*)\s*(?=[=;,)\n])")
+    # 本仓所有枚举名：先扫一遍 `enum X` 声明，采集结果里**剔除**枚举 ——
+    # 否则 `ProjectileMotionKind motion = …` 这种枚举形参会让 `motion` 被记成
+    # {ProjectileMotion, ProjectileMotionKind}，`exclude_type` 判据（"全部声明类型都不含目标"）
+    # 就永远为假，`RangeMeters` 的误判也就永远修不掉（实测踩过）。
+    enum_names = {
+        m.group(1)
+        for lines in sources.values()
+        for line in lines
+        for m in [re.search(r"(?<![A-Za-z0-9_])enum\s+([A-Za-z_][A-Za-z0-9_]*)",
+                            _strip_cs_comments(line))]
+        if m
+    }
+    out: "dict[str, set[str]]" = {}
+    for lines in sources.values():
+        for line in lines:
+            code = _strip_cs_comments(line)
+            for m in decl.finditer(code):
+                type_name = m.group("type")
+                if type_name in enum_names:
+                    continue
+                out.setdefault(m.group("name"), set()).add(type_name)
+    return out
+
+
+def _read_by_excluded_type(line: str, ident: str,
+                           var_types: "dict[str, set[str]]", exclude_type: str) -> bool:
+    """本行对 `ident` 的读取，接收者是否全都是 `exclude_type` 的实例。
+
+    `motion.RangeMeters > 0f && motion.Traveled >= motion.RangeMeters`：
+    接收者 `motion` 的声明类型是 `ProjectileMotion` → 与 `WeaponStats.RangeMeters` 无关 → 排除。
+    若一行里既有排除类型的读、又有别的读，则**不算排除**（保守：宁可算活）。
+    """
+    saw_other = False
+    saw_excluded = False
+    for m in re.finditer(r"(?<![A-Za-z0-9_])(?P<recv>[A-Za-z_][A-Za-z0-9_]*)\s*\.\s*"
+                         + re.escape(ident) + r"(?![A-Za-z0-9_])", line):
+        recv = m.group("recv")
+        types = var_types.get(recv)
+        # 接收者的声明类型里含 `exclude_type` ⇒ 这条读取发生在「同名但无关」的结构体上，排除之。
+        # 若变量名有多种声明类型（`weapon` 在本仓有 5 种），只要含 exclude_type 就排 ——
+        # 宁可漏报（把真死列当活列），也不误伤活列（把活列判死会造成假红）。
+        if types and exclude_type in types:
+            saw_excluded = True
+        else:
+            saw_other = True
+    return saw_excluded and not saw_other
+
+
+def _key_ident_used(line: str, ident: str) -> bool:
+    """形状 A2：常量名 `ident` 出现在 `_KEY_ARG_FUNCS` 里某个函数的**实参**位置。
+
+    用于「列名被提成 `const string XxxColumn = "列名"` 之后，把常量名传给取值函数」的写法
+    （`ParseFloatCellOr(row, ClusterWeightColumn, ClusterWeightDefault)`）。
+    """
+    for m in _CALL_RE.finditer(line):
+        if not any(m.group(1) + "(" == fn for fn in _KEY_ARG_FUNCS):
+            continue
+        if re.search(r"(?<![A-Za-z0-9_])" + re.escape(ident) + r"(?![A-Za-z0-9_])", m.group(2)):
+            return True
+    return False
+
+
+def _collect_script_sources(scripts_dir: Path) -> "dict[Path, list[str]]":
+    """读 `scripts/**/*.cs` 全部源码行（含注释；判定时逐行剥注释），按文件分组。"""
+    sources: "dict[Path, list[str]]" = {}
+    if not scripts_dir.is_dir():
+        return sources
+    for path in sorted(scripts_dir.rglob("*.cs")):
+        try:
+            sources[path] = path.read_text(encoding="utf-8-sig").splitlines()
+        except OSError:
+            continue
+    return sources
+
+
+def _column_has_consumer(field: str, idents: "list[str]",
+                         sources: "dict[Path, list[str]]",
+                         exclude_type: "str | None" = None) -> "Path | None":
+    """该列在 scripts/** 里是否存在至少一处消费方（形状 A / B / C / C'）；有则返回命中文件。"""
+    key_needle = '"' + field + '"'
+    # 形状 A 的间接写法：列名先赋给一个 `const string XxxColumn = "<列名>"`，再被 `row.Get(XxxColumn)` 用。
+    # 这种情况字符串字面量本身不在取值函数的实参位置上，必须先把常量名找出来、当成「等价列名」。
+    idents = list(idents)
+    for path, lines in sources.items():
+        for line in lines:
+            m = _COLUMN_CONST_RE.search(_strip_cs_comments(line))
+            if m and m.group(2) == field:
+                idents.append(m.group(1))
+    # 形状 C 的候选：(被写入的组件字段) —— 先收集，再统一去查下一跳
+    pending_lhs: "list[str]" = []
+    # 变量名 → 声明类型（只在需要排除「同名不同结构」时算一次，别在循环里反复扫全仓）
+    var_types = _var_types_in(sources) if exclude_type is not None else {}
+    for path, lines in sources.items():
+        for line in lines:
+            if key_needle not in line and not any(i in line for i in idents):
+                continue
+            code = _strip_cs_comments(line)
+            # (A) 列名以字符串字面量当「取值函数」的实参
+            if _key_literal_used(code, field):
+                return path
+            # (A2) 列名被提成常量后，常量名本身当了取值函数的实参：
+            #      `ParseFloatCellOr(row, ClusterWeightColumn, …)`
+            #      （判据：`XxxColumn` 这个标识符出现在 `_KEY_ARG_FUNCS` 里某个函数的实参位置）
+            for i in idents:
+                if i != field and _key_ident_used(code, i):
+                    return path
+            # (B) 列名（或同名成员）自己是接收者：`Damage.…` / `Damage[`
+            #     ★ 也要受 `exclude_type` 约束：`motion.RangeMeters` 这种「同名但长在别的结构体上」
+            #     的读取不能算本列的消费方（见 `SAME_NAME_OTHER_STRUCT` 的说明）。
+            for i in idents:
+                if not _identifier_reads(code, i):
+                    continue
+                if exclude_type is not None and _read_by_excluded_type(
+                        code, i, var_types, exclude_type):
+                    continue
+                return path
+            # (C) `obj.ident` 被转存进组件字段 —— 候选先攒着，下一跳再判
+            #     ★ 同样受 `exclude_type` 约束：`bool rangeOver = motion.RangeMeters > 0f`
+            #     里的 `motion` 是 ProjectileMotion，不是本表产出的结构体，
+            #     不能把 `rangeOver` 当成「本列被转存进了一个有人读的字段」。
+            for i in idents:
+                if exclude_type is not None and _read_by_excluded_type(code, i, var_types, exclude_type):
+                    continue
+                pending_lhs.extend(_assign_targets(code, i))
+
+        # (C') `obj.ident` 作为构造实参 —— 必须整文件匹配（构造调用/record 声明都跨行）
+        text = _joined_source(lines)
+        if any(i in text for i in idents):
+            for i in idents:
+                hit_path = _ctor_arg_consumed_in_file(text, i, sources)
+                if hit_path is not None:
+                    return hit_path
+
+    # (C) 的下一跳：写进的那个组件字段，必须有一个「不是本行写入」的读取点。
+    # 这一跳决定 `PelletsPerShot`（→ MuzzleLaunch.ProjectileCount，被 FireProjectileSkill 读）
+    # 算活，而 `SpreadDegrees`（→ MuzzleLaunch.ProjectileCount 之外的 MuzzleLaunch.SpreadDegrees，
+    # 无人读）算死 —— 两者上游写法完全一样，区别只在下游。
+    for lhs in dict.fromkeys(pending_lhs):
+        hit = _component_field_is_read(lhs, sources, exclude_type=exclude_type)
+        if hit is not None:
+            return hit
+    return None
+
+
+def check_dead_columns(report: Report, tables: "list[Table]",
+                       scripts_dir: "Path | None" = None) -> None:
+    """红线 13 的自动检查点：表里有非空数据、但 `scripts/**` 里没有任何读取方的列 = 死列。
+
+    · 表清单**不需要硬编码** —— 调用方把这次读到的所有 `Table` 传进来即可，新加一张表自动被覆盖；
+    · 列清单也**不需要硬编码** —— 每张表的全部列都会被检查，新加一列自动被覆盖；
+    · 判据见本段开头的说明块（形状 A 字符串键 / 形状 B 标识符读取）；
+    · 已经在 `DEAD_COLUMN_EXEMPTIONS` 里登记的列不报错，但会被**打印**出来（见 `_print_exemptions`）；
+    · 豁免清单里若有表里已不存在的 「表/列」，直接报错 —— 防止清单腐烂成骗人的白名单。
+    """
+    scripts_dir = scripts_dir or (PROJECT_ROOT / "scripts")
+    sources = _collect_script_sources(scripts_dir)
+    if not sources:
+        report.err("scripts/", "找不到任何 C# 源码：死列检查（红线 13）无法进行。"
+                              "这不是「没问题」，而是「查不了」—— 必须修好路径再跑。")
+        return
+
+    seen_columns: "set[tuple[str, str, str]]" = set()
+
+    for t in tables:
+        # 哪些列真的有人填（全列空白的列不检查：那是「还没开始用」，不是「死数据列」）
+        filled: "dict[str, int]" = {}
+        for row, cells in t.rows:
+            for field in t.fields:
+                value = t.cell(cells, field)
+                if not _blank(value):
+                    filled.setdefault(field, row)
+
+        for field in t.fields:
+            if field not in filled:
+                continue
+            key = (t.file, t.name, field)
+            seen_columns.add(key)
+
+            idents = COLUMN_IDENTIFIER_OVERRIDES.get((t.file, field), [field])
+            exclude_type = SAME_NAME_OTHER_STRUCT.get((t.file, t.name, field))
+            if _column_has_consumer(field, idents, sources, exclude_type) is not None:
+                report.ok()
+                continue
+
+            if key in DEAD_COLUMN_EXEMPTIONS:
+                report.ok()
+                continue
+
+            first_row = filled[field]
+            col = t.col(field)
+            report.cell(t.file, t.name, first_row, col, "", field,
+                        f"死数据列（红线 13）：本列有非空数据（首次出现在第 {first_row} 行），"
+                        f"但 scripts/ 下没有任何代码**读取**它。\n"
+                        f"          判据（两种形状任一成立即算有消费方）：\n"
+                        f"            A 字符串键：`Rule(row, \"{field}\")` / `ParseIntCell(row, \"{field}\")` "
+                        f"这类「字符串字面量当列名取数」的实参；\n"
+                        f"            B 标识符读取：{', '.join(idents)} 出现在读取位置（成员访问 `.` / 索引 `[`），"
+                        f"声明 / 赋值 / 构造位置实参都不算。\n"
+                        f"          三条出路任选其一：① 补上运行期读取方；"
+                        f"② 把这一列从表里删掉（生成器 COLUMNS 同步删）；"
+                        f"③ 确认本轮不修，就登记进 validate_content_xlsx.py 的 "
+                        f"DEAD_COLUMN_EXEMPTIONS（必须写清「为什么暂时没有消费方」+「预计由哪个任务补」）。")
+
+    # 反查：豁免清单里不能有「表里已不存在」的条目（防止清单腐烂）
+    for (file, sheet, field) in sorted(DEAD_COLUMN_EXEMPTIONS):
+        key = (file, sheet, field)
+        if key in seen_columns:
+            continue
+        report.err(f"{file}/{sheet}",
+                   f"DEAD_COLUMN_EXEMPTIONS 里有已失效的豁免：列「{field}」在本表里不存在或全列空白。"
+                   f"请从 validate_content_xlsx.py 的豁免清单删掉这条 —— "
+                   f"一张会腐烂的白名单比没有白名单更危险。")
+
+
+# ════════════════════════════════════════════════════════════════════════════
 # 6. 主流程
 # ════════════════════════════════════════════════════════════════════════════
 
@@ -2167,6 +3003,9 @@ def main(argv: "list[str]") -> int:
     chars_vp_t = None
     chars_cam_t = None
     chars_w_t = None
+    chars_asm_t = None
+    chars_va_t = None
+    chars_in_t = None
     for name in ("Assemblies", "VariantAssembly", "VisualPacks", "CameraPacks", "InputPacks", "Weapons"):
         v4_t = read_sheet(report, chars_path, name, CHARACTERS_COLUMNS[name])
         if v4_t is not None:
@@ -2182,6 +3021,12 @@ def main(argv: "list[str]") -> int:
                 validate_structure_only(report, v4_t)
                 validate_camera_packs(report, v4_t)
             else:
+                if name == "Assemblies":
+                    chars_asm_t = v4_t
+                elif name == "VariantAssembly":
+                    chars_va_t = v4_t
+                elif name == "InputPacks":
+                    chars_in_t = v4_t
                 validate_structure_only(report, v4_t)
 
     # ── 外观包（两张同名同构表共用同一套校验器，含 ★ 模型路径磁盘存在性）──
@@ -2209,7 +3054,9 @@ def main(argv: "list[str]") -> int:
     validate_hurt_feedback_group(report, csp_t, combat_packs)
     validate_hurt_feedback_group(report, chsp_t, char_packs)
     loadouts: "dict[str, set[str]]" = {}
-    validate_skillloads(report, sl_t, loadouts)
+    validate_skillloads(report, sl_t, loadouts,
+                        chars_w_t.by_id if chars_w_t is not None else None,
+                        p_t.by_id if p_t is not None else None)
     validate_characters(report, ct_t, char_packs, loadouts)
 
     # ── 跨表 ──
@@ -2222,6 +3069,10 @@ def main(argv: "list[str]") -> int:
     #   运行期武器数值的唯一真源是 combat.xlsx/Weapons；这一列是两表之间的关联键，
     #   查不到 = 断链（运行期会抛 ContentException），必须在建表期报出来。
     check_character_weapon_combat_ref(report, chars_w_t, weapon_ids)
+    # ★ 2026-11-12：Weapons.ShotCooldown == 引用它的 SkillLoads 行 CooldownSeconds
+    #   （两张表各自的表头都写了这句，此前一条都没查 —— 见 check_weapon_cooldown_matches_skillload 注释）
+    if chars_w_t is not None and sl_t is not None:
+        check_weapon_cooldown_matches_skillload(report, chars_w_t, sl_t)
     check_capabilities(report, obj_t, weapon_obj, projectile_obj)
     check_tag_axes_per_object(report, obj_t, tag_family)
     check_clusters(report, obj_t)
@@ -2235,7 +3086,33 @@ def main(argv: "list[str]") -> int:
     # ── l10n.xlsx：中文名（放最后，此时引用清单才完整）──
     validate_l10n(report, l10n_path, l10n_refs)
 
+    # ── 死数据列（红线 13）──
+    # 表清单 = 「本次读成功了的全部业务表」，**不硬编码**：新增一张表只要进了这个列表就自动被查，
+    # 新增一列也一样。_Meta / l10n 这类纯元数据表不在其中（它们不是玩法数据）。
+    dead_scan_tables: "list[Table]" = [
+        t for t in (tags_t, obj_t, w_t, p_t, csp_t, cvp_t,
+                    ct_t, chsp_t, sl_t, chars_vp_t, chars_cam_t, chars_w_t,
+                    chars_asm_t, chars_va_t, chars_in_t)
+        if t is not None
+    ]
+    check_dead_columns(report, dead_scan_tables)
+
     return _finish(report)
+
+
+def _print_exemptions() -> None:
+    """把**整份**死列豁免清单逐条打印出来 —— 豁免是被看见的，不是被藏起来的。
+
+    为什么每次运行都打全量而不是「只打本次命中的」：豁免清单是「已知债务台账」，
+    读者需要一眼看到「现在总共有多少列没人读、各自欠哪个任务」，而不是只看到今天路过的那几条。
+    最后一行固定是 `OK: …`（见 `_finish`），所以这段必须打在它之前。
+    """
+    if not DEAD_COLUMN_EXEMPTIONS:
+        return
+    print(f"[豁免] 死数据列豁免清单（共 {len(DEAD_COLUMN_EXEMPTIONS)} 列，"
+          f"登记在 tools/data_pipeline/validate_content_xlsx.py 的 DEAD_COLUMN_EXEMPTIONS）：")
+    for (file, sheet, field), (why, todo) in sorted(DEAD_COLUMN_EXEMPTIONS.items()):
+        print(f"[豁免]   {file}/{sheet}.{field} —— 为什么暂时没有消费方：{why}；预计补齐：{todo}")
 
 
 def _finish(report: Report) -> int:
@@ -2244,12 +3121,14 @@ def _finish(report: Report) -> int:
             print(e)
         for w in report.warnings:
             print(w)
+        _print_exemptions()
         print(f"共 {len(report.errors)} 个错误，构建中止（data/excel）")
         return 1
     # 提醒不中断构建，但一定要让策划看见。★ 先逐条列提醒，最后一行固定是 `OK: …`，
     # 这样 `... | Select-Object -Last 2` 之类的取尾用法永远拿到「提醒 + 结论」，不会被截断。
     for w in report.warnings:
         print(w)
+    _print_exemptions()
     print(f"OK: {report.passes} 项检查通过")
     return 0
 
