@@ -13,8 +13,9 @@ namespace Game.Spawn.Rooms;
 /// <list type="number">
 /// <item>地图以最大房间包围盒为画布（+ 留白），默认整张画布先填 <see cref="DungeonCellKind.Wall"/>。</item>
 /// <item>每个房间把 <c>[X, X+Side) × [Z, Z+Side)</c> 填成 <see cref="DungeonCellKind.Floor"/>（房型字符由 <see cref="DungeonMap"/> 渲染）。</item>
-/// <item>链路贴边的**那一行/那一列**变成 <see cref="DungeonCellKind.Corridor"/>——两房共存这一行，
-/// 于是「门 + 门外的通道格」保证</item>
+/// <item>链路贴边的**那一行/那一列**保持 <see cref="DungeonCellKind.Wall"/>——**两房共享同一道墙**，
+/// 只在门所在那一格开口（见 <see cref="DungeonCellKind.Corridor"/> 的说明：共享边被整条挖成通道，
+/// 等于「两房之间没有墙」，用户实测就是「灰色墙体没有包住房间」）</item>
 /// <item>门（<see cref="RoomDoor"/>）落在重叠区中点 → <see cref="DungeonCellKind.Door"/>；
 /// 两端各一扇门指向同一个几何位置（这正是「A 的门与 B 的门对得上」的可视化）</item>
 /// <item>非关键路径房间撒障碍 → <see cref="DungeonCellKind.Obstacle"/>；起点房默认留空。</item>
@@ -91,15 +92,8 @@ public static class DungeonMapBuilder
             }
         }
 
-        // 2) 链路：共享行/列 → 通道格（门外的缓冲格）
-        for (int l = 0; l < layout.LinkCount; l++)
-        {
-            if (!TryLinkSegment(in layout, in layout.Links[l], out GridOffset start, out GridOffset end))
-            {
-                continue;
-            }
-            FillLine(kind, width, minX - margin, minZ - margin, in start, in end, DungeonCellKind.Corridor);
-        }
+        // 2) 链路不再整条填成 Corridor：两房共享边界那一行/列**保持是墙**，
+        //    只在门那一格开口（见步骤 3 + SealLinkGaps）。
 
         // 3) 门
         for (int d = 0; d < layout.DoorCount; d++)
@@ -117,6 +111,10 @@ public static class DungeonMapBuilder
 
         // 4) 秘密通道：隐藏房那一段改成「秘密通道地面」字符（地图上不主动显示，但确实可走）
         MarkSecretPassages(kind, doorSlot, layout, minX - margin, minZ - margin, width);
+
+        // 4.5) 保底：门没正好落在墙线上时补一格通道，否则两个房间会断开。
+        //      正常布局里房间贴边相邻，门就落在两房共享的那一格上，这里一格都不会补。
+        SealLinkGaps(kind, width, minX - margin, minZ - margin, in layout);
 
         // 5) 障碍
         if (mapConfig.ObstaclesEnabled && mapConfig.ObstacleDensity > 0f)
@@ -285,6 +283,114 @@ public static class DungeonMapBuilder
             return;
         }
         kind[i] = value;
+    }
+
+    /// <summary>
+    /// 保底：链路两端各有一扇门，门格写成 <see cref="DungeonCellKind.Door"/> 之后，
+    /// 若门没有正好落在「两房共享的那一格墙线」上，那一格墙就没被开口，两房会断开。
+    /// <para>
+    /// 这里只在**门不在墙线上**时才补 ——正常布局（两房贴边相邻）门就落在共享墙上，
+    /// 补出来是 0 格，房间照样被墙严严实实包住。补出来的也只是**一格门洞**，
+    /// 绝不再把整条共享边挖成通道（那正是「房间没有被墙包住」的成因）。
+    /// </para>
+    /// </summary>
+    private static void SealLinkGaps(
+        DungeonCellKind[] kind, int width, int originX, int originZ, in DungeonLayout layout)
+    {
+        int height = kind.Length / width;
+        for (int l = 0; l < layout.LinkCount; l++)
+        {
+            RoomLink link = layout.Links[l];
+            if (link.IsSecret
+                || !TryLinkSegment(in layout, in link, out GridOffset start, out GridOffset end)
+                || !TryLinkDoors(in layout, in link, out GridOffset doorA, out GridOffset doorB))
+            {
+                continue;
+            }
+            // 只有「门在墙线同一条线上」才需要判断；门根本不在这条线上说明布局不是简单贴边，交给体检报表。
+            if (!OnSameLine(in start, in end, in doorA) && !OnSameLine(in start, in end, in doorB))
+            {
+                continue;
+            }
+            if (LineHasOpening(kind, width, originX, originZ, height, in start, in end))
+            {
+                continue;
+            }
+            // 门偏了半格：把门所在的那一节墙按「那一头最近」开一格洞，保证连通。
+            GridOffset target = NearestOnLine(in start, in end, in doorA, in doorB);
+            Write(kind, width, originX, originZ, target.X, target.Z, DungeonCellKind.Door, onlyIfWall: true);
+        }
+    }
+
+    /// <summary>链路两端各取一扇门格（各自 <see cref="DoorCell"/>）；任一端找不到就返回 false。</summary>
+    private static bool TryLinkDoors(
+        in DungeonLayout layout, in RoomLink link, out GridOffset doorA, out GridOffset doorB)
+    {
+        doorA = default;
+        doorB = default;
+        bool foundA = false;
+        bool foundB = false;
+        for (int d = 0; d < layout.DoorCount; d++)
+        {
+            RoomDoor door = layout.Doors[d];
+            if (door.Target == link.B && door.Room == link.A)
+            {
+                doorA = DoorCell(in layout, in door);
+                foundA = true;
+            }
+            else if (door.Target == link.A && door.Room == link.B)
+            {
+                doorB = DoorCell(in layout, in door);
+                foundB = true;
+            }
+        }
+        return foundA && foundB;
+    }
+
+    /// <summary>格是否落在这条水平/竖直线段上（含端点）。</summary>
+    private static bool OnSameLine(in GridOffset start, in GridOffset end, in GridOffset cell)
+        => start.Z == end.Z ? cell.Z == start.Z : cell.X == start.X;
+
+    /// <summary>这条墙线上是否已经有门/通道/秘密通道这样的开口。</summary>
+    private static bool LineHasOpening(
+        DungeonCellKind[] kind, int width, int originX, int originZ, int height,
+        in GridOffset start, in GridOffset end)
+    {
+        int x0 = Math.Min(start.X, end.X);
+        int x1 = Math.Max(start.X, end.X);
+        int z0 = Math.Min(start.Z, end.Z);
+        int z1 = Math.Max(start.Z, end.Z);
+        for (int z = z0; z <= z1; z++)
+        {
+            for (int x = x0; x <= x1; x++)
+            {
+                int cx = x - originX;
+                int cz = z - originZ;
+                if (cx < 0 || cz < 0 || cx >= width || cz >= height)
+                {
+                    continue;
+                }
+                DungeonCellKind cell = kind[Index(cx, cz, width)];
+                if (cell is DungeonCellKind.Door or DungeonCellKind.Corridor or DungeonCellKind.SecretPassage)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// <summary>在墙线上取离两扇门（中点）最近的格。</summary>
+    private static GridOffset NearestOnLine(
+        in GridOffset start, in GridOffset end, in GridOffset doorA, in GridOffset doorB)
+    {
+        if (start.Z == end.Z)
+        {
+            int mid = (doorA.X + doorB.X) / 2;
+            return new GridOffset(Clamp(mid, Math.Min(start.X, end.X), Math.Max(start.X, end.X)), start.Z);
+        }
+        int midZ = (doorA.Z + doorB.Z) / 2;
+        return new GridOffset(start.X, Clamp(midZ, Math.Min(start.Z, end.Z), Math.Max(start.Z, end.Z)));
     }
 
     /// <summary>
