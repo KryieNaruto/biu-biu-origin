@@ -90,6 +90,26 @@ public sealed class CharacterSession : IDisposable
     /// 子弹不会推进（会在 Build 之前打一次警告，**不静默**）。
     /// </summary>
     private readonly ContentSet? _combatContent;
+
+    /// <summary>
+    /// 「说了要装、实际没装」的系统名清单（**由差集求得，不是手写计数**）。
+    /// <para>
+    /// <b>为什么必须是差集</b>（captain 裁定 1）：<c>GD.PushWarning</c> 在无头 CI 里没人看，而手写的
+    /// <c>++</c> 永远会对 —— 两者都等于"说了但没人查"。唯一可靠的判据是
+    /// 「<see cref="CombatPipelinePlan"/> 声明该装的」相对「管线里实际 <c>Contains</c> 的」求差。
+    /// </para>
+    /// <para>
+    /// 用例断言两向：接了 combat 内容源 ⇒ 本清单**为空**；没接 ⇒ **非空**（且必须含
+    /// <see cref="ProjectileMotionSystem"/>，因为它是唯一依赖内容源的系统）。
+    /// </para>
+    /// </summary>
+    private IReadOnlyList<string> _missingRequiredSystems = Array.Empty<string>();
+
+    /// <summary>
+    /// 「声明该装、实际没装」的系统名（差集结果；空 = 健康）。见 <see cref="_missingRequiredSystems"/>。
+    /// </summary>
+    public IReadOnlyList<string> MissingRequiredSystems => _missingRequiredSystems;
+
     private DashSystem? _dashSystem;
     private MoveAimSystem? _moveAim;
     private AimAtCursorSystem? _aimAtCursor;
@@ -488,6 +508,10 @@ public sealed class CharacterSession : IDisposable
         pipeline.AddModule(CharacterModules.Dash, _dashSystem);
 
         // ⑥ 收口：所有系统就位后才初始化（OnInitialize 里会建查询）。
+        //    ★ 2026-11-11（captain 裁定 1）：Build 之前先算一次「期望清单 − 实际注册清单」，
+        //    差集就是"说了要装却没装"的系统名。**不是手写 ++** —— 手写的计数器永远会对，
+        //    而这里比的是真实现（见 CombatPipelinePlan 与 MissingRequiredSystems）。
+        _missingRequiredSystems = ComputeMissingSystems(pipeline, modules);
         pipeline.Build();
 
         // ⑦ 视图池与桥：实体 → 节点。视图池的预制体是一个空壳，外观由 ActorViewDirector 往里塞。
@@ -1125,6 +1149,61 @@ public sealed class CharacterSession : IDisposable
             ActorBodyShape.Capsule,
             string.IsNullOrEmpty(visual.ModelPath) ? null : visual.ModelPath,
             visual.ModelScale);
+    }
+
+    /// <summary>
+    /// 求「期望清单 − 实际注册清单」的差集（captain 裁定 1 的落地）。
+    /// <para>
+    /// 期望 = <see cref="CombatPipelinePlan.AlwaysOnSystems"/>（无条件注册）
+    ///      + 本变体启用了 Fire 模块时的 <see cref="CombatPipelinePlan.FireModuleSystems"/>。
+    /// 只有 Fire 模块被数据启用时才要求那五个 —— 否则"不射击的变体"会被误判成缺件。
+    /// </para>
+    /// <para>
+    /// <b>额外的一条</b>：没接 combat 内容源时，<c>ProjectileMotionSystem</c> 必然缺席（它依赖内容契约）。
+    /// 把它的名字并进差集，是为了让"没接内容源"这件事在计数器里**可断言**，
+    /// 而不是只靠一行 <c>GD.PushWarning</c>（无头 CI 里没人看）。
+    /// </para>
+    /// </summary>
+    private IReadOnlyList<string> ComputeMissingSystems(SystemPipeline pipeline, CharacterModuleSet modules)
+    {
+        var missing = new List<string>();
+        Check(CombatPipelinePlan.AlwaysOnSystems);
+
+        if (modules.Contains(CharacterModules.Fire))
+        {
+            Check(CombatPipelinePlan.FireModuleSystems);
+            if (_combatContent is null && !missing.Contains(nameof(ProjectileMotionSystem)))
+            {
+                // 内容源缺席 ⇒ 推进系统按设计不注册。它必须在缺件清单里出现（可断言）。
+                missing.Add(nameof(ProjectileMotionSystem));
+            }
+        }
+
+        return missing;
+
+        void Check(Type[] expected)
+        {
+            for (int i = 0; i < expected.Length; i++)
+            {
+                if (!IsRegistered(pipeline, expected[i]) && !missing.Contains(expected[i].Name))
+                {
+                    missing.Add(expected[i].Name);
+                }
+            }
+        }
+    }
+
+    /// <summary>管线里是否真的装着某个系统类型（按类型精确匹配，不做子类匹配）。</summary>
+    private static bool IsRegistered(SystemPipeline pipeline, Type type)
+    {
+        for (int i = 0; i < pipeline.ExecutionCount; i++)
+        {
+            if (pipeline.SystemAt(i).GetType() == type)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static PackedScene BuildViewShellPrefab()
