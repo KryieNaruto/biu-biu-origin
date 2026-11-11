@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "core/shot_png.h"
 #include <cstdarg>
 #include <cstdio>
 
@@ -687,12 +688,63 @@ void App::CameraSelfTestTick() {
     const float nearZNear = std::max(dNear * 0.01f, 1e-4f);
     const bool nearUsable = dNear < 1.0f && nearZNear < dNear;
 
-    const bool zoomRangeOk = farVisible && farEnough && nearUsable;
+    // ★ 用户两次报「滚轮有上限」，所以这里不能再只测「没被裁」——
+    //   上一版 farEnough 判的是 dFar >= 50，正好放过了 dFar=200 这个
+    //   「明明有上限、32 格就撞死」的实现。现在直接对**滚轮格数**下判据：
+    //   格数是用户唯一能感知的量，比距离更贴近缺陷本身。
+    //   门槛按「远 40 格 / 近 20 格」定：旧实现实测只有 32 / 19 格就撞死，
+    //   而每一格是 0.88 倍，40 格后模型只占视口高度的 1/200 还不到 ——
+    //   远超任何人会用的范围，再往下就是「值没有意义」而不是「手感不够」。
+    //   （0.88^400 ≈ 1e-22，400 格必然撞到限位，所以循环次数不影响结论。）
+    //   同时要求最后一格**不是一步跳到底**：末格前后距离之比 < 3，
+    //   否则就是「啪一下撞死」，那种不连续本身也算「有上限」。
+    const int kFarMinRolls = 40;
+    const int kNearMinRolls = 20;
+    const float kLastStepJump = 3.0f;
+    // 每格距离的放大倍数 —— 从相机自己取值，不在这里另写一个常量
+    const float rollRatio = 1.0f / OrbitCamera::ZoomStepPerNotch();
+    const float dMinLimit = OrbitCamera::MinDistancePerRadius();
+    const float dMaxLimit = OrbitCamera::MaxDistancePerRadius();
+
+    camera_.Reset();
+    const float dStart = camera_.Distance();
+    int farRolls = 0;
+    for (int i = 0; i < 400 && camera_.Distance() < dMaxLimit * 0.999f; ++i) {
+      io.MouseWheel = -1.0f;
+      HandleInput();
+      ++farRolls;
+    }
+    io.MouseWheel = 0.0f;
+    const float dRollFar = camera_.Distance();
+
+    camera_.Reset();
+    int nearRolls = 0;
+    float dPrev = camera_.Distance();
+    for (int i = 0; i < 400 && camera_.Distance() > dMinLimit * 1.001f; ++i) {
+      io.MouseWheel = 1.0f;
+      HandleInput();
+      ++nearRolls;
+      if (camera_.Distance() > dMinLimit * 1.001f) dPrev = camera_.Distance();
+    }
+    io.MouseWheel = 0.0f;
+    const float dRollNear = camera_.Distance();
+    const float lastStepJump = dPrev / std::max(dRollNear, 1e-9f);
+
+    const bool farRange = farRolls >= kFarMinRolls && dRollFar > 100.0f;
+    const bool nearRange = nearRolls >= kNearMinRolls && dRollNear < 0.2f;
+    const bool continuous = lastStepJump < kLastStepJump;
+    // 滚轮格数应≈对数比，用来确认「没有轮空」：1 格必须真的放大一个 kZoomStep
+    const float rollsExpected = std::log(dMaxLimit / dStart) / std::log(rollRatio);
+
+    const bool zoomRangeOk = farVisible && farEnough && nearUsable &&
+                             farRange && nearRange && continuous;
     Log("camera self-test[ZoomRange]: far=%.4f near=%.4f zNear(far)=%.6f "
-        "nearGap=%.4f farRatio=%.2f -> %s",
-        dFar, dNear, zNear, nearGap, farRatio,
-        zoomRangeOk ? "OK (model fully inside near plane at both ends)"
-                    : "FAIL (zoom limit clips the model)");
+        "nearGap=%.4f farRatio=%.2f | farRolls=%d(expect %.1f) nearRolls=%d "
+        "lastStepJump=%.2f -> %s",
+        dFar, dNear, zNear, nearGap, farRatio, farRolls, rollsExpected, nearRolls,
+        lastStepJump,
+        zoomRangeOk ? "OK (no practical zoom cap at either end, last step continuous)"
+                    : "FAIL (zoom cap reached too early or last step jumps)");
     ok = ok && zoomRangeOk;
   }
 
@@ -1284,6 +1336,18 @@ void App::Frame() {
 
   vkCmdEndRenderPass(cb);
   ctx_.EndFrame();
+
+  // ---- 截图模式 ----
+  // 必须在 EndFrame（present）之后读回：交换链图像此刻已是 PRESENT_SRC。
+  if (!shotPath_.empty() && !shotDone_ && ++shotFrame_ >= shotFrames_) {
+    shotDone_ = true;
+    std::vector<std::uint8_t> rgba;
+    int w = 0, h = 0;
+    const bool ok = ctx_.ReadbackSwapchain(&rgba, &w, &h) &&
+                    av::shot::WritePngRgba(shotPath_, rgba.data(), w, h);
+    Log("shot: %s %dx%d -> %s", ok ? "OK" : "FAIL", w, h, shotPath_.c_str());
+    running_ = false;
+  }
 }
 
 int App::Run() {
@@ -1299,9 +1363,10 @@ int App::Run() {
     if (cache_.ScanDone() && ui_.selected < 0) {
       // 默认选中第一个**有贴图**的 glb，让用户一打开就看到带纹理的角色
       int pick = 0;
+      const std::string want = shotAsset_.empty() ? std::string("Anne") : shotAsset_;
       for (int i = 0; i < static_cast<int>(cache_.Tree().assets.size()); ++i) {
         const AssetEntry& e = cache_.Tree().assets[i];
-        if (e.isGlb && e.name.find("Anne") != std::string::npos) { pick = i; break; }
+        if (e.isGlb && e.name.find(want) != std::string::npos) { pick = i; break; }
       }
       ui_.selected = pick;
       cache_.RequestModel(pick);

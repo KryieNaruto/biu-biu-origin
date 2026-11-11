@@ -72,6 +72,15 @@ class OrbitCamera {
   void Pan(float dxPixels, float dyPixels);
   void Reset();
 
+  // 滚轮一格的缩放倍数（distance *= kZoomStep^wheelDelta）。
+  // 自检要靠它把「距离」翻译成用户能感知的「滚轮格数」，所以必须公开；
+  // 但不能在自检里另抄一份常量 —— 那样迟早漂移。定义在 camera.cpp，
+  // 返回的就是 Zoom()/Clamp() 真正在用的那几个 constexpr。
+  static float ZoomStepPerNotch();
+  // 距离限位的两端（相对模型半径）。自检用它们判断「上限是不是撞得太早」。
+  static float MinDistancePerRadius();
+  static float MaxDistancePerRadius();
+
   CameraDragMode DragMode() const { return dragMode_; }
   void SetDragMode(CameraDragMode m) { dragMode_ = m; }
   void ToggleDragMode() { dragMode_ = NextDragMode(dragMode_); }

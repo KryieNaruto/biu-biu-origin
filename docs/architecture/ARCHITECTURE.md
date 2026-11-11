@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v30  最后更新: 2026-11-12（**§25.8 无光照模式：只保留模型/材质本身颜色**：用户要求「去掉当前场景的所有光照，只保留原始模型颜色」。落地为开关 `DungeonOptions.LightingDisabled`（默认 true）——`ApplyEnvironment` 把环境光/反射源设为 Disabled、**太阳节点从场景树移除**、所有材质改走 `ShadingModeEnum.Unshaded`（像素 = `AlbedoColor` 原值）；同一开关下发到 `GameViewOptions`，角色/准星/子弹一起关。像素验证：同一棋盘同相机，开灯 2035 种颜色，关灯 **3 种**。）
+> 状态: v31  最后更新: 2026-11-12（**§24.12.5 滚轮限位二修**：用户再报「摄像机滚轮有上限！」。上一版只解决了近平面裁剪，没解决「限位撞得太早」——实测旧实现近端 **19 格**、远端 **32 格**就撞死，且近端最后一格 0.265→0.233 **直接跳过限位**、硬停。现在两端改挂物理量：远端 `radius*1000`（由 D32 深度精度决定，`d/(d-zNear)` 恒为 1.0026、与 d 无关）、近端 `radius*0.1`（由观察需求决定，距限位还剩 8 格连续）。自检 `[ZoomRange]` 判据从「距离够大」改成**「滚轮格数够多 + 末格不许跳」**，常数经 `OrbitCamera::ZoomStepPerNotch()` 等访问器共享、不自检另抄。实测 `farRolls=46(expect 45.4) nearRolls=27 lastStepJump=1.08`。另记 §24.12.3 第二起同形事故：`link_once("lib", ...)` 子串先命中 `vs_link_exe`，`lib.exe` 从未执行、`.lib` 从未重打包）
+> 上一版: v30  最后更新: 2026-11-12（**§25.8 无光照模式：只保留模型/材质本身颜色**：用户要求「去掉当前场景的所有光照，只保留原始模型颜色」。落地为开关 `DungeonOptions.LightingDisabled`（默认 true）——`ApplyEnvironment` 把环境光/反射源设为 Disabled、**太阳节点从场景树移除**、所有材质改走 `ShadingModeEnum.Unshaded`（像素 = `AlbedoColor` 原值）；同一开关下发到 `GameViewOptions`，角色/准星/子弹一起关。像素验证：同一棋盘同相机，开灯 2035 种颜色，关灯 **3 种**。）
 > 上一版: v29  最后更新: 2026-11-12（**§24.12.3 构建描述回归 CMakeLists**：收尾时发现 `mksteps.py` 写在 `build/` 里而 `.gitignore:164` 忽略该目录 —— 它是仓库外孤本、被我清理时删掉了；同时发现 `dbghelp.lib` / `/DEBUG` 靠往生成脚本上打补丁是无效的（`cmake -E vs_link_exe` 会重新合成 link 命令行，拼接内容被静默丢弃），二者现都放回 `CMakeLists.txt`。另修渲染端 `md.meshDraws[p.mesh]` → `[pi]`）
 > 状态: v28  最后更新: 2026-11-12（**§24.12 3D 素材查看器：滚轮「最大值」+ Anne.glb 斧头/人物比例**：用户报「滚轮仍然有最大值！导致我的模型显示不全」「Anne.glb 为什么斧头这么小，人物这么巨大」。① 「滚轮有最大值」**不是灵敏度问题而是近平面裁剪**——`zNear = distance_*0.01` 跟着距离一起变大，滚到最远（`radius_*40`）时 `zNear=0.4` 而模型半径 1，整个模型 40% 被裁掉；远限抬到 `radius_*200`、`zNear` 下限压到 `1e-4`，实测 `nearGap=197.0000` `farRatio=200.00`。② 斧头/人物**不是大小不同而是两套坐标系**：`Weapon_DoubleAxe` 无 skin、父链带 `scale=100`（行列式≈1e6），`Cube.117` 有 skin、顶点已在 IBM 空间；新增 `ModelData::meshDraws` 按网格求世界矩阵，蒙皮网格默认单位阵并用 `SkinnedBindScale()` 实测比例兜底，非蒙皮网格挂在骨骼下时按行列式比折回骨骼空间，归一化基准取**蒙皮网格**尺寸，且**蒙皮标记必须单独走一趟**（否则 mesh0 的斧头在 mesh1 被标记前就下结论）。实测 `ratio=0.4425`（双刃斧占人体 44%，合理）。③ 修掉两个静默坑：`BuildMeshDraws` 曾写在 `cgltf_free` 之后（读已释放内存）、`meshDraws` 改为逐 primitive 后渲染端仍用 `p.mesh` 索引。④ **本轮最重要的发现**：`step1.bat` 只有 8 条 `cl.exe`，19 个编译单元里 `gltf_loader.cpp` 等 **11 个从未被编译**，`lib.exe` 拿旧 `.obj` 重新打包仍打印 `ALLDONE` —— 前十几轮自检白跑；现由 `build/mksteps.py` 从 `ninja -t commands` 生成，并给每条命令加 `errorlevel` 门禁。自检 **7/7**，全套 `CODE=0`）
 > 状态: v31  最后更新: 2026-11-12（**§14.8.1 2D 房间被墙包住：共享边 = 一道墙 + 一个门洞**：用户报「每个房间不是全封闭的，灰色的墙理论上应该包住整个房间」。**根因不是没画墙，是墙被通道替换**——DungeonMapBuilder 第 2 步对每条链路 FillLine(..., Corridor)，而 TryLinkSegment 取的正是「两房共享墙那一列/行」，整条共享边被刷成 Corridor 色（比 Wall 亮，读作「浅灰的墙」），**8 格通道 + 1 格门，没有一格是墙**。按用户裁定修复（允许贴边、贴边共用一道墙、没贴边处必须有墙）：第 2 步整段删除、画布初填的 Wall 保留，门照旧写 Door，新增 SealLinkGaps 只在门没落墙线时补**一格**门洞。实测 7 种子：共享边非墙格 **95/95 条从「整条」降到 0**；Corridor 格数**全部归零**；DungeonMapCheck 问题数 7/7 **仍为 0**。同类经验：按「外一圈必须全 Wall」量出的 1000 个「洞」全是误报（贴边处外围是邻居自己的地板），ToArt() 打的是房型符号 c $ h B 不是 , . #）
@@ -4950,6 +4951,15 @@ const float zNear = std::max(distance_ * 0.01f, 1e-3f);   // 系数 1e-3
 
 #### 24.12.3 让十几次自检全部白跑的构建缺陷（必读）
 
+> **2026-11-12 追加（第二次同样的坑，必读）**：`mksteps.py` 里取静态库命令用的是
+> `link_once(commands, "lib", "av_core.lib")` —— 子串 `"lib"` 先命中了 CMake 的
+> `cmake -E vs_link_exe ...`（"vs_link_exe" 里含 "lib"），于是 `step1.bat` **从来没跑过
+> `lib.exe`**，`.lib` 从未用新 `.obj` 重新打包，链接静默用了旧对象 —— 与本节描述的原始
+> 缺陷同形。症状极具迷惑性：19 条 `cl.exe` 全部成功、`ALLDONE` 照打，但改 `camera.cpp`
+> 后 exe 里的字符串不更新。**判据只有一条：`av_gpu.lib` 的 mtime 必须比 `camera.cpp.obj` 新。**
+> 现在 `link_once` 增加 `must_contain` 参数（归档传 `("lib.exe",)`、exe 传 `("link.exe",)`），
+> 子串命中不再能冒充目标命令。
+
 本轮最初七次自检的输出**一模一样**，改代码毫无反应。根因不在代码，在 `build/step1.bat`：
 
 - `av_core` 有 **12** 个源文件、`av_gpu` 有 4 个、主程序 3 个，共 **19** 个编译单元；
@@ -4986,11 +4996,52 @@ target_link_options(asset_viewer2 PRIVATE /DEBUG /OPT:NOICF)
 > **教训**：改动不生效时，**先确认目标文件时间戳**（`*.cpp.obj` 与 exe 都要比 `.cpp` 新），再怀疑逻辑。本轮为此多消耗了约十轮往返。
 > **教训二**：构建描述（`CMakeLists.txt`）是唯一真源；生成脚本只做搬运。**当"生成的脚本对了但构建仍失败"时，去看构建工具回显的最终命令，而不是看脚本里写了什么。**
 
-#### 24.12.4 基准（本轮实测，全部 `CODE=0`）
+#### 24.12.5 滚轮限位：从「主观倍数」改挂到「渲染精度」（2026-11-12 二修）
+
+用户第二次报「摄像机滚轮有上限！」。上一版把远限从 `radius*40` 抬到 `radius*200` 并解决了
+**裁剪**，但**上限本身仍然存在而且撞得很早**——这才是用户一直在说的东西：
+
+| | 旧值 | 滚轮格数（从默认视角 3.005 出发，每格 ×0.88） | 现象 |
+|---|---|---|---|
+| 近端 | `max(radius*0.25, 4e-6)` | **19 格**撞死 | 最后一步 0.265→0.233 **一次跳过限位**，「啪」地停住 |
+| 远端 | `radius*200` | **32 格**撞死 | 模型只占视口 1/80，画面还有大片空白却滚不动了 |
+
+修法不是继续拉大数字，而是**换判据**：两端各自挂到一个物理量上。
+
+- **远端的约束是深度精度，不是「够不够远」。** D32 下精度取决于 `d/(d-zNear)`，
+  而 `zNear = d*0.01` 让这个比值恒为 1.0026、**与 d 无关** —— 也就是说放大 d
+  根本不会损失精度。真正的可见性判据只有 `d > zNear + radius`（≈1.0101 倍），
+  乘近 1000 倍余量取 **`radius*1000`**。取这一个数是因为它已经远超实用极限：
+  45° 视角下 d=1000 的模型只占 1/414 个视口高度，比 1 像素还小。
+- **近端的约束是观察需求，不是防穿模。** `d = radius*0.1` 时视点已在模型内部、
+  看到的是内壁，这是公认的「真到头」。关键是它**不再被一格跳过**：0.2649→0.1
+  之间有 8 格，缩放全程连续。
+
+两个常数提到 `camera.cpp` 匿名命名空间（`kMinDistPerRadius` / `kMaxDistPerRadius`），
+并通过 `OrbitCamera::ZoomStepPerNotch()` / `MinDistancePerRadius()` / `MaxDistancePerRadius()`
+暴露给自检 —— **自检不许自己抄一份 0.88 或 1000**，否则改了真实现而自检还按旧数判定。
+
+自检 `[ZoomRange]` 同步从「距离够大吗」改成**「滚轮格数够多吗」+「末格不许跳」**：
+格数是用户唯一能感知的量。门槛 远 `≥40` 格 / 近 `≥20` 格（旧实现 32/19 会被判红），
+并要求 `末格前/后距离比 < 3`。实测：
+
+```
+far=1000.0000 near=0.1000 zNear(far)=10.000000 nearGap=989.0000 farRatio=1000.00
+| farRolls=46(expect 45.4) nearRolls=27 lastStepJump=1.08 -> OK
+```
+
+`farRolls=46` 与解析值 45.4 吻合，说明每格都真的生效、没有轮空。
+
+> **残留的真实限制**：`distance_` 是 float，`d-1` 的有效位随 d 增大而减少，d≈1e7 时
+> 模型只剩 1 个 ulp。`radius*1000` 距离这条线还有 4 倍以上余量，属于「已知且不需要处理」。
+> 如果将来要真的无限缩放，得把 near/far 改成随 d 重建（而不是固定 `d*0.01`），
+> 或者改用反向 Z + 双精度累积 —— 那是另一件事，不要和本节的限位混为一谈。
+
+#### 24.12.6 基准（本轮实测，全部 `CODE=0`）
 
 | 命令 | 结果 |
 |---|---|
-| `--selftest-camera` | **7/7** `[SpinModel]` `[Orbit]` `[Free360]` `[RotAxis]` `[Zoom]` `[ZoomRange]` `[MeshScale]` |
+| `--selftest-camera` | **7/7** `[SpinModel]` `[Orbit]` `[Free360]` `[RotAxis]` `[Zoom]` `[ZoomRange]` `[MeshScale]`；`[ZoomRange]` 实测 `far=1000.0 near=0.1 farRolls=46 nearRolls=27 lastStepJump=1.08` |
 | `--selftest-anim` | `matrixDelta=0.515989` `edgeRatio=1.0000` `nan=0` `bboxSize=346.534` |
 | `--selftest-thumb` | **358/358**（`failed=0`） |
 | `--stress 60` | `CODE=0`，无 `av2_crash.log` |

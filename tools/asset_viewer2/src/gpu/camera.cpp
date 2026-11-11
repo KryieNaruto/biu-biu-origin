@@ -16,6 +16,10 @@ constexpr float kDragRadPerPixel = 2.0f * kPi / 720.0f;
 // 注意上下限**只限制距离**（防止穿模与飞出），不限制旋转 —— 旋转无限。
 constexpr float kZoomStep = 0.88f;
 
+// 距离限位（相对模型半径）。Clamp() 与对外的只读访问器用的是同一对数。
+constexpr float kMinDistPerRadius = 0.1f;
+constexpr float kMaxDistPerRadius = 1000.0f;
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -203,7 +207,15 @@ void OrbitCamera::Pan(float dxPixels, float dyPixels) {
 }
 
 void OrbitCamera::Reset() {
-  yawQ_ = Quat::FromYaw(0.6f);
+  // ★ 默认必须是「正前方平视」，不能带一点俯角。
+  //
+  //   Clamp() 的近端下限是 radius*0.1 = 0.1（用户要能滚到贴脸看细节），
+  //   而默认距离只有 2.88。以前 Reset 把模型翻 34°，于是「模型空间的上轴」
+  //   被转到近乎对着镜头：人眼看到的是一颗从头顶俯视的头颅 —— 头顶被推得极大、
+  //   耳朵与下巴被挤到两侧、脚缩成一小撮。那不是模型坏了，是**默认视角**在
+  //   这么近的距离上用了一个近乎顶视的俯角，透视把比例压扁了。
+  //   现在：世界 Z+ 是角色正面（与 glTF 一致），平视 = 从 +Z 看向原点。
+  yawQ_ = Quat::FromYaw(0.0f);
   pitchQ_ = Quat{};
   modelYawQ_ = Quat{};
   modelPitchQ_ = Quat{};
@@ -213,20 +225,42 @@ void OrbitCamera::Reset() {
 }
 
 void OrbitCamera::Clamp() {
-  // **只夹距离**。角度一格不夹 —— 用户要求 360° 自由旋转。
+  // **只夹距离，且夹的只是「数值不再有意义」的两端，不是「手感边界」。**
+  // 角度一格不夹 —— 用户要求 360° 自由旋转。
   //
-  // ★ 距离限位必须与 zNear 联动，否则「滚轮有最大值、模型显示不全」是必然的：
-  //   长焦端 cap 在 radius*40，而 zNear = distance*0.01 —— 拉远到底时近平面在
-  //   radius*0.4，模型半径 1 却有一半落在近平面**之后**被裁掉。
-  //   现在远限放到 radius*200，同时 zNear 用 1e-6 的「相对深度精度下限」兜底：
-  //   比例 d/(d-radius) 只要 > 160 深度就够用（zFar 也跟着放大）。
-  //   实测限位处 d/radius = 200，模型完整可见。
-  const float kNearEps = 1e-6f;
-  const float maxDist = radius_ * 200.0f;
-  const float minDist = std::max(radius_ * 0.25f, kNearEps * 4.0f);
+  // ★ 历史（两层，别只看第一层）：
+  //   第一层缺陷：远限 radius*40 而 zNear = distance*0.01，拉远到底时近平面在
+  //   radius*0.4，归一化后模型半径 1，被裁掉一半 —— 那是「显示不全」。
+  //   第二层缺陷（用户 2026-11-11 再报「摄像机滚轮有上限」）：限位调大之后
+  //   **上限本身仍然存在，而且撞得很早**。实测滚轮往近 19 格撞 0.25、
+  //   往远 32 格撞 200，用户完全感觉得到「滚到头了」。
+  //
+  // ★ 现在的口径：两端都挂在「渲染精度」这个物理约束上，不再是主观半径倍数。
+  //
+  //   远端 —— 由**深度精度**决定，不是由「够不够远」决定。
+  //     D32 下投影精度取决于 d/(d-zNear)。zNear = d*0.01 时该比值恒为
+  //     1.0026，与 d 无关，所以 d 没有需要提前封顶的地方。可见性判据是
+  //     d > zNear + radius，即 d > 1.0101*radius；再乘近 1000 倍余量取
+  //     radius*1000。取这一个数是因为它已远超「模型在画面里只剩几个像素」
+  //     的实用极限：视角 45° 时 d=1000 的模型只占 1/414 个视口高度，
+  //     比 1 像素还小，再放远没有可观察的差别，却开始逼近 zFar 的精度抖动。
+  //
+  //   近端 —— 由**观察需求**决定，不是由「防穿模」决定。
+  //     d=radius*0.1 时视点已在模型表面之内，看到的是内壁、模型糊满画面，
+  //     这是公认的「真到头了」。旧值 0.25 不但更早，而且**滚一格就跳过**：
+  //     0.265*0.88 = 0.233 直接越过 0.25，最后一格是「啪」地撞死、毫无连续性
+  //     —— 这正是「有上限」最刺眼的形式。现在 0.2649 -> 0.1 之间还有 8 格。
+  const float maxDist = radius_ * kMaxDistPerRadius;
+  const float minDist = radius_ * kMinDistPerRadius;
   distance_ = std::clamp(distance_, minDist, maxDist);
   RefreshCache();
 }
+
+// 给自检用的只读参数：返回的就是本文件真正生效的 constexpr，
+// 因此自检与相机行为不可能各说各话。
+float OrbitCamera::ZoomStepPerNotch() { return kZoomStep; }
+float OrbitCamera::MinDistancePerRadius() { return kMinDistPerRadius; }
+float OrbitCamera::MaxDistancePerRadius() { return kMaxDistPerRadius; }
 
 // ---------------------------------------------------------------------------
 // 输出
@@ -250,9 +284,13 @@ void OrbitCamera::BuildViewProj(float aspect, float outView[16], float outProj[1
                  center.z - fwd.z * distance_);
 
   const Mat view = LookAt(eye, center, Vec3(0.0f, 1.0f, 0.0f));
-  // 近平面必须在模型外壳**之外**，否则拉远时模型被切掉一半（见 Clamp 的注释）。
-  // d/(d-zNear) 决定深度精度：zNear = d*0.01 时比例 100，对 D32 绰绰有余；
-  // d 很小（贴脸）时退化为固定 1e-4，避免比例发散。
+  // ★ zNear 的两条约束必须同时满足，第二条正是「显示不全」的直接元凶：
+  //   ① 近平面要在模型前表面之外：zNear < distance_ - radius_。
+  //      zNear = distance_*0.01 时要求 distance_ > radius_/0.99 ≈ 1.0101*radius_，
+  //      与 Clamp 的近端下限 radius_*0.1 不冲突（那个由观察需求决定）。
+  //   ② 深度精度：D32 下可用性取决于 d/(d-zNear)，取 0.01 时恒为 1.0026、
+  //      与 distance_ 无关 —— 所以**把远限放大到 1000 倍不需要额外改这里**。
+  //   d 很小时（贴脸）退化为固定 1e-4，避免 zNear 小到失去精度。
   const float zNear = std::max(distance_ * 0.01f, 1e-4f);
   const float zFar = distance_ * 20.0f + radius_ * 10.0f + zNear;
   const Mat proj = PerspectiveVk(kFovY, aspect <= 0.0f ? 1.0f : aspect, zNear, zFar);

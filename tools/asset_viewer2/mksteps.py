@@ -112,15 +112,26 @@ def discover_units(commands):
     return found
 
 
-def link_once(commands, target, needle):
-    """The single command that links `target`.
+def link_once(commands, target, needle, must_contain=()):
+    """The single command that links/archives `target`.
 
-    Takes the LAST match: `ninja -t commands` lists archive steps first, so an
-    earlier match for "av_gpu" is av_core's lib.exe line.
+    Substring matching alone is unsafe, and that is not hypothetical: asking for
+    the `av_core.lib` archive with needle "lib" matched CMake's
+    `cmake -E vs_link_exe ...` line, because "vs_link_exe" contains "lib".
+    Result: step1.bat never ran lib.exe, the .lib files were never re-archived
+    from the fresh .obj files, and the exe link silently resolved against stale
+    objects -- the exact §24.12.3 failure this script exists to prevent.
+
+    So every candidate must also contain each string in `must_contain`
+    (e.g. "lib.exe" for archives, "link.exe" for executables).
     """
-    hits = [c for c in commands if needle in c]
+    hits = [c for c in commands
+            if needle in c and all(m in c for m in must_contain)]
     if not hits:
-        die("no link rule found for %s (needle=%r)" % (target, needle))
+        die("no rule found for %s (needle=%r, must_contain=%r)"
+            % (target, needle, tuple(must_contain)))
+    # LAST match: ninja lists archive steps before the link step, so an earlier
+    # hit for "av_gpu" would be av_core's archive line.
     return hits[-1]
 
 
@@ -136,13 +147,14 @@ def render(build_dir, commands):
         step1.append("if errorlevel 1 exit /b 1")
         step1.append("")
     for lib in ("av_core.lib", "av_gpu.lib"):
-        step1.append(link_once(commands, "lib", lib))
+        step1.append(link_once(commands, lib, lib, must_contain=("lib.exe",)))
         step1.append("if errorlevel 1 exit /b 1")
         step1.append("")
 
     # --- step2a: link the exe, compile shaders ------------------------------
     step2 = list(lines)
-    step2.append(link_once(commands, "asset_viewer2.exe", "asset_viewer2.exe"))
+    step2.append(link_once(commands, "asset_viewer2.exe", "asset_viewer2.exe",
+                           must_contain=("link.exe",)))
     step2.append("if errorlevel 1 exit /b 1")
     step2.append("")
     # `ninja -t commands` emits a single combined glslc rule (cmd.exe chaining
