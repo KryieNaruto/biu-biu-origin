@@ -7,6 +7,7 @@
 |---|---|
 | `gen_combat_xlsx.py` | 生成 `data/excel/combat.xlsx`（战斗内容：标签 / 物体 / 武器 / 子弹 / 数值包） |
 | `gen_characters_xlsx.py` | 生成 `data/excel/characters.xlsx`（角色：角色定义 / 数值包 / 技能包） |
+| `gen_content_json.py` | ★ **生成 `data/generated/*.json`**（两份 xlsx → 运行期唯一内容入口的输入），见 §11 |
 | `validate_content_xlsx.py` | ★ **构建期校验器**：两个 xlsx 全表校验，失败则中断构建 |
 
 > ⚠️ **`.xlsx` 生成出来以后就是唯一真源**。之后请**直接改 Excel**，不要再跑生成器覆盖
@@ -546,3 +547,71 @@ python tools/data_pipeline/gen_codex.py
 `stat:` 规则里能用的属性名由 `scripts/core/StatId.cs` 定义，校验器另有 `STAT_ID_VALUES` 号段表，
 `characters.xlsx` 的 `StatPacks.StatId` 还经过另一套登记。**三处必须同时加**，否则报「不是已知 StatId」。
 （例：冲刺的 `DashSpeedMul=1055 / DashDuration=1056` 就是照这个流程补的。）
+
+---
+
+## 11. `data/generated/*.json` —— Excel 的派生物（`gen_content_json.py`）
+
+> **一句话**：`data/excel/*.xlsx` 是**唯一真源**，`data/generated/*.json` 是从它派生的、
+> 运行期唯一读的东西。**永远不要手改 `data/generated/`**（红线 6）。完整决策见
+> [ARCHITECTURE §4.10](../../docs/architecture/ARCHITECTURE.md)。
+
+### 11.1 什么时候要跑
+
+```powershell
+$py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
+
+# 改完表以后（生成运行期要用的 JSON）
+& $py -B tools\data_pipeline\gen_content_json.py
+
+# 只想确认生成物有没有跟上表（不写盘，不同步则退出码 1）
+& $py -B tools\data_pipeline\gen_content_json.py --check
+```
+
+**`data/generated/` 不入 git**（`.gitignore` 第 45 行），所以：
+
+| 场景 | 现象 | 该做什么 |
+|---|---|---|
+| 刚 clone / 刚切分支 | 游戏起不来，日志说「找不到生成物目录」 | 跑一次生成器 |
+| 改了 xlsx 没跑生成器 | 游戏里数值没变 | 跑一次生成器 |
+| 改了 xlsx 的**表结构**（加列） | 校验器先红 | 先改校验器与生成器，再跑 |
+
+生成器**不会**对「文件缺失」兜底：`GeneratedContentSet.Load` 找不到文件就抛中文异常，
+并且告诉你跑哪条命令 —— 这比拿空表跑出一个「人不会动」的假场景要好（红线 15）。
+
+### 11.2 生成物长什么样
+
+```json
+{
+  "schemaVersion": 6,                       ← 来自 xlsx 的 _Meta.SchemaVersion
+  "formatVersion": 1,                       ← 生成器自己的 JSON 形状版本
+  "sourceFile": "data/excel/characters.xlsx",
+  "generator": "tools/data_pipeline/gen_content_json.py",
+  "sheets": {
+    "Characters": { "columns": ["Id", "..."], "rows": [{ "Id": "player_hero", "...": "..." }] },
+    "...": {}
+  }
+}
+```
+
+* **值原样搬运**：不做类型转换（`int`/`float`/`enum:`/规则值 都按 Excel 里的原值写出去）。
+  转换是 C# 加载器的事 —— 于是「生成物 ↔ xlsx」可以用一条恒等式断言。
+* **稳定**：行按全列字典序、浮点用最短往返表示、`ensure_ascii=False`、UTF-8 无 BOM、LF。
+  同一份 xlsx 重跑**逐字节相同**（`GeneratedContentTests` 双向断言）。
+* **表名的作用域 = 工作簿**：`characters.xlsx` 与 `combat.xlsx` 都带 `_Meta`，
+  `StatPacks` / `VisualPacks` 两边各有一份（同构不同内容）。查询请用
+  `GeneratedContentSet.RequireSheet("characters", "StatPacks")` 这种两段式。
+
+### 11.3 加一张表 / 加一列要改几个文件（规则 7）
+
+| 想加 | 要改 | 数量 |
+|---|---|---|
+| 在**已有** xlsx 里加一张新 Sheet | xlsx（+ 校验器的 `SHEETS_OF_FILE` 登记） | **0 个生成器文件**（按 Sheet 名遍历，不列举） |
+| 新增一个 **xlsx 文件** | ① `gen_content_json.py` 的 `WORKBOOKS` ② `GeneratedContentSchema.ExpectedSchemaVersions`（+ 校验器 `SHEETS_OF_FILE`/`SCHEMA_VERSIONS`） | **2** |
+| 加一列 | 生成器**不用改**；但要让运行期**有人读**，否则校验器的死数据列检查（红线 13）会把它列出来 | 视消费方而定 |
+
+### 11.4 加一列以后为什么运行期会报错
+
+加载器对「行里出现 `columns` 没声明的列」和「根对象多出未知属性」都**直接拒绝**
+（ARCHITECTURE §4.10 D6）。静默忽略一个新字段 = 数据被悄悄丢掉，那正是红线 13 的变体。
+所以「生成器加了列、加载器没读」会在第一次加载就红，而不是变成一列死数据。

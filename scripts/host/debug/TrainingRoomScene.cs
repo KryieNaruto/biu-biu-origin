@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using System;
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using System;
 using Godot;
 using Game.Actor;
 using Game.Combat;
@@ -161,7 +161,10 @@ public partial class TrainingRoomScene : Node3D
         WorldHostOptions worldOptions = new WorldHostOptions();
         _world = new World();
         SystemPipeline pipeline = new SystemPipeline(_world);
-        CharacterContentSet content = new CharacterContentSet().BuildBuiltinV1();
+        // 内容：**运行期唯一内容入口** = data/generated/*.json（ARCHITECTURE §4.10）。
+        // 缺文件 / 版本不符抛 ContentLoadException（中文 + 怎么生成），场景直接起不来
+        // —— 不拿空内容集跑出一个「人不会动、枪不出弹」的假场景（红线 15）。
+        CharacterContentSet content = CharacterContentSet.BuildFromGeneratedFiles();
         RegisterDummyVariant(content);
 
         // 相机不开装置接管：本场景的 MainCamera 在 .tscn 里按房间尺寸摆好（见 FrameCameraToRoom），

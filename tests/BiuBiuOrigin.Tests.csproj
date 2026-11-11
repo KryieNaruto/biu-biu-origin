@@ -103,6 +103,14 @@
       该目录整体不含任何 `using Godot`（一旦有，本工程立刻编译失败 —— 硬守卫）。
     -->
     <TileSourceGlob>..\scripts\spawn\rooms\**\*.cs</TileSourceGlob>
+
+    <!--
+      ★ 2026-11-12 t13（data/generated 生成链）：生成物加载器。
+      为什么必须编进本工程：加载器是「运行期唯一内容入口」，而它要能在**没有 Godot** 的进程里被证明
+      ——「缺文件 / 版本不符必须报错而不是静默用空数据」这条红线 15 的验收，只能在裸测试进程里做。
+      该文件零 Godot 依赖（System.Text.Json 是 BCL）；一旦有人加 `using Godot`，本工程立刻编译失败。
+    -->
+    <GeneratedSourceGlob>..\scripts\data\GeneratedContentSet.cs</GeneratedSourceGlob>
   </PropertyGroup>
 
   <ItemGroup>
@@ -115,6 +123,7 @@
     <Compile Include="$(ContentSourceGlob)" Link="Game.Data.Content\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="$(CombatSourceGlob)" Link="Game.Combat\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="$(CharacterSourceGlob5)" Link="Game.Data\%(Filename)%(Extension)" />
+    <Compile Include="$(GeneratedSourceGlob)" Link="Game.Data\%(Filename)%(Extension)" />
     <!--
       ★ 组合根里**纯逻辑**的那部分（技能工厂 / 技能包实例化）。
       为什么要编进来：`EndToEnd_PressingPrimarySpawnsRealProjectile` 的本质断言是
