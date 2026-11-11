@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v19  最后更新: 2026-11-11（**§25 3D 方砖关卡：2D 规则 → 统一 6m 方砖 + 中房占屏 200% 取景**；方砖 = 一格 = 一个 6m 立方体，中房 4×4=24m，地图 16×16=96m；相机改为「一屏看固定高度」而非「塞满整层」）
+> 状态: v20  最后更新: 2026-11-11（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）
+> 上一版: v19（§25 3D 方砖关卡：统一 6m 方砖 + 中房占屏 200% 取景）
 > 上一版: v18（P1~P4 文档/数据一致性修复：§15.5「代码 0 行」的真实前提 + §15.6 数量订正；§4.1 `data/generated/` 不存在、禁令属将来规则的现状口径；§14.5 `progression.xlsx` 不存在、地牢真源今天就是 `DungeonOptions`；`characters.xlsx` 补齐 3 个镜像独有角色使双向 parity 归零）
 > 读取顺序: 本文件 → 相关章节 → `docs/rules/01~07` → 如有代码再读对应源文件
 
@@ -1220,6 +1221,7 @@ FitToViewport(host.Size);   // clamp(min(可用宽/格数, 可用高/格数), �
 
 | 日期 | 版本 | 任务 | 变更摘要 | 影响文件 |
 |---|---|---|---|---|
+| 2026-11-11 | v17 | **训练房验收（§14.10 就地重写）：假人转正 + 走查 + 八个静默失效根治** | 用户要求「继续灰色测试场景：一个 player + 一个假人；3D 只用占位白膜不链 glb；复用已有 HUD」，并在 ops 卸载后要求继续验证。① **假人转正**：从"纯表现节点、子弹穿过去"的欠账改成真 ECS 实体（`test_dummy` 变体 → `ActorSpawnRequest` → 与玩家同一条装配路径，阵营 Enemy），宿主仍不碰 `World.Create`（J5）。② **走查机制**：`--walk` + `TrainingRoomDrive` 按秒伪造键鼠采样，跑「走→停→开火→横移」，结论三态 `PASS/FAIL/INCONCLUSIVE`；`--render-loop` 把无窗口帧率钉到 60。实测 `PASS walked=True moved=8.01m shots=14 hitsNearDummy=1 dummyInPlace=True`。③ **六个"不报错只表现不对"的失效全部根治**（详见 §14.10.2）：`View` 未注册 + `Query` 缺列越界导致人物隐形；`CursorAimInputSource` 丢弃移动输入；`MovementSystem` 从未进管线（速度有值、位置不动）；`ResolvePlayer` 取了最后一个交付实体（取成假人）；结算条件 `!= 0` 恒真永不收口；走查判定按房间中心而非出生点。④ **意图采集声明成模块**（`input_cursor/input_keyboard/input_gamepad`），`MovementSystem` 声明 `[Module("move_standard")]` —— 让"清单说装了、实际没装"在装配期就抛错。**验证**：`dotnet build` 0 错 0 警；架构守卫 `errors=0`；截帧/走查全绿 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/TrainingRoomDrive.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/view/CursorAimInputSource.cs`、`scripts/host/ViewRegistry.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/bridge/VisualBridge.cs`、`scripts/host/control/PlayerInputIntentSource.cs`、`scripts/actor/ActorIntentSystem.cs`、`scripts/actor/ActorAssemblySystem.cs`、`scripts/actor/ActorComponents.cs`、`scripts/actor/MovementSystem.cs`、`scripts/actor/MoveAimSystem.cs`、`scripts/core/ecs/Query.cs`、`scripts/core/Skills/SkillLoadout.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-11 | v19 | **3D 方砖关卡：2D 规则 → 统一方砖 + 中房占屏 200%** | 用户要求「基于 2D 规则表现为 3D 关卡、统一方砖大小、中房占屏 200%」。① **方砖契约** `BoardGeometry`：一格 = 一个立方体 = **6.0 m**（墙高同值），「格→米」只有一个换算点；`DungeonCellSet` 把 2D 的 `DungeonCellKind` 翻译成 3D 的 `DungeonTileKind`（唯一翻译表）。② **2D→3D 单向**：`DungeonSceneBuilder` 用同一种子重跑 `DungeonMapBuilder` + `DungeonPropPlanner`，得到与 2D 地图生成器**逐格一致**的图再出方砖；不在 3D 里另写一套摆放规则（规则5 §3.4-A）。③ **尺寸重定**：砖 6 m、中房 4×4=24 m、Boss 6×6=36 m、网格 16×16=96 m（原 12 m/2 格/11×11）。④ **取景** `BoardFraming`：相机从「把整层塞进屏幕」（一格 8 px、中房占屏 20%）改为「一屏看固定高度」，实测 1600×900 下**中房横向占屏 200%**、可见 12.0 m 宽 × 6.75 m 高 × 7.79 m 纵深，一格方砖 800×693 px；纵向 308% 是 16:9 下的几何必然（两轴同为 200% 需屏幕宽高比 1/sinθ=1.155）。⑤ **素材纪律**：整格障碍物只用地形类模型（建筑会穿插），模型统一盖房型材质（这批 glb 缺贴图，不盖是纯白）；缺失/headless 时退回同尺寸实体方块。⑥ **表现参数**：环境光 0.55→0.10、太阳 1.15→1.35、地面自发光 0.32→0.05、Filmic→Linear（原值把画面压成蓝灰且墙地不分，实测亮度 79.6% 挤在 140~180 一档；调整后 52% 落在 180~220、15% 落在 60 以下）。⑦ **冒烟子弹默认关闭**（120 颗自发光子弹盖掉半屏，地图无法验收）。⑧ 启动自检打印方砖数/相机/占屏比，横向偏离 ±1 个百分点即 `PushWarning`。**如实说明**：`dotnet test` 因沙箱 testhost 拒绝访问无法运行；规则8 的 worktree 因 `.worktrees/` 在沙箱写入范围外无法创建，改动落在 main 工作区。详见 §25 | `scripts/host/BoardGeometry.cs`、`scripts/host/BoardFraming.cs`、`scripts/host/DungeonCellSet.cs`、`scripts/host/DungeonTilePieces.cs`、`scripts/host/DungeonTileView.cs`、`scripts/host/DungeonSceneBuilder.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/DungeonOptions.cs`、`scripts/host/DungeonGeometry.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-10 | v17 | **相机跟随手感：临界阻尼弹簧 + 鼠标方向可调偏移（§15.8）** | 用户要求「① 相机丝滑跟随人物，要有滑动感 ② 基于鼠标（射击方向）的可调参幅度偏移」。**修两个「配置了但没接」的老问题**：① `FollowLerp` 存的是**逐帧 lerp 系数**（0.14），却被当成**每秒速率**喂给 `1-exp(-rate*dt)` → 收敛仅 ~13%/s，相机几乎不动；② `LookAheadRatio`/`LookAheadMaxMeters` **只活在 Resource 上**，从未进 `CameraPackSettings`，Excel 改这两格零效果。**做法**：把数学拆成零引擎依赖的 `scripts/core/Camera/CameraFeel.cs`（`grep -c "using Godot"` = 0，故 `tests/` 那条「不引 GodotSharp 也能编 `scripts/core/**`」的结构性守卫继续成立），`TopDownCameraRig` 退化为薄壳。跟随改用**二阶临界阻尼弹簧**（zeta=1，解析解 `x' = target + (A+B*dt)*e^(-w*dt)`），位移严格单调、**过冲恒为 0**、任意 dt 稳定；瞄准偏移独立弹簧 + 死区（边界连续、`[dz,1]` 重映射到 `[0,1]`）+ 封顶。**数据层**：`CameraPacks` 5 列 → 7 列，`FollowLerp` **改名** `FollowRatePerSecond`（语义从「系数」变「速率」，改名而非加列，让旧调用点编译期就断），新增 `LookAheadRatio`/`LookAheadMaxMeters`；`follow_std 10.0/0.18/1.6`、`follow_heavy 7.0/0.14/1.4`、`follow_fast 14.0/0.24/2.0`。**踩坑（记下来别再犯）**：速度必须取自解析式，**禁止**用 `(x_next-x)/dt` 反推——后者在起步段把「位置被阻尼缩回的部分」当速度再喂回去（正反馈），实测 60 帧后发散到 **2,355,357**。**验证（两层）**：① 纯函数测试 26 用例全绿 + **4 个变异全部被抓**；其中「1 秒终点残差」原理上区分不了弹簧与固定 lerp（lerp 残差 1.5e-5 反而更小），**只有中段 0.15s 才暴露 1.27m 差异**，故帧率守卫职责交给三点检查。② 新增引擎内探针 `--camera-probe` 8 项全绿：人物移动 5m 后 `focus` 距新位置 **0.0029m**、瞄准 ±X 时偏移 **+1.5903/-1.5903**（摆动 3.1807m、不超 1.600m 上限）；同样做变异（改成跟出生点 → 偏差恰好 5.0000m；改成常数偏置 → 符号不变号 + 超上限）。**最关键的教训**：第一版探针让人物**静止**就断言「focus 贴着人物」，**变异测试骗过了它**——人物不动时「跟」与「不跟」观测值完全相同，必须**制造真实位移**才能让命题可判定。**已知债务（刻意不做）**：`CameraPacks.Height` 被灌进 `PitchDeg`、`FovDegrees` 从未被读——修它会改掉所有镜头俯仰角、污染本轮调参的因果判断，单独排期。**测试** 382 通过 / 3 失败，3 失败经 stash 纯净基线对照证实与相机无关（另一会话 `characters.xlsx` 在途改动）；架构守卫 **0 error / 0 warning** | `scripts/core/Camera/CameraFeel.cs`、`scripts/host/view/TopDownCameraRig.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/debug/CameraFollowSelfCheck.cs`、`scripts/data/CharacterAssemblySpec.cs`、`scripts/data/CharacterContentSet.cs`、`data/excel/characters.xlsx`、`tools/data_pipeline/gen_characters_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`tests/Camera/CameraRigTests.cs`、`tools/probes/camera_follow_probe.gd`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-10 | v16 | **训练房（§14.10）：一间灰房 + 一个人 + 一个假人** | 用户要求「做一个3D测试场景，只有一个灰色房间，四面有墙，地板是斑马网格，一个人物，一个测试假人」。新增 `scenes/debug/TrainingRoom.tscn` + `scripts/host/debug/TrainingRoomScene.cs`（约 380 行）。① **场地**：`RoomCells×RoomCells`（默认 8×8、1m 格）逐格 `BoxMesh` 拼棋盘格地板（`(x+z)&1` 深浅灰交替），四面墙独立尺寸封住四角；房间大小/格数/墙高/配色**全部 `[Export]`** 可在 Inspector 改。② **人物**：整块交给 `CharacterSession` + `test_hero` 全套（复用组合根，不另写一个人），本场景 0 行玩法逻辑。③ **假人**：用户明确选「先只要站着的模型、打不动」→ 做成**纯表现节点**（胶囊身体 + 球头），**不进 ECS**、子弹直接穿过；这是**写在文档里的有意欠账**，要可打时换成 `ActorSpawnRequest` 即可。④ **素材**：全部几何体 + 纯色材质，**不引用 `素材/` 任何 `.glb`**，与 §17.10.1「全部先跑白模」一致。⑤ **两个坑**：`CharacterSession` 构造时自己装系统并调 `pipeline.Build()`（宿主再 `Add` 会重复移动/抛异常）；自检不能在 `_Ready` 数 `Player`（要到第一次 `Tick` 才出生，会误报「没出生」），改延迟 5 帧。**验证**：`dotnet build` 0 错 0 警；架构守卫 `new=0 existing=0 errors=0 warnings=0`；headless 实跑自检 `floors=64/64 walls=4/4 dummy=True parts=2 hero=True`。 | `scripts/host/debug/TrainingRoomScene.cs`、`scenes/debug/TrainingRoom.tscn`、`docs/architecture/ARCHITECTURE.md` |
@@ -1647,32 +1649,61 @@ ERROR: 地牢调试场景初始化失败：System.InvalidOperationException:
 | 人物 | `CharacterSession` + `test_hero` 全套（WASD / 左键射击 / HUD） | 复用组合根，不另写一个人 |
 | 测试假人 | 纯表现节点：`Node3D` + 胶囊（身体）+ 球（头），**不进 ECS** | 见下 |
 
-**为什么假人不是 ECS 实体**（用户明确选择「先只要一个站着的模型，打不动」）：
-真做成实体就要给它 `Health / SkillState / ActorIntent` 一整套组件和系统，那是「可被打的靶子」才需要的形状。
-所以子弹会**直接穿过去**。等要测伤害时，把它换成 `ActorSpawnRequest` 生成的真实体即可——
-**这是一次有意的、写在文档里的欠账，不是漏做**。
+**假人已经是真 ECS 实体（2026-11-11 起）**：早期为了让「先只看模型」最快落地，假人是纯表现节点，
+子弹会穿过去（当时写明的欠账）。现在它走**和玩家同一条出生路径**：先在内容集里登记一行
+「测试假人」变体（`test_dummy` / 外观包 `dummy_gray`，复用 `test_hero` 的数值包 / 技能包 / 受击盒），
+再往**玩家所在的那个世界**的装配队列投递 `ActorSpawnRequest`（阵营覆盖 `TeamId.Enemy`）。
+宿主**从不** `World.Create`（J5），也不拼第二条管线 —— 差异只在数据行。
 
-**素材**：假人和房间全部用几何体 + 纯色材质，**不引用 `素材/` 下任何 `.glb`**。
-与 §17.10.1「全部先跑白模」的决定一致：训练房不该依赖外部素材路径，素材库大改也不会把它弄挂。
+**素材**：两个角色全部用几何体 + 纯色材质，**不引用 `素材/` 下任何 `.glb`**（玩家蓝、假人灰）。
+与 §17.10.1「全部先跑白模」的决定一致：训练房不该依赖外部素材路径。
 
-**自检（无头可验）**：`TrainingRoomScene.EmitSelfCheck()` 在出生落地后数**场景树里真实存在的节点**——
-「没报错」不等于「东西真的在」，所以数的是地板格数 / 墙数 / 假人部件数 / `Player` 是否非空。实测输出：
+**自检（无头可验）**：`TrainingRoomScene.EmitSelfCheck()` 在出生落地后数**真实存在的对象**——
+「没报错」不等于「东西真的在」，所以数的是地板格数 / 墙数 / 玩家视图号 / 假人视图号 / 角色数 / HUD 提交数。实测输出：
 
 ```text
-[训练房 自检] room=8x8 cells cell=1.0m floors=64/64 walls=4/4 dummy=True parts=2 hero=True variant=test_hero
+[训练房 自检] room=8x8 cells cell=1.0m floors=64/64 walls=4/4 hero=True view=62 dummy=True dummyView=63 actors=2/2 hud=True/5
 ```
 
+### 14.10.1 走查（无头/无人值守验证「人真的会动、枪真的打得中」）
+
+自检只证明「东西在」，证明不了「东西能动」。所以训练房另有一条**按秒回放的时间轴走查**：
+`--walk`（或 `user://training_room_walk` 请求文件）触发，`TrainingRoomDrive` 把「走 → 停 → 开火 → 横移」
+写成关键帧，经 `PlayerInputIntentSource.ForceInput` **伪造一次键鼠采样** —— 下游（意图系统 → 移动/瞄准/射击 →
+视图桥 → HUD）完全走真实路径，它证明的东西和「人真的按了一下 W」是同一件事。
+
+```text
+[训练房 走查] PASS walked=True moved=8.01m ... shots=14 hitsNearDummy=1 dummyInPlace=True dummyDrift=0.00m skippedKeys=0
+```
+
+结论**三态**：`PASS` / `FAIL` / `INCONCLUSIVE`。第三态不是宽容，是诚实 ——
+无头默认不渲染、一帧能到 0.15 s，按秒写的时间轴会被整段跨过；这时输入本身不完整，
+判 `FAIL` 等于把「测试环境不够细」记成「功能坏了」。带窗口跑时用 `--render-loop` 把帧率钉到 60。
+
+### 14.10.2 走查揪出的八个「静默失效」（都不是报错，只是表现不对）
+
+这一轮几乎所有时间花在这里，逐条记下来，因为它们全是**没有异常、没有日志、看起来完全正常**的失效：
+
+| # | 现象 | 根因 | 修法 |
+|---|---|---|---|
+| ① | 人物隐形，屏幕上只剩 HUD | `ActorAssemblySystem` 只注册了 `ViewAppearance` 没注册 `View`；`Query.ForEach<T0>(in ISpanAction<T0>)` 在缺列时 `ColumnOf == -1` 直接索引越界 → 视图桥每帧抛异常，租节点 / 套外观整段没跑 | 补齐 `View` 注册 + 缺列跳过；`ActorViewDirector` 用带外观列的查询 |
+| ② | 按什么键都不动，但鼠标左键能开枪 | `CursorAimInputSource.Poll` 只透传按键掩码，**把内层源的移动输入丢了** | 7 参构造，`MoveX/MoveY` 原样透传 |
+| ③ | 意图对、速度对，人始终停在出生点 | `MoveAimSystem` 只写 `Velocity`，**没有任何系统把它积分成位置**（`MovementSystem` 从未被加进管线） | `MovementSystem` 声明 `[Module("move_standard")]`，与 `MoveAimSystem` 绑在同一模块注册 |
+| ④ | 「玩家」是假的：位置永不变化、HUD 显示别人的血 | `ResolvePlayer` 取「装配系统本帧交付的**最后一个**实体」，而训练房同帧还生成了假人 | 按阵营（`Team.Value == Player`）反查，找不到就下一帧再看 |
+| ⑤ | 走查永远不出报告 | 结算条件写成 `_walkEndFrames != 0`，而它的初值就是 `-1` → 条件恒真、`return` 永不执行 | 改成判「结算倒计时是否已排上」（`> 0`） |
+| ⑥ | 走查报告说没走动，但人其实动了 | 判定按「离房间中心多远」算，假人站位一改（改到玩家正前方）就恒为失败 | 判定改成「离**出生点**多远」 |
+| ⑦ | 日志每帧刷 `Invalid polygon data, triangulation failed.`，血条/冷却扇形整块不画 | HUD 用**扇形顶点**（扇心 + 弧点）调 `DrawPolygon`，它内部耳切三角化；弧点近似共线时三角化失败 → 整块**静默丢弃** | 扇形本来就是 `count-2` 个三角形，索引直接算：改走 `RenderingServer.CanvasItemAddTriangleArray` 提交显式索引，**不经过三角化** |
+| ⑧ | `[Hero] 变体 test_hero 没有声明输入模块（input_cursor）` —— 但它明明声明了 | 判据看 `AddModule` 的返回值；系统在前面那句 `pipeline.Add` 里**已经进管线**，`AddModule` 对已注册系统只补模块标签、返回 0 → 判定恒假 | 判据改为 `pipeline.HasModule(moduleId)`（问「装上没有」，而不是「这次新装了几个」） |
+
+**通用教训**：这八条没有一条会抛异常。`build` 绿、守卫绿、日志里全是正常行 —— 唯一的发现方式是
+**对「可观测的量」下断言**（视图号 > 0、位移 ≥ 阈值、子弹离目标够近），而不是对「有没有异常」下断言。
+
 **踩到的坑（记下来省下一次）**：`CharacterSession` 构造时会**自己**按变体模块拼装
-移动/瞄准/射击/冲刺系统，并在末尾调 `pipeline.Build()`。宿主**不能再 `pipeline.Add`**——
+移动/瞄准/射击系统，并在末尾调 `pipeline.Build()`。宿主**不能再 `pipeline.Add`**——
 重复注册会让同一实体被移动两次，且 `Build()` 之后再 `Add` 直接抛异常。
 
-**踩到的第二个坑**：自检不能在 `_Ready` 里立刻数 `Player`。
-`CharacterSession` 要到**第一次 `Tick`** 才把出生请求交给装配系统，`_Ready` 阶段数必然是空的，
-会把「正常」误报成「没出生」。改为延迟 5 帧后自检。
-
-**扩展点**：① 房间大小/格数/墙高/配色全部是 `[Export]`，Inspector 改；② 可打的靶子 → 假人换成
-`ActorSpawnRequest`（改一处调用）；③ 多几个假人 → `DummyOffsetCells` 改成数组。
-
+**扩展点**：① 房间大小/格数/墙高/配色全部是 `[Export]`，Inspector 改；② 再加假人 → 多投递几条
+`ActorSpawnRequest`（改一处调用，不碰系统）；③ 走查步序 → 改 `WalkTimeline` 关键帧。
 ## 15. 角色抽象（2026-11-05 落地）
 
 > 本章回答一个问题：**「一个角色」到底是什么？** 答案：它不是一个类，而是

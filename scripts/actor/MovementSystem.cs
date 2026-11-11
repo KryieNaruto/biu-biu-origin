@@ -25,6 +25,7 @@ namespace Game.Actor;
 /// </para>
 /// </summary>
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
+[Module("move_standard")]
 public sealed class MovementSystem : SystemBase, ISpanAction<Transform3, Velocity>
 {
     private Query _query = null!;

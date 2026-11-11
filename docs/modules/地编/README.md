@@ -210,14 +210,25 @@ data/generated/           生成物，禁止手改
 
 | 项 | 内容 |
 |---|---|
-| 组成 | 灰色房间（`RoomCells`×`RoomCells`，默认 8×8）× `CellMeters`（默认 1 m）；逐格棋盘地板；四面墙（`WallHeightMeters` 默认 2.4 m）；`test_hero`；一个纯表现假人 |
+| 组成 | 灰色房间（`RoomCells`×`RoomCells`，默认 8×8）× `CellMeters`（默认 1 m）；逐格棋盘地板；四面墙（`WallHeightMeters` 默认 2.4 m）；`test_hero`；一个**真 ECS 实体**假人（`test_dummy` 变体，阵营 Enemy，站在玩家出生点正前方 3 m） |
 | 为什么存在 | 看人物的前后左右、移动手感、子弹方向；**没有随机、没有生成、每次打开都是同一张图** |
-| 无头自检 | `TrainingRoomScene.EmitSelfCheck()` 延迟 5 帧后数**场景树里真实存在的节点**：`[训练房 自检] room=8x8 cells cell=1.0m floors=64/64 walls=4/4 dummy=True parts=2 hero=True variant=test_hero` |
-| 已知欠账（有意的） | 假人**不是 ECS 实体**，子弹会直接穿过去。要测伤害时换成 `ActorSpawnRequest` 生成的真实体 |
-| 素材 | 全用几何体 + 纯色材质，**不引用 `素材/` 下任何 `.glb`** —— 与 §5 的「全部白模」一致 |
+| HUD | 复用 `CharacterSession` 自带的 `HeroHudPanel` + `CharacterHudDrawer`（与地牢场景同一个 HUD），不另做一份 |
+| 无头自检 | `EmitSelfCheck()` 延迟 5 帧后数**真实存在的对象**：`[训练房 自检] room=8x8 cells cell=1.0m floors=64/64 walls=4/4 hero=True view=62 dummy=True dummyView=63 actors=2/2 hud=True/5` |
+| 走查（验证"真的能动"） | 加 `--walk`（或放 `user://training_room_walk` 文件）跑「走→停→开火→横移」，用 `ForceInput` 伪造键鼠采样，下游全走真实路径；结论三态 `PASS / FAIL / INCONCLUSIVE`。带窗口时再加 `--render-loop` 把帧率钉到 60 |
+| 素材 | 全用几何体 + 纯色材质（玩家蓝、假人灰），**不引用 `素材/` 下任何 `.glb`** —— 与 §5 的「全部白模」一致 |
+| 假人已转正 | 早期「纯表现节点、子弹穿过去」的欠账已在 2026-11-11 还清：它现在与玩家走**同一条出生路径**（内容集登记一行变体 → `ActorSpawnRequest` → 装配系统），宿主仍不碰 `World.Create`（J5） |
 
-> 两个坑（ARCHITECTURE §14.10）：① 宿主**不能**对 `CharacterSession` 的 pipeline 再 `Add`；
-> ② 自检不能在 `_Ready` 里立刻数 `Player`（第一次 `Tick` 才出生）。
+```powershell
+# 无头只看「东西在不在」
+Godot_v4.7.2-stable_mono_win64_console.exe --headless --path . scenes/debug/TrainingRoom.tscn --quit-after 60
+# 走查「人会不会动、子弹打不打得中」（带窗口 + 60 fps）
+Godot_v4.7.2-stable_mono_win64_console.exe --path . scenes/debug/TrainingRoom.tscn --walk --render-loop --quit-on-walk
+```
+
+> 踩过的坑（ARCHITECTURE §14.10.2 有完整六条）：① 宿主**不能**对 `CharacterSession` 的 pipeline 再 `Add`；
+> ② 自检不能在 `_Ready` 里立刻数 `Player`（第一次 `Tick` 才出生）；
+> ③ **`--walk` 的结果里 `INCONCLUSIVE` 不是失败** —— 无头默认不渲染、一帧能到 0.15 s，时间轴会被整段跨过，
+> 这时判 `FAIL` 等于把「测试环境不够细」记成「功能坏了」。
 
 ### 4.6 装饰目录自检
 
@@ -389,5 +400,6 @@ python tools/decor_catalog/build_catalog.py --check    # 只读：JSON 与 素�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-11 | v3 | **3D 方砖关卡：2D 规则 → 统一 6m 方砖 + 中房占屏 200%** | 用户要求「基于 2D 规则表现为实际 3D 关卡场景；统一场景方砖大小（后续人物按砖归一）；设计好地图大小；一个中等房间占屏幕 200%」。① **方砖 = 一格 = 一个立方体 = 6.0 米**（`BoardGeometry`，墙高同值），中房 **4×4 = 24 米**、Boss 6×6=36 米、地图网格 **16×16 = 96 米**（原 12m/2格/11×11）；6 米让素材归一化倍数落在 1.5~5 倍、中房正好 2 屏宽、且与角色米制数值同一套单位。② **2D → 3D 单向**：`DungeonSceneBuilder` 用同一种子重跑 `DungeonMapBuilder` + `DungeonPropPlanner`，得到与 2D 地图生成器**逐格一致**的图再出方砖（不在 3D 里另写摆放规则）。③ **取景**：相机从「把整层塞进屏幕」（一格 8px、中房占屏 20%）改为「一屏看固定高度」，1600×900 实测**中房横向占屏 200%**、一格方砖 800×693px；纵向 308% 是 16:9 下的几何必然（两轴同为 200% 需屏幕宽高比 1.155）。④ **整格障碍物只用地形类模型**（建筑放大 3 倍会穿插），模型统一盖房型材质（这批 glb 缺贴图，不盖是纯白）；缺失/headless 退回同尺寸方块。⑤ **表现参数**：环境光 0.55→0.10、太阳 1.15→1.35、地面自发光 0.32→0.05、Filmic→Linear（原值把画面压成蓝灰、墙地不分）；**冒烟子弹默认关闭**（120 颗自发光子弹盖掉半屏，地图无法验收，需要时加 `--smoke-bullets`）。⑥ 启动自检打印方砖数/相机/占屏比，横向偏离 ±1 个百分点即告警。详见 `ARCHITECTURE.md` §25 | `scripts/host/BoardGeometry.cs`、`BoardFraming.cs`、`DungeonCellSet.cs`、`DungeonTilePieces.cs`、`DungeonTileView.cs`、`DungeonSceneBuilder.cs`、`DungeonDebugScene.cs`、`DungeonOptions.cs` |
 | 2026-11-11 | v2 | **2D 地图图例搬到右侧 + 字号 11→20** | 用户反馈「标注字太小」「不要放到底部，放到地图右侧，那里空了一大片」。① 图例由「地图下方三行横排小字（字号 11、按『一字≈字号』估宽）」改为**地图右侧竖排一列**（分组标题 + 一项一行 + 统计行），色块底边贴文字基线；② 字号 `DebugUiStyle.FontLegend` 11 → **20**，其余图例间距（色块 18 / 行高 28 / 项距 6）随字号同步放大；③ `FitToViewport` 的格子像素算式**横向让出图例列**（`LegendMinColumnWidth + LegendTopGap`），否则图例会伸出可视区被裁掉并逼出横向滚动条；④ 图例底板由半透明（实测整列平均亮度仅 51/255）改为**不透明深底**；⑤ 场景自检新增断言 `legend[rightOfMap=… inside=…]`，无头跑一遍即可确认图例真的在地图右侧、真的在视口内。**验证**：1600×900 与 1920×1080 自检 `rightOfMap=True inside=True`、`legendFont=20`；像素量测 20 段文字行全部落在 x=[403,663] 的右侧列内、行高 20–22px；`dungeon_map_autofit_probe.gd` 4/4 通过 | `scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/DungeonMap2DPanel.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs`、`scripts/host/ui/DebugUiStyle.cs` |
 | 2026-11-11 | v1 | `t-level` 地编模块索引 | 建立：地编能改的六类内容（房间与地牢 / 房型配色 / 2D 栅格 / 物件随机生成 / 装饰目录 / 外观包）、必读清单（跨模块 4 + 自读 7）、真源与生成物边界 + **归属矩阵（`DungeonOptions` vs `progression.xlsx`）**、验证手段（dungeon_check 六种模式 / 2D 调参面板 20 根滑条 / 5 个只读探针 / 3D 白盒 / 训练房自检 / 装饰自检）、**首版全白模的含义与回填路径**、常见任务路由表、次归属、Out 与交界处、待核对 Q1~Q8 |
