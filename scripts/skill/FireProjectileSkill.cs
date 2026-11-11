@@ -177,6 +177,22 @@ public sealed class FireProjectileSkill : ISkill
         float damage = ValueResolver.Resolve(contract.Damage, in valueContext);
         float knockback = ValueResolver.Resolve(contract.Knockback, in valueContext);
 
+        // 穿透次数来自**武器契约那一行**（combat.xlsx/Weapons.Pierce）。
+        //
+        // ★ 2026-11-11（t6 修复）：这两处原先写死 `PierceLeft = 0`，等于**这条路径根本没接数据**。
+        //   症状不是报错而是静默：`0` 在命中检测里是"命中即消耗"，于是 `smg_102`（Pierce=2）、
+        //   `sniper_203`（Pierce=3）、`proj_arrow_202`（Pierce=3）全部退化成单发命中 ——
+        //   表里配了穿透，运行期没有一条路径读它。
+        //
+        //   哨兵口径：契约的 `Pierce` 未配置时求值 0，而 0 就是合法值（命中即消耗），
+        //   "没配"与"配成 0"在本语义下同义，不需要额外哨兵（红线 15 禁止的是
+        //   "0 同时兼做未配置与另一种合法含义"，这里不存在第二种含义）。
+        int pierceLeft = (int)ValueResolver.Resolve(contract.Pierce, in valueContext);
+        pierceLeft = Math.Max(pierceLeft, 0);
+
+        // 子弹判定半径来自**子弹自己的**数据（Weapons.HitRadius），不是射手身体的半径。
+        float bulletRadius = ValueResolver.Resolve(contract.HitRadius, in valueContext);
+
         // 枪口参数（偏移 / 散布 / 弹数）来自**实体上的 MuzzleLaunch**（装配期从同一行数据写进来的），
         // 而不是再查一次契约 —— 这样"这把枪现在装的是什么"只需读组件，且热路径不碰内容表。
         MuzzleLaunch muzzle = world.TryGet<MuzzleLaunch>(ctx.CasterEntity, out MuzzleLaunch muzzleState)
@@ -203,7 +219,7 @@ public sealed class FireProjectileSkill : ISkill
         for (int shot = 0; shot < pellets; shot++)
         {
             Vector3 shotDirection = ApplySpread(direction, spread, random);
-            SpawnProjectile(world, ctx, shotDirection, origin, finalDamage, critical, lifetime, speed, range, knockback, critMultiplier);
+            SpawnProjectile(world, ctx, shotDirection, origin, finalDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius);
         }
 
         LastCastSpawned = true;
@@ -270,7 +286,9 @@ public sealed class FireProjectileSkill : ISkill
         float speed,
         float range,
         float knockback,
-        float criticalMultiplier)
+        float criticalMultiplier,
+        int pierceLeft,
+        float bulletRadius)
     {
         Quaternion rotation = MoveAimSystem.LookTowards(direction);
         var at = new SpawnPoint(origin, rotation);
@@ -292,8 +310,8 @@ public sealed class FireProjectileSkill : ISkill
             SourceWeaponSlot = DamageProfile.NoSourceWeapon,
             SourceWeapon = ctx.CasterEntity,
             Knockback = knockback,
-            // 穿透次数来自武器数据；0 = 命中即消耗（本项目当前的可玩闭环）。
-            PierceLeft = 0,
+            // 穿透次数来自武器数据（此前写死 0，等于没接数据，见 Cast 里的说明）。
+            PierceLeft = pierceLeft,
         };
 
         var motion = new ProjectileMotion
@@ -306,7 +324,7 @@ public sealed class FireProjectileSkill : ISkill
             HomingTurnDegrees = 0f,
             LaunchDirection = direction,
             Age = 0f,
-            PierceLeft = 0,
+            PierceLeft = pierceLeft,
             BounceLeft = 0,
             ChainDepth = 0,
         };
@@ -332,9 +350,14 @@ public sealed class FireProjectileSkill : ISkill
             ExpireCause = DeathCause.Expired,
         };
 
-        // 判定半径：子弹契约里的 Radius（数据）。没有 MuzzleLaunch 时退回一个"最薄"的判定 —— 但这条路只给旧角色行用。
-        float radius = world.TryGet<Hurtbox>(ctx.CasterEntity, out Hurtbox casterBox) ? casterBox.Radius : 0f;
-        var hurtbox = new Hurtbox { Radius = radius, Height = 0f };
+        // 判定半径：**子弹自己的**数据（Weapons.HitRadius），不是射手身体的半径。
+        //
+        // ★ 2026-11-11（t6 修复）：这一行原先写的是
+        //       world.TryGet<Hurtbox>(ctx.CasterEntity, out Hurtbox casterBox) ? casterBox.Radius : 0f
+        //   —— 读的是**射手**的受击盒，即"子弹的判定半径 = 开枪那个人的身体半径"。
+        //   射手是角色时它拿到 0.45m（比子弹大一个数量级），子弹带着一个巨大的判定球在场上飞；
+        //   射手没有 Hurtbox 时它又静默变成 0（永远打不中）。两种结果都不报错。
+        var hurtbox = new Hurtbox { Radius = bulletRadius, Height = 0f };
 
         var team = new Team { Value = ctx.CasterTeam };
 
