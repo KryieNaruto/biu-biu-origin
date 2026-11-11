@@ -1,5 +1,6 @@
 # BiuBiuOrigin 架构大纲
 
+> 状态: v28  最后更新: 2026-11-12（**§24.12 3D 素材查看器：滚轮「最大值」+ Anne.glb 斧头/人物比例**：用户报「滚轮仍然有最大值！导致我的模型显示不全」「Anne.glb 为什么斧头这么小，人物这么巨大」。① 「滚轮有最大值」**不是灵敏度问题而是近平面裁剪**——`zNear = distance_*0.01` 跟着距离一起变大，滚到最远（`radius_*40`）时 `zNear=0.4` 而模型半径 1，整个模型 40% 被裁掉；远限抬到 `radius_*200`、`zNear` 下限压到 `1e-4`，实测 `nearGap=197.0000` `farRatio=200.00`。② 斧头/人物**不是大小不同而是两套坐标系**：`Weapon_DoubleAxe` 无 skin、父链带 `scale=100`（行列式≈1e6），`Cube.117` 有 skin、顶点已在 IBM 空间；新增 `ModelData::meshDraws` 按网格求世界矩阵，蒙皮网格默认单位阵并用 `SkinnedBindScale()` 实测比例兜底，非蒙皮网格挂在骨骼下时按行列式比折回骨骼空间，归一化基准取**蒙皮网格**尺寸，且**蒙皮标记必须单独走一趟**（否则 mesh0 的斧头在 mesh1 被标记前就下结论）。实测 `ratio=0.4425`（双刃斧占人体 44%，合理）。③ 修掉两个静默坑：`BuildMeshDraws` 曾写在 `cgltf_free` 之后（读已释放内存）、`meshDraws` 改为逐 primitive 后渲染端仍用 `p.mesh` 索引。④ **本轮最重要的发现**：`step1.bat` 只有 8 条 `cl.exe`，19 个编译单元里 `gltf_loader.cpp` 等 **11 个从未被编译**，`lib.exe` 拿旧 `.obj` 重新打包仍打印 `ALLDONE` —— 前十几轮自检白跑；现由 `build/mksteps.py` 从 `ninja -t commands` 生成，并给每条命令加 `errorlevel` 门禁。自检 **7/7**，全套 `CODE=0`）
 > 状态: v27  最后更新: 2026-11-12（**§24.11 3D 素材查看器：四元数自由旋转 + 无阈值缩放 + 动画几何自检**：用户报「视角旋转有阈值！缩放有阈值。使用四元数，360 度自由旋转」与「动画有了，但模型极度扭曲」。① 相机改为**两颗四元数分开累积** `World = pitchQ * yawQ`（yaw 绕世界 +Y 只由左右拖改、pitch 绕世界 +X 只由上下拖改），`Clamp()` 只夹距离、角度一格不夹 → 旧版「pitch 夹 ±83° 拖到头就停」的阈值消失，实测 40 次 20px 上下拖 `pitchJump=[10.000..10.000]`、`tilt=1.71e-06`、`reverseDiff=3.58e-07`；复合顺序**必须是 `pitchQ * yawQ`**（另一种顺序实测把 `up.x` 推到 0.56，画面被拧歪）；② 缩放删掉 `0.125` 量子累加器——它把触控板的 `0.01` 增量**逐个丢弃**，正是阈值来源；改为按原值指数缩放（`stepRatio=2.0000`，无平台）；③ `--selftest-anim` 增加**蒙皮后顶点几何**判定（`edgeRatio≈1.0` / `nan=0` / `bboxSize`），不再只比矩阵；④ 记录三个**测试脚手架**假失败根因（`io.MouseDelta` 被 ImGui 重算、`PitchDegrees()` 非线性、可逆性基线取错位置）与 `all.bat` 的**假成功**（多行 `cl.exe` 只看最后一行返回码 → 打了 `ALLDONE` 却仍是旧二进制，本轮曾因此白跑近十轮自检）。自检 5/5，全套 `CODE=0`，守卫 `errors=0`）
 > 状态: v26  最后更新: 2026-11-12（**t12 冲刺静默失效结清**：`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，而 `SkillLoads` 有 7 行 `Kind=dash` —— `DashSkill.CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立，**按 Shift 永远冲不起来**，且 build/test/guard/validator 四道门全绿（`0` 同时表示「合法值」与「未配置」，红线 15）。修法三处：① `player_base` 补 `2.2 / 0.18`（生成器 + C# 镜像两边同步，parity 逐值钉住）；② 新增 `validate_dash_kit_stats`（`Kind=dash` ⇒ 使用者数值包必须有这两行且 > 0）；③ 新增 `DashLoadoutRegressionTests` 直接断言「真实装配后 CanCast 为 true 且位移 > 0」；检查数 6079 → **6102**、用例 508 → **510**。同轮踩到并修掉两个"我以为"（把 `VariantAssembly` 当使用者全集；按对象类型而非 `Kind` 扫角色）。详见 §26.9-11。
 > 状态: v26  最后更新: 2026-11-12（**§24.10 3D 素材查看器：相机拖拽模式 + GPU 蒙皮 + 动画播放器**：① 用户报的「鼠标左右移动转的不是模型而是固定世界 Y」被确认为**语义错位**而非参数bug——旧实现只转 `view` 的 `yaw`，模型一格没动；现在 `CameraDragMode::SpinModel`（默认，模型绕自身轴自转）与 `Orbit`（相机公转）是**两个具名模式**，`--selftest-camera` 用两个独立视角证明 `dModelYaw`/`dCamYaw` 各自为 0.8 而另一方为 0；② 动画播放器落地（clip 下拉/播放暂停/进度/速度/循环），采样 T/R/S 三条曲线 × 24.9 的 `bindWorld` 求出 `skinMat`；③ **GPU 蒙皮踩到最硬的一个坑**：`vkCmdBindDescriptorSets(descriptorSetCount=3)` 与 `VkPipelineLayoutCreateInfo.setLayoutCount=1` 不一致，驱动读不存在的 set 1/2 → `0xC0000005`，Windows 事件日志只有 `模块 unknown / 偏移 0x0`；管线改为**三个独立 setLayout**（set0 贴图 / set1 joints / set2 矩阵）+ 池必须带 `FREE_DESCRIPTOR_SET_BIT` 且 storage 集要归还；④ 顺手堵住 `GpuModel::Upload` 里 `vkMapMemory` 返回值未检查的潜伏空指针。**自检全绿**：`--selftest-camera` / `--selftest-anim`（`matrixDelta=0.488279`）/ `--selftest-thumb`（358/358）/ `--stress 60` / `loader_test` 358/358 全部 `CODE=0`）
@@ -4768,14 +4769,16 @@ layout(set = 2, binding = 0) readonly buffer SkinMatrices { mat4 skinMat[][4]; }
 
 | 参数 | 覆盖 | 判定 |
 |---|---|---|
-| `--selftest-camera` | `SpinModel` / `Orbit` / `Free360` / `RotAxis` / `Zoom` 五条（2026-11-12 扩充，见 §24.11） | 退出码 0；日志 `camera self-test: OK (all 5 checks passed)` |
+| `--selftest-camera` | `SpinModel` / `Orbit` / `Free360` / `RotAxis` / `Zoom` / `ZoomRange` / `MeshScale` **七条**（2026-11-12 扩充，见 §24.11 与 §24.12） | 退出码 0；日志 `camera self-test: OK (all 7 checks passed)` |
 | `--selftest-anim` | 推进时间后**读出骨骼矩阵**与**蒙皮后顶点几何**，与 t=0 比较（见 §24.11.3） | 退出码 0；日志 `matrixDelta=0.515989`、`bboxSize`、`edgeRatio≈1.0`、`nan=0` |
 
 `--selftest-anim` 的关键是**不靠截图判断「动没动」**：它直接比 `skinMat` 的数值差（`matrixDelta > 0` 即骨架真的变了），并检查包围盒顶部高度随时间变化（防止「矩阵变了但顶点没跟着变」这种半截实现）。
 
-基准值（本机）：`--selftest-camera` / `--selftest-anim` / `--selftest-thumb`（358/358）/ `--stress 60` / `loader_test`（358/358）全部 `CODE=0`。
+基准值（本机）：`--selftest-camera`（7/7）/ `--selftest-anim` / `--selftest-thumb`（358/358）/ `--stress 60` / `loader_test`（358/358）全部 `CODE=0`。
 
-> **运维提醒**：`all.bat` / `step1.bat` / `step2a.bat` / `step3.bat` 是**绕开「cmake 卡在 RERUN_CMAKE」**的手工编译链（本机 `cmake --build` 与 `ninja -C build` 会无输出挂死）。改源文件后要么走这套 `.bat`，要么先修好构建配置——不要以为卡住就是「编译很慢」。
+> **运维提醒**：`all.bat` / `step1.bat` / `step2a.bat` 是**绕开「cmake 卡在 RERUN_CMAKE」**的手工编译链（本机 `cmake --build` 与 `ninja -C build` 会无输出挂死）。改源文件后要么走这套 `.bat`，要么先修好构建配置——不要以为卡住就是「编译很慢」。
+>
+> **`step1.bat` / `step2a.bat` 由 `build/mksteps.py` 从 `ninja -t commands` 生成，不要手改**（手工维护的上一版只编了 19 个编译单元里的 8 个，见 §24.12.3）。改了 `CMakeLists.txt` 后重跑一次 `python mksteps.py`。
 >
 > ⚠️ **`all.bat` 的假成功坑（2026-11-12 修）**：`step*.bat` 里是多行 `cl.exe`，`call step1.bat` 的返回码只反映**最后一行**，中间某一行编译失败时外层仍看到 0 → 打印 `ALLDONE`、exe 却维持旧版，**之后所有「自检通过」其实跑的是上一次的二进制**。本轮曾因此白跑了近十轮自检（改了代码、现象不变，误判成算法错）。现在 `all.bat` 逐阶段 `if errorlevel 1 goto :failed`，并对三份日志 `findstr /C:": error "` 二次兜底，失败时打印 `BUILD FAILED` 并 `exit /b 1`。
 
@@ -4841,6 +4844,97 @@ layout(set = 2, binding = 0) readonly buffer SkinMatrices { mat4 skinMat[][4]; }
 自检共 5 条：`[SpinModel]` / `[Orbit]` / `[Free360]` / `[RotAxis]` / `[Zoom]`，全部读数值判定，不看画面。
 
 基准（本轮实测）：`--selftest-camera` 5/5、`--selftest-anim`、`--selftest-thumb`（358/358）、`--stress 60`、`loader_test`（358/358）全部 `CODE=0`；架构守卫 `errors=0`。
+
+### 24.12 滚轮最大值 + Anne.glb 斧头/人物比例（2026-11-12）
+
+> 用户原话：「滚轮仍然有最大值！导致我的模型显示不全。」
+> 「Anne.glb 这个一开始加载的模型，为什么斧头这么小，人物这么巨大？」
+
+两个缺陷的**表面现象都在渲染，根因却一个在相机裁剪、一个在加载器的坐标系**。本轮把两条都钉死，并顺带挖出一个让前面十几次自检全部白跑的构建缺陷。
+
+#### 24.12.1 「滚轮有最大值」= 近平面把模型裁掉了，不是距离被夹
+
+距离上限确实存在（`Clamp()`），但它不是用户看到的现象。真正的原因是**远端的 `zNear` 跟着距离一起变大**：
+
+```cpp
+// 修复前
+const float zNear = std::max(distance_ * 0.01f, 1e-3f);   // 系数 1e-3
+// 距离被夹在 radius_ * 40 = 40（radius_ 恒为 1）
+// → 滚到最远时 zNear = 0.4，而模型半径是 1
+```
+
+于是「滚到最远」时整个模型有 40% 的半径落在近平面之前被裁掉——用户看到的「显示不全」正是这个，而滚轮本身并没有到头。
+
+修复两处，**必须一起改**，只改一处仍会裁：
+
+| 量 | 修复前 | 修复后 | 理由 |
+|---|---|---|---|
+| 远限 | `radius_ * 40` | `radius_ * 200` | 滚到底后模型在一个视口高度里还剩明显余量 |
+| `zNear` | `max(distance_*0.01, 1e-3)` | `max(distance_*0.01, 1e-4)` | 下限压低两个数量级，近距离不糊 |
+| `zFar` | `distance_*20 + radius_*10 + zNear` | 不变 | 本来就够 |
+
+自检新增第 ⑥ 条 `[ZoomRange]`：滚到两端各量一次，判据是 `nearGap = dFar - zNear - 1 > 0`（模型整体在近平面之后）与 `farRatio = dFar >= 50`（远限真的够远）。实测 `far=200.0000 near=0.2500 zNear(far)=2.000000 nearGap=197.0000 farRatio=200.00`。
+
+> 教训：**「有个上限」和「被裁了」是两个不同的缺陷**，用户描述的是观感（显示不全），必须去量几何与裁剪面，而不是只调灵敏度。
+
+#### 24.12.2 Anne.glb 的斧头/人物：两套坐标系，不是两个大小
+
+`Anne.glb` 只有两个网格，量一下会发现它们**本来就在不同的空间里**：
+
+| 对象 | 结构 | 原始顶点范围 | 说明 |
+|---|---|---|---|
+| `mesh 0` `Weapon_DoubleAxe` | 挂在骨骼 `Middle1.L` 下，**无 skin** | 0.0056 × 0.0101 × 0.0035 | 父链经过 `CharacterArmature.scale=100`，world 行列式 ≈ 1e6 |
+| `mesh 1` `Cube.117` | `node[76]`，**有 skin 0** | 0.0192 × 0.0078 × 0.0164 | 顶点已在 IBM 空间（与 58 个关节同尺度），node 自身 scale=100 **不能再乘** |
+
+原来的加载器只有一把尺子（整体 `MakeFitMatrix`），于是两个网格被强行拉成同一大小——这就是「斧头指甲盖、人物巨大」的来源。
+
+正确做法是**按网格各自求出「顶点 → 渲染空间」的矩阵**（`ModelData::meshDraws`），并且归一化只能用**一个** `unit` 乘到所有网格上，否则相对大小必丢。关键判定有三条，每条都踩过一次：
+
+1. **蒙皮网格默认用单位阵**，因为顶点已在 IBM 空间；`SkinnedBindScale()` 会拿「反绑定矩阵的平移列包围盒」与「网格顶点包围盒」实测量一次比例（Anne.glb 实测 `ratio=1.0037` ≈ 1），只有明显不为 1 时才补缩放，避免把「本来就对」的模型放大 100 倍。
+2. **非蒙皮网格挂在骨骼之下时，要用蒙皮网格的行列式把它折回骨骼空间**。斧头父链 `det≈1e6`，人物是单位阵 `det=1`，差 3 个数量级 → 除以 `cbrt(1e6)=100`。判据是「与蒙皮网格比行列式，差 1e3 以上才折回」。
+3. **归一化基准取蒙皮网格（人物本体）的尺寸**，而不是所有网格的最大值。否则 0.85 的斧头会当基准，0.019 的人物被压成 2%。
+4. **蒙皮标记必须单独走一趟**。网格按序号遍历，Anne.glb 的斧头是 `mesh 0`、人物是 `mesh 1`；边遍历边判断会让斧头在人物被标记之前就下结论，折叠分支永远进不去（本轮的实测症状：改完阈值仍然 44.25）。
+
+自检新增第 ⑦ 条 `[MeshScale]`：比较「武器网格最长边 / 人体网格最长边」，判据 `0.2 < ratio < 2.0` 且无退化网格。实测 `char='Cube.117' edge=1.0000 axe='Weapon_DoubleAxe' edge=0.4425 ratio=0.4425` —— 一把双刃斧占人体长度的 44%，是手持武器的合理比例。
+
+> **两个必须一起修的坑**（都是静默的，不报错只出错数）：
+> - `BuildMeshDraws` 一度被写在 `cgltf_free(data)` **之后**，而它要读 `data->nodes[].mesh` / `.skin` —— 读到已释放内存，蒙皮识别全部失败。现已移到 `cgltf_free` 之前并加注释。
+> - `meshDraws` 改成**与 primitive 一一对应**后，渲染端若继续用 `p.mesh` 当下标，多 primitive 网格会错位；`DrawModel` 已改为下标 `pi` 直接索引。
+
+#### 24.12.3 让十几次自检全部白跑的构建缺陷（必读）
+
+本轮最初七次自检的输出**一模一样**，改代码毫无反应。根因不在代码，在 `build/step1.bat`：
+
+- `av_core` 有 **12** 个源文件、`av_gpu` 有 4 个、主程序 3 个，共 **19** 个编译单元；
+- 手写的 `step1.bat` 只包含 **8** 条 `cl.exe`，其中 `av_core` 只编了 `anim.cpp` 和 `asset_cache.cpp` ——
+  **`gltf_loader.cpp` / `fbx_loader*.cpp` / `texture.cpp` / `wic_*.cpp` / `scanner.cpp` / `model_data.cpp` 全部从未被编译**；
+- 然后 `lib.exe` 用**旧的 `.obj`** 重新打包 `av_core.lib`，链接成功、`ALLDONE` 照打。
+
+也就是说：所有对加载器的修改都**没有进过二进制**，而我一直在改加载器。
+
+根治方式：`build/mksteps.py` 从 `ninja -t commands` 生成 `step1.bat` / `step2a.bat`，与 `CMakeLists.txt` 保持同步，不再手工维护：
+
+```
+python mksteps.py          # 19 条 cl.exe + 2 条 lib.exe + 1 条 vs_link_exe
+cmd /c all.bat             # ALLDONE 表示 19 个 TU 全部重编、链接并编译 shader
+```
+
+`all.bat` 同时补了两个门禁：**每条命令后都 `if errorlevel 1 exit /b 1`**（批处理的退出码只反映最后一行，19 条编译后面跟一条成功链接会掩盖失败），以及日志里 `findstr ": error "` / `"error LNK"` 兜底。
+
+`step2a.bat` 里额外手工加了 `dbghelp.lib`（`main.cpp` 的 `CrashFilter` 用它把 `0xC0000005` 变成函数名+行号）与 `/DEBUG /OPT:NOICF`（否则同构函数被折叠，报告的函数可能不是真正出错的那一个）。
+
+> **教训**：改动不生效时，**先确认目标文件时间戳**（`*.cpp.obj` 与 exe 都要比 `.cpp` 新），再怀疑逻辑。本轮为此多消耗了约十轮往返。
+
+#### 24.12.4 基准（本轮实测，全部 `CODE=0`）
+
+| 命令 | 结果 |
+|---|---|
+| `--selftest-camera` | **7/7** `[SpinModel]` `[Orbit]` `[Free360]` `[RotAxis]` `[Zoom]` `[ZoomRange]` `[MeshScale]` |
+| `--selftest-anim` | `matrixDelta=0.515989` `edgeRatio=1.0000` `nan=0` `bboxSize=346.534` |
+| `--selftest-thumb` | **358/358**（`failed=0`） |
+| `--stress 60` | `CODE=0`，无 `av2_crash.log` |
+| `loader_test` | **358/358**（`glb 301` / `fbx 57`） |
+
 
 ## 25. 3D 方砖关卡：2D 规则 → 统一方砖（2026-11-11 落地）
 
