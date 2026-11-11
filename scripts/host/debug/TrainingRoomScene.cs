@@ -1,4 +1,4 @@
-using System;
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using System;
 using Godot;
 using Game.Actor;
 using Game.Combat;
@@ -132,6 +132,13 @@ public partial class TrainingRoomScene : Node3D
     /// <inheritdoc />
     public override void _Ready()
     {
+        // 走查要按秒回放时间轴，就必须真的按帧跑。带窗口运行时无头引擎只画 HUD 那一层，
+        // 帧间隔能到 0.15 s（一帧跨过整段输入）；--render-loop 显式要求每帧渲染并限速到 60。
+        if (HasCommandLineFlag("--render-loop"))
+        {
+            Engine.MaxFps = RenderLoopMaxFps;
+        }
+
         _camera = GetNodeOrNull<Camera3D>("MainCamera");
         if (_camera is null)
         {
@@ -185,6 +192,37 @@ public partial class TrainingRoomScene : Node3D
         }
     }
 
+    /// <summary>把「世界里第一个非玩家角色实体」记进 <see cref="_dummy"/>（出生后只做一次）。</summary>
+    private void ResolveDummy()
+    {
+        if (_dummy.Equals(Entity.None))
+        {
+            _dummy = FirstEnemyActor();
+        }
+    }
+
+    /// <summary>假人站在玩家出生点正前方多远（米）：走查「向前走 + 朝它开枪」，两条轴一致。</summary>
+    private const float DummyAheadMeters = 3f; // arch-ok: 场景布局参数（站位靠前），非玩法数值
+
+    /// <summary>玩家出生点的 Z（米）。假人放在它正前方，子弹与视线同向。</summary>
+    private const float PlayerSpawnZ = 2f; // arch-ok: 场景布局参数（出生点），非玩法数值
+
+    /// <summary>渲染回路的目标帧率（走查用；玩法本身不依赖帧率，这里只为让时间轴按秒回放）。</summary>
+    private const int RenderLoopMaxFps = 60; // arch-ok: 自检时序参数（渲染帧率上限），非玩法数值
+
+    /// <summary>命令行里有没有这个开关。</summary>
+    private static bool HasCommandLineFlag(string flag)
+    {
+        foreach (string arg in System.Environment.GetCommandLineArgs())
+        {
+            if (string.Equals(arg, flag, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private bool _walkActive;
 
     /// <summary>自检前的等待帧数（给出生 + 一帧管线留时间）。</summary>
@@ -206,6 +244,21 @@ public partial class TrainingRoomScene : Node3D
 
     /// <summary>命中判定：假人离哪个世界点这么近就算「子弹打到了它附近」（自检阈值）。</summary>
     private const float DummyHitRadiusMeters = 1.0f; // arch-ok: 自检阈值（命中距离），非玩法数值
+
+    /// <summary>单帧超过这个时长，按秒写的时间轴就无法忠实回放（无头默认不渲染时常见）。</summary>
+    private const double WalkMaxFrameSeconds = 0.25; // arch-ok: 自检阈值（输入回放精度），非玩法数值
+
+    /// <summary>时间轴总长（秒，= 最后一个关键帧的时刻）+ 一点余量：超过它，粗帧就不再影响输入完整性。</summary>
+    private const float WalkTimelineSeconds = 2.1f; // arch-ok: 自检时序参数（与 WalkTimeline 同步），非玩法数值
+
+
+
+
+    /// <summary>本帧时长过粗、走查输入无法忠实回放（此时不能判「走不动」，只能判「测不了」）。</summary>
+    private bool _walkInconclusive;
+
+    /// <summary>走查期间观测到的最大帧时长（秒）：判定「输入采样是否够细」的证据。</summary>
+    private double _maxFrameSeconds;
 
     private TrainingRoomDrive? _drive;
     private System.Numerics.Vector3 _walkStartPos;
@@ -268,7 +321,21 @@ public partial class TrainingRoomScene : Node3D
         if (_walkActive)
         {
             _drive = new TrainingRoomDrive(_character.InputIntentSource, WalkTimeline);
+
+            // 瞄准假人：走查要验的是「子弹朝鼠标飞过去能打中」，不是「子弹朝屏幕右飞出去」。
+            // 这里注入的是"从哪 → 瞄哪"，方向由驱动自己写进意图源，走的仍是真实输入路径。
+            TrainingRoomDrive drive = _drive;
+            drive.AimTarget = () =>
+            {
+                if (_world is null || _dummy.Equals(Entity.None) || !_world.TryGet<Game.Core.Ecs.Transform3>(_dummy, out Game.Core.Ecs.Transform3 dt))
+                {
+                    return System.Numerics.Vector3.Zero;
+                }
+                return new System.Numerics.Vector3(dt.Position.X, 0f, dt.Position.Z);
+            };
             _walkStartPos = _character.PlayerPosition();
+            _driveElapsed = 0f;
+            ResolveDummy();
         }
 
         if (selfCheckDelayFrames > 0)
@@ -357,10 +424,9 @@ public partial class TrainingRoomScene : Node3D
             return Entity.None;
         }
 
-        float offset = DummyOffsetCells * CellMeters;
         var spawn = new ActorSpawnRequest(
             definitionSlot,
-            new System.Numerics.Vector3(0f, 0f, -offset),
+            new System.Numerics.Vector3(0f, 0f, PlayerSpawnZ + DummyAheadMeters),
             teamOverride: TeamId.Enemy);
         _character.EnqueueSpawn(spawn);
         return Entity.None;
@@ -397,6 +463,10 @@ public partial class TrainingRoomScene : Node3D
     {
         // 走查输入：必须先于 Tick 写进意图源（Tick 内部才采样意图）。
         _drive?.Tick((float)delta);
+        if (_drive is not null)
+        {
+            _driveElapsed += (float)delta;
+        }
 
         if (_character is not null)
         {
@@ -418,13 +488,25 @@ public partial class TrainingRoomScene : Node3D
             }
         }
 
-        // 走查时每 60 帧打一行心跳：无头环境里没有截图可看，卡在"时间轴没走完"和
-        // "死循环"长一个样 —— 有帧号与时间轴进度才分得清。
-        if (_drive is not null && _walkEndFrames == -1 && (_frameCount % 60) == 0)
-        {
-            GD.Print("[训练房 走查] f=", _frameCount, " t=", _drive.ElapsedSeconds, " finished=", _drive.Finished, " pos=", _character?.PlayerPosition());
-        }
         _frameCount++;
+        if (delta > _maxFrameSeconds)
+        {
+            _maxFrameSeconds = delta;
+        }
+
+        // 一帧长到能把时间轴的一大段跨过去 = 这次走查的输入本身就不完整（无头默认不渲染，帧率极低）。
+        // 判「测不了」而不是「走不动」：让机器说测不了，比给它判个假的结论诚实。
+        // ⚠ 不能当场收口：引擎要跑完几帧才把窗口建起来并进入渲染回路，开头那几帧天生很粗。
+        //   只在「时间轴还没走完」时标记，等真正收口那一刻再看标记（EmitWalkReport 用三态结论）。
+        if (_drive is not null && WalkDebugFrameCounter++ < 40)
+        {
+            GD.Print("[训练房 走查] f=", _frameCount, " el=", _driveElapsed, " skipped=", _drive.SkippedCount, " in=", _character?.LastDriveX, "/", _character?.LastDriveY, " pos=", _character?.PlayerPosition(), " vel=", VelocityOf(), " pl=", _character?.Player.Index);
+        }
+        if (_drive is not null && _driveElapsed < WalkTimelineSeconds && delta >= WalkMaxFrameSeconds)
+        {
+            _walkInconclusive = true;
+        }
+
 
         if (_walkEndFrames > 0)
         {
@@ -443,6 +525,11 @@ public partial class TrainingRoomScene : Node3D
 
     /// <summary>本场景跑过的帧数（诊断心跳用）。</summary>
     private int _frameCount;
+
+    /// <summary>时间轴起点（走查第一次推进时的秒数）：驱动一旦创建，时间就从这里累计。</summary>
+    private float _driveElapsed;
+
+    private int WalkDebugFrameCounter;
 
     /// <summary>
     /// 走查采样（每帧）：
@@ -510,6 +597,16 @@ public partial class TrainingRoomScene : Node3D
     private const float WalkSettleSeconds = 1.5f; // arch-ok: 自检时序参数（等弹时间），非玩法数值
 
     /// <summary>走查报告：位移 / 射出数 / 打中 / 假人是否还在原地（白模不动）。</summary>
+    private string VelocityOf()
+    {
+        Entity p = _character?.Player ?? Entity.None;
+        if (_world is null || !_world.TryGet<Game.Core.Ecs.Velocity>(p, out Game.Core.Ecs.Velocity v))
+        {
+            return "none";
+        }
+        return string.Format(System.Globalization.CultureInfo.InvariantCulture, "({0:F2},{1:F2})", v.Linear.X, v.Linear.Z);
+    }
+
     private void EmitWalkReport()
     {
         _walkEndFrames = -1;
@@ -525,30 +622,38 @@ public partial class TrainingRoomScene : Node3D
         bool fired = _shotsSeen > 0;
         bool hit = _shotsHitDummy > 0;
 
+        // 假人「原地不动」= 它还在出生点（不是「离房间中心多远」：出生点由场景布局决定，
+        // 布局改了判定就跟着错，会把一件正常的事报成失败）。
         System.Numerics.Vector3 dummyPos = _dummy.Equals(Entity.None)
             ? default
             : _world.Get<Transform3>(_dummy).Position;
-        float dummyOff = MathF.Sqrt((dummyPos.X * dummyPos.X) + (dummyPos.Z * dummyPos.Z));
-        float expectedOffset = DummyOffsetCells * CellMeters;
-        bool dummyStill = _dummy.Equals(Entity.None) == false && MathF.Abs(dummyOff - expectedOffset) < WalkMinimumMeters;
+        float dummyDrift = _dummy.Equals(Entity.None)
+            ? float.MaxValue
+            : System.Numerics.Vector2.Distance(
+                new System.Numerics.Vector2(dummyPos.X, dummyPos.Z),
+                new System.Numerics.Vector2(0f, PlayerSpawnZ + DummyAheadMeters));
+        bool dummyStill = dummyDrift < WalkMinimumMeters;
 
         string summary = string.Format(
             System.Globalization.CultureInfo.InvariantCulture,
-            "walked={0} moved={1:F2}m from=({2:F2},{3:F2}) to=({4:F2},{5:F2}) shots={6} hitsNearDummy={7} dummyInPlace={8}",
+            "walked={0} moved={1:F2}m frameMax={10:F3}s from=({2:F2},{3:F2}) to=({4:F2},{5:F2}) shots={6} hitsNearDummy={7} dummyInPlace={8} dummyDrift={9:F2}m",
             walked, moved,
             _walkStartPos.X, _walkStartPos.Z, end.X, end.Z,
-            _shotsSeen, _shotsHitDummy, dummyStill);
+            _shotsSeen, _shotsHitDummy, dummyStill, dummyDrift, _maxFrameSeconds);
         bool ok = walked && fired && hit && dummyStill;
-        GD.Print("[训练房 走查] " + (ok ? "通过 " : "失败 ") + summary);
+        // 三态：测不了 ≠ 不通过。输入被抽帧抽掉时判 FAIL，会把环境问题记成功能坏了。
+        string verdict = _walkInconclusive ? "INCONCLUSIVE" : (ok ? "PASS" : "FAIL");
+        string text = summary + " skippedKeys=" + (_drive?.SkippedCount ?? 0);
+        GD.Print("[训练房 走查] " + verdict + " " + text);
 
         using FileAccess file = FileAccess.Open(WalkResultPath, FileAccess.ModeFlags.Write);
         if (file is not null)
         {
-            file.StoreString((ok ? "PASS " : "FAIL ") + summary + "\n");
+            file.StoreString(verdict + " " + text + "\n");
         }
-        if (!ok)
+        if (!ok && !_walkInconclusive)
         {
-            GD.PushWarning("[训练房 走查] 走查未通过：" + summary);
+            GD.PushWarning("[训练房 走查] 走查未通过：" + text);
         }
 
         // 走查是「一次性」的：跑完就退出（无头循环下由截图/CI 脚本用 --quit-after 兜底）。

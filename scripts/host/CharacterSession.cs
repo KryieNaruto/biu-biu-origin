@@ -1,4 +1,4 @@
-using System;
+﻿﻿﻿﻿﻿using System;
 using System.Collections.Generic;
 using Game.Actor;
 using Game.Combat;
@@ -265,7 +265,20 @@ public sealed class CharacterSession : IDisposable
         move.Velocity = world;
         move.Magnitude = world.Length();
         _world.Set(entity, move);
+
+        LastDriveX = x;
+        LastDriveY = y;
+        LastMoveWorld = world;
     }
+
+    /// <summary>最近一次 <see cref="DriveMove"/> 读到的意图 X（诊断用：恒 0 = 意图没进组件）。</summary>
+    public float LastDriveX { get; private set; }
+
+    /// <summary>最近一次 <see cref="DriveMove"/> 读到的意图 Y（诊断用）。</summary>
+    public float LastDriveY { get; private set; }
+
+    /// <summary>最近一次 <see cref="DriveMove"/> 算出的世界方向（诊断用）。</summary>
+    public System.Numerics.Vector3 LastMoveWorld { get; private set; }
 
     /// <summary>本变体的模块集合（日志/验收用）。</summary>
     public CharacterModuleSet Modules => _assembly.Modules;
@@ -330,7 +343,17 @@ public sealed class CharacterSession : IDisposable
         CharacterModuleSet modules = _assembly.Modules;
 
         // ① 意图采集：把"外部输入"变成 ActorIntent 组件（玩家与怪物同一条路径）。
+        //    ★ 意图必须声明成模块（而不是无条件 Add）：变体的装配清单本来就写了 "input_cursor"，
+        //    意思就是「这个变体由键鼠驱动」。无条件 Add 会让「不归你管的实体」也被写意图；
+        //    不 Add 又会静默得到「人物能跑、能开火，但按键完全没反应」。声明式写法两头都不出错。
         pipeline.Add(_intentSystem, CharacterSessionRail.Intent);
+        int intentModules = pipeline.AddModule(CharacterModules.IntentCursor, _intentSystem);
+        intentModules += pipeline.AddModule(CharacterModules.IntentKeyboard, _intentSystem);
+        pipeline.AddModule(CharacterModules.IntentGamepad, _intentSystem);
+        if (intentModules == 0)
+        {
+            GD.PushWarning("[Hero] 变体 ", _assembly.Id, " 没有声明输入模块（", CharacterModules.IntentCursor, "），它的角色不会被键鼠驱动。");
+        }
 
         // ② 角色装配：队列里的生成请求 → 实体。武器数值与外观都由宿主侧数据源喂进去，
         //    装配系统本身（Game.Actor）不认识 CharacterContentSet（Game.Data）。
@@ -356,7 +379,10 @@ public sealed class CharacterSession : IDisposable
         if (modules.Contains(CharacterModules.Move))
         {
             _moveAim = new MoveAimSystem(_statReader, _statReader);
-            pipeline.AddModule(CharacterModules.Move, _moveAim);
+            // ★ 速度 → 位置的积分必须一起上：MoveAimSystem 只写 Velocity，没人积分就"速度有值、人不动"。
+            //   症状极具迷惑性（意图对、速度对、位置恒等出生点），所以两者绑在同一个模块里注册。
+            _movement = new MovementSystem();
+            pipeline.AddModule(CharacterModules.Move, _moveAim, _movement);
         }
 
         if (modules.Contains(CharacterModules.Aim))
@@ -435,6 +461,36 @@ public sealed class CharacterSession : IDisposable
         _owner.AddChild(root);
         return root;
     }
+
+    /// <summary>管线里有哪些系统（诊断用：输入不生效时第一眼看这里）。</summary>
+    public string PipelineDiagnostics => PipelineNameList();
+
+    private string PipelineNameList()
+    {
+        if (_pipeline is null)
+        {
+            return "<none>";
+        }
+        System.Text.StringBuilder names = new System.Text.StringBuilder();
+        for (int m = 0; m < _pipeline.ModuleNames.Count; m++)
+        {
+            string id = _pipeline.ModuleNames[m];
+            System.Collections.Generic.IReadOnlyList<string> sys = _pipeline.SystemNamesOfModule(id);
+            names.Append(id).Append('[');
+            for (int i = 0; i < sys.Count; i++)
+            {
+                if (i > 0)
+                {
+                    names.Append(',');
+                }
+                names.Append(sys[i]);
+            }
+            names.Append("] ");
+        }
+        return names.ToString();
+    }
+    /// <summary>速度积分系统（与 <c>MoveAimSystem</c> 一起注册，见安装阶段的 ④）。</summary>
+    private MovementSystem? _movement;
 
     /// <summary>移动驱动对象（见 <see cref="DriveMove"/>；空 = 没人要求本会话补世界方向）。</summary>
     private readonly System.Collections.Generic.List<Entity> _moveDriven = new(4); // arch-ok: 容量提示，不是玩法数值
@@ -668,7 +724,25 @@ public sealed class CharacterSession : IDisposable
             return;
         }
 
-        Entity owner = _assemblySystem.LastAssembled[_assemblySystem.LastAssembled.Count - 1];
+        // ★ 不能直接取「最后一个」：同一帧里别人（训练房的假人、刷怪系统）也可能提交出生请求，
+        //   最后一个交付的实体未必是玩家。取错的表现是"玩家是假的" —— 位置永远不变、输入
+        //   喂给了另一个实体，而日志上一切正常（它确实出生了）。判据用阵营这个已有标签。
+        Entity owner = Entity.None;
+        for (int i = _assemblySystem.LastAssembled.Count - 1; i >= 0; i--)
+        {
+            Entity candidate = _assemblySystem.LastAssembled[i];
+            if (_world.TryGet<Team>(candidate, out Team team) && team.Value == TeamId.Player)
+            {
+                owner = candidate;
+                break;
+            }
+        }
+
+        if (owner.Equals(Entity.None))
+        {
+            // 本帧交付的都是别家的实体，玩家还没出生：下一帧再看。
+            return;
+        }
         _player = owner;
         BindStats(owner);
         System.Numerics.Vector3 pos = PlayerPosition();
@@ -1324,4 +1398,13 @@ internal static class CharacterModules
     /// （<c>SkillLoads.Kind = "dash"</c>）。</para>
     /// </summary>
     public const string Dash = "dash_impulse";
+
+    /// <summary>鼠标 + 键位的输入采集（`"input_cursor`"）：装配清单里有它，角色的意图才吃键鼠。</summary>
+    public const string IntentCursor = "input_cursor";
+
+    /// <summary>纯键位输入（`"input_keyboard`"）：没有鼠标的输入方案。</summary>
+    public const string IntentKeyboard = "input_keyboard";
+
+    /// <summary>手柄输入（`"input_gamepad`"）：消费层已就位，映射表未落地。</summary>
+    public const string IntentGamepad = "input_gamepad";
 }

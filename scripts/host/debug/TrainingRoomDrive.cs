@@ -1,4 +1,4 @@
-using System;
+﻿﻿﻿﻿﻿﻿﻿﻿using System;
 using Game.Actor;
 using Game.Host.Control;
 using Game.Core;
@@ -59,6 +59,9 @@ public sealed class TrainingRoomDrive
     private int _next;
     private float _elapsed;
 
+    /// <summary>取「从哪 → 瞄哪」（世界米）。由调用方注入：本类不认识世界，只认识时间轴与输入。</summary>
+    public System.Func<System.Numerics.Vector3>? AimTarget { get; set; }
+
     /// <summary>构造。</summary>
     /// <param name="input">玩家的键位意图源（强制输入写在这上面）。</param>
     /// <param name="timeline">按时间升序排列的关键帧。</param>
@@ -91,6 +94,9 @@ public sealed class TrainingRoomDrive
     /// <summary>时间轴已经走过的秒数（诊断心跳用）。</summary>
     public float ElapsedSeconds => _elapsed;
 
+    /// <summary>因为一帧跨得太长而没能单独生效的关键帧数（&gt; 0 表示这次输入的采样不完整）。</summary>
+    public int SkippedCount { get; private set; }
+
     /// <summary>
     /// 推进一帧：把到期的时间轴动作写进意图源。
     /// <para>本帧触发的关键帧里，<b>最后一条</b>生效（同一时刻写两次以最后一条为准，与"人只按了一次"一致）。</para>
@@ -99,9 +105,16 @@ public sealed class TrainingRoomDrive
     public void Tick(float deltaSeconds)
     {
         _elapsed += deltaSeconds;
+
+        // 只应用本帧到期的那一段；一帧越过两个关键帧时后一个生效、被跳过的计数。
+        // （无头默认不渲染时一帧常常 1 s 以上，短动作会被整段跨过 —— 这个计数就是该事实的证据。）
         Keyframe? apply = null;
         while (_next < _timeline.Length && _timeline[_next].AtSeconds <= _elapsed)
         {
+            if (apply.HasValue)
+            {
+                SkippedCount++;
+            }
             apply = _timeline[_next];
             _next++;
         }
@@ -117,12 +130,26 @@ public sealed class TrainingRoomDrive
         uint mask = InputIntent.MaskOf(SkillSlot.PrimaryAttack);
         const int FixedOne = 1 << 16; // arch-ok: Q16 定点表示法，不是玩法数值
         const int FixedRight = FixedOne; // arch-ok: 朝向常量：+X = 屏幕右
+        // 瞄准：有目标就朝目标（"朝它开枪"才有意义），没有目标沿用屏幕右。
+        int aimXQ = FixedRight;
+        int aimZQ = 0;
+        if (AimTarget is not null)
+        {
+            System.Numerics.Vector3 a = AimTarget();
+            float len = a.Length();
+            if (len > 0f)
+            {
+                aimXQ = (int)MathF.Round(a.X / len * FixedOne);
+                aimZQ = (int)MathF.Round(a.Z / len * FixedOne);
+            }
+        }
+
         _input.ForceInput(new InputIntent(
             pressedMask: k.PrimaryHeld ? mask : 0u,
             heldMask: k.PrimaryHeld ? mask : 0u,
-            aimX: FixedRight,
+            aimX: aimXQ,
             aimY: 0,
-            aimZ: 0,
+            aimZ: aimZQ,
             moveX: (int)MathF.Round(Math.Clamp(k.MoveX, -1f, 1f) * FixedOne),
             moveY: (int)MathF.Round(Math.Clamp(k.MoveY, -1f, 1f) * FixedOne)));
     }

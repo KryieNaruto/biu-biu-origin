@@ -1,4 +1,4 @@
-using System;
+﻿﻿﻿﻿﻿using System;
 using System.Numerics;
 using Game.Core;
 using Game.Core.Ecs;
@@ -20,6 +20,11 @@ namespace Game.Actor;
 /// </para>
 /// </summary>
 [UpdateInGroup(UpdateGroup.PreUpdate)]
+// 输入采集是**模块**而不是无条件注册：装配清单里声明了哪个输入模块，这个变体才由哪套设备驱动。
+// 没有声明 = 它不吃玩家键位（AI/摆件），意图由它自己的控制方案负责（J3：差异用装配表达）。
+[Module("input_cursor")]
+[Module("input_keyboard")]
+[Module("input_gamepad")]
 public sealed class ActorIntentSystem : SystemBase, ISpanAction<ActorIdentity, ActorIntent, Transform3>
 {
     private readonly IIntentSource _playerInput;

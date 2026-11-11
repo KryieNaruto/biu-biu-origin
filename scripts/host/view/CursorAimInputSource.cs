@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Game.Core;
 using Game.Core.Skills;
 using Game.Host.Control;
@@ -152,12 +152,16 @@ public sealed class CursorAimInputSource : IIntentSource
         // 按键来自内层（边沿语义只有一处实现）；瞄准来自本类（世界点 → 方向）。
         // 没有玩家位置 / 没有有效世界点时，沿用上一帧的瞄准方向，而不是写 0。
         NVector3 aim = _aimDirection;
+        // 移动输入必须原样透传：本类只接管「瞄准」，按键与移动都来自内层。
+        // 漏传的表现是"能开火但走不动"—— 而且意图组件里移动恒为 0，看起来像移动系统坏了。
         return new InputIntent(
             inner.PressedMask,
             inner.HeldMask,
             ToFixed(aim.X),
             ToFixed(aim.Y),
-            ToFixed(aim.Z));
+            ToFixed(aim.Z),
+            inner.MoveX,
+            inner.MoveY);
     }
 
     /// <summary>重置边沿状态（切角色 / 暂停恢复时调用，否则会吞掉一次按下）。</summary>
