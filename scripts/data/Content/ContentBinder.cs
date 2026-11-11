@@ -877,7 +877,7 @@ public sealed class ContentBinder
             id: slot,
             defId: referencedId,
             objectDefId: objectSlot,
-            motion: ParseEnumCell<ProjectileMotion>(row, "Motion"),
+            motion: ParseEnumCell<ProjectileMotionKind>(row, "Motion"),
             hitPolicy: ParseEnumCell<ProjectileHitPolicy>(row, "HitPolicy"),
             onExpire: ParseEnumCell<ProjectileDeath>(row, "OnExpire"),
             maxChainDepth: ParseIntCellOr(row, "MaxChainDepth", 0),

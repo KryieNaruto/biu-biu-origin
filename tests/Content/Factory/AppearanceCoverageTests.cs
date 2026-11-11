@@ -48,7 +48,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
                 id: 301,
                 defId: "bullet_visual",
                 objectDefId: ContentHash.Fnv1a32("bullet_visual"),
-                motion: ProjectileMotion.Straight,
+                motion: ProjectileMotionKind.Straight,
                 hitPolicy: ProjectileHitPolicy.Single,
                 onExpire: ProjectileDeath.None,
                 speed: ValueSet.From(ValueRef.Literal(20f)),

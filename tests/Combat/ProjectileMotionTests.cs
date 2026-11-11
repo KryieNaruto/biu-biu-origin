@@ -11,7 +11,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory;
 
 /// <summary>
 /// <b>弹道运动学测试</b>：用真实 <see cref="World"/> + <see cref="ProjectileAdvanceSystem"/> 逐固定步推进，
-/// 断言每种 <see cref="ProjectileMotion"/> 的轨迹<b>确实不同</b>。
+/// 断言每种 <see cref="ProjectileMotionKind"/> 的轨迹<b>确实不同</b>。
 /// <para>
 /// <b>为什么必须有这组测试</b>：改造前 <c>ProjectileAdvanceSystem</c> 只有一行
 /// <c>position += velocity * dt</c> —— 表里填 <c>Homing</c> / <c>Falling</c> / <c>Wave</c>
@@ -22,7 +22,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory;
 /// </para>
 /// </summary>
 [TestClass]
-public sealed class ProjectileMotionTests
+public sealed class ProjectileMotionKindTests
 {
     private const float Dt = 1f / 60f;
 
@@ -47,7 +47,7 @@ public sealed class ProjectileMotionTests
     }
 
     /// <summary>建一个只含「一颗指定运动的子弹」世界。</summary>
-    private static Rig BuildRig(ProjectileMotion motion, float speed = 10f, float lifetime = 1f, float homingTurn = 0f, float gravity = 0f)
+    private static Rig BuildRig(ProjectileMotionKind motion, float speed = 10f, float lifetime = 1f, float homingTurn = 0f, float gravity = 0f)
     {
         var index = new ContentIndex { Name = "motion-test" };
 
@@ -147,7 +147,7 @@ public sealed class ProjectileMotionTests
     [TestMethod]
     public void Straight_TravelsInStraightLine()
     {
-        Rig rig = BuildRig(ProjectileMotion.Straight, speed: 10f);
+        Rig rig = BuildRig(ProjectileMotionKind.Straight, speed: 10f);
         Entity bullet = Fire(rig);
 
         Step(rig, 60);
@@ -164,7 +164,7 @@ public sealed class ProjectileMotionTests
     [TestMethod]
     public void Falling_DropsUnderGravity()
     {
-        Rig rig = BuildRig(ProjectileMotion.Falling, speed: 10f, gravity: 9.8f);
+        Rig rig = BuildRig(ProjectileMotionKind.Falling, speed: 10f, gravity: 9.8f);
         Entity bullet = Fire(rig);
 
         Step(rig, 30);
@@ -179,11 +179,11 @@ public sealed class ProjectileMotionTests
     public void StraightAndFalling_DifferVertically()
     {
         // ★ 对照断言：同样的速度/寿命，仅 Motion 不同，落点必须在竖直方向分道扬镳。
-        Rig straightRig = BuildRig(ProjectileMotion.Straight, speed: 10f, gravity: 9.8f);
+        Rig straightRig = BuildRig(ProjectileMotionKind.Straight, speed: 10f, gravity: 9.8f);
         Entity straightBullet = Fire(straightRig);
         Step(straightRig, 30);
 
-        Rig fallingRig = BuildRig(ProjectileMotion.Falling, speed: 10f, gravity: 9.8f);
+        Rig fallingRig = BuildRig(ProjectileMotionKind.Falling, speed: 10f, gravity: 9.8f);
         Entity fallingBullet = Fire(fallingRig);
         Step(fallingRig, 30);
 
@@ -199,7 +199,7 @@ public sealed class ProjectileMotionTests
     [TestMethod]
     public void Homing_TurnsTowardNearestTarget()
     {
-        Rig rig = BuildRig(ProjectileMotion.Homing, speed: 10f, lifetime: 2f, homingTurn: 360f);
+        Rig rig = BuildRig(ProjectileMotionKind.Homing, speed: 10f, lifetime: 2f, homingTurn: 360f);
         Entity bullet = Fire(rig);
 
         // 在子弹初始朝向（+X）的「侧后方」放一个目标，追踪弹应当明显偏离原始 +X 轴。
@@ -220,7 +220,7 @@ public sealed class ProjectileMotionTests
     public void Homing_WithoutTarget_FliesStraight()
     {
         // 没有目标时不该乱飞（退化为直线是合理行为，不是崩溃）。
-        Rig rig = BuildRig(ProjectileMotion.Homing, speed: 10f, homingTurn: 360f);
+        Rig rig = BuildRig(ProjectileMotionKind.Homing, speed: 10f, homingTurn: 360f);
         Entity bullet = Fire(rig);
 
         Step(rig, 30);
@@ -236,7 +236,7 @@ public sealed class ProjectileMotionTests
     [TestMethod]
     public void Wave_OscillatesLaterally()
     {
-        Rig rig = BuildRig(ProjectileMotion.Wave, speed: 10f, lifetime: 2f);
+        Rig rig = BuildRig(ProjectileMotionKind.Wave, speed: 10f, lifetime: 2f);
         Entity bullet = Fire(rig);
 
         // 采样多步，记录偏离原始轴的最大幅度与「是否有正有负」（摆动而非单向偏移）。
@@ -278,7 +278,7 @@ public sealed class ProjectileMotionTests
     [TestMethod]
     public void Orbit_CirclesAroundSource()
     {
-        Rig rig = BuildRig(ProjectileMotion.Orbit, speed: 10f, lifetime: 3f);
+        Rig rig = BuildRig(ProjectileMotionKind.Orbit, speed: 10f, lifetime: 3f);
         Entity bullet = Fire(rig);
         // 发射者放在子弹后方 (0,0,-3)：子弹应绕着它转而不是一路向前。
         Entity source = AttachSource(rig, bullet, new NVector3(0f, 0f, -3f));
@@ -298,7 +298,7 @@ public sealed class ProjectileMotionTests
     [TestMethod]
     public void Boomerang_CurvesBackTowardSource()
     {
-        Rig rig = BuildRig(ProjectileMotion.Boomerang, speed: 10f, lifetime: 3f);
+        Rig rig = BuildRig(ProjectileMotionKind.Boomerang, speed: 10f, lifetime: 3f);
         Entity bullet = Fire(rig);
         Entity source = AttachSource(rig, bullet, new NVector3(0f, 0f, 0f));
 
@@ -318,7 +318,7 @@ public sealed class ProjectileMotionTests
     [TestMethod]
     public void Anchor_StaysInPlace()
     {
-        Rig rig = BuildRig(ProjectileMotion.Anchor, speed: 10f, lifetime: 2f);
+        Rig rig = BuildRig(ProjectileMotionKind.Anchor, speed: 10f, lifetime: 2f);
         Entity bullet = Fire(rig);
 
         Step(rig, 60);
@@ -335,7 +335,7 @@ public sealed class ProjectileMotionTests
     {
         // 目的：给 WeaponTrigger 那类的同类保护 —— 将来新增一种运动时，
         // 若实现里出现除零 / 非法叉积，这里会立刻暴露成 NaN。
-        foreach (ProjectileMotion motion in Enum.GetValues<ProjectileMotion>())
+        foreach (ProjectileMotionKind motion in Enum.GetValues<ProjectileMotionKind>())
         {
             Rig rig = BuildRig(motion, speed: 10f, lifetime: 2f, homingTurn: 90f, gravity: 9.8f);
             Entity bullet = Fire(rig);
@@ -355,20 +355,20 @@ public sealed class ProjectileMotionTests
     {
         // ★ 最强的一条：把所有运动的落点收集起来，若"各不相同"的结论不成立，
         // 说明又有枚举值退化成直线了。
-        var landing = new System.Collections.Generic.Dictionary<ProjectileMotion, NVector3>();
-        foreach (ProjectileMotion motion in Enum.GetValues<ProjectileMotion>())
+        var landing = new System.Collections.Generic.Dictionary<ProjectileMotionKind, NVector3>();
+        foreach (ProjectileMotionKind motion in Enum.GetValues<ProjectileMotionKind>())
         {
             Rig rig = BuildRig(motion, speed: 10f, lifetime: 2f, homingTurn: 90f, gravity: 9.8f);
             Entity bullet = Fire(rig);
 
             // Orbit / Boomerang 需要发射者才有独特轨迹（没有则按设计退化为直线）。
-            if (motion == ProjectileMotion.Orbit || motion == ProjectileMotion.Boomerang)
+            if (motion == ProjectileMotionKind.Orbit || motion == ProjectileMotionKind.Boomerang)
             {
                 AttachSource(rig, bullet, new NVector3(0f, 0f, -3f));
             }
 
             // 追踪弹需要一个目标才能体现转向。
-            if (motion == ProjectileMotion.Homing)
+            if (motion == ProjectileMotionKind.Homing)
             {
                 rig.World.Create(
                     new Transform3 { Position = new NVector3(5f, 0f, 5f), Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One },

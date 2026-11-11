@@ -143,7 +143,7 @@ public sealed class ProjectileAdvanceSystem : SystemBase
             }
 
             // ① 位置积分：位置真值只有 Transform3 一处（ECS.md §4.2）。
-            //    运动学分派在 AdvanceMotion 里按 ProjectileMotion 走，新增一种运动 = 加一个 case。
+            //    运动学分派在 AdvanceMotion 里按 ProjectileMotionKind 走，新增一种运动 = 加一个 case。
             AdvanceMotion(ref state, ref velocity, ref transform, _deltaTime);
             _advanced++;
 
@@ -189,7 +189,7 @@ public sealed class ProjectileAdvanceSystem : SystemBase
     }
 
     /// <summary>
-    /// 按 <see cref="ProjectileMotion"/> 推进一个固定步长。
+    /// 按 <see cref="ProjectileMotionKind"/> 推进一个固定步长。
     /// <para>
     /// <b>为什么是 switch 而不是每种运动一个系统</b>：运动学共享同一次朝向/位置写回，
     /// 拆成多个系统会让「哪些运动在争同一颗子弹的 Transform3」变成不可见的耦合。
@@ -218,12 +218,12 @@ public sealed class ProjectileAdvanceSystem : SystemBase
             ? NVector3.Normalize(NVector3.Cross(launch, NVector3.UnitY))
             : NVector3.Normalize(NVector3.Cross(launch, NVector3.UnitX));
 
-        switch ((ProjectileMotion)state.Motion)
+        switch ((ProjectileMotionKind)state.Motion)
         {
-            case ProjectileMotion.Straight:
+            case ProjectileMotionKind.Straight:
                 break;
 
-            case ProjectileMotion.Homing:
+            case ProjectileMotionKind.Homing:
             {
                 // 朝「最近的可追踪目标」转向。转向速率来自契约（度/秒），已被定进组件。
                 if (!TryFindHomingTarget(in transform.Position, out NVector3 targetPoint))
@@ -258,7 +258,7 @@ public sealed class ProjectileAdvanceSystem : SystemBase
                 break;
             }
 
-            case ProjectileMotion.Falling:
+            case ProjectileMotionKind.Falling:
             {
                 // 重力只改竖直分量；水平初速保持（抛体运动）。
                 // 约定：契约里的 Gravity 填「加速度大小」（表里 proj_bomb_301 填 9.8 表示下落 9.8 m/s²），
@@ -267,7 +267,7 @@ public sealed class ProjectileAdvanceSystem : SystemBase
                 break;
             }
 
-            case ProjectileMotion.Wave:
+            case ProjectileMotionKind.Wave:
             {
                 // 沿原始轴前进 + 垂直于轴的正弦摆动。
                 // 摆动频率取 1/振幅写死在形状里没有意义，所以用「每 0.5 秒一个完整摆」——
@@ -280,7 +280,7 @@ public sealed class ProjectileAdvanceSystem : SystemBase
                 break;
             }
 
-            case ProjectileMotion.Boomerang:
+            case ProjectileMotionKind.Boomerang:
             {
                 // 用 Age 做权重：前段几乎直飞，后段明显朝发射者折返。
                 if (state.Source == Entity.None || !World.IsAlive(state.Source))
@@ -306,7 +306,7 @@ public sealed class ProjectileAdvanceSystem : SystemBase
                 break;
             }
 
-            case ProjectileMotion.Orbit:
+            case ProjectileMotionKind.Orbit:
             {
                 // 绕发射者做圆周运动：半径固定为「发射时到发射者的距离」。
                 if (state.Source == Entity.None || !World.IsAlive(state.Source))
@@ -338,7 +338,7 @@ public sealed class ProjectileAdvanceSystem : SystemBase
                 return;  // 位置已写回，跳过末尾的统一积分
             }
 
-            case ProjectileMotion.Spiral:
+            case ProjectileMotionKind.Spiral:
             {
                 // 螺旋外扩：沿原始轴前进的同时侧向匀速偏移并在侧向轴上螺旋。
                 float spiralAngle = state.Age * 6f;  // arch-ok: 螺旋角速度形状常量（待契约补列）
@@ -347,7 +347,7 @@ public sealed class ProjectileAdvanceSystem : SystemBase
                 break;
             }
 
-            case ProjectileMotion.Anchor:
+            case ProjectileMotionKind.Anchor:
             {
                 // 锚定：位置不动（地雷 / 延时区域）。velocity 归零，避免下游误判在飞。
                 velocity.Linear = NVector3.Zero;
