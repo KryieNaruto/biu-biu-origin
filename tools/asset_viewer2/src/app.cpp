@@ -1045,6 +1045,8 @@ void App::CameraSelfTestTick() {
     //   明确响应，且互相不平行。
     const Vec3 kEu(1.0f, 1.0f, 0.0f);
     const Vec3 kEv(1.0f, 0.0f, 1.0f);
+    // 模型的「头顶」方向（模型空间 +Y）。只用来判**转向**对不对。
+    const Vec3 kBodyUp(0.0f, 1.0f, 0.0f);
 
     // 当前模型姿态把 e 送到哪里（行向量 v' = v * M）。
     auto apply = [&](const Vec3& e) {
@@ -1073,10 +1075,22 @@ void App::CameraSelfTestTick() {
       outA->z = c.z / lc;
       return true;
     };
-    // 两根轴的夹角（度），忽略正负方向（转轴取向由拖拽方向决定）。
+    // 两根轴的夹角（度），忽略正负方向 —— 只用来判「轴对不对」。
     auto axisGapDeg = [](const Vec3& u, const Vec3& v) {
       const float d = std::fabs(u.x * v.x + u.y * v.y + u.z * v.z);
       return std::acos(std::min(d, 1.0f)) * (180.0f / 3.14159265358979f);
+    };
+    // ★ 方向（不是轴，是**转向**）。上面那个 gap 取绝对值，完全看不出正反，
+    //   这正是「上下旋转颠倒」能溜过去的原因。这里单独判：
+    //   鼠标**往下拖**（dy>0）⇒ 模型上半部朝观众倒下来 ⇒ 模型空间 +Y 转向 +Z。
+    //   初姿态下模型 +Y 就是 (0,1,0)，转完它的 z 分量必须变**正**。
+    //   用纯竖拖做，别混横拖，免得 X 也动了看不清。
+    auto pitchTurnsRightWay = [&](float dyPixels) {
+      camera_.Reset();
+      const Vec3 up0 = apply(kBodyUp);
+      drag(0.0f, dyPixels);
+      const Vec3 up1 = apply(kBodyUp);
+      return up1.z - up0.z;
     };
 
     const Vec3 kCamX(1.0f, 0.0f, 0.0f);   // 摄像机自身的 X 轴（屏幕水平轴）
@@ -1123,18 +1137,23 @@ void App::CameraSelfTestTick() {
       if (axisOf(u0, u1, v0, v1, &A)) gapVAfterH = axisGapDeg(A, kCamX);
     }
 
-    // 判据：三个轴都落在 1.5° 以内，且三次拖拽都真的转了 > 5°。
+    // ---- (d) ★方向★ 往下拖 ⇒ 模型头顶朝观众倒过来（+Y → +Z，z 分量变正）----
+    const float downZ = pitchTurnsRightWay(+kStep);   // 鼠标往下
+    const float upZ = pitchTurnsRightWay(-kStep);     // 鼠标往上
+    const bool pitchDirectionOk = downZ > 0.05f && upZ < -0.05f;
+
+    // 判据：三个轴都落在 1.5° 以内、三次拖拽都真的转了 > 5°、上下方向正确。
     const float kAxisTol = 1.5f;
     const bool axesOk = gapH < kAxisTol && gapV < kAxisTol && gapVAfterH < kAxisTol;
     const bool turnedOk = turnH > 5.0f && turnV > 5.0f && turnVAfterH > 5.0f;
-    const bool camAxes = axesOk && turnedOk;
+    const bool camAxes = axesOk && turnedOk && pitchDirectionOk;
 
     Log("camera self-test[DragAxis]: horiz=>camY gap=%.3f deg (turn %.2f), "
         "vert=>camX gap=%.3f deg (turn %.2f), vert-after-horiz=>camX gap=%.3f deg "
-        "(turn %.2f) -> %s",
-        gapH, turnH, gapV, turnV, gapVAfterH, turnVAfterH,
-        camAxes ? "OK (always the camera's own X/Y axes, never object axes)"
-                : "FAIL (a drag leg rotates about an object axis / camera Z)");
+        "(turn %.2f); pitch dir down.z=%+.4f up.z=%+.4f -> %s",
+        gapH, turnH, gapV, turnV, gapVAfterH, turnVAfterH, downZ, upZ,
+        camAxes ? "OK (always the camera's own X/Y axes, right pitch direction)"
+                : "FAIL (wrong axis, or vertical drag is inverted)");
     ok = ok && camAxes;
   }
 

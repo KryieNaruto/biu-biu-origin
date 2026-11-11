@@ -203,6 +203,16 @@ void OrbitCamera::Orbit(float dxPixels, float dyPixels) {
   // ★ 已经不会再滚转了：两条腿都绕固定的摄像机轴 (1,0,0)/(0,1,0)，不再有
   //   「上轴被自己转歪」的反馈。若要检验，自检 [CamAxis] 会打印画面上轴的
   //   偏离量，恒在 1e-6 量级。
+  // ★ 上下拖的方向：屏幕 y 向下为正（ImGui io.MouseDelta 约定）。
+  //   鼠标**往下拖** ⇒ 模型上半部朝观众倒下来 ⇒ 模型空间 +Y 转向 +Z（up.z 变正），
+  //   绕摄像机 X 轴转 **+dy** 才给出这个方向。
+  //
+  //   ★ 这一格不能靠"看起来对称"来猜：本工程的 FromQuat 是标准右手矩阵，
+  //     但 TransformPoint 走的是行向量 v*M（等价于转置），净效果与四元数的
+  //     名义方向相反。所以"绕 +X 转正角"在屏幕上的实际倒向**与直觉相反**。
+  //     用户 2026-11-12 报「上下旋转颠倒了」，就是这一格被写成了 -dy。
+  //   ★ 只比对"轴"的自检看不出来（gap 取绝对值），所以 [DragAxis] 额外判
+  //     down.z / up.z 的**符号**，这条就不可能再悄悄反回去。
   const float dYawRad = -dxPixels * kDragRadPerPixel;
   const float dPitchRad = dyPixels * kDragRadPerPixel;
 
