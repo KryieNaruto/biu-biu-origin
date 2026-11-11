@@ -1,5 +1,6 @@
 # BiuBiuOrigin 架构大纲
 
+> 状态: v29  最后更新: 2026-11-12（**§24.12.3 构建描述回归 CMakeLists**：收尾时发现 `mksteps.py` 写在 `build/` 里而 `.gitignore:164` 忽略该目录 —— 它是仓库外孤本、被我清理时删掉了；同时发现 `dbghelp.lib` / `/DEBUG` 靠往生成脚本上打补丁是无效的（`cmake -E vs_link_exe` 会重新合成 link 命令行，拼接内容被静默丢弃），二者现都放回 `CMakeLists.txt`。另修渲染端 `md.meshDraws[p.mesh]` → `[pi]`）
 > 状态: v28  最后更新: 2026-11-12（**§24.12 3D 素材查看器：滚轮「最大值」+ Anne.glb 斧头/人物比例**：用户报「滚轮仍然有最大值！导致我的模型显示不全」「Anne.glb 为什么斧头这么小，人物这么巨大」。① 「滚轮有最大值」**不是灵敏度问题而是近平面裁剪**——`zNear = distance_*0.01` 跟着距离一起变大，滚到最远（`radius_*40`）时 `zNear=0.4` 而模型半径 1，整个模型 40% 被裁掉；远限抬到 `radius_*200`、`zNear` 下限压到 `1e-4`，实测 `nearGap=197.0000` `farRatio=200.00`。② 斧头/人物**不是大小不同而是两套坐标系**：`Weapon_DoubleAxe` 无 skin、父链带 `scale=100`（行列式≈1e6），`Cube.117` 有 skin、顶点已在 IBM 空间；新增 `ModelData::meshDraws` 按网格求世界矩阵，蒙皮网格默认单位阵并用 `SkinnedBindScale()` 实测比例兜底，非蒙皮网格挂在骨骼下时按行列式比折回骨骼空间，归一化基准取**蒙皮网格**尺寸，且**蒙皮标记必须单独走一趟**（否则 mesh0 的斧头在 mesh1 被标记前就下结论）。实测 `ratio=0.4425`（双刃斧占人体 44%，合理）。③ 修掉两个静默坑：`BuildMeshDraws` 曾写在 `cgltf_free` 之后（读已释放内存）、`meshDraws` 改为逐 primitive 后渲染端仍用 `p.mesh` 索引。④ **本轮最重要的发现**：`step1.bat` 只有 8 条 `cl.exe`，19 个编译单元里 `gltf_loader.cpp` 等 **11 个从未被编译**，`lib.exe` 拿旧 `.obj` 重新打包仍打印 `ALLDONE` —— 前十几轮自检白跑；现由 `build/mksteps.py` 从 `ninja -t commands` 生成，并给每条命令加 `errorlevel` 门禁。自检 **7/7**，全套 `CODE=0`）
 > 状态: v27  最后更新: 2026-11-12（**§24.11 3D 素材查看器：四元数自由旋转 + 无阈值缩放 + 动画几何自检**：用户报「视角旋转有阈值！缩放有阈值。使用四元数，360 度自由旋转」与「动画有了，但模型极度扭曲」。① 相机改为**两颗四元数分开累积** `World = pitchQ * yawQ`（yaw 绕世界 +Y 只由左右拖改、pitch 绕世界 +X 只由上下拖改），`Clamp()` 只夹距离、角度一格不夹 → 旧版「pitch 夹 ±83° 拖到头就停」的阈值消失，实测 40 次 20px 上下拖 `pitchJump=[10.000..10.000]`、`tilt=1.71e-06`、`reverseDiff=3.58e-07`；复合顺序**必须是 `pitchQ * yawQ`**（另一种顺序实测把 `up.x` 推到 0.56，画面被拧歪）；② 缩放删掉 `0.125` 量子累加器——它把触控板的 `0.01` 增量**逐个丢弃**，正是阈值来源；改为按原值指数缩放（`stepRatio=2.0000`，无平台）；③ `--selftest-anim` 增加**蒙皮后顶点几何**判定（`edgeRatio≈1.0` / `nan=0` / `bboxSize`），不再只比矩阵；④ 记录三个**测试脚手架**假失败根因（`io.MouseDelta` 被 ImGui 重算、`PitchDegrees()` 非线性、可逆性基线取错位置）与 `all.bat` 的**假成功**（多行 `cl.exe` 只看最后一行返回码 → 打了 `ALLDONE` 却仍是旧二进制，本轮曾因此白跑近十轮自检）。自检 5/5，全套 `CODE=0`，守卫 `errors=0`）
 > 状态: v26  最后更新: 2026-11-12（**t12 冲刺静默失效结清**：`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，而 `SkillLoads` 有 7 行 `Kind=dash` —— `DashSkill.CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立，**按 Shift 永远冲不起来**，且 build/test/guard/validator 四道门全绿（`0` 同时表示「合法值」与「未配置」，红线 15）。修法三处：① `player_base` 补 `2.2 / 0.18`（生成器 + C# 镜像两边同步，parity 逐值钉住）；② 新增 `validate_dash_kit_stats`（`Kind=dash` ⇒ 使用者数值包必须有这两行且 > 0）；③ 新增 `DashLoadoutRegressionTests` 直接断言「真实装配后 CanCast 为 true 且位移 > 0」；检查数 6079 → **6102**、用例 508 → **510**。同轮踩到并修掉两个"我以为"（把 `VariantAssembly` 当使用者全集；按对象类型而非 `Kind` 扫角色）。详见 §26.9-11。
@@ -4778,7 +4779,7 @@ layout(set = 2, binding = 0) readonly buffer SkinMatrices { mat4 skinMat[][4]; }
 
 > **运维提醒**：`all.bat` / `step1.bat` / `step2a.bat` 是**绕开「cmake 卡在 RERUN_CMAKE」**的手工编译链（本机 `cmake --build` 与 `ninja -C build` 会无输出挂死）。改源文件后要么走这套 `.bat`，要么先修好构建配置——不要以为卡住就是「编译很慢」。
 >
-> **`step1.bat` / `step2a.bat` 由 `build/mksteps.py` 从 `ninja -t commands` 生成，不要手改**（手工维护的上一版只编了 19 个编译单元里的 8 个，见 §24.12.3）。改了 `CMakeLists.txt` 后重跑一次 `python mksteps.py`。
+> **`step1.bat` / `step2a.bat` 由 `tools/asset_viewer2/mksteps.py` 从 `ninja -t commands` 生成，不要手改**（手工维护的上一版只编了 19 个编译单元里的 8 个，见 §24.12.3）。改了 `CMakeLists.txt` 后先 `cmake .`、再 `python ../mksteps.py`。生成器放在 `build/` **之外**，因为 `.gitignore:164` 忽略 `tools/*/build/`。
 >
 > ⚠️ **`all.bat` 的假成功坑（2026-11-12 修）**：`step*.bat` 里是多行 `cl.exe`，`call step1.bat` 的返回码只反映**最后一行**，中间某一行编译失败时外层仍看到 0 → 打印 `ALLDONE`、exe 却维持旧版，**之后所有「自检通过」其实跑的是上一次的二进制**。本轮曾因此白跑了近十轮自检（改了代码、现象不变，误判成算法错）。现在 `all.bat` 逐阶段 `if errorlevel 1 goto :failed`，并对三份日志 `findstr /C:": error "` 二次兜底，失败时打印 `BUILD FAILED` 并 `exit /b 1`。
 
@@ -4912,18 +4913,32 @@ const float zNear = std::max(distance_ * 0.01f, 1e-3f);   // 系数 1e-3
 
 也就是说：所有对加载器的修改都**没有进过二进制**，而我一直在改加载器。
 
-根治方式：`build/mksteps.py` 从 `ninja -t commands` 生成 `step1.bat` / `step2a.bat`，与 `CMakeLists.txt` 保持同步，不再手工维护：
+根治方式：`tools/asset_viewer2/mksteps.py` 从 `ninja -t commands` 生成 `build/step1.bat` / `build/step2a.bat`，与 `CMakeLists.txt` 保持同步，不再手工维护：
 
 ```
-python mksteps.py          # 19 条 cl.exe + 2 条 lib.exe + 1 条 vs_link_exe
+cd build
+python ../mksteps.py       # 19 条 cl.exe + 2 条 lib.exe + 1 条 vs_link_exe + glslc
+python ../mksteps.py --check   # 只校验不写；exit 1 表示 step*.bat 已过期
 cmd /c all.bat             # ALLDONE 表示 19 个 TU 全部重编、链接并编译 shader
 ```
 
+**脚本本身必须放在 `build/` 之外**（`mksteps.py` 在 `tools/asset_viewer2/` 根下）：`.gitignore` 第 164 行忽略 `tools/*/build/`，上一版放在 `build/` 里的 `mksteps.py` 因此**从未入库**，在一次例行清理临时文件时被物理删除，且没有第二份副本。
+
+编译单元清单也**不再手写**——`discover_units()` 直接从 `ninja -t commands` 里扫 `-c ...\.cpp`，只保留一个 `EXPECTED_UNIT_COUNT = 19` 作为哨兵：数量对不上就报错退出，而不是默默少编一个文件。第一次恢复该脚本时我凭记忆手写了 19 项清单，实测多出 `math3d.cpp` / `av_util.cpp`、漏掉 `ui/asset_cache.cpp` 与 `ui/ui_main.cpp`——**正是 §24.12.3 那类缺陷本身**，说明清单只能推导、不能回忆。
+
 `all.bat` 同时补了两个门禁：**每条命令后都 `if errorlevel 1 exit /b 1`**（批处理的退出码只反映最后一行，19 条编译后面跟一条成功链接会掩盖失败），以及日志里 `findstr ": error "` / `"error LNK"` 兜底。
 
-`step2a.bat` 里额外手工加了 `dbghelp.lib`（`main.cpp` 的 `CrashFilter` 用它把 `0xC0000005` 变成函数名+行号）与 `/DEBUG /OPT:NOICF`（否则同构函数被折叠，报告的函数可能不是真正出错的那一个）。
+`dbghelp.lib`（`main.cpp` 的 `CrashFilter` 用它把 `0xC0000005` 变成函数名+行号）与 `/DEBUG /OPT:NOICF`（否则同构函数被折叠，报告的函数可能不是真正出错的那一个）**必须写在 `CMakeLists.txt` 里**，不能靠往生成出来的命令行上打补丁：
+
+```cmake
+target_link_libraries(asset_viewer2 PRIVATE av_gpu av_imgui dbghelp)
+target_link_options(asset_viewer2 PRIVATE /DEBUG /OPT:NOICF)
+```
+
+原因是 CMake 的 `cmake -E vs_link_exe` 会**用自己的参数重新合成** link 命令，往外层 wrapper 里拼接的任何内容都会被丢弃。本轮为此连踩三坑：拼到结尾落在 `""` 引号外；拼到第一个 ` && ` 落进了 `cd .`；拼到 `link.exe ... &&` 之间——这一次生成的脚本看起来完全正确，但 `link.txt` 里回显的命令行**根本没有 `/DEBUG /OPT:NOICF dbghelp.lib`**，链接仍然 `LNK2019 __imp_SymInitialize`。
 
 > **教训**：改动不生效时，**先确认目标文件时间戳**（`*.cpp.obj` 与 exe 都要比 `.cpp` 新），再怀疑逻辑。本轮为此多消耗了约十轮往返。
+> **教训二**：构建描述（`CMakeLists.txt`）是唯一真源；生成脚本只做搬运。**当"生成的脚本对了但构建仍失败"时，去看构建工具回显的最终命令，而不是看脚本里写了什么。**
 
 #### 24.12.4 基准（本轮实测，全部 `CODE=0`）
 

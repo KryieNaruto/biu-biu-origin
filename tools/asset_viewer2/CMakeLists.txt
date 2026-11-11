@@ -107,7 +107,17 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
   )
   target_link_libraries(asset_viewer2 PRIVATE
     av_gpu av_imgui
+    # main.cpp 的崩溃过滤器用到 StackWalk/Sym* 系列，dbghelp 必须自己链接。
+    # 以前这一条只在手写的 step2a.bat 里存在，一旦重新生成构建脚本就丢，
+    # 表现为 LNK2019 __imp_SymInitialize —— 把它放回 CMakeLists 才是真源头。
+    dbghelp
   )
+
+  # 保留符号与 PDB，崩溃日志才能把地址还原成函数名。
+  # 不能用 /OPT:ICF：相同函数体被折叠后，回溯里的名字会指错。
+  if(MSVC)
+    target_link_options(asset_viewer2 PRIVATE /DEBUG /OPT:NOICF)
+  endif()
 
   add_custom_command(TARGET asset_viewer2 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
