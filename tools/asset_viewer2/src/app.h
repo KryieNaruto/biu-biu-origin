@@ -83,6 +83,9 @@ class App : public UiHost {
   void Frame();
   void HandleInput();
   void UploadSelected();
+  // 加载完成后把相机收到「屏幕上真正投影出来的轮廓」上（见 app.cpp 里的长注释）。
+  // fit = MakeFitMatrix(md.bboxMin, md.bboxMax) 的结果。
+  void FitCameraToProjectedBounds(const ModelData& md, const float* fit);
   // 每帧：推进动画时钟 → 求值蒙皮矩阵 → 写进 GPU SSBO
   void UpdateAnimation(float dt);
   void AnimSelfTestTick();

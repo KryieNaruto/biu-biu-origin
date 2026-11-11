@@ -47,6 +47,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 
 #include "core/model_data.h"
 #include "core/math3d.h"
@@ -61,10 +62,23 @@ enum class CameraDragMode {
 const char* DragModeLabel(CameraDragMode m);
 CameraDragMode NextDragMode(CameraDragMode m);
 
+// 某个顶点属于哪个 mesh。渲染端与取景都要「按顶点查逐网格矩阵」，而 ModelData
+// 只有「primitive → mesh」这一层关系，反查必须走索引，否则就得凭空猜。
+// 早返回：绝大多数模型只引用一次，扫到就结束；一个顶点被多个 primitive 引用时
+// 取第一次出现的那条 —— 逐网格矩阵是按 mesh 索引的，同 mesh 的多个 primitive
+// 得到的矩阵本来就一样，所以这不会丢信息。
+inline std::uint32_t MeshOfVertex(const ModelData& md, std::uint32_t vi) {
+  for (const Primitive& p : md.primitives) {
+    for (std::uint32_t k = 0; k < p.indexCount; ++k) {
+      if (md.indices[p.indexStart + k] == vi) return static_cast<std::uint32_t>(p.mesh);
+    }
+  }
+  return md.primitives.empty() ? 0u : static_cast<std::uint32_t>(md.primitives[0].mesh);
+}
+
 // 单位四元数 (x, y, z, w)。与 math3d.h 的 FromQuat 同一套约定：
 // 行主序 + 行向量右乘，q 对应的旋转矩阵是 FromQuat(q)。
-struct Quat {
-  float x = 0.0f, y = 0.0f, z = 0.0f, w = 1.0f;
+struct Quat {  float x = 0.0f, y = 0.0f, z = 0.0f, w = 1.0f;
 
   // 轴角构造。axis 必须已归一化。
   static Quat FromAxisAngle(const Vec3& axis, float radians);
@@ -79,6 +93,15 @@ struct Quat {
   Mat ToMatrix() const;
   // 该四元数把 (0,0,1) 转到哪去 —— 即相机的「前方」世界方向
   Vec3 Forward() const;
+
+  // 旋转**角度**（度）——两个姿态之间真正转了多少。
+  //
+  // ★ 为什么必须有它：QuatSameOrientation() 返回的是两个单位四元数之间的
+  //   **弦长** |a-b|，它等于 2·sin(θ/4)（不是 2·sin(θ/2)）。自检里原先写
+  //   `2*asin(d/2)` 把弦长当成了半角正弦，结果**恒等于真实角度的一半**：
+  //   实测拖 20px（本应 10.000°）会被报成 5.000°，于是 [Free360] 判红。
+  //   那不是旋转错了，是量角器错了。凡是需要「转了多少度」的地方一律走这里。
+  static float AngleDegrees(const Quat& a, const Quat& b);
 };
 
 // 两个四元数描述的姿态差（无符号：q 与 -q 是同一个姿态）。
@@ -109,6 +132,9 @@ class OrbitCamera {
   // 距离限位的两端（相对模型半径）。自检用它们判断「上限是不是撞得太早」。
   static float MinDistancePerRadius();
   static float MaxDistancePerRadius();
+  // 两个姿态之间真正转过的**角度（度）**。自检量「这一步转了多少」只能用它 ——
+  // QuatSameOrientation 返回的是弦长 (=2sin(θ/4))，直接当半角用会恒报一半。
+  static float AngleDegrees(const Quat& a, const Quat& b);
 
   CameraDragMode DragMode() const { return dragMode_; }
   void SetDragMode(CameraDragMode m) { dragMode_ = m; }
@@ -133,6 +159,20 @@ class OrbitCamera {
   // 相机到目标点（渲染空间原点）的距离。
   float Distance() const { return distance_; }
   const float* Target() const { return target_; }
+  // ★ 「取景」唯一的写入口之一：只改视点与距离，**不动姿态**。
+  //
+  //   加载模型时要把相机收到「屏幕上真正投影出来的轮廓」上（见 app.cpp 的
+  //   App::FitCameraToProjectedBounds）。那件事必须迭代：平移视点会通过透视
+  //   改变缩放，缩放又反过来改变「该平移多少」。迭代过程中需要反复用「假如
+  //   相机看 t、距离 d」去算 viewProj —— 这就要一个**不碰姿态**的写入口，
+  //   否则每轮都得 Reset，姿态会被打断。
+  //   距离仍走 Clamp：别绕开既有的限位口径（见 camera.cpp 的 Clamp 注释）。
+  void SetTargetAndDistance(const float target[3], float distance) {
+    for (int i = 0; i < 3; ++i) target_[i] = target[i];
+    if (std::isfinite(distance) && distance > 1e-6f) distance_ = distance;
+    Clamp();
+    RefreshCache();
+  }
 
   // 只读访问（压测/自检用，验证鼠标输入真的驱动了旋转）
   const Quat& CameraOrientation() const { return camRotCache_; }

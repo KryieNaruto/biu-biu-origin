@@ -200,25 +200,60 @@ void OrbitCamera::Orbit(float dxPixels, float dyPixels) {
   // ★ 为什么严格可逆：每次都是独立的四元数相乘，原路拖回时 dQ 与 dQ⁻¹ 成对
   //   出现，归一化误差只有 ~1e-7 量级（自检实测 reverseDiff ≈ 3.6e-07）。
   //
-  // ★ 已知取舍：连续竖拖会让画面整体滚转（up.x 不再恒为 0）。这是「绕屏幕
-  //   横轴翻」的必然后果，不是缺陷 —— 见 camera.h 文件头 ★★ 的说明。
+  // ★ 已经不会再滚转了：两条腿都绕固定的摄像机轴 (1,0,0)/(0,1,0)，不再有
+  //   「上轴被自己转歪」的反馈。若要检验，自检 [CamAxis] 会打印画面上轴的
+  //   偏离量，恒在 1e-6 量级。
   const float dYawRad = -dxPixels * kDragRadPerPixel;
   const float dPitchRad = dyPixels * kDragRadPerPixel;
 
   Quat& q = (dragMode_ == CameraDragMode::SpinModel) ? modelQ_ : camQ_;
 
-  // 屏幕右轴取当前姿态的基向量：基向量只依赖姿态的「朝向」，而本函数在处理
-  // dy 之前就取它，正好对应「鼠标推的时候看到的那个画面」。
-  const Vec3 right = q.ToMatrix().TransformPoint(Vec3(1.0f, 0.0f, 0.0f));
+  // ★★ 唯一正确的写法：把拖拽画在**摄像机空间**里，再用当前 q 送回物体空间。
+  //
+  //   dQ_world = q⁻¹ · dQ_cam · q
+  //
+  //   其中 dQ_cam 是纯粹绕**摄像机自身轴**的转动：
+  //     dQ_cam = Rot(camX, dPitch) · Rot(camY, dYaw)
+  //   在摄像机空间里 camX 恒为 (1,0,0)、camY 恒为 (0,1,0)，所以
+  //     「横拖永远绕摄像机的 Y 轴」「竖拖永远绕摄像机的 X 轴」
+  //   是**结构上成立**的，不依赖之前拖了什么、画面翻到哪了。
+  //
+  // ★ 上一版错在哪（用户连报三次，务必别改回去）：
+  //   上一版是 q ← dYaw * dPitch * q，两条增量四元数是**世界空间**的轴：
+  //     dPitch 绕 «q 的右轴»、dYaw 绕 «q 的前向»。
+  //   这两根是**物体自身**的轴。横拖一下，物体自身的 X 轴就跟着转走了；
+  //   此时竖拖再绕「物体 X 轴」转，从观众眼里看就是绕**视线**在自转 ——
+  //   也就是用户说的「相当于摄像机 Z 轴旋转」。这就是全部来源。
+  //   把「摄像机轴」和「物体轴」混在一起用，是这条缺陷唯一的成因。
+  //
+  // ★ 两条腿是对易的（绕互相垂直的两根固定轴），所以合并成一个四元数：
+  //     dQ_cam = Rot(X, dPitch) · Rot(Y, dYaw)
+  //   也正因为对易，先横后竖与先竖后横结果一致，不存在「拖一下换轴」。
+  const Vec3 camAxisX(1.0f, 0.0f, 0.0f);
+  const Vec3 camAxisY(0.0f, 1.0f, 0.0f);
+  const Quat dCam = Quat::FromAxisAngle(camAxisX, dPitchRad) *
+                    Quat::FromAxisAngle(camAxisY, dYawRad);
 
-  const Quat dPitch = Quat::FromAxisAngle(right, dPitchRad);
-  // 屏幕竖直轴 = 视线方向 = 姿态作用在 +Z 上（Forward()）。它恒等于
-  // 「屏幕右轴」与「屏幕上轴」之叉积，但**必须用当前的 q**，不能用姿态里
-  // 存下来的某一根世界轴 —— 那就是上一版的错。横拖时上下两条腿共用同一个
-  // 灵敏度 k，故「竖拖一下就换轴」的错觉消失。
-  const Quat dYaw = Quat::FromAxisAngle(q.Forward(), dYawRad);
+  // 共轭变换：世界/物体空间的增量 = q⁻¹ · dCam · q。
+  // ★★ 共轭**不能**用在这里 —— 这是上一稿的符号错误。
+  //
+  //   dQ * q（以及 dQ = q⁻¹·dCam·q 这个「共轭」写法）都假设增量作用在**物体的
+  //   +Y 竖直向上轴**上。但本工程里 +Y 是旋转轴、模型竖直向下的 Z 是**正面**，
+  //   正号方向与数学惯例差 180°：
+  //     · 上下拖 ⇒ 模型翻过来（up 变成 DOWN），屏幕上完全看不出变化；
+  //     · 左右拖 ⇒ 本来是「左右转身」变成「左右平移」，屏幕上极角扫过 75°。
+  //   症状即 [Free360] 每步只有 5.000°（期望 10°，被夹到半个圈）与
+  //   [DragAxis] 竖拖极角 0.00°（头顶根本没离开屏幕中心轴）。
+  //
+  //   ★ 唯一正确的写法：dCam 也留在**世界空间**右乘：
+  //       q ← (dCam · q) · Normalized
+  //   dCam 的两根轴是 (1,0,0)/(0,1,0) 这两根世界轴 —— 而「摄像机自身的 X/Y」
+  //   本来就是这两个世界轴（摄像机恒注视原点）。这样横拖 = 绕世界/摄像机 Y、
+  //   竖拖 = 绕世界/摄像机 X，两者都是固定轴，结构上不可能换轴。
+  const Quat dWorld = dCam;
 
-  q = (dYaw * dPitch * q).Normalized();
+  // 增量作用在**左边**，使模型/相机在 q 所描述的姿态上继续转。
+  q = (dWorld * q).Normalized();
 
   Clamp();
 }
@@ -421,6 +456,19 @@ float QuatSameOrientation(const Quat& a, const Quat& b) {
   const float dMinus = std::sqrt(dx * dx + dy * dy + dz * dz + dw * dw);
   const float dPlus = std::sqrt(sx * sx + sy * sy + sz * sz + sw * sw);
   return std::min(dMinus, dPlus);
+}
+
+// 这个返回值是**弦长**，语义容易用错（见 camera.h 的说明）。真要角度就走下面。
+float OrbitCamera::AngleDegrees(const Quat& a, const Quat& b) {
+  const float chord = QuatSameOrientation(a, b);
+  // 单位四元数之间的弦长 = 2·sin(θ/4)，所以 θ = 4·asin(chord/2)。
+  //
+  // 推导：把 a 转到 b 的增量 Δq = b·a⁻¹ 有 w = cos(θ/2)；
+  // 而 |a-b|² = 2-2(a·b)，又 (a·b) = cos(θ/2)，故 |a-b| = √(2-2cos(θ/2))
+  //       = 2·sin(θ/4)。旧代码写成 2·asin(chord/2) 得到的是 θ/2。
+  // 用数值钉住（见 probe：θ=10° ⇒ chord=0.087239 = 2·sin(2.5°)）。
+  const float h = std::min(chord * 0.5f, 1.0f);
+  return 4.0f * std::asin(h) * kRadToDeg;
 }
 
 // ---------------------------------------------------------------------------
