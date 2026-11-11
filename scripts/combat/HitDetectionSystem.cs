@@ -6,44 +6,48 @@ using Game.Core.Ecs;
 namespace Game.Combat;
 
 /// <summary>
-/// 命中检测：子弹（球） × 受击盒（球/胶囊）的宽相位 + 窄相位（契约 §3.1）。
+/// 命中检测：子弹（球） × 受击体（球/胶囊）的宽相位 + 窄相位（ARCH §6.2 步骤 2）。
 /// <para>
 /// <b>为什么是两层查询而不是一层</b>：子弹与目标来自两个不同的原型集合，内核的 <c>Query</c> 只表达
 /// "同一次匹配"的组件组；"对每一颗子弹遍历所有目标"必须由系统自己写（这就是 system 的职责）。
-/// 做法是：先把目标抽进一个复用数组（一次遍历），再对子弹做一次遍历（一次遍历），
-/// 两层各自都是连续的 chunk 访问 —— 比"每颗子弹重新建一次查询"快得多，也不会在遍历里建查询。
+/// 先把目标抽进复用数组（一次遍历），再对子弹做一次遍历 —— 两层各自都是连续 chunk 访问。
 /// </para>
 /// <para>
-/// <b>为什么跳过同射手</b>：枪口就在射手身上，不跳过会第一帧就打中自己。
-/// 判据是 (槽位号, 世代号) 都相同而不是只比槽位号：槽位会被复用，只比槽位号会把"新生成的另一只怪"
-/// 误判成"我自己"（那是一个只在实体生灭频繁时偶发、极难复现的 bug）。
+/// <b>★ 2026-11-11 的两处查询口径变更（ARCH §26.5 / §26.1 #6）</b>：
+/// </para>
+/// <list type="bullet">
+/// <item><b>子弹侧</b> 从 <c>Query&lt;Projectile, Transform3&gt;</c> 改为
+/// <c>Query&lt;DamageProfile, Hurtbox, ProjectileMotion, Transform3&gt;</c>。旧写法只认 hero-1 的
+/// <c>Projectile</c> 组件，而**契约路径**（<c>ContentSpawner</c> 造的子弹）从不挂它 ——
+/// 于是"表里配的武器射出的子弹"在几何上**永远打不中人**，且不报错。现在两侧都读能力组合后的组件集合。</item>
+/// <item><b>目标侧</b> 从 <c>Query&lt;Hurtbox, Team, Transform3&gt;</c> 改为
+/// <c>Query&lt;IncomingDamage, Hurtbox, Team, Transform3&gt;</c>。「能不能被打」由
+/// <see cref="IncomingDamage"/> 的**存在性**表达（ECS 的惯用表达法）：子弹与场景装饰也有
+/// <see cref="Hurtbox"/>（判定体积），但它们没有受击状态，因此**不再被当成可击杀目标**
+/// —— 修掉"子弹能打到子弹"。</item>
+/// </list>
+/// <para>
+/// <b>为什么跳过同射手</b>：枪口就在射手身上，不跳过会第一帧就打中自己。判据是 (槽位号, 世代号)
+/// 都相同而不是只比槽位号：槽位会被复用，只比槽位号会把"新生成的另一只怪"误判成"我自己"。
 /// </para>
 /// <para>
-/// <b>为什么用 <see cref="TeamIdExtensions.IsHostileTo"/> 而不是 <c>a != b</c></b>：敌我关系的定义
-/// （中立不参战、将来开友军误伤）收口在一处，改规则不需要搜全工程。
-/// </para>
-/// <para>
-/// <b>命中结果不在这里产生副作用</b>：只写 <see cref="Projectile.Spent"/>（纯数据写）和往
-/// <see cref="HitBuffer"/> 追加记录；事件与特效由 <see cref="ImpactEventSystem"/> 在遍历结束后处理。
+/// <b>命中结果不在这里产生副作用</b>：只往 <see cref="HitBuffer"/> 追加记录（以及递减穿透/标记消耗）；
+/// 伤害由 <see cref="DamageResolutionSystem"/> 结算，特效由 <see cref="ImpactEventSystem"/> 处理。
 /// 这样"遍历中不允许结构变更"（J5）永远不会被违反。
-/// </para>
-/// <para>
-/// <b>为什么窄相位用"点-球"而不是扫掠</b>：高速子弹在低帧率下会隧穿；v1 用"判定半径 + 每帧位移"兜住
-/// 常见情况（子弹速度 × 固定步长远小于半径之和）。扫掠/空间哈希登记在 ECS.md §12 待办 4，
-/// 触发时机是"100+ 敌人同屏实测后"—— 现在做等于给自己提前引入没验证的复杂度。
 /// </para>
 /// </summary>
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
+[UpdateAfter(typeof(IncomingDamageSystem))]
 [Module("fire_primary")]
-public sealed class HitDetectionSystem : SystemBase, ISpanAction<Projectile, Transform3>, ISpanAction<Hurtbox, Team, Transform3>
+public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, Hurtbox, ProjectileMotion, Transform3>, ISpanAction<IncomingDamage, Hurtbox, Team, Transform3>
 {
     private readonly HitBuffer _hits;
 
     private Query _projectileQuery = null!;
     private Query _targetQuery = null!;
 
-    private readonly ISpanAction<Projectile, Transform3> _projectileAction;
-    private readonly ISpanAction<Hurtbox, Team, Transform3> _targetAction;
+    private readonly ISpanAction<DamageProfile, Hurtbox, ProjectileMotion, Transform3> _projectileAction;
+    private readonly ISpanAction<IncomingDamage, Hurtbox, Team, Transform3> _targetAction;
 
     /// <summary>目标暂存（每帧重填；容量不足时倍增，稳态零分配）。</summary>
     private TargetSnapshot[] _targets = new TargetSnapshot[InitialCapacity];
@@ -62,7 +66,7 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<Projectile, Tra
     /// <summary>累计命中数（跨帧；宿主日志的 <c>hits=</c> 就是它）。</summary>
     public int TotalHits { get; private set; }
 
-    /// <summary>构造：注入命中缓冲（与 <see cref="ImpactEventSystem"/> 共享同一个实例）。</summary>
+    /// <summary>构造：注入命中缓冲（与 <see cref="ImpactEventSystem"/> / <see cref="DamageResolutionSystem"/> 共享同一个实例）。</summary>
     public HitDetectionSystem(HitBuffer hits)
     {
         _hits = hits ?? throw new ArgumentNullException(nameof(hits));
@@ -76,9 +80,22 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<Projectile, Tra
     /// <inheritdoc />
     protected override void OnInitialize()
     {
-        _projectileQuery = World.Query<Projectile, Transform3>();
-        // 受击盒 + 阵营 + 位置：没有阵营的目标不参与敌我判定，因此不进候选集（J3：用查询表达筛选）。
-        _targetQuery = World.Query<Hurtbox, Team, Transform3>();
+        // 子弹侧：四列查询超出内核的 3 元泛型重载，走显式组件表。
+        _projectileQuery = World.Query(new[]
+        {
+            World.Register<DamageProfile>(),
+            World.Register<Hurtbox>(),
+            World.Register<ProjectileMotion>(),
+            World.Register<Transform3>(),
+        });
+        // 目标侧：受击状态 + 形状 + 阵营 + 位置。
+        _targetQuery = World.Query(new[]
+        {
+            World.Register<IncomingDamage>(),
+            World.Register<Hurtbox>(),
+            World.Register<Team>(),
+            World.Register<Transform3>(),
+        });
     }
 
     /// <inheritdoc />
@@ -90,20 +107,21 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<Projectile, Tra
 
         // ① 抽目标（一次遍历，把需要的数据搬进连续数组，窄相位时全是缓存内访问）。
         _targetCount = 0;
-        _targetQuery.ForEach<Hurtbox, Team, Transform3>(_targetAction);
+        _targetQuery.ForEach<IncomingDamage, Hurtbox, Team, Transform3>(_targetAction);
 
         // ② 对子弹做命中判定（一次遍历）。
-        _projectileQuery.ForEach<Projectile, Transform3>(_projectileAction);
+        _projectileQuery.ForEach<DamageProfile, Hurtbox, ProjectileMotion, Transform3>(_projectileAction);
 
         TotalHits += HitCount;
     }
 
     /// <inheritdoc />
-    void ISpanAction<Hurtbox, Team, Transform3>.Execute(Span<Hurtbox> hurtboxes, Span<Team> teams, Span<Transform3> transforms, int count)
+    void ISpanAction<IncomingDamage, Hurtbox, Team, Transform3>.Execute(
+        Span<IncomingDamage> incoming, Span<Hurtbox> hurtboxes, Span<Team> teams, Span<Transform3> transforms, int count)
     {
         for (int i = 0; i < count; i++)
         {
-            if (hurtboxes[i].InvulnerableRemaining > 0f)
+            if (incoming[i].InvulnerableRemaining > 0f)
             {
                 // 无敌帧中的目标不进入候选集：不是"命中了但忽略"，而是"根本没打中"（音效/命中数都不该算）。
                 continue;
@@ -113,7 +131,7 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<Projectile, Tra
                 Array.Resize(ref _targets, _targets.Length * 2);
             }
             _targets[_targetCount++] = new TargetSnapshot(
-                hurtboxes[i].Owner,
+                incoming[i].Owner,
                 transforms[i].Position,
                 hurtboxes[i].Radius,
                 hurtboxes[i].Height,
@@ -122,20 +140,22 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<Projectile, Tra
     }
 
     /// <inheritdoc />
-    void ISpanAction<Projectile, Transform3>.Execute(Span<Projectile> projectiles, Span<Transform3> transforms, int count)
+    void ISpanAction<DamageProfile, Hurtbox, ProjectileMotion, Transform3>.Execute(
+        Span<DamageProfile> damages, Span<Hurtbox> hurtboxes, Span<ProjectileMotion> motions, Span<Transform3> transforms, int count)
     {
         for (int i = 0; i < count; i++)
         {
-            if (projectiles[i].Spent)
+            // 已经打穿了：剩余穿透 < 0 表示"无限穿透"，否则 <= 0 = 命中即消耗，本帧不再参与判定。
+            if (motions[i].PierceLeft < ProjectileMotion.Infinite)
             {
                 continue;
             }
 
+            Entity projectile = damages[i].Owner;
             Vector3 position = transforms[i].Position;
-            float radius = projectiles[i].Radius;
-            TeamId team = projectiles[i].Team;
-            int shooterIndex = projectiles[i].ShooterIndex;
-            int shooterGeneration = projectiles[i].ShooterGeneration;
+            float radius = hurtboxes[i].Radius;
+            TeamId team = World.TryGet(projectile, out Team bulletTeam) ? bulletTeam.Value : TeamId.Neutral;
+            Entity shooter = GetShooter(projectile);
 
             int best = -1;
             float bestDistanceSquared = 0f;
@@ -145,7 +165,7 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<Projectile, Tra
                 TargetSnapshot target = _targets[t];
 
                 // 自己不打自己：槽位号 + 世代号都要一致才算"同一个实体"。
-                if (target.Entity.Index == shooterIndex && target.Entity.Generation == shooterGeneration)
+                if (!shooter.IsNone && target.Entity.Index == shooter.Index && target.Entity.Generation == shooter.Generation)
                 {
                     continue;
                 }
@@ -174,7 +194,7 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<Projectile, Tra
                     continue;
                 }
 
-                // 取最近的命中：一帧内子弹可能同时压到两个目标，选更近的那个，另一颗留给后面的子弹（穿透由系统扩展）。
+                // 取最近的命中：一帧内子弹可能同时压到两个目标，选更近的那个。
                 if (best < 0 || distanceSquared < bestDistanceSquared)
                 {
                     best = t;
@@ -190,21 +210,31 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<Projectile, Tra
             }
 
             TargetSnapshot hit = _targets[best];
-            projectiles[i].Spent = true;
             HitCount++;
+
+            // 穿透：无限穿透保持 -1（不递减），有限穿透每次命中 -1。
+            if (motions[i].PierceLeft != ProjectileMotion.Infinite)
+            {
+                motions[i].PierceLeft--;
+            }
+
             _hits.Add(new HitRecord(
-                projectiles[i].Owner,
-                shooterIndex,
-                shooterGeneration,
+                projectile,
+                shooter.IsNone ? -1 : shooter.Index,
+                shooter.IsNone ? 0 : shooter.Generation,
                 hit.Entity,
                 position,
-                projectiles[i].Damage,
-                projectiles[i].Critical,
-                projectiles[i].DamageType,
-                projectiles[i].WeaponId,
+                damages[i].Amount,
+                damages[i].Critical,
+                damages[i].Type,
+                damages[i].SourceWeaponSlot,
                 World.Commands.FlushCount));
         }
     }
+
+    /// <summary>发射者实体（从 <see cref="SpawnTrace.Source"/> 读；没有记录时视为无射手）。</summary>
+    private Entity GetShooter(Entity projectile) =>
+        World.TryGet(projectile, out SpawnTrace trace) ? trace.Source : Entity.None;
 
     /// <summary>目标快照（值类型：把窄相位需要的数据从 chunk 里搬出来，避免在双层循环里反复查列）。</summary>
     private readonly struct TargetSnapshot

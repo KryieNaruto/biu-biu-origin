@@ -11,7 +11,7 @@ using Game.Core.Actors;
 using Game.Core.Ecs;
 using Game.Data;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Projectile = Game.Combat.Projectile;
+using Projectile = Game.Combat.ProjectileMotion;
 
 namespace BiuBiuOrigin.Tests.Determinism
 {
@@ -271,7 +271,7 @@ namespace BiuBiuOrigin.Tests.Determinism
         {
             using var world = new World();
             var pipeline = new SystemPipeline(world);
-            pipeline.Add(new ProjectileSystem(), 0);
+            pipeline.Add(BiuBiuOrigin.Tests.Combat.CapabilityTestKit.NewMotionSystem(world), 0);
             pipeline.Add(new FlushSystem(), 1);
             pipeline.Build();
 
@@ -290,8 +290,10 @@ namespace BiuBiuOrigin.Tests.Determinism
                     Vector3.UnitY, MathF.Atan2(forward.X, forward.Z));
                 Entity bullet = world.Create(
                     new Transform3 { Position = new Vector3(i, 0f, 0f), Rotation = rotation, Scale = Vector3.One },
-                    new Projectile { Speed = 12f, RangeMeters = 50f });
-                world.Set(bullet, new Lifetime { Remaining = 10f, Duration = 10f });
+                    new Projectile { BaseSpeed = 12f, RangeMeters = 50f, LaunchDirection = forward });
+                world.Set(bullet, new Velocity { Linear = forward * 12f });
+                world.Set(bullet, new Game.Combat.Lifespan { RemainingSeconds = 10f, TotalSeconds = 10f });
+                world.Set(bullet, Game.Combat.DeathResolution.Alive(bullet));
             }
 
             for (int f = 0; f < 90; f++)

@@ -10,10 +10,10 @@ using NVector3 = System.Numerics.Vector3;
 namespace BiuBiuOrigin.Tests.Content.Factory;
 
 /// <summary>
-/// <b>弹道运动学测试</b>：用真实 <see cref="World"/> + <see cref="ProjectileAdvanceSystem"/> 逐固定步推进，
+/// <b>弹道运动学测试</b>：用真实 <see cref="World"/> + <see cref="ProjectileMotionSystem"/> 逐固定步推进，
 /// 断言每种 <see cref="ProjectileMotionKind"/> 的轨迹<b>确实不同</b>。
 /// <para>
-/// <b>为什么必须有这组测试</b>：改造前 <c>ProjectileAdvanceSystem</c> 只有一行
+/// <b>为什么必须有这组测试</b>：改造前 <c>ProjectileMotionSystem</c>（原 ProjectileAdvanceSystem）只有一行
 /// <c>position += velocity * dt</c> —— 表里填 <c>Homing</c> / <c>Falling</c> / <c>Wave</c>
 /// 的子弹<b>全部按直线飞</b>，而 <c>combat.xlsx</c> 里恰好就有这三颗子弹
 /// （<c>proj_bullet_201</c> 追踪、<c>proj_bomb_301</c> 重力、<c>proj_bullet_501</c> 蛇形）。
@@ -41,7 +41,7 @@ public sealed class ProjectileMotionKindTests
     private sealed class Rig
     {
         public World World = null!;
-        public ProjectileAdvanceSystem Advance = null!;
+        public ProjectileMotionSystem Advance = null!;
         public SystemPipeline Pipeline = null!;
         public ContentIndex Index = null!;
     }
@@ -71,7 +71,7 @@ public sealed class ProjectileMotionKindTests
         var registry = new ContentRegistry(index);
         var spawner = new ContentSpawner(world, index, Random);
         var factory = new EcsObjectFactory(spawner, index, registry, Random);
-        var advance = new ProjectileAdvanceSystem(index, factory);
+        var advance = new ProjectileMotionSystem(index, factory);
 
         var pipeline = new SystemPipeline(world);
         pipeline.Add(advance, 0);
@@ -97,14 +97,15 @@ public sealed class ProjectileMotionKindTests
         float speed = ValueResolver.Resolve(contract.Speed, in ctx);
         float homingTurn = ValueResolver.Resolve(contract.HomingTurn, in ctx);
         float gravity = ValueResolver.Resolve(contract.Gravity, in ctx);
+        float lifetime = ValueResolver.Resolve(contract.Lifetime, in ctx);
 
+        // ★ 2026-11-11（ARCH §26.5）：子弹不再挂 ProjectileState（已废弃），改为三份各司其职的组件：
+        //   ProjectileMotion（怎么飞）/ Lifespan（活多久）/ ContentSlot（我是表里哪一行）。
         Entity bullet = rig.World.Create(
-            new ProjectileState
+            new ProjectileMotion
             {
-                ContractSlot = slot,
-                Lifetime = ValueResolver.Resolve(contract.Lifetime, in ctx),
-                Motion = (byte)contract.Motion,
-                HomingTurn = homingTurn,
+                Mode = contract.Motion,
+                HomingTurnDegrees = homingTurn,
                 Gravity = gravity,
                 BaseSpeed = speed,
                 Age = 0f,
@@ -113,6 +114,21 @@ public sealed class ProjectileMotionKindTests
             new Velocity { Linear = NVector3.UnitX * speed, Angular = NVector3.Zero },
             new Transform3 { Position = NVector3.Zero, Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One });
         rig.World.Commands.Flush();
+
+        // 四列查询（ProjectileMotion + Velocity + Transform3 + Lifespan）需要寿命组件；
+        // 内核 Create 只到 3 元泛型，剩下的在这里补齐（Flush 之前 → 仍是同一次结构化提交窗口）。
+        rig.World.Set(bullet, new Lifespan
+        {
+            RemainingSeconds = lifetime,
+            TotalSeconds = lifetime,
+            ExpireCause = DeathCause.Expired,
+        });
+        rig.World.Set(bullet, new ContentSlot
+        {
+            ObjectSlot = rig.Index.ObjectSlotOf("proj_under_test"),
+            ContractSlot = slot,
+            ContractKind = Capability.ProjectileMotion,
+        });
         return bullet;
     }
 
@@ -138,7 +154,9 @@ public sealed class ProjectileMotionKindTests
         Entity source = rig.World.Create(
             new Transform3 { Position = sourcePosition, Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One });
         rig.World.Commands.Flush();
-        rig.World.Get<ProjectileState>(bullet).Source = source;
+
+        // 发射者不再存在 ProjectileState.Source 里（该组件已废弃），而是生产元数据 SpawnTrace.Source。
+        rig.World.Set(bullet, new SpawnTrace { Capabilities = Capability.Bullet, Reason = SpawnReason.Fired, Source = source });
         return source;
     }
 
@@ -205,7 +223,11 @@ public sealed class ProjectileMotionKindTests
         // 在子弹初始朝向（+X）的「侧后方」放一个目标，追踪弹应当明显偏离原始 +X 轴。
         var target = rig.World.Create(
             new Transform3 { Position = new NVector3(5f, 0f, 5f), Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One },
-            new Hurtbox { Radius = 0.5f, Height = 1f, InvulnerableRemaining = 0f, FlashRemaining = 0f, KnockbackResistance = 0f });
+            new Hurtbox { Radius = 0.5f, Height = 1f });
+        // ★ 2026-11-11（ARCH §26.5）：追踪目标必须是"能挨打的东西"，即带 IncomingDamage
+        //   （受击状态已从 Hurtbox 里搬出来）。只有 Hurtbox 的实体（如子弹）不再被追踪 ——
+        //   这正是"子弹不该能打到子弹"的同一条口径。
+        rig.World.Set(target, new IncomingDamage { InvulnerableRemaining = 0f });
         rig.World.Commands.Flush();
 
         Step(rig, 60);
@@ -370,9 +392,12 @@ public sealed class ProjectileMotionKindTests
             // 追踪弹需要一个目标才能体现转向。
             if (motion == ProjectileMotionKind.Homing)
             {
-                rig.World.Create(
+                Entity homingTarget = rig.World.Create(
                     new Transform3 { Position = new NVector3(5f, 0f, 5f), Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One },
                     new Hurtbox { Radius = 0.5f, Height = 1f });
+                // 同上：目标是"能挨打的东西"（IncomingDamage 存在性）。
+                rig.World.Set(homingTarget, new IncomingDamage());
+                rig.World.Commands.Flush();
                 rig.World.Commands.Flush();
             }
 

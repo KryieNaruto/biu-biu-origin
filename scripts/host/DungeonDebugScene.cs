@@ -781,13 +781,14 @@ public sealed partial class DungeonDebugScene : Node3D
         // 需要复现时在 Inspector 勾上 IncludeLifetimeSystemSmoke 即可（不改别人的代码）。
         if (IncludeLifetimeSystemSmoke)
         {
-            // selfManaged：子弹的回收权独占在 ProjectileSystem（它还要判命中/射程，且必须独占销毁，
-            // 否则 LifetimeExpiredCount 恒为 0）。本系统对子弹完全不碰 —— 不减也不销毁。
+            // selfManaged：子弹的寿命由 LifespanSystem（Lifespan 组件）独占递减，
+            // 官方 Lifetime 只服务"非游戏物件"（视图壳/调试实体）。本系统对子弹完全不碰。
+            // ★ 2026-11-11（ARCH §26.5）：判据从已废弃的 Game.Combat.Projectile 改为 Lifespan。
             pipeline.Add(
                 new LifetimeSystem(
                     sink,
                     worldOptions.ViewPrewarm,
-                    entity => _world.Has<Game.Combat.Projectile>(entity)),
+                    entity => _world.Has<Game.Combat.Lifespan>(entity)),
                 1);
         }
         else

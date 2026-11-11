@@ -156,14 +156,17 @@ public static class CapabilitySets
     public static readonly IReadOnlyDictionary<Capability, Type[]> Sets = DeclaredSets;
 
     /// <summary>
-    /// 互斥对：同时出现即审计失败。防的是「子弹也是角色」这类听起来能组合、实则语义冲突的形状
-    /// —— 例如带 <see cref="Capability.Mover"/> 的子弹会被 MovementSystem 与 ProjectileMotionSystem
-    /// **同时**写 Transform3（两个写入方抢同一行数据，表现为子弹速度翻倍或原地抖动）。
+    /// 互斥对：同时出现即审计失败。防的是"听起来能组合、实则语义冲突"的形状。
+    /// <para>
+    /// <b>为什么这里**没有** (ProjectileMotion, Mover)</b>：子弹确实需要 <see cref="Velocity"/> 才对，
+    /// 而 <see cref="Velocity"/> 归 <see cref="Capability.Mover"/> 管。真正要防的不是"两者同时出现"，
+    /// 而是"两个系统同时写同一个 <c>Velocity</c>" —— 那就要求子弹的 <c>Mover</c> 与角色的 <c>Mover</c>
+    /// 走不同写入方。这条约束**不能**用互斥位表达（会把合法的子弹组合整个禁掉），
+    /// 所以它登记在 §26.6 的唯一写入方表里，由 <c>Writers_OnePerComponent</c> 用例守住。
+    /// </para>
     /// </summary>
     public static readonly IReadOnlyList<(Capability A, Capability B)> Exclusions = new[]
     {
-        // 会飞的产物不参与移动积分：两种推进不能同时写位置。
-        (Capability.ProjectileMotion, Capability.Mover),
         // 纯表现产物不该有生死：有 Health 的东西必须能被结算，而 Effect 刻意不带伤害/受击。
         (Capability.Effect, Capability.Health),
         // 特效不该产出伤害（它没有发射者、没有伤害类型，写进 DamageProfile 只能是编造）。

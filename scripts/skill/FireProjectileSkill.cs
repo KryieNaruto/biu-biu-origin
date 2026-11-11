@@ -122,9 +122,18 @@ public sealed class FireProjectileSkill : ISkill
             return SkillCastResult.Fail(SkillCastFailure.TargetInvalid);
         }
 
+        if (string.IsNullOrEmpty(_projectileId))
+        {
+            // ★ 2026-11-11（ARCH §26.12-E / 红线 15）：「近战」= 武器行没有抛射物，这是一个**显式取值**
+            //   （技能行的 ProjectileId 留空），不是"弹速填成 0"。两者混用会让近战怪的左键
+            //   永远以 TargetInvalid 失败 —— 冷却不起、命中没有、日志还看不出原因。
+            //   这里返回专有原因，让 HUD/日志能区分「这枪是近战」与「这枪坏了」。
+            return SkillCastResult.Fail(SkillCastFailure.WeaponIsMelee);
+        }
+
         if (weapon.BulletSpeed <= 0f)
         {
-            // 弹速 0 = 子弹不会动，等于"开了火但没有子弹"。这是数据错误，宁可失败也不要静默生成。
+            // 有抛射物却没有弹速 = 数据错误（子弹不会动）。宁可失败也不要静默生成一颗不动的子弹。
             return SkillCastResult.Fail(SkillCastFailure.TargetInvalid);
         }
 
@@ -187,21 +196,36 @@ public sealed class FireProjectileSkill : ISkill
         // ① 让宿主/数据侧知道"要生成一颗定义 id 为 X 的子弹"（外观、池化、统计都在那边）。
         ctx.World.Commands.SpawnProjectile(_projectileId, in at, in launch, ctx.CasterTeam);
 
-        // ② 真正的实体由命令缓冲生成：返回值是<u>已预留</u>的实体号，可以立刻被后续命令引用（J5 的预留机制）。
-        var projectile = new Game.Combat.Projectile
+        // ★ 2026-11-11（ARCH §26.5）：子弹的组件集合从「hero-1 的 Projectile + Lifetime」改为
+        //   能力组合后统一的那一套 —— DamageProfile（伤害快照）/ ProjectileMotion（运动学）/
+        //   Lifespan（寿命）/ Hurtbox（判定半径）/ SpawnTrace（谁打的）。这样它与
+        //   **契约路径**（ContentSpawner 造的子弹）挂的是**同一套**组件，命中检测只认一套口径。
+        var damageProfile = new DamageProfile
         {
-            ShooterIndex = ctx.CasterActorId,
-            ShooterGeneration = ctx.CasterEntity.Generation,
-            Team = ctx.CasterTeam,
-            Damage = damage,
-            Radius = weapon.ProjectileRadius,
-            Speed = weapon.BulletSpeed,
-            RangeMeters = weapon.RangeMeters,
+            Amount = damage,
             Critical = critical,
-            WeaponId = weapon.WeaponId,
-            DamageType = DamageType.Kinetic,
+            CriticalMultiplier = weapon.CriticalMultiplier,
+            Type = DamageType.Kinetic,
+            SourceWeaponSlot = DamageProfile.NoSourceWeapon,
+            SourceWeapon = ctx.CasterEntity,
+            Knockback = 0f,
+            // 穿透次数来自武器数据；0 = 命中即消耗（本项目当前的可玩闭环）。
+            PierceLeft = 0,
+        };
+
+        var motion = new ProjectileMotion
+        {
+            Mode = Game.Core.Content.ProjectileMotionKind.Straight,
+            BaseSpeed = weapon.BulletSpeed,
+            RangeMeters = weapon.RangeMeters,
             Traveled = 0f,
-            Spent = false,
+            Gravity = 0f,
+            HomingTurnDegrees = 0f,
+            LaunchDirection = direction,
+            Age = 0f,
+            PierceLeft = 0,
+            BounceLeft = 0,
+            ChainDepth = 0,
         };
 
         var transform = new Transform3
@@ -217,24 +241,34 @@ public sealed class FireProjectileSkill : ISkill
             Angular = Vector3.Zero,
         };
 
-        // 寿命组件：倒计时与销毁都由 ProjectileSystem 负责（不交给 LifetimeSystem），
-        // 这里只提供初值 —— 三条死法（命中/射程/寿命）必须收在同一个系统里才能保证销毁恰好一次。
-        var life = new Lifetime
+        // 寿命：倒计时由 LifespanSystem 唯一递减，到期由它写 DeathState（不再与推进系统抢同一个字段）。
+        var life = new Lifespan
         {
-            Remaining = lifetime,
-            Duration = lifetime,
+            RemainingSeconds = lifetime,
+            TotalSeconds = lifetime,
+            ExpireCause = DeathCause.Expired,
         };
+
+        var hurtbox = new Hurtbox { Radius = weapon.ProjectileRadius, Height = 0f };
 
         var team = new Team { Value = ctx.CasterTeam };
 
-        // Create<T> 只支持一个组件；多组件用 CreateDeferred（预留实体号），随后逐条 SetValue ——
-        // 两条命令按写入顺序执行，因此"创建 → 填值"的先后是确定的。
+        // 先 CreateDeferred（预留实体号），随后逐条 Set —— 命令按写入顺序执行，"创建 → 填值"先后确定。
         Entity entity = world.Commands.CreateDeferred(CreateTypes(world));
-        world.Commands.Set(entity, projectile);
+        world.Commands.Set(entity, damageProfile);
+        world.Commands.Set(entity, motion);
         world.Commands.Set(entity, transform);
         world.Commands.Set(entity, velocity);
         world.Commands.Set(entity, life);
+        world.Commands.Set(entity, hurtbox);
         world.Commands.Set(entity, team);
+        world.Commands.Set(entity, new SpawnTrace
+        {
+            Capabilities = Capability.Bullet,
+            Reason = SpawnReason.Fired,
+            SpawnStep = 0,
+            Source = ctx.CasterEntity,
+        });
     }
 
     /// <summary>
@@ -253,13 +287,17 @@ public sealed class FireProjectileSkill : ISkill
             return _bulletTypes;
         }
 
-        _bulletTypes = new System.Collections.Generic.List<ComponentType>(5) // arch-ok: 列表初始容量（与游戏数值无关），下面是 5 个组件
+        _bulletTypes = new System.Collections.Generic.List<ComponentType>(9) // arch-ok: 列表初始容量（与游戏数值无关），下面是 9 个组件
         {
-            world.Register<Game.Combat.Projectile>(),
+            world.Register<Game.Combat.DamageProfile>(),
+            world.Register<Game.Combat.ProjectileMotion>(),
             world.Register<Transform3>(),
             world.Register<Velocity>(),
-            world.Register<Lifetime>(),
+            world.Register<Game.Combat.Lifespan>(),
+            world.Register<Hurtbox>(),
             world.Register<Team>(),
+            world.Register<SpawnTrace>(),
+            world.Register<Game.Combat.ContentSlot>(),
         };
         _bulletTypesOwner = registry;
         return _bulletTypes;

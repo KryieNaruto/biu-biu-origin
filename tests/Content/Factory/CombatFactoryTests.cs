@@ -512,13 +512,23 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 
             Entity bullet = cast.LastProjectiles[0];
             Assert.IsTrue(world.IsAlive(bullet), "工厂造出的实体必须真的存在");
-            Assert.IsTrue(world.Has<ProjectileState>(bullet));
 
-            ref ProjectileState state = ref world.Get<ProjectileState>(bullet);
-            Assert.AreEqual(index.ProjectileSlotOf("bullet_pistol"), state.ContractSlot, "组件只存槽位号（J2），不存契约引用");
-            Assert.AreEqual(caster, state.Source, "链上要记得是谁射的（子弹变成怪物时怪物得认主）");
-            Assert.AreEqual(5f, state.Damage, 1e-5f, "伤害来自数据（规则4）");
-            Assert.AreEqual(1f, state.Lifetime, 1e-5f);
+            // ★ 2026-11-11（ARCH §26.5）：ProjectileState 已废弃，字段分居三处：
+            //   ContentSlot（表里哪一行）/ SpawnTrace（谁打的、按什么能力造的）/ DamageProfile（伤害快照）
+            //   + ProjectileMotion（运动学）+ Lifespan（寿命）。
+            Assert.IsTrue(world.TryGet<ContentSlot>(bullet, out ContentSlot slot), "子弹必须记录内容槽位");
+            Assert.AreEqual(index.ProjectileSlotOf("bullet_pistol"), slot.ContractSlot, "组件只存槽位号（J2），不存契约引用");
+            Assert.AreEqual(Capability.ProjectileMotion, slot.ContractKind, "槽位指向子弹表");
+
+            Assert.IsTrue(world.TryGet<SpawnTrace>(bullet, out SpawnTrace trace), "子弹必须记录产出元数据");
+            Assert.AreEqual(caster, trace.Source, "链上要记得是谁射的（子弹变成怪物时怪物得认主）");
+            Assert.AreEqual(Capability.Bullet, trace.Capabilities, "产出记录必须写明能力组合");
+
+            Assert.IsTrue(world.TryGet<DamageProfile>(bullet, out DamageProfile damage));
+            Assert.AreEqual(5f, damage.Amount, 1e-5f, "伤害来自数据（规则4）");
+
+            Assert.IsTrue(world.TryGet<Lifespan>(bullet, out Lifespan lifespan));
+            Assert.AreEqual(1f, lifespan.RemainingSeconds, 1e-5f);
 
             ref Team team = ref world.Get<Team>(bullet);
             Assert.AreEqual(TeamId.Player, team.Value, "阵营从发射者继承");
@@ -562,7 +572,9 @@ namespace BiuBiuOrigin.Tests.Content.Factory
             //   差别只在数据里 Delivery 那一列 —— C# 里没有第二个 SpawnMonster() 方法。
             Assert.IsTrue(world.IsAlive(produced));
             Assert.IsTrue(world.Has<Hurtbox>(produced), "被射出的怪物必须是一个能被命中检测看见的角色实体");
-            Assert.IsFalse(world.Has<ProjectileState>(produced), "走造人分支时不该带子弹组件");
+            // 「是不是子弹」由能力决定：角色有 IncomingDamage（能挨打），子弹没有。
+            Assert.IsTrue(world.Has<IncomingDamage>(produced), "被射出的怪物必须有受击状态（否则打上去不掉血）");
+            Assert.IsFalse(world.Has<ProjectileMotion>(produced), "走造人分支时不该带弹道运动学");
 
             ref Transform3 transform = ref world.Get<Transform3>(produced);
             Assert.AreEqual(1f, transform.Position.X, 1e-5f, "怪物出生在武器的枪口位置");
@@ -580,13 +592,8 @@ namespace BiuBiuOrigin.Tests.Content.Factory
             var (world, _, registry, factory, _) = BuildRig(index);
 
             int bombSlot = index.ProjectileSlotOf("bullet_bomb");
-            var state = new ProjectileState
-            {
-                ContractSlot = bombSlot,
-                Source = Entity.None,
-                Lifetime = 0f,
-                ChainDepth = 0,
-            };
+            // ★ 2026-11-11（§26.5）：到期派生现在只看运动学（链深）+ 来源，不再看已废弃的 ProjectileState。
+            var motion = new ProjectileMotion { ChainDepth = 0 };
 
             ProjectileContract bomb = index.GetProjectile(bombSlot)!;
             Assert.IsTrue(factory.TrySpawnDeath(
@@ -594,21 +601,24 @@ namespace BiuBiuOrigin.Tests.Content.Factory
                 position: new NVector3(3f, 0f, 4f),
                 direction: NVector3.UnitX,
                 team: TeamId.Player,
-                state: in state,
+                state: in motion,
+                source: Entity.None,
+                sourceWeapon: Entity.None,
                 produced: out Entity shard));
             world.Commands.Flush();
 
             Assert.IsTrue(world.IsAlive(shard), "到期派生出的第二段必须真的落地");
-            ref ProjectileState shardState = ref world.Get<ProjectileState>(shard);
-            Assert.AreEqual(index.ProjectileSlotOf("bullet_shard"), shardState.ContractSlot);
-            Assert.AreEqual(1, shardState.ChainDepth, "派生时必须把链深 +1，否则递归没有边界");
+            Assert.IsTrue(world.TryGet<ContentSlot>(shard, out ContentSlot shardSlot), "派生子弹必须记录内容槽位");
+            Assert.AreEqual(index.ProjectileSlotOf("bullet_shard"), shardSlot.ContractSlot);
+            Assert.IsTrue(world.TryGet<ProjectileMotion>(shard, out ProjectileMotion shardMotion));
+            Assert.AreEqual(1, shardMotion.ChainDepth, "派生时必须把链深 +1，否则递归没有边界");
 
             // 链深到顶后必须停下 —— 这条断言防的是"子弹分裂子弹"的无限递归。
-            var deepState = state;
-            deepState.ChainDepth = bomb.MaxChainDepth;
+            var deepMotion = motion;
+            deepMotion.ChainDepth = bomb.MaxChainDepth;
             Assert.IsFalse(factory.TrySpawnDeath(
                 bomb, position: NVector3.Zero, direction: NVector3.UnitX,
-                team: TeamId.Player, state: in deepState, produced: out _),
+                team: TeamId.Player, state: in deepMotion, source: Entity.None, sourceWeapon: Entity.None, produced: out _),
                 "链深达到 maxChainDepth 后必须拒绝再派生");
         }
 
@@ -617,41 +627,83 @@ namespace BiuBiuOrigin.Tests.Content.Factory
         // ─────────────────────────────────────────────────────────────
 
         [TestMethod]
-        public void ProjectileAdvance_IntegratesPosition_AndCountsExpiry()
+        public void ProjectileMotion_IntegratesPosition_AndCountsExpiry()
         {
             var index = BuildIndex();
             var (world, _, _, factory, _) = BuildRig(index);
 
             int bulletSlot = index.ProjectileSlotOf("bullet_pistol");
-            var projector = new ProjectileAdvanceSystem(index, factory);
+            var projector = new ProjectileMotionSystem(index, factory);
             var pipeline = new SystemPipeline(world);
-            pipeline.Add(projector, 0);
+            pipeline.Add(new LifespanSystem(), 0);
+            pipeline.Add(projector, 1);
 
-            Entity live = world.Create(
-                new ProjectileState { ContractSlot = bulletSlot, Lifetime = 10f },
-                new Velocity { Linear = new NVector3(2f, 0f, 0f), Angular = NVector3.Zero },
-                new Transform3 { Position = NVector3.Zero, Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One });
+            Entity live = SpawnProjectileForMotion(world, index, bulletSlot, lifetimeSeconds: 10f,
+                velocity: new NVector3(2f, 0f, 0f));
 
-            Entity dying = world.Create(
-                new ProjectileState { ContractSlot = bulletSlot, Lifetime = 0.05f },
-                new Velocity { Linear = NVector3.Zero, Angular = NVector3.Zero },
-                new Transform3 { Position = NVector3.Zero, Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One });
+            Entity dying = SpawnProjectileForMotion(world, index, bulletSlot, lifetimeSeconds: 0.05f,
+                velocity: NVector3.Zero);
 
-            // 一步 0.1s：位置 +0.2，寿命 -0.1
+            // 一步 0.1s：位置 +0.2，寿命 -0.1（寿命由 LifespanSystem 递减，推进系统只读）
+            // 一步 0.1s：位置 +0.2，寿命 -0.1（寿命由 LifespanSystem 递减，推进系统只读）
             pipeline.ExecuteGroup(UpdateGroup.FixedUpdate, 0.1f);
+            world.Commands.Flush();
 
             ref Transform3 transform = ref world.Get<Transform3>(live);
             Assert.AreEqual(0.2f, transform.Position.X, 1e-5f, "位置必须按 速度 × dt 积分");
-            Assert.AreEqual(9.9f, world.Get<ProjectileState>(live).Lifetime, 1e-5f);
+            Assert.AreEqual(9.9f, world.Get<Lifespan>(live).RemainingSeconds, 1e-5f);
 
-            Assert.AreEqual(2, projector.AdvancedLastFrame);
-            Assert.AreEqual(1, projector.ExpiredLastFrame, "寿命归零的那颗必须被记为到期");
+            Assert.AreEqual(2, projector.AdvancedLastFrame, "两颗子弹本步都应被推进");
             Assert.AreEqual(0, projector.DroppedPending, "本轮到期行为是 None，不该有任何投递丢弃");
 
-            // 再推一步：dying 的寿命已经负了，仍然只会计一次"到期"（不是每帧重复计）。
+            // dying 初始寿命 0.05 < dt(0.1)：本步 LifespanSystem 先减到 -0.05，
+            // 推进系统随后读到 RemainingSeconds <= 0 ⇒ 判定到期。
+            // 帧顺序就是语义：**先递减、后判定**（与 ARCH §26.4 的 IncomingDamage→HitDetection 同理）。
+            Assert.AreEqual(1, projector.ExpiredLastFrame, "寿命归零的那颗必须被记为到期");
+            Assert.IsTrue(world.Get<DeathState>(dying).IsDead, "寿命归零必须判定死亡");
+
+            // 再推两步：dying 已经死了，不再被推进，也不会重复计到期。
             pipeline.ExecuteGroup(UpdateGroup.FixedUpdate, 0.1f);
-            Assert.AreEqual(1, projector.ExpiredLastFrame, "同一颗子弹不会重复计到期");
-            Assert.AreEqual(2, projector.TotalAdvanced / 2, "两步 × 两颗 = 4 次推进");
+            world.Commands.Flush();
+            pipeline.ExecuteGroup(UpdateGroup.FixedUpdate, 0.1f);
+            world.Commands.Flush();
+            Assert.AreEqual(0, projector.ExpiredLastFrame, "已死子弹不会重复计到期");
+            // 第一个 0.1s 时两颗都还活着（被推进 2 次）；此后 dying 已死，只有 live 继续被推进。
+            Assert.AreEqual(4, projector.TotalAdvanced, "2 次（第一步两颗）+ 1 次 + 1 次（后两步只剩活的那颗）");
+        }
+
+        /// <summary>
+        /// 造一颗参与推进的子弹：运动学 + 速度 + 位置 + 寿命 + 内容槽位 + 死亡初值。
+        /// <para>内核 <c>Create</c> 只到 3 元泛型，其余在这里补齐（Flush 之前仍是同一次提交窗口）。</para>
+        /// </summary>
+        private static Entity SpawnProjectileForMotion(
+            World world, ContentIndex index, int projectileSlot, float lifetimeSeconds, NVector3 velocity)
+        {
+            ProjectileContract contract = index.GetProjectile(projectileSlot)!;
+            Entity bullet = world.Create(
+                new ProjectileMotion
+                {
+                    Mode = contract.Motion,
+                    BaseSpeed = contract.Speed.IsEmpty ? 0f : 1f,
+                    LaunchDirection = NVector3.UnitX,
+                },
+                new Velocity { Linear = velocity, Angular = NVector3.Zero },
+                new Transform3 { Position = NVector3.Zero, Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One });
+            world.Set(bullet, new Lifespan
+            {
+                RemainingSeconds = lifetimeSeconds,
+                TotalSeconds = lifetimeSeconds,
+                ExpireCause = DeathCause.Expired,
+            });
+            world.Set(bullet, new ContentSlot
+            {
+                ObjectSlot = ContentSlot.NoSlot,
+                ContractSlot = projectileSlot,
+                ContractKind = Capability.ProjectileMotion,
+            });
+            world.Set(bullet, DeathResolution.Alive(bullet));
+            world.Commands.Flush();
+            return bullet;
         }
 
         // ─────────────────────────────────────────────────────────────

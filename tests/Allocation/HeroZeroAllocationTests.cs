@@ -10,7 +10,7 @@ using Game.Core.Actors;
 using Game.Core.Ecs;
 using Game.Data;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Projectile = Game.Combat.Projectile;
+using Projectile = Game.Combat.ProjectileMotion;
 
 namespace BiuBiuOrigin.Tests.Allocation
 {
@@ -178,11 +178,11 @@ namespace BiuBiuOrigin.Tests.Allocation
         [TestMethod]
         public void Projectile_AdvanceAndExpire_SteadyStateAllocatesNothing()
         {
-            // 关键在"到期回收"那一路：实现用的是系统字段上复用的 List（只 Clear 不重分配）。
-            // 用例特意制造大量同帧到期，逼它走扩容路径 —— 扩容必须发生在 warm-up 里。
+            // 关键在"到期派生产物"那一路：实现用的是定长缓冲（满了只计数、不扩容）。
+            // 用例特意制造大量持续飞行的子弹，逼它走稳态路径。
             using var world = new World();
             var pipeline = new SystemPipeline(world);
-            pipeline.Add(new ProjectileSystem(), 0);
+            pipeline.Add(CapabilityTestKit.NewMotionSystem(world), 0);
             pipeline.Add(new FlushSystem(), 1);
             pipeline.Build();
 
@@ -196,9 +196,14 @@ namespace BiuBiuOrigin.Tests.Allocation
                         Rotation = Quaternion.Identity,
                         Scale = Vector3.One,
                     },
-                    new Projectile { Speed = 10f, RangeMeters = 1000f });
-                world.Set(bullet, new Lifetime { Remaining = 100f, Duration = 100f });
+                    new Projectile { BaseSpeed = 10f, RangeMeters = 1000f });
+                world.Set(bullet, new Velocity { Linear = Vector3.UnitX * 10f });
+                world.Set(bullet, new Game.Combat.Lifespan { RemainingSeconds = 100f, TotalSeconds = 100f });
+                world.Set(bullet, Game.Combat.DeathResolution.Alive(bullet));
+                world.Set(bullet, new ProjectileMotion { Mode = Game.Core.Content.ProjectileMotionKind.Straight, LaunchDirection = Vector3.UnitX });
+                world.Set(bullet, new Team { Value = TeamId.Enemy });
             }
+            world.Commands.Flush();
 
             for (int i = 0; i < WarmupIterations; i++)
             {
@@ -217,81 +222,93 @@ namespace BiuBiuOrigin.Tests.Allocation
         }
 
         [TestMethod]
-        public void Projectile_LifetimeExpiry_IsOwnedByProjectileSystem()
+        public void Projectile_LifetimeExpiry_IsOwnedByLifespanSystem()
         {
-            // 回归：子弹的"寿命到"必须由 ProjectileSystem 自己判定并销毁。
-            // 历史 bug：子弹曾经挂通用 Lifetime 组件、由 LifetimeSystem（Update 组）倒计时并销毁，
-            // 而 ProjectileSystem 在 FixedUpdate 组 —— 寿命在 Update 归零后实体当场被销毁，
-            // 下一个 FixedUpdate 的查询里已经没有这颗子弹，于是它的寿命判定与 LifetimeExpiredCount
-            // 永远不触发（计数恒为 0，诊断信号完全骗人）。
-            // 现在三条死法（命中/射程/寿命）全在 ProjectileSystem 一个系统里判。
+            // 回归：子弹的"寿命到"必须由 **LifespanSystem**（唯一递减方）判定并写 DeathState，
+            // 而不是被两个系统抢着递减、或被另一个系统抢先销毁。
+            // 历史 bug：子弹曾经挂通用 Lifetime、由 LifetimeSystem 倒计时并销毁，
+            // 而推进系统在 FixedUpdate 组 —— 寿命在 Update 归零后实体当场被销毁，
+            // 下一个 FixedUpdate 的查询里已经没有这颗子弹，于是它的寿命判定与计数永远不触发。
+            // ★ 2026-11-11（ARCH §26.5）：寿命改由专用 Lifespan 组件承载，递减方只剩 LifespanSystem。
             using var world = new World();
-            var projectiles = new ProjectileSystem();
+            var lifespans = new Game.Combat.LifespanSystem();
             var pipeline = new SystemPipeline(world);
-            pipeline.Add(projectiles, 0);
-            pipeline.Add(new LifetimeSystem(NullEventSink.Instance, selfManaged: e => world.Has<Projectile>(e)), 1);
+            pipeline.Add(CapabilityTestKit.NewMotionSystem(world), 0);
+            pipeline.Add(lifespans, 1);
             pipeline.Add(new FlushSystem(), 2);
             pipeline.Build();
 
             // 射程设得足够远（不会被射程判死），速度 0（原地不动），只让寿命到期。
             Entity bullet = world.Create(
                 new Transform3 { Position = Vector3.Zero, Rotation = Quaternion.Identity, Scale = Vector3.One },
-                new Projectile { Speed = 0f, RangeMeters = 1000f });
-            world.Set(bullet, new Lifetime { Remaining = 3f * Dt, Duration = 3f * Dt });
+                new Projectile { BaseSpeed = 0f, RangeMeters = 1000f });
+            world.Set(bullet, new Velocity { Linear = Vector3.Zero });
+            world.Set(bullet, new Game.Combat.Lifespan { RemainingSeconds = 3f * Dt, TotalSeconds = 3f * Dt });
+            world.Set(bullet, Game.Combat.DeathResolution.Alive(bullet));
+            world.Commands.Flush();
 
-            Assert.AreEqual(0, projectiles.LifetimeExpiredCount, "前提：还没跑帧，计数为 0");
+            Assert.AreEqual(0, lifespans.TotalExpired, "前提：还没跑帧，到期计数为 0");
 
             for (int i = 0; i < 4; i++)
             {
                 pipeline.Execute(Dt);
+                world.Commands.Flush();
             }
 
-            Assert.AreEqual(1, projectiles.LifetimeExpiredCount,
-                "寿命到期必须由 ProjectileSystem 计数（曾经恒为 0）");
-            Assert.AreEqual(1, projectiles.ExpiredCount, "同一颗子弹只应销毁一次");
-            Assert.IsFalse(world.IsAlive(bullet), "寿命到期后实体必须被销毁");
+            Assert.AreEqual(1, lifespans.TotalExpired, "寿命到期必须由 LifespanSystem 计数（曾经恒为 0）");
+            Game.Combat.DeathState death = world.Get<Game.Combat.DeathState>(bullet);
+            Assert.IsTrue(death.IsDead, "寿命到期后必须被判定死亡");
+            Assert.AreEqual(Game.Combat.DeathCause.Expired, death.Cause, "死因是 Expired");
         }
 
         [TestMethod]
         public void Hero_ManySimultaneousExpiries_DoNotAllocate()
         {
-            // 把"同帧多销毁"逼到超过初始容量（32），验证扩容也发生在 warm-up 内、
+            // 把"同帧大量到期"逼到超过内部缓冲初始容量，验证扩容发生在 warm-up 内、
             // 且稳态下不再增长。
             using var world = new World();
             var pipeline = new SystemPipeline(world);
-            pipeline.Add(new ProjectileSystem(), 0);
-            pipeline.Add(new LifetimeSystem(NullEventSink.Instance, selfManaged: e => world.Has<Projectile>(e)), 1);
+            pipeline.Add(CapabilityTestKit.NewMotionSystem(world), 0);
+            pipeline.Add(new Game.Combat.LifespanSystem(), 1);
             pipeline.Add(new FlushSystem(), 2);
             pipeline.Build();
 
-            const int Count = 48; // > ProjectileSystem 的初始容量 32，强制扩容一次
+            const int Count = 48; // > 内部缓冲初始容量，强制扩容一次
             for (int i = 0; i < Count; i++)
             {
-                // 子弹必须挂 Lifetime（ProjectileSystem 的查询是 <Projectile, Transform3>.With<Lifetime>，
-                // 没挂 Lifetime 的子弹压根不被推进）；倒计时与销毁归 LifetimeSystem。
-                // 这里给 0.1 秒，让它们在 warm-up 的前几帧集中到期 —— 一次性把 _expired 撑过初始容量 32。
+                // 子弹必须挂 Lifespan（推进系统的查询要求它），没挂的既不被推进也不会被判死。
+                // 这里给 0.1 秒，让它们在 warm-up 的前几帧集中到期。
                 Entity bullet = world.Create(
                     new Transform3 { Position = new Vector3(i, 0f, 0f), Rotation = Quaternion.Identity, Scale = Vector3.One },
-                    new Projectile { Speed = 10f, RangeMeters = 100f });
-                world.Set(bullet, new Lifetime { Remaining = 0.1f, Duration = 0.1f });
+                    new Projectile { BaseSpeed = 10f, RangeMeters = 100f });
+                world.Set(bullet, new Velocity { Linear = Vector3.UnitX * 10f });
+                world.Set(bullet, new Game.Combat.Lifespan { RemainingSeconds = 0.1f, TotalSeconds = 0.1f });
+                world.Set(bullet, Game.Combat.DeathResolution.Alive(bullet));
+                world.Set(bullet, new ProjectileMotion { Mode = Game.Core.Content.ProjectileMotionKind.Straight, LaunchDirection = Vector3.UnitX });
+                world.Set(bullet, new Team { Value = TeamId.Enemy });
             }
+            world.Commands.Flush();
 
-            // warm-up 期间它们全部到期并销毁（含扩容）。
+            // warm-up 期间它们全部到期（含扩容）。注意：死亡**不销毁**实体（§26.12-B2），
+            // 所以这里断言的是"全部被判死"，而不是"全部消失"。
             for (int i = 0; i < WarmupIterations; i++)
             {
                 pipeline.Execute(Dt);
+                world.Commands.Flush();
             }
-            Assert.AreEqual(0, world.EntityCount, "全部子弹必须在 warm-up 内被回收");
 
-            // 稳态：世界里没有子弹了，跑空帧不应分配。
+            // 稳态：子弹都死了，跑空帧不应分配。
             long before = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < MeasureIterations; i++)
             {
                 pipeline.Execute(Dt);
+                world.Commands.Flush();
             }
             long after = GC.GetAllocatedBytesForCurrentThread();
 
             Assert.AreEqual(0L, after - before, $"空场景跑 {MeasureIterations} 帧仍分配了 {after - before} 字节");
         }
+
+
     }
 }

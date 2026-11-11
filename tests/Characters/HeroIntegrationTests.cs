@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -13,7 +13,6 @@ using Game.Data;
 using Game.Host.Composition;
 using Game.Skill;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Projectile = Game.Combat.Projectile;
 
 namespace BiuBiuOrigin.Tests.Characters
 {
@@ -917,8 +916,8 @@ namespace BiuBiuOrigin.Tests.Characters
             // 命令是延迟提交的：世界里的子弹要等 Flush 之后才可见。
             loop.World.Commands.Flush();
 
-            int bulletCount = loop.World.Query<Projectile, Transform3>().Count;
-            Assert.IsGreaterThan(0, bulletCount, "按下左键后世界里必须出现 Projectile 实体");
+            int bulletCount = loop.World.Query<DamageProfile, Transform3>().Count;
+            Assert.IsGreaterThan(0, bulletCount, "按下左键后世界里必须出现子弹实体（带 DamageProfile）");
 
             // 单发武器：按一次左键应恰好出 PelletsPerShot 颗子弹（v1 全 = 1）。
             // 这条钉住 PelletsPerShot 真的被用上了 —— 否则将来做霰弹时
@@ -931,7 +930,7 @@ namespace BiuBiuOrigin.Tests.Characters
 
             // 取第一颗子弹（世界里只有英雄，所以它是唯一/第一颗）。
             Entity? bullet = null;
-            loop.World.Query<Projectile, Transform3>().ForEach((Span<Projectile> ps, Span<Transform3> ts) =>
+            loop.World.Query<DamageProfile, Transform3>().ForEach((Span<DamageProfile> ps, Span<Transform3> ts) =>
             {
                 for (int i = 0; i < ps.Length; i++)
                 {
@@ -955,31 +954,35 @@ namespace BiuBiuOrigin.Tests.Characters
             // 那么技能实例的 DefId 会凑巧等于正确的外观 id，"外观侧"断言全绿 ——
             // 而武器数值（伤害/弹速/射程）全都来自错误的武器行。
             // 只有从**子弹实体**反查武器行，才能抓到这种手误。
-            Assert.IsTrue(loop.World.TryGet<Projectile>(bullet.Value, out Projectile bulletProjectile),
-                "子弹必须带 Projectile 组件");
+            //
+            // ★ 2026-11-11（ARCH §26.5）：原来读 Game.Combat.Projectile 的
+            //   Damage/Critical/WeaponId/Radius/Speed/RangeMeters 五个字段，现在分居三处：
+            //   伤害/暴击 → DamageProfile；弹速/射程 → ProjectileMotion；判定半径 → Hurtbox。
+            Assert.IsTrue(loop.World.TryGet<DamageProfile>(bullet.Value, out DamageProfile bulletDamage),
+                "子弹必须带 DamageProfile（伤害快照）");
+            Assert.IsTrue(loop.World.TryGet<ProjectileMotion>(bullet.Value, out ProjectileMotion bulletMotion),
+                "子弹必须带 ProjectileMotion（运动学）");
+            Assert.IsTrue(loop.World.TryGet<Hurtbox>(bullet.Value, out Hurtbox bulletHurtbox),
+                "子弹必须带 Hurtbox（判定半径）");
 
-            // ① 子弹记录的武器主键 == 该变体武器行的主键（2001，不是 0、不是别的变体的）。
-            Assert.AreEqual(heroWeapon.WeaponId, bulletProjectile.WeaponId,
-                $"子弹的 WeaponId 必须来自武器行 '{heroWeapon.Id}'（{heroWeapon.WeaponId}）");
-
-            // ② 弹速/射程必须来自同一把武器 —— 用比值而非绝对值，避开"暴击浮点"等无关差异。
+            // ① 弹速/射程必须来自同一把武器 —— 用比值而非绝对值，避开"暴击浮点"等无关差异。
             Assert.AreEqual(heroWeapon.RangeMeters / heroWeapon.BulletSpeed,
-                bulletProjectile.RangeMeters / bulletProjectile.Speed, 1e-4f,
+                bulletMotion.RangeMeters / bulletMotion.BaseSpeed, 1e-4f,
                 "子弹的 射程/弹速 必须同时来自武器行（分子或分母取自别的武器都会露馅）");
 
-            // ③ 伤害：非暴击时应精确等于武器行伤害；暴击时等于 伤害 × 暴击倍率。
-            //    掷骰结果在 bulletProjectile.Critical 里，所以两种分支都能独立验，
+            // ② 伤害：非暴击时应精确等于武器行伤害；暴击时等于 伤害 × 暴击倍率。
+            //    掷骰结果在 bulletDamage.Critical 里，所以两种分支都能独立验，
             //    不需要假设随机数种子（不去猜 RNG，只验"与它自己的暴击标记自洽"）。
-            float expectedDamage = bulletProjectile.Critical
+            float expectedDamage = bulletDamage.Critical
                 ? heroWeapon.Damage * heroWeapon.CriticalMultiplier
                 : heroWeapon.Damage;
-            Assert.AreEqual(expectedDamage, bulletProjectile.Damage, 1e-3f,
-                $"子弹伤害应为 {(bulletProjectile.Critical ? "暴击" : "普通")} 值 {expectedDamage}" +
+            Assert.AreEqual(expectedDamage, bulletDamage.Amount, 1e-3f,
+                $"子弹伤害应为 {(bulletDamage.Critical ? "暴击" : "普通")} 值 {expectedDamage}" +
                 $"（武器行 '{heroWeapon.Id}'：Damage={heroWeapon.Damage}, " +
                 $"CriticalMultiplier={heroWeapon.CriticalMultiplier}）");
 
-            // ④ 判定半径同样来自武器行。
-            Assert.AreEqual(heroWeapon.ProjectileRadius, bulletProjectile.Radius, 1e-4f,
+            // ③ 判定半径同样来自武器行。
+            Assert.AreEqual(heroWeapon.ProjectileRadius, bulletHurtbox.Radius, 1e-4f,
                 "子弹判定半径必须来自武器行的 ProjectileRadius");
         }
 

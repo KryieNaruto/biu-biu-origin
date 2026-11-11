@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using System;
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿using System;
 using Godot;
 using Game.Actor;
 using Game.Combat;
@@ -549,12 +549,16 @@ public partial class TrainingRoomScene : Node3D
             : _world.Get<Transform3>(dummy).Position;
         float radiusSquared = DummyHitRadiusMeters * DummyHitRadiusMeters;
 
-        Query projectiles = _world.Query<Projectile, Transform3>();
-        projectiles.ForEach<Projectile, Transform3>((Span<Projectile> ps, Span<Transform3> ts) =>
+        // ★ 2026-11-11（ARCH §26.5）：子弹的唯一真源从 Game.Combat.Projectile 改为
+        //   DamageProfile（+ ProjectileMotion 表示"这是一颗会飞的产物"）。旧组件已废弃。
+        Query projectiles = _world.Query<DamageProfile, ProjectileMotion, Transform3>();
+        projectiles.ForEach<DamageProfile, ProjectileMotion, Transform3>((Span<DamageProfile> ps, Span<ProjectileMotion> ms, Span<Transform3> ts) =>
         {
             for (int i = 0; i < ps.Length; i++)
             {
-                if (ps[i].Team != TeamId.Player)
+                _ = ms;
+                // 阵营要读 Team 组件（旧组件的 Team 字段已迁出）。
+                if (!_world.TryGet(ps[i].Owner, out Team bulletTeam) || bulletTeam.Value != TeamId.Player)
                 {
                     continue;
                 }

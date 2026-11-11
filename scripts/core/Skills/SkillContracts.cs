@@ -248,4 +248,16 @@ public enum SkillCastFailure : byte
 
     /// <summary>状态禁止（死亡、眩晕、夺舍中）。</summary>
     Forbidden = 5,
+
+    /// <summary>
+    /// 本次攻击是**近战**（武器行没有抛射物），不产生子弹。
+    /// <para>
+    /// <b>为什么它是一个显式的失败原因，而不是"打不出来"</b>：搬迁前近战武器靠 <c>BulletSpeed == 0</c>
+    /// 兼做"没有子弹"，于是 <c>FireProjectileSkill</c> 抛 <see cref="TargetInvalid"/> ——
+    /// 近战怪的左键**永远失败、冷却不起、也没有任何命中**，而日志里看起来只是"目标无效"。
+    /// 用 0 兼做两种含义正是规则5 §3.4.2 明令禁止的写法（红线 15）：现在「近战」=
+    /// 武器行上 <c>ProjectileRef</c> 为空这一**显式取值**，弹速只表示弹速。
+    /// </para>
+    /// </summary>
+    WeaponIsMelee = 6,
 }

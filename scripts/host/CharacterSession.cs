@@ -69,7 +69,9 @@ public sealed class CharacterSession : IDisposable
     private SessionSkillContext? _skillContext;
     private ImpactEventSystem? _impacts;
     private HitDetectionSystem? _hitDetection;
-    private ProjectileSystem? _projectileSystem;
+    private IncomingDamageSystem? _incomingDamage;
+    private DamageResolutionSystem? _damageResolution;
+    private LifespanSystem? _lifespan;
     private DashSystem? _dashSystem;
     private MoveAimSystem? _moveAim;
     private AimAtCursorSystem? _aimAtCursor;
@@ -393,24 +395,32 @@ public sealed class CharacterSession : IDisposable
             pipeline.AddModule(CharacterModules.Aim, _aimAtCursor);
         }
 
-        // ⑤ 射击：推进 / 命中检测 / 命中事件三件套一起上，缺一不可。
-        //    注意：推进用的是 ProjectileSystem（hero-1），不是 main 的 ProjectileAdvanceSystem ——
-        //    后者按契约只管"飞"，碰撞/伤害刻意不做；本项目当前的可玩闭环需要"会飞的子弹也能打中并结算"，
-        //    所以由 ProjectileSystem 独占推进 + 三条死法（命中 / 射程 / 寿命）。
-        //    两者**不能同时注册**，否则同一颗子弹被推进两次（速度翻倍、射程判断提前）。
-        //    若将来切到契约路线：删掉 ProjectileSystem，并把命中检测接到 ProjectileAdvanceSystem 的到期产物上。
+        // ⑤ 射击闭环：推进 / 受击窗口 / 命中检测 / 伤害结算 / 命中表现 五件套，缺一不可。
+        //    ★ 2026-11-11（ARCH §26.5）：这里原先是**两条推进管线**里的一条 —— hero-1 的 ProjectileSystem
+        //    读 Game.Combat.Projectile，而契约式的 ProjectileAdvanceSystem 读 ProjectileState；
+        //    生产跑一条、契约测试跑另一条，同一颗子弹若两个系统都注册就被推进两次（速度翻倍）。
+        //    现在只剩 ProjectileMotionSystem 一条，且它读的是能力组合后统一的那套组件。
+        //    ★ 帧内顺序（§26.4）：IncomingDamage（递减无敌帧/闪白）→ HitDetection（几何）→ DamageResolution（扣血置死）。
+        //    ImpactEventSystem 在 Update 组，是 HitBuffer 的最后一个消费者，由它负责清空。
         if (modules.Contains(CharacterModules.Fire))
         {
-            _projectileSystem = new ProjectileSystem();
             HitBuffer hits = new HitBuffer();
+            _incomingDamage = new IncomingDamageSystem();
             _hitDetection = new HitDetectionSystem(hits);
+            _damageResolution = new DamageResolutionSystem(hits, _eventSink, _statReader);
             _impacts = new ImpactEventSystem(hits, _eventSink, _skillContext, new ImpactSettings(string.Empty));
             pipeline.AddModule(
                 CharacterModules.Fire,
-                _projectileSystem,
+                _incomingDamage,
                 _hitDetection,
+                _damageResolution,
                 _impacts);
         }
+
+        // ⑤b 寿命：Lifespan 的唯一递减方（子弹射程到期 / 特效播完都靠它置死）。
+        //     **无条件注册**（与 DashSystem 同理）：没有 Lifespan 组件的世界它纯空转。
+        _lifespan = new LifespanSystem();
+        pipeline.AddModule(CharacterModules.Fire, _lifespan);
 
         // ⑤ 冲刺：把 DashState 翻译成 Velocity。
         //    **无条件注册**，不挂 CharacterModules：DashSystem 只在实体身上真有 DashState 时才做事

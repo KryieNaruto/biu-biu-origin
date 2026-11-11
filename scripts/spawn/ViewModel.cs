@@ -54,13 +54,19 @@ public static class ViewModel
         // 每个组件都走 world.Register<T>()：它会返回（或首次注册）该类型的 ComponentType。
         // 显式逐个列出而不是反射扫描，是为了让「子弹到底有哪些组件」在 Code Review 时一眼可见
         // （ECS.md §4.1：组件组合即实体身份声明，必须显式）。
+        //
+        // ★ 2026-11-11（ARCH §26.5）：与 FireProjectileSkill 产出的子弹**逐项一致**——
+        //   伤害快照 / 运动学 / 判定形状 / 寿命 / 产出记录。旧的 Game.Combat.Projectile 已废弃。
         return new[]
         {
-            world.Register<Projectile>(),
+            world.Register<DamageProfile>(),
+            world.Register<ProjectileMotion>(),
+            world.Register<Hurtbox>(),
             world.Register<Transform3>(),
             world.Register<Velocity>(),
-            world.Register<Lifetime>(),
+            world.Register<Lifespan>(),
             world.Register<Team>(),
+            world.Register<SpawnTrace>(),
         };
     }
 }

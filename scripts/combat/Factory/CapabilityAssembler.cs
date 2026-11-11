@@ -83,6 +83,16 @@ public struct SpawnInit
     public StatLayerSlots Stats;
 
     /// <summary>
+    /// **谁造了它**（写进 <see cref="SpawnTrace.Source"/>）：子弹 = 射手，特效 = 触发者，
+    /// 关卡摆放 = <see cref="Entity.None"/>。
+    /// <para>
+    /// <b>为什么要在初值里单列</b>：<see cref="DamageProfile.SourceWeapon"/> 是**武器实体**（给"子弹继承武器属性"用），
+    /// 与"谁扣的扳机"是两回事。混用会让击杀归属与追踪弹的圆心同时错位，且不报错。
+    /// </para>
+    /// </summary>
+    public Entity Source;
+
+    /// <summary>
     /// 造一个只带位置/阵营/外观的最小初值（<c>Transform3.Scale = One</c> 已处理好）。
     /// <para>为什么提供它：绝大多数调用点只关心"在哪、谁的、长什么样"，剩下的由装配器补哨兵。</para>
     /// </summary>
@@ -395,11 +405,25 @@ public sealed class CapabilityAssembler
     /// <para>为什么用 <see cref="SpawnReason"/> 而不是让调用方自己传：来源与原因是同一件事的两面，
     /// 分两个参数传必然出现"原因是 Fired 但来源是空的"这种自相矛盾的记录。</para>
     /// </summary>
-    private static Entity ResolveSource(SpawnReason reason, in SpawnInit init) => reason switch
+    /// <summary>
+    /// 产出记录的"来源"字段：优先取初值里显式给的来源（<see cref="SpawnInit.Source"/>），
+    /// 没给时退回发射者武器。
+    /// <para>
+    /// <b>为什么要有显式的 <see cref="SpawnInit.Source"/></b>：开火方才知道"这一发是谁打的"，
+    /// 而 <c>DamageProfile.SourceWeapon</c> 是**武器实体**（子弹继承武器属性用），不是射手。
+    /// 曾经把两者混用，导致子弹的 <c>SpawnTrace.Source</c> 指向武器而不是人 ——
+    /// 表现是"击杀归属错"与"追踪弹绕错圆心"，而且两者都不报错。
+    /// </para>
+    /// </summary>
+    private static Entity ResolveSource(SpawnReason reason, in SpawnInit init)
     {
-        SpawnReason.Fired or SpawnReason.Expired or SpawnReason.Derived => init.Damage.SourceWeapon,
-        _ => Entity.None,
-    };
+        _ = reason;
+        if (!init.Source.IsNone)
+        {
+            return init.Source;
+        }
+        return init.Damage.SourceWeapon;
+    }
 
     private void Reject(Capability capabilities, string reason)
     {
@@ -431,13 +455,14 @@ public sealed class CapabilityAssembler
             }
         }
 
-        // ② 组合位求并集：为**每条组合**（单原子位 + 全部组合位 + 可能的外部组合）编译出组件表。
-        var combos = new List<Capability>();
-        for (int bit = 0; bit < CapabilityExtensions.UsedBitCount; bit++)
-        {
-            combos.Add((Capability)(1u << bit));
-        }
-        combos.AddRange(CompositeCapabilities());
+        // ② 组合位求并集：为**每条真实可用的组合**编译出组件表。
+        //
+        // ★ 只编译"闭合过的完整组合"（组合位常量 + 最常见的两处并集），**不**为裸原子位单独编表。
+        //   原因：单个原子位（例如只有 Mover）本来就**不是一个可用的实体形状** ——
+        //   「有速度没有位置」正是 Requirements 要拦的东西。若把裸原子位也当成一种可造的组合，
+        //   审计会把自己声明的"必需伴随"全判成违规（搬迁时实测炸出 17 条），
+        //   而真正的意图是"不许把这种残缺组合交给我造"。
+        var combos = new List<Capability>(CompositeCapabilities());
 
         compiled = new Dictionary<Capability, ComponentType[]>(combos.Count);
         var scratch = new List<Capability>(CapabilityExtensions.UsedBitCount);
@@ -507,8 +532,11 @@ public sealed class CapabilityAssembler
         // 最常见的两处组合：会开火的角色（怪物持枪）、会开火的子弹（武器射子弹）。
         Capability.Actor | Capability.Firers,
         Capability.Actor | Capability.Firers | Capability.MuzzleLaunch,
-        Capability.Bullet | Capability.IncomingDamage,
         Capability.Armament | Capability.MuzzleLaunch,
+        // 刻意**不**登记 Bullet|IncomingDamage：「能挨打的子弹」（弹幕对撞）还要求给子弹补 HitVolume 位，
+        // 而 §26.2.2 把"子弹带 Hurtbox 组件但不带 HitVolume 位"定为已知债务。
+        // 真要做弹幕对撞，正确做法是加一条 `Bullet | IncomingDamage | HitVolume` 并同时改命中检测的查询口径 ——
+        // 那是**一个新能力**（§26.3⑤：1 位 + 1 行），不是在这里悄悄放开。
         Capability.None,
     };
 
