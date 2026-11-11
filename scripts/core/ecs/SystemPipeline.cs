@@ -403,6 +403,10 @@ public sealed class SystemPipeline
 
     /// <summary>
     /// 拓扑排序（注册期调用一次，可重复调用）。之后 <see cref="Execute"/> 无任何排序开销。
+    /// <para>
+    /// <b>★ 2026-11-11 在这里补上「所有系统统一初始化」</b>（见 <see cref="_initialized"/> 的注释）：
+    /// 初始化时机是契约，不能等到「哪个系统先被执行」才各自触发。
+    /// </para>
     /// </summary>
     public void Build()
     {
@@ -425,6 +429,31 @@ public sealed class SystemPipeline
             _groupEnd[g] = Math.Min(_groupEnd[g], filled);
         }
         _built = true;
+        InitializeAll();
+    }
+
+    /// <summary>
+    /// 统一的「建 Query」时机：<see cref="Build"/> 末尾对**全部**已注册系统调一次
+    /// <see cref="SystemBase.EnsureInitialized"/>（幂等，之后再调不重复）。
+    /// <para>
+    /// <b>为什么必须在这里，而不是留在 <see cref="Execute"/> 里懒初始化</b>：懒初始化会让
+    /// 「查询是什么时候建的」取决于「这个系统第一次被执行是哪一帧」，而建查询那一刻的
+    /// <b>原型表快照</b>会参与匹配。同一份装配代码，在宿主里（原型早在 <c>Build</c> 之前就存在）
+    /// 一切正常，换到别的装配顺序就会静默漏实体 —— 这正是 <c>IncomingDamageSystem</c> 在
+    /// 受击链台架上「一个实体都没匹配到、然后在 <c>Advance</c> 里空引用」的真因。
+    /// 初始化时机必须与执行顺序解耦：<b>先全部建好，再开始跑帧</b>。
+    /// </para>
+    /// <para>
+    /// 已经在 <see cref="Execute"/> 里被懒初始化过的系统不受影响（<c>_initialized</c> 已置位）——
+    /// 这条改动只把时机提前，不改变任何系统的初始化内容。
+    /// </para>
+    /// </summary>
+    public void InitializeAll()
+    {
+        for (int i = 0; i < _entries.Count; i++)
+        {
+            _entries[i].System.EnsureInitialized();
+        }
     }
 
     /// <summary>一帧执行：按排序结果逐个调用 <see cref="SystemBase.Tick"/>。</summary>

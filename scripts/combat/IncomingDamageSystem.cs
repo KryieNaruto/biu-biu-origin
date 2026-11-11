@@ -33,7 +33,7 @@ public sealed class IncomingDamageSystem : SystemBase
     private float _deltaTime;
 
     /// <summary>遍历执行器（构造期装箱一次；每帧 new struct 传参会被装箱）。</summary>
-    private readonly ISpanAction<IncomingDamage> _tick;
+    private readonly IncomingTick _tick;
 
     /// <summary>上一次执行推进过的受击体数。</summary>
     public int AdvancedLastFrame { get; private set; }
@@ -142,16 +142,29 @@ public sealed class IncomingDamageSystem : SystemBase
         }
         push /= System.MathF.Sqrt(lengthSquared);
 
-        // 抗性 0 = 完全免疫，1 = 完整承受（数据给；缺省 0 = 不承受，这是安全方向：
-        // "忘了配"应该表现为"推不动"，而不是"被推飞"）。
-        float resisted = profile.Knockback * incoming.KnockbackResistance;
+        // ★ 语义（2026-11-11 captain 裁定，唯一口径）：KnockbackResistance 是**抵抗比例**，
+        //   0 = 完整承受（打一下就飞），1 = 完全免疫（推不动）。所以这里是 (1 - res)。
+        //
+        //   搬迁前这里写的是 `push * incoming.KnockbackResistance`，把同一个字段当**承受系数**用，
+        //   与字段名（Resistance）、与官方组件注释（"0 = 完全不受击退"）方向相反。
+        //   之所以一直没被发现：真表里配给击退抗性的 ArmorFlat 零配置 ⇒ 恒 0 ⇒ 恒不挨推，
+        //   "永远推不动"这个错误表现看起来像"还没做这个功能"。
+        //
+        //   缺配置怎么办：不再回退 ArmorFlat（留一条"没配就借护甲"的退路 = 给下次踩坑留门）。
+        //   数值包由校验器保证成组存在（HurtInvulnTime / HitFlashDuration / KnockbackResist 三个要么都有要么都没有）。
+        float resisted = 1f - incoming.KnockbackResistance;
         if (resisted <= 0f)
+        {
+            return;
+        }
+        float knockbackStrength = profile.Knockback * resisted;
+        if (knockbackStrength <= 0f)
         {
             return;
         }
 
         // 击退写成**速度**而不是位移：移动系统下一帧按 dt 积分，穿模与地形限制仍归移动层。
-        velocity.Linear += push * resisted;
+        velocity.Linear += push * knockbackStrength;
         World.Set(owner, velocity);
         KnockbacksLastFrame++;
     }

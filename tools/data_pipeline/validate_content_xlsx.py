@@ -247,6 +247,12 @@ STAT_ID_VALUES: "dict[str, int]" = {
     "DashSpeedMul": 1055, "DashDuration": 1056,
     # [1058..] AI 感知号段（t4 怪物持枪射击构型，与 StatId.cs 1058~1060 逐项一致）
     "AiReactionTime": 1058, "AiAimHeight": 1059, "AiTargetMemory": 1060,
+    # t5 怪物受击构型补登记：HitFlashDuration 早在 OQ-3 就加进了 StatId.cs（1057），
+    #   但校验器一直没登记它 —— 于是它是"表里写不了、代码却在读"的一条死列（红线 13）。
+    #   直到 t5 真的往表里填它才暴露：不补这一行，任何包都配不上闪白时长。
+    "HitFlashDuration": 1057,
+    # t5 怪物受击构型：击退**抵抗比例**（0 = 完整承受，1 = 完全免疫）。
+    "KnockbackResist": 1061,
 }
 STAT_IDS = set(STAT_ID_VALUES)
 
@@ -1356,6 +1362,51 @@ def validate_statpacks(report: Report, t: Table, packs: "dict[str, dict[str, set
             packs.setdefault(pid, {}).setdefault(layer, set()).add(stat)
 
 
+# ★ 2026-11-11（t5 怪物受击构型）：受击反馈「成组三件套」。
+#
+# 为什么必须在建表期卡「要么都有、要么都没有」：
+# 运行期 `ActorAssemblySystem` 对这三个字段一律 `stats.Get(...)` 无兜底地读，
+# 而 `IReadOnlyStatView.Get` 对**未配置的属性返回 0**。偏偏 0 在这三个字段上都是**合法取值**：
+#   · HurtInvulnTime = 0    → 受击后不无敌（连击型玩法会用到）
+#   · HitFlashDuration = 0  → 这只怪不闪白
+#   · KnockbackResist = 0   → 完整承受击退（一打就飞）
+# 于是「没配」与「配成 0」在运行期**完全同义**（红线 15）。游戏里的表现不是报错，而是
+# 「闪白从来没有出现过」「击退从来没有生效过」——本项目实测就是这么躺了两轮没人发现。
+# 校验器是唯一能在"改了哪行 Excel"还近的时候把这件事说清楚的地方。
+HURT_FEEDBACK_GROUP = ("HurtInvulnTime", "HitFlashDuration", "KnockbackResist")
+
+
+def validate_hurt_feedback_group(report: Report, t: Table, packs: "dict[str, dict[str, set[str]]]") -> None:
+    """受击反馈三件套成组存在性检查（任意一层出现其一，就必须三件齐全）。
+
+    只看**有 HurtInvulnTime 的包**作为触发器：这三个字段里只有它是搬迁前就有的，
+    历史包天然带上它；另外两个是 t5 新增的。要求"有旧的就必须有新的"，
+    才能保证老包不会因为"忘了补新列"而静默退化成 0。
+
+    行号取该包第一次出现 HurtInvulnTime 的那一行，方便直接跳到表里改。
+    """
+    first_row: "dict[str, int]" = {}
+    for row, cells in t.rows:
+        pid = _s(cells[0])
+        if pid and _s(t.cell(cells, "StatId")) == "HurtInvulnTime":
+            first_row.setdefault(pid, row)
+
+    for pid, row in first_row.items():
+        present = set()
+        for stats in packs.get(pid, {}).values():
+            present |= stats
+        missing = [s for s in HURT_FEEDBACK_GROUP if s not in present]
+        if missing:
+            report.cell(t.file, t.name, row, t.col("StatId"), pid, "StatId",
+                        f"数值包「{pid}」配了 HurtInvulnTime，却缺少 {('、'.join(missing))} —— "
+                        f"受击反馈三件套（{'、'.join(HURT_FEEDBACK_GROUP)}）必须成组存在。"
+                        f"缺的那个在运行期会被读成 0，而 0 在这三个字段上都是合法取值，"
+                        f"于是「没配」与「配成 0」不可区分（红线 15），表现是"
+                        f"「闪白/击退从未生效」且不报任何错")
+        else:
+            report.ok()
+
+
 def validate_camera_packs(report: Report, t: Table) -> None:
     """CameraPacks：Id 唯一 / FollowRatePerSecond > 0 / LookAheadRatio >= 0 / LookAheadMaxMeters >= 0。
 
@@ -2136,6 +2187,10 @@ def main(argv: "list[str]") -> int:
     combat_packs: "dict[str, dict[str, set[str]]]" = {}
     validate_statpacks(report, csp_t, combat_packs)
     validate_statpacks(report, chsp_t, char_packs)
+    # ★ 受击反馈三件套成组存在性（t5）：两张表的数值包都要查 ——
+    #   角色装配走 characters，物件/契约造人走 combat，任一侧漏配都会静默退化成 0。
+    validate_hurt_feedback_group(report, csp_t, combat_packs)
+    validate_hurt_feedback_group(report, chsp_t, char_packs)
     loadouts: "dict[str, set[str]]" = {}
     validate_skillloads(report, sl_t, loadouts)
     validate_characters(report, ct_t, char_packs, loadouts)

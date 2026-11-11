@@ -65,6 +65,8 @@ public sealed class PierceExhaustionTests
             new Hurtbox { Radius = 0.5f, Height = 1f },
             new Team { Value = TeamId.Enemy });
         world.Set(target, new Health { Current = 100f, Max = 100f });
+        // 击退抵抗 1 = 完全免疫：本条测的是穿透配额，靶子被推走会让"逐个经过"的布景失真。
+        // （语义方向见 StatId.KnockbackResist：0 = 完整承受，1 = 完全免疫。）
         world.Set(target, new IncomingDamage { KnockbackResistance = 1f });
         world.Set(target, new DeathState { IsDead = false, Cause = DeathCause.None });
         world.Commands.Flush();

@@ -273,7 +273,9 @@ public sealed class MonsterArmedFireChainTests
             init.Hurtbox = new Hurtbox { Radius = radius, Height = height };
             init.Health = new Health { Current = hp, Max = hp };
             init.Death = DeathResolution.Alive(Entity.None);
-            init.Incoming = new IncomingDamage { KnockbackResistance = 1f, LastAttacker = Entity.None };
+            // 靶子：击退抵抗 0 = 完整承受（本用例只想测命中/伤害，不让"推不动"掩盖别的问题；
+            // 搬迁前这里写的是 1f，在旧语义（承受系数）下也等于"完整承受"，语义修正后必须跟着改）。
+            init.Incoming = new IncomingDamage { KnockbackResistance = 0f, LastAttacker = Entity.None };
 
             Assert.IsTrue(capabilities.TrySpawn(Capability.Actor, in init, SpawnReason.Placed, out Entity dummy),
                 "靶子必须由同一个能力装配器造出来：" + capabilities.LastRejectReason);

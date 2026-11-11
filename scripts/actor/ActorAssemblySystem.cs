@@ -428,14 +428,18 @@ public sealed class ActorAssemblySystem : SystemBase
 
         init.Hurtbox = new Hurtbox { Radius = def.HitRadius, Height = def.HitHeight };
 
-        // 受击状态：无敌帧/闪白时长/击退抗性全部来自数值包（规则6）。
-        // 缺包 ⇒ 装配失败（由下面的 Base 检查兜住），**不用 0 兜底** —— 0 会兼做"没配"与"配成 0"（红线 15）。
+        // 受击状态：无敌帧/闪白时长/击退抵抗全部来自数值包（规则6）。
+        // 不用 0 兜底 —— 0 在这三个字段上都是**合法取值**（0 秒无敌 / 不闪白 / 完整承受击退），
+        // 拿它兼做"没配"就永远分不清两者（红线 15）。"没配"由**数据层校验器**在构建期拦下：
+        // validate_content_xlsx.py 对 (HurtInvulnTime, HitFlashDuration, KnockbackResist) 做成组存在性检查。
         init.Incoming = new IncomingDamage
         {
             InvulnerableDuration = stats.Get(StatId.HurtInvulnTime),
             FlashDuration = stats.Get(StatId.HitFlashDuration),
-            // 击退抗性过渡期回退 ArmorFlat（§26.9-4：真正的 StatId.KnockbackResist 待补号段）。
-            KnockbackResistance = stats.Get(StatId.ArmorFlat),
+            // 击退**抵抗比例**：0 = 完整承受，1 = 完全免疫（方向见 StatId.KnockbackResist 的注释）。
+            // ★ 不再回退 ArmorFlat：留一条"没配就借护甲"的退路 = 给下一次踩坑留门，
+            //   而且 ArmorFlat 在真表里零配置，借用的实际效果是"击退恒为 0"（功能从未生效）。
+            KnockbackResistance = stats.Get(StatId.KnockbackResist),
             LastAttacker = Entity.None,
         };
 

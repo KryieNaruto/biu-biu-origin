@@ -104,7 +104,14 @@ public struct IncomingDamage
     /// <summary>闪白总时长（秒；0 = 本实体不闪白）。</summary>
     public float FlashDuration;
 
-    /// <summary>击退抗性（0 = 完全免疫击退，1 = 完整承受）。由数值包给（过渡期回退 <c>StatId.ArmorFlat</c>，见 §26.9-4）。</summary>
+    /// <summary>
+    /// 击退抵抗比例（<b>0 = 完整承受</b>，<b>1 = 完全免疫</b>）。由数值包的 <c>StatId.KnockbackResist</c> 给（§26.9-4）。
+    /// <para>
+    /// <b>方向只有这一个口径</b>：抵抗 = 1 时推不动，抵抗 = 0 时打一下就飞。
+    /// 运行期公式在 <c>IncomingDamageSystem</c> 里是 <c>velocity += push * (1 - KnockbackResistance)</c>。
+    /// 搬迁前该处把它当承受系数用（<c>push * res</c>），与字段名方向相反 —— 见 <see cref="StatId.KnockbackResist"/> 的注释。
+    /// </para>
+    /// </summary>
     public float KnockbackResistance;
 
     /// <summary>最近一次受击的来源（<see cref="Entity.None"/> = 从未受过击）。</summary>

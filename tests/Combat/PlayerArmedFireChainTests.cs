@@ -211,6 +211,8 @@ public sealed class PlayerArmedFireChainTests
             init.Hurtbox = new Hurtbox { Radius = radius, Height = height };
             init.Health = new Health { Current = hp, Max = hp };
             init.Death = DeathResolution.Alive(Entity.None);
+            // 击退抵抗 1 = 完全免疫：靶子必须待在原地，开火链用例不做击退（那属于 t5 受击构型）。
+            // （搬迁前这里写 1f 被当成"完整承受"，语义修正后同一个值含义变了，注释在此写明意图。）
             init.Incoming = new IncomingDamage { KnockbackResistance = 1f, LastAttacker = Entity.None };
 
             Assert.IsTrue(capabilities.TrySpawn(Capability.Actor, in init, SpawnReason.Placed, out Entity dummy),

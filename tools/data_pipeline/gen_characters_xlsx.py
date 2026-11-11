@@ -133,6 +133,16 @@ def main() -> int:
             ("Value", "float", "值", "倍率型(以 Mul 结尾)默认 1.0"),
         ],
         [
+            # ★ 2026-11-11（t5 怪物受击构型）：受击反馈三件套必须**成组存在** ——
+            #   HurtInvulnTime / HitFlashDuration / KnockbackResist。缺一个，运行期就会
+            #   静默读到 0（0 在这三个字段上都是合法值，于是"没配"与"配成 0"不可区分，红线 15）。
+            #   校验器 validate_content_xlsx.py 对该成组性做构建期检查。
+            #
+            #   取值判据：
+            #   · HitFlashDuration ≈ HurtInvulnTime 的 1/4 ~ 1/3 —— 无敌越长说明这一下打得越重，
+            #     闪白要跟着长，否则视觉节奏和受击节奏脱节；收敛到 0.05 的整数倍。
+            #   · KnockbackResist 按体型分档（轻 0.10 / 中 0.35 / 重 0.75），1 = 完全免疫击退。
+            #     没有任何包配 1："永远不吃击退"应该是一个明确的玩法决定，不该藏在数值里。
             # ── 旧主角数值包（与 CharacterContentSet 内置副本逐项一致）──
             ["player_base", "Base", "Hp", 120],
             ["player_base", "Base", "HpMax", 120],
@@ -148,6 +158,8 @@ def main() -> int:
             ["player_base", "Base", "CritChance", 0.05],
             ["player_base", "Base", "CritMultiplier", 1.75],
             ["player_base", "Base", "HurtInvulnTime", 0.6],
+            ["player_base", "Base", "HitFlashDuration", 0.15],
+            ["player_base", "Base", "KnockbackResist", 0.35],
             ["player_growth_demo", "Growth", "HpMax", 10],
             ["player_growth_demo", "Growth", "Strength", 1],
             # ── 测试人物 · 标准（均衡基准）──
@@ -170,6 +182,8 @@ def main() -> int:
             ["test_hero_base", "Base", "CritChance", 0.05],
             ["test_hero_base", "Base", "CritMultiplier", 1.75],
             ["test_hero_base", "Base", "HurtInvulnTime", 0.6],
+            ["test_hero_base", "Base", "HitFlashDuration", 0.15],
+            ["test_hero_base", "Base", "KnockbackResist", 0.35],
             ["test_hero_base", "Base", "MoveAccelTime", 0.12],
             ["test_hero_base", "Base", "TurnResponseTime", 0.10],
             ["test_hero_base", "Base", "AimRange", 18],
@@ -196,6 +210,8 @@ def main() -> int:
             ["test_hero_tank_base", "Base", "CritChance", 0.03],
             ["test_hero_tank_base", "Base", "CritMultiplier", 1.5],
             ["test_hero_tank_base", "Base", "HurtInvulnTime", 0.8],
+            ["test_hero_tank_base", "Base", "HitFlashDuration", 0.2],
+            ["test_hero_tank_base", "Base", "KnockbackResist", 0.75],
             ["test_hero_tank_base", "Base", "DashSpeedMul", 1.8],
             ["test_hero_tank_base", "Base", "DashDuration", 0.22],
             # ── 测试人物 · 敏捷（移速快/射速快/伤害低）──
@@ -219,6 +235,8 @@ def main() -> int:
             ["test_hero_agile_base", "Base", "CritChance", 0.08],
             ["test_hero_agile_base", "Base", "CritMultiplier", 1.6],
             ["test_hero_agile_base", "Base", "HurtInvulnTime", 0.4],
+            ["test_hero_agile_base", "Base", "HitFlashDuration", 0.1],
+            ["test_hero_agile_base", "Base", "KnockbackResist", 0.2],
             ["test_hero_agile_base", "Base", "DashSpeedMul", 2.8],
             ["test_hero_agile_base", "Base", "DashDuration", 0.16],
             # ── 测试人物 · 幸运（暴击高）──
@@ -242,6 +260,8 @@ def main() -> int:
             ["test_hero_lucky_base", "Base", "CritChance", 0.15],
             ["test_hero_lucky_base", "Base", "CritMultiplier", 2],
             ["test_hero_lucky_base", "Base", "HurtInvulnTime", 0.6],
+            ["test_hero_lucky_base", "Base", "HitFlashDuration", 0.15],
+            ["test_hero_lucky_base", "Base", "KnockbackResist", 0.35],
             ["test_hero_lucky_base", "Base", "DashSpeedMul", 2.4],
             ["test_hero_lucky_base", "Base", "DashDuration", 0.18],
             # ── 成长层：4 个变体共用（成长与 Base 正交：换变体不改成长）──
@@ -260,6 +280,8 @@ def main() -> int:
             ["goblin_base", "Base", "Dexterity", 3],
             ["goblin_base", "Base", "Luck", 1],
             ["goblin_base", "Base", "HurtInvulnTime", 0.2],
+            ["goblin_base", "Base", "HitFlashDuration", 0.05],
+            ["goblin_base", "Base", "KnockbackResist", 0.1],
             # t4：AI 感知四件（视野 / 反应 / 记忆 / 瞄准高度）—— 由 AiIntentSource 读取
             ["goblin_base", "Base", "AimRange", 6],
             ["goblin_base", "Base", "AiReactionTime", 0.25],
@@ -277,6 +299,8 @@ def main() -> int:
             ["goblin_archer_base", "Base", "Dexterity", 5],
             ["goblin_archer_base", "Base", "Luck", 1],
             ["goblin_archer_base", "Base", "HurtInvulnTime", 0.2],
+            ["goblin_archer_base", "Base", "HitFlashDuration", 0.05],
+            ["goblin_archer_base", "Base", "KnockbackResist", 0.1],
             ["goblin_archer_base", "Base", "AimRange", 14],
             ["goblin_archer_base", "Base", "AiReactionTime", 0.5],
             ["goblin_archer_base", "Base", "AiTargetMemory", 0.6],
@@ -293,6 +317,8 @@ def main() -> int:
             ["ogre_base", "Base", "Dexterity", 2],
             ["ogre_base", "Base", "Luck", 0],
             ["ogre_base", "Base", "HurtInvulnTime", 0.3],
+            ["ogre_base", "Base", "HitFlashDuration", 0.1],
+            ["ogre_base", "Base", "KnockbackResist", 0.75],
             ["ogre_base", "Base", "AimRange", 3.5],
             ["ogre_base", "Base", "AiReactionTime", 0.7],
             ["ogre_base", "Base", "AiTargetMemory", 0.4],
@@ -312,6 +338,8 @@ def main() -> int:
             ["chosen_base", "Base", "CritChance", 0.12],
             ["chosen_base", "Base", "CritMultiplier", 2.0],
             ["chosen_base", "Base", "HurtInvulnTime", 0.8],
+            ["chosen_base", "Base", "HitFlashDuration", 0.2],
+            ["chosen_base", "Base", "KnockbackResist", 0.6],
             ["chosen_base", "Base", "DashSpeedMul", 2.0],
             ["chosen_base", "Base", "DashDuration", 0.2],
             # ── 元素法弹人物（test_hero_elemental）──
@@ -335,6 +363,8 @@ def main() -> int:
             ["test_hero_elemental_base", "Base", "CritChance", 0.08],
             ["test_hero_elemental_base", "Base", "CritMultiplier", 1.9],
             ["test_hero_elemental_base", "Base", "HurtInvulnTime", 0.5],
+            ["test_hero_elemental_base", "Base", "HitFlashDuration", 0.12],
+            ["test_hero_elemental_base", "Base", "KnockbackResist", 0.3],
             ["test_hero_elemental_base", "Base", "DashSpeedMul", 2.0],
             ["test_hero_elemental_base", "Base", "DashDuration", 0.20],
             # ── 分裂史莱姆 ──
@@ -349,6 +379,8 @@ def main() -> int:
             ["slime_base", "Base", "Dexterity", 2],
             ["slime_base", "Base", "Luck", 1],
             ["slime_base", "Base", "HurtInvulnTime", 0.15],
+            ["slime_base", "Base", "HitFlashDuration", 0.05],
+            ["slime_base", "Base", "KnockbackResist", 0.1],
             ["slime_base", "Base", "AimRange", 10],
             ["slime_base", "Base", "AiReactionTime", 0.6],
             ["slime_base", "Base", "AiTargetMemory", 0.5],
@@ -365,6 +397,8 @@ def main() -> int:
             ["slime_bomb_base", "Base", "Dexterity", 1],
             ["slime_bomb_base", "Base", "Luck", 0],
             ["slime_bomb_base", "Base", "HurtInvulnTime", 0.2],
+            ["slime_bomb_base", "Base", "HitFlashDuration", 0.05],
+            ["slime_bomb_base", "Base", "KnockbackResist", 0.15],
             ["slime_bomb_base", "Base", "AimRange", 8],
             ["slime_bomb_base", "Base", "AiReactionTime", 0.35],
             ["slime_bomb_base", "Base", "AiTargetMemory", 0.5],

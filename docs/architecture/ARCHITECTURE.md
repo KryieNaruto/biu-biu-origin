@@ -1,7 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v22  最后更新: 2026-11-11（**§26 能力组合落地**：`Capability` 能力位 = 固定组件集合，唯一声明点 `CapabilitySets` + 唯一工厂入口 `CapabilityAssembler.TrySpawn`（一次 Create、零原型迁移），四条通用组件契约 `DamageProfile`/`IncomingDamage`/`DeathState`/`MuzzleLaunch`+`ProjectileMotion` 字段表，与既有 `Projectile`/`ProjectileState`/`WeaponState`/`WeaponStats`/`Hurtbox`/`Health` 的保留·废弃裁定，§26.11 engineer 实现清单，§26.12 对 engineer A~F 六问的裁定；**§26.9 三处静默失效根治**：`SystemPipeline.Build()` 末尾补 `InitializeAll()`（构建即初始化）+ `SystemBase.Tick()` 补 `EnsureInitialized()`（绕过管线的系统不再空引用）+ 穿透判据与记账收敛为 `CanStillHit`/`ConsumeHit` 同文件双函数并由表驱动用例钉住；**§26.9-3 两表映射的玩家可感数值差异逐条补全 + 穿透归零缺陷修复补记 + RID 泄漏登记**）
-> 上一版: v21（**退出期 RID 泄漏根治：`PackedScene.Pack` 是复制不是收养 —— 模板节点打包后必须 `Free()`**；训练房与 DungeonDebug 两个场景全部零泄漏）
+> 状态: v23  最后更新: 2026-11-11（**§26 能力组合落地**：`Capability` 能力位 = 固定组件集合，唯一声明点 `CapabilitySets` + 唯一工厂入口 `CapabilityAssembler.TrySpawn`（一次 Create、零原型迁移），四条通用组件契约 `DamageProfile`/`IncomingDamage`/`DeathState`/`MuzzleLaunch`+`ProjectileMotion` 字段表，与既有 `Projectile`/`ProjectileState`/`WeaponState`/`WeaponStats`/`Hurtbox`/`Health` 的保留·废弃裁定，§26.11 engineer 实现清单，§26.12 对 engineer A~F 六问的裁定；**§26.9 三处静默失效根治**：`SystemPipeline.Build()` 末尾补 `InitializeAll()`（构建即初始化）+ `SystemBase.Tick()` 补 `EnsureInitialized()`（绕过管线的系统不再空引用）+ 穿透判据与记账收敛为 `CanStillHit`/`ConsumeHit` 同文件双函数并由表驱动用例钉住；**§26.9-3 两表映射的玩家可感数值差异逐条补全 + 穿透归零缺陷修复补记 + RID 泄漏登记**；**t5 怪物受击构型：无敌帧/闪白/击退/死亡四件事从"死字段"变成真功能 + `StatId`↔校验器全量对账**）
+> 上一版: v22（**退出期 RID 泄漏根治：`PackedScene.Pack` 是复制不是收养 —— 模板节点打包后必须 `Free()`**；训练房与 DungeonDebug 两个场景全部零泄漏）
 > 上一版: v20（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
 > 上一版: v19（§25 3D 方砖关卡：统一 6m 方砖 + 中房占屏 200% 取景）
 > 上一版: v18（P1~P4 文档/数据一致性修复：§15.5「代码 0 行」的真实前提 + §15.6 数量订正；§4.1 `data/generated/` 不存在、禁令属将来规则的现状口径；§14.5 `progression.xlsx` 不存在、地牢真源今天就是 `DungeonOptions`；`characters.xlsx` 补齐 3 个镜像独有角色使双向 parity 归零）  维护规则: 每个任务完成后**就地覆盖更新**本文件（SOP 见 `docs/rules/07-definition-of-done.md`），禁止另建 `ARCHITECTURE_v2.md`
@@ -1865,6 +1865,10 @@ public struct ContentSlot
    合并是数据侧的活（§26.10 OQ-4），代码不在本轮动。
 4. **`KnockbackResistance` 暂时回退 `StatId.ArmorFlat`**：真正的 `StatId.KnockbackResist` 要新增号段（规则5 §05），
    本轮用同一条读取路径、只换 id。
+   **2026-11-11 t5 已结清**：新增 `StatId.KnockbackResist = 1061`，语义定为**抵抗比例**（`0` = 完整承受、`1` = 完全免疫，
+   公式 `velocity += push * (1 - res)`），`ArmorFlat` 回退路径**整条删除**（留着它 = 给"没配就借护甲"留门）。
+   搬迁前的代码写的是 `push * res`，把同一个字段当**承受系数**用 —— 方向与字段名、与 `OfficialComponents` 的注释都相反。
+   之所以一直没人发现：真表里 `ArmorFlat` 零配置 ⇒ 恒 0 ⇒ 恒不挨推，"永远推不动"看起来像"这个功能还没做"。
 5. **`TrainingRoom.tscn` headless 退出期有 RID 泄漏报错（已知，非本轮引入）**：
    ```
    ERROR: 1 RID allocations of type 'N17RendererSceneCull8InstanceE' were leaked at exit.
@@ -1872,6 +1876,45 @@ public struct ContentSlot
    已定位为「加载了 `TrainingRoom.tscn` + headless 退出」这一组合下的渲染资源回收时序问题：
    **不加 `--walk` 同样复现，而裸 `--quit` 不加载该场景时不复现** ⇒ 与本轮的能力组合 / 数据链路改动无关，
    `--walk` 跑出的战斗结论不受影响（它打印的 `PASS walked=...` 在泄漏报错之前就已输出）。**登记为已知问题，本轮不修。**
+6. **（2026-11-11 t5 新增）`StatId` 与校验器的登记表是两份，靠人肉同步 —— 本次已全量对账，并给出治本方向**
+   - **病灶**：`StatId.HitFlashDuration = 1057` 从 OQ-3 起就写在 `scripts/core/StatId.cs` 里，但**从未登记进**
+     `tools/data_pipeline/validate_content_xlsx.py` 的 `STAT_ID_VALUES`。后果是**表里根本写不了这一行**
+     （校验器报「不是已知 StatId」），而代码却在读它 —— 这正是红线 13（死数据列）的变种：
+     **列写不进去、读取方却存在**。t5 补数据行时才撞出来，一次 28 条 error。
+   - **这不是孤例，而是一类系统性问题**（captain 口径：「治一次比一次治一个」）。t5 做了**全量对账**：
+     `StatId.cs` 共 **53** 个成员，校验器登记 **52** 个，差集只有 `None`（`0` = 未配置哨兵，**本就不该出现在表里**）；
+     反向差集为空（校验器没有"代码里不存在的僵尸 id"）；**值不一致 0 条**。
+     结论：**今天是干净的**，但这个干净是"人肉同步碰巧对了"的结果，没有任何机制保证明天还是对的。
+   - **治本方向（本轮不做，登记为债务）**：`STAT_ID_VALUES` 应当**从 `StatId.cs` 生成**而不是手抄 ——
+     加一个生成器（或校验器启动时正则解析 `StatId.cs`），让"新增一个 StatId 却忘了登记"在构建期直接失败，
+     而不是等到有人想往表里写这一行才发现。判据：**下一轮任何新增 `StatId` 的任务，都必须先把这条生成做掉**，
+     否则同一类错误会以同样的方式再来一次。
+7. **（2026-11-11 t5 新增）受击反馈三件组（HurtInvulnTime / HitFlashDuration / KnockbackResist）由校验器成组强制**
+   - 校验器新增 `HURT_FEEDBACK_GROUP` 检查：**任一数值包出现 `HurtInvulnTime`，另外两个必须同时存在**。
+     理由：这三者是同一个概念（"挨打之后会怎样"）的三个分量，只配一个等于另外两个静默为 0。
+   - **这条检查一上线就抓到 4 个包**（`slime_401_base` / `slime_402_base` / `slime_403_base` / `goblin_shaman_base`
+     在 `combat.xlsx` 里只有 `HurtInvulnTime`）—— 说明"预防性检查"不是空转，它抓的就是现存问题。
+   - 本轮给 `characters.xlsx` 12 个包 + `combat.xlsx` 4 个包补齐了三件组，检查数 **5030 → 5238**。
+8. **（2026-11-11 t5 新增）受击效果此前"数据里有、游戏里没有"的完整清单**
+   搬迁前 `IncomingDamage` 的四个反馈字段全是**死字段**（装配期写一次、之后永不变化），加上数值表缺行，结果是：
+   | 效果 | 之前为什么没发生 | 现在 |
+   |---|---|---|
+   | 无敌帧 | `InvulnerableRemaining` 装配后恒 0（`IncomingDamageSystem` 不递减） | 由 `StatId.HurtInvulnTime` 给、系统每帧递减 |
+   | 闪白 | `FlashDuration` 数值表**整行不存在** ⇒ 恒 0 | 新增 `HitFlashDuration` 数据行（12+4 个包） |
+   | 击退 | `KnockbackResistance` 借 `ArmorFlat`，而 `ArmorFlat` 全表零配置 ⇒ 恒 0 ⇒ 永远推不动 | 新增 `StatId.KnockbackResist`（抵抗比例）+ 数据行 |
+   | 死亡 | `DeathState` 只在致死分支写，但"死后不许再扣血"没有守住 | 受击链用例钉住"死亡只发生一次、死后不再进受击流程" |
+9. **（2026-11-11 t5 新增，内核级）`SystemPipeline.Build()` 现在统一初始化所有系统**
+   - **病灶**：初始化此前是**懒**的（`Execute` 里第一次跑到谁才建谁的 Query）。建 Query 那一刻的**原型表快照**
+     会参与匹配，于是"这个系统能看见哪些实体"取决于"它第一次被执行时世界长什么样"。
+     同一个系统在宿主里（原型早在 `Build` 之前就存在）正常，换到别的装配顺序就**静默漏掉全部实体**。
+   - **实测症状**：受击链台架上 `IncomingDamageSystem` 一个实体都没匹配到，`AdvancedLastFrame == 0`，
+     然后在 `Advance` 里拿空实体 `Entity.None` 去 `World.TryGet` → `NullReferenceException`。
+     排查时先后误判了三次（归属守卫、执行器反查校正、Query 可变性），最后靠"在 `Execute` 里重建 Query 就好了"
+     这个对照实验定位到**时机**而不是**内容**。
+   - **修法**：`Build()` 末尾调 `InitializeAll()`，对全部已注册系统调一次 `EnsureInitialized()`（幂等）。
+     初始化时机从此**与执行顺序解耦**：先全部建好，再开始跑帧。
+   - **代价**：`Build()` 从"纯排序"变成"排序 + 初始化"，初始化期抛的异常（能力表自检等）会在 `Build` 时炸而不是首帧。
+     这是**想要的**：早炸。
 
 ### 26.10 下一步 / 待定（owner：captain 裁定）
 
@@ -2027,7 +2070,8 @@ public struct ContentSlot
 
 | 日期 | 版本 | 任务 | 变更摘要 | 影响文件 |
 |---|---|---|---|---|
-| 2026-11-11 | v21 | **退出期 RID 泄漏根治（§14.10.3）：`PackedScene.Pack` 是复制不是收养** | 训练房退出时稳定报 `ERROR: 1 RID allocations of type '...RendererSceneCull8InstanceE' were leaked at exit`。`--verbose` 给出两条线索：`Leaked instance: MeshInstance3D:<id> - Node path:`（**空路径** = 从未进过场景树）与 `Orphan StringName: ViewShell`（视图池预制体的名字）。根因：`CharacterSession.BuildViewShellPrefab` 用 `new MeshInstance3D` 建模板节点再 `scene.Pack(shell)` —— **Pack 只是把节点树序列化复制进 PackedScene，不收养原始节点**，模板就成了无父孤儿，每次建会话漏一个（连带它的 Mesh RID）。修法：Pack 之后立刻 `shell.Free()`。**同一个 bug 还有第二处**：`DungeonDebugScene.BuildFallbackPrefab` 的冒烟子弹预制体同样 Pack 后丢模板，泄漏更重（MeshInstance3D + BoxMesh + StandardMaterial3D 三个）。两处一并修好，两个场景实测 **零泄漏**。**排查中试错的两处已如实降级注释**：① `CharacterSession.Dispose` 补 `_views?.Dispose()`、② `ViewRegistry.Dispose` 把 `QueueFree` 改 `Free` —— 边界实验证明它们**对本泄漏贡献为零**（撤掉后仍零泄漏），但它们是「运行期换图 / 重建会话」时的正确回收，故保留并把注释改成如实描述，不谎称修了泄漏。**方法论**：泄漏类问题必须靠 `--verbose` 的 `Node path` / `Orphan StringName` 定位，靠「改一处看报错消失」会把无关改动当成修复写进历史 | `scripts/host/CharacterSession.cs`、`scripts/host/ViewRegistry.cs`、`scripts/host/DungeonDebugScene.cs`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-11 | v23 | **t5 怪物受击构型：无敌帧/闪白/击退/死亡从"死字段"变成真功能** | `IncomingDamage` 的四个反馈字段此前**装配期写一次、之后永不变化**，加上数值表缺行，结果是"数据里有、游戏里没有"。本轮四件事各自落地并有独立用例：① **无敌帧**由 `StatId.HurtInvulnTime` 给、`IncomingDamageSystem` 每帧递减；② **闪白**新增 `StatId.HitFlashDuration` 并给 12+4 个数值包补数据行（此前**整行不存在**，恒 0）；③ **击退**新增 `StatId.KnockbackResist = 1061`，语义定为**抵抗比例**（0 = 完整承受、1 = 完全免疫，`velocity += push * (1 - res)`），**删除** `ArmorFlat` 回退路径 —— 搬迁前代码写的是 `push * res`（当承受系数用），方向与字段名相反，而 `ArmorFlat` 全表零配置所以"永远推不动"看起来像"功能没做"；④ **死亡**由用例钉住"只发生一次、死后不再进受击流程"。**数据侧**：`validate_content_xlsx.py` 新增 `HURT_FEEDBACK_GROUP` 成组检查（任一包有 `HurtInvulnTime` 则另外两个必须存在），**一上线就抓到 4 个现存包**（`slime_40{1,2,3}_base` / `goblin_shaman_base`），检查数 5030 → **5238**，exit 0。**内核级修正**：`SystemPipeline.Build()` 末尾新增 `InitializeAll()`，对全部系统统一调 `EnsureInitialized()` —— 此前查询是**懒初始化**的，"能看见哪些实体"取决于"第一次被执行时世界长什么样"，同一份装配代码换个顺序就**静默漏掉全部实体**（实测：受击链台架上 `AdvancedLastFrame == 0` 然后在 `Advance` 里空引用；排查中先后误判归属守卫/执行器反查/Query 可变性三次，最后靠"在 `Execute` 里重建 Query 就好了"的对照实验定位到**时机**）。**`StatId` ↔ 校验器全量对账**：53 个成员对 52 个登记，差集只有 `None`（哨兵，本不该进表），反向差集与值不一致均为 0 —— 今天干净但靠人肉同步，治本方向（从 `StatId.cs` 生成 `STAT_ID_VALUES`）登记为债务，下一轮任何新增 `StatId` 的任务必须先把生成做掉。**验证**：`dotnet build` **0 错 0 警**；`dotnet test` **487 通过 / 1 失败**，唯一失败是 `EveryStatPack_FromXlsx_MatchesBuiltinValueByValue`（16 vs 14 属性），红在 captain 正在同步的 `scripts/data/CharacterContentSet.cs`（**本任务未碰该文件**，已在 §26.9 登记）；架构守卫 `new=50 existing=0 errors=0 warnings=50` exit 0（与基线逐项一致）；`--walk` **PASS** `walked=True moved=8.01m shots=14 hitsNearDummy=1 dummyDrift=0.00m` | `scripts/combat/IncomingDamageSystem.cs`、`scripts/core/ecs/SystemPipeline.cs`、`scripts/core/StatId.cs`、`scripts/combat/Components/DamageComponents.cs`、`scripts/actor/ActorAssemblySystem.cs`、`scripts/core/ecs/components/OfficialComponents.cs`、`scripts/spawn/rooms/DefaultRoomContentSpawner.cs`、`tests/Combat/MonsterHurtChainTests.cs`（新增 8 用例）、`tests/Combat/{MonsterArmedFireChainTests,PierceExhaustionTests,PlayerArmedFireChainTests}.cs`、`tools/data_pipeline/{gen_characters_xlsx,gen_combat_xlsx,validate_content_xlsx}.py`、`data/excel/{characters,combat}.xlsx`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-11 | v22 | **退出期 RID 泄漏根治（§14.10.3）：`PackedScene.Pack` 是复制不是收养** | 训练房退出时稳定报 `ERROR: 1 RID allocations of type '...RendererSceneCull8InstanceE' were leaked at exit`。`--verbose` 给出两条线索：`Leaked instance: MeshInstance3D:<id> - Node path:`（**空路径** = 从未进过场景树）与 `Orphan StringName: ViewShell`（视图池预制体的名字）。根因：`CharacterSession.BuildViewShellPrefab` 用 `new MeshInstance3D` 建模板节点再 `scene.Pack(shell)` —— **Pack 只是把节点树序列化复制进 PackedScene，不收养原始节点**，模板就成了无父孤儿，每次建会话漏一个（连带它的 Mesh RID）。修法：Pack 之后立刻 `shell.Free()`。**同一个 bug 还有第二处**：`DungeonDebugScene.BuildFallbackPrefab` 的冒烟子弹预制体同样 Pack 后丢模板，泄漏更重（MeshInstance3D + BoxMesh + StandardMaterial3D 三个）。两处一并修好，两个场景实测 **零泄漏**。**排查中试错的两处已如实降级注释**：① `CharacterSession.Dispose` 补 `_views?.Dispose()`、② `ViewRegistry.Dispose` 把 `QueueFree` 改 `Free` —— 边界实验证明它们**对本泄漏贡献为零**（撤掉后仍零泄漏），但它们是「运行期换图 / 重建会话」时的正确回收，故保留并把注释改成如实描述，不谎称修了泄漏。**方法论**：泄漏类问题必须靠 `--verbose` 的 `Node path` / `Orphan StringName` 定位，靠「改一处看报错消失」会把无关改动当成修复写进历史 | `scripts/host/CharacterSession.cs`、`scripts/host/ViewRegistry.cs`、`scripts/host/DungeonDebugScene.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-11 | v17 | **训练房验收（§14.10 就地重写）：假人转正 + 走查 + 八个静默失效根治** | 用户要求「继续灰色测试场景：一个 player + 一个假人；3D 只用占位白膜不链 glb；复用已有 HUD」，并在 ops 卸载后要求继续验证。① **假人转正**：从"纯表现节点、子弹穿过去"的欠账改成真 ECS 实体（`test_dummy` 变体 → `ActorSpawnRequest` → 与玩家同一条装配路径，阵营 Enemy），宿主仍不碰 `World.Create`（J5）。② **走查机制**：`--walk` + `TrainingRoomDrive` 按秒伪造键鼠采样，跑「走→停→开火→横移」，结论三态 `PASS/FAIL/INCONCLUSIVE`；`--render-loop` 把无窗口帧率钉到 60。实测 `PASS walked=True moved=8.01m shots=14 hitsNearDummy=1 dummyInPlace=True`。③ **六个"不报错只表现不对"的失效全部根治**（详见 §14.10.2）：`View` 未注册 + `Query` 缺列越界导致人物隐形；`CursorAimInputSource` 丢弃移动输入；`MovementSystem` 从未进管线（速度有值、位置不动）；`ResolvePlayer` 取了最后一个交付实体（取成假人）；结算条件 `!= 0` 恒真永不收口；走查判定按房间中心而非出生点。④ **意图采集声明成模块**（`input_cursor/input_keyboard/input_gamepad`），`MovementSystem` 声明 `[Module("move_standard")]` —— 让"清单说装了、实际没装"在装配期就抛错。**验证**：`dotnet build` 0 错 0 警；架构守卫 `errors=0`；截帧/走查全绿 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/TrainingRoomDrive.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/view/CursorAimInputSource.cs`、`scripts/host/ViewRegistry.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/bridge/VisualBridge.cs`、`scripts/host/control/PlayerInputIntentSource.cs`、`scripts/actor/ActorIntentSystem.cs`、`scripts/actor/ActorAssemblySystem.cs`、`scripts/actor/ActorComponents.cs`、`scripts/actor/MovementSystem.cs`、`scripts/actor/MoveAimSystem.cs`、`scripts/core/ecs/Query.cs`、`scripts/core/Skills/SkillLoadout.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-11 | v19 | **3D 方砖关卡：2D 规则 → 统一方砖 + 中房占屏 200%** | 用户要求「基于 2D 规则表现为 3D 关卡、统一方砖大小、中房占屏 200%」。① **方砖契约** `BoardGeometry`：一格 = 一个立方体 = **6.0 m**（墙高同值），「格→米」只有一个换算点；`DungeonCellSet` 把 2D 的 `DungeonCellKind` 翻译成 3D 的 `DungeonTileKind`（唯一翻译表）。② **2D→3D 单向**：`DungeonSceneBuilder` 用同一种子重跑 `DungeonMapBuilder` + `DungeonPropPlanner`，得到与 2D 地图生成器**逐格一致**的图再出方砖；不在 3D 里另写一套摆放规则（规则5 §3.4-A）。③ **尺寸重定**：砖 6 m、中房 4×4=24 m、Boss 6×6=36 m、网格 16×16=96 m（原 12 m/2 格/11×11）。④ **取景** `BoardFraming`：相机从「把整层塞进屏幕」（一格 8 px、中房占屏 20%）改为「一屏看固定高度」，实测 1600×900 下**中房横向占屏 200%**、可见 12.0 m 宽 × 6.75 m 高 × 7.79 m 纵深，一格方砖 800×693 px；纵向 308% 是 16:9 下的几何必然（两轴同为 200% 需屏幕宽高比 1/sinθ=1.155）。⑤ **素材纪律**：整格障碍物只用地形类模型（建筑会穿插），模型统一盖房型材质（这批 glb 缺贴图，不盖是纯白）；缺失/headless 时退回同尺寸实体方块。⑥ **表现参数**：环境光 0.55→0.10、太阳 1.15→1.35、地面自发光 0.32→0.05、Filmic→Linear（原值把画面压成蓝灰且墙地不分，实测亮度 79.6% 挤在 140~180 一档；调整后 52% 落在 180~220、15% 落在 60 以下）。⑦ **冒烟子弹默认关闭**（120 颗自发光子弹盖掉半屏，地图无法验收）。⑧ 启动自检打印方砖数/相机/占屏比，横向偏离 ±1 个百分点即 `PushWarning`。**如实说明**：`dotnet test` 因沙箱 testhost 拒绝访问无法运行；规则8 的 worktree 因 `.worktrees/` 在沙箱写入范围外无法创建，改动落在 main 工作区。详见 §25 | `scripts/host/BoardGeometry.cs`、`scripts/host/BoardFraming.cs`、`scripts/host/DungeonCellSet.cs`、`scripts/host/DungeonTilePieces.cs`、`scripts/host/DungeonTileView.cs`、`scripts/host/DungeonSceneBuilder.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/DungeonOptions.cs`、`scripts/host/DungeonGeometry.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-10 | v17 | **相机跟随手感：临界阻尼弹簧 + 鼠标方向可调偏移（§15.8）** | 用户要求「① 相机丝滑跟随人物，要有滑动感 ② 基于鼠标（射击方向）的可调参幅度偏移」。**修两个「配置了但没接」的老问题**：① `FollowLerp` 存的是**逐帧 lerp 系数**（0.14），却被当成**每秒速率**喂给 `1-exp(-rate*dt)` → 收敛仅 ~13%/s，相机几乎不动；② `LookAheadRatio`/`LookAheadMaxMeters` **只活在 Resource 上**，从未进 `CameraPackSettings`，Excel 改这两格零效果。**做法**：把数学拆成零引擎依赖的 `scripts/core/Camera/CameraFeel.cs`（`grep -c "using Godot"` = 0，故 `tests/` 那条「不引 GodotSharp 也能编 `scripts/core/**`」的结构性守卫继续成立），`TopDownCameraRig` 退化为薄壳。跟随改用**二阶临界阻尼弹簧**（zeta=1，解析解 `x' = target + (A+B*dt)*e^(-w*dt)`），位移严格单调、**过冲恒为 0**、任意 dt 稳定；瞄准偏移独立弹簧 + 死区（边界连续、`[dz,1]` 重映射到 `[0,1]`）+ 封顶。**数据层**：`CameraPacks` 5 列 → 7 列，`FollowLerp` **改名** `FollowRatePerSecond`（语义从「系数」变「速率」，改名而非加列，让旧调用点编译期就断），新增 `LookAheadRatio`/`LookAheadMaxMeters`；`follow_std 10.0/0.18/1.6`、`follow_heavy 7.0/0.14/1.4`、`follow_fast 14.0/0.24/2.0`。**踩坑（记下来别再犯）**：速度必须取自解析式，**禁止**用 `(x_next-x)/dt` 反推——后者在起步段把「位置被阻尼缩回的部分」当速度再喂回去（正反馈），实测 60 帧后发散到 **2,355,357**。**验证（两层）**：① 纯函数测试 26 用例全绿 + **4 个变异全部被抓**；其中「1 秒终点残差」原理上区分不了弹簧与固定 lerp（lerp 残差 1.5e-5 反而更小），**只有中段 0.15s 才暴露 1.27m 差异**，故帧率守卫职责交给三点检查。② 新增引擎内探针 `--camera-probe` 8 项全绿：人物移动 5m 后 `focus` 距新位置 **0.0029m**、瞄准 ±X 时偏移 **+1.5903/-1.5903**（摆动 3.1807m、不超 1.600m 上限）；同样做变异（改成跟出生点 → 偏差恰好 5.0000m；改成常数偏置 → 符号不变号 + 超上限）。**最关键的教训**：第一版探针让人物**静止**就断言「focus 贴着人物」，**变异测试骗过了它**——人物不动时「跟」与「不跟」观测值完全相同，必须**制造真实位移**才能让命题可判定。**已知债务（刻意不做）**：`CameraPacks.Height` 被灌进 `PitchDeg`、`FovDegrees` 从未被读——修它会改掉所有镜头俯仰角、污染本轮调参的因果判断，单独排期。**测试** 382 通过 / 3 失败，3 失败经 stash 纯净基线对照证实与相机无关（另一会话 `characters.xlsx` 在途改动）；架构守卫 **0 error / 0 warning** | `scripts/core/Camera/CameraFeel.cs`、`scripts/host/view/TopDownCameraRig.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/debug/CameraFollowSelfCheck.cs`、`scripts/data/CharacterAssemblySpec.cs`、`scripts/data/CharacterContentSet.cs`、`data/excel/characters.xlsx`、`tools/data_pipeline/gen_characters_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`tests/Camera/CameraRigTests.cs`、`tools/probes/camera_follow_probe.gd`、`docs/architecture/ARCHITECTURE.md` |
