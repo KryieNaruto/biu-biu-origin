@@ -42,13 +42,24 @@ HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
 TYPE_FILL = PatternFill("solid", fgColor="F2F2F2")
 
+# 表名 → (列定义, 数据行)。`sheet()` 写入时顺带登记一份，供构建期校验器读
+# （validate_content_xlsx.py 的 `_preview_generated_rows` 拿它做「生成器 vs xlsx」的枚举列比对）。
+# 不写进 xlsx、不参与生成结果，只是把 main() 的调用实参留一个只读出口。
+SHEETS: "dict[str, tuple[list, list]]" = {}
+
 
 def sheet(wb, title: str, rows: list[tuple[str, str, str, str]], data: list[list]):
     """写一张表：4 行表头（字段名/类型/中文名/备注）+ `#data` 标记行 + 数据行。
 
     ★ 2026-11-05 修复：`rows` 是**每列一条**的四元组列表 → 表头是 4 行 × N 列。
     旧实现把四元组当行 append，结果是「表头横躺、列数 = 4」，任何按四行表头解析的消费者都会读错。
+
+    ★ 2026-11-12（t11）登记进 ``SHEETS``：校验器要对**生成器内存里的数据行**做一次枚举列比对
+    （见 validate_content_xlsx.py 的 `_preview_generated_rows`）。这需要能拿到「列定义 + 数据行」
+    这一对，而它们原来只活在 `main()` 的调用实参里，外部取不到 —— 取不到就只能跳过检查，
+    那正是本任务要消灭的「声明了却查不了」。
     """
+    SHEETS[title] = (list(rows), list(data))
     ws = wb.create_sheet(title)
     for r in range(1, 5):
         for c, column in enumerate(rows, start=1):
@@ -66,7 +77,14 @@ def sheet(wb, title: str, rows: list[tuple[str, str, str, str]], data: list[list
     return ws
 
 
-def main() -> int:
+def main(out: "Path | None" = None) -> int:
+    """生成 characters.xlsx。``out`` 缺省时写 ``data/excel/characters.xlsx``。
+
+    ★ ``out`` 参数是给校验器用的（t11）：`validate_content_xlsx.py` 的
+    `_preview_generated_rows` 要拿生成器内存里的数据行做一次枚举列比对，做法是
+    「跑一遍 main() 但把结果写到临时文件」—— 这样读到的永远是当前真源，且不碰真表。
+    """
+    out_path = OUT if out is None else Path(out)
     wb = Workbook()
     wb.remove(wb.active)
 
@@ -655,9 +673,10 @@ def main() -> int:
         meta.cell(row=1, column=c).fill = HEADER_FILL
         meta.cell(row=1, column=c).font = Font(bold=True, color="FFFFFF")
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(OUT)
-    print(f"wrote {OUT}")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(out_path)
+    if out is None:      # 预览跑（校验器驱动）不打印，免得混进校验器的输出
+        print(f"wrote {out_path}")
     return 0
 
 
