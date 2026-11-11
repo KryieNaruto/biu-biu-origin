@@ -1,6 +1,6 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v24  最后更新: 2026-11-12（**t10 表↔镜像 parity 盲区补齐 + 死数据列机器判据**：① `validate_content_xlsx.py` 新增红线 13「死数据列」自动检查（判据不硬编码列名，覆盖全表全列；19 条**被打印的豁免**并反查清单腐烂；变异自证「删豁免即红」）；② 新增跨表检查 `Weapons.ShotCooldown == SkillLoads 左键行 CooldownSeconds` —— **两张表的表头都这么写，此前一条都没查**，两边已漂移；③ §26.9-3 订正「7 列死列」为实测 **5 列**（`SpreadDegrees`/`PelletsPerShot` 经 `MuzzleLaunch` 到 `FireProjectileSkill` 是活的）；④ `CharacterXlsxParityTests` 补武器/技能包逐字段双向用例 + 五张无表侧读取器的表如实判「parity 未建立」；⑤ 修出真实缺陷：`orb_elemental` 断外键、`player_kit` 绑错武器、两只史莱姆借用他人 SkillId；测试 508 全绿、守卫 errors=0）
+> 状态: v25  最后更新: 2026-11-12（**t11 枚举族「登记了却没校验」根治 + 元检查防复发**：① `SkillLoads.Kind` 的表头写着 `enum:SkillKind`，`ENUMS` 却漏登记 `dash`、且 `validate_skillloads` **从没对这一列调用过 `as_enum`** —— 校验器一路 `OK: 5380` 全绿的原因不是「白名单写错」，而是**那句话压根没被读过**（红线 14，与 t10 的 `ShotCooldown` 表头同形）；运行期症状沉默：未知 Kind 落成 `NullSkill`、只进 `skipped`，表现是「这个槽按下去没反应」；② 顺带扫出 `StatId`（`ENUMS` 里恒为空表、真实白名单是另一份 `STAT_IDS`、且成功路径从未被计数）与 `TagTier`（确走运行期绑定器另一条路径，公开登记替代路径）；③ **新增元检查 `check_enum_wiring`**：用 `ast` 数 `as_enum` 调用点（不用 grep）+ 验证对应表本次真的被读到（只查前者会得到永远为真的假检查）+ 两条台账双向反查防腐烂 + 「`enum:` 列必须落到真的被验证过的族」反向兜底，扫描口径写进代码注释；④ 三条变异自证全实跑（正向/反向/孤儿），每次先过 `ast.parse()` 语法闸门 —— **崩溃不是报错**；检查数 5380 → **6079**；⑤ 同轮发现不实现：`player_base` 缺 `DashSpeedMul`/`DashDuration` 两行 → `player_hero` 冲刺永不生效且不报错（红线 15，已报排期）。详见 §26.9-7）
 > 上一版: v22（**退出期 RID 泄漏根治：`PackedScene.Pack` 是复制不是收养 —— 模板节点打包后必须 `Free()`**；训练房与 DungeonDebug 两个场景全部零泄漏）
 > 上一版: v20（**§14.10 训练房验收：假人转正为 ECS 实体 + 按秒回放走查（PASS/FAIL/INCONCLUSIVE 三态）+ 八个「不报错只表现不对」的失效根治（补：HUD 扇形三角化静默丢块 → 改走 CanvasItemAddTriangleArray；`AddModule` 返回值误当「装没装上」判据 → 改问 `HasModule`）**；意图采集与速度积分改为声明式模块，MovementSystem 补 [Module] 后「清单装了实际没装」在装配期即抛错）＋ **§15.4.1 技能行三件套补齐**（怪物与旧版角色左键从 `NullSkill` 永不开火 → 真 `FireProjectileSkill` + 武器行 + 子弹，新增 `WeaponOfActor` 统一入口与回归用例）
 > 上一版: v19（§25 3D 方砖关卡：统一 6m 方砖 + 中房占屏 200% 取景）
@@ -1873,6 +1873,84 @@ public struct ContentSlot
 **OQ-4（两表合并）仍未做**：合并时应把上表 7 列删除，把 `characters.xlsx/Weapons` 收成 `(Id, CombatWeaponId, WeaponId, ShotCooldown)` 四列。合并完成后本表中的「数值变化」会自然消失（只剩一张表，没有映射），这才是最终形态。
 
 
+**§26.9-7（2026-11-12 t11 落地）· 「枚举白名单登记了却没生效」+ 防止复发的元检查**
+
+**病历（真实性最高优先级：这是本项目第二次抓到同一形态，且第一次就是 t10 的 `ShotCooldown`）**
+
+`characters.xlsx/SkillLoads.Kind` 列的表头写着 `enum:SkillKind`，值域 `data / fire_projectile / dash`。
+运行期完全支持 `dash`：`scripts/host/composition/ContentSkillFactory.cs:55` 定义 `KindDash = "dash"`，
+`:76-79` 真的 `return new DashSkill(...)`；表里 **7 行** 写着 `dash`（`player_kit` / `test_hero_kit` /
+`test_hero_tank_kit` / `test_hero_agile_kit` / `test_hero_lucky_kit` / `chosen_kit` / `test_hero_elemental_kit`，Slot 全是 `Dash`）。
+
+但校验器 `ENUMS["SkillKind"]` 只有 `["data", "fire_projectile"]` —— **漏了 `dash`**，
+而校验器却一路 `OK: 5380` 全绿。两件事同时成立，原因只有一个：
+
+> **`validate_skillloads` 从头到尾没对 `Kind` 列调用过一次 `as_enum`。**
+> 白名单登记得对不对**根本不影响结果，因为它压根没被读过**。
+
+这正是红线 14 的形态：「校验器声称自己有白名单，实际那句话没生效」。
+运行期症状是**沉默的**：`ContentSkillSet.Build` 把认不出的 Kind 交给工厂，工厂对未知种类返回
+`NullSkill`（占住槽位、冷却照走、施放不产出），只把 SkillId 记进 `skipped` 列表。于是写错一个字母的后果是
+「这个槽按下去没反应」—— 不抛异常、控制台干净、最难排查。
+
+**逐条修复**
+
+| # | 族 | 病 | 修法 |
+|---|---|---|---|
+| 1 | `SkillKind` | 白名单漏 `dash`，且 `Kind` 列无 `as_enum` | `ENUMS["SkillKind"]` 补 `dash`；`validate_skillloads` 里 `kind = as_enum(..., "SkillKind")` |
+| 2 | `StatId` | `ENUMS["StatId"] = []`（一个恒空、永远匹配不上任何值的登记项），真实白名单是另一份 `STAT_IDS` | 启动时 `ENUMS["StatId"] = sorted(STAT_IDS)` 回填，两份在物理上不可能再不一致；`validate_statpacks` 补 `report.ok()`（此前「命中词表」这个**成功从未被计数**） |
+| 3 | `TagTier` | 登记了，无 `as_enum` | **不是病**：白名单由运行期绑定器把关（`ContentBinder.LoadRules` 用 `TagTiers.Parse`，认不出直接抛 `ContentException`）；工具侧由 `check_tag_tiers` 查「层与轴自洽」。登记进 `ENUM_FAMILY_ALTERNATE_PATH` 并写明路径 |
+
+**防复发：`check_enum_wiring`（元检查）**
+
+A 里那句「扫一遍全仓同类缺口」如果只是一次性人工扫描，下一轮照样会复发。所以把它固化成每次运行都跑的检查。
+**扫描口径写进了代码注释**（`validate_content_xlsx.py` 的 §5.5 开头），要点：
+
+- **证据一（静态）**：用 `ast` 数 `as_enum(...)` 的调用点，取第 7 个实参（族名）。
+  **不用 grep** —— grep 分不清「定义」与「使用」（`def as_enum(` 本身也命中），也数不出某个族有几处；
+  注释掉一整行后 grep 照样命中（注释里也有那串字），`ast` 不会。
+- **证据二（运行期）**：该族对应的表**本次真的被读到了**。
+  只查证据一会得到**永远为真的假检查** —— `as_enum` 的调用点在 `validate_*` 里，而那些函数只有对应表
+  读成功后才被调用。`ENUM_FAMILY_WIRED_BY_SHEET` 就是「族 → 需要哪张表被读到」这本账。
+- **两条台账互相反查**：`ENUMS` 里每个族必须**恰好**落在「有 `as_enum`」或「登记了替代路径」之一；
+  两边都不在 = 登记了没人管（报错），两边都在 = 台账自相矛盾（报错）。所以想摘掉一个族，
+  只能在 `ENUM_FAMILY_ALTERNATE_PATH` 里公开写明理由，**不能悄悄漏掉**。
+  台账里出现 `ENUMS` 中不存在的族 = 腐烂（报错，同 `DEAD_COLUMN_EXEMPTIONS` 的反查）。
+- **反向**：每个声明为 `enum:` 的列，必须落在一个「登记了族」且「本次真的验证过」的族上；
+  生成器的表若还没同步，就由**生成器内存预览比对**（`_preview_generated_rows`，跑一遍生成器写到临时目录）覆盖。
+
+**自证（三条，全部实跑，输出已核对）**
+
+1. 正向变异：把 `SkillLoads` 第 6 行（`player_kit`）的 `Kind` 改成 `dash_typo`
+   → `[错误] characters.xlsx/SkillLoads 第6行F列（player_kit.Kind）: 「dash_typo」不是 SkillKind 的成员（允许：data/fire_projectile/dash）`，exit 1；
+   还原后 `git status --porcelain data/excel/characters.xlsx` 为空、校验器回到 `OK: 6079`。
+2. 反向变异：删掉 `validate_skillloads` 里那行 `as_enum(..., "SkillKind")`
+   → `枚举族「SkillKind」在 ENUM_FAMILY_WIRED_BY_SHEET 里声称有人校验，但本文件里**找不到任何 as_enum(..., "SkillKind") 调用点**`，exit 1。
+3. 孤儿变异：删掉 `ENUM_FAMILY_ALTERNATE_PATH["StatId"]`
+   → `枚举族「StatId」登记在 ENUMS 里，但**既没有任何 as_enum 调用点，也没有登记替代路径**`，exit 1。
+
+⚠️ 三次变异都先过 `ast.parse()` 语法闸门才跑：**崩溃不是报错**（本轮 captain 与我都踩过「字典语法改坏，
+exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」）。
+
+检查数 **5380 → 6079**（多出来的主要是生成器预览的逐格枚举比对，以及 `StatPacks.StatId` 成功路径终于被计数）。
+
+**同轮发现、本轮不实现（已报 captain 排期，不要以为它们在生效）**
+
+1. **`DashSkill` 的数值来源是「表里没有列」而不是「有列没人读」**：`StatId.DashSpeedMul`(1055) /
+   `DashDuration`(1056) 有真实读取方（`scripts/skill/DashSkill.cs:179/184`），但它们只存在于
+   `StatPacks` 的行里，而 `player_base` 包**这两行都没有** —— 只有 `test_hero_*_base` 与 `chosen_base` 配了。
+   `DashSkill.CanCast` 对 `DashDuration <= 0` 直接返回 `false`，于是 **`player_hero`（`player_kit`，`Kind=dash`）
+   的冲刺按下去永远不生效**，且不报错。这是红线 15 的形态（未配置退化成合法取值）。修法应当是
+   「技能包声明了 `Kind=dash` ⇒ 其角色的数值包必须同时有 `DashSpeedMul` 与 `DashDuration`」的构建期成组检查
+   （对照 `validate_hurt_feedback_group` 的写法）。
+2. **`ENUM_FAMILY_WIRED_BY_SHEET` 的「表名」两义未消除**：`characters.xlsx/StatPacks` 与
+   `combat.xlsx/StatPacks` 同名，台账只能按表名记一次。目前两种读法都不漏报（`validate_statpacks`
+   对两张表各调一次，两张都读到才算接上），但要改成按 `(文件名, 表名)` 记账，得先让 `Table` 带上文件名
+   —— 属可扩展性整理，非本轮。
+3. `ENUM_FAMILY_ALTERNATE_PATH` 里 `TagTier` 那一条的措辞尚未在 `check_tag_tiers` 里加交叉断言
+   （例如「若 `TagTier` 被加进 `as_enum` 就必须同步删掉这条登记」），目前靠台账双向反查覆盖。
+
+
 1. **`Hurtbox` 的双重语义只解决了一半**：本轮把它瘦身为纯形状，但子弹的「判定半径」仍然放在 `Hurtbox.Radius` 上
    —— 因为命中检测的查询 `Query<Hurtbox, Transform3>` 用它做几何。**没有新增 `HitSphere` 组件**是为了
    避免「同一颗子弹两个半径」，代价是「子弹有 Hurtbox 组件」这件事在字面上仍然成立（但**没有** `IncomingDamage`，
@@ -2177,6 +2255,7 @@ public struct ContentSlot
 | 2026-11-06 | v11 | **本地化：中文名真源 `l10n.xlsx`（图鉴全中文）** | **用户打开图鉴「全是英文」**——根因不是图鉴，而是**项目里从来没有中文名**：`DisplayKey` 明文规定不写中文（它是本地化 key），全仓库搜 `*loc*`/`*i18n*`/`*.csv` 零命中。**新增 §23**：① **`data/excel/l10n.xlsx` 作为名字的唯一真源**（167 条：物件 37 / 标签 62 / 枚举 55 / 单位 7 / 人物武器 5），四行表头 + `#data` 与其它主题表一致；**图鉴与将来的游戏 UI 读同一份**，杜绝「图鉴叫飞弹、游戏里叫炮弹」。② **图鉴中文名做主标题、英文 id 做副标题**（等宽小字，对表用），搜索索引收录中英文与标签三条路径。③ **校验器新增 5 类检查**（`validate_l10n` + `collect_l10n_refs`）：Key 重复 / Zh 为空 / **覆盖性（被引用的 key 必须有名字）** / 中文名仍是英文 / **同命名空间内重名**——检查项 4136 → **4569**。分命名空间是关键：`Pierce` 与 `tag.pierce` 都叫「穿透」是对的，第一版跨桶比较产生 12 条假阳性，淹没了真问题（`tag.melee` 与 `tag.short_range` 都叫「近战」）。④ **顺带修掉 DisplayKey 不一致的真 bug**：`player_hero` 在 `combat.xlsx` 是 `actor.player`、在 `characters.xlsx` 是 `actor.player_hero`；规范定为 `actor.<Id>`，已改齐。⑤ 图鉴加稀有度/元素色条、冲刺未配置时明确显示「未配置（不能冲刺）」而不是留白。**测试 372/372、构建 0/0、校验 4569 全绿、图鉴 0 条缺名警告**。**开工注意**：加任何新内容（人物/怪物/武器/子弹/标签）必须同步在 `l10n.xlsx` 加一行中文名，忘了校验器会报「缺少中文名：xxx（被 Yyy 引用）」 | `data/excel/l10n.xlsx`、`data/excel/combat.xlsx`、`tools/data_pipeline/gen_l10n_xlsx.py`、`tools/data_pipeline/add_missing_l10n.py`、`tools/data_pipeline/gen_codex.py`、`tools/data_pipeline/validate_content_xlsx.py`、`docs/codex/index.html`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-06 | v10 | **核心内容集：5 人物 / 5 怪物 / 5 武器 / 5 子弹 + 图鉴原型** | **补齐用户最初的「5+5+5+5」需求**（此前怪物只有 3 种、人物 4 行是同一模板的数值变体）。**没有新增任何类**——五个人的差异只有三处：① 能力位（Objects.Tags）② 数值包（StatPacks）③ 技能包→武器/子弹（SkillLoads.WeaponId），系统代码 0 行改动。人物补齐第 5 个 **	est_hero_elemental 元素法师**（70 血 / 180 蓝 / 追踪穿透分裂弹），与既有 4 个在「血/蓝/速/甲/暴击/冲刺手感」六维上两两反向，无严格上位关系。怪物补齐到 5 种（新增 slime_401 分裂、slime_403 爆散，走与人物**同一套**数值包+技能包路径，差别只在填了几个槽）。新增 5 把人物武器 + 5 条弹道（直飞/重击/穿透 2/弹跳 3/追踪穿透分裂），子弹物件首次真实使用标识层 Faction 轴（	ag.own_player）。**新增图鉴原型** 	ools/data_pipeline/gen_codex.py → docs/codex/index.html（直读两个 xlsx，按标签轴分栏配色，兼作数值快速预览与游戏内图鉴的信息层级原型）。新增幂等填充脚本 ill_core_roster.py。**6 处坑写进 §22.9**（_upsert 必须自写主键、同 PackId 不能跨 Base/Growth 层、规则值列空≠0、VisualSlot 必填整数等）。测试 358 → **372 全绿**，校验器 3540 → **4126 项通过**。| data/excel/combat.xlsx、data/excel/characters.xlsx、scripts/data/CharacterContentSet.cs、	ools/data_pipeline/fill_core_roster.py、	ools/data_pipeline/gen_codex.py、	ools/data_pipeline/validate_content_xlsx.py、	ests/Characters/HeroAssemblyTests.cs、docs/codex/index.html、docs/architecture/ARCHITECTURE.md |
 | 2026-11-11 | v18 | **2D 地图图例搬到右侧 + 字号 11→20（§7.5.2 ④）** | 用户反馈「标注字太小」「不要放到底部，放到地图右侧，那里空了一大片」。图例由「地图下方三行横排、字号 11、按『一字≈字号』估宽」改为「**地图右侧竖排一列**（分组标题 + 一项一行 + 统计行）、字号 `DebugUiStyle.FontLegend` = 20、列宽按字体实测」；`FitToViewport` **横向让出图例列**，否则图例被裁且逼出横向滚动条；底板改不透明深底（半透明版实测整列亮度仅 51/255）；场景自检新增 `legend[rightOfMap=… inside=…]` 断言。**验证**：1600×900 / 1920×1080 自检 `rightOfMap=True inside=True`、`legendFont=20`；像素量测 20 段文字行全落在右侧列内、行高 20–22px；`dungeon_map_autofit_probe.gd` 4/4 通过；`dotnet build` 0 错 0 警；架构守卫 errors=0 | `scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/DungeonMap2DPanel.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs`、`scripts/host/ui/DebugUiStyle.cs`、`docs/modules/地编/README.md` |
+| 2026-11-12 | v25 | **枚举族「登记了却没校验」根治 + 元检查防复发（§26.9-7）** | **`characters.xlsx/SkillLoads.Kind` 的表头写着 `enum:SkillKind`，校验器 `ENUMS["SkillKind"]` 却只有 `data`/`fire_projectile`（漏 `dash`），而表里 7 行真的是 `dash`、运行期 `ContentSkillFactory.KindDash` 也真的实现了它 —— 校验器却一路 `OK: 5380` 全绿**。根因不是「白名单写错」，而是 **`validate_skillloads` 从没对 `Kind` 列调用过 `as_enum`：白名单对不对根本不影响结果，因为它压根没被读过**（红线 14；与 t10 的 `ShotCooldown` 表头那句同形）。运行期症状沉默：未知 Kind 落成 `NullSkill`，只进 `skipped`，表现是「这个槽按下去没反应」。① 补 `dash` + 真接上 `as_enum`；② 顺带扫出 `StatId`（`ENUMS` 里是恒空的 `[]`，真实白名单是另一份 `STAT_IDS`，且 `validate_statpacks` 连成功路径都没 `report.ok()` 计数）与 `TagTier`（确走运行期绑定器另一条路径，登记 `ENUM_FAMILY_ALTERNATE_PATH` 并写明出处）；③ **新增元检查 `check_enum_wiring`**：`ast` 数 `as_enum` 调用点（**不用 grep**——grep 分不清定义与使用、注释掉照样命中）+ 校验该族对应的表**本次真的被读到**（只查前者会得到永远为真的假检查），两条台账双向反查防腐烂，「声明为 `enum:` 的列必须落到真的被验证过的族」反向兜底；扫描口径写进代码注释（§5.5 开头）。检查数 **5380 → 6079**。**三条自证全实跑**：正向（`Kind` 改 `dash_typo` → 点名 `characters.xlsx/SkillLoads 第6行F列（player_kit.Kind）`，exit 1，还原后 `git status` 为空）、反向（删掉 `as_enum(..., "SkillKind")` → 元检查点名该族，exit 1）、孤儿（删掉 `StatId` 的替代路径登记 → 点名该族，exit 1）；三次变异都先过 `ast.parse()` 语法闸门 —— **崩溃不是报错**。**同轮发现不实现**：`player_base` 包没有 `DashSpeedMul`/`DashDuration` 两行，`DashSkill.CanCast` 对 `Duration<=0` 返回 false，于是 `player_hero` 的冲刺按下去永不生效且不报错（红线 15，已报 captain 排期）。`dotnet build` 0 错 0 警、测试 **508/508**、守卫 errors=0 | `tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/gen_characters_xlsx.py`、`docs/architecture/ARCHITECTURE.md` |
 ## 12. 待办与下一步（按优先级）
 
 | 优先级 | 待办 | 产出位置 | 完工时必须回写本文件的章节 |

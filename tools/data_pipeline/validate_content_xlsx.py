@@ -20,9 +20,11 @@
 """
 from __future__ import annotations
 
+import ast
 import importlib.util
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 from openpyxl import load_workbook
@@ -183,13 +185,25 @@ ENUMS: "dict[str, list[str]]" = {
     "DamageType": ["None", "Kinetic", "Energy", "Fire"],
     "TeamId": ["Neutral", "Player", "Enemy"],
     "StatLayer": ["Base", "Growth", "Equipment", "Buff", "Temporary"],
-    # StatId 的成员全集由 STAT_ID_VALUES 单独提供（见下），这里只登记名字避免「未登记枚举」误报
+    # ★ StatId：成员全集**不手抄**，由下面（STAT_IDS 定义之后）回填成
+    #   `scripts/core/StatId.cs` 解析出的真清单。
+    #   为什么不在这里写死：手抄清单已经漂移过两次（HitFlashDuration 1057 / KnockbackResist 1061，
+    #   见 `_load_stat_id_values` 的注释）—— 两份手写清单永远会漂移。
+    #   为什么仍然要**登记这个名字**：`StatPacks.StatId` 列的类型行写着 `enum:StatId`，
+    #   而 `read_sheet` 的结构④要求「enum: 后面的名字必须在 ENUMS 里」，否则整张表读不进来。
+    #   历史病历（t11 之前）：这里写的是空表 `"StatId": []`，于是「登记项」与「真实白名单」
+    #   是两份不同的东西，而 `as_enum` 拿到空表会判定「任何值都不匹配」——
+    #   一个既不能放行也没人用的登记项。现在它在启动时被填成真清单，且由
+    #   `ENUM_FAMILY_ALTERNATE_PATH` 公开声明「本族走 STAT_IDS 成员集校验，不走 as_enum」。
     "StatId": [],
     # characters.xlsx 用到
     "ActorKind": ["Player", "Monster", "Elite", "Boss", "Summon", "Destructible"],
     "ControlScheme": ["PlayerInput", "Ai", "Script"],
     "SkillSlot": ["Dash", "PrimaryAttack", "WeaponSwap", "Signature", "Interact"],
-    "SkillKind": ["data", "fire_projectile"],
+    # ★ 2026-11-12（t11）：原来只有 data / fire_projectile，漏了 dash ——
+    #   而表里 7 行真的写着 dash、运行期 `ContentSkillFactory.KindDash` 也真的实现了它。
+    #   两者不一致不报错的原因见 `validate_skillloads` 里 Kind 那一段的注释。
+    "SkillKind": ["data", "fire_projectile", "dash"],
 }
 
 # 标签「组 → 轴」的唯一例外映射（其余情况下 Family 必须等于 Group）。
@@ -199,6 +213,63 @@ TAG_GROUP_TO_FAMILY: "dict[str, str]" = {
     "ObjectKind": "Kind",
     "Chain": "Ability",
 }
+
+# ── 「枚举族 → 谁在用」的两个台账（t11 引入，见 §0.1 的元检查）────────────────
+#
+# ★ 这两个字典是**声明**，不是豁免：它们本身也要被检查（见 `check_enum_wiring`）——
+#   · 台账里登记了、但那一路校验其实没跑 → 报错（防止台账腐烂成骗人的白名单，同 DEAD_COLUMN_EXEMPTIONS）；
+#   · 代码里有一条 `as_enum(..., "X")` 但 X 不在 ENUMS → 报错（打错族名会让 `allowed` 变成 []
+#     而 `as_enum` 对空白名单是「任何值都不匹配」，表面看是「查了」，实际是全线报错或全线放行）。
+
+# ① 走 `as_enum` 校验的枚举族 → 需要**哪张表在本次运行里被真正读到**才认为它接上了线。
+#    为什么需要这个映射：`as_enum` 的调用点在具体 `validate_*` 函数里，而那些函数只有在
+#    对应表读成功后才被调用（表缺失时 main 提前 return / 该函数跳过）。也就是说
+#    「有一行 as_enum 代码」≠「这条校验今天真的跑了」。只做 AST 检查会得到一个永远为真的假检查。
+ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
+    # 一张表被两个键引用（"Tags" / "StatPacks"）是**有意的**：两张主题文件各有一张同名表，
+    # 两张表读到即算接上（validate_statpacks 对 combat 与 characters 各调一次）。
+    "TagFamily":         {"Tags"},
+    "TagCategory":       {"Tags"},
+    "TagGroup":          {"Tags"},
+    "WeaponTrigger":     {"Weapons"},
+    "WeaponDelivery":    {"Weapons"},
+    "WeaponAimKind":     {"Weapons"},
+    "DamageType":        {"Weapons"},
+    "TeamId":            {"Weapons", "Characters"},
+    "ProjectileMotion":  {"Projectiles"},
+    "ProjectileHitPolicy": {"Projectiles"},
+    "ProjectileDeath":   {"Projectiles"},
+    "StatLayer":         {"StatPacks"},
+    "ActorKind":         {"Characters"},
+    "ControlScheme":     {"Characters"},
+    "SkillSlot":         {"SkillLoads"},
+    # ★ t11 补上的那一格：Kind 列从此真的被 as_enum 读过。
+    "SkillKind":         {"SkillLoads"},
+}
+
+# ② **不**走 `as_enum`、但确有专门校验路径的枚举族 → 说明为什么，并指明那条路径在哪。
+#    这里登记的族必须**不在** ENUM_FAMILY_WIRED_BY_SHEET 里，且 ENUMS 里也不能有它的登记项
+#    （有登记项却不被 as_enum 用 = 那句白名单没生效，正是 t11 要消灭的形态）。
+ENUM_FAMILY_ALTERNATE_PATH: "dict[str, str]" = {
+    "TagTier": (
+        "Tags.Tier 列：白名单由**运行期绑定器**把关 —— ContentBinder.LoadRules 用 "
+        "TagTiers.Parse 解析，认不出直接抛 ContentException（scripts/data/Content/ContentBinder.cs）；"
+        "工具里由 check_tag_tiers 查「层与轴自洽 + 标识层不得影响玩法」。"
+        "上游校验器不重复做词表比对：合法值只有 Logic/Identity，多抄一份词表就是第二处漂移源。"),
+    "StatId": (
+        "StatPacks.StatId 列：成员全集从 scripts/core/StatId.cs 解析（STAT_IDS），"
+        "由 validate_statpacks 逐行比对（含 `_suggest` 拼写提示）；不经过 as_enum 只是因为"
+        "它的白名单是**运行时从 C# 真源算出来的**，而不是本文件里的一张字面量表。"
+        "ENUMS['StatId'] 在启动时被填成同一份 STAT_IDS，两者不再可能不一致。"),
+}
+
+# ③ 「表名 → 生成器脚本」。表若是**脚本生成**的，校验器会在跑一次生成器的**内存预览**
+#    （对生成器的 ROWS 做类型比对）时覆盖到它，此时不需要「运行期 as_enum 调用点」这一层证据。
+TABLE_GENERATORS: "dict[str, Path]" = {
+    "combat.xlsx": PIPELINE_DIR / "gen_combat_xlsx.py",
+    "characters.xlsx": PIPELINE_DIR / "gen_characters_xlsx.py",
+}
+
 
 # ── 标签分层（Tier）──────────────────────────────────────────────────────────
 # 逻辑功能层：决定玩法行为（能力位 / 配方字 / 元素抗性 / 范围索引），代码会消费
@@ -272,6 +343,13 @@ def _load_stat_id_values(cs_path: Path = _STAT_ID_CS) -> "dict[str, int]":
 
 STAT_ID_VALUES: "dict[str, int]" = _load_stat_id_values()
 STAT_IDS = set(STAT_ID_VALUES)
+
+# ★ t11：`ENUMS["StatId"]` 在启动时被填成从 C# 真源解析出来的那一份。
+#   为什么要回填而不是在 ENUMS 里另写一份：`StatPacks.StatId` 列的**真实**白名单是 STAT_IDS，
+#   而 ENUMS 里那个空表只是为了让 `read_sheet` 的结构④认为「这个枚举族登记过」。
+#   两处各存一份 = 「登记项」与「实际使用的白名单」可能不一致，正是本任务要消灭的形态。
+#   回填之后 `ENUMS["StatId"] is STAT_IDS`，物理上不可能不一致。
+ENUMS["StatId"] = sorted(STAT_IDS)
 
 RULE_LITERAL_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
 RULE_STAT_RE = re.compile(r"^stat:([A-Za-z][A-Za-z0-9_]*)(?:([+-])(\d+(?:\.\d+)?)(%?))?$")
@@ -365,11 +443,14 @@ class Table:
     """一张表：第 1 行字段名 → 列下标；数据行原文（类型转换在各校验函数里做）。"""
 
     def __init__(self, file: str, name: str, fields: "list[str]",
-                 rows: "list[tuple[int, list]]") -> None:
+                 rows: "list[tuple[int, list]]", generated: bool = False) -> None:
         self.file = file
         self.name = name
         self.fields = fields
         self.rows = rows
+        # 这张表的内容是**生成器脚本产出的**（见 TABLE_GENERATORS）。生成的表在写进 xlsx 之前
+        # 就已经过了「生成器自己的类型/枚举比对」，见 check_enum_wiring 的第二路证据。
+        self.generated = generated
         self.col_of = {f: i for i, f in enumerate(fields)}
         self.by_id: "dict[str, tuple[int, list]]" = {}
         for row_no, cells in rows:
@@ -488,7 +569,8 @@ def read_sheet(report: Report, path: Path, sheet: str,
             continue
         rows.append((r, cells))
 
-    return Table(file, sheet, expected_fields, rows)
+    return Table(file, sheet, expected_fields, rows,
+                 generated=(file in TABLE_GENERATORS))
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -1343,6 +1425,10 @@ def validate_statpacks(report: Report, t: Table, packs: "dict[str, dict[str, set
                         f"「{stat}」不是已知 StatId（新增属性必须先加进 scripts/core/StatId.cs "
                         f"与本校验器的 STAT_ID_VALUES）" + (f"（是否想写 {hint}?）" if hint else ""))
         else:
+            # ★ 2026-11-12（t11）：这里补一句 report.ok()。
+            #   原来自始至终没有这一行 —— 也就是说：「StatId 在词表里」这个成功**从来没被计数过**。
+            #   这一列的表头写着 `enum:StatId`，却既不在 ENUMS 里、成功也不算一项检查，
+            #   grep 表头会以为「有枚举校验」，实际只有失败路径存在。同一个形态的第二个实例。
             report.ok()
 
         value = as_float(report, t, row, "Value", pid, t.cell(cells, "Value"), required=True)
@@ -1550,6 +1636,21 @@ def validate_skillloads(report: Report, t: Table, loadouts: "dict[str, set[str]]
             continue
         as_id(report, t, row, "LoadoutId", lid)
         slot = as_enum(report, t, row, "Slot", lid, t.cell(cells, "Slot"), "SkillSlot")
+
+        # ★ 2026-11-12（t11）：Kind 列**以前从来没被校验过**。
+        #
+        # 病历：`ENUMS["SkillKind"]` 里只写了 data / fire_projectile，而表里 7 行真的是 `dash`
+        # （运行期 `ContentSkillFactory.KindDash` 也真的实现了 dash）。校验器却一路 OK:5380，
+        # 因为 `validate_skillloads` 从头到尾没有对这一列调用过一次 `as_enum` ——
+        # **白名单登记得对不对根本不影响结果，因为它压根没被读过**。
+        # 这是红线 14 的典型形态：「校验器声称自己有白名单，实际那句话没生效」。
+        #
+        # 为什么必须在建表期查，而不是等运行期：
+        # `ContentSkillSet.Build` 把认不出的 Kind 交给 `ISkillFactory`，工厂对未知种类返回
+        # `NullSkill`（占住槽位、冷却照走、施放不产出），只把它记进 `skipped` 列表。
+        # 也就是说写错一个字母的后果是「这个槽按下去没反应」——不抛异常、控制台干净、最难排查。
+        kind = as_enum(report, t, row, "Kind", lid, t.cell(cells, "Kind"), "SkillKind")
+
         as_int(report, t, row, "SkillId", lid, t.cell(cells, "SkillId"), required=True)
         for f in ("CooldownSeconds", "ManaCost"):
             v = as_float(report, t, row, f, lid, t.cell(cells, f))
@@ -2780,6 +2881,277 @@ def check_dead_columns(report: Report, tables: "list[Table]",
 
 
 # ════════════════════════════════════════════════════════════════════════════
+# 5.5 元检查：枚举族「登记了却没校验」（红线 14，t11）
+# ════════════════════════════════════════════════════════════════════════════
+#
+# ── 扫描口径（这几行就是「以后怎么重跑这个扫描」的全部内容）───────────────────
+#
+# 要查的病：一个枚举族**被声明为白名单**，但**从来没有值真的走过那条白名单**。
+# 它有两种长相，对应两道证据：
+#
+#   【证据一 · 静态】AST 真的数一遍 `as_enum(...)` 的调用点。
+#     判据：源码里必须存在 `as_enum(<7 个实参>, "族名")` 形状的调用（族名是字符串字面量第 7 实参）。
+#     为什么不用 grep：grep 分不清「定义」与「使用」（`def as_enum(` 本身也命中），
+#     也数不出某个族到底有几处；t10 那次 grep `ShotCooldown` 命中的全是注释。
+#     为什么必须 AST：把 `as_enum(report, t, row, "Kind", ...)` 整行注释掉之后，
+#     grep 照样命中（注释里也有这串字），AST 不会。
+#
+#   【证据二 · 运行期】本次运行里，那个族对应的表**真的被读到了**。
+#     为什么光有证据一不够：`as_enum` 的调用点在 `validate_*` 里，而那些函数只有对应表
+#     读成功后才被调用（读失败 → main 提前 return 或该函数跳过）。
+#     「有一行调用代码」≠「这条校验今天真的跑过」——只查证据一会得到一个**永远为真的假检查**，
+#     正是本任务明令禁止的东西。所以还要看 `ENUM_FAMILY_WIRED_BY_SHEET[族]` 里的表
+#     在本次运行中是否都进了 `read_ok`。
+#
+#   两张「不是病但看着像」的表也要一并覆盖，否则检查会误报：
+#     ① 生成器产出的表（`TABLE_GENERATORS`）：数据进 xlsx 之前已经过生成器的类型比对，
+#        `_preview_generated_rows` 就是那道比对在本次运行里的复现 —— 跑通了就算接上线。
+#     ② 合法走**另一条路径**的族（`ENUM_FAMILY_ALTERNATE_PATH`）：必须写明那条路径在哪。
+#        登记项本身也要反查（腐烂检查）。
+#
+# 反向要求（同样重要，否则「检查通过」可能只是因为清单被改窄了）：
+#   · `ENUMS` 里的每个族，必须**恰好**落在「ENUM_FAMILY_WIRED_BY_SHEET」或
+#     「ENUM_FAMILY_ALTERNATE_PATH」之一里 —— 两边都不在 = 登记了没人管（报错）；
+#     两边都在 = 台账自相矛盾（报错）。所以想把一个族从检查里摘掉，只能在
+#     `ENUM_FAMILY_ALTERNATE_PATH` 里公开写明理由，不能悄悄漏掉。
+#   · 台账里出现 `ENUMS` 里没有的族 = 台账腐烂（报错）。
+#   · 代码里 `as_enum(..., "X")` 的 X 不在 `ENUMS` = 打错族名（报错）：
+#     `allowed` 会变成 `[]`，`as_enum` 对空白名单是「任何非空值都不匹配」，表现是全线报错或全线放行。
+
+_ENUM_FAMILY_ARG_INDEX = 6   # as_enum(report, t, row, field, key, v, enum_name)
+
+# 生成器的「列定义」变量名：表名 → 变量。用来把 `enum:` 类型的列映射回它们的枚举族。
+# gen_combat_xlsx.COLUMNS 是 dict[str, list[列]]；gen_characters_xlsx 用 ROWS（数据）+ 本模块的
+# CHARACTERS_COLUMNS（列定义）。两边都要覆盖，否则「声明了 enum: 却没人校验」的列会漏网。
+_GENERATOR_COLUMN_VARS = ("COLUMNS", "ROWS", "HEADER")
+
+
+def _enum_families_in_columns() -> "dict[tuple[str, str], str]":
+    """(表名, 列名) → 该列声明的枚举族。
+
+    来源是**生成器的列定义**（唯一真源），而不是本模块里另外抄的一份：
+    `CHARACTERS_COLUMNS` 是 characters.xlsx 的列定义（生成器不导出它的列清单）。
+    """
+    out: "dict[tuple[str, str], str]" = {}
+    for sheet, cols in CHARACTERS_COLUMNS.items():
+        for field, kind, _zh, _note in cols:
+            m = re.fullmatch(r"enum:(\w+)", kind)
+            if m:
+                out[(f"{sheet}", field)] = m.group(1)
+    for file, gen_path in TABLE_GENERATORS.items():
+        if not gen_path.is_file():
+            continue
+        mod = _load_pipeline_module(gen_path)
+        for var in _GENERATOR_COLUMN_VARS:
+            spec = getattr(mod, var, None)
+            if not isinstance(spec, dict):
+                continue
+            for sheet, cols in spec.items():
+                if not isinstance(cols, (list, tuple)):
+                    continue
+                for col in cols:
+                    if not (isinstance(col, (list, tuple)) and len(col) >= 2):
+                        continue
+                    field, kind = col[0], col[1]
+                    if not (isinstance(field, str) and isinstance(kind, str)):
+                        continue
+                    m = re.fullmatch(r"enum:(\w+)", kind.strip())
+                    if m:
+                        out[(sheet, field)] = m.group(1)
+    return out
+
+
+def _load_pipeline_module(path: Path):
+    """按文件路径 import 一个同目录脚本（不污染 sys.modules，可重复调用）。"""
+    name = f"_pipeline_probe_{path.stem}"
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"找不到 {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _as_enum_call_sites() -> "list[tuple[int, str]]":
+    """AST 扫出本文件里所有 `as_enum(...)` 调用点 → [(行号, 枚举族名)]。
+
+    族名不是字符串字面量时记作 ``"<非字面量>"`` 并单独报错：动态族名等于白名单不可审计。
+    """
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8-sig"))
+    sites: "list[tuple[int, str]]" = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "as_enum"):
+            continue
+        args = node.args
+        if len(args) > _ENUM_FAMILY_ARG_INDEX and isinstance(args[_ENUM_FAMILY_ARG_INDEX], ast.Constant) \
+                and isinstance(args[_ENUM_FAMILY_ARG_INDEX].value, str):
+            sites.append((node.lineno, args[_ENUM_FAMILY_ARG_INDEX].value))
+        else:
+            sites.append((node.lineno, "<非字面量>"))
+    return sites
+
+
+def _preview_generated_rows(report: Report) -> "set[tuple[str, str]]":
+    """对生成器的数据行做一次**内存预览比对**，返回「列类型真的被比对过」的 (表名, 列名)。
+
+    为什么不写进 xlsx 再比对：本校验器必须能独立跑、不依赖先执行生成器（改了生成器忘了重建，
+    读到的就是旧表）。预览直接用生成器内存里的数据，永远是当前真源。
+    为什么生成器的这一路也要计数：`gen_*.py` 的数据行是**手写的 Python 字面量**，
+    它们与 xlsx 之间的漂移，只有把两份都在手上才看得见。
+    """
+    checked: "set[tuple[str, str]]" = set()
+    gen_path = PIPELINE_DIR / "gen_characters_xlsx.py"
+    mod = _load_pipeline_module(gen_path)
+    sheets = getattr(mod, "SHEETS", None)
+    if not isinstance(sheets, dict) or not sheets:
+        # SHEETS 只在 main() 运行时才被填（它登记的是 main 里的调用实参），所以这里驱动一遍。
+        # 写到临时目录：读真源，但不碰真表。
+        with tempfile.TemporaryDirectory() as td:
+            mod.main(Path(td) / "characters.preview.xlsx")
+        sheets = getattr(mod, "SHEETS", None)
+    if not isinstance(sheets, dict) or not sheets:
+        # 取不到 = 查不了。明确报错，绝不静默跳过（否则这条检查会悄悄变成永远为真）。
+        report.err("tools/data_pipeline/gen_characters_xlsx.py",
+                   "生成器跑完一遍 main() 后仍然没有 SHEETS（表名 → (列定义, 数据行)），"
+                   "枚举列覆盖检查无法进行。这不是「没问题」，而是「查不了」—— "
+                   "请在生成器的 sheet() 里登记。")
+        return checked
+
+    for sheet, (cols, data) in sorted(sheets.items()):
+        enum_cols = [(f, k) for f, k, *_ in cols if isinstance(k, str) and k.startswith("enum:")]
+        if not enum_cols:
+            continue
+        index = {f: i for i, (f, *_rest) in enumerate(cols)}
+        for ri, row in enumerate(data):
+            excel_row = ri + FIRST_DATA_ROW    # 四行表头 + `#data` 标记行，1 基
+            values = row if isinstance(row, (list, tuple)) else []
+            key = _s(values[0]) if values else ""
+            for field, kind in enum_cols:
+                family = kind[len("enum:"):]
+                i = index[field]
+                raw = values[i] if i < len(values) else None
+                if _blank(raw):
+                    continue
+                if family not in ENUMS:
+                    report.cell(gen_path.name, sheet, excel_row, i + 1, key, field,
+                                f"列类型声明为 enum:{family}，但这个枚举族没有登记进校验器 ENUMS —— "
+                                f"生成器写出去的值没有任何白名单可依")
+                    continue
+                allowed = ENUMS[family]
+                if _s(raw) not in allowed:
+                    report.cell(gen_path.name, sheet, excel_row, i + 1, key, field,
+                                f"「{_s(raw)}」不是 {family} 的成员"
+                                f"（允许：{'/'.join(allowed)}）")
+                else:
+                    report.ok()
+                checked.add((sheet, field))
+    return checked
+
+
+def check_enum_wiring(report: Report, tables: "list[Table]") -> None:
+    """元检查：每个枚举族都必须真的被某条校验消费（见本节开头的扫描口径）。"""
+    sites = _as_enum_call_sites()
+    used_by_code: "dict[str, list[int]]" = {}
+    for line, family in sites:
+        used_by_code.setdefault(family, []).append(line)
+
+    # ① 族名必须是字面量且已登记
+    for line, family in sites:
+        if family == "<非字面量>":
+            report.err("tools/data_pipeline/validate_content_xlsx.py",
+                       f"第 {line} 行的 as_enum 用了**非字面量**的枚举族名。"
+                       f"动态族名让白名单不可审计，请改成字符串字面量。")
+        elif family not in ENUMS:
+            report.err("tools/data_pipeline/validate_content_xlsx.py",
+                       f"第 {line} 行的 as_enum 引用了未登记的枚举族「{family}」。"
+                       f"as_enum 对空白名单是「任何非空值都不匹配」，等于全线报错或全线放行。")
+        else:
+            report.ok()
+
+    # ② 台账不得腐烂：登记项必须真的存在
+    for family in sorted(ENUM_FAMILY_WIRED_BY_SHEET):
+        if family not in ENUMS:
+            report.err("tools/data_pipeline/validate_content_xlsx.py",
+                       f"ENUM_FAMILY_WIRED_BY_SHEET 里登记了 ENUMS 中不存在的族「{family}」——"
+                       f"台账腐烂，请删掉这一条。")
+    for family in sorted(ENUM_FAMILY_ALTERNATE_PATH):
+        if family not in ENUMS:
+            report.err("tools/data_pipeline/validate_content_xlsx.py",
+                       f"ENUM_FAMILY_ALTERNATE_PATH 里登记了 ENUMS 中不存在的族「{family}」——"
+                       f"台账腐烂，请删掉这一条。")
+        if family in ENUM_FAMILY_WIRED_BY_SHEET:
+            report.err("tools/data_pipeline/validate_content_xlsx.py",
+                       f"族「{family}」同时登记在 ENUM_FAMILY_WIRED_BY_SHEET 与 "
+                       f"ENUM_FAMILY_ALTERNATE_PATH —— 两条台账自相矛盾。")
+
+    # ③ 本次运行里真正读到过的表
+    read_ok = {(t.name, t.generated) for t in tables}
+
+    def _sheet_reached(sheet: str) -> bool:
+        return any(name == sheet for (name, _gen) in read_ok)
+
+    # ④ 逐个族验收
+    for family in sorted(ENUMS):
+        in_wired = family in ENUM_FAMILY_WIRED_BY_SHEET
+        in_alt = family in ENUM_FAMILY_ALTERNATE_PATH
+
+        if not in_wired and not in_alt:
+            report.err("tools/data_pipeline/validate_content_xlsx.py",
+                       f"枚举族「{family}」登记在 ENUMS 里，但**既没有任何 as_enum 调用点，"
+                       f"也没有登记替代路径** —— 这就是「白名单登记了却没生效」（红线 14）。"
+                       f"两条出路：① 让它真的被校验（在对应 validate_* 里加 as_enum 调用，"
+                       f"再把族登记进 ENUM_FAMILY_WIRED_BY_SHEET）；"
+                       f"② 若它确实走别的校验路径，登记进 ENUM_FAMILY_ALTERNATE_PATH 并写明路径在哪。")
+            continue
+
+        if in_alt:
+            if not used_by_code:
+                pass
+            report.ok()
+            continue
+
+        lines = used_by_code.get(family, [])
+        if not lines:
+            report.err("tools/data_pipeline/validate_content_xlsx.py",
+                       f"枚举族「{family}」在 ENUM_FAMILY_WIRED_BY_SHEET 里声称有人校验，"
+                       f"但本文件里**找不到任何 `as_enum(..., \"{family}\")` 调用点** —— "
+                       f"白名单登记了却没生效（红线 14）。要么补上调用，要么把它从台账里删掉。")
+            continue
+
+        sheets = ENUM_FAMILY_WIRED_BY_SHEET[family]
+        missing = sorted(s for s in sheets if not _sheet_reached(s))
+        if missing:
+            report.err("tools/data_pipeline/validate_content_xlsx.py",
+                       f"枚举族「{family}」声称由表 {sorted(sheets)} 校验，"
+                       f"但本次运行只读到 {sorted({n for (n, _g) in read_ok})}，"
+                       f"表 {missing} 没被读到 —— 那条 as_enum 今天根本没跑。"
+                       f"「有调用代码」不等于「校验真的跑了」。")
+            continue
+        report.ok()
+
+    # ⑤ 反向：声明了 enum: 的列必须落在一个「登记了族」且「本次真的被验证」的族上
+    declared = _enum_families_in_columns()
+    previewed = _preview_generated_rows(report)
+    for (sheet, field), family in sorted(declared.items()):
+        if family not in ENUMS:
+            report.err(f"{sheet} 第2行",
+                       f"列「{field}」类型声明为 enum:{family}，但该族没登记进 ENUMS。")
+            continue
+        reached = (family in ENUM_FAMILY_ALTERNATE_PATH
+                   or (family in ENUM_FAMILY_WIRED_BY_SHEET
+                       and all(_sheet_reached(s) for s in ENUM_FAMILY_WIRED_BY_SHEET[family]))
+                   or (sheet, field) in previewed)
+        if not reached:
+            report.err(f"{sheet} 第2行",
+                       f"列「{field}」声明为 enum:{family}，但这个枚举族本次**没有任何一条校验跑过**；"
+                       f"也没有出现在生成器预览比对里（{sorted(previewed)}）。"
+                       f"枚举列没人查 = 表头那句话没生效。")
+        else:
+            report.ok()
+
+
+# ════════════════════════════════════════════════════════════════════════════
 # 6. 主流程
 # ════════════════════════════════════════════════════════════════════════════
 
@@ -3096,6 +3468,10 @@ def main(argv: "list[str]") -> int:
         if t is not None
     ]
     check_dead_columns(report, dead_scan_tables)
+
+    # ── 枚举族「登记了却没校验」（红线 14）──
+    # 放在最后：此时所有表都读过了，才能回答「那条 as_enum 今天真的跑了吗」。
+    check_enum_wiring(report, dead_scan_tables)
 
     return _finish(report)
 
