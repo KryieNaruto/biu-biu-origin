@@ -2681,7 +2681,7 @@ PreUpdate → FixedUpdate×N → Update → LateUpdate → CommandFlush → 事�
 
 | 接口 | 职责 | 声明/实现位置 | 已落地? |
 |---|---|---|---|
-| `IDungeonPlanner` | 种子 → `DungeonLayout`（唯一随机处） | `Game.Spawn.Rooms` / `scripts/spawn/rooms/` | ✅ v1：`BranchDungeonPlanner` |
+| `IDungeonPlanner` | 种子 → `DungeonLayout`（唯一随机处） | `Game.Spawn.Rooms` / `scripts/spawn/rooms/` | ✅ v2：`PointRoomDungeonPlanner`（§28，v1 `BranchDungeonPlanner` 已删除） |
 | `DungeonValidation` | 6 条不变式校验（静态类，非接口） | 同上 | ✅ |
 | `IRoomContentPlanner` | 布局 → `ContentSlot[]` | 同上 | ✅ v1：`GridContentPlanner` |
 | `IRoomContentSpawner` | 槽位 → 生成命令 | 同上 | ✅ v1：`DefaultRoomContentSpawner` |
