@@ -64,7 +64,7 @@ internal static class PropCheck
             try
             {
                 IRandomProvider random = new DeterministicRandom(seed).Fork(PropSaltForPlanner);
-                BranchDungeonPlanner planner = new(random, BranchDungeonPlanner.DefaultCategories());
+                PointRoomDungeonPlanner planner = new(random, PointRoomDungeonPlanner.DefaultCategories());
                 layout = planner.Plan(dungeonConfig, seed, new DungeonGeneration(seed + 1));
             }
             catch (Exception ex)

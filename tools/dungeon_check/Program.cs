@@ -181,7 +181,7 @@ internal static class Program
         RunResult result = new RunResult();
         DungeonConfig config = BuildConfig();
         RoomContentConfig contentConfig = BuildContentConfig();
-        var planner = new BranchDungeonPlanner(new DeterministicRandom(PlannerSeed), BranchDungeonPlanner.DefaultCategories());
+        var planner = new PointRoomDungeonPlanner(new DeterministicRandom(PlannerSeed), PointRoomDungeonPlanner.DefaultCategories());
         var contentPlanner = new GridContentPlanner(new DeterministicRandom(ContentSeed), contentConfig);
 
         for (int seed = 0; seed < seeds; seed++)

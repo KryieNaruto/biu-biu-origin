@@ -63,6 +63,29 @@ public partial class DungeonOptions : Resource
     [Export(PropertyHint.Range, "1,16,1")]
     public int BossRoomSide { get; set; } = BossRoomSideDefault;
 
+    /// <summary>
+    /// 房间边长随机区间下界（格）。点房间算法里**每个房间的边长各自随机**，
+    /// 不再由「普通房/起始房/Boss 房」三个固定值决定（用户第 ② 步：「给每个房间中心生成随机的房间大小」）。
+    /// <para>0 表示沿用 <see cref="RoomSide"/>（旧口径，无随机）。</para>
+    /// </summary>
+    [Export(PropertyHint.Range, "0,16,1")]
+    public int RoomSideMin { get; set; }
+
+    /// <summary>房间边长随机区间上界（格）；小于下界时按 <see cref="RoomSideMin"/> 处理。</summary>
+    [Export(PropertyHint.Range, "0,16,1")]
+    public int RoomSideMax { get; set; }
+
+    /// <summary>
+    /// 融合率（0~1）：越大房间挨得越近、越容易相交融合成一个大房间。
+    /// <para>
+    /// 用户口径：「融合率越大，房间融合机率越大，即房间挨的更近。反之越远。」
+    /// 实现上它不是「掷骰决定融不融」，而是决定**房间之间必须留多少净空** ——
+    /// 只要形状相交就无条件融合（用户：「只要相交就融合为一个房间」）。
+    /// </para>
+    /// </summary>
+    [Export(PropertyHint.Range, "0,1,0.05")]
+    public float FuseChance { get; set; } = FuseChanceDefault;
+
     // ─────────────────────────────────────────────────────────────
     // 2. 房间数量与拓扑约束
     // ─────────────────────────────────────────────────────────────
@@ -114,7 +137,7 @@ public partial class DungeonOptions : Resource
     /// <b>为什么默认 3</b>：两间房之间是 <c>A 地板 → ①A 的墙 → ②中间 → ③B 的墙 → B 地板</c>，
     /// 空隙 2 格时中间那一格同时是双方的墙 —— 拓扑上根本铺不出走廊；空隙 3 格才有 1 格是真正的走道。
     /// 这不是「通道多长才好看」的选择，是几何下限：规划器另有一道硬门槛
-    /// <c>BranchDungeonPlanner.MinOpenGapCells</c>，配置填 0 或 1、或随机滚出小值，都会被它拦下重试。
+    /// <c>PointRoomDungeonPlanner</c> 的融合率决定的净空下限，配置填得太小会让房间直接融合成一个。
     /// </para>
     /// </summary>
     [Export(PropertyHint.Range, "0,16,1")]
@@ -521,6 +544,15 @@ public partial class DungeonOptions : Resource
     /// <summary>Boss 房边长默认值（格）。</summary>
     public const int BossRoomSideDefault = 6;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
 
+    /// <summary>房间边长随机区间下界默认值（格）。</summary>
+    public const int RoomSideMinDefault = 4;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
+
+    /// <summary>房间边长随机区间上界默认值（格）。</summary>
+    public const int RoomSideMaxDefault = 8;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
+
+    /// <summary>融合率默认值（0~1）。</summary>
+    public const float FuseChanceDefault = 0.5f;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
+
     /// <summary>目标普通房数默认值。</summary>
     public const int TargetRoomCountDefault = 7;  // arch-ok: Excel/资源落地前的默认值，由 .tres 覆盖
 
@@ -715,6 +747,9 @@ public partial class DungeonOptions : Resource
             RoomSide = RoomSide,
             StartRoomSide = StartRoomSide,
             BossRoomSide = BossRoomSide,
+            RoomSideMin = RoomSideMin,
+            RoomSideMax = RoomSideMax,
+            FuseChance = FuseChance,
             TargetRoomCount = TargetRoomCount,
             RoomCountTolerance = RoomCountTolerance,
             HiddenRoomCount = HiddenRoomCount,

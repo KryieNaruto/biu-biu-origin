@@ -69,6 +69,25 @@ public readonly struct RoomPlan
     /// <summary>尺寸（格）。</summary>
     public RoomFootprint Footprint { get; init; }
 
+    /// <summary>
+    /// 房间**真实占据的格**（绝对格坐标，SDF 栅格化的结果）。
+    /// <para>
+    /// <b>为什么不能只看 <see cref="Footprint"/></b>：房间形状是 SDF 基元的并集，可能是 L 形、
+    /// 十字形、斜拼的两块；<see cref="Footprint"/> 只是它的**包围盒**。凡是「这一格是不是这间房的」
+    /// 这类判断（外墙环、房间连通域、内容摆放、地图体检）都必须用它，用包围盒就会把
+    /// 凹角里的空格算进房间。
+    /// </para>
+    /// <para>为空表示「形状信息缺失」，此时调用方退回包围盒矩形 —— 只允许手工构造的假布局出现。</para>
+    /// </summary>
+    public GridOffset[] Cells { get; init; }
+
+    /// <summary>
+    /// 房间形状的 SDF 基元列表（绝对格坐标，并集语义）。
+    /// <para>与 <see cref="Cells"/> 是同一份形状的两种表达：前者精确、后者栅格化。
+    /// 门定位要在**真实边界**上取点，只能用这个。</para>
+    /// </summary>
+    public SdfPrimitive[] Shapes { get; init; }
+
     /// <summary>距起点的出生树步数（起点 = 0；不在出生树上 = <see cref="UnreachableDepth"/>）。</summary>
     public int Depth { get; init; }
 

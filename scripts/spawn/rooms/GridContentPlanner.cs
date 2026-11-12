@@ -125,10 +125,10 @@ public sealed class GridContentPlanner : IRoomContentPlanner
     /// <summary>房间子流之间的步长（让相邻房间的盐值不重合）。</summary>
     private const int RoomStride = 0x0100; // arch-ok: 子流盐步长，非玩法数值
 
-    /// <summary>锚点名：玩家出生点（<see cref="BranchDungeonPlanner"/> 写入）。</summary>
+    /// <summary>锚点名：玩家出生点（<see cref="PointRoomDungeonPlanner"/> 写入）。</summary>
     public const string PlayerStartAnchor = "PlayerStart";
 
-    /// <summary>锚点名：Boss 出生点（<see cref="BranchDungeonPlanner"/> 写入）。</summary>
+    /// <summary>锚点名：Boss 出生点（<see cref="PointRoomDungeonPlanner"/> 写入）。</summary>
     public const string BossSpawnAnchor = "BossSpawn";
 
     /// <summary>两倍的 π：角度换算常量（数学常数，不是玩法数值）。</summary>

@@ -164,7 +164,7 @@ public sealed partial class TileDebugScene : Node3D
         DungeonConfig dungeonConfig = options.ToConfig();
         var generation = new DungeonGeneration(1);
         IRandomProvider random = new DeterministicRandom(_seed);
-        var planner = new BranchDungeonPlanner(random, BranchDungeonPlanner.DefaultCategories());
+        var planner = new PointRoomDungeonPlanner(random, PointRoomDungeonPlanner.DefaultCategories());
         DungeonLayout layout = planner.Plan(dungeonConfig, _seed, generation);
 
         _map = DungeonMapBuilder.Build(in layout, _seed);

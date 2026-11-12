@@ -52,6 +52,7 @@ public static class DungeonMapCheck
         public bool EntranceReachable { get; init; }
 
         /// <summary>隐藏房是否仍然「不可直达」。</summary>
+        /// <summary>隐藏房是否都走得进去（2026-11-12 起不再要求「隔离」，只要求「可达」）。</summary>
         public bool HiddenRoomsIsolated { get; init; }
 
         /// <summary>孤立格（可达域之外的房间地面/通道格）数。</summary>
@@ -275,13 +276,11 @@ public static class DungeonMapCheck
             }
         }
 
-        // 隐藏房隔离：用**不含秘密通道**的泛洪判定。
-        // 秘密通道存在的意义就是让人能进隐藏房；含它做判定 = 「必然可达」，这条检查等于没做
-        // （2026-11-05 实测：正因为这里用了含通道的 reached，100 个种子里有 37~58 张图被误报）。
-        bool[] mainReached = includeSecretPassages
-            ? Flood(in map, startX, startZ, includeSecretPassages: false)
-            : reached;
-        bool hiddenIsolated = true;
+        // 隐藏房：**不再要求隔离**（用户 2026-11-12 口径：「隐藏房无需额外设置规则，全部统一规则」）。
+        // 旧口径要求隐藏房四面留 1 格隔离带、只能经秘密通道到达；点房间算法里隐藏房与普通房
+        // 一样随机放置、一样用普通门连通，「能走到」不再是缺陷而是**预期**。
+        // 现在只检查一条所有房间共有的约束：隐藏房必须**走得进去**。
+        bool hiddenReachable = true;
         for (int r = 0; r < roomCount; r++)
         {
             RoomPlan room = layout.Rooms[r];
@@ -290,29 +289,15 @@ public static class DungeonMapCheck
                 continue;
             }
             (int hx, int hz) = map.RoomCenter(in room);
-            if (map.Contains(hx, hz) && mainReached[(hz * width) + hx])
+            if (!map.Contains(hx, hz))
             {
-                hiddenIsolated = false;
-                bool touching = false;
-                int[] touchy = DungeonMapBuilder.TouchyHiddenRooms(in layout);
-                for (int t = 0; t < touchy.Length; t++)
-                {
-                    touching |= touchy[t] == r;
-                }
-                // 分开报：贴边的隐藏房是**摆位**问题（规划器该重试），不贴边却可达才是**挖通道**问题。
-                problems.Add(touching
-                    ? "隐藏房 " + room.Cell + " 与别的房间贴边，地图上直接连通（不是隐藏房了）；规划器应给它留 1 格隔离带。"
-                    : "隐藏房 " + room.Cell + " 不出秘密通道也能走到（通道漏了 / 挖穿了墙）。");
-            }
-            else if (!map.Contains(hx, hz))
-            {
-                hiddenIsolated = false;
+                hiddenReachable = false;
                 problems.Add("隐藏房 " + room.Cell + " 中心格落在地图之外。");
             }
             else if (!reached[(hz * width) + hx])
             {
-                hiddenIsolated = false;
-                problems.Add("隐藏房 " + room.Cell + " 连秘密通道也走不进去（通道没挖通 / 挖错方向）。");
+                hiddenReachable = false;
+                problems.Add("隐藏房 " + room.Cell + " 走不进去（没有门 / 门没挖通）。");
             }
         }
 
@@ -326,7 +311,7 @@ public static class DungeonMapCheck
             RequiredRooms = roomCount - hiddenRooms,
             BossReachable = bossReachable,
             EntranceReachable = entranceReachable,
-            HiddenRoomsIsolated = hiddenIsolated,
+            HiddenRoomsIsolated = hiddenReachable,
             OrphanCells = orphanCells,
             TrapCells = traps,
             SplitRooms = splitRooms,
@@ -427,6 +412,25 @@ public static class DungeonMapCheck
 
     private static bool IsRoomReached(in DungeonMap map, bool[] reached, in RoomPlan room, int width)
     {
+        if (room.Cells is { Length: > 0 })
+        {
+            for (int c = 0; c < room.Cells.Length; c++)
+            {
+                GridOffset cell = room.Cells[c];
+                int mx = map.ToMapX(cell.X);
+                int mz = map.ToMapZ(cell.Z);
+                if (!map.Contains(mx, mz))
+                {
+                    continue;
+                }
+                int mi = (mz * width) + mx;
+                if (mi >= 0 && mi < reached.Length && reached[mi])
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
         int x0 = map.ToMapX(room.Cell.X);
         int z0 = map.ToMapZ(room.Cell.Z);
         for (int z = z0; z < z0 + room.Footprint.Depth; z++)
@@ -447,61 +451,89 @@ public static class DungeonMapCheck
         return false;
     }
 
-    /// <summary>房间内可达地面格分成几个连通域（1 = 没被障碍切开）。坐标一律走地图空间。</summary>
+    /// <summary>
+    /// 房间内可达地面格分成几个连通域（1 = 没被障碍切开）。坐标一律走地图空间。
+    /// <para>
+    /// 范围取房间**真实占据的格**（<see cref="RoomPlan.Cells"/>）：用包围盒会把形状里
+    /// 不属于房间的格子（L 形凹角、两块斜拼之间的空隙）也算进来，那些格子本来就不可走，
+    /// 于是报告里出现莫名其妙的「被障碍切成 2 块」。
+    /// </para>
+    /// </summary>
     private static int CountRoomDomains(in DungeonMap map, in RoomPlan room, bool[] globalReached, int width, int height)
     {
         int domains = 0;
         bool[] seen = new bool[width * height];
         List<int> stack = new List<int>(room.Footprint.Area);
+        bool hasCells = room.Cells is { Length: > 0 };
         int x0 = map.ToMapX(room.Cell.X);
         int z0 = map.ToMapZ(room.Cell.Z);
-        for (int z = z0; z < z0 + room.Footprint.Depth; z++)
+        if (!hasCells)
         {
-            for (int x = x0; x < x0 + room.Footprint.Width; x++)
+            for (int z = z0; z < z0 + room.Footprint.Depth; z++)
             {
-                if (x < 0 || z < 0 || x >= width || z >= height)
+                for (int x = x0; x < x0 + room.Footprint.Width; x++)
                 {
-                    continue;
-                }
-                int i = (z * width) + x;
-                if (seen[i] || !globalReached[i] || !map.Kind[i].IsWalkable())
-                {
-                    continue;
-                }
-                domains++;
-                stack.Clear();
-                stack.Add(i);
-                seen[i] = true;
-                while (stack.Count > 0)
-                {
-                    int current = stack[stack.Count - 1];
-                    stack.RemoveAt(stack.Count - 1);
-                    int cx = current % width;
-                    int cz = current / width;
-                    TryRoomStep(in map, x0, z0, in room, cx - 1, cz, globalReached, seen, stack);
-                    TryRoomStep(in map, x0, z0, in room, cx + 1, cz, globalReached, seen, stack);
-                    TryRoomStep(in map, x0, z0, in room, cx, cz - 1, globalReached, seen, stack);
-                    TryRoomStep(in map, x0, z0, in room, cx, cz + 1, globalReached, seen, stack);
+                    domains += FloodRoomDomain(in map, in room, globalReached, seen, stack, x, z, hasCells);
                 }
             }
+            return domains;
+        }
+        for (int c = 0; c < room.Cells.Length; c++)
+        {
+            GridOffset cell = room.Cells[c];
+            domains += FloodRoomDomain(in map, in room, globalReached, seen, stack,
+                map.ToMapX(cell.X), map.ToMapZ(cell.Z), hasCells);
         }
         return domains;
     }
 
-    private static void TryRoomStep(
-        in DungeonMap map, int x0, int z0, in RoomPlan room, int x, int z,
-        bool[] globalReached, bool[] seen, List<int> stack)
+    /// <summary>从一格出发，在「本房地面 + 已从起点可达」范围内洪泛；新开一个连通域返回 1，否则 0。</summary>
+    private static int FloodRoomDomain(
+        in DungeonMap map, in RoomPlan room, bool[] globalReached, bool[] seen, List<int> stack,
+        int x, int z, bool hasCells)
     {
-        if (x < x0 || z < z0
-            || x >= x0 + room.Footprint.Width || z >= z0 + room.Footprint.Depth)
+        if (x < 0 || z < 0 || x >= map.Width || z >= map.Height)
         {
-            return;
+            return 0;
         }
+        int i = (z * map.Width) + x;
+        if (seen[i] || !globalReached[i] || !map.Kind[i].IsWalkable())
+        {
+            return 0;
+        }
+        stack.Clear();
+        stack.Add(i);
+        seen[i] = true;
+        while (stack.Count > 0)
+        {
+            int current = stack[stack.Count - 1];
+            stack.RemoveAt(stack.Count - 1);
+            int cx = current % map.Width;
+            int cz = current / map.Width;
+            TryRoomStep(in map, in room, cx - 1, cz, globalReached, seen, stack, hasCells);
+            TryRoomStep(in map, in room, cx + 1, cz, globalReached, seen, stack, hasCells);
+            TryRoomStep(in map, in room, cx, cz - 1, globalReached, seen, stack, hasCells);
+            TryRoomStep(in map, in room, cx, cz + 1, globalReached, seen, stack, hasCells);
+        }
+        return 1;
+    }
+
+    private static void TryRoomStep(
+        in DungeonMap map, in RoomPlan room, int x, int z,
+        bool[] globalReached, bool[] seen, List<int> stack, bool hasCells)
+    {
         if (x < 0 || z < 0 || x >= map.Width || z >= map.Height)
         {
             return;
         }
         int i = (z * map.Width) + x;
+        // 归属判据用 RoomSalt（建图时逐格写下的房间号）：对任意形状都成立，
+        // 而「在包围盒内」对 L 形房间会把凹角里的格子也算成本房。
+        if (map.RoomAt(x, z) != room.Id.Slot)
+        {
+            return;
+        }
+        _ = hasCells;
         if (seen[i] || !globalReached[i] || !map.Kind[i].IsWalkable())
         {
             return;

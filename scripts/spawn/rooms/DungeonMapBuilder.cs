@@ -81,10 +81,23 @@ public static class DungeonMapBuilder
             doorSlot[i] = -1;
         }
 
-        // 1) 房间地面
+        // 1) 房间地面 —— 按房间**真实占据的格**铺（SDF 并集的栅格化结果），不是包围盒矩形：
+        //    矩形填充会把 L 形房间凹角里的空格也铺成地板，那两个房间就等于连在一起了，
+        //    「墙包住房间」与「只能从门进出」同时失效。
         for (int r = 0; r < layout.RoomCount; r++)
         {
             RoomPlan room = layout.Rooms[r];
+            if (room.Cells is { Length: > 0 })
+            {
+                for (int c = 0; c < room.Cells.Length; c++)
+                {
+                    GridOffset cell = room.Cells[c];
+                    int ci = Index(cell.X - minX + margin, cell.Z - minZ + margin, width);
+                    kind[ci] = DungeonCellKind.Floor;
+                    roomSalt[ci] = r;
+                }
+                continue;
+            }
             for (int z = room.Cell.Z; z < room.Cell.Z + room.Footprint.Depth; z++)
             {
                 for (int x = room.Cell.X; x < room.Cell.X + room.Footprint.Width; x++)
@@ -130,13 +143,10 @@ public static class DungeonMapBuilder
             ScatterObstacles(kind, roomSalt, doorSlot, in layout, width, minX - margin, minZ - margin, seed, mapConfig);
         }
 
-        // 5.5) 障碍保底：随机撒点会把某个地板格围成死角（三面障碍 + 一面墙），
-        //      地图检查会报「进去出不来」。这里只在**自己房间里**把挡路的那块障碍撤掉，
-        //      不动墙、不动别的房间 —— 收敛性由「每撤一块障碍只增不减可达面积」保证。
-        for (int r = 0; r < layout.RoomCount; r++)
-        {
-            ReconnectRoomAfterObstacles(kind, in layout.Rooms[r], width, height, minX - margin, minZ - margin);
-        }
+        // 5.5) 障碍保底：随机撒点会围出死角、或把某段地板隔成走不到的孤立口袋。
+        //      这里做一次**全图**收尾（判据与 DungeonMapCheck 完全一致：从起点房中心出发）：
+        //      走不到的格子填回墙，围出死角的障碍撤掉。
+        ReconnectAfterObstacles(kind, in layout, width, height, minX - margin, minZ - margin);
 
         return new DungeonMap
         {
@@ -245,7 +255,14 @@ public static class DungeonMapBuilder
     /// <param name="door">门。</param>
     public static GridOffset DoorCell(in DungeonLayout layout, in RoomDoor door)
     {
+        // 门的落格由规划期在**房间真实边界**上算好（用户口径：「在房间边界上取距离目标房间最近的点」），
+        // 这里直接采纳，不再按矩形墙角重新推导 —— 重新推导会把椭圆房、L 形房的门拉回包围盒边缘上。
         RoomPlan room = layout[door.Room];
+        if (door.HasCell)
+        {
+            return new GridOffset(Clamp(door.Cell.X, room.Cell.X, room.Cell.X + room.Footprint.Width - 1),
+                Clamp(door.Cell.Z, room.Cell.Z, room.Cell.Z + room.Footprint.Depth - 1));
+        }
         RoomPlan target = layout[door.Target];
         float localX;
         float localZ;
@@ -418,7 +435,7 @@ public static class DungeonMapBuilder
         {
             return;
         }
-        int[] path = FindOutsidePath(in layout, width, height, originX, originZ, in holeA, in holeB, holeCells);
+        int[]? path = FindOutsidePath(in layout, width, height, originX, originZ, in holeA, in holeB, holeCells);
         if (path is null)
         {
             return;
@@ -560,13 +577,13 @@ public static class DungeonMapBuilder
     /// 设成高价则搜索优先绕开、绕不开才穿 —— 既保住主图连通，又把「绕过隐藏房开的后门」压到最少。
     /// </para>
     /// </summary>
-    private static int[] FindOutsidePath(
+    private static int[]? FindOutsidePath(
         in DungeonLayout layout, int width, int height, int originX, int originZ, in GridOffset holeA, in GridOffset holeB,
         bool[] holeCells)
         => FindOutsidePathCore(in layout, width, height, originX, originZ, in holeA, in holeB, holeCells);
 
     /// <summary><see cref="FindOutsidePath"/> 的实现（单趟加权最短路）。</summary>
-    private static int[] FindOutsidePathCore(
+    private static int[]? FindOutsidePathCore(
         in DungeonLayout layout, int width, int height, int originX, int originZ, in GridOffset holeA, in GridOffset holeB,
         bool[] holeCells)
     {
@@ -587,7 +604,7 @@ public static class DungeonMapBuilder
     /// <summary>
     /// 在「房间外」的格子上搜一条 <paramref name="start"/> → <paramref name="goal"/> 的最短路。
     /// </summary>
-    private static int[] SearchOutside(
+    private static int[]? SearchOutside(
         in DungeonLayout layout, int width, int height, int originX, int originZ, int start, int goal,
         bool[] holeCells)
     {
@@ -687,18 +704,55 @@ public static class DungeonMapBuilder
         return InRoomZocOf(in layout, layout[room], x, z);
     }
 
-    /// <summary>该格是否落在<b>这一间</b>房间的圈占地带里（正上下左右紧贴本体一格）。</summary>
+    /// <summary>
+    /// 该格是否落在<b>这一间</b>房间的圈占地带里（正上下左右紧贴本体一格）。
+    /// <para>
+    /// <b>判据是「离房间本体 &lt; <see cref="OpenClearanceMin"/> 格」而不是「在包围盒外扩里」</b>：
+    /// 房间形状是 SDF 并集（可能是 L 形、十字形），包围盒外扩会把包围盒里那些<b>不属于房间</b>的空格
+    /// 也算进圈占地带 —— 走廊于是绕开一整块空白，本来一格就能连上的两个房间被迫绕远。
+    /// 用格到最近本体格的切比雪夫距离判定，对任意形状都成立，且对矩形与旧口径逐格等价。
+    /// </para>
+    /// </summary>
     private static bool InRoomZocOf(in DungeonLayout layout, in RoomPlan room, int x, int z)
     {
-        int dx = x < room.Cell.X ? room.Cell.X - x : x - (room.Cell.X + room.Footprint.Width - 1);
-        int dz = z < room.Cell.Z ? room.Cell.Z - z : z - (room.Cell.Z + room.Footprint.Depth - 1);
-        // dz > 0 / dx > 0 而不是 >= 0：房间本体自己（dx = dz = 0）不算圈占地带。
-        // 但**角格**（dx = dz = 0、且已然在体外）必须算进来 —— 旧写法两个分支都要求另一轴 > 0，
-        // 于是「房间左上角斜上方那一格」既不属于行圈占也不属于列圈占，被当成空地直接挖穿，
-        // 表现就是「墙没有包住房间」：实测 12 张图 36 处漏墙全是这四个角。
-        bool body = dx <= 0 && dz <= 0;
-        bool zoc = !body && dx < OpenClearanceMin && dz < OpenClearanceMin;
-        return zoc;
+        return DistanceToRoom(layout, room, x, z) < OpenClearanceMin;
+    }
+
+    /// <summary>
+    /// 该格到房间本体最近格的切比雪夫距离（格）；格本身在房间内时为 0。
+    /// <para>
+    /// 房间本体 = <c>room.Cells</c>（SDF 栅格化的结果，非矩形）。为空时退回包围盒矩形，
+    /// 保证「形状信息缺失」不会让墙环判定整体失效（<see cref="RoomPlan.Cells"/> 是标准字段，
+    /// 只有手工构造的假布局才会缺）。
+    /// </para>
+    /// </summary>
+    private static int DistanceToRoom(in DungeonLayout layout, in RoomPlan room, int x, int z)
+    {
+        if (room.Cells is { Length: > 0 })
+        {
+            int best = int.MaxValue;
+            for (int i = 0; i < room.Cells.Length; i++)
+            {
+                GridOffset c = room.Cells[i];
+                int dx = c.X > x ? c.X - x : x - c.X;
+                int dz = c.Z > z ? c.Z - z : z - c.Z;
+                int d = dx > dz ? dx : dz;
+                if (d < best)
+                {
+                    best = d;
+                    if (best == 0)
+                    {
+                        return 0;
+                    }
+                }
+            }
+            return best;
+        }
+        int bx = x < room.Cell.X ? room.Cell.X - x : x - (room.Cell.X + room.Footprint.Width - 1);
+        int bz = z < room.Cell.Z ? room.Cell.Z - z : z - (room.Cell.Z + room.Footprint.Depth - 1);
+        bx = bx < 0 ? 0 : bx;
+        bz = bz < 0 ? 0 : bz;
+        return bx > bz ? bx : bz;
     }
 
 
@@ -761,14 +815,12 @@ public static class DungeonMapBuilder
         }
         return false;
     }
-    /// <summary>该格是否落在任何房间的本体内（半开区间，与 <see cref="DungeonGridMath.Bounds"/> 同口径）。</summary>
+    /// <summary>该格是否落在任何房间的本体内（SDF 栅格化结果；无形状信息时退回半开区间包围盒）。</summary>
     private static bool IsInsideAnyRoom(in DungeonLayout layout, int x, int z)
     {
         for (int r = 0; r < layout.RoomCount; r++)
         {
-            RoomPlan room = layout.Rooms[r];
-            if (x >= room.Cell.X && x < room.Cell.X + room.Footprint.Width
-                && z >= room.Cell.Z && z < room.Cell.Z + room.Footprint.Depth)
+            if (DistanceToRoom(layout, layout.Rooms[r], x, z) == 0)
             {
                 return true;
             }
@@ -794,9 +846,9 @@ public static class DungeonMapBuilder
         }
         for (int r = 0; r < layout.RoomCount; r++)
         {
-            RoomPlan room = layout.Rooms[r];
-            if (x >= room.Cell.X - 1 && x <= room.Cell.X + room.Footprint.Width
-                && z >= room.Cell.Z - 1 && z <= room.Cell.Z + room.Footprint.Depth)
+            // 与墙环判定同口径（<see cref="InRoomZocOf"/>）：按房间真实形状量距离，
+            // 不用包围盒外扩 —— 否则 L 形房间凹角里的空白也会被当成墙环。
+            if (DistanceToRoom(layout, layout.Rooms[r], x, z) <= WallRingCells)
             {
                 return true;
             }
@@ -823,7 +875,7 @@ public static class DungeonMapBuilder
     /// 定一个大于 1 的代价，让走廊在有别的走法时主动绕开它。代价全为 1 时行为与 BFS 完全一致。
     /// </para>
     /// </summary>
-    private static int[] SearchPath(int width, int height, int start, int goal, bool[] allowed, int[] cost)
+    private static int[]? SearchPath(int width, int height, int start, int goal, bool[] allowed, int[] cost)
     {
         int total = width * height;
         int[] prev = new int[total];
@@ -1002,8 +1054,7 @@ public static class DungeonMapBuilder
         {
             x += dx;
             z += dz;
-            if (x >= owner.Cell.X && x < owner.Cell.X + owner.Footprint.Width
-                && z >= owner.Cell.Z && z < owner.Cell.Z + owner.Footprint.Depth)
+            if (DistanceToRoom(layout, owner, x, z) == 0)
             {
                 continue;
             }
@@ -1458,6 +1509,12 @@ public static class DungeonMapBuilder
                     {
                         continue;
                     }
+                    // 离墙 clearance 格：按房间**真实形状**量，不是包围盒 ——
+                    // L 形房间的凹角属于「墙边」而不是「房间中心」。
+                    if (DistanceToRoom(layout, room, x, z) <= clearance)
+                    {
+                        continue;
+                    }
                     if (TouchesDoor(kind, doorSlot, width, cx, cz))
                     {
                         continue;
@@ -1489,128 +1546,138 @@ public static class DungeonMapBuilder
     }
 
     /// <summary>
-    /// 房间内障碍撒完后做一次可达性修复：从房间的一个门（没有门就退到房间中心）BFS，
-    /// 把走不到的地板格周围挡路的一块障碍撤掉，直到全部地板可达。
+    /// 障碍撒点之后做一次**全图**收尾：填死 <see cref="DungeonCellKind.Wall"/> 的孤立口袋，
+    /// 再撤掉围出死角的障碍。
     /// <para>
-    /// <b>为什么必须做</b>：<see cref="ScatterObstacles"/> 是纯随机取格，只看「离墙/离门够远」，
-    /// 不看拓扑；三块障碍围住一个地板格就是天然死角，<see cref="DungeonMapCheck"/> 会判问题。
-    /// 与其在撒点阶段加越来越复杂的约束（会越撒越稀、还堵不住），不如事后按「可达面积」修 ——
-    /// 判据唯一，且每撤一块障碍可达面积单调不减，必然收敛。
+    /// <b>为什么是「填死」而不是「挖通」</b>：口袋是「走不到、也不该被走到」的空间。把它填回墙里，
+    /// 玩家/地图检查看到的就是一堵实心墙；挖通它则相当于凭空开洞，是 bug 而不是修复。
+    /// </para>
+    /// <para>
+    /// <b>为什么起点取「全图起点房中心」而不是「每间房自己的门口」</b>（2026-11-13 修正）：
+    /// 旧实现逐房间从「该房范围内第一个非墙格」出发做 BFS，那可能是墙缝里的一格 —
+    /// 从墙缝出发只能走完那条缝，于是它把**整间房的地板**都判成「走不到」，
+    /// 每轮把一块障碍改回地板、直到房间中心半径处的障碍被清空为止。
+    /// 表现是障碍随机消失（实测 seed 51：房内障碍被清掉一格后留下一个 1 格死角）。
+    /// 判据必须与 <see cref="DungeonMapCheck"/> 完全一致：**一律从起点房中心出发**。
+    /// </para>
+    /// <para>
+    /// 收敛性：每轮要么把一格改回墙（可走集合只会缩小）、要么撤掉一格障碍并且
+    /// 「起点可达面积」单调不减；两者都不会无限循环，轮数上限 64 只作防御。
     /// </para>
     /// </summary>
-    private static void ReconnectRoomAfterObstacles(
-        DungeonCellKind[] kind, in RoomPlan room, int width, int height, int originX, int originZ)
+    private static void ReconnectAfterObstacles(
+        DungeonCellKind[] kind, in DungeonLayout layout, int width, int height, int originX, int originZ)
     {
-        int rx0 = room.Cell.X;
-        int rz0 = room.Cell.Z;
-        int rx1 = room.Cell.X + room.Footprint.Width;
-        int rz1 = room.Cell.Z + room.Footprint.Depth;
-        // 起点：优先房间自己的门，其次房间中心（门是外部唯一入口，从门口出发才谈得上「进得来」）。
-        int seedX = room.Cell.X + (room.Footprint.Width / 2);
-        int seedZ = room.Cell.Z + (room.Footprint.Depth / 2);
-        bool found = false;
-        for (int z = rz0 - 1; z <= rz1 && !found; z++)
-        {
-            for (int x = rx0 - 1; x <= rx1; x++)
-            {
-                int cx = x - originX;
-                int cz = z - originZ;
-                if (cx < 0 || cz < 0 || cx >= width || cz >= height)
-                {
-                    continue;
-                }
-                if (kind[Index(cx, cz, width)] == DungeonCellKind.Door)
-                {
-                    seedX = x;
-                    seedZ = z;
-                    found = true;
-                    break;
-                }
-            }
-        }
-        int area = room.Footprint.Area;
-        if (area <= 0)
+        if (!layout.Contains(layout.Start))
         {
             return;
         }
-        bool[] seen = new bool[width * height];
-        (int Dx, int Dz)[] steps = Neighbours;
-        // 每轮最多撤 area 块障碍，轮数上限防御性给 32（正常 1~2 轮就收敛）。
-        for (int round = 0; round < 32; round++)
+        RoomPlan start = layout[layout.Start];
+        int seedX = start.Cell.X + (start.Footprint.Width / 2);
+        int seedZ = start.Cell.Z + (start.Footprint.Depth / 2);
+        int sx = seedX - originX;
+        int sz = seedZ - originZ;
+        if (sx < 0 || sz < 0 || sx >= width || sz >= height || kind[Index(sx, sz, width)].IsSolid())
         {
-            for (int i = 0; i < seen.Length; i++)
-            {
-                seen[i] = false;
-            }
-            Queue<(int X, int Z)> queue = new Queue<(int, int)>();
-            int sx = seedX - originX;
-            int sz = seedZ - originZ;
-            if (sx >= 0 && sz >= 0 && sx < width && sz < height)
-            {
-                seen[Index(sx, sz, width)] = true;
-                queue.Enqueue((seedX, seedZ));
-            }
+            return;
+        }
+        (int Dx, int Dz)[] steps = Neighbours;
+        int total = width * height;
+        bool[] seen = new bool[total];
+        Queue<int> queue = new Queue<int>();
+        for (int round = 0; round < 64; round++)
+        {
+            Array.Clear(seen, 0, total);
+            queue.Clear();
+            seen[Index(sx, sz, width)] = true;
+            queue.Enqueue(Index(sx, sz, width));
             while (queue.Count > 0)
             {
-                (int x, int z) = queue.Dequeue();
+                int current = queue.Dequeue();
+                int cx = current % width;
+                int cz = current / width;
                 for (int d = 0; d < steps.Length; d++)
                 {
-                    int nx = x + steps[d].Dx;
-                    int nz = z + steps[d].Dz;
-                    int ncx = nx - originX;
-                    int ncz = nz - originZ;
-                    if (ncx < 0 || ncz < 0 || ncx >= width || ncz >= height)
+                    int nx = cx + steps[d].Dx;
+                    int nz = cz + steps[d].Dz;
+                    if (nx < 0 || nz < 0 || nx >= width || nz >= height)
                     {
                         continue;
                     }
-                    int ni = Index(ncx, ncz, width);
+                    int ni = Index(nx, nz, width);
                     if (seen[ni] || kind[ni].IsSolid())
                     {
                         continue;
                     }
                     seen[ni] = true;
-                    queue.Enqueue((nx, nz));
+                    queue.Enqueue(ni);
                 }
             }
-            // 找第一个走不到的本房地板格，撤掉它旁边的一块障碍（优先撤「只挨着这一格」的，影响最小）。
-            int unblocked = -1;
-            for (int z = rz0; z < rz1 && unblocked < 0; z++)
+
+            // ① 孤立口袋：走不到的可走格全部改回墙（它本来就不该被走到）。
+            int orphan = -1;
+            for (int i = 0; i < total; i++)
             {
-                for (int x = rx0; x < rx1; x++)
+                if (!seen[i] && !kind[i].IsSolid())
                 {
-                    int cx = x - originX;
-                    int cz = z - originZ;
-                    if (cx < 0 || cz < 0 || cx >= width || cz >= height)
-                    {
-                        continue;
-                    }
-                    int i = Index(cx, cz, width);
-                    if (kind[i] == DungeonCellKind.Floor && !seen[i])
-                    {
-                        unblocked = i;
-                        break;
-                    }
+                    kind[i] = DungeonCellKind.Wall;
+                    orphan = i;
                 }
             }
-            if (unblocked < 0)
+            if (orphan >= 0)
             {
-                return; // 收敛：本房地板全部可达
+                continue;
             }
-            bool removed = false;
-            int best = -1;
-            int bestDegree = int.MaxValue;
-            for (int d = 0; d < steps.Length; d++)
+
+            // ② 死角：可达但度数 <= 1 的非门格。撤掉围住它的一块障碍（优先撤「撤了影响最小」的）。
+            //    「度数」口径必须与 DungeonMapCheck.Degree 逐项一致：门格在那边**不算**可走，
+            //    否则「门口只有一格、旁边全被围住」这种情况这边觉得度数 2、那边报 1，永远修不收敛。
+            int trap = -1;
+            for (int i = 0; i < total && trap < 0; i++)
             {
-                int nx = (unblocked % width) + steps[d].Dx;
-                int nz = (unblocked / width) + steps[d].Dz;
-                int ni = Index(nx, nz, width);
-                if (kind[ni] != DungeonCellKind.Obstacle)
+                if (!seen[i] || kind[i] != DungeonCellKind.Floor)
                 {
                     continue;
                 }
-                int lx = nx + originX;
-                int lz = nz + originZ;
-                if (lx < rx0 || lz < rz0 || lx >= rx1 || lz >= rz1)
+                int degree = 0;
+                int cx = i % width;
+                int cz = i / width;
+                for (int d = 0; d < steps.Length; d++)
+                {
+                    int nx = cx + steps[d].Dx;
+                    int nz = cz + steps[d].Dz;
+                    if (nx < 0 || nz < 0 || nx >= width || nz >= height)
+                    {
+                        continue;
+                    }
+                    if (kind[Index(nx, nz, width)].IsWalkable())
+                    {
+                        degree++;
+                    }
+                }
+                if (degree <= 1)
+                {
+                    trap = i;
+                }
+            }
+            if (trap < 0)
+            {
+                return; // 收敛：无口袋、无死角
+            }
+            int best = -1;
+            int bestDegree = int.MaxValue;
+            int tx = trap % width;
+            int tz = trap / width;
+            for (int d = 0; d < steps.Length; d++)
+            {
+                int nx = tx + steps[d].Dx;
+                int nz = tz + steps[d].Dz;
+                if (nx < 0 || nz < 0 || nx >= width || nz >= height)
+                {
+                    continue;
+                }
+                int ni = Index(nx, nz, width);
+                if (kind[ni] != DungeonCellKind.Obstacle)
                 {
                     continue;
                 }
@@ -1632,12 +1699,12 @@ public static class DungeonMapBuilder
                 {
                     bestDegree = degree;
                     best = ni;
-                    removed = true;
                 }
             }
-            if (!removed)
+            if (best < 0)
             {
-                return; // 四面都不是障碍（被墙围死），这一格问题不归障碍管
+                // 死角不是障碍围出来的（被墙围住）：这一格不归本函数管，交给体检报表。
+                return;
             }
             kind[best] = DungeonCellKind.Floor;
         }
