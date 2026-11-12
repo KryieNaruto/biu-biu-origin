@@ -42,6 +42,7 @@ static float FitDistanceForRadius(float r, float aspect) {
   const float d = (s > 1e-6f) ? r / s : r * 4.0f;
   return d * 1.15f;
 }
+
 // ---------------------------------------------------------------------------
 // Quat
 // ---------------------------------------------------------------------------
@@ -154,47 +155,44 @@ Vec3 OrbitCamera::CameraUp() const {
 // 生命周期
 // ---------------------------------------------------------------------------
 void OrbitCamera::FrameBounds(const float bmin[3], const float bmax[3]) {
-  frameMin_[0] = frameMin_[1] = frameMin_[2] = -1.0f;
-  frameMax_[0] = frameMax_[1] = frameMax_[2] = 1.0f;
-
+  // ★ 半径取**包围球半径**（bbox 对角线的一半），不是写死 1.0。
+  //
+  //   MakeFitMatrix 把最长边归一化到 2，只保证对角线 ∈ [2, 2√3]、半径 ∈ [1, √3]，
+  //   具体值取决于模型长短边比例。写死 1.0 等于假设「模型是个正好填满的立方体」，
+  //   细长模型（人物就是 0.5:0.4:0.5 这类）实际半径 > 1，相机就会站得太近 ——
+  //   表现为模型左右被裁、糊满画面。
+  //
+  //   bmin/bmax 允许为 nullptr：自检与「没有模型」时只想复位到「半径 1」的默认取景。
+  float r = 1.0f;
   if (bmin && bmax) {
-    for (int i = 0; i < 3; ++i) {
-      frameMin_[i] = bmin[i];
-      frameMax_[i] = bmax[i];
-    }
+    const float sx = bmax[0] - bmin[0];
+    const float sy = bmax[1] - bmin[1];
+    const float sz = bmax[2] - bmin[2];
+    const float rr = 0.5f * std::sqrt(sx * sx + sy * sy + sz * sz);
+    if (std::isfinite(rr) && rr > 1e-6f) r = rr;
   }
+  radius_ = r;
 
   target_[0] = 0.0f;
   target_[1] = 0.0f;
   target_[2] = 0.0f;
 
-  Reframe();
+  distance_ = FitDistanceForRadius(radius_, aspect_);
   Clamp();
 }
 
 void OrbitCamera::Orbit(float dxPixels, float dyPixels) {
   // ★ 转轴永远跟着**屏幕**走：每个拖拽增量都绕「当前画面」的轴转。
   //
-  //   横拖 → 绕屏幕竖直轴（= 屏幕右轴 × 屏幕上轴，也就是视线方向）自转；
-  //   竖拖 → 绕屏幕右轴翻。
-  //   两者都是**右乘**当前姿态，即在该姿态自己的坐标系里转，所以转轴随画面
-  //   一起走：翻倒多少次，横拖依然是「画面上从左往右转」，永远不会退化到
-  //   「对着屏幕朝里的轴自转」。
+  //   横拖 → 绕屏幕竖直轴（姿态矩阵第 2 行，R 作用在 +Z 上）；
+  //   竖拖 → 绕屏幕右轴（姿态矩阵第 0 行，R 作用在 +X 上）。
+  //   ★ 注意别再把「屏幕竖直轴」写成「右轴 × 上轴」—— 那个叉乘给的是**视线
+  //     方向**（朝屏幕里），正是用户抱怨的那根轴。
   //
-  // ★ 上一版错在哪（用户 2026-11-11 报的现象，务必别改回去）：
-  //   上一版存 `World = pitchQ * yawQ`，yawQ 恒绕世界 +Y、pitchQ 恒绕世界 +X。
-  //   世界 +Y 只在「画面还没被翻倒」时恰好等于屏幕竖直轴；一旦竖拖把画面
-  //   翻倒，世界 +Y 在屏幕上就指向屏幕里了，此时横拖 = 绕朝里的轴自转。
-  //   把「当前画面」错认成「世界」，是这条缺陷的全部来源。
-  //
-  // ★ 方向怎么定的（两边一致，所以 ±dx/±dy 严格互逆）：
-  //   dy < 0（鼠标往上推）⇒ 希望画面顶部往后倒、底部朝观众抬起来
-  //     = 模型 +Y 转向 +Z，即绕屏幕右轴转 **+dy·k**（k 为正灵敏度）；
-  //   dx > 0（鼠标往右推）⇒ 希望画面左侧转出来、右侧转进去
-  //     = 模型 +Z 转向 +X，即绕屏幕竖直轴转 **-dx·k**。
-  //   行向量约定 v' = v * M，所以「绕当前画面的轴转」= 把增量四元数左乘在
-  //   右边：q ← dQ * q。左乘会变成绕世界轴（就是上一版的错），右乘才是绕
-  //   物体自身轴。
+  // ★ 方向怎么定的：
+  //   dy > 0（鼠标往下推）⇒ 画面顶部朝观众倒过来 = 绕屏幕右轴转 **+dy·k**；
+  //   dx > 0（鼠标往右推）⇒ 画面左侧转出来、右侧转进去 = 绕屏幕竖直轴转 **-dx·k**。
+  //   自检 ⑧ 号用「世界竖直轴在屏幕上的极角恒为 -90°」把这两个符号钉死。
   //
   // ★ 为什么没有阈值：全程不夹任何角度，转多少圈都行。
   // ★ 为什么严格可逆：每次都是独立的四元数相乘，原路拖回时 dQ 与 dQ⁻¹ 成对
@@ -218,52 +216,26 @@ void OrbitCamera::Orbit(float dxPixels, float dyPixels) {
 
   Quat& q = (dragMode_ == CameraDragMode::SpinModel) ? modelQ_ : camQ_;
 
-  // ★★ 唯一正确的写法：把拖拽画在**摄像机空间**里，再用当前 q 送回物体空间。
-  //
-  //   dQ_world = q⁻¹ · dQ_cam · q
-  //
-  //   其中 dQ_cam 是纯粹绕**摄像机自身轴**的转动：
-  //     dQ_cam = Rot(camX, dPitch) · Rot(camY, dYaw)
-  //   在摄像机空间里 camX 恒为 (1,0,0)、camY 恒为 (0,1,0)，所以
-  //     「横拖永远绕摄像机的 Y 轴」「竖拖永远绕摄像机的 X 轴」
-  //   是**结构上成立**的，不依赖之前拖了什么、画面翻到哪了。
-  //
-  // ★ 上一版错在哪（用户连报三次，务必别改回去）：
-  //   上一版是 q ← dYaw * dPitch * q，两条增量四元数是**世界空间**的轴：
-  //     dPitch 绕 «q 的右轴»、dYaw 绕 «q 的前向»。
-  //   这两根是**物体自身**的轴。横拖一下，物体自身的 X 轴就跟着转走了；
-  //   此时竖拖再绕「物体 X 轴」转，从观众眼里看就是绕**视线**在自转 ——
-  //   也就是用户说的「相当于摄像机 Z 轴旋转」。这就是全部来源。
-  //   把「摄像机轴」和「物体轴」混在一起用，是这条缺陷唯一的成因。
-  //
-  // ★ 两条腿是对易的（绕互相垂直的两根固定轴），所以合并成一个四元数：
-  //     dQ_cam = Rot(X, dPitch) · Rot(Y, dYaw)
-  //   也正因为对易，先横后竖与先竖后横结果一致，不存在「拖一下换轴」。
-  const Vec3 camAxisX(1.0f, 0.0f, 0.0f);
-  const Vec3 camAxisY(0.0f, 1.0f, 0.0f);
-  const Quat dCam = Quat::FromAxisAngle(camAxisX, dPitchRad) *
-                    Quat::FromAxisAngle(camAxisY, dYawRad);
+  const Mat cam = CameraOrientation().ToMatrix();
+  const Vec3 screenRight(cam.m[0], cam.m[1], cam.m[2]);    // R·(1,0,0) 画面右方
+  const Vec3 screenUp(cam.m[4], cam.m[5], cam.m[6]);       // R·(0,1,0) 画面上方 ← 横拖轴
 
-  // 共轭变换：世界/物体空间的增量 = q⁻¹ · dCam · q。
-  // ★★ 共轭**不能**用在这里 —— 这是上一稿的符号错误。
-  //
-  //   dQ * q（以及 dQ = q⁻¹·dCam·q 这个「共轭」写法）都假设增量作用在**物体的
-  //   +Y 竖直向上轴**上。但本工程里 +Y 是旋转轴、模型竖直向下的 Z 是**正面**，
-  //   正号方向与数学惯例差 180°：
-  //     · 上下拖 ⇒ 模型翻过来（up 变成 DOWN），屏幕上完全看不出变化；
-  //     · 左右拖 ⇒ 本来是「左右转身」变成「左右平移」，屏幕上极角扫过 75°。
-  //   症状即 [Free360] 每步只有 5.000°（期望 10°，被夹到半个圈）与
-  //   [DragAxis] 竖拖极角 0.00°（头顶根本没离开屏幕中心轴）。
-  //
-  //   ★ 唯一正确的写法：dCam 也留在**世界空间**右乘：
-  //       q ← (dCam · q) · Normalized
-  //   dCam 的两根轴是 (1,0,0)/(0,1,0) 这两根世界轴 —— 而「摄像机自身的 X/Y」
-  //   本来就是这两个世界轴（摄像机恒注视原点）。这样横拖 = 绕世界/摄像机 Y、
-  //   竖拖 = 绕世界/摄像机 X，两者都是固定轴，结构上不可能换轴。
-  const Quat dWorld = dCam;
+  // 方向约定：
+  //   dy > 0（鼠标往下推）→ 绕屏幕右轴 +dy·k（画面顶部朝观众倒下来）；
+  //   dx > 0（鼠标往右推）→ 绕屏幕上轴 -dx·k（模型跟着鼠标往右走）。
+  const Quat dPitch = Quat::FromAxisAngle(screenRight, dPitchRad);
+  const Quat dYaw = Quat::FromAxisAngle(screenUp, dYawRad);
 
-  // 增量作用在**左边**，使模型/相机在 q 所描述的姿态上继续转。
-  q = (dWorld * q).Normalized();
+  // ★★★ 复合顺序：两个增量都是**绕当前画面轴**的旋转，都乘在当前姿态右侧。
+  //
+  //   实测（[QuatOrder] 项，a=绕X 90°、b=绕Y 90°）：M(a*b) = M(b)·M(a)，
+  //   (a*b) 作用在 +Z 上 = 先 b 再 a ⇒ **右乘先发生**。所以
+  //       q ← dYaw * dPitch * q
+  //   读作「先绕屏幕右轴翻（dPitch），再绕屏幕竖直轴转（dYaw）」，两者都施加在
+  //   **当前画面**的轴上。
+  //
+  // ★ 纯横拖（dy = 0）：dPitch 是单位阵，R_new = dYaw·R_old。
+  q = (dYaw * dPitch * q).Normalized();
 
   Clamp();
 }
@@ -296,128 +268,13 @@ void OrbitCamera::Reset() {
   camQ_ = Quat::FromYaw(0.0f);
   modelQ_ = Quat{};
   target_[0] = target_[1] = target_[2] = 0.0f;
-  // 按当前朝向重算「可见轮廓」距离与视点中心。
-  // 只看 kFovY 是不够的：竖长视口里水平方向先裁到模型。
-  Reframe();
+  distance_ = FitDistanceForRadius(radius_, aspect_);
   Clamp();
 }
 
 void OrbitCamera::SetAspect(float aspect) {
   if (!(std::isfinite(aspect) && aspect > 1e-6f)) return;
-  if (std::fabs(aspect - aspect_) < 1e-6f) return;   // 没变就什么都不做（每帧都会调）
-  // 记住「用户当前缩放相对默认取景的倍率」，重算后再乘回去 ——
-  // 否则拖动窗口会把用户滚到的远近**重置**掉（比裁掉模型更惹人烦）。
-  float zoomRatio = 1.0f;
-  const float prevDefault = DefaultDistanceFor();
-  if (prevDefault > 1e-6f && std::isfinite(prevDefault)) zoomRatio = distance_ / prevDefault;
-
   aspect_ = aspect;
-  Reframe();          // 重算 target_ 与「装得下」的默认距离
-  if (std::isfinite(zoomRatio) && zoomRatio > 0.0f) distance_ *= zoomRatio;
-  Clamp();
-}
-
-float OrbitCamera::DefaultDistanceFor() const {
-  // 与 Reframe 同一套判据，但**不写任何成员**：给它一个宽高比和一个 bbox，
-  // 返回「刚好装下可见轮廓」的距离。SetAspect 用它求缩放倍率。
-  const Vec3 r = CameraRight();
-  const Vec3 u = CameraUp();
-  const Vec3 f = CameraForward();
-  const Vec3 lo(frameMin_[0], frameMin_[1], frameMin_[2]);
-  const Vec3 hi(frameMax_[0], frameMax_[1], frameMax_[2]);
-  const Vec3 c = (lo + hi) * 0.5f;
-
-  const float halfY = kFovY * 0.5f;
-  const float tanY = std::tan(halfY);
-  const float a = (std::isfinite(aspect_) && aspect_ > 1e-6f) ? aspect_ : 1.0f;
-  const float tanX = tanY * a;
-
-  float need = 0.0f;
-  for (int i = 0; i < 8; ++i) {
-    const Vec3 p((i & 1) ? hi.x : lo.x, (i & 2) ? hi.y : lo.y, (i & 4) ? hi.z : lo.z);
-    const Vec3 d = p - c;
-    const float dz = d.Dot(f);
-    need = std::max(need, dz + std::fabs(d.Dot(r)) / tanX);
-    need = std::max(need, dz + std::fabs(d.Dot(u)) / tanY);
-  }
-  return need > 1e-6f ? need * 1.08f : FitDistanceForRadius(1.0f, aspect_);
-}
-
-void OrbitCamera::Reframe() {
-  // ★ 按「屏幕上真正看得见的轮廓」取景，而不是按包围球。
-  //
-  //   为什么包围球不够：Anne.glb 的渲染空间 bbox 是 2.0 × 1.35 × 1.98，
-  //   最长边在 **Z**（深度）上，而默认是沿 +Z 平视 —— 屏幕上看到的只有
-  //   2.0(宽) × 1.35(高)。按球半径 (对角线/2 ≈ 1.23) 取景等于是拿「转一圈都装得下」
-  //   的要求去定距离，结果模型在画面上只占中间一小块，人物缩成一个小小的影子。
-  //
-  //   做法：把 bbox 的 8 个角点换到相机基（右/上/前）里，得到
-  //     · 横竖两个方向需要的半宽 (hx, hy)
-  //     · 沿视线的深度范围 [zMin, zMax]（相对角点中心）
-  //   然后在「目标点必须落在轮廓中心」的约束下解出距离 d：
-  //     每个角点满足  |x| <= (d - z) * tanX,  |y| <= (d - z) * tanY
-  //   取所有角点要求的下界最大值，再留 8% 余量。
-  //
-  //   顺带把 target_ 从原点挪到「bbox 中心在相机平面上的投影」——
-  //   这正是修复「人物跑到画面下方、斧头孤零零在中间」的那一步。
-  const Vec3 r = CameraRight();
-  const Vec3 u = CameraUp();
-  const Vec3 f = CameraForward();
-
-  const Vec3 lo(frameMin_[0], frameMin_[1], frameMin_[2]);
-  const Vec3 hi(frameMax_[0], frameMax_[1], frameMax_[2]);
-  const Vec3 c = (lo + hi) * 0.5f;
-
-  float zMin = 1e30f, zMax = -1e30f;
-  float hx = 0.0f, hy = 0.0f;
-  for (int i = 0; i < 8; ++i) {
-    const Vec3 p((i & 1) ? hi.x : lo.x, (i & 2) ? hi.y : lo.y, (i & 4) ? hi.z : lo.z);
-    const Vec3 d = p - c;
-    const float dx = d.Dot(r);
-    const float dy = d.Dot(u);
-    const float dz = d.Dot(f);
-    hx = std::max(hx, std::fabs(dx));
-    hy = std::max(hy, std::fabs(dy));
-    zMin = std::min(zMin, dz);
-    zMax = std::max(zMax, dz);
-  }
-  if (!(std::isfinite(hx) && std::isfinite(hy) && hx + hy > 1e-6f)) {
-    // 退化（空模型）：回到「半径 1」的默认取景
-    radius_ = 1.0f;
-    distance_ = FitDistanceForRadius(radius_, aspect_);
-    return;
-  }
-
-  // 目标点 = bbox 中心（相机平面上的投影就是 c 本身）
-  target_[0] = c.x;
-  target_[1] = c.y;
-  target_[2] = c.z;
-
-  // 视锥半角
-  const float halfY = kFovY * 0.5f;
-  const float tanY = std::tan(halfY);
-  const float a = (std::isfinite(aspect_) && aspect_ > 1e-6f) ? aspect_ : 1.0f;
-  const float tanX = tanY * a;
-
-  // 每个角点要求 d >= z + |x|/tanX （同理 y 方向），取最紧的那个
-  float need = 0.0f;
-  for (int i = 0; i < 8; ++i) {
-    const Vec3 p((i & 1) ? hi.x : lo.x, (i & 2) ? hi.y : lo.y, (i & 4) ? hi.z : lo.z);
-    const Vec3 d = p - c;
-    const float dx = d.Dot(r);
-    const float dy = d.Dot(u);
-    const float dz = d.Dot(f);
-    need = std::max(need, dz + std::fabs(dx) / tanX);
-    need = std::max(need, dz + std::fabs(dy) / tanY);
-  }
-
-  // radius_ 仍然要维护：它被 Zoom 限位与 zNear/zFar 当作相对基准。
-  radius_ = 0.5f * std::sqrt((hi.x - lo.x) * (hi.x - lo.x) + (hi.y - lo.y) * (hi.y - lo.y) +
-                             (hi.z - lo.z) * (hi.z - lo.z));
-
-  distance_ = need * 1.08f;
-  (void)zMin;
-  (void)zMax;
 }
 
 void OrbitCamera::Clamp() {
