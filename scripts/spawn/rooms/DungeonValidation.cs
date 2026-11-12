@@ -62,19 +62,25 @@ public static class DungeonValidation
         CheckDoors(in layout, errors);
         CheckReachability(in layout, errors);
         CheckHiddenRooms(in layout, errors);
-        CheckHiddenIsolation(in layout, errors);
         return new Report { Errors = errors };
     }
 
     /// <summary>
-    /// 不变式：**隐藏房必须四面留 1 格隔离带**（不与任何其它房间贴边或重叠）。
+    /// 「隐藏房必须四面留 1 格隔离带」的**历史不变式**（已停用，保留为文档与人工审查工具）。
     /// <para>
-    /// 为什么这条必须进房间图校验而不是放在地图层：一旦隐藏房贴着别的房间，两间房在地图上格子相邻，
-    /// 玩家一脚就走进去了——「隐藏房」名存实亡（2026-11-05 实测：18×18 网格上这个问题出现率极高）。
-    /// 秘密通道是唯一入口，所以隔离带必须在拓扑层就成立。
+    /// <b>为什么停用</b>：用户 2026-11-12 裁定「隐藏房无需额外设置规则，全部统一规则」。
+    /// 点房间算法里隐藏房与普通房一样随机撒点、一样按就近连接挂普通门 ——
+    /// 它贴在别的房间旁边是**正常的**，不再是缺陷。
+    /// </para>
+    /// <para>
+    /// 这条判定仍然保留：它是「这间隐藏房藏不住」的诊断依据，
+    /// 想开「隐藏房必须隔离」的地牢类型时，直接把它加回 <see cref="Validate"/> 即可，
+    /// 不必重写判据。
     /// </para>
     /// </summary>
-    private static void CheckHiddenIsolation(in DungeonLayout layout, List<string> errors)
+    /// <param name="layout">布局。</param>
+    /// <param name="errors">错误列表（就地追加）。</param>
+    public static void CheckHiddenIsolation(in DungeonLayout layout, List<string> errors)
     {
         RoomPlan[] rooms = layout.Rooms;
         for (int i = 0; i < rooms.Length; i++)
@@ -308,6 +314,13 @@ public static class DungeonValidation
                 errors.Add("房间不可达（主出生图断连）：" + room + "。");
                 continue;
             }
+            // 「声明 depth」是规划器可选的输出：留 <see cref="RoomPlan.UnreachableDepth"/> 表示
+            // 「我只产出拓扑，深度由校验方按同一口径算」。点房间算法就走这条路径 ——
+            // 它不预先写死深度，避免「规划器算一遍、校验器再算一遍」两份 BFS 悄悄分叉。
+            if (room.Depth == RoomPlan.UnreachableDepth)
+            {
+                continue;
+            }
             if (room.Depth != depth[i])
             {
                 errors.Add("房间深度不一致：" + room + " 声明 depth=" + room.Depth + "，实际 BFS depth=" + depth[i] + "。");
@@ -315,6 +328,16 @@ public static class DungeonValidation
         }
     }
 
+    /// <summary>
+    /// 隐藏房的**统一规则**校验：它必须和普通房一样挂主出生图、走普通门。
+    /// <para>
+    /// 用户 2026-11-12 裁定「隐藏房无需额外设置规则，全部统一规则」。此前这里要求
+    /// 「必须有秘密通道、不许挂主出生图」——那条规则的前提（隐藏房只能靠秘密通道进入、
+    /// 四面留隔离带）已经被新算法整体取代，继续校验只会把合法图判成非法。
+    /// 现在唯一的要求是：**隐藏房能走到**（连通性由 <see cref="CheckReachability"/> 统一保证），
+    /// 以及它至少有一条链路 —— 一间没有任何门的房间玩家永远进不去，那才是真缺陷。
+    /// </para>
+    /// </summary>
     private static void CheckHiddenRooms(in DungeonLayout layout, List<string> errors)
     {
         for (int i = 0; i < layout.RoomCount; i++)
@@ -324,31 +347,18 @@ public static class DungeonValidation
             {
                 continue;
             }
-            int secret = 0;
-            int main = 0;
+            int links = 0;
             for (int k = 0; k < layout.Links.Length; k++)
             {
                 RoomLink link = layout.Links[k];
-                if (link.A != room.Id && link.B != room.Id)
+                if (link.A == room.Id || link.B == room.Id)
                 {
-                    continue;
-                }
-                if (link.OnMainGraph)
-                {
-                    main++;
-                }
-                if (link.IsSecret)
-                {
-                    secret++;
+                    links++;
                 }
             }
-            if (secret < 1)
+            if (links < 1)
             {
-                errors.Add("隐藏房没有秘密通道：" + room + "。");
-            }
-            if (main > 0)
-            {
-                errors.Add("隐藏房挂了主出生图（会被直接看到）：" + room + "。");
+                errors.Add("隐藏房没有任何链路（玩家永远进不去）：" + room + "。");
             }
         }
     }

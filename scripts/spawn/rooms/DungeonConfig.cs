@@ -22,8 +22,28 @@ public sealed class DungeonConfig
     /// <summary>地牢图的高（格）。</summary>
     public int GridHeight { get; init; }
 
-    /// <summary>普通房间边长（格）。</summary>
+    /// <summary>普通房间边长（格）。作为 <see cref="RoomSideMin"/>..<see cref="RoomSideMax"/> 的缺省中值。</summary>
     public int RoomSide { get; init; }
+
+    /// <summary>
+    /// 房间随机边长的**下界**（格）。用户 2026-11-12 流程第 ②步：「根据房间中心，
+    /// 给每个房间中心生成随机的房间大小」。与 <see cref="RoomSideMax"/> 一起构成「多大」的随机区间；
+    /// 取 0 时退化为恒等于 <see cref="RoomSide"/>（保持旧配置语义）。
+    /// </summary>
+    public int RoomSideMin { get; init; }
+
+    /// <summary>房间随机边长的上界（格）。取 0 时退化为恒等于 <see cref="RoomSide"/>。</summary>
+    public int RoomSideMax { get; init; }
+
+    /// <summary>
+    /// **融合率**（0..1）。用户裁定：「融合率越大，房间融合机率越大，即房间挨得更近。反之越远。」
+    /// <para>
+    /// 落地方式：融合率控制「撒中心时允许的最小间距」。0 = 房间之间至少隔着完整一圈空隙（几乎不融合）；
+    /// 1 = 允许高度重叠（大量融合成大房间）。房间一旦**相交**就一定融合（用户：「只要相交就融合」），
+    /// 融合率影响的是「多容易相交」，不是「相交后融不融」。
+    /// </para>
+    /// </summary>
+    public float FuseChance { get; init; }
 
     /// <summary>起始房边长（格）。通常比普通房大一点，给玩家喘息与教学空间。</summary>
     public int StartRoomSide { get; init; }
@@ -80,6 +100,12 @@ public sealed class DungeonConfig
     /// <summary>相邻两间房之间随机空隙的上界（格）。必须 ≥ <see cref="MinRoomGap"/>。</summary>
     public int MaxRoomGap { get; init; }
 
+    /// <summary>房间随机边长的实际下界：<see cref="RoomSideMin"/> 为 0 时回退到 <see cref="RoomSide"/>。</summary>
+    public int EffectiveRoomSideMin => RoomSideMin > 0 ? RoomSideMin : RoomSide;
+
+    /// <summary>房间随机边长的实际上界：<see cref="RoomSideMax"/> 为 0 时回退到 <see cref="RoomSide"/>。</summary>
+    public int EffectiveRoomSideMax => RoomSideMax > 0 ? RoomSideMax : RoomSide;
+
     /// <summary>
     /// 校验：所有约束必须自洽。**在生成前调用一次**（<see cref="DungeonPlanner"/> 的构造里），
     /// 让配置错误在启动期变成一条明确的中文异常，而不是运行时随机的死循环。
@@ -90,6 +116,10 @@ public sealed class DungeonConfig
         Require(GridWidth > 0, nameof(GridWidth), GridWidth);
         Require(GridHeight > 0, nameof(GridHeight), GridHeight);
         Require(RoomSide > 0, nameof(RoomSide), RoomSide);
+        Require(RoomSideMin >= 0, nameof(RoomSideMin), RoomSideMin);
+        Require(RoomSideMax >= 0, nameof(RoomSideMax), RoomSideMax);
+        Require(RoomSideMax == 0 || RoomSideMax >= RoomSideMin, nameof(RoomSideMax), RoomSideMax);
+        Require(FuseChance >= 0f && FuseChance <= 1f, nameof(FuseChance), FuseChance);
         Require(StartRoomSide > 0, nameof(StartRoomSide), StartRoomSide);
         Require(BossRoomSide > 0, nameof(BossRoomSide), BossRoomSide);
         Require(TargetRoomCount >= 0, nameof(TargetRoomCount), TargetRoomCount);

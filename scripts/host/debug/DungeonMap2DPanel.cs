@@ -20,7 +20,7 @@ namespace Game.Host.Debug;
 /// </list>
 /// <para>
 /// 面板只负责「读滑条 → 拼 <see cref="DungeonConfig"/> + <see cref="DungeonMapConfig"/> → 调
-/// <see cref="BranchDungeonPlanner"/> 与 <see cref="DungeonMapBuilder"/> → 把结果丢给
+/// <see cref="PointRoomDungeonPlanner"/> 与 <see cref="DungeonMapBuilder"/> → 把结果丢给
 /// <see cref="DungeonMap2DView"/>」。所有地图逻辑都在 <c>scripts/spawn/rooms/</c> 里，这里不复制一份。
 /// </para>
 /// </summary>
@@ -455,7 +455,7 @@ public partial class DungeonMap2DPanel : PanelContainer
             // 每次重算都换一代 generation：旧句柄随之失效（与 DungeonLayoutProvider 的做法一致）。
             _generation = new DungeonGeneration(_generation.Value + 1);
             IRandomProvider random = new DeterministicRandom(seed);
-            BranchDungeonPlanner planner = new BranchDungeonPlanner(random, BranchDungeonPlanner.DefaultCategories());
+            PointRoomDungeonPlanner planner = new PointRoomDungeonPlanner(random, PointRoomDungeonPlanner.DefaultCategories());
             layout = planner.Plan(dungeonConfig, seed, _generation);
         }
         catch (InvalidOperationException ex)

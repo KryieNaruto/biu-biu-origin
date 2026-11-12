@@ -125,6 +125,23 @@ public readonly struct RoomDoor
     /// <summary>通道性质。</summary>
     public DoorKind Kind { get; init; }
 
+    /// <summary>
+    /// 门在**房间边界上**的落格（绝对格坐标）。
+    /// <para>
+    /// <b>为什么把它写死在门上而不是每次重算</b>：房间形状是 SDF 并集，边界不是矩形，
+    /// 「哪一格是这面墙上的门」只能按真实形状算。算一次存在这里，规划器、建图、
+    /// 内容摆放、视图全部读同一个格 —— 一处算、处处一致（规则5「唯一入口」）。
+    /// </para>
+    /// <para>
+    /// 用户裁定（2026-11-12）：「以 SDF 边界实际位置为准：在房间边界上取距离目标房间最近的点」。
+    /// </para>
+    /// <para><c>X &lt; 0</c> 表示「未定位」（只有手工构造的旧数据才会出现），此时读取方自行推导。</para>
+    /// </summary>
+    public GridOffset Cell { get; init; }
+
+    /// <summary>是否已经定位（<see cref="Cell"/> 有效）。</summary>
+    public bool HasCell => Cell.X >= 0 && Cell.Z >= 0;
+
     /// <summary>是否双向（<see cref="DoorKind.OneWay"/> 为 false）。</summary>
     public bool IsTwoWay => Kind != DoorKind.OneWay;
 
