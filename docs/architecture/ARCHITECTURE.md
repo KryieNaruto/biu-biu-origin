@@ -8,7 +8,7 @@
 > 状态: v28  最后更新: 2026-11-12（**§24.12 3D 素材查看器：滚轮「最大值」+ Anne.glb 斧头/人物比例**：用户报「滚轮仍然有最大值！导致我的模型显示不全」「Anne.glb 为什么斧头这么小，人物这么巨大」。① 「滚轮有最大值」**不是灵敏度问题而是近平面裁剪**——`zNear = distance_*0.01` 跟着距离一起变大，滚到最远（`radius_*40`）时 `zNear=0.4` 而模型半径 1，整个模型 40% 被裁掉；远限抬到 `radius_*200`、`zNear` 下限压到 `1e-4`，实测 `nearGap=197.0000` `farRatio=200.00`。② 斧头/人物**不是大小不同而是两套坐标系**：`Weapon_DoubleAxe` 无 skin、父链带 `scale=100`（行列式≈1e6），`Cube.117` 有 skin、顶点已在 IBM 空间；新增 `ModelData::meshDraws` 按网格求世界矩阵，蒙皮网格默认单位阵并用 `SkinnedBindScale()` 实测比例兜底，非蒙皮网格挂在骨骼下时按行列式比折回骨骼空间，归一化基准取**蒙皮网格**尺寸，且**蒙皮标记必须单独走一趟**（否则 mesh0 的斧头在 mesh1 被标记前就下结论）。实测 `ratio=0.4425`（双刃斧占人体 44%，合理）。③ 修掉两个静默坑：`BuildMeshDraws` 曾写在 `cgltf_free` 之后（读已释放内存）、`meshDraws` 改为逐 primitive 后渲染端仍用 `p.mesh` 索引。④ **本轮最重要的发现**：`step1.bat` 只有 8 条 `cl.exe`，19 个编译单元里 `gltf_loader.cpp` 等 **11 个从未被编译**，`lib.exe` 拿旧 `.obj` 重新打包仍打印 `ALLDONE` —— 前十几轮自检白跑；现由 `build/mksteps.py` 从 `ninja -t commands` 生成，并给每条命令加 `errorlevel` 门禁。自检 **7/7**，全套 `CODE=0`）
 > 状态: v31  最后更新: 2026-11-12（**§14.8.1 2D 房间被墙包住：共享边 = 一道墙 + 一个门洞**：用户报「每个房间不是全封闭的，灰色的墙理论上应该包住整个房间」。**根因不是没画墙，是墙被通道替换**——DungeonMapBuilder 第 2 步对每条链路 FillLine(..., Corridor)，而 TryLinkSegment 取的正是「两房共享墙那一列/行」，整条共享边被刷成 Corridor 色（比 Wall 亮，读作「浅灰的墙」），**8 格通道 + 1 格门，没有一格是墙**。按用户裁定修复（允许贴边、贴边共用一道墙、没贴边处必须有墙）：第 2 步整段删除、画布初填的 Wall 保留，门照旧写 Door，新增 SealLinkGaps 只在门没落墙线时补**一格**门洞。实测 7 种子：共享边非墙格 **95/95 条从「整条」降到 0**；Corridor 格数**全部归零**；DungeonMapCheck 问题数 7/7 **仍为 0**。同类经验：按「外一圈必须全 Wall」量出的 1000 个「洞」全是误报（贴边处外围是邻居自己的地板），ToArt() 打的是房型符号 c $ h B 不是 , . #）
 > 状态: v27  最后更新: 2026-11-12（**§24.11 3D 素材查看器：四元数自由旋转 + 无阈值缩放 + 动画几何自检**：用户报「视角旋转有阈值！缩放有阈值。使用四元数，360 度自由旋转」与「动画有了，但模型极度扭曲」。① 相机改为**两颗四元数分开累积** `World = pitchQ * yawQ`（yaw 绕世界 +Y 只由左右拖改、pitch 绕世界 +X 只由上下拖改），`Clamp()` 只夹距离、角度一格不夹 → 旧版「pitch 夹 ±83° 拖到头就停」的阈值消失，实测 40 次 20px 上下拖 `pitchJump=[10.000..10.000]`、`tilt=1.71e-06`、`reverseDiff=3.58e-07`；复合顺序**必须是 `pitchQ * yawQ`**（另一种顺序实测把 `up.x` 推到 0.56，画面被拧歪）；② 缩放删掉 `0.125` 量子累加器——它把触控板的 `0.01` 增量**逐个丢弃**，正是阈值来源；改为按原值指数缩放（`stepRatio=2.0000`，无平台）；③ `--selftest-anim` 增加**蒙皮后顶点几何**判定（`edgeRatio≈1.0` / `nan=0` / `bboxSize`），不再只比矩阵；④ 记录三个**测试脚手架**假失败根因（`io.MouseDelta` 被 ImGui 重算、`PitchDegrees()` 非线性、可逆性基线取错位置）与 `all.bat` 的**假成功**（多行 `cl.exe` 只看最后一行返回码 → 打了 `ALLDONE` 却仍是旧二进制，本轮曾因此白跑近十轮自检）。自检 5/5，全套 `CODE=0`，守卫 `errors=0`）
-> 状态: v34  最后更新: 2026-11-12（**§27 调试自由漫游摄像机 + 启动报错根治**：用户要「Debug 摄像机，启用后自由漫游」。① `DungeonDebug.tscn` 一进场景就炸在「找不到变体 test_hero」——`BuildFromGenerated` 只读了 9 张生成表里的 4 张，`Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 从未被读、`Assemblies.Resolve` 从未被调，现在补齐；② `SkillId` 段位解码把 `1401` 算成 slot 4（百位是**零基**段号 + 地板除），改为 `serial = offset % 100` 再换算，并用 `SkillLoads.Slot` 列交叉校验；③ 「槽位非法」与「kind 未实现」两类告警从此分开，不再用一句 `skipped` 把「行丢了」说成「行在但没实现」；④ 新增 §27：`DebugCameraOptions`（数值全走 Resource）+ `DebugFreeCamera`（四态状态机）+ `--debug-camera-probe` **18 项**引擎内自检 + `--debug-camera` / F10 热切换，启用时**同时**挂起棋盘跟拍与会话随拍（否则两套相机抢 `Current`，症状是「按 W 没反应」）；⑤ 飞行数学下沉到零引擎的 `DebugFlight` 并写 11 条裸用例 —— **立刻抓到两处方向错误**（按 W 会倒退、旋转符号与 `Forward` 相反）。测试 559 → **560 全绿**，build 0/0，守卫 `new=0 existing=0 errors=0`）
+> 上一版: v34  最后更新: 2026-11-12（**§27 调试自由漫游摄像机 + 启动报错根治**：用户要「Debug 摄像机，启用后自由漫游」。① `DungeonDebug.tscn` 一进场景就炸在「找不到变体 test_hero」——`BuildFromGenerated` 只读了 9 张生成表里的 4 张，`Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 从未被读、`Assemblies.Resolve` 从未被调，现在补齐；② `SkillId` 段位解码把 `1401` 算成 slot 4（百位是**零基**段号 + 地板除），改为 `serial = offset % 100` 再换算，并用 `SkillLoads.Slot` 列交叉校验；③ 「槽位非法」与「kind 未实现」两类告警从此分开，不再用一句 `skipped` 把「行丢了」说成「行在但没实现」；④ 新增 §27：`DebugCameraOptions`（数值全走 Resource）+ `DebugFreeCamera`（四态状态机）+ `--debug-camera-probe` **18 项**引擎内自检 + `--debug-camera` / F10 热切换，启用时**同时**挂起棋盘跟拍与会话随拍（否则两套相机抢 `Current`，症状是「按 W 没反应」）；⑤ 飞行数学下沉到零引擎的 `DebugFlight` 并写 11 条裸用例 —— **立刻抓到两处方向错误**（按 W 会倒退、旋转符号与 `Forward` 相反）。测试 559 → **560 全绿**，build 0/0，守卫 `new=0 existing=0 errors=0`）
 > 上一版: v31 最后更新: 2026-11-12（**§24.11 3D 素材查看器：四元数自由旋转 + 无阈值缩放 + 动画几何自检**：用户报「视角旋转有阈值！缩放有阈值。使用四元数，360 度自由旋转」与「动画有了，但模型极度扭曲」。① 相机改为**两颗四元数分开累积** `World = pitchQ * yawQ`（yaw 绕世界 +Y 只由左右拖改、pitch 绕世界 +X 只由上下拖改），`Clamp()` 只夹距离、角度一格不夹 → 旧版「pitch 夹 ±83° 拖到头就停」的阈值消失，实测 40 次 20px 上下拖 `pitchJump=[10.000..10.000]`、`tilt=1.71e-06`、`reverseDiff=3.58e-07`；复合顺序**必须是 `pitchQ * yawQ`**（另一种顺序实测把 `up.x` 推到 0.56，画面被拧歪）；② 缩放删掉 `0.125` 量子累加器——它把触控板的 `0.01` 增量**逐个丢弃**，正是阈值来源；改为按原值指数缩放（`stepRatio=2.0000`，无平台）；③ `--selftest-anim` 增加**蒙皮后顶点几何**判定（`edgeRatio≈1.0` / `nan=0` / `bboxSize`），不再只比矩阵；④ 记录三个**测试脚手架**假失败根因（`io.MouseDelta` 被 ImGui 重算、`PitchDegrees()` 非线性、可逆性基线取错位置）与 `all.bat` 的**假成功**（多行 `cl.exe` 只看最后一行返回码 → 打了 `ALLDONE` 却仍是旧二进制，本轮曾因此白跑近十轮自检）。自检 5/5，全套 `CODE=0`，守卫 `errors=0`）
 > 状态: v26  最后更新: 2026-11-12（**t12 冲刺静默失效结清**：`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，而 `SkillLoads` 有 7 行 `Kind=dash` —— `DashSkill.CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立，**按 Shift 永远冲不起来**，且 build/test/guard/validator 四道门全绿（`0` 同时表示「合法值」与「未配置」，红线 15）。修法三处：① `player_base` 补 `2.2 / 0.18`（生成器 + C# 镜像两边同步，parity 逐值钉住）；② 新增 `validate_dash_kit_stats`（`Kind=dash` ⇒ 使用者数值包必须有这两行且 > 0）；③ 新增 `DashLoadoutRegressionTests` 直接断言「真实装配后 CanCast 为 true 且位移 > 0」；检查数 6079 → **6102**、用例 508 → **510**。同轮踩到并修掉两个"我以为"（把 `VariantAssembly` 当使用者全集；按对象类型而非 `Kind` 扫角色）。详见 §26.9-11。
 > 状态: v26  最后更新: 2026-11-12（**§24.10 3D 素材查看器：相机拖拽模式 + GPU 蒙皮 + 动画播放器**：① 用户报的「鼠标左右移动转的不是模型而是固定世界 Y」被确认为**语义错位**而非参数bug——旧实现只转 `view` 的 `yaw`，模型一格没动；现在 `CameraDragMode::SpinModel`（默认，模型绕自身轴自转）与 `Orbit`（相机公转）是**两个具名模式**，`--selftest-camera` 用两个独立视角证明 `dModelYaw`/`dCamYaw` 各自为 0.8 而另一方为 0；② 动画播放器落地（clip 下拉/播放暂停/进度/速度/循环），采样 T/R/S 三条曲线 × 24.9 的 `bindWorld` 求出 `skinMat`；③ **GPU 蒙皮踩到最硬的一个坑**：`vkCmdBindDescriptorSets(descriptorSetCount=3)` 与 `VkPipelineLayoutCreateInfo.setLayoutCount=1` 不一致，驱动读不存在的 set 1/2 → `0xC0000005`，Windows 事件日志只有 `模块 unknown / 偏移 0x0`；管线改为**三个独立 setLayout**（set0 贴图 / set1 joints / set2 矩阵）+ 池必须带 `FREE_DESCRIPTOR_SET_BIT` 且 storage 集要归还；④ 顺手堵住 `GpuModel::Upload` 里 `vkMapMemory` 返回值未检查的潜伏空指针。**自检全绿**：`--selftest-camera` / `--selftest-anim`（`matrixDelta=0.488279`）/ `--selftest-thumb`（358/358）/ `--stress 60` / `loader_test` 358/358 全部 `CODE=0`）
@@ -2417,8 +2417,8 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 | 2026-11-12 | v31 | **2D 房间被墙包住：共享边 = 一道墙 + 一个门洞（§14.8.1）** | 用户报「每个房间不是全封闭的，灰色的墙理论上应该包住整个房间」。**根因不是没画墙，是墙被通道替换**：DungeonMapBuilder 第 2 步对每条链路 FillLine(..., Corridor)，而 TryLinkSegment 取的正是「两房共享墙那一列/行」（`direction == East ? ax1 : ax0`），于是整条共享边被刷成 `Corridor` 色 `(0.62,0.63,0.66)`（比 `Wall` 的 `(0.13,0.14,0.17)` 亮，读作「浅灰的墙」）——**8 格通道 ` , ` + 1 格门 `+`，没有一格是墙**。`Corridor` 的注释（「门外的缓冲格，两房共存这一行」）说明设计意图一直是共享一道墙，实现从未做到。**修复按用户裁定**（「规划阶段允许房间贴边；没贴边的地方要有墙；贴边共用一个墙即可」）：① 第 2 步**整段删掉**，画布初填的 `Wall` 保留 → 两房共享那道墙；② 门照旧写 `Door`（门就是墙上的开口，本身可走）；③ 新增 `SealLinkGaps` 只在门**没落在墙线上**时才补**一格**门洞（`onlyIfWall: true`），正常贴边布局补 0 格。**实测（7 种子）**：非秘密链路共享边上的非墙格 **95/95 条从「整条」降到 0 格**；地图 `Corridor` 格数每种子数百 → **0**；`DungeonMapCheck.Inspect` 问题数 7/7 **仍为 0**（连通性没被墙打断，门格 22~38）。**测量口径的坑（如实记录）**：按「房间外一圈必须是 Wall」量出 1000 个「洞」全是**误报** —— 贴边那段外围是**邻居房间自己的地板**（如 R0 宽 12 / R1 宽 10，R1 覆盖的格 `roomSalt==0`），符合「贴边共用一道墙」；另 `ToArt()` 输出的是**房型符号** `c $ h B` 而非 `. , #`，看字符画别把 `c` 当走廊。**范围**：只改 2D 栅格化，3D 铺砖层与玩法寻路未动 | `scripts/spawn/rooms/DungeonMapBuilder.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v32 | **调试自由漫游摄像机（§27）+ 生成物接线全通** | 用户要「Debug 摄像机，启用后自由漫游」，同时报地牢调试场景启动即炸。① **启动报错根治**：`CharacterContentSet.BuildFromGenerated` 只读前 4 张表，`Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 五张**从未被读**、也从不调 `Assemblies.Resolve`，于是 `CharacterSession` 查 `test_hero` 得到「已解析的变体：〈尚未解析〉」。补齐五张表的填充与收尾 `Resolve`，并把「技能包必须在 Flush 之前按 builder 查表」这条前提放宽。② **`SkillId` 段位解码写错**：`1401` 被算成 slot 4（应 5）。`1000 + slot·100 + serial` 里百位是**零基**段号，且 `offset/100` 对 `1001` 得 0 是地板除；改为 `serial = offset % 100`、`slotNo = (offset - serial)/100`，返回 `slotNo + 1`，并用 `SkillLoads.Slot` 列做**交叉校验**（两说不一致即抛，不再静默取其一）。③ **日志不再说谎**：以前把「槽位号非法（行丢了）」与「kind 还没实现（行在、施放是空操作）」混成一条 `skipped`。`ContentSkillSet.BuildWithReport` 拆成 `skippedSlots` / `placeholderSlots`，两条告警各自说清后果。④ **调试自由漫游相机落地**（新增 §27）：`DebugCameraOptions`（全部数值走 Resource）+ `DebugFreeCamera`（四态状态机 `Inactive/Active/Disabled/Stalled`）+ `DebugCameraSelfCheck`（`--debug-camera-probe` **18 项**，全部读回 `Camera3D` 真实位姿）+ 宿主 `--debug-camera` / F10 热切换；启用时**同时**挂起棋盘跟拍与 `CharacterSession` 随拍——否则两套相机抢 `Current`，表现是「按 W 没反应」。⑤ **把飞行数学抽成零引擎的 `DebugFlight`**（`scripts/core/Camera/`）并写 11 条裸用例：宿主层不被测试工程编译，方向类错误只能靠“看画面”。**这层立刻兑现价值** —— 用例抓到并修正了**两处**方向错误：前进沿局部 `+Z`（按 W 会倒退）、绕 Y 旋转符号与 `Forward` 相反（yaw=+90° 时按 W 往 +X 飞）。**验证**：`dotnet build` 0 错 0 警；`dotnet test` 559 → **560 全绿**；`--debug-camera-probe` **18/18**；headless 主场景 120 帧 **0 ERROR**；架构守卫 `new=0 existing=0 errors=0 warnings=50`（50 条全为既有，本轮文件零命中） | `scripts/data/CharacterContentSet.cs`、`scripts/data/CharacterAssemblySpec.cs`、`scripts/host/composition/ContentSkillSet.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/core/Camera/DebugFlight.cs`、`scripts/host/debug/DebugFreeCamera.cs`、`scripts/host/debug/DebugCameraOptions.cs`、`scripts/host/debug/DebugCameraSelfCheck.cs`、`project.godot`、`tests/Camera/DebugFlightTests.cs`、`tests/Characters/CharacterGeneratedPathTests.cs`、`tests/Characters/SkillPlaceholderLoggingTests.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v33 | **「加了 --debug-camera 却无法漫游」根因根治（§27.8）+ 键位接线自检补齐** | 用户报「我运行 DungeonDebug 无法漫游！」。**功能一行代码都没错，错在它从没被打开**：① **根因 `OS.GetCmdlineUserArgs()` 只返回 `--` 之后的参数** —— `godot --path . --debug-camera` 里的开关落在 `--` 之前，被归进 `OS.GetCmdlineArgs()`，`GetCmdlineUserArgs()` 返回**空数组**，`Array.IndexOf(...)>=0` 恒 false，相机永远不建，**不报错不告警日志连一行都没有**（实测 `ARGPROBE user=[] all=[--debug-camera] enabled=False`）。新增唯一入口 `DebugUserArguments()`（合并两段），全场景 **11 处**调用一律改走 `HasDebugArg` / `FindDebugArgValue`，覆盖 `--debug-camera` / `--debug-camera-probe` / `--debug-camera-height=` / `--hero-variant=` / `--shots` / `--shot-plain` / `--smoke-bullets` / `--hero-fire` / `--camera-probe`；**两种写法都认**，文档不再要求 `--`（旧 §27.5 写成 `-- --debug-camera` 恰好掩盖了这个缺陷）。② **第二接缝**：`Current=true` 只在创建那一刻成立，而 `BoardFraming.Apply` / `TopDownCameraRig.ApplyStaticProjection` / `TryFocusRoom` 三处每帧会写它；`TickDebugFreeCamera` 改为**每帧**复查 `if (!Current) MakeCurrent()`，并停掉会话跟随相机。③ **诊断行**：开启后每 60 帧打「live 相机名（调试相机在拍｜★ 不是调试相机，已被顶掉）+ 机位 + 投影」，三种失败长相（没启用 / 被顶掉 / 没输入）从此一眼可分。④ **补齐被漏掉的自检层**：原先八项全走 `SetPose`，注定看不见「按键没接线」。新增第 ⑨ 项**键位接线**，分两层 —— ① 动作→位移（`ActionPress`+`Tick`+读 `GlobalPosition`，**任何模式都判定**） ② 物理键→动作（`ParseInputEvent` 后查 `IsActionPressed`，**headless 下 SKIP**）。**踩坑记录**：headless 下 `ActionPress` 生效、失效的只有事件派发，一开始拿它当「输入可用」判据导致 headless 永远判红（真问题被淹没），改为直接**行为探测 `ParseInputEvent`**，不用 `DisplayServer.GetName()`（实测 `--display-driver windows` 会建真窗口而名字仍报 headless）。**验证**：窗口化 `PASS 前进动作按下后相机机位真的变了 \| Δ=6m strength=1 state=Active`、`21 项检查 0 失败`；headless 21 项 0 失败（1 项 SKIP）；`dotnet build` 0/0；`dotnet test` **560/560 全绿**；headless 主场景 120 帧 **0 ERROR**；架构守卫 `new=50 existing=0 errors=0 warnings=50`（与基线同，本轮文件零命中）。**同时修**：`tests/BiuBiuOrigin.Tests.csproj` 里 `scripts/core/Camera/DebugFlight.cs` 被 `CoreSourceGlob` 与单独 `Compile` 重复收录（`NETSDK1022`，v32 合并后测试工程整个编不过），删掉多余那条、保留说明注释 | `scripts/host/DungeonDebugScene.cs`、`scripts/host/debug/DebugCameraSelfCheck.cs`、`scripts/host/debug/DebugFreeCamera.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md` |
-| 2026-11-12 | v34 | **F1 热切换漫游（§27.9）** | 用户要求「我需要 F1 键启动漫游」。开关本来就有、绑在 F10 上，本轮把 F1 加成**主键**而非替换：`debug_free_camera` 同时绑 F1（`4194332`）与 F10（`4194341`），C# 只认动作名，**改键只动 `project.godot`、代码 0 行**（规则7 ≤2 文件）。顺手修两处静默失效：① **开关只挂在 `_UnhandledInput` 上**——那条路只有事件没被 HUD/人物输入/`TopDownCameraRig` 吃干净才走得到，现改 `_Process` 每帧 `IsActionJustPressed` 轮询 + 原路径保留，两条路互为备份；② `_UnhandledInput` 里 `_freeCamera!` 是空引用风险（`!` 靠调用方时序兜），改显式 `is not null`，且只在相机真的存在时才消费右键拖拽、不再 `return` 吞输入。**验证**：用 `InputMap.EventIsAction` 做纯数据比对（绕开 headless 不派发输入事件的坑）——`F1→动作=true`、`F10→动作=true`，并加**对照组 `J→动作=false`**（只测 F1 为真无法区分「绑好了」与「接受任意键」）。build 0/0，测试 **560/560**，守卫 `errors=0` 零命中，自检 **21/21**。**如实说明**：仍无法自动化证明真按物理 F1 后画面切换（抢不到窗口焦点），已证明 F1→动作→接管→位移三段各自成立，请手测。详见 `ARCHITECTURE.md` §27.9 | `project.godot`、`scripts/host/DungeonDebugScene.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v35 | **点房间地牢生成：推翻全部房间算法重写（SDF 并集 + 六步流程，§28）** | 用户判定上一版「完全失败」，要求「推翻所有房间生成算法重来」，并钦定六步：①随机房中心 ②每房随机大小（边长 6 ⇒ 占 6×6，外圈再补一圈墙 ⇒ 7×7）③两中心距离 < 两边长之和 + 2 则融合 ④生成完毕再随机分配房间属性 ⑤再随机分配奖励等房内物件 ⑥最后就近连边（图状）、门开在墙中间。三条澄清把实现从「矩形 + 生长期」整体换掉：**(a) 形状走 SDF**——房间 = primitive 并集（`min`），融合 = 追加 primitive 后 `RecomputeBounds()` + `Rasterize()`，以后加形状只加一个 `SdfKind`；**(b) 融合率控制「靠多近」而不是「融不融」**——相交必融，`RequiredClearance = round((1 - FuseChance) * MaxClearanceCells)`，`FuseChance=1` 时平均 4.6 个巨房间属预期；**(c) 门取 SDF 边界上离目标房最近的点**——`RoomDoor.Cell` + `NearestBoundaryCell()` 在规划期算一次，一条链路两端可落在不同格。**四类「不报错只表现不对」的事故**：① `Bounds` 是**半开区间**，面积/融合判据写成 `x1-x0+1` 恒假且零报错；② **包围盒 ≠ 真实形状**——`RoomPlan` 新增 `Cells`/`Shapes`，填充/门洞/占位/连通一律按 `Cells` 走；③ **死角判据度数语义不一致**——统一为 `IsWalkable()`；④ **重连种子取错**——改为全场单遍、以起点房中心为种子。**布局合法 ≠ 地图可玩**：`Plan()` 内建 `Build()` + `Inspect()` 门禁，任何问题换随机分叉重试。**隐藏房退化为普通房间**，隔离检查移出 `Validate`。v1 `BranchDungeonPlanner`（2105 行）**删除**，5 处消费者切换；`DungeonOptions` 新增 `RoomSideMin/RoomSideMax/FuseChance`（默认 4/8/0.5）。**验收**：build 0/0、测试 **560/560**、`tools/dungeon_check` 200 种子「全部断言通过」（PlayerStart 200 / BossSpawn 200 / Reward 207 / Spawn 1032 / Prop 152）、5 档融合率 × 80 种子 = 400 图 `plan fail = 0` 且 `map problems = 0`、守卫 `new=50 existing=0 errors=0`（50 条 warning 全在他人 `DebugUiStyle.cs`，本轮文件零命中）。详见 §28 | `scripts/spawn/rooms/{PointRoomDungeonPlanner.cs,DungeonSdf.cs,RoomDraft.cs,DungeonLayout.cs,RoomHandles.cs,DungeonConfig.cs,DungeonMapBuilder.cs,DungeonMapCheck.cs,DungeonValidation.cs,GridContentPlanner.cs}`、`scripts/spawn/rooms/BranchDungeonPlanner.cs`（删除）、`scripts/host/{DungeonOptions.cs,DungeonDebugScene.cs,TileDebugScene.cs,debug/DungeonMap2DPanel.cs}`、`tools/dungeon_check/**`、`docs/architecture/ARCHITECTURE.md` |
+| 2026-11-12 | v34 | **F1 热切换漫游（§27.9）** | 用户要求「我需要 F1 键启动漫游」。开关本来就有、绑在 F10 上，本轮把 F1 加成**主键**而非替换：`debug_free_camera` 同时绑 F1（`4194332`）与 F10（`4194341`），C# 只认动作名，**改键只动 `project.godot`、代码 0 行**（规则7 ≤2 文件）。顺手修两处静默失效：① **开关只挂在 `_UnhandledInput` 上**——那条路只有事件没被 HUD/人物输入/`TopDownCameraRig` 吃干净才走得到，现改 `_Process` 每帧 `IsActionJustPressed` 轮询 + 原路径保留，两条路互为备份；② `_UnhandledInput` 里 `_freeCamera!` 是空引用风险（`!` 靠调用方时序兜），改显式 `is not null`，且只在相机真的存在时才消费右键拖拽、不再 `return` 吞输入。**验证**：用 `InputMap.EventIsAction` 做纯数据比对（绕开 headless 不派发输入事件的坑）——`F1→动作=true`、`F10→动作=true`，并加**对照组 `J→动作=false`**（只测 F1 为真无法区分「绑好了」与「接受任意键」）。build 0/0，测试 **560/560**，守卫 `errors=0` 零命中，自检 **21/21**。**如实说明**：仍无法自动化证明真按物理 F1 后画面切换（抢不到窗口焦点），已证明 F1→动作→接管→位移三段各自成立，请手测。详见 `ARCHITECTURE.md` §27.9 | `project.godot`、`scripts/host/DungeonDebugScene.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v27 | **t13 `data/generated/` 生成链落地 + ADR（§4.10）** | **此前没有派生物**：运行期读 `CharacterContentSet` 的 C# 内置副本，xlsx 只被校验器与测试读。本轮四件事：① **生成器** `tools/data_pipeline/gen_content_json.py`：4 行表头 / `#data` 口径**复用校验器**（不另写一份解析），把两份 xlsx 的**全部 Sheet 原样**渲成 JSON（`columns` + `rows`，行按全列字典序、浮点 `repr` 最短往返、`ensure_ascii=False`、UTF-8 无 BOM / LF），**同一份 xlsx 重跑逐字节相同**（用例双向断言）；`--check` 可做「生成物是否与表同步」的 dry-run。② **加载器** `scripts/data/GeneratedContentSet.cs`（**运行期唯一内容入口**，落在 `scripts/data/` 而不是 `scripts/host/` —— 后者不被测试工程编译，验证不了失败路径）：缺目录 / 缺单个文件 / `schemaVersion` 不符 / `formatVersion` 不符 / 未知根属性 / 行里出现列清单外的列 / 带 BOM / 非法 JSON **七类坏输入全部抛中文 `ContentLoadException` 并带绝对路径与两边数字**，永不返回空内容集（红线 15）。③ **唯一入口裁定（红线 11）**：`BuildBuiltinV1()` **不删、降身份**为「测试用兜底 + 生成物对照尺」，运行期改由新增的 `CharacterContentSet.BuildFromGenerated()` 填充；两个宿主场景（`DungeonDebugScene` / `TrainingRoomScene`）迁到 `BuildFromGeneratedFiles()`。不删的理由写在 §4.10.3：它同时是 `CharacterXlsxParityTests` 的被比对方（删掉 = 拆掉「表 ↔ 运行期」唯一防漂移机制），且让 510 个用例不依赖外部 Python 进程；并给了**真正可删的退出条件**。机器判据：用例扫 `scripts/**`（排除 `scripts/data/**`）禁止 `BuildBuiltinV1(` 调用点。④ **踩到并修掉一个真缺陷（自测抓的）**：初版加载器把两份生成物的表压成一张全局「表名 → 表」，第一份合法生成物就撞 `_Meta` 重名 —— 不是坏数据，**是契约定错了**（`StatPacks`/`VisualPacks` 在两份 xlsx 里各有一份，同构不同内容）。改为**表名作用域 = 工作簿**（`RequireSheet(document, sheet)`），并加用例钉住「跨文档同名的三张表各自独立可查且内容不同」。**验收**：生成器 `--check` exit 0；`dotnet build` 0/0；`dotnet test` 510 → **525 全绿**（新增 15 条 `GeneratedContentTests`）；架构守卫 `new=50 existing=0 errors=0 warnings=50`（与基线同）；校验器 `OK: 6102`。**如实说明**：`Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 五张表**仍未接进运行期**（与运行期是不同词汇，无一一对应），登记为 §4.10.5 的 OQ-1/2/3 待裁；`data/generated/` 仍**不入 git**，干净检出后须先跑一次生成器。ADR 全文见 **§4.10**（D1~D9 决策表 + 加载时机表 + 未决项） | `tools/data_pipeline/gen_content_json.py`、`scripts/data/GeneratedContentSet.cs`、`scripts/data/CharacterContentSet.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`tests/Content/Data/GeneratedContentTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | t10 | **表↔镜像 parity 盲区补齐 + 死数据列机器判据 + 两处「文档说查了其实没查」订正** | ① **死数据列检查（红线 13）落地为机器判据**（`tools/data_pipeline/validate_content_xlsx.py`，新增约 700 行）：判据不硬编码任何列名，按「字符串键 / 标识符读取位置 / 转存到组件字段后下游是否有读取方」四种可机读形状判定；覆盖全部表全部列；19 条**被打印的豁免**（`DEAD_COLUMN_EXEMPTIONS`，每条写明「为什么暂时没有消费方 + 预计由哪个任务补」），且反查「清单里的列在表里已不存在」直接报错，防白名单腐烂。**变异自证**：删掉 `BulletSpeed` 一条豁免 → 校验器精确报「死数据列（红线 13）：本列有非空数据（首次出现在第 6 行），但 scripts/ 下没有任何代码读取它」exit=1 → 恢复后 `OK: 5380` exit=0。② **§26.9-3 订正：死列是 5 个不是 7 个** —— `SpreadDegrees`/`PelletsPerShot` 实测是活的（经 `MuzzleLaunch` 到 `FireProjectileSkill:218/225`），原文把它们列进死列是错的。③ **新增跨表检查 `check_weapon_cooldown_matches_skillload`**：两张表表头都写着「`Weapons.ShotCooldown` 必须 == `SkillLoads` 左键行 `CooldownSeconds`」，但此前**一条都没查**，两边已漂移（`player_kit` 0.15 vs `pistol_basic` 0.12，运行期症状是表里改了冷却不生效）。**变异自证**：改坏 `pistol_basic` → 校验器精确报出两处「与武器行不一致」并给出两表各自行号列号。**覆盖边界如实写明**：`club_goblin`/`bow_goblin`/`maul_ogre` 在 `SkillLoads` 里 `WeaponId` 为空，本检查管不到，靠 parity 用例守。④ **`CharacterXlsxParityTests` 补 3 条双向用例**（武器逐字段 / 技能包逐字段 / 五张无表侧读取器的表如实判「parity 未建立」），报错文本一律「哪张表哪一行哪个列、期望值 vs 实际值」；**parity 变异自证**：把镜像 `pistol_basic` 冷却改成 0.77 → 两条独立用例同时红。⑤ **修出的真实数据缺陷**：`orb_elemental` 断外键（`Characters` 与 `SkillLoads` 早就引用，`Weapons` 表漏行，运行期症状「元素变体按左键没反应」）、`VariantAssembly.test_hero_elemental` 与 `VisualPacks.lit_test_hero_elemental` 缺行、`player_kit` 镜像绑错武器（绑了 `pistol_legacy` 而真表是 `pistol_basic`）、`slime_kit`/`slime_bomb_kit` 镜像借用 `goblin_kit`/`ogre_kit` 的 SkillId（真表已给 1110/1111）。测试 505 → **508 全绿**；架构守卫 errors=0（reported=103 未变） | `tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/gen_characters_xlsx.py`、`data/excel/characters.xlsx`、`scripts/data/CharacterContentSet.cs`、`tests/Characters/CharacterXlsxBinder.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-11 | 缺陷修复 | **有限穿透子弹「永不过期」的静默失效 + 两张武器表的玩家可感数值差异补全** | ① **真实缺陷修复**（`scripts/combat/HitDetectionSystem.cs`）：穿透归零的跳过判据写成 `if (motions[i].PierceLeft < ProjectileMotion.Infinite) continue;`，而 `Infinite = -1`，于是「`PierceLeft >= -1`」对 0/1/2/3 **全部成立** ⇒ 有限穿透的子弹**永不停止命中**，`Pierce=3` 实际打出 35 次。改为 `if (PierceLeft != Infinite && PierceLeft <= 0) continue;`。**反向自证**：把这个修复撤回去，`PierceExhaustionTests` 立刻 2 条红、`Pierce_InfiniteNeverExhausts` 仍绿 —— 证明修复只掐有限穿透（期望行为），**没有**把无限穿透一起掐死（若连无限穿透也跳过，那是新引入的静默失效）。新增 4 条用例（`Pierce=3` 恰好 3 次且第 4 个靶子打不到 / `PierceLeft` 每命中精确 −1 / 哨兵 −1 不与合法值 0 撞 / `Infinite` 五个靶子一个不漏），**接管**搬迁时删掉的旧 `Projectile.Spent` 那个行为保障。② §26.9-3 补齐 4 行**玩家可感**数值差异（`cannon_heavy` 55 伤 14 速 → `revolver_103` 22 伤 32 速「高伤变低伤、慢弹变快弹」；`ricochet_lucky` 暴击 0.52×2.25 → `smg_102` **暴击归零**，因暴击正好在 7 个死列里；`spit_slime` 5 伤 11 速 → `smg_102` 6 伤 22 速「弹速翻倍」；`pistol_basic` 20 伤 → `pistol_101` 10 伤「伤害腰斩」）+ 共用行理由（「共用 `smg_102` 的三把枪伤害仍不同，因为最终伤害来自角色 `WeaponDamage` 数值包，恰恰证明路径是对的」）；③ 登记 `TrainingRoom.tscn` headless 退出期 `N17RendererSceneCull8InstanceE` RID 泄漏为已知问题（不加 `--walk` 同样复现、裸 `--quit` 不复现，与本轮无关） | `scripts/combat/HitDetectionSystem.cs`、`tests/Combat/PierceExhaustionTests.cs`、`docs/architecture/ARCHITECTURE.md` |
@@ -2681,8 +2681,8 @@ PreUpdate → FixedUpdate×N → Update → LateUpdate → CommandFlush → 事�
 
 | 接口 | 职责 | 声明/实现位置 | 已落地? |
 |---|---|---|---|
-| `IDungeonPlanner` | 种子 → `DungeonLayout`（唯一随机处） | `Game.Spawn.Rooms` / `scripts/spawn/rooms/` | ✅ v2：`PointRoomDungeonPlanner`（§28，v1 `BranchDungeonPlanner` 已删除） |
-| `DungeonValidation` | 不变式校验（静态类，非接口） | 同上 | ✅ |
+| `IDungeonPlanner` | 种子 → `DungeonLayout`（唯一随机处） | `Game.Spawn.Rooms` / `scripts/spawn/rooms/` | ✅ v1：`BranchDungeonPlanner` |
+| `DungeonValidation` | 6 条不变式校验（静态类，非接口） | 同上 | ✅ |
 | `IRoomContentPlanner` | 布局 → `ContentSlot[]` | 同上 | ✅ v1：`GridContentPlanner` |
 | `IRoomContentSpawner` | 槽位 → 生成命令 | 同上 | ✅ v1：`DefaultRoomContentSpawner` |
 | `IRoomDecorLayout` / `DecorCatalog` | 布局 → `DecorPlacement[]` | 同上 | ✅ 接口 + 目录；v1 实现最小 |
@@ -5799,130 +5799,119 @@ DungeonLayout ──(同种子)──> DungeonMapBuilder.Build ──> DungeonPr
 - 人物按方砖归一：把 `characters.xlsx` 里的碰撞半径/身高改到「一砖 6 米」的尺度上（本任务只定了砖，没改人物）。
 - 方砖贴图：现在模型只提供形状、颜色来自数据；`TileAspectIsotropic` 决定方砖是否在屏幕上是正方形。
 - 门板开合：当前门只画门框（两立柱），开合表现仍由 `DungeonRoomView.SetDoorBlocks` 那条旧路径负责。
+
 ## 28. 点房间地牢生成（SDF 并集 + 六步流程，2026-11-12 落地）
 
 > 用户原话：「这个任务完全失败了。现在开始，推翻所有房间生成算法重来。」
-> 旧的 `BranchDungeonPlanner`（2105 行：生长 / 平移 / 矩形融合 / 秘密通道 / 隐藏房隔离）**整个删除**，
-> 由 `PointRoomDungeonPlanner` 取代。`IDungeonPlanner` 接口一字未改，换实现不改调用方（规则7）。
+> 旧的 `BranchDungeonPlanner`（2105 行：生长 / 平移 / 矩形融合 / 秘密通道 / 隐藏房隔离）**整个删除**，改由
+> `PointRoomDungeonPlanner` + `DungeonSdf` + `RoomDraft` 实现。本节每个小节都对应一条**用户明确说过的话**；
+> 标 ⚠ 的是「不做就会静默出错」的坑。
 
-### 28.1 用户钦定的六步（就是实现的六步，按行号可对照）
+### 28.1 用户钦定的六步（就是实现的六步）
 
-| 步 | 用户原话 | 实现 |
-|---|---|---|
-| ① | 「先给出随机房间中心」 | `PointRoomDungeonPlanner.Scatter`：拒绝采样撒中心点 |
-| ② | 「根据房间中心……生成随机的房间大小，例如房间#1，房间大小6，则房间占据6x6，此时外圈再补一层墙壁，最终占用大小7x7」 | 每个中心独立抽边长 → `SdfPrimitive.Square(centerX, centerZ, side)`；外墙由建图层统一补 1 格 |
-| ③ | 「当两个房间中心的距离小于两个房间的大小之和+2，此时合并房间成为大房间」 | `Fuse`：两两判 `CellsOverlap` → `Absorb`（形状列表拼接 + 重算包围盒 + 重栅格化） |
-| ④ | 「房间生成完毕后，再开始随机分配房间属性」 | `AssignCategories`：先定 Start（离图心最近）/ Boss（离 Start 最远），其余加权随机 |
-| ⑤ | 「然后开始随机分配奖励等房间内物体」 | `AttachAnchors` 打锚点 → 内容层 `GridContentPlanner` 填物件（本节不改） |
-| ⑥ | 「此时开始连接房间，房间连接为就近连接，类似图。房门在墙壁中间」 | `BuildGraph`：全对枚举 + 按中心距排序 + 并查集生成树 + 少量环路边 |
+| # | 用户原话 | 实现位置 | 关键取值 |
+|---|---|---|---|
+| ① | 「先给出随机房间中心。」 | `PointRoomDungeonPlanner.Scatter` | `CenterTries = 800`；中心先只保证彼此不小于 `RoomSideMin`，允许后续融合 |
+| ② | 「根据房间中心……生成随机的房间大小，例如房间 #1，大小 6，则房间占据 6x6，此时外圈再补一层墙壁，最终占用 7x7。」 | 同上 + `DungeonConfig.EffectiveRoomSideMin/Max` | 边长取 `[4, 8]`（`DungeonOptions` 默认 4/8）；**墙由画布统一铺**（初全 `Wall`，只有房间格刷 `Floor`），所以「外圈一层墙」不需要单独画 |
+| ③ | 「当两个房间中心的距离小于两个房间的大小之和 + 2，此时合并房间成为大房间。」 | `Fuse` | `dist < (sideA + sideB)/2 + 2` 判相交 → **无条件下融合**（见 28.3） |
+| ④ | 「房间生成完毕后，再开始随机分配房间属性」 | `AssignCategories` | 权重 Start 0 / Combat 6 / Special 2 / Hidden 1 / Boss 0；Start 取离地图中心最近、Boss 取离 Start 最远，这两类**先定死再掷其余** |
+| ⑤ | 「然后开始随机分配奖励等房间内物体。」 | `AttachAnchors` + `GridContentPlanner` | 锚点按房型给的类别表落位；具体物件由既有生成器消费，本节不改其规则 |
+| ⑥ | 「此时开始连接房间，房间连接为就近连接，类似图。房门在墙壁中间」 | `BuildGraph` → `AddLink` | 每侧最多 2 条边（`MaxLinksPerSide = 2`）；全部链路皆 `NearestBoundaryCell` 落点 |
 
-### 28.2 形状用 SDF，不用矩形（三条澄清之一）
+### 28.2 形状用 SDF，不用矩形（澄清之一）
 
-用户裁定：「任意形状都可以，使用 SDF 函数表达式计算。后续可以增加更多形状的房间，融合也更好做。只要相交就融合为一个房间。」
+> 用户：「任意形状都可以，使用 SDF 函数表达式计算。后续可以增加更多形状的房间，融合也更好做。只要相交就融合为一个房间。」
 
-```text
-每个房间 = 一个或多个 SDF 形状的并集（union）
-Union(p) = min(DistanceOf(p_i))        // 并集的标准定义，<0 在内、=0 在边界
-栅格化  = 取格中心 (x+0.5, z+0.5)，SignedDistance <= 0 即属于房间
-```
+- 一个房间 = `SdfPrimitive[]` 的**并集**，并集距离 = 各 primitive 的 `min`（`DungeonSdf.SignedDistance`）。
+- `SdfKind` 目前两个成员：`Box = 0`、`Ellipse = 1`；**未知 `SdfKind` 直接抛异常**，不静默退化成矩形（红线 14）。
+- **融合 = 追加 primitive 列表**，随后 `RecomputeBounds()`（重算包围盒）+ `Rasterize()`（重算格集合）。
+  `SdfPrimitive.CenterX/CenterZ` 存的是**绝对格坐标**而非相对量，所以融合时两个列表直接拼接即可，无需重新归一。
+- **`RoomPlan` 因此拆成两样东西**：`Shapes`（SDF 原语，真源）与 `Footprint`（**只是包围盒**，用于粗筛与落位），
+  外加 `Cells`（栅格化结果，见 28.5）。新增形状 = 加一个 `SdfKind` + 在 `DistanceOf` 里加一式，其余零改动。
 
-* 形状基元 `SdfPrimitive` 是**纯值**（`Kind/CenterX/CenterZ/HalfX/HalfZ/RadiusX/RadiusZ/Margin`），零行为；
-* 求距离的唯一点是 `DungeonSdf.SignedDistance`，栅格化的唯一点是 `DungeonSdf.Rasterize`；
-* **融合 = 把两个基元列表拼接**，`RecomputeBounds()` + `Rasterize()` 之后就是一个 L 形/十字形房间 ——
-  不存在「矩形专属的对角相碰特判」；
-* 新增形状（菱形 / 胶囊 / 环形）= 加一个 `SdfKind` 成员 + 在那两处 `switch` 补一支，
-  房间生成、融合、开门、地图校验**零改动**。未实现的 `SdfKind` **抛异常**（不是静默 `default: return false`）。
+### 28.3 融合率控制的是「靠多近」，不是「融不融」（澄清之二）
 
-**坐标口径**：基元参数是**绝对格坐标**，不是房间局部归一化坐标 —— 归一化坐标在「圆 + 方融成 L 形」时无法无损表示。
+> 用户：「隐藏房无需额外设置规则，全部统一规则。新增融合率：融合率越大，房间融合机率越大，即房间挨的更近。反之越远。」
 
-### 28.3 融合率控制的是「靠多近」，不是「融不融」（三条澄清之二）
+- **相交就融合，没有概率门**：`dist < (sideA + sideB)/2 + 2` 即融。这正是 ③ 的原话，不能打折。
+- 于是「融合率」只能作用在**摆放时要求的最小空隙**上：
+  `RequiredClearance = round((1 - FuseChance) * MaxClearanceCells)`，`MaxClearanceCells = 4`。
+  `FuseChance` 越大 → 空隙越小 → 挨得更近 → 融合概率自然变大。
+- 两个极端取值必须写清，否则会被当成 bug：
+  - `FuseChance = 1` → 空隙 0 → 房间可紧贴甚至重叠 → 实测平均 **4.6 个房间**（大量巨房间），**预期行为**；
+  - `FuseChance = 0` → 空隙 4 → 基本不融合。
+- ⚠ 隐藏房**没有任何特殊规则**（用户明确要求）：和其他房一样随机摆放、一样掷属性、一样走就近连边。
 
-用户裁定：「隐藏房无需额外设置规则，全部统一规则。新增融合率：融合率越大，房间融合机率越大，即房间挨的更近。反之越远。」
+### 28.4 门开在 SDF 边界上（澄清之三）
 
-* **只要相交就无条件融合**（③），融合本身不掷骰；
-* 融合率 → 规划期要求的**最小净空** `RequiredClearance = round((1 - fuse) * MaxClearanceCells)`，
-  融合率越大要求的空隙越小 → 两房越容易相交 → 越容易融成一个大房间；
-* 实测（80 种子 × 5 档，边长 4..8，目标 8 房）：
+> 用户：「以 SDF 边界实际位置为准：在房间边界上取距离目标房间最近的点」
 
-  | 融合率 | 平均房间数 | 融合巨房间数 | 地图体检问题 |
-  |---|---|---|---|
-  | 0.0 | 7.4 | 50 | 0 |
-  | 0.35 | 7.7 | 44 | 0 |
-  | 0.5 | 8.0 | 61 | 0 |
-  | 0.7 | 8.0 | 77 | 0 |
-  | 1.0 | 4.6 | 167 | 0 |
-
-  `fuse=1` 时平均只剩 4.6 个房间是**预期**结果（净空为 0，房间必然成片融合），不是 bug。
-
-### 28.4 门开在 SDF 边界上（三条澄清之三）
-
-用户裁定：「以 SDF 边界实际位置为准：在房间边界上取距离目标房间最近的点。」
-
-* `RoomDraft.NearestBoundaryCell(targetX, targetZ)`：「边界格」= 本房占据、且**四邻里有一格不属于本房**的格
-  —— 对任意形状成立，不需要知道是矩形还是椭圆；
-* 结果写进 `RoomDoor.Cell`（**新增字段**），规划期算一次，规划器 / 建图 / 内容 / 视图全部读同一个格（规则5 唯一入口）；
-* 一条链路的两端各自算一次，**它们不一定重合** —— 两个圆相望时各自的中点本来就是不同的两格，
-  走廊就从这两格之间的一条通道连起来，而不是「各自取同一面墙的中点」。
+- `RoomDraft.NearestBoundaryCell(targetX, targetZ)`：边界格 = **自己拥有、且 4 邻中至少一个不属于自己**的格；
+  取到目标点最近的那个，距离相同按 `PackKey` 打破平局（保证同种子同结果）。
+- 结果写进 `RoomDoor.Cell`（`GridOffset`）+ `RoomDoor.HasCell`，**规划期只算一次**；
+  `DungeonMapBuilder.DoorCell` 优先用它，没有才回退旧矩形推导（供手搓的假布局使用）。
+- ⚠ **一条链路两端可以落在不同格**：A 的边界最近点与 B 的边界最近点一般不同，这是**故意的** ——
+  通道就在两个落点之间铺。别为了「门成对」强行取同一格，那会在斜向/椭圆房间里把门开进墙里。
 
 ### 28.5 「包围盒」与「真实形状」必须分开（本轮挖出的四类事故）
 
-房间是 SDF 并集，但历史上所有房间代码都当它是矩形 `Cell + Footprint`。改形状后**四处静默失效**，
-全部表现为「不报错、只是图不对」：
+四类全是**不报错、只表现不对**，根子都是「按包围盒思考」：
 
-1. **铺地**按包围盒填 → L 形房间凹角里的空格也铺成地板，两个房间直接连在一起（墙没包住房间）；
-2. **墙环判定**用「包围盒外扩」→ 凹角里本属于房间外侧的格子被算成墙环，走廊被迫绕开一整块空白；
-3. **房间连通域**用包围盒扫描 → 凹角里的空格被算进房间，「被障碍切成 2 块」假报警刷屏（80 种子 67 条）；
-4. **深度声明**规划器留 `UnreachableDepth` → 旧校验逐房比对 BFS 深度，200 种子全红。
-
-修法是把**形状**变成一等公民：`RoomPlan.Cells`（栅格化结果）+ `RoomPlan.Shapes`（SDF 基元）
-是「这一格是不是这间房的」的唯一判据，`Footprint` 退化为**包围盒**（画布、快速剔除用）。
-`DistanceToRoom(layout, room, x, z)` 是唯一量距离的入口，`Cells` 为空时才退回矩形（只允许手工假布局）。
+1. ⚠ **`DungeonGridMath.Bounds` 是半开区间**：`X1 = Cell.X + Width`，宽度是 `x1 - x0` 而**不是** `x1 - x0 + 1`。
+   面积/相交判据一旦写成 `+1`，融合判据会**恒假**且零报错（上一版 `TryFuseGeometry` 就这么翻车过）。
+2. ⚠ **填充、门洞、占位、连通一律按 `room.Cells` 走**，不按 `Footprint`。为此新增
+   `DungeonMapBuilder.DistanceToRoom(in DungeonLayout, in RoomPlan, x, z)` = 到最近 `Cells` 格的切比雪夫距离
+   （`Cells` 为空时回退包围盒，仅供手搓假布局）。`IsInsideAnyRoom` / `InRoomZocOf` / `TouchesAnyRoom` /
+   `DoorHoleFor` / `ScatterObstacles` 全部改成它的不同阈值。
+3. ⚠ **「度数」语义两端必须一致**：`DungeonMapBuilder` 原先按 `!= Wall` 数邻居、`DungeonMapCheck` 按
+   `IsWalkable()` 数，两者对「墙上的门」判定不同 → 同一张图一边说干净、一边说有死角。统一为后者。
+4. ⚠ **重连的种子取错了**：原实现按房间各自从一道墙缝起 BFS，挖出的通路既不通起点也修不好死角。
+   现改为 `ReconnectAfterObstacles` **全场单遍**、以**起点房中心**为种子：① 不可达可走格 → `Wall`；
+   ② 陷阱格（度数 ≤ 1 且 `kind == Floor`）→ 拆掉一个相邻 `Obstacle`；最多 64 轮，数组与队列复用。
 
 ### 28.6 栅格化门禁：布局合法 ≠ 地图可玩
 
-房间包围盒可以相交而本体之间隔着一条窄缝；城墙环、门洞、走廊在窄缝里会互相卡死，
-产出一条「门开着但走不过去」的图（实测 seed 60 / 74：两间 Combat 房从起点走不到）。
-
-`PointRoomDungeonPlanner.Plan` 的循环里因此多了一道门禁：布局过了 `ValidateOwn` 之后**就地建一次图**
-跑 `DungeonMapCheck.Inspect`，有问题就换一次尝试（重掷随机流），而不是把坏图交给调用方。
-判据与玩家实际拿到的那张图**完全一致**（同一个 `DungeonMapBuilder.Build`），不存在「两套口径」。
-
-配套的建图侧收尾重写为 `ReconnectAfterObstacles`：
-
-* 起点口径与 `DungeonMapCheck` 一致（**起点房中心**），不是「逐房间从墙缝里随便找一格」——
-  旧实现从墙缝出发只能走完那条缝，于是把整间房判成走不到，每轮随机清零一块障碍，留下死角；
-* 走不到的可走格**填回墙**（口袋本来就不该被走到），围出死角的障碍**撤掉**；
-* 「度数」口径与 `DungeonMapCheck.Degree` 逐项一致（门格在那边不算可走），否则「门口只有一格」这种情形两边永远谈不拢。
+- `Plan()` 的流程是 `TryBuild()` → `ValidateOwn()` → **`DungeonMapBuilder.Build()` + `DungeonMapCheck.Inspect()`**。
+  只要地图有问题（死角、房间被障碍切块、房间走不到），就丢掉这次结果、**换一个随机分叉重试**（`SaltRetry`），
+  最多 `DefaultMaxAttempts = 24` 次，全败才抛 `InvalidOperationException` 并带上最后一次的错误。
+- 因此**「`Plan()` 返回的布局保证能建出干净地图」是一条可依赖的契约**；调用方再建一次得到同一张图（确定性）。
+- 这条门禁是本轮最重要的产物之一：前几轮「布局检查全绿、地图一跑就卡」的返工，本质都是**少了一道从布局到地图的实测**。
 
 ### 28.7 隐藏房：从「特殊」变成「普通」
 
-用户裁定「全部统一规则」后，三处旧约束同步改为统一口径：
-
-| 位置 | 旧 | 新 |
-|---|---|---|
-| `DungeonValidation.CheckHiddenRooms` | 必须有秘密通道、不许挂主出生图 | 至少有一条链路（能进去），连通性交给 `CheckReachability` |
-| `DungeonValidation.CheckHiddenIsolation` | 必须四面留 1 格隔离带 | **不再进 `Validate`**，方法保留为人工审查工具 |
-| `DungeonMapCheck` | 隐藏房必须隔离 | 隐藏房必须**走得进去**（和普通房同一判据） |
+- 用户要求「隐藏房无需额外设置规则，全部统一规则」，所以：
+  - `DungeonValidation.Validate` **不再**调用 `CheckHiddenIsolation`（方法保留为 `public` 休眠诊断，
+    注释写明「新规则与之相悖」）；
+  - `CheckHiddenRooms` 只要求隐藏房**至少有 1 条链路**（不再是「必须有秘密通道、不得接入主图」）；
+  - 深度检查跳过声明了 `RoomPlan.UnreachableDepth` 的房间。
+- `DungeonMapCheck.HiddenRoomsIsolated` 现在表示「隐藏房可达」，即**期望为可达**。
+- ⚠ 任何要求「隐藏房必须孤立/保密」的检查都必须留在 `Validate` 之外；它与现规则矛盾，留在里面只会制造假红。
 
 ### 28.8 数据与调参
 
-`DungeonOptions` 新增三个 Inspector 字段，`BuildConfig()` 映射到 `DungeonConfig`：
+| 项 | 位置 | 默认 | 说明 |
+|---|---|---|---|
+| 房间边长 | `DungeonOptions.RoomSideMin/Max` | 4 / 8 | 经 `DungeonConfig.EffectiveRoomSideMin/Max` 夹取 |
+| 融合率 | `DungeonOptions.FuseChance` | 0.5 | 见 28.3；改这一格就能从「一堆独立小房」调成「一片大厅」 |
+| 房间数 | `DungeonConfig` 既有字段 | 随地图大小 | `PickRoomCount` 按面积与边长区间反推，夹在可行区间 |
+| 地图大小 / Boss 深度 | `DungeonConfig` | 既有 | 本轮未改语义 |
 
-| 字段 | 默认 | 含义 |
-|---|---|---|
-| `RoomSideMin` | 4 | 边长随机区间下界（格）；0 = 沿用 `RoomSide` 旧口径 |
-| `RoomSideMax` | 8 | 边长随机区间上界（格） |
-| `FuseChance` | 0.5 | 融合率（0~1），见 §28.3 |
+- 房间属性与奖励物件仍然**只由数据给权重**，代码里没有新增任何玩法阈值字面量。
 
 ### 28.9 验收
 
-* 5 档融合率 × 80 种子 = **400 张图**：`plan fail = 0`、`map problems = 0`；
-* `tools/dungeon_check` **200 种子**：`全部断言通过，无失败明细`（`PlayerStart` 200 / `BossSpawn` 200 / `Reward` 207 / `Spawn` 1032 / `Prop` 152）；
-* `dotnet test` **560/560**；`dotnet build` **0 错误 0 警告**（`BranchDungeonPlanner` 删除后它那条 `CS0219` 也没了）；
-* 架构守卫：本节涉及的 `scripts/spawn/rooms/**`、`scripts/host/**`、`tools/dungeon_check/**` **零命中**。
+- `dotnet build BiuBiuOrigin.csproj`：**0 错误 0 警告**（`BranchDungeonPlanner` 删除后它那条 `CS0219` 一并消失）。
+- `dotnet test tests\BiuBiuOrigin.Tests.csproj`：**560/560 全绿**（须先跑 `tools/data_pipeline/gen_content_json.py`，
+  否则干净检出缺 `data/generated/` 会有 3 条环境性失败）。
+- `tools/dungeon_check`（200 种子）：`全部断言通过，无失败明细。`
+  —— `PlayerStart 200 / BossSpawn 200 / Reward 207 / Spawn 1032 / Prop 152`。
+- 融合率扫描：`0.0 / 0.25 / 0.5 / 0.75 / 1.0` × 80 种子 = **400 张图**，`plan fail = 0`、`map problems = 0`。
+- `tools/check_architecture.ps1`：`new=50 existing=0 fixed=0 errors=0 warnings=50`，50 条 warning 全来自
+  `scripts/host/ui/DebugUiStyle.cs`（他人会话的 UI 颜色字面量，本轮零命中）。
 
 ### 28.10 未做 / 下一步
 
-* 形状目前只有 `Box` 与 `Ellipse`；用户说「后续可以增加更多形状的房间」，接口已经留好（§28.2）；
-* ⑤「分配奖励等房间内物体」仍是 `GridContentPlanner` 原样，未针对非矩形房间重做；
-* 房间内障碍密度仍按包围盒面积估算，L 形房间会略密（未影响体检，仅观感）。
+- 只实现了 `Box` 与 `Ellipse` 两种 `SdfKind`；圆角矩形、胶囊、多边形等只要加一个成员 + 一式距离函数。
+- `RoomCategory.Prototype` 仍无权重（沿用上一版，未接内容）。
+- 门板开合表现仍走 `DungeonRoomView.SetDoorBlocks` 旧路径；本轮只保证**门的落点**正确。
+- 走廊仍是直线铺设：两端落点不同时按「先横后竖」走，未做绕障。
