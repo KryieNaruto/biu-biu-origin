@@ -22,6 +22,9 @@ internal static class Program
     private const int ContentSeed = 99;
     private const int MaxFailureLines = 50;
 
+    /// <summary><c>--fuse</c> 覆盖的融合率（null = 用 0.5 默认值）。</summary>
+    private static float? FuseChanceOverride { get; set; }
+
     private static int Main(string[] args)
     {
         int seeds = DefaultSeeds;
@@ -74,6 +77,14 @@ internal static class Program
                     break;
                 case "--out" when i + 1 < args.Length:
                     outPath = args[++i];
+                    break;
+                case "--fuse" when i + 1 < args.Length:
+                    if (!float.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out float fuse))
+                    {
+                        Console.Error.WriteLine("--fuse 需要 0~1 之间的小数。");
+                        return 2;
+                    }
+                    FuseChanceOverride = fuse;
                     break;
                 case "--help":
                 case "-h":
@@ -174,6 +185,15 @@ internal static class Program
         public Dictionary<string, int> CategoryCounts { get; } = new Dictionary<string, int>(StringComparer.Ordinal);
 
         public Dictionary<string, int> KindCounts { get; } = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        /// <summary>房间宽/高取值的直方图（键 = 格数）。用来证明「自由大小」不是全图统一边长。</summary>
+        public Dictionary<int, int> SideSizes { get; } = new Dictionary<int, int>();
+
+        /// <summary>宽 ≠ 高的房间数（用户不接受「全是正方形」）。</summary>
+        public int NonSquareRooms { get; set; }
+
+        /// <summary>实际占地不是规整矩形的房间数（= 融合派出生的并集形状）。</summary>
+        public int FusedRooms { get; set; }
     }
 
     private static RunResult Run(int seeds)
@@ -188,7 +208,7 @@ internal static class Program
             // 它们持有的是**有状态**的随机流；共用一个实例连续喂不同 seed，等于从同一串随机数里
             // 接着往后取 —— 200 颗种子会收敛到同一张图（实测「不同布局数 = 1」），
             // 那样「换种子换地牢」这条最核心的性质就静默失效了。
-            var planner = new PointRoomDungeonPlanner(new DeterministicRandom(PlannerSeed + seed), PointRoomDungeonPlanner.DefaultCategories());
+            var planner = new FreeSizeRoomDungeonPlanner(new DeterministicRandom(PlannerSeed + seed), RoomTopologyDefaults.Categories());
             var contentPlanner = new GridContentPlanner(new DeterministicRandom(ContentSeed + seed), contentConfig);
 
             DungeonLayout layout;
@@ -214,6 +234,31 @@ internal static class Program
             result.TotalRooms += layout.RoomCount;
             result.TotalLinks += layout.LinkCount;
             result.TotalDoors += layout.DoorCount;
+
+            // 用户 2026-11-13：「我想要的是自由大小」——尺寸必须真的发散，
+            // 而不是「全图统一边长」。这两个统计就是这条要求的唯一可证指标。
+            for (int r = 0; r < layout.RoomCount; r++)
+            {
+                RoomPlan room = layout.Rooms[r];
+                int w = room.Footprint.Width;
+                int d = room.Footprint.Depth;
+                result.SideSizes.TryGetValue(w, out int cw);
+                result.SideSizes[w] = cw + 1;
+                result.SideSizes.TryGetValue(d, out int cd);
+                result.SideSizes[d] = cd + 1;
+                if (w != d)
+                {
+                    result.NonSquareRooms++;
+                }
+                if (room.Cells is { Length: > 0 } cells)
+                {
+                    // 融合房 = 实际格数 > 包围盒（形状不是规整矩形），或格数与 Footprint 的面积不等
+                    if (cells.Length != w * d)
+                    {
+                        result.FusedRooms++;
+                    }
+                }
+            }
 
             for (int r = 0; r < layout.RoomCount; r++)
             {
@@ -568,6 +613,11 @@ internal static class Program
         GridWidth = 24,
         GridHeight = 24,
         RoomSide = 4,
+        RoomSideMin = 4,
+        RoomSideMax = 8,
+        // 与 DungeonOptions.FuseChanceDefault（0.5）对齐（见 BuildConfig 的同款注释）。
+        // 单测/探针可用 --fuse 覆盖，用于证明「融合率越大，融合越多」。
+        FuseChance = FuseChanceOverride ?? 0.5f,
         StartRoomSide = 4,
         BossRoomSide = 6,
         TargetRoomCount = 7,
@@ -592,6 +642,16 @@ internal static class Program
         GridWidth = 40,
         GridHeight = 40,
         RoomSide = 4,
+        // 与 DungeonOptions 的 RoomSideMin/Max 默认值（4..8）对齐。
+        // 之前这里没写，导致 EffectiveRoomSideMin == EffectiveRoomSideMax == RoomSide == 4：
+        // 每间房都被夹成 4×4 正方形，且大房间根本不在可抽范围里，融合率再高也抽不出可融合的尺寸。
+        RoomSideMin = 4,
+        RoomSideMax = 8,
+        // 与 DungeonOptions.FuseChanceDefault（0.5）对齐。
+        // 之前这里没写 → DungeonConfig.FuseChance 取默认 0 → 规划器里「融合率 0 = 不融合」，
+        // 于是「融合房间机制」在整条工具链上一次都没被触发过，报告里也看不出来。
+        // --fuse 可覆盖（默认 0.5），用来证明「融合率越大，融合越多」这条单调性。
+        FuseChance = FuseChanceOverride ?? 0.5f,
         StartRoomSide = 4,
         BossRoomSide = 6,
         TargetRoomCount = 12,
@@ -721,6 +781,24 @@ internal static class Program
         sb.AppendLine("| 空原型房 | " + Int(r.EmptyPrototypeRooms) + " |");
         sb.AppendLine();
 
+        // 用户 2026-11-13 第 2 轮验收口径：「我想要的是自由大小，这样才有概率触发融合房间机制」——
+        // 下面三块是这条要求唯一的可证指标：尺寸必须发散、必须有不正方形、必须真的融合出并集形状。
+        sb.AppendLine("## 房间尺寸分布（宽/高各自统计，格）");
+        sb.AppendLine();
+        sb.AppendLine("| 边长 | 次数 |");
+        sb.AppendLine("|---|---|");
+        foreach (KeyValuePair<int, int> kv in SortedInt(r.SideSizes))
+        {
+            sb.AppendLine("| " + Int(kv.Key) + " | " + Int(kv.Value) + " |");
+        }
+        sb.AppendLine();
+        sb.AppendLine("| 指标 | 值 |");
+        sb.AppendLine("|---|---|");
+        sb.AppendLine("| 不同边长的种数 | " + Int(r.SideSizes.Count) + " |");
+        sb.AppendLine("| 宽 ≠ 高的房间数 | " + Int(r.NonSquareRooms) + " |");
+        sb.AppendLine("| 融合房数（实际格 ≠ 包围盒矩形） | " + Int(r.FusedRooms) + " |");
+        sb.AppendLine();
+
         sb.AppendLine("## 房间类别分布");
         sb.AppendLine();
         sb.AppendLine("| 类别 | 数量 |");
@@ -767,6 +845,13 @@ internal static class Program
     {
         List<KeyValuePair<string, int>> items = new List<KeyValuePair<string, int>>(map);
         items.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+        return items;
+    }
+
+    private static List<KeyValuePair<int, int>> SortedInt(Dictionary<int, int> map)
+    {
+        List<KeyValuePair<int, int>> items = new List<KeyValuePair<int, int>>(map);
+        items.Sort((a, b) => a.Key.CompareTo(b.Key));
         return items;
     }
 

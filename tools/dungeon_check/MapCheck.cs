@@ -42,8 +42,8 @@ internal static class MapCheck
             DungeonLayout layout;
             try
             {
-                PointRoomDungeonPlanner planner = new PointRoomDungeonPlanner(
-                    new DeterministicRandom(seed), PointRoomDungeonPlanner.DefaultCategories());
+                FreeSizeRoomDungeonPlanner planner = new FreeSizeRoomDungeonPlanner(
+                    new DeterministicRandom(seed), RoomTopologyDefaults.Categories());
                 layout = planner.Plan(dungeonConfig, seed, new DungeonGeneration(1));
             }
             catch (InvalidOperationException ex)
@@ -132,8 +132,8 @@ internal static class MapCheck
         for (int seed = 0; seed < iterations; seed++)
         {
             watch.Restart();
-            PointRoomDungeonPlanner planner = new PointRoomDungeonPlanner(
-                new Game.Core.Randomness.DeterministicRandom(seed), PointRoomDungeonPlanner.DefaultCategories());
+            FreeSizeRoomDungeonPlanner planner = new FreeSizeRoomDungeonPlanner(
+                new Game.Core.Randomness.DeterministicRandom(seed), RoomTopologyDefaults.Categories());
             DungeonLayout layout = planner.Plan(dungeonConfig, seed, new DungeonGeneration(++gen));
             DungeonMap map = DungeonMapBuilder.Build(in layout, seed, mapConfig);
             DungeonMapCheck.Report report = DungeonMapCheck.Inspect(in map);
@@ -180,8 +180,8 @@ internal static class MapCheck
         {
             try
             {
-                PointRoomDungeonPlanner planner = new PointRoomDungeonPlanner(
-                    new DeterministicRandom(seed), PointRoomDungeonPlanner.DefaultCategories());
+                FreeSizeRoomDungeonPlanner planner = new FreeSizeRoomDungeonPlanner(
+                    new DeterministicRandom(seed), RoomTopologyDefaults.Categories());
                 DungeonLayout layout = planner.Plan(dungeonConfig, seed, new DungeonGeneration(1));
                 DungeonMap map = DungeonMapBuilder.Build(in layout, seed, mapConfig);
                 DungeonMapCheck.Report report = DungeonMapCheck.Inspect(in map);

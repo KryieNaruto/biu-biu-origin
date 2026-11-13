@@ -36,8 +36,8 @@ internal static class MapSamples
         {
             try
             {
-                PointRoomDungeonPlanner planner = new PointRoomDungeonPlanner(
-                    new DeterministicRandom(seed), PointRoomDungeonPlanner.DefaultCategories());
+                FreeSizeRoomDungeonPlanner planner = new FreeSizeRoomDungeonPlanner(
+                    new DeterministicRandom(seed), RoomTopologyDefaults.Categories());
                 DungeonLayout layout = planner.Plan(dungeonConfig, seed, new DungeonGeneration(1));
                 DungeonMap map = DungeonMapBuilder.Build(in layout, seed, mapConfig);
                 DungeonMapCheck.Report report = DungeonMapCheck.Inspect(in map);

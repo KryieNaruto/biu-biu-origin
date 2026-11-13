@@ -79,6 +79,28 @@ public readonly struct SdfPrimitive
         };
     }
 
+    /// <summary>
+    /// 构造一个**矩形**基元（宽高可不等）。
+    /// <para>
+    /// 用户 2026-11-13 要求「房间大小随机……我想要的是自由大小」，所以矩形是常态、
+    /// 正方形只是退化的特例：<see cref="Square"/> 等价于 <c>Rect(cx, cz, side, side)</c>。
+    /// </para>
+    /// </summary>
+    /// <param name="centerX">中心 X（格）。</param>
+    /// <param name="centerZ">中心 Z（格）。</param>
+    /// <param name="width">X 方向边长（格）。</param>
+    /// <param name="depth">Z 方向边长（格）。</param>
+    public static SdfPrimitive Rect(float centerX, float centerZ, float width, float depth)
+        => new SdfPrimitive
+        {
+            Kind = SdfKind.Box,
+            CenterX = centerX,
+            CenterZ = centerZ,
+            HalfX = width * 0.5f,
+            HalfZ = depth * 0.5f,
+            Margin = 0f,
+        };
+
     /// <summary>构造一个椭圆基元。</summary>
     /// <param name="centerX">中心 X（格）。</param>
     /// <param name="centerZ">中心 Z（格）。</param>

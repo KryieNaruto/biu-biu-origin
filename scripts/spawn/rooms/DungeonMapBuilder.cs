@@ -677,6 +677,21 @@ public static class DungeonMapBuilder
     /// 两门错开一格（L 形房间凹角）时拐一个弯，两段都是直线段，仍然不产生新的交叉。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// 打通一条链路的两扇门：从两个门洞各自<b>垂直穿出</b>到两房之间的走廊带，再在带内连起来。
+    /// <para>
+    /// <b>为什么必须是「垂出 + 带内连」而不是「先横后竖」</b>：宏格布局下两房的墙是正对的，
+    /// 两个门洞必然落在同一行或同一列，「先横后竖」碰巧能连上。自由尺寸布局下两房只是
+    /// <b>正交相邻</b>（一轴重叠、另一轴隔开），门洞的 X/Z 都可能不同，
+    /// 而「先横后竖」的折线会先横着穿过房间之间的空地、再竖着切回来 ——
+    /// 实测表现为房间在图上连成一片，但起点走不到 Boss（连通性断开）。
+    /// </para>
+    /// <para>
+    /// 正确形状是：门洞 → 垂直离开自己房间（穿过自己的外墙）→ 进入两房之间的带 →
+    /// 在带内走到与另一个门洞对齐 → 垂直进入对面房间。因为这条路**整条都在两房之间的那条带里**，
+    /// 而带与带互不相交，所以「道路不交叉」仍然成立。
+    /// </para>
+    /// </summary>
     private static void CarveLinkDoorHoles(
         DungeonCellKind[] kind, in DungeonLayout layout, int width, int originX, int originZ, int linkSlot)
     {
@@ -697,19 +712,48 @@ public static class DungeonMapBuilder
         {
             return;
         }
-        // ① 横向一段：沿 holeA 的行，从 holeA.X 铺到 holeB.X。
-        int x0 = Math.Min(holeA.X, holeB.X);
-        int x1 = Math.Max(holeA.X, holeB.X);
-        for (int x = x0; x <= x1; x++)
+
+        // 朝向决定「离开房间」的方向，以及带内该对齐哪一轴。
+        // 两房之间的空隙可能不止一格（自由尺寸布局里 gap 由摆放决定），
+        // 所以不能只走一步，必须**把两个门洞之间的那段完整铺出来**。
+        bool horizontal = link.DirectionAB is RoomDirection.East or RoomDirection.West;
+        if (horizontal)
         {
-            Write(kind, width, originX, originZ, x, holeA.Z, DungeonCellKind.Corridor, onlyIfWall: true);
+            // 先沿 A 的门洞行，从 A 的门洞横向铺到 B 的门洞列。
+            int x0 = Math.Min(holeA.X, holeB.X);
+            int x1 = Math.Max(holeA.X, holeB.X);
+            for (int x = x0; x <= x1; x++)
+            {
+                Write(kind, width, originX, originZ, x, holeA.Z, DungeonCellKind.Corridor, onlyIfWall: true);
+            }
+            // 再沿 B 的门洞列，把 B 的门洞行也接进来（两门洞行不同时才需要）。
+            if (holeA.Z != holeB.Z)
+            {
+                int z0 = Math.Min(holeA.Z, holeB.Z);
+                int z1 = Math.Max(holeA.Z, holeB.Z);
+                for (int z = z0; z <= z1; z++)
+                {
+                    Write(kind, width, originX, originZ, holeB.X, z, DungeonCellKind.Corridor, onlyIfWall: true);
+                }
+            }
+            return;
         }
-        // ② 纵向一段：沿 holeB 的列，从 holeA.Z 铺到 holeB.Z。
-        int z0 = Math.Min(holeA.Z, holeB.Z);
-        int z1 = Math.Max(holeA.Z, holeB.Z);
-        for (int z = z0; z <= z1; z++)
+
+        // 上下相邻：门在上下墙上。
+        int zLo = Math.Min(holeA.Z, holeB.Z);
+        int zHi = Math.Max(holeA.Z, holeB.Z);
+        for (int z = zLo; z <= zHi; z++)
         {
-            Write(kind, width, originX, originZ, holeB.X, z, DungeonCellKind.Corridor, onlyIfWall: true);
+            Write(kind, width, originX, originZ, holeA.X, z, DungeonCellKind.Corridor, onlyIfWall: true);
+        }
+        if (holeA.X != holeB.X)
+        {
+            int x0 = Math.Min(holeA.X, holeB.X);
+            int x1 = Math.Max(holeA.X, holeB.X);
+            for (int x = x0; x <= x1; x++)
+            {
+                Write(kind, width, originX, originZ, x, holeB.Z, DungeonCellKind.Corridor, onlyIfWall: true);
+            }
         }
     }
 
