@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v35  最后更新: 2026-11-12（**§28 点房间地牢生成（SDF 并集 + 六步流程）：推翻 v1 全部房间算法重写**：用户判定上一版「完全失败」，钦定六步（随机房中心 → 随机房大小并外圈补墙 → 中心距 < 两边长之和 + 2 即融合 → 随机房间属性 → 随机奖励物件 → 就近连边、门开在墙中间）。三条澄清把设计从「矩形 + 生长期」整体换掉：① **形状走 SDF**（`SdfKind.Box/Ellipse`，并集 = `min`，融合 = 追加 primitive + `RecomputeBounds` + `Rasterize`），以后加形状只加一个 `SdfKind`；② **融合率控制「靠多近」而不是「融不融」**（相交必融，`RequiredClearance = round((1-fuse)*4)`）；③ **门取 SDF 边界上离目标房最近的点**（`RoomDoor.Cell` + `NearestBoundaryCell`）。**挖出并结清四类事故**：`Bounds` 是**半开区间**（`x1-x0`，写成 `+1` 会让面积/融合判据恒假且零报错）、**包围盒 ≠ 真实形状**（一律按 `room.Cells` 走，新增 `DistanceToRoom`）、**死角判据度数语义不一致**（`IsWalkable` 而非 `!= Wall`）、**重连种子取错**（改为全场单遍、以起点房中心为种子）。**布局合法 ≠ 地图可玩**——`Plan()` 内建 `Build()` + `Inspect()` 门禁，任何问题换随机分叉重试。**隐藏房退化为普通房间**，`CheckHiddenIsolation` 降为休眠诊断并移出 `Validate`。v1 `BranchDungeonPlanner`（2105 行）**删除**。验收：build 0/0、测试 **560/560**、`dungeon_check` 200 种子全部断言通过、5 档融合率 × 80 种子 = 400 图 `plan fail = 0 / map problems = 0`、守卫 `errors=0`）
+> 状态: v36  最后更新: 2026-11-13（**§29 矩形房间 + 宏格 + 最小生成树：v3 重写**：用户拿测试图打回 v2「1. 道路交叉 2. 每面墙有多个门」，且点名要求「MST 房间最小生成树 / 正交嵌入平面图」。换模型而不是调参：房间整格对齐到宏格（相邻两房恒定隔「墙/共享车道/墙」三格）→ 边只取宏格相邻边、跑块级 Kruskal 最小生成树 → 两条结构性结论：子图天然平面（走廊不交叉）、度数≤ 4（每面墙至多一扇门）。融合改为「相邻宏格按融合率并块」（q=p/2，写成 p/(1-p) 会把整层并成一条）；并块鸽要 AppendBridgeCells 补桥接格，否则一间 L 形房会是两块互不相连的地板。校验器两处「按包围盒思考」改回按 Cells 集合判。	ools/dungeon_check 新增两条只读成品地图的不变量断言。200 种子 **200/200**、不同布局 200、和每种子链路数 = 房间数−1；测试 560/560）
+> 上一版: v35  最后更新: 2026-11-12（**§28 点房间地牢生成（SDF 并集 + 六步流程）：推翻 v1 全部房间算法重写**：用户判定上一版「完全失败」，钦定六步（随机房中心 → 随机房大小并外圈补墙 → 中心距 < 两边长之和 + 2 即融合 → 随机房间属性 → 随机奖励物件 → 就近连边、门开在墙中间）。三条澄清把设计从「矩形 + 生长期」整体换掉：① **形状走 SDF**（`SdfKind.Box/Ellipse`，并集 = `min`，融合 = 追加 primitive + `RecomputeBounds` + `Rasterize`），以后加形状只加一个 `SdfKind`；② **融合率控制「靠多近」而不是「融不融」**（相交必融，`RequiredClearance = round((1-fuse)*4)`）；③ **门取 SDF 边界上离目标房最近的点**（`RoomDoor.Cell` + `NearestBoundaryCell`）。**挖出并结清四类事故**：`Bounds` 是**半开区间**（`x1-x0`，写成 `+1` 会让面积/融合判据恒假且零报错）、**包围盒 ≠ 真实形状**（一律按 `room.Cells` 走，新增 `DistanceToRoom`）、**死角判据度数语义不一致**（`IsWalkable` 而非 `!= Wall`）、**重连种子取错**（改为全场单遍、以起点房中心为种子）。**布局合法 ≠ 地图可玩**——`Plan()` 内建 `Build()` + `Inspect()` 门禁，任何问题换随机分叉重试。**隐藏房退化为普通房间**，`CheckHiddenIsolation` 降为休眠诊断并移出 `Validate`。v1 `BranchDungeonPlanner`（2105 行）**删除**。验收：build 0/0、测试 **560/560**、`dungeon_check` 200 种子全部断言通过、5 档融合率 × 80 种子 = 400 图 `plan fail = 0 / map problems = 0`、守卫 `errors=0`）
 > 上一版: v34  最后更新: 2026-11-12（**§14.8.1b 2D 房间独立封闭 + 贴紧概率融合**：用户否定上一版「共享一道墙」方案，改为元气骑士式「每个房间独立封闭」，并新增贴紧融合——「如果紧贴，就融合房间，可以多个房间融合」。① 墙环含四角（`0<dx<2 && 0<dz<2`），画布初始全 `Wall`、`margin` 硬下限 `WallRingCells=1`；② **间隙 0 的语义是「合并」不是「贴住」**，`N=1/2` 拓扑上无法铺通道（`N=3` 最小可行），`MinOpenGapCells=3` 为硬门，`MinRoomGap` 默认 3 / `MaxRoomGap` 4；③ 生长期 `TryFuseGeometry` 以「并集面积 == 面积和（无洞）」为唯一合法性条件，`Draft.AddFused` 原位替换、`Count` 不增长；④ **一轮静默失效**：面积判据按闭区间写 `w=x1-x0+1`，而 `Bounds` 是半开区间 → 面积判据恒假、融合永不发生且零报错，改为 `w=x1-x0` 后立刻出现 `8x4`/`4x8` 巨房间；⑤ 顺带修 `CarveWalk` 丢中段挖开（走廊格 4404→46、连通性全挂）与 owner 感知。验收：150 种子 → 房间 1213 / **融合巨房间 70** / 四项几何检查全 0 / 失败种子 0；测试 **560/560**，守卫 `errors=0`）
 > 上一版: v33  最后更新: 2026-11-12（**§24.12.9 上下拖方向颠倒 + 「轴对 ≠ 方向对」**：修完转轴后用户立刻报「上下旋转颠倒了」。根因是 `dPitchRad` 的符号——本工程 `FromQuat` 是标准右手矩阵，但 `TransformPoint` 走**行向量 `v*M`**（等价转置），净效果与四元数名义方向相反，所以「绕 +X 转正角」在屏幕上倒向与直觉相反。**`[DragAxis]` 没抓到是因为 `axisGapDeg()` 对点积取了 `abs()`——只判轴、不判转向，轴对方向反照样全绿**。现增加方向判据：往下拖 `up.z` 必须为正（实测 `down.z=+0.7660 up.z=-0.7660`）。**过程记**：我第一次用手写 Python 探针"验证"了错误符号，因为探针的 `TransformPoint` 写成 `M*v` 转置形式、与工程 `v*M` 不一致——**照自己以为的公式复刻只会得到自己想要的答案**；定案靠逐行精确复刻 `math3d.h` 后重算。`--selftest-camera` **8/8** `CODE=0`，全套 `CODE=0`）
 > 上一版: v30  最后更新: 2026-11-12（**§25.8 无光照模式：只保留模型/材质本身颜色**：用户要求「去掉当前场景的所有光照，只保留原始模型颜色」。落地为开关 `DungeonOptions.LightingDisabled`（默认 true）——`ApplyEnvironment` 把环境光/反射源设为 Disabled、**太阳节点从场景树移除**、所有材质改走 `ShadingModeEnum.Unshaded`（像素 = `AlbedoColor` 原值）；同一开关下发到 `GameViewOptions`，角色/准星/子弹一起关。像素验证：同一棋盘同相机，开灯 2035 种颜色，关灯 **3 种**。）
@@ -2465,6 +2466,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 | 2026-11-12 | v25 | **枚举族「登记了却没校验」根治 + 元检查防复发（§26.9-7）** | **`characters.xlsx/SkillLoads.Kind` 的表头写着 `enum:SkillKind`，校验器 `ENUMS["SkillKind"]` 却只有 `data`/`fire_projectile`（漏 `dash`），而表里 7 行真的是 `dash`、运行期 `ContentSkillFactory.KindDash` 也真的实现了它 —— 校验器却一路 `OK: 5380` 全绿**。根因不是「白名单写错」，而是 **`validate_skillloads` 从没对 `Kind` 列调用过 `as_enum`：白名单对不对根本不影响结果，因为它压根没被读过**（红线 14；与 t10 的 `ShotCooldown` 表头那句同形）。运行期症状沉默：未知 Kind 落成 `NullSkill`，只进 `skipped`，表现是「这个槽按下去没反应」。① 补 `dash` + 真接上 `as_enum`；② 顺带扫出 `StatId`（`ENUMS` 里是恒空的 `[]`，真实白名单是另一份 `STAT_IDS`，且 `validate_statpacks` 连成功路径都没 `report.ok()` 计数）与 `TagTier`（确走运行期绑定器另一条路径，登记 `ENUM_FAMILY_ALTERNATE_PATH` 并写明出处）；③ **新增元检查 `check_enum_wiring`**：`ast` 数 `as_enum` 调用点（**不用 grep**——grep 分不清定义与使用、注释掉照样命中）+ 校验该族对应的表**本次真的被读到**（只查前者会得到永远为真的假检查），两条台账双向反查防腐烂，「声明为 `enum:` 的列必须落到真的被验证过的族」反向兜底；扫描口径写进代码注释（§5.5 开头）。检查数 **5380 → 6079**。**三条自证全实跑**：正向（`Kind` 改 `dash_typo` → 点名 `characters.xlsx/SkillLoads 第6行F列（player_kit.Kind）`，exit 1，还原后 `git status` 为空）、反向（删掉 `as_enum(..., "SkillKind")` → 元检查点名该族，exit 1）、孤儿（删掉 `StatId` 的替代路径登记 → 点名该族，exit 1）；三次变异都先过 `ast.parse()` 语法闸门 —— **崩溃不是报错**。**同轮发现不实现**：`player_base` 包没有 `DashSpeedMul`/`DashDuration` 两行，`DashSkill.CanCast` 对 `Duration<=0` 返回 false，于是 `player_hero` 的冲刺按下去永不生效且不报错（红线 15，已报 captain 排期）。`dotnet build` 0 错 0 警、测试 **508/508**、守卫 errors=0 | `tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/gen_characters_xlsx.py`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v26 | **冲刺静默失效结清：`Kind=dash` 却冲不起来（§26.9-11）** | **所有有冲刺槽的角色按 Shift 完全没反应，不报错、不写日志、HUD 无提示，四道门（build/test/guard/validator）全绿 `OK: 6079`**。三段证据链：① `characters.xlsx/SkillLoads` 有 **7 行** `Kind=dash`，`ContentSkillFactory.KindDash` 也真的 `new DashSkill(...)`；② `characters.xlsx/StatPacks` 243 行里 **`DashSpeedMul` / `DashDuration` 一行都没有**（`player_base` 尤其典型）；③ `DashSkill.cs:179` `StatOf` 取不到返回 `0f`，`CanCast` 的 `DurationOf(ctx) <= 0f → return false` 因此恒成立。**性质**不是「有列没人读」，是「表里根本没有这两行」——`0` 同时承担「合法值」与「未配置」（红线 15），与 t5 受击三件套 / t10 `ShotCooldown` / t11 枚举白名单**同一病根**。**为什么没有门会红**：`CanCast==false` 被设计成正常拒绝通道，运行期归到 `skipped`，数据缺失与"玩家没按"长得一样。**修法三处**：① 生成器给 `player_base` 补 `DashSpeedMul 2.2 / DashDuration 0.18`，`CharacterContentSet` 镜像逐项同步（parity 逐值钉住，只改一边立刻红）；② `validate_content_xlsx.py` 新增 `validate_dash_kit_stats`——任一 `Kind=dash` 行 ⇒ 该技能包在 `Characters` 里**所有使用者**的数值包必须同时具备这两行且 > 0，缺一点名「表/第N行/列/角色/包」；③ 新增 `DashLoadoutRegressionTests` 钉住「真实装配后 `CanCast` 为 true，且 Tick 期间位移 > 0」。**三个刻意的判据**：只用 `Kind` 触发不看备注（`ogre_kit.Signature` 备注写「冲锋」但 `Kind=data`，属有意不实现，故食人魔**刻意不补**数值）；看所有使用者而非只看包；行号指向数值包那一行，包整行缺失时退回角色 `BasePackage` 列。**反向自证（语义红，非崩溃）**：删 `player_base` 的 `DashDuration` 行 → 先过 `ast.parse` → 重生成 → `[错误] characters.xlsx/StatPacks 第6行C列（player_base.StatId）: 数值包「player_base」缺少 DashDuration，而角色「player_hero」的技能包「player_kit」声明了 Kind=dash …（红线 15）`，exit=1，无 `Traceback`；还原后回到 `OK: 6102`。**同轮踩到并修掉两个"我以为"**：把 `VariantAssembly`（5 行测试变体清单）当使用者全集 → 2 条假错误；按 Dash 槽对象类型而非 `SkillRowOf(...).Kind` 扫角色 → 扫出 0 个（数据层装的是 `DataSkill` 占位）。检查数 **6079 → 6102**，用例 **508 → 510**。**未实施（如实记录）**：`ENUM_FAMILY_WIRED_BY_SHEET` 的 sheet 名跨文件撞键（`characters.xlsx/StatPacks` 与 `combat.xlsx/StatPacks`）当前无害（两侧都要求 `read_ok`），精确到文件需给 `Table` 加文件名字段，本轮不动 | `tools/data_pipeline/gen_characters_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`data/excel/characters.xlsx`、`scripts/data/CharacterContentSet.cs`、`tests/Characters/DashLoadoutRegressionTests.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v30 | **无光照模式：只保留模型/材质本身颜色（§25.8）** | 用户要求「去掉当前场景的所有光照，只保留原始模型颜色」。落地为**开关** `DungeonOptions.LightingDisabled`（默认 true）而非把强度调 0：`ApplyEnvironment` 关灯分支把环境光/反射源设为 `Disabled`、**太阳节点从场景树移除**（留在树里即使能量为 0 仍参与阴影收集）；所有材质改走 `ShadingModeEnum.Unshaded`（像素 = `AlbedoColor` 原值）。同一开关下发到 `GameViewOptions`，角色白模/准星/冒烟子弹一起关，避免「地牢平色、人物带光」的自相矛盾；`Unshaded` 下忽略自发光（否则颜色算两遍）且不叠棋盘暗格（否则同一地面两种颜色）。**验证读像素不看画面**：同一棋盘同相机，开灯 2035 种颜色 / 亮度 26.7~177.7，关灯 **3 种颜色** / 110.3~167.3 —— 颜色数回不到个位数就说明还有光。**已知阻塞（非本改动引入）**：`BuildFromGenerated` 未接 `Assemblies`/`VariantAssembly`，`DungeonDebug` 用生成物启动报「找不到变体 test_hero」，main 上同样存在。测试 540/540，守卫 errors=0 |
+| 2026-11-13 | v36 | **点房间地牢 v3 重写：宏格 + 块级 MST，道路不交叉 / 每面墙一门（§29）** | 用户拿测试图打回 v2：「1. 道路交叉 2. 每面墙有多个门」，要求「1. 道路不交叉 2. 每面墙只有一个门 3. 参考关键词，MST 房间最小生成树，正交嵌入平面图，平面图正交布局问题」。**换模型不是调参**——v2 的自由撒点 + 每条链路独立 Dijkstra，交叉是必然结果；同一侧墙长出两个门也是模型定义使然。① 新增 RectMacroGrid：地图切宏格，每格 = 方屋 + 自己一格墙 + 共享车道（StrideWidthCells = 4+1+1 = 6），相邻两房恒定隔「墙/共享车道/墙」3 格。② 边只取宏格相邻边、在**块级**邻接图上跑 Kruskal（平局按格序号）：网格图子图天然平面 ⇒ 走廊不交叉；度数 ≤ 4 ⇒ 每面墙至多一扇门。两条都是**结构性结论**，不靠后验检测。③ 融合改为「相邻宏格按融合率并块」（严格保留用户「只要相交就融合」的语义，并块形状就是任意形状）；❗ 每边概率必须是 p/2 而不是 p/(1-p)（p=0.5 时 = 1.0 → 整层并成一条，200 种子全败）。④ ❗ 并块必须用 AppendBridgeCells 补中间 3 格，否则一间 2×2 融合房是**四块互不相连的地板**，实测 200 种子 53 个抛异常 → 0。⑤ 门：一条链路两扇门在**两面不同的墙**上、各取共享墙中点；CarveLinkDoorHoles 两头各拉一条单宽轴对齐走廊打通（不需 BFS，几何已保证在同一条车道）。⑥ 校验器两处「按包围盒思考」改回按 RoomPlan.Cells 集合判（Overlaps / LinkDirectionWithGap + 新增 SpanOf）—— L 形房**包围盒相交、格子一格不碰**，旧判法会报假的「房间重叠」（12/200）。⑦ 	ools/dungeon_check 新增 CheckMapInvariants，**只读成品 DungeonMap**断言「走廊基格都在巷子带内」与「同房同朝向门格 ≤ 1」，不复用规划器内部逻辑（避免自己验自己）。**收尾清理**：删 DumpDbg 调试脚手架、无引用的 RoomMacroGraph.cs、.scratch/ 与各类 .zz* 临时产物。**验收**：200 种子 **200/200**、抛异常 0、不同布局 **200**、链路总数 1800 = 房间数 2000 − 200（每种子恰好 n−1，MST 成立）、门 3600 = 2×链路、走廊跑出巷子带 0、同墙多门 0；dotnet test **560/560**；dotnet build 0/0；守卫 errors=0 | scripts/spawn/rooms/RectMacroGrid.cs、scripts/spawn/rooms/PointRoomDungeonPlanner.cs、scripts/spawn/rooms/DungeonMapBuilder.cs、scripts/spawn/rooms/DungeonValidation.cs、	ools/dungeon_check/Program.cs、docs/architecture/ARCHITECTURE.md |
 ## 12. 待办与下一步（按优先级）
 
 | 优先级 | 待办 | 产出位置 | 完工时必须回写本文件的章节 |
@@ -5915,3 +5917,120 @@ DungeonLayout ──(同种子)──> DungeonMapBuilder.Build ──> DungeonPr
 - `RoomCategory.Prototype` 仍无权重（沿用上一版，未接内容）。
 - 门板开合表现仍走 `DungeonRoomView.SetDoorBlocks` 旧路径；本轮只保证**门的落点**正确。
 - 走廊仍是直线铺设：两端落点不同时按「先横后竖」走，未做绕障。
+
+## 29. 矩形房间 + 宏格 + 最小生成树（v3 重写，2026-11-13 落地）
+
+> 用户拿实际测试图打回 v2：「问题如下：1. 道路交叉 2. 每面墙有多个门。」
+> 修改要求：「1. 道路不交叉 2. 每面墙只有一个门 3. 参考关键词，MST 房间最小生成树，正交嵌入平面图，平面图正交布局问题」。
+>
+> **这不是调参，是换模型。** §28 的自由撒点 + 独立最短路那一套，根上就无法满足这两条：
+> ① 每条链路的走廊各自 Dijkstra 搜出来，两条走廊穿过同一片空地就必然交叉；
+> ② 每个房间每侧最多连 2 条边、每条边开一个门，同一面墙自然长出两个门。
+> 所以要满足，只能让**边的选取**和**走廊的位置**在结构上就被锁死。§28 的六步流程、SDF 并集、
+> 隐藏房无特权、栅格化门禁**全部保留**，改的是「房间怎么摆、边怎么连、门怎么开」。
+
+### 29.1 宏格：让几何先于随机
+
+新增 `RectMacroGrid`（`readonly struct`，纯几何，无随机）。
+
+- 地图切成 `Columns × Rows` 个**宏格**，每个宏格 = 一间房的基础占地。
+- 一个宏格内部固定是 `[方屋 RoomCellWidth][自己右侧一格墙][共享车道 CorridorWidth]`，
+  即 `StrideWidthCells = RoomCellWidth + WallThickness + CorridorWidth = 4 + 1 + 1 = 6`。
+- 于是**相邻两个宏格之间恒定是「A 的墙 / 共享车道 / B 的墙」三格**，那条车道是两房**共用**的。
+- `MinRoomSide = WallThickness * 2 + 1 = 3`，`Validate()` 在构造时断言，不合法直接抛。
+
+**这条几何约束就是「道路不交叉」的全部证明**：走廊只可能出现在某条共享车道上，
+而共享车道两两不相交（每条车道属于且只属于一对相邻宏格），所以两条走廊在结构上不可能交叉。
+不需要事后检测、不需要绕障、不需要重试。
+
+### 29.2 最小生成树：让边的条数先于布局
+
+- 节点 = **房间块**（见 29.3 的融合），边 = 块在宏格网格上相邻。
+- 在**块级邻接图**上跑 Kruskal（平局按格子序号打破，保证确定性），得到最小生成树。
+- 树性带来两条结论，正好是用户要的两条：
+  - **平面**：网格图的子图天然平面 ⇒ 走廊不交叉；
+  - **度数 ≤ 4**：一个房间最多 4 条树边 ⇒ 最多占 4 面墙 ⇒ **每面墙至多一扇门**。
+
+⚠ 边必须建在**融合后的块**上，不能建在单格上。建在单格上时，融合过的房间内部那些相邻格
+也会被当成「待连边」，MST 会跑进房间内部去连——实测会生成房间中间套房间的怪结构。
+
+### 29.3 融合 = 相邻宏格随机并块
+
+用户要求「只要相交就融合为一个房间」「任意形状都可以」。宏格里房间格互斥、相交不可能发生，
+所以融合律等价改写为：**相邻宏格按融合率并成一间更大的房**（1×2、2×2、L 形、十字形都长得出）。
+
+- `ClusterCells` 用并查集：对每一对相邻宏格掷一次 float（顺序固定：格序号升序 × 先右后下），
+  按 `(Roll, A, B)` 排序后只合并 `Roll < perEdge` 的边。
+- ⚠ **`perEdge` 不能等于 `mergeChance`**。一个 `n` 格的区域约有 `2n` 对相邻宏格，
+  要使「融合率 `p`」对应「约 `p` 比例的格并进别处」，需要 `2n × q = p × n`，即 **`q = p / 2`**
+  （`MergeEdgeChance` 的实现就是 `mergeChance * 0.5f`）。
+  第一版写成 `p / (1 - p)`（`p=0.5` 时 = 1.0）→ 每一对相邻宏格都合并 → 整层并成一条大长条，
+  实测 200 个种子全败在「宏格里摆不出至少 2 间连通的房间」。
+- ⚠ **融合出来的房间必须是连通的**。宏格并块之后，块内两格之间隔着「墙 + 车道 + 墙」3 格，
+  如果只把各格的方屋格子加进 `Cells`、不补中间那 3 格，一个 2×2 融合房会是**四块互不相连的地板**。
+  实测表现为：一个 10×4 的 Boss 房，格子在 0~3 列与 6~9 列各一坨，两扇门全落在后一坨上，
+  `ReconnectAfterObstacles` 又把前一坨填回 `Wall` → 「房间 Combat 从起点走不到」。
+  修法是 `RectMacroGrid.AppendBridgeCells(cellA, cellB, target)`，在 `BuildPlacement` 里对块内所有
+  `i<j` 补一次桥接格。修前 200 种子 53 个抛异常，修后 **0 个**。
+
+### 29.4 门：一面墙一扇，开在墙中间
+
+- 一条链路有**两扇门**、落在**两面不同的墙**上（`doorA` 在 A 的墙上，`doorB` 在 B 的墙上），
+  中间隔着那条共享车道。所以「每面墙一个门」自然成立，不需要额外约束。
+- 门的落点仍是用户原话要求的「墙壁中间」：取共享墙的中点格。
+- `DungeonMapBuilder.CarveLinkDoorHoles` 负责在两处门洞之间打通：
+  以两个门洞为端点各拉一条**单宽轴对齐**的走廊（沿 `holeA.Z` 横走、沿 `holeB.X` 竖走），
+  `Write(..., DungeonCellKind.Corridor, onlyIfWall: true)` 只凿墙、不覆盖地板。
+  ⚠ **两扇门之间必须真的打通**：车道不是自动连通的，少了这一步就是「门开着但走不过去」。
+  但也不需要 BFS/Dijkstra——两头各一条直线就够，因为几何已经保证它们在同一条车道上。
+
+### 29.5 包围盒 vs 真实格子：这次是校验器用错了
+
+`RoomPlan.Cells` 的文档写着「凡是要判断『这一格是不是这间房的』，都必须用它，
+用包围盒就会把凹角里的空格算进房间」。v2 的 `DungeonValidation` 有两处违反了它：
+
+| 函数 | 原判据 | 后果 |
+|---|---|---|
+| `Overlaps` | 包围盒相交 | 两个 L 形/十字形房**包围盒相交、格子一格不碰**（凹角错开），被判成「房间重叠」。修桥接格之后 200 种子里有 12 个栽在这里 |
+| `LinkDirectionWithGap` | 包围盒求邻接 | 凹角里的空格被当成房间，邻接朝向会判错 |
+
+现在两边都有 `Cells` 时一律**格子集合求交 / 用格子包围盒**；只有手工构造的假布局缺 `Cells` 时
+才退回矩形（此时「严格小于」判定保证贴边不算重叠）。新增 `SpanOf(room)` 作为唯一取区间入口。
+
+### 29.6 验收（判据必须能失败）
+
+`tools/dungeon_check` 新增 `CheckMapInvariants`，只读**成品 `DungeonMap`**，不复用规划器内部逻辑
+（否则就是「同一份代码自己验自己」）：
+
+1. **道路不交叉**：每个 `Corridor` 格都必须落在某条链路巷子带（向外各扩一格）内。
+   一条走廊若横穿房间主体、或两条走廊在别处十字交叉，它的格子就会跑到所有巷子带之外。
+2. **每面墙一个门**：数地图上的**门格**，同房间同朝向 > 1 即失败。门表说一扇、图里凿出两扇也能抓。
+
+实测（200 种子）：
+
+| 指标 | 值 |
+|---|---|
+| 通过 `DungeonValidation` | **200 / 200** |
+| 生成抛异常 | 0 |
+| 不同布局数 | **200**（每种子确实不同） |
+| 链路总数 | 1800（= 房间数 2000 − 200，即每种子恰好 n−1，MST 成立） |
+| 门总数 | 3600（= 2 × 链路，每条链路两扇门） |
+| 走廊跑出巷子带 | 0 |
+| 同墙多门 | 0 |
+
+- `dotnet test tests\BiuBiuOrigin.Tests.csproj`：**560/560 全绿**。
+- `dotnet build`：0 错误 0 警告。
+- `tools/check_architecture.ps1`：`errors=0`，warning 全部来自他人会话的 `DebugUiStyle.cs`。
+
+⚠ **排查时踩到的坑（值得单独记）**：`Program.Run()` 原先在种子循环**外面**造一次
+`PointRoomDungeonPlanner` 和 `GridContentPlanner`。它们持有的是**有状态**的随机流，
+连续喂不同 seed 等于从同一串随机数里接着取 → `不同布局数 = 1`，而地图看上去张张不同，
+极难发现。现在每颗种子都新造，种子值直接进随机流派生（`PlannerSeed + seed`）。
+
+### 29.7 未做 / 下一步
+
+- 房间形状仍是轴对齐矩形（含矩形并块）；`SdfKind.Ellipse` 已实现但宏格布局下用不上，
+  保留给将来「非宏格」的变体。
+- 走廊宽度固定 1 格（`RectMacroGrid.CorridorWidth`）；加宽需同时改 `StrideWidthCells` 与桥接格数量。
+- 环路（用户没要求）目前完全没有：树没有环，所以地图没有回环路线。若要，需在树上额外加
+  「非树边」并保证它仍在巷子带内——可行，因为巷子带两两不相交。
