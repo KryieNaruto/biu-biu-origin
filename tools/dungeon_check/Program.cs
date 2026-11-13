@@ -181,11 +181,16 @@ internal static class Program
         RunResult result = new RunResult();
         DungeonConfig config = BuildConfig();
         RoomContentConfig contentConfig = BuildContentConfig();
-        var planner = new PointRoomDungeonPlanner(new DeterministicRandom(PlannerSeed), PointRoomDungeonPlanner.DefaultCategories());
-        var contentPlanner = new GridContentPlanner(new DeterministicRandom(ContentSeed), contentConfig);
 
         for (int seed = 0; seed < seeds; seed++)
         {
+            // ★ 每颗种子都要**新造**规划器/内容规划器。
+            // 它们持有的是**有状态**的随机流；共用一个实例连续喂不同 seed，等于从同一串随机数里
+            // 接着往后取 —— 200 颗种子会收敛到同一张图（实测「不同布局数 = 1」），
+            // 那样「换种子换地牢」这条最核心的性质就静默失效了。
+            var planner = new PointRoomDungeonPlanner(new DeterministicRandom(PlannerSeed + seed), PointRoomDungeonPlanner.DefaultCategories());
+            var contentPlanner = new GridContentPlanner(new DeterministicRandom(ContentSeed + seed), contentConfig);
+
             DungeonLayout layout;
             try
             {
@@ -233,9 +238,203 @@ internal static class Program
             result.LayoutHashes.Add(HashLayout(in layout));
 
             CheckSlots(result, in layout, seed, contentPlanner, contentConfig);
+            CheckMapInvariants(result, in layout, seed);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// 用户 2026-11-13 提的两条硬要求，在**成品地图**上验，不看规划器内部：
+    /// 道路不交叉、每面墙只有一个门。
+    /// 都只看 <c>DungeonMap</c> 的格子与门表，规划器自己怎么想的不参与判断。
+    /// </summary>
+    private static void CheckMapInvariants(RunResult result, in DungeonLayout layout, int seed)
+    {
+        DungeonMap map = DungeonMapBuilder.Build(in layout, seed, null);
+        if (!map.IsValid)
+        {
+            result.Failures.Add("seed " + seed + " 地图构建失败（DungeonMap.IsValid = false）。");
+            return;
+        }
+        CheckCorridorNoCross(result, in map, seed);
+        CheckOneDoorPerWallOnMap(result, in map, seed);
+    }
+
+    /// <summary>
+    /// 「道路不交叉」的成品图上判据。
+    /// <para>
+    /// 宏格布局里两房之间固定隔 3 格（自己一侧墙 / 共享巷 / 对面一侧墙），走廊只准出现在这段里。
+    /// 所以判据是：<b>每个 Corridor 格都必须落在某条链路的巷子带（含带两端各扩一格）内</b>。
+    /// 一条走廊若为抄近路横穿房间主体、或两条走廊在房间之间某处十字交叉，
+    /// 它的格子就会跑到所有巷子带之外 —— 这一步就抓得住。
+    /// </para>
+    /// </summary>
+    private static void CheckCorridorNoCross(RunResult result, in DungeonMap map, int seed)
+    {
+        for (int z = 0; z < map.Height; z++)
+        {
+            for (int x = 0; x < map.Width; x++)
+            {
+                int k = map.Index(x, z);
+                if (map.Kind[k] != DungeonCellKind.Corridor)
+                {
+                    continue;
+                }
+                if (!IsAdjacentToAnyBand(in map, x, z))
+                {
+                    result.Failures.Add("seed " + seed + " 走廊跑出巷子带：地图格 (" + x + "," + z
+                        + ") 不在任何一条链路的共享巷内（说明路绕到了房间之间以外的地方）。");
+                }
+            }
+        }
+    }
+
+    // 走廊格除了落在巷子带里，还可能**就贴在带的两端**：那是两间房自己的门洞，
+    // 属于「墙被凿开」而不是「路绕出去」。所以判定放宽成「与某条带（向外各扩一格）相交」。
+    private static bool IsAdjacentToAnyBand(in DungeonMap map, int mapX, int mapZ)
+    {
+        DungeonLayout layout = map.Layout;
+        for (int l = 0; l < layout.LinkCount; l++)
+        {
+            RoomLink link = layout.Links[l];
+            if (!BandOf(in layout, in link, out int bx0, out int bz0, out int bx1, out int bz1))
+            {
+                continue;
+            }
+            for (int lz = bz0 - 1; lz <= bz1; lz++)
+            {
+                for (int lx = bx0 - 1; lx <= bx1; lx++)
+                {
+                    if (map.ToMapX(lx) == mapX && map.ToMapZ(lz) == mapZ)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 链路两房之间的巷子带（布局坐标，半开区间）：两房真实格子沿链路朝向之间的空隙，
+    /// 另一轴取两房重叠段。
+    /// </summary>
+    private static bool BandOf(
+        in DungeonLayout layout, in RoomLink link,
+        out int x0, out int z0, out int x1, out int z1)
+    {
+        x0 = 0;
+        z0 = 0;
+        x1 = 0;
+        z1 = 0;
+        if (!layout.Contains(link.A) || !layout.Contains(link.B))
+        {
+            return false;
+        }
+        RoomPlan roomA = layout[link.A];
+        RoomPlan roomB = layout[link.B];
+        (int ax0, int az0, int ax1, int az1) = SpanOf(in roomA);
+        (int bx0, int bz0, int bx1, int bz1) = SpanOf(in roomB);
+        switch (link.DirectionAB)
+        {
+            case RoomDirection.East:
+                x0 = ax1;
+                x1 = bx0;
+                z0 = Math.Max(az0, bz0);
+                z1 = Math.Min(az1, bz1);
+                break;
+            case RoomDirection.West:
+                x0 = bx1;
+                x1 = ax0;
+                z0 = Math.Max(az0, bz0);
+                z1 = Math.Min(az1, bz1);
+                break;
+            case RoomDirection.South:
+                x0 = Math.Max(ax0, bx0);
+                x1 = Math.Min(ax1, bx1);
+                z0 = az1;
+                z1 = bz0;
+                break;
+            case RoomDirection.North:
+                x0 = Math.Max(ax0, bx0);
+                x1 = Math.Min(ax1, bx1);
+                z0 = bz1;
+                z1 = az0;
+                break;
+            default:
+                return false;
+        }
+        return x1 > x0 && z1 > z0;
+    }
+
+    // 房间真实占据的区间（布局坐标，半开）。Cell/Footprint 是包围盒，融合出的 L 形房要用格子。
+    private static (int X0, int Z0, int X1, int Z1) SpanOf(in RoomPlan room)
+    {
+        GridOffset[] cells = room.Cells;
+        if (cells is null || cells.Length == 0)
+        {
+            int rx0 = room.Cell.X;
+            int rz0 = room.Cell.Z;
+            return (rx0, rz0, rx0 + room.Footprint.Width, rz0 + room.Footprint.Depth);
+        }
+        int x0 = int.MaxValue;
+        int z0 = int.MaxValue;
+        int x1 = int.MinValue;
+        int z1 = int.MinValue;
+        for (int i = 0; i < cells.Length; i++)
+        {
+            if (cells[i].X < x0) { x0 = cells[i].X; }
+            if (cells[i].Z < z0) { z0 = cells[i].Z; }
+            if (cells[i].X + 1 > x1) { x1 = cells[i].X + 1; }
+            if (cells[i].Z + 1 > z1) { z1 = cells[i].Z + 1; }
+        }
+        return (x0, z0, x1, z1);
+    }
+
+    /// <summary>
+    /// 「每面墙只有一个门」的成品图上判据：同一房间、同一朝向的门格数 ≤ 1。
+    /// 与规划器内部的门表检查互为独立证据 —— 这里数的是<b>地图像素</b>，
+    /// 门表说一扇、图里凿出两扇，照样抓得住。
+    /// </summary>
+    private static void CheckOneDoorPerWallOnMap(RunResult result, in DungeonMap map, int seed)
+    {
+        int[] perWall = new int[map.Layout.RoomCount * 4];
+        for (int z = 0; z < map.Height; z++)
+        {
+            for (int x = 0; x < map.Width; x++)
+            {
+                int k = map.Index(x, z);
+                if (map.Kind[k] != DungeonCellKind.Door)
+                {
+                    continue;
+                }
+                int slot = map.DoorSlot[k];
+                if (slot < 0 || slot >= map.Layout.DoorCount)
+                {
+                    continue;
+                }
+                RoomDoor door = map.Layout.Doors[slot];
+                int dir = (int)door.Direction;
+                if (door.Room.Slot < 0 || dir < 0 || dir >= 4)
+                {
+                    continue;
+                }
+                perWall[(door.Room.Slot * 4) + dir]++;
+            }
+        }
+        for (int s = 0; s < map.Layout.RoomCount; s++)
+        {
+            for (int d = 0; d < 4; d++)
+            {
+                int count = perWall[(s * 4) + d];
+                if (count > 1)
+                {
+                    result.Failures.Add("seed " + seed + " 房间 " + s + " 的 " + (RoomDirection)d
+                        + " 墙上有 " + count + " 个门格（要求每面墙只有一个门）。");
+                }
+            }
+        }
     }
 
     private static void CheckSlots(

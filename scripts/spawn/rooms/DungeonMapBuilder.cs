@@ -109,8 +109,7 @@ public static class DungeonMapBuilder
             }
         }
 
-        // 2) 链路不再整条填成 Corridor：两房共享边界那一行/列**保持是墙**，
-        //    只在门那一格开口（见步骤 3 + SealLinkGaps）。
+        // 2) 链路不再整条填成 Corridor：两房之间的墙**保持是墙**，只在门洞开口（见步骤 3 / 3.5 / 4.5）。
 
         // 3) 门
         for (int d = 0; d < layout.DoorCount; d++)
@@ -126,16 +125,17 @@ public static class DungeonMapBuilder
             }
         }
 
-        // 3.5) 走廊：房间之间留了 1~N 格空隙（间隙 0 的房间在规划期已融合成一个大房间），
-        //      空隙必须真的铺成可走的通道，否则两间房只是「各自封闭」而互不相通。
-        CarveLinkCorridors(kind, doorSlot, in layout, width, minX - margin, minZ - margin);
-
-        // 4) 秘密通道：隐藏房那一段改成「秘密通道地面」字符（地图上不主动显示，但确实可走）
+        // 3.5) 秘密通道：隐藏房那一段改成「秘密通道地面」字符（地图上不主动显示，但确实可走）
         MarkSecretPassages(kind, doorSlot, layout, minX - margin, minZ - margin, width);
 
-        // 4.5) 保底：门没正好落在墙线上时补一格通道，否则两个房间会断开。
-        //      正常布局里房间贴边相邻，门就落在两房共享的那一格上，这里一格都不会补。
-        SealLinkGaps(kind, width, minX - margin, minZ - margin, in layout);
+        // 4) 门洞：每扇门向外凿一个洞，再把同一条链路两侧的两个洞用一格宽的直线连起来。
+        //    宏格布局里相邻两房之间恒有「我的墙 / 车道 / 对面的墙」三格，两扇门**各在不同的一面墙上**，
+        //    只把门格写成 Door 是走不出去的。铺法全是横平竖直的直线段，不做最短路搜索 ——
+        //    搜索是上一版「道路交叉」的成因；直线段只占「车道」这一条公共轴，结构上不可能彼此交叉。
+        for (int l = 0; l < layout.LinkCount; l++)
+        {
+            CarveLinkDoorHoles(kind, in layout, width, minX - margin, minZ - margin, l);
+        }
 
         // 5) 障碍
         if (mapConfig.ObstaclesEnabled && mapConfig.ObstacleDensity > 0f)
@@ -371,305 +371,7 @@ public static class DungeonMapBuilder
         kind[i] = value;
     }
 
-    /// <summary>
-    /// 给每一条非秘密链路在房间外的空隙里铺一条走廊。
-    /// <para>
-    /// <b>为什么必须有这一步</b>：用户要的是「房间之间 0~N 的随机空隙」，而 0 间隙在规划期已融合成大房间。
-    /// 于是**每一对相连的房间之间都隔着真实的空隙**——不铺走廊，两间房就是各自封闭的两口箱子，
-    /// 玩家从起点房一步都走不出去。
-    /// </para>
-    /// </summary>
-    private static void CarveLinkCorridors(
-        DungeonCellKind[] kind, int[] doorSlot, in DungeonLayout layout, int width, int originX, int originZ)
-    {
-        int height = kind.Length / width;
-        // 两趟：
-        //   ① 先把**所有**门洞记下来（含秘密通道两端），走廊搜索才知道哪些墙格是合法出口；
-        //   ② 再逐链路铺走廊。
-        // 走廊必须先于秘密通道铺（秘密通道要借走廊绕出去），所以顺序不能反。
-        bool[] holeCells = CollectDoorHoles(in layout, width, height, originX, originZ);
-        for (int l = 0; l < layout.LinkCount; l++)
-        {
-            RoomLink link = layout.Links[l];
-            if (link.IsSecret || !layout.Contains(link.A) || !layout.Contains(link.B))
-            {
-                continue;
-            }
-            if (!TryLinkDoors(in layout, in link, out GridOffset doorA, out GridOffset doorB))
-            {
-                continue;
-            }
-            RoomId ownerA = link.A;
-            RoomId ownerB = link.B;
-            CarveCorridorBetween(
-                kind, doorSlot, in layout, width, height, originX, originZ, in doorA, in doorB, in ownerA, in ownerB, holeCells);
-        }
-    }
 
-    /// <summary>
-    /// 在两个门洞之间铺一条四连通走廊。路径在「房间外的空隙」上做加权最短路，绕开隐藏房优先。
-    /// <para>
-    /// 门洞那一格与沿途紧贴房间墙环的格子写成 <see cref="DungeonCellKind.Door"/>（墙上的开口），
-    /// 其余写成 <see cref="DungeonCellKind.Corridor"/>。墙只在这两处让路，且都是「门」而不是「洞」。
-    /// </para>
-    /// </summary>
-    /// <param name="kind">格子类型（就地改）。</param>
-    /// <param name="doorSlot">每格的门槽位（就地改）。</param>
-    /// <param name="layout">布局。</param>
-    /// <param name="width">画布宽。</param>
-    /// <param name="height">画布高。</param>
-    /// <param name="originX">布局列 → 地图列的减数。</param>
-    /// <param name="originZ">布局行 → 地图行的减数。</param>
-    /// <param name="from">A 侧门格（布局坐标）。</param>
-    /// <param name="to">B 侧门格（布局坐标）。</param>
-    /// <param name="ownerA">A 侧房间。</param>
-    /// <param name="ownerB">B 侧房间。</param>
-    private static void CarveCorridorBetween(
-        DungeonCellKind[] kind, int[] doorSlot, in DungeonLayout layout, int width, int height,
-        int originX, int originZ, in GridOffset from, in GridOffset to, in RoomId ownerA, in RoomId ownerB,
-        bool[] holeCells)
-    {
-        GridOffset holeA = DoorHole(in layout, in from, in ownerA);
-        GridOffset holeB = DoorHole(in layout, in to, in ownerB);
-        if (holeA.X == NoHole || holeB.X == NoHole)
-        {
-            return;
-        }
-        int[]? path = FindOutsidePath(in layout, width, height, originX, originZ, in holeA, in holeB, holeCells);
-        if (path is null)
-        {
-            return;
-        }
-        // 本链路两端门洞的正外侧那一格（地图索引）：它们是门通向走廊的出口，
-        // 即使落在房间的圈占地带里也必须铺成地面，否则门一开就是墙、房间照样断开。
-        int exitA = StepOutside(width, height,
-            Index(holeA.X - originX, holeA.Z - originZ, width),
-            Index(holeB.X - originX, holeB.Z - originZ, width), in layout, originX, originZ);
-        int exitB = StepOutside(width, height,
-            Index(holeB.X - originX, holeB.Z - originZ, width),
-            Index(holeA.X - originX, holeA.Z - originZ, width), in layout, originX, originZ);
-        // 端头归谁：那两个门洞的主人。走廊在端头**必须**落地（门开着却接不上就是断路），
-        // 但只准它自家落地 —— 端头如果落在别人家的墙环里，说明这条走廊路线本身就是错的。
-        CarveWalk(kind, doorSlot, in layout, width, originX, originZ,
-            holeA.X - originX, holeA.Z - originZ, ownerA, ownerB);
-        CarveWalk(kind, doorSlot, in layout, width, originX, originZ,
-            holeB.X - originX, holeB.Z - originZ, ownerA, ownerB);
-        for (int p = 0; p < path.Length; p++)
-        {
-            int cx = path[p] % width;
-            int cz = path[p] / width;
-            int i = Index(cx, cz, width);
-            int gx2 = cx + originX;
-            int gz2 = cz + originZ;
-            // 端头格必须落地，而且这里**不能 `continue`**：两间房只隔 1 格空隙时，这一格
-            // 同时是 exitA 和 exitB，也是整条路径上唯一的中间格；跳过它整条走廊就只剩两个端头，
-            // 地图上表现为「门开着但房间走不到」（实测 seed 11：LINKTRACE 只有两格）。
-            // 但**第三间房的墙环绝不允许**在这里开口：端头只是「自己这扇门的外侧一格」，
-            // 若它恰好压在别人的墙环上，说明这条走廊路线本身走错了，宁可让走廊断在那儿，
-            // 也不能把第三间房的墙凿穿（实测 seed 114：Boss 房左下角被划开一个 1 格洞）。
-            bool isThirdRoomRing = InOtherRoomZoc(in layout, in ownerA, in ownerB, gx2, gz2);
-            if ((i == exitA || i == exitB) && !isThirdRoomRing && kind[i] == DungeonCellKind.Wall)
-            {
-                kind[i] = DungeonCellKind.Corridor;
-            }
-            // 其余路径格：按「墙 / 房间本体 / 圈占地带 / 普通格子」四类下发指令。
-            CarveWalk(kind, doorSlot, in layout, width, originX, originZ, cx, cz, ownerA, ownerB);
-        }
-    }
-
-    /// <summary>
-    /// 把一格写成「走廊该有的样子」——<b>走廊铺设规则的唯一实现</b>。
-    /// <list type="bullet">
-    /// <item>房间本体：一颗不动（走廊绝不许穿房）；</item>
-    /// <item>这条走廊**两端房间**的墙环（<paramref name="ownerA"/> / <paramref name="ownerB"/> 的圈占地带）：根上写门；</item>
-    /// <item>两端门洞所在的墙格写成 <see cref="DungeonCellKind.Door"/> —— 一条走廊只许在自己的两扇门上开口。</item>
-    /// <item>其余：<see cref="DungeonCellKind.Corridor"/>。</item>
-    /// </list>
-    /// <para>
-    /// <b>「自己的墙」为什么可以开</b>：走廊从自己的门出去，第一格就是自己的墙 ——
-    /// 那是这间房唯一的合法出口，不开门就出不去；而「一扇门」与「一整条口子」的区别，
-    /// 由「走廊只按最短路走一条线」保证。
-    /// </para>
-    /// <para>
-    /// <b>历史坑</b>：这条规则一度写成「墙就跳过，只在不属于房间的空地上铺」——那时画布还是坏的，
-    /// 两扇门之间根本不存在「天然空地」；后来放宽成「任何非墙格都铺走廊」，虽然连通了，
-    /// 但会在别人的墙环上铺出走廊，房间侧面被挖开（实测一个布局里 20+ 格）。
-    /// 正确的分类轴是「<b>这面墙是谁的</b>」，不是「是不是墙」。
-    /// </para>
-    /// </summary>
-    /// <param name="kind">格子类型（就地改）。</param>
-    /// <param name="doorSlot">每格的门槽位（就地改）。</param>
-    /// <param name="layout">布局。</param>
-    /// <param name="width">画布宽。</param>
-    /// <param name="originX">布局列 → 地图列的减数。</param>
-    /// <param name="originZ">布局行 → 地图行的减数。</param>
-    /// <param name="cx">地图列。</param>
-    /// <param name="cz">地图行。</param>
-    /// <param name="ownerA">这条走廊 A 端门洞的主人。</param>
-    private static void CarveWalk(
-        DungeonCellKind[] kind, int[] doorSlot, in DungeonLayout layout, int width, int originX, int originZ,
-        int cx, int cz, in RoomId ownerA, in RoomId ownerB)
-    {
-        int gx = cx + originX;
-        int gz = cz + originZ;
-        // 只有两件事让走廊停手：
-        //   · 房间本体：那是房间自己的地板，走廊不许穿房；
-        //   · **第三方**房间的墙环：它既不是这条走廊的起点房也不是终点房，凿它就是「墙没包住房间」。
-        //
-        // 反过来，「两端房间自己的墙环」和「谁的墙环都不是的空地」都必须铺 —— 这是最短路已经
-        // 筛过的格子：搜索只沿着 >= 2 格净空走，凡是路径经过的地方本来就要有地板。
-        // 曾经这里写成「不在任何房间墙环里就 return」，于是两房之间那条走廊的**中段**
-        // （离两间房都 >= 2 格，不属于任何墙环）被整段丢弃，只剩两端门格 ——
-        // 图上表现为「门开着、房间却走不到」，且 CarveWalk 报告 zoc=False（实测 corridor cells 4404 → 46）。
-        if (IsInsideAnyRoom(in layout, gx, gz))
-        {
-            return;
-        }
-        if (InOtherRoomZoc(in layout, in ownerA, in ownerB, gx, gz))
-        {
-            return;
-        }
-        // 落在两端房间的墙环上 = 门洞（墙上唯一的开口）；其余一律是普通走道。
-        bool isDoorHole = InRoomZocOf(in layout, in ownerA, gx, gz) || InRoomZocOf(in layout, in ownerB, gx, gz);
-        int ci = Index(cx, cz, width);
-        kind[ci] = isDoorHole ? DungeonCellKind.Door : DungeonCellKind.Corridor;
-    }
-
-    /// <summary>
-    /// 登记**所有**门洞格（地图索引）。门洞 = <see cref="DoorHole"/> 推出来的那一格。
-    /// <para>
-    /// 走廊和秘密通道都只能从这些格进出房间，所以必须先统一收集一遍，
-    /// 否则「A 侧门洞」在铺 B 侧走廊时还不存在，搜索会把它当成普通墙。
-    /// </para>
-    /// </summary>
-    private static bool[] CollectDoorHoles(in DungeonLayout layout, int width, int height, int originX, int originZ)
-    {
-        bool[] holes = new bool[width * height];
-        for (int d = 0; d < layout.DoorCount; d++)
-        {
-            RoomDoor door = layout.Doors[d];
-            GridOffset gate = DoorCell(in layout, in door);
-            GridOffset hole = DoorHole(in layout, in gate, door.Room);
-            if (hole.X == NoHole)
-            {
-                continue;
-            }
-            int cx = hole.X - originX;
-            int cz = hole.Z - originZ;
-            if (cx < 0 || cz < 0 || cx >= width || cz >= height)
-            {
-                continue;
-            }
-            holes[Index(cx, cz, width)] = true;
-        }
-        return holes;
-    }
-
-    /// 在「房间外」的格子上做四连通加权最短路，返回 holeA→holeB 的最短格链（地图索引，含两端）。
-    /// <para>
-    /// 可走格 = 不在房间内、且「不是墙」或「是门洞」。墙环格只有**门洞**能走 ——
-    /// 这条约束是「房间四面封闭、只有一个门」的唯一保证：搜索若能穿任意墙，
-    /// 出来的路径就会在墙上乱凿洞（曾经把墙格降级成门，墙上凭空多了几个洞）。
-    /// </para>
-    /// <para>
-    /// <b>隐藏房的外扩一圈是「高价区」而不是「禁区」</b>：把它设成禁区会把夹在 A、B 之间的隐藏房
-    /// 变成一道断路，A 与 B 再也连不上（200 种子实测：秘密通道全废、失败种子 5 个）。
-    /// 设成高价则搜索优先绕开、绕不开才穿 —— 既保住主图连通，又把「绕过隐藏房开的后门」压到最少。
-    /// </para>
-    /// </summary>
-    private static int[]? FindOutsidePath(
-        in DungeonLayout layout, int width, int height, int originX, int originZ, in GridOffset holeA, in GridOffset holeB,
-        bool[] holeCells)
-        => FindOutsidePathCore(in layout, width, height, originX, originZ, in holeA, in holeB, holeCells);
-
-    /// <summary><see cref="FindOutsidePath"/> 的实现（单趟加权最短路）。</summary>
-    private static int[]? FindOutsidePathCore(
-        in DungeonLayout layout, int width, int height, int originX, int originZ, in GridOffset holeA, in GridOffset holeB,
-        bool[] holeCells)
-    {
-        int startCx = holeA.X - originX;
-        int startCz = holeA.Z - originZ;
-        int goalCx = holeB.X - originX;
-        int goalCz = holeB.Z - originZ;
-        if (startCx < 0 || startCz < 0 || startCx >= width || startCz >= height
-            || goalCx < 0 || goalCz < 0 || goalCx >= width || goalCz >= height)
-        {
-            return null;
-        }
-        int start = Index(startCx, startCz, width);
-        int goal = Index(goalCx, goalCz, width);
-        return SearchOutside(layout, width, height, originX, originZ, start, goal, holeCells);
-    }
-
-    /// <summary>
-    /// 在「房间外」的格子上搜一条 <paramref name="start"/> → <paramref name="goal"/> 的最短路。
-    /// </summary>
-    private static int[]? SearchOutside(
-        in DungeonLayout layout, int width, int height, int originX, int originZ, int start, int goal,
-        bool[] holeCells)
-    {
-        // ── 走廊可走范围 ─────────────────────────────────────────────
-        //   · 房间本体：不许进（走廊不许穿房）；
-        //   · 紧贴本体的一圈（圈占地带）：不许进 —— 那是房间的墙；
-        //   · 其余格子：可走，代价 1；隐藏房外扩一圈加价，优先绕开；
-        //   · 门洞格与两端门洞正外侧那一格：端头，豁免圈占地带，代价 1。
-        //
-        // 走廊因此只走「离所有房间 >= 2 格」的空地。代价是两房空隙太窄时拓扑上无路可走 ——
-        // 规划期的 <c>MinRoomGap</c> 就是为这条约束把关的（空隙 < 2 时中间那一层永远是某个房间的墙）。
-        bool[] allowed = new bool[width * height];
-        int[] cost = new int[width * height];
-        int exitA = StepOutside(width, height, start, goal, layout, originX, originZ);
-        int exitB = StepOutside(width, height, goal, start, layout, originX, originZ);
-        for (int cz = 0; cz < height; cz++)
-        {
-            for (int cx = 0; cx < width; cx++)
-            {
-                int i = Index(cx, cz, width);
-                int gx = cx + originX;
-                int gz = cz + originZ;
-                if (i == start || i == goal || holeCells[i] || i == exitA || i == exitB)
-                {
-                    allowed[i] = true;
-                    cost[i] = 1;
-                    continue;
-                }
-                if (IsInsideAnyRoom(in layout, gx, gz) || InRoomZoc(in layout, gx, gz))
-                {
-                    allowed[i] = false;
-                    continue;
-                }
-                allowed[i] = true;
-                cost[i] = 1 + (TouchesHiddenRoom(in layout, gx, gz) ? HiddenRingCost : 0);
-            }
-        }
-        return SearchPath(width, height, start, goal, allowed, cost);
-    }
-
-
-    /// <summary>
-    /// 该格是不是落在任何房间的<b>圈占地带</b>里：正上下左右紧贴本体一格。
-    /// <para>
-    /// 这一圈是房间的外墙。走廊铺到那里，玩家看到的就是「贴着墙皮的一格地板」——
-    /// 房间算不上被墙围住。斜角那一格不算：它不是任何一条边的墙，四邻里有三条通道，
-    /// 走廊从斜角绕过墙角是正常的拐角，视觉上墙依然连成一片。
-    /// </para>
-    /// <para>
-    /// 圈占地带只算正对的那一格（不是外扩正方形）。空隙最小为 2 格时：
-    /// A 的地板 → ①A 墙 → ②对面墙 → B 地板，第 ② 格同时是 B 的墙 —— 无论怎么选都有一格是某间房的墙。
-    /// 换句话说 <b>空隙 2 格在拓扑上就不可能铺出通道</b>，真正的要求是空隙 ≥ 3。
-    /// </para>
-    /// </summary>
-    private static bool InRoomZoc(in DungeonLayout layout, int x, int z)
-    {
-        for (int r = 0; r < layout.RoomCount; r++)
-        {
-            if (InRoomZocOf(in layout, layout.Rooms[r], x, z))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
 
     /// <summary>该格是否是「不属于这两间房、但属于别的房间」的圈占地带（见 <see cref="InRoomZoc"/>）。</summary>
     /// <remarks>
@@ -707,15 +409,15 @@ public static class DungeonMapBuilder
     /// <summary>
     /// 该格是否落在<b>这一间</b>房间的圈占地带里（正上下左右紧贴本体一格）。
     /// <para>
-    /// <b>判据是「离房间本体 &lt; <see cref="OpenClearanceMin"/> 格」而不是「在包围盒外扩里」</b>：
+    /// <b>判据是「离房间本体 &lt; <see cref="WallRingCells"/> 格」而不是「在包围盒外扩里」</b>：
     /// 房间形状是 SDF 并集（可能是 L 形、十字形），包围盒外扩会把包围盒里那些<b>不属于房间</b>的空格
-    /// 也算进圈占地带 —— 走廊于是绕开一整块空白，本来一格就能连上的两个房间被迫绕远。
+    /// 也算进圈占地带 —— 墙环于是绕开一整块空白，本来一格就能连上的两个房间被迫绕远。
     /// 用格到最近本体格的切比雪夫距离判定，对任意形状都成立，且对矩形与旧口径逐格等价。
     /// </para>
     /// </summary>
     private static bool InRoomZocOf(in DungeonLayout layout, in RoomPlan room, int x, int z)
     {
-        return DistanceToRoom(layout, room, x, z) < OpenClearanceMin;
+        return DistanceToRoom(layout, room, x, z) <= WallRingCells;
     }
 
     /// <summary>
@@ -755,66 +457,9 @@ public static class DungeonMapBuilder
         return bx > bz ? bx : bz;
     }
 
-
-    /// <summary>
-    /// 从门洞沿「背离另一个门洞」的方向再走一格，返回那一格（地图索引）；走不动返回 -1。
-    /// <para>
-    /// 这一格是走廊的<b>端头</b>：它紧贴房间外墙，必须允许走廊在此落脚，
-    /// 否则搜索会把「门口那一格」也当成高价墙根格，宁可绕远也不从门出去。
-    /// </para>
-    /// </summary>
-    private static int StepOutside(
-        int width, int height, int from, int away, in DungeonLayout layout, int originX, int originZ)
-    {
-        int fx = from % width;
-        int fz = from / width;
-        int ax = away % width;
-        int az = away / width;
-        int dx = Math.Sign(ax - fx);
-        int dz = Math.Sign(az - fz);
-        int nx = fx + dx;
-        int nz = fz + dz;
-        if (nx < 0 || nz < 0 || nx >= width || nz >= height)
-        {
-            return -1;
-        }
-        return IsInsideAnyRoom(in layout, nx + originX, nz + originZ) ? -1 : Index(nx, nz, width);
-    }
-
-    /// <summary>
-    /// 房间「圈占地带」外扩的格数：本体之外 <see cref="OpenClearanceMin"/> 格都属于房间，走廊不许进。
-    /// <para>
-    /// 取 2 而不是 1：紧挨本体的一圈是<b>墙</b>，再外面一格如果让走廊走过，那就是「墙皮贴墙皮的夹缝」——
-    /// 图上看是一道紧贴外墙的地板，房间等于没有留出可通行的走道。只有离房间 ≥ 2 格的位置，
-    /// 走廊挖过去才是「两间房之间真的有通道」。
-    /// </para>
-    /// </summary>
-    private const int OpenClearanceMin = 2;
-
     /// <summary>外墙环的厚度（格）。房间本体之外必须再留这么多格画布，否则墙会被裁掉。</summary>
     private const int WallRingCells = 1;
 
-    /// <summary>走廊穿过隐藏房外扩一圈的附加代价（相对普通格子的 1）。足够大就会优先绕行，又不至于断图。</summary>
-    private const int HiddenRingCost = 8;
-
-    /// <summary>该格是否落在任何<b>隐藏房</b>的本体或墙环上（隐藏房 + 外扩一圈）。</summary>
-    private static bool TouchesHiddenRoom(in DungeonLayout layout, int x, int z)
-    {
-        for (int r = 0; r < layout.RoomCount; r++)
-        {
-            RoomPlan room = layout.Rooms[r];
-            if (room.Category != RoomCategory.Hidden)
-            {
-                continue;
-            }
-            if (x >= room.Cell.X - 1 && x <= room.Cell.X + room.Footprint.Width
-                && z >= room.Cell.Z - 1 && z <= room.Cell.Z + room.Footprint.Depth)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
     /// <summary>该格是否落在任何房间的本体内（SDF 栅格化结果；无形状信息时退回半开区间包围盒）。</summary>
     private static bool IsInsideAnyRoom(in DungeonLayout layout, int x, int z)
     {
@@ -856,97 +501,7 @@ public static class DungeonMapBuilder
         return false;
     }
 
-    /// <summary>
-    /// 该格是否是走廊可以铺的「公共空间」：不属于任何房间的<b>本体</b>，也不属于任何房间的<b>墙环</b>。
-    /// <para>
-    /// 走廊只允许走这种格子。等于说：两房之间的空隙只要够宽（&gt;= 2 格），走廊就从中间那几格穿过、
-    /// 两边的墙环一格不动；空隙只有 1 格时那里同时是两个房间的墙环，没有公共空间可以走 ——
-    /// 这种布局本来就不该出现（规划器有门间距下限），搜索找不到路时会直接放弃，
-    /// 由体检报表暴露出来，而不是偷偷把墙挖开。
-    /// </para>
-    /// </summary>
-    private static bool IsOpenGround(in DungeonLayout layout, int x, int z)
-        => !IsInsideAnyRoom(in layout, x, z) && !TouchesAnyRoom(in layout, x, z);
 
-    /// <summary>
-    /// 四连通加权最短路（含两端）；走不通返回 null。确定性：邻居按固定顺序展开。
-    /// <para>
-    /// 用加权 Dijkstra 而不是纯 BFS，是因为 <see cref="FindOutsidePath"/> 要给「隐藏房外扩一圈」
-    /// 定一个大于 1 的代价，让走廊在有别的走法时主动绕开它。代价全为 1 时行为与 BFS 完全一致。
-    /// </para>
-    /// </summary>
-    private static int[]? SearchPath(int width, int height, int start, int goal, bool[] allowed, int[] cost)
-    {
-        int total = width * height;
-        int[] prev = new int[total];
-        int[] best = new int[total];
-        bool[] done = new bool[total];
-        for (int i = 0; i < total; i++)
-        {
-            prev[i] = -1;
-            best[i] = int.MaxValue;
-        }
-        PriorityQueue<int, (int Cost, int Index)> open = new PriorityQueue<int, (int Cost, int Index)>();
-        best[start] = 0;
-        prev[start] = start;
-        open.Enqueue(start, (0, start));
-        while (open.TryDequeue(out int i, out _))
-        {
-            if (done[i])
-            {
-                continue;
-            }
-            done[i] = true;
-            if (i == goal)
-            {
-                break;
-            }
-            int cx = i % width;
-            int cz = i / width;
-            for (int d = 0; d < 4; d++)
-            {
-                int nx = cx + StepX[d];
-                int nz = cz + StepZ[d];
-                if (nx < 0 || nz < 0 || nx >= width || nz >= height)
-                {
-                    continue;
-                }
-                int ni = Index(nx, nz, width);
-                if (done[ni] || !allowed[ni])
-                {
-                    continue;
-                }
-                int next = best[i] + cost[ni];
-                if (next >= best[ni])
-                {
-                    continue;
-                }
-                best[ni] = next;
-                prev[ni] = i;
-                open.Enqueue(ni, (next, ni));
-            }
-        }
-        if (prev[goal] < 0 && goal != start)
-        {
-            return null;
-        }
-        List<int> reversed = new List<int>();
-        int cursor = goal;
-        while (cursor != start)
-        {
-            reversed.Add(cursor);
-            cursor = prev[cursor];
-        }
-        reversed.Add(start);
-        reversed.Reverse();
-        return reversed.ToArray();
-    }
-
-    /// <summary>四连通邻居的 X 偏移（与 <see cref="StepZ"/> 逐项对应）。</summary>
-    private static readonly int[] StepX = { 1, -1, 0, 0 };
-
-    /// <summary>四连通邻居的 Z 偏移（与 <see cref="StepX"/> 逐项对应）。</summary>
-    private static readonly int[] StepZ = { 0, 0, 1, -1 };
 
     /// <summary>表示「这扇门推不出门洞」的哨兵（不可能与任何地图格重合）。</summary>
     private const int NoHole = int.MinValue;
@@ -1036,9 +591,15 @@ public static class DungeonMapBuilder
     /// 而 (8,5) 是 Combat(9,1) 的地板）—— 走廊于是从两个房间的侧墙穿过去。
     /// </para>
     /// <para>
-    /// 例外：门开在两个房间的<b>共享边界</b>上（间隙 0 融合后的接缝、或布局贴边）时，
-    /// 向外第一格已经是另一个房间的地板。这时改按并集口径继续往外走，
-    /// 否则门洞会落进邻居肚子里、走廊从邻居内部起步。
+    /// <b>「第一格就是门洞」是硬约定</b>：宏格布局里房间本体之外恒有一格墙，门格本身就在这面墙上，
+    /// 向外第一格必然还是墙 —— 那一格就是门洞。这里绝不能问「这一格是不是还属于我」：
+    /// L 形房间的凹角处，门格外侧紧挨着的是<b>本房间另一侧的房间本体</b>，属于我自己，
+    /// 旧写法于是 continue 一路穿过去，把门洞推到本房另一头 —— 实测 seed 0：Start 房的两扇门洞
+    /// 都被推到隔壁房间的墙上，外观就是「门开着但走不过去」+「这面墙开了第二扇门」。
+    /// </para>
+    /// <para>
+    /// 例外（只在 <c>step &gt; 0</c> 才可能遇到）：门开在两个房间的<b>共享边界</b>上时，
+    /// 继续走会走进另一个房间本体，这时改按并集口径继续往外走。
     /// </para>
     /// </summary>
     private static GridOffset DoorHoleFor(in DungeonLayout layout, in RoomDoor door)
@@ -1054,6 +615,10 @@ public static class DungeonMapBuilder
         {
             x += dx;
             z += dz;
+            if (step == 0)
+            {
+                return new GridOffset(x, z);
+            }
             if (DistanceToRoom(layout, owner, x, z) == 0)
             {
                 continue;
@@ -1085,159 +650,69 @@ public static class DungeonMapBuilder
         return x;
     }
 
-    /// <summary>
-    /// 保底：链路两端各有一扇门，门格写成 <see cref="DungeonCellKind.Door"/> 之后，
-    /// 若门没有正好落在「两房共享的那一格墙线」上，那一格墙就没被开口，两房会断开。
-    /// <para>
-    /// 这里只在**门不在墙线上**时才补 ——正常布局（两房贴边相邻）门就落在共享墙上，
-    /// 补出来是 0 格，房间照样被墙严严实实包住。补出来的也只是**一格门洞**，
-    /// 绝不再把整条共享边挖成通道（那正是「房间没有被墙包住」的成因）。
-    /// </para>
-    /// </summary>
-    private static void SealLinkGaps(
-        DungeonCellKind[] kind, int width, int originX, int originZ, in DungeonLayout layout)
+    /// <summary>取某房间在某个朝向上的那扇门；没有则返回 <c>default</c>（<see cref="RoomDoor.Id"/> 无效）。</summary>
+    private static RoomDoor GateOf(in DungeonLayout layout, in RoomId room, RoomDirection direction)
     {
-        int height = kind.Length / width;
-        for (int l = 0; l < layout.LinkCount; l++)
-        {
-            RoomLink link = layout.Links[l];
-            if (link.IsSecret
-                || !TryLinkSegment(in layout, in link, out GridOffset start, out GridOffset end)
-                || !TryLinkDoors(in layout, in link, out GridOffset doorA, out GridOffset doorB))
-            {
-                continue;
-            }
-            // 只有「门在墙线同一条线上」才需要判断；门根本不在这条线上说明布局不是简单贴边，交给体检报表。
-            if (!OnSameLine(in start, in end, in doorA) && !OnSameLine(in start, in end, in doorB))
-            {
-                continue;
-            }
-            if (LineHasOpening(kind, width, originX, originZ, height, in start, in end))
-            {
-                continue;
-            }
-            // 门偏了半格：把门所在的那一节墙按「那一头最近」开一格洞，保证连通。
-            GridOffset target = NearestOnLine(in start, in end, in doorA, in doorB);
-            Write(kind, width, originX, originZ, target.X, target.Z, DungeonCellKind.Door, onlyIfWall: true);
-        }
-    }
-
-    /// <summary>链路两端各取一扇门格（各自 <see cref="DoorCell"/>）；任一端找不到就返回 false。</summary>
-    private static bool TryLinkDoors(
-        in DungeonLayout layout, in RoomLink link, out GridOffset doorA, out GridOffset doorB)
-    {
-        doorA = default;
-        doorB = default;
-        bool foundA = false;
-        bool foundB = false;
         for (int d = 0; d < layout.DoorCount; d++)
         {
             RoomDoor door = layout.Doors[d];
-            if (door.Target == link.B && door.Room == link.A)
+            if (door.Room == room && door.Direction == direction)
             {
-                doorA = DoorCell(in layout, in door);
-                foundA = true;
-            }
-            else if (door.Target == link.A && door.Room == link.B)
-            {
-                doorB = DoorCell(in layout, in door);
-                foundB = true;
+                return door;
             }
         }
-        return foundA && foundB;
-    }
-
-    /// <summary>格是否落在这条水平/竖直线段上（含端点）。</summary>
-    private static bool OnSameLine(in GridOffset start, in GridOffset end, in GridOffset cell)
-        => start.Z == end.Z ? cell.Z == start.Z : cell.X == start.X;
-
-    /// <summary>这条墙线上是否已经有门/通道/秘密通道这样的开口。</summary>
-    private static bool LineHasOpening(
-        DungeonCellKind[] kind, int width, int originX, int originZ, int height,
-        in GridOffset start, in GridOffset end)
-    {
-        int x0 = Math.Min(start.X, end.X);
-        int x1 = Math.Max(start.X, end.X);
-        int z0 = Math.Min(start.Z, end.Z);
-        int z1 = Math.Max(start.Z, end.Z);
-        for (int z = z0; z <= z1; z++)
-        {
-            for (int x = x0; x <= x1; x++)
-            {
-                int cx = x - originX;
-                int cz = z - originZ;
-                if (cx < 0 || cz < 0 || cx >= width || cz >= height)
-                {
-                    continue;
-                }
-                DungeonCellKind cell = kind[Index(cx, cz, width)];
-                if (cell is DungeonCellKind.Door or DungeonCellKind.Corridor or DungeonCellKind.SecretPassage)
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /// <summary>在墙线上取离两扇门（中点）最近的格。</summary>
-    private static GridOffset NearestOnLine(
-        in GridOffset start, in GridOffset end, in GridOffset doorA, in GridOffset doorB)
-    {
-        if (start.Z == end.Z)
-        {
-            int mid = (doorA.X + doorB.X) / 2;
-            return new GridOffset(Clamp(mid, Math.Min(start.X, end.X), Math.Max(start.X, end.X)), start.Z);
-        }
-        int midZ = (doorA.Z + doorB.Z) / 2;
-        return new GridOffset(start.X, Clamp(midZ, Math.Min(start.Z, end.Z), Math.Max(start.Z, end.Z)));
+        return default;
     }
 
     /// <summary>
-    /// 一条链路在地图上占据的线段（两房共用边界那一行/一列，只取重叠段）。
-    /// 隐藏房的秘密通道（两房不贴边）返回 false —— 它没有「共享墙面」。
+    /// 一条链路的门洞铺设：从 A 侧门洞一路铺到 B 侧门洞。
+    /// <para>
+    /// <b>为什么必须有这一段</b>：宏格里两扇门分在「车道两侧各自的墙上」，
+    /// 中间恒有「我的墙 / 车道 / 对面的墙」三格，两扇门<b>各不相同</b>。
+    /// 只把门格写成 Door、或只凿共享墙线上的一格，房间看着有门、实际一步也走不出去
+    /// （实测 200 张图全红，报「房间从起点走不到」）。
+    /// </para>
+    /// <para>
+    /// 铺法是<b>一格宽的横平竖直直线</b>，两端各接一扇门 —— 不做最短路搜索：搜索是上一版「道路交叉」的成因。
+    /// 两门错开一格（L 形房间凹角）时拐一个弯，两段都是直线段，仍然不产生新的交叉。
+    /// </para>
     /// </summary>
-    private static bool TryLinkSegment(in DungeonLayout layout, in RoomLink link, out GridOffset start, out GridOffset end)
+    private static void CarveLinkDoorHoles(
+        DungeonCellKind[] kind, in DungeonLayout layout, int width, int originX, int originZ, int linkSlot)
     {
-        start = default;
-        end = default;
-        if (!layout.Contains(link.A) || !layout.Contains(link.B))
+        RoomLink link = layout.Links[linkSlot];
+        if (link.IsSecret || !layout.Contains(link.A) || !layout.Contains(link.B))
         {
-            return false;
+            return;
         }
-        RoomPlan a = layout[link.A];
-        RoomPlan b = layout[link.B];
-        if (!DungeonValidation.AdjacentLinkDirection(in a, in b, out RoomDirection direction))
+        RoomDoor gateA = GateOf(in layout, link.A, link.DirectionAB);
+        RoomDoor gateB = GateOf(in layout, link.B, link.DirectionAB.Opposite());
+        if (!gateA.Id.IsValid || !gateB.Id.IsValid)
         {
-            return false;
+            return;
         }
-        (int ax0, int az0, int ax1, int az1) = DungeonGridMath.Bounds(in a);
-        (int bx0, int bz0, int bx1, int bz1) = DungeonGridMath.Bounds(in b);
-        if (direction == RoomDirection.East || direction == RoomDirection.West)
+        GridOffset holeA = DoorHoleFor(in layout, in gateA);
+        GridOffset holeB = DoorHoleFor(in layout, in gateB);
+        if (holeA.X == NoHole || holeB.X == NoHole)
         {
-            // 竖墙：共用 x 列 = A 的右边界（东侧）或左边界（西侧）。
-            int sharedX = direction == RoomDirection.East ? ax1 : ax0;
-            int lo = Math.Max(az0, bz0);
-            int hi = Math.Min(az1, bz1);
-            if (hi <= lo)
-            {
-                return false;
-            }
-            start = new GridOffset(sharedX, lo);
-            end = new GridOffset(sharedX, hi - 1);
-            return true;
+            return;
         }
-        int sharedZ = direction == RoomDirection.South ? az1 : az0;
-        int loX = Math.Max(ax0, bx0);
-        int hiX = Math.Min(ax1, bx1);
-        if (hiX <= loX)
+        // ① 横向一段：沿 holeA 的行，从 holeA.X 铺到 holeB.X。
+        int x0 = Math.Min(holeA.X, holeB.X);
+        int x1 = Math.Max(holeA.X, holeB.X);
+        for (int x = x0; x <= x1; x++)
         {
-            return false;
+            Write(kind, width, originX, originZ, x, holeA.Z, DungeonCellKind.Corridor, onlyIfWall: true);
         }
-        start = new GridOffset(loX, sharedZ);
-        end = new GridOffset(hiX - 1, sharedZ);
-        return true;
+        // ② 纵向一段：沿 holeB 的列，从 holeA.Z 铺到 holeB.Z。
+        int z0 = Math.Min(holeA.Z, holeB.Z);
+        int z1 = Math.Max(holeA.Z, holeB.Z);
+        for (int z = z0; z <= z1; z++)
+        {
+            Write(kind, width, originX, originZ, holeB.X, z, DungeonCellKind.Corridor, onlyIfWall: true);
+        }
     }
+
 
     /// <summary>
     /// 挖秘密通道：<b>从宿主房的秘密门洞出发，一路只走墙格，走到隐藏房的秘密门洞为止。</b>
@@ -1284,7 +759,7 @@ public static class DungeonMapBuilder
     /// <summary>
     /// 秘密门洞在<b>画布上对应的那一格墙</b>——即门洞外面再走一格，回到房间本体的边上。
     /// <para>
-    /// 口径必须和走廊端头一致（<see cref="StepOutside"/>）：门洞本身落在「房间本体与外墙之间」，
+    /// 口径必须和门洞一致（<see cref="DoorHoleFor"/>）：门洞本身落在「房间本体与外墙之间」，
     /// 挖空它只是把门洞打开，紫色线要从**墙体**开始，才是玩家看到的「墙上开了一条紫缝」。
     /// </para>
     /// </summary>

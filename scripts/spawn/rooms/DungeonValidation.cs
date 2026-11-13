@@ -363,28 +363,93 @@ public static class DungeonValidation
         }
     }
 
+    /// <summary>
+    /// 房间真实占据的区间 <c>[x0,x1) × [z0,z1)</c>，供只关心「大方向上的跨度」的判定使用
+    /// （邻接朝向、重叠兜底）。
+    /// <para>
+    /// 有 <see cref="RoomPlan.Cells"/> 时返回真实格子的包围盒（规划器里它通常等于
+    /// <see cref="RoomPlan.Footprint"/>，手工构造的假布局可能不一致，以格子为准）；
+    /// 没有格子时退回 <see cref="RoomPlan.Cell"/> + <see cref="RoomPlan.Footprint"/> 矩形。
+    /// </para>
+    /// </summary>
+    /// <param name="room">房间。</param>
+    /// <returns>半开区间 <c>(x0, z0, x1, z1)</c>。</returns>
+    private static (int X0, int Z0, int X1, int Z1) SpanOf(in RoomPlan room)
+    {
+        GridOffset[] cells = room.Cells;
+        if (cells is null || cells.Length == 0)
+        {
+            int rx0 = room.Cell.X;
+            int rz0 = room.Cell.Z;
+            return (rx0, rz0, rx0 + room.Footprint.Width, rz0 + room.Footprint.Depth);
+        }
+        int x0 = int.MaxValue;
+        int z0 = int.MaxValue;
+        int x1 = int.MinValue;
+        int z1 = int.MinValue;
+        for (int i = 0; i < cells.Length; i++)
+        {
+            int x = cells[i].X;
+            int z = cells[i].Z;
+            if (x < x0) { x0 = x; }
+            if (z < z0) { z0 = z; }
+            if (x + 1 > x1) { x1 = x + 1; }
+            if (z + 1 > z1) { z1 = z + 1; }
+        }
+        return (x0, z0, x1, z1);
+    }
+
+    // 两个房间是否**真的**抢同一格。
+    //
+    // 判据必须是「格子集合求交」而不是「包围盒求交」：房间形状是 SDF 基元的并集，
+    // 融合后的房间可能是 L 形 / 十字形，两个这样的房间可以**包围盒相交、格子却一格不碰**
+    // （各自的凹角错开）。用包围盒判会把合法布局误判成房间重叠。
+    // RoomPlan.Cells 的文档已经写明：凡是「这一格是不是这间房的」这类判断都必须用它。
+    //
+    // 两边都有格子 → 直接用格子集合求交；任何一侧缺格子（只允许手工构造的假布局）
+    // → 退回包围盒矩形，此时「严格小于」判定保证贴边（ax1 == bx0）不算重叠。
     private static bool Overlaps(in RoomPlan a, in RoomPlan b)
     {
-        int ax0 = a.Cell.X;
-        int ax1 = a.Cell.X + a.Footprint.Width;
-        int az0 = a.Cell.Z;
-        int az1 = a.Cell.Z + a.Footprint.Depth;
-        int bx0 = b.Cell.X;
-        int bx1 = b.Cell.X + b.Footprint.Width;
-        int bz0 = b.Cell.Z;
-        int bz1 = b.Cell.Z + b.Footprint.Depth;
-        // 用「严格小于」判定：贴边（ax1 == bx0）不算重叠。
+        GridOffset[] cellsA = a.Cells;
+        GridOffset[] cellsB = b.Cells;
+        if (cellsA is not null && cellsA.Length > 0 && cellsB is not null && cellsB.Length > 0)
+        {
+            return ShareCell(cellsA, cellsB);
+        }
+        (int ax0, int az0, int ax1, int az1) = SpanOf(in a);
+        (int bx0, int bz0, int bx1, int bz1) = SpanOf(in b);
         return ax0 < bx1 && bx0 < ax1 && az0 < bz1 && bz0 < az1;
     }
 
-    // 把房间占位矩形写成 (x0,z0)-(x1,z1)（右/下边界为开区间），报错时能直接对上坐标。
+    // 格子集合求交。房间格子数只有几十到上百，直接 O(n·m) 扫；布局校验发生在生成期，不在帧里。
+    private static bool ShareCell(GridOffset[] cellsA, GridOffset[] cellsB)
+    {
+        for (int i = 0; i < cellsA.Length; i++)
+        {
+            GridOffset ca = cellsA[i];
+            for (int j = 0; j < cellsB.Length; j++)
+            {
+                if (cellsB[j].X == ca.X && cellsB[j].Z == ca.Z)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // 把房间占位写成 (x0,z0)-(x1,z1)（右/下边界为开区间），报错时能直接对上坐标。
+    // 有格子时注明格数，方便分清「真的抢格子」与「只是包围盒相交」。
     private static string DescribeRect(in RoomPlan room)
     {
-        int x0 = room.Cell.X;
-        int z0 = room.Cell.Z;
-        int x1 = x0 + room.Footprint.Width;
-        int z1 = z0 + room.Footprint.Depth;
-        return "(" + x0 + "," + z0 + ")-(" + x1 + "," + z1 + ")";
+        (int x0, int z0, int x1, int z1) = SpanOf(in room);
+        string rect = "(" + x0 + "," + z0 + ")-(" + x1 + "," + z1 + ")";
+        GridOffset[] cells = room.Cells;
+        if (cells is not null && cells.Length > 0)
+        {
+            return rect + "，实际 " + cells.Length + " 格";
+        }
+        return rect;
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -440,14 +505,8 @@ public static class DungeonValidation
     /// <param name="gap">两房之间的空隙（格）。</param>
     public static bool LinkDirectionWithGap(in RoomPlan a, in RoomPlan b, out RoomDirection directionAB, out int gap)
     {
-        int ax0 = a.Cell.X;
-        int az0 = a.Cell.Z;
-        int ax1 = ax0 + a.Footprint.Width;
-        int az1 = az0 + a.Footprint.Depth;
-        int bx0 = b.Cell.X;
-        int bz0 = b.Cell.Z;
-        int bx1 = bx0 + b.Footprint.Width;
-        int bz1 = bz0 + b.Footprint.Depth;
+        (int ax0, int az0, int ax1, int az1) = SpanOf(in a);
+        (int bx0, int bz0, int bx1, int bz1) = SpanOf(in b);
 
         if (bx0 >= ax1 && OverlapLength(az0, az1, bz0, bz1) > 0)
         {
