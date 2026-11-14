@@ -41,6 +41,7 @@ internal static class MapCheck
         int footprintMismatch = 0;
         int footprintRooms = 0;
         Dictionary<int, int> footprintHistogram = new Dictionary<int, int>();
+        ShapeStats shapeStats = new ShapeStats();
         Dictionary<string, int> problemKinds = new Dictionary<string, int>(StringComparer.Ordinal);
 
         for (int seed = 1; seed <= seeds; seed++)
@@ -70,6 +71,7 @@ internal static class MapCheck
 
             int ringBad = CountWallRingViolations(in map, out int openCells, out List<string> ringDetails);
             footprintRooms += MeasureFootprints(in map, footprintHistogram, out int footMismatch);
+            MeasureShapes(in map, shapeStats);
             footprintMismatch += footMismatch;
             totalRingViolations += ringBad;
             totalOpenCells += openCells;
@@ -142,6 +144,14 @@ internal static class MapCheck
             + " = 占地边长（边长×间数：" + hist + "）");
         Console.WriteLine("占地圈不是墙的房间：" + footprintMismatch + " / " + footprintRooms
             + (footprintMismatch == 0 ? "（每间房的占地圈都是实心墙/门洞）" : "（见上）"));
+        for (int i = 0; i < debugFootprint.Count; i++)
+        {
+            Console.WriteLine("    · " + debugFootprint[i]);
+        }
+        Console.WriteLine("房间形状：「非正方形」" + shapeStats.NotSquare + " / " + shapeStats.Total
+            + "，其中多基元（L 形/十字形/凸包等）" + shapeStats.MultiPrimitive
+            + "，单基元非正方形 " + shapeStats.SinglePrimitiveNotSquare
+            + "，纯正方形 " + shapeStats.Square);
 
         if (printGallery > 0)
         {
@@ -407,7 +417,18 @@ internal static class MapCheck
             histogram[totalD] = cd + 1;
 
             // 占地必须在画布内、且那圈真的是墙 —— 只统计，不改判定（判定在墙圈体检里）。
+            //
+            // ★ 判据必须用「本体到这一格的切比雪夫距离 ≤ 1」，不能要求整个包围盒矩形圈**每一格**都是墙：
+            // 房间是 SDF 并集（L 形、十字形、融合出的多块地形），包围盒里本来就有大片**不属于这间房**的空格，
+            // 那里的墙离本体远、只能是普通墙体，但它既不是地板也不是别人的地盘，
+            // 真正的漏洞（地板直接贴着地板）由上面的墙圈体检逐格判。要求整圈实心会让
+            // 每一个非矩形房间都被判红（实测 492/2646），而那并不是缺陷。
+            int offsetX = map.ToMapX(0);
+            int offsetZ = map.ToMapZ(0);
             bool ringIsWall = true;
+            string badRingCell = "-";
+            int candCount = 0;
+            int maxD = 0;
             for (int mx = x0 - ring; mx <= x1 + ring && ringIsWall; mx++)
             {
                 for (int mz = z0 - ring; mz <= z1 + ring; mz++)
@@ -417,6 +438,16 @@ internal static class MapCheck
                     {
                         continue;
                     }
+                    int d = DistanceToRoomCells(room, mx, mz, offsetX, offsetZ);
+                    if (d > maxD)
+                    {
+                        maxD = d;
+                    }
+                    if (d > ring)
+                    {
+                        continue;
+                    }
+                    candCount++;
                     DungeonCellKind k = map.KindAt(mx, mz);
                     if (k == DungeonCellKind.Door || k == DungeonCellKind.SecretPassage || k == DungeonCellKind.Corridor)
                     {
@@ -424,7 +455,20 @@ internal static class MapCheck
                     }
                     if (!k.IsSolid())
                     {
+                        int salt = map.RoomAt(mx, mz);
+                        // ★ 斜角擦过不算破圈：房间是 SDF 并集，凸角上与相邻房间**斜对角相切**
+                        //   （中间那两格各自都是墙，走不过去）是几何必然。墙圈体检 CountWallRingViolations
+                        //   早已按这个口径放行 diagonal，占地口径必须与之对齐，否则同一个几何事实
+                        //   会被两份判据给出两种结论 —— 实测这类「破圈」占全部的 100%（32/392 两两成对出现，
+                        //   每一对的两个房间互相指向对方的斜角格）。
+                        if (salt >= 0 && salt != r && IsDiagonalOnlyContact(room, mx, mz, offsetX, offsetZ))
+                        {
+                            continue;
+                        }
                         ringIsWall = false;
+                        badRingCell = "(" + mx + "," + mz + ")=" + k + " 房#" + salt
+                            + "(" + (salt >= 0 && salt < map.Layout.RoomCount ? map.Layout.Rooms[salt].Category.ToString() : "?") + ")"
+                            + " 本体距=" + d + " cand=" + candCount;
                         break;
                     }
                 }
@@ -432,9 +476,157 @@ internal static class MapCheck
             if (!ringIsWall)
             {
                 mismatch++;
+                if (debugFootprint.Count < 6)
+                {
+                    debugFootprint.Add("房间#" + r + "(" + room.Category + ") 本体 " + floorW + "x" + floorD
+                        + " @(" + x0 + "," + z0 + ") 圈上非墙格：" + badRingCell + " maxD=" + maxD);
+                }
             }
         }
         return measured;
+    }
+
+    private static readonly List<string> debugFootprint = new List<string>();
+
+    /// <summary>
+    /// 这一格（地图坐标）是不是「只与本房间**斜角**相切」。斜角相切两房中间各有墙、走不过去，
+    /// 与 <see cref="CountWallRingViolations"/> 的 diagonal 放行口径一致。
+    /// </summary>
+    /// <param name="room">房间。</param>
+    /// <param name="mx">待检格 X（地图坐标）。</param>
+    /// <param name="mz">待检格 Z（地图坐标）。</param>
+    /// <param name="offsetX">布局→地图的 X 偏移。</param>
+    /// <param name="offsetZ">布局→地图的 Z 偏移。</param>
+    /// <returns>只斜角相切返回 true。</returns>
+    private static bool IsDiagonalOnlyContact(in RoomPlan room, int mx, int mz, int offsetX, int offsetZ)
+    {
+        for (int c = 0; c < room.Cells.Length; c++)
+        {
+            int dx = room.Cells[c].X + offsetX - mx;
+            int dz = room.Cells[c].Z + offsetZ - mz;
+            if (dx < 0) { dx = -dx; }
+            if (dz < 0) { dz = -dz; }
+            if (dx == 0 && dz == 0)
+            {
+                return false;
+            }
+            // 有任何一格是**正交**邻居（或本体本身），就是真的贴在一起，不是斜角。
+            if (dx <= 1 && dz <= 1 && (dx == 0 || dz == 0))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// 房间形状分布：验证「房间不该是纯正方形」这条用户口径。
+    /// <para>
+    /// 判据：**占地包围盒内被占满** ⇔ 正方形/矩形（凹角没有空格）。房间是 SDF 并集，
+    /// 只要有一个凹角或一根突出的副基元，cells 数就少于包围盒面积 —— 那就是「任意形状」。
+    /// </para>
+    /// </summary>
+    private sealed class ShapeStats
+    {
+        /// <summary>统计到的房间总数。</summary>
+        public int Total;
+
+        /// <summary>非正方形（含矩形）房间数。</summary>
+        public int NotSquare;
+
+        /// <summary>多基元房间数（SDF 并集至少两块）。</summary>
+        public int MultiPrimitive;
+
+        /// <summary>单基元但非正方形（长方形）。</summary>
+        public int SinglePrimitiveNotSquare;
+
+        /// <summary>纯正方形（一块 Box 且填满包围盒）。</summary>
+        public int Square;
+    }
+
+    /// <summary>统计每个房间的形状（是否为正方形 / 是否多基元）。</summary>
+    /// <param name="map">地图。</param>
+    /// <param name="stats">累加器。</param>
+    private static void MeasureShapes(in DungeonMap map, ShapeStats stats)
+    {
+        int offsetX = map.ToMapX(0);
+        int offsetZ = map.ToMapZ(0);
+        for (int r = 0; r < map.Layout.RoomCount; r++)
+        {
+            RoomPlan room = map.Layout.Rooms[r];
+            if (room.Cells is not { Length: > 0 })
+            {
+                continue;
+            }
+            int x0 = int.MaxValue;
+            int z0 = int.MaxValue;
+            int x1 = int.MinValue;
+            int z1 = int.MinValue;
+            for (int c = 0; c < room.Cells.Length; c++)
+            {
+                int mx = room.Cells[c].X + offsetX;
+                int mz = room.Cells[c].Z + offsetZ;
+                if (mx < x0) { x0 = mx; }
+                if (mx > x1) { x1 = mx; }
+                if (mz < z0) { z0 = mz; }
+                if (mz > z1) { z1 = mz; }
+            }
+            int boxW = x1 - x0 + 1;
+            int boxD = z1 - z0 + 1;
+            int primitives = room.Shapes is { Length: > 0 } ? room.Shapes.Length : 1;
+            bool filled = boxW * boxD == room.Cells.Length;
+            bool square = filled && boxW == boxD;
+
+            stats.Total++;
+            if (!square)
+            {
+                stats.NotSquare++;
+            }
+            if (primitives > 1)
+            {
+                stats.MultiPrimitive++;
+            }
+            else if (!square)
+            {
+                stats.SinglePrimitiveNotSquare++;
+            }
+            else
+            {
+                stats.Square++;
+            }
+        }
+    }
+
+    /// <summary>该格到房间本体的切比雪夫距离（格；本体上为 0）。</summary>
+    /// <param name="room">房间。</param>
+    /// <param name="mx">待检格 X（地图坐标）。</param>
+    /// <param name="mz">待检格 Z（地图坐标）。</param>
+    /// <param name="offsetX">布局→地图的 X 偏移（<c>ToMapOriginX</c> 的相反数）。</param>
+    /// <param name="offsetZ">布局→地图的 Z 偏移（<c>ToMapOriginZ</c> 的相反数）。</param>
+    /// <returns>切比雪夫距离。</returns>
+    private static int DistanceToRoomCells(in RoomPlan room, int mx, int mz, int offsetX, int offsetZ)
+    {
+        // ★ room.Cells 是**布局坐标**，mx/mz 是**地图坐标**，必须先把格换算到地图空间再比距离：
+        //   直接混用两套坐标会让「距离」变成两套原点之差与查表偏移的混合量，
+        //   实测表现为 maxD 恒为 0 —— 于是每一格都被当成贴着本体（判据形同虚设）。
+        int best = int.MaxValue;
+        for (int c = 0; c < room.Cells.Length; c++)
+        {
+            int dx = room.Cells[c].X + offsetX - mx;
+            int dz = room.Cells[c].Z + offsetZ - mz;
+            if (dx < 0) { dx = -dx; }
+            if (dz < 0) { dz = -dz; }
+            int d = dx > dz ? dx : dz;
+            if (d < best)
+            {
+                best = d;
+                if (best == 0)
+                {
+                    return 0;
+                }
+            }
+        }
+        return best;
     }
 
     /// <summary>八方向的中文名（诊断输出用）。</summary>

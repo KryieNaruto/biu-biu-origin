@@ -93,9 +93,20 @@ public partial class DungeonMap2DPanel : PanelContainer
     private double _debounceLeft;
     private DungeonGeneration _generation = DungeonGeneration.None;
 
+    /// <summary>
+    /// 「重新生成」按过的次数。种子 = 滑条值 ⊕ 这个计数，
+    /// 所以**不动滑条连点也每次不同**，而「同滑条值 + 同计数」仍可复现。
+    /// <para>
+    /// 曾经的缺陷：种子只由两根滑条派生，按钮再按一次算出同一个种子 → 同一张图，
+    /// 用户看到的就是「重新生成没有变化」。
+    /// </para>
+    /// </summary>
+    private int _reroll;
+
     // ── 每次生成抽一次的随机参数 ────────────────────────────────────────────
-    // 用**生成种子**派生，所以「同种子 + 同滑条」永远出同一张图（可复现），
-    // 而「换种子 / 点重新生成」就整套参数一起换掉 —— 这正是用户要的「全部随机」。
+    // 用**生成种子**派生，所以「同种子」永远出同一张图（可复现）；
+    // 而种子本身由「滑条值 ⊕ 重掷计数」决定（见 MakeSeed），
+    // 因此「点重新生成」连点每次都不一样 —— 这正是用户要的「全部随机」。
 
     /// <summary>随机抽出来的一整套参数（抽一次用一次，抽到了什么会显示在状态行里）。</summary>
     private readonly struct RolledParams
@@ -189,7 +200,7 @@ public partial class DungeonMap2DPanel : PanelContainer
         HBoxContainer buttons = new HBoxContainer();
         _rows.AddChild(buttons);
         Button regenerate = new Button { Text = "重新生成（换一整套随机）" };
-        regenerate.Pressed += RebuildNow;
+        regenerate.Pressed += PressRegenerate;
         buttons.AddChild(regenerate);
         Button export = new Button { Text = "导出字符画" };
         export.Pressed += OnExportArt;
@@ -284,9 +295,11 @@ public partial class DungeonMap2DPanel : PanelContainer
     /// <summary>
     /// 用<b>当前滑条值</b>派生一颗种子，再从这个种子抽出一整套随机参数。
     /// <para>
-    /// 种子本身不再单独暴露成滑条（用户：「全部改成随机」），而是由两根滑条的值派生 ——
-    /// 所以「拖融合率」会连房间数、间隙、物件一起换，观感上就是「整张图重掷一次」。
-    /// 这也保证同滑条值一定出同一张图，截图/回归可比对。
+    /// 种子本身不再单独暴露成滑条（用户：「全部改成随机」），而是由两根滑条的值
+    /// <b>再加一个重掷计数</b>派生（见 <see cref="MakeSeed"/>）——
+    /// 所以「拖融合率」会连房间数、间隙、物件一起换，观感上就是「整张图重掷一次」；
+    /// 而「按重新生成」只动计数，滑条不动也换整套。
+    /// 同滑条值同计数一定出同一张图，截图/回归仍可比对。
     /// </para>
     /// </summary>
     private static RolledParams RollParams(int seed)
@@ -383,8 +396,42 @@ public partial class DungeonMap2DPanel : PanelContainer
         };
     }
 
+    /// <summary>
+    /// 本次生成的种子 = 两根滑条的值 ⊕ 重掷计数。
+    /// <para>
+    /// 把「滑条」与「按几次重新生成」都算进去，是这里唯一的口径：
+    /// 只算滑条 → 按钮按了等于没按；只算计数 → 拖滑条反而可能出一模一样的图。
+    /// </para>
+    /// </summary>
+    /// <param name="sceneSize">场景边长（格）。</param>
+    /// <param name="fusePercent">融合率百分比。</param>
+    /// <param name="reroll">重掷计数（每次按「重新生成」+1）。</param>
+    private static int MakeSeed(int sceneSize, int fusePercent, int reroll)
+    {
+        // unchecked：乘法按 32 位回绕是**特性**（哈希），显式写出来以免将来打开溢出检查后编译失败。
+        // arch-ok: 哈希乘法（决定种子分布），不是玩法数值
+        int seed = unchecked((sceneSize * 73856093) ^ (fusePercent * 19349663));
+        // arch-ok: 同上，把重掷计数混进不同位段，避免与滑条哈希碰撞
+        return unchecked(seed ^ (reroll * 83492791));
+    }
+
     /// <summary>按当前滑条值重新抽参数 + 规划 + 栅格化 + 重画，并把结果写进状态行。</summary>
     private void RebuildNow()
+    {
+        RebuildNow(false);
+    }
+
+    /// <summary>
+    /// 「重新生成」按钮的公开入口（按钮与无头自检共用同一条路径）。
+    /// <para>只走这里，不要各自调 <see cref="RebuildNow(bool)"/> —— 否则自检验的不是按钮真正干的事。</para>
+    /// </summary>
+    public void PressRegenerate()
+    {
+        RebuildNow(true);
+    }
+
+    /// <summary>重新生成。<paramref name="reroll"/> = true 表示按钮点的，换一整套随机。</summary>
+    private void RebuildNow(bool reroll)
     {
         _pendingRebuild = -1;
         if (_view is null)
@@ -393,8 +440,13 @@ public partial class DungeonMap2DPanel : PanelContainer
         }
         long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         int sceneSize = (int)_sceneSize.Value;
-        // 种子由滑条值派生（见 RollParams 注释），所以同滑条值必然同结果。
-        int seed = (sceneSize * 73856093) ^ ((int)_fuseChance.Value * 19349663);
+        int fusePercent = (int)_fuseChance.Value;
+        if (reroll)
+        {
+            // 按钮语义：换一整套随机。滑条没动也要换，否则按下去等于原地重算。
+            _reroll++;
+        }
+        int seed = MakeSeed(sceneSize, fusePercent, _reroll);
         RolledParams roll = RollParams(seed);
         DungeonConfig dungeonConfig = BuildConfig(in roll, sceneSize);
         DungeonMapConfig mapConfig = BuildMapConfig(in roll);
@@ -431,7 +483,8 @@ public partial class DungeonMap2DPanel : PanelContainer
         // 抽到的随机值写出来：用户改不了它们，但必须看得见 —— 「随机」不等于「藏起来」。
         _rolled.Text = string.Format(
             CultureInfo.InvariantCulture,
-            "本次随机：房间数 {0}±{1} · 隐藏房 {2} · 特殊房 ≤{3} · 间隙 {4}~{5} · 障碍 {6}% · 尺寸区间 {7}~{8} 格（融合率抬升后生效）",
+            "种子 {0} · 本次随机：房间数 {1}±{2} · 隐藏房 {3} · 特殊房 ≤{4} · 间隙 {5}~{6} · 障碍 {7}% · 尺寸区间 {8}~{9} 格（融合率抬升后生效）",
+            seed,
             roll.RoomCountTarget,
             roll.RoomCountTolerance,
             roll.HiddenRooms,
