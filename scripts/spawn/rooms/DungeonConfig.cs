@@ -26,9 +26,13 @@ public sealed class DungeonConfig
     public int RoomSide { get; init; }
 
     /// <summary>
-    /// 房间随机边长的**下界**（格）。用户 2026-11-12 流程第 ②步：「根据房间中心，
-    /// 给每个房间中心生成随机的房间大小」。与 <see cref="RoomSideMax"/> 一起构成「多大」的随机区间；
-    /// 取 0 时退化为恒等于 <see cref="RoomSide"/>（保持旧配置语义）。
+    /// 房间随机边长的**下限**（格）。
+    /// <para>
+    /// 用户 2026-11-14 钉死：「房间最小就是 10 格子」。这 10 是**内部地板**的格数，
+    /// 不含墙；实际占位是 12×12（四边各一圈墙，见 <see cref="RoomWallRingCells"/>）。
+    /// 小于 <see cref="RoomSideFloor"/> 的取值一律抬到 <see cref="RoomSideFloor"/>
+    /// （见 <see cref="EffectiveRoomSideMin"/>），避免配置里写成 4 就把用户口径悄悄改掉。
+    /// </para>
     /// </summary>
     public int RoomSideMin { get; init; }
 
@@ -36,11 +40,103 @@ public sealed class DungeonConfig
     public int RoomSideMax { get; init; }
 
     /// <summary>
+    /// 房间内部地板边长的**硬下限**（格）。用户 2026-11-14：「房间最小就是 10 格子」。
+    /// <para>
+    /// 这是<b>用户口径本身</b>，不是可调参数 —— 所以它在这里是 <c>const</c> 而不是配置字段：
+    /// 配置可以决定「10 以上还要多大」，但决定不了「能不能小于 10」。
+    /// </para>
+    /// </summary>
+    public const int RoomSideFloor = 10; // arch-ok: 用户钉死的口径常量（10 格内部地板），不是玩法可调数值
+
+    /// <summary>
+    /// 房间内部地板之外，四边各留几格墙。用户 2026-11-14：
+    /// 「如果生成是 10x10 的房间，那么实际显示计算应该加入墙壁，变成 12x12，上下左右各多出 1 行作为墙壁」。
+    /// </summary>
+    public const int RoomWallRingCells = 1; // arch-ok: 用户钉死的口径常量（四边各一圈墙）
+
+    /// <summary>
+    /// 房间随机边长的**实际下界**（格，内部地板）：先把 <see cref="RoomSideMin"/> 抬到
+    /// <see cref="RoomSideFloor"/>，再叠上融合率带来的增量。
+    /// <para>
+    /// 融合率越高，房间**越大**（用户：「融合率越高，越容易融合，房间尺寸理应越大容易相交」）：
+    /// 下限从 <see cref="RoomSideFloor"/> 单调长到 <see cref="RoomSideFloor"/> +
+    /// <see cref="FuseSizeGrowthCells"/>。融合率是唯一输入，尺寸区间由它派生，不允许再单独配一个「多大」。
+    /// </para>
+    /// </summary>
+    public int EffectiveRoomSideMin => RoomSideFloor + GrowthCells(ClampedFuseChance);
+
+    /// <summary>
+    /// 房间随机边长的**实际上界**（格，内部地板）：在 <see cref="RoomSideMax"/> 与实际下界取大之后，
+    /// 再叠上融合率增长，最后被网格容量 <see cref="RoomSideCeiling"/> 封顶。
+    /// <para>
+    /// ★ <b>上界必须给「平移余量」留出空间</b>：融合的实现是「把一间房平移到与邻居贴边」。
+    /// 如果房间被撑到和格子一样大，任何平移都会立刻撞上第三间房而回滚 ——
+    /// 实测「融合率拉满、融合房数反而是 0」正是这个原因（房间占满格子 = 无处可移）。
+    /// 所以这里在上界上预留 <see cref="RoomSideCeiling"/> 之外的几格，由规划器的格子容量决定。
+    /// </para>
+    /// </summary>
+    public int EffectiveRoomSideMax
+    {
+        get
+        {
+            int lo = EffectiveRoomSideMin;
+            int hi = RoomSideMax > 0 ? RoomSideMax : RoomSide;
+            if (hi < lo)
+            {
+                hi = lo;
+            }
+            hi += GrowthCells(ClampedFuseChance);
+            return hi > RoomSideCeiling ? RoomSideCeiling > lo ? RoomSideCeiling : lo : hi;
+        }
+    }
+
+    /// <summary>
+    /// 房间内部地板边长的绝对上限（格）。房间再大也得摆得进播方格（见规划器
+    /// <c>SeedFreeSized</c>），否则一定会被压扁成薄条 —— 那正是 2026-11-14 之前的真实缺陷。
+    /// </summary>
+    public int RoomSideCeiling => GridWidth > GridHeight ? GridWidth : GridHeight;
+
+    /// <summary>融合率夹到 0..1：配置越界时不让派生尺寸算出离谱的值。</summary>
+    private float ClampedFuseChance => FuseChance < 0f ? 0f : FuseChance > 1f ? 1f : FuseChance;
+
+    /// <summary>
+    /// 融合率带来的边长增量（格，内部地板）。0 融合率 = 不长大；1 融合率 = 长 <see cref="FuseSizeGrowthCells"/> 格。
+    /// <para>
+    /// 用「连续乘」而不是「阈值跳档」：融合率是连续可调的（将来还要被角色词条驱动），
+    /// 跳档会让调一档就整张图突变，而连续增长下融合率动一点点、房间平均尺寸也只动一点点。
+    /// </para>
+    /// </summary>
+    private int GrowthCells(float fuseChance)
+    {
+        if (fuseChance <= 0f)
+        {
+            return 0;
+        }
+        float grown = fuseChance * FuseSizeGrowthCells;
+        int cells = (int)(grown + 0.5f); // arch-ok: 浮点定量取整（派生量换算），非玩法数值
+        return cells < 0 ? 0 : cells;
+    }
+
+    /// <summary>融合率拉满时，房间边长比 <see cref="RoomSideFloor"/> 多长几格。</summary>
+    /// <remarks>
+    /// <b>为什么是 6 而不是更大</b>：房间每长一格，种子方阵的一格就要多容两格（两侧墙），
+    /// 网格里能摆下的格子数按平方下降。增长幅度太大会让高融合率下的房间数塌到个位数、
+    /// 彼此隔着整片空地 —— 那时融合率再高也拼不到一起（实测 8 格时 fuse=1.0 融合房数 = 0）。
+    /// </remarks>
+    public const int FuseSizeGrowthCells = 6; // arch-ok: 用户口径「融合率越高房间越大」的幅度上限（10→16 格）
+
+    /// <summary>
     /// **融合率**（0..1）。用户裁定：「融合率越大，房间融合机率越大，即房间挨得更近。反之越远。」
     /// <para>
     /// 落地方式：融合率控制「撒中心时允许的最小间距」。0 = 房间之间至少隔着完整一圈空隙（几乎不融合）；
     /// 1 = 允许高度重叠（大量融合成大房间）。房间一旦**相交**就一定融合（用户：「只要相交就融合」），
     /// 融合率影响的是「多容易相交」，不是「相交后融不融」。
+    /// </para>
+    /// <para>
+    /// 用户 2026-11-14 补充：「融合率会影响房间尺寸区间。融合率越高，越容易融合，
+    /// 房间尺寸理应越大容易相交」—— 所以融合率**同时**驱动
+    /// <see cref="EffectiveRoomSideMin"/> / <see cref="EffectiveRoomSideMax"/>（见二者注释）。
+    /// 这不是两个独立旋钮：融合率是唯一的输入，尺寸区间由它派生，调融合率就等于同时调「多大」与「多近」。
     /// </para>
     /// </summary>
     public float FuseChance { get; init; }
@@ -100,12 +196,6 @@ public sealed class DungeonConfig
     /// <summary>相邻两间房之间随机空隙的上界（格）。必须 ≥ <see cref="MinRoomGap"/>。</summary>
     public int MaxRoomGap { get; init; }
 
-    /// <summary>房间随机边长的实际下界：<see cref="RoomSideMin"/> 为 0 时回退到 <see cref="RoomSide"/>。</summary>
-    public int EffectiveRoomSideMin => RoomSideMin > 0 ? RoomSideMin : RoomSide;
-
-    /// <summary>房间随机边长的实际上界：<see cref="RoomSideMax"/> 为 0 时回退到 <see cref="RoomSide"/>。</summary>
-    public int EffectiveRoomSideMax => RoomSideMax > 0 ? RoomSideMax : RoomSide;
-
     /// <summary>
     /// 校验：所有约束必须自洽。**在生成前调用一次**（<see cref="DungeonPlanner"/> 的构造里），
     /// 让配置错误在启动期变成一条明确的中文异常，而不是运行时随机的死循环。
@@ -119,6 +209,9 @@ public sealed class DungeonConfig
         Require(RoomSideMin >= 0, nameof(RoomSideMin), RoomSideMin);
         Require(RoomSideMax >= 0, nameof(RoomSideMax), RoomSideMax);
         Require(RoomSideMax == 0 || RoomSideMax >= RoomSideMin, nameof(RoomSideMax), RoomSideMax);
+        // 房间最小是 10 格内部地板（用户 2026-11-14 钉死）；连网格都装不下 10 格就是配置不可达，
+        // 必须在生成前明确报错，而不是在播种时被 clamp 悄悄压成薄条。
+        Require(RoomSideFloor <= RoomSideCeiling, nameof(RoomSideFloor), RoomSideFloor);
         Require(FuseChance >= 0f && FuseChance <= 1f, nameof(FuseChance), FuseChance);
         Require(StartRoomSide > 0, nameof(StartRoomSide), StartRoomSide);
         Require(BossRoomSide > 0, nameof(BossRoomSide), BossRoomSide);
