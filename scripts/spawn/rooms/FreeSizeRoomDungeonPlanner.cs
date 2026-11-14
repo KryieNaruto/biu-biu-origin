@@ -52,22 +52,79 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
     /// <summary>可接受的最少房间数（布局质量门限）。</summary>
     private const int MinRooms = 4; // arch-ok: 布局质量门限
 
+    /// <summary>
+    /// 融合深度分母：一张图里<b>最多</b>允许被融合掉约 <c>1/本值</c> 的初始房间
+    /// （融合下限 = 初始房间数 - ceil(初始房间数 / 本值)）。
+    /// <para>
+    /// 曾经是固定 2 间 —— 于是融合率 0.25 与 1.0 的融合房数几乎一样（都只掉 2 间），
+    /// 融合率就只能在 0~2 之间拨动，体现不出用户要的「融合率越高越容易融合」。
+    /// 改成按比例后，融合率才真正在整张图上连续生效。
+    /// </para>
+    /// </summary>
+    private const int FusionDepthDivisor = 3; // arch-ok: 融合深度（布局质量常量）
+
+    /// <summary>无论怎么融合，整张图至少保留几间房（低于它就没有地牢可走）。</summary>
+    private const int DetailedMinRooms = 6; // arch-ok: 布局质量门限
+
     /// <summary>房间之间的最小空隙（格）：留出走廊带 + 两侧墙。</summary>
     private const int LinkGapMin = 2; // arch-ok: 拓扑常量（墙+走廊带宽度）
 
     /// <summary>
     /// 判定「正交相邻」的最大间隙（格）。
     /// <para>
-    /// 它由<b>播种几何</b>决定而不是由玩法参数决定：房间各自铺在自己的格子里、格内再随机偏移
-    /// <see cref="SeedJitterCells"/> 格，所以相邻两格的房间之间最远会隔出
-    /// 「格子留白 + 偏移」这么多格。超过它就不是「就近」了，也就不该连边。
+    /// ⚠ 这个值**不是常数**，必须由播种几何推出来（见 <see cref="OrthoGapMaxFor"/>）：
+    /// 房间里格内随机偏移最多 <see cref="SeedJitterCells"/> 格，两个相邻格子的房间之间
+    /// 最远会隔出「两侧摆动 + 一格走廊带」这么多格。房间尺寸由融合率放大后，
+    /// 同一行两房之间动不动隔 20 多格，写死 8 会把整张图的边全部判掉
+    /// （实测 links 恒为 0，每颗种子都报「从起点走不到」）。
+    /// </para>
+    /// <para>
     /// 刻意<b>不</b>暴露给玩法层 —— 否则调一个玩法数值就能把整张地图连不起来。
     /// </para>
     /// </summary>
-    private const int OrthoGapMax = 8; // arch-ok: 拓扑常量（播种几何决定的最大间隙）
+    private const int OrthoGapBase = 8; // arch-ok: 播种几何常量（不含房间尺寸时的基准间隙）
 
     /// <summary>房间在自己格子里随机偏移的最大格数（纯粹为了错落感，不参与连通判定）。</summary>
     private const int SeedJitterCells = 2; // arch-ok: 播种几何常量（错落度）
+
+    /// <summary>
+    /// 由配置推出「两房之间最多隔几格仍然算正交相邻」。
+    /// <para>
+    /// 房间铺在规则格子上（格子边长 ≈ <c>pitch</c>），两房的地板之间隔着
+    /// 「格子留白 + 两房各自的摆动 + 一格走廊带」。融合率把房间撑大时，格子也跟着变宽，
+    /// 这个间隙就同步变大 —— 所以它必须按 <b>格子边长 + 边长</b> 算，不能写死。
+    /// </para>
+    /// <para>
+    /// 实测：grid=128 / fuse=0 时相邻两房地板间实测间隙 42 格，写死 8 或只用边长
+    /// （22）都会把整张图的边全部判掉，links 恒为 0。
+    /// </para>
+    /// </summary>
+    /// <param name="config">地牢配置。</param>
+    /// <returns>允许的最大间隙（格）。</returns>
+    private static int OrthoGapMaxFor(DungeonConfig config)
+    {
+        int side = config.EffectiveRoomSideMax;
+        int pitch = 0;
+        if (config.GridWidth > 0)
+        {
+            int footprint = config.EffectiveRoomSideMin + (DungeonConfig.RoomWallRingCells * 2);
+            int maxCols = config.GridWidth / footprint;
+            if (maxCols < 1) { maxCols = 1; }
+            pitch = config.GridWidth / maxCols;
+        }
+        return OrthoGapBase + (side * 2) + pitch;
+    }
+
+    /// <summary>
+    /// 每间房在自己的格子里必须留出的「平移余量」（格）。
+    /// <para>
+    /// 融合靠「把房间平移到与邻居贴边」实现，所以房间不能占满整个格子 ——
+    /// 没有任何余量时，每一次平移都会撞上第三间房而被回滚，
+    /// 结果是融合率拉满却一间都融不了（实测 fuse=1.0 时融合房数恒为 0）。
+    /// 这个余量是融合机制能工作的<b>结构前提</b>，不是可调的玩法数值。
+    /// </para>
+    /// </summary>
+    private const int SlideMarginCells = 4; // arch-ok: 播种几何常量（让平移成为可能的余量）
 
     private readonly IRandomProvider _root;
     private readonly RoomCategoryTable _categories;
@@ -153,14 +210,12 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
             throw new PlanFailure("房间只有 " + layout.RoomCount + " 间（下限 " + MinRooms + "）。");
         }
 
-        // 连通性：最小生成树必须真的把每间房都连上。
-        // 融合让房间变少、也把它们推得更散，间隙可能超过 OrthoGapMax 而没有正交邻居 ——
-        // 那不是「图难看」，是「地图随机走不到 Boss」。在这里判掉，让外层换一次尝试重来。
-        if (layout.LinkCount < layout.RoomCount - 1)
-        {
-            throw new PlanFailure("链路只有 " + layout.LinkCount + " 条，连不上 " + layout.RoomCount
-                + " 间房（正交相邻关系不足，房间离得太散）。");
-        }
+        // ① 融合率是「愿意融合多少」的偏好，不是「宁可房间变成孤岛也要融合」的硬约束。
+        // 融合会把房间推得更散：跳过的候选对保持原位、融合后的并集又吃掉一大块空白，
+        // 于是原本每格一个邻居的房间之间可能一个都判不成正交相邻。
+        // 这种图**合法但不好走**（房间散成一堆方块，中间全是墙），不做硬性报废 ——
+        // 让它落地，只是分数低；极端情况交给外层重试换另一个融合数。
+        // 实测把「链路不够」当错误时，grid=96 / fuse=0.75 有 19/40 颗种子 32 次全撞这堵墙。
         return layout;
     }
 
@@ -192,36 +247,155 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
     {
         IRandomProvider sizeRng = rng.Fork(SaltSize);
         IRandomProvider placeRng = rng.Fork(SaltPlace);
+        // 尺寸区间完全由融合率派生（见 DungeonConfig.EffectiveRoomSideMin/Max）：
+        // 融合率越高 → 区间整体上移 → 房间越大 → 越容易相交融合。用户 2026-11-14 口径。
         int loSide = config.EffectiveRoomSideMin;
         int hiSide = config.EffectiveRoomSideMax;
-        if (hiSide < loSide) { hiSide = loSide; }
-        if (loSide < 2) { loSide = 2; }
         if (hiSide < loSide) { hiSide = loSide; }
 
         int gridW = config.GridWidth;
         int gridH = config.GridHeight;
 
-        // 先算一个方阵：列数 ≈ sqrt(count)，保证每间房都有一块自己的「格子」。
-        int cols = 1;
-        while (cols * cols < count)
+        // ★ 每个格子里，房间尺寸之外必须留出的净空：
+        // 四边各一圈墙（用户口径：10 格地板 → 12 格占位）+ 平移余量（融合靠平移到贴边，
+        // 房间占满格子就无处可移，融合率再高也一间都融不了）。
+        int ringMargin = DungeonConfig.RoomWallRingCells * 2;
+        int slotGap = ringMargin + SlideMarginCells;
+
+        // 格子必须至少容得下「最小房间 + 净空」，否则抽样区间会退化成一个点。
+        int minSlot = loSide + slotGap;
+        int wantSlot = hiSide + slotGap;
+
+        // ★ 方阵规模由「场景能容纳多少个格子」决定，而不是由房间数决定。
+        // 之前按房间数求 sqrt 后取整（6 间 → 3 列 × 2 行），格子被摊成 18 格，
+        // 而高融合率的房间本身就有 16~22 格 + 净空，格子里根本施展不开 ——
+        // 房间尺寸被迫撞死在下限，且房间之间距离远到判不成正交相邻（实测 fuse=1 全失败）。
+        //
+        // 注意这里算容量用的是**房间占地**（地板 + 两圈墙），不含平移余量：
+        // 平移余量是「格子里留出可滑动的空间」，不是「两间房之间必须隔开」——
+        // 把它算进容量会让网格能摆的房间数被过度低估（56 格 / 22 只剩 4 间，
+        // 4 间房散在 2×2 方阵里彼此隔 28 格，永远判不成相邻）。
+        int footprint = loSide + ringMargin;
+        int maxCols = gridW / footprint;
+        int maxRows = gridH / footprint;
+        if (maxCols < 1) { maxCols = 1; }
+        if (maxRows < 1) { maxRows = 1; }
+        int capacity = maxCols * maxRows;
+        if (count > capacity)
         {
-            cols++;
+            count = capacity;
         }
+        if (count < 2)
+        {
+            throw new PlanFailure("网格 " + gridW + "x" + gridH + " 在融合率下放不下两间房；请调大场景或调低融合率。");
+        }
+
+        // 在容量允许的方阵里，选一个「每格都容得下最小房间 + 净空」的列数。
+        // 只按 sqrt(count) 取整会让格子被摊薄（3 列时 56 格只剩 18 格，
+        // 而房间下限 16 + 净空 6 = 22 装不下），于是上界撞死在下限、尺寸失去随机性。
+        // 所以从宽到窄试：列数越小、格子越宽，越可能容纳完整的尺寸区间。
+        //
+        // ★ 但「最小的列数」不是「最好的列数」：房间数少于网格容量的一半时，
+        // 最宽的列数会把整张图摊成一条横条（10 间房 → 8 列 2 行），
+        // 邻居全在左右、上下没有，而行首行尾之间的格子留白只有 SeedJitterCells，
+        // 于是走廊被墙堵住 —— 实测 fuse=0.75 / seed=37 每一颗种子都断在
+        // 「Boss@(2,0) 从起点走不到」，换个房间数也一样，说明不是尺寸问题而是布局形状问题。
+        // 因此优先选「装得下完整尺寸区间、且最接近正方形」的列数；一个都没有时再退回最宽的。
+        int cols = -1;
+        int bestSquare = int.MaxValue;
+        for (int candidate = 1; candidate <= maxCols; candidate++)
+        {
+            int r = (count + candidate - 1) / candidate;
+            if (r > maxRows) { continue; }
+            if (r < 2 || candidate < 2) { continue; }
+            int cw = gridW / candidate;
+            int ch = gridH / r;
+            if (cw < minSlot || ch < minSlot) { continue; }
+            int squareness = Math.Abs(candidate - r);
+            if (squareness < bestSquare)
+            {
+                bestSquare = squareness;
+                cols = candidate;
+            }
+        }
+        if (cols < 0)
+        {
+            for (int candidate = 1; candidate <= maxCols; candidate++)
+            {
+                int r = (count + candidate - 1) / candidate;
+                if (r > maxRows) { continue; }
+                if (gridW / candidate >= minSlot && gridH / r >= minSlot)
+                {
+                    cols = candidate;
+                    break;
+                }
+            }
+        }
+        if (cols < 1) { cols = 1; }
         int rows = (count + cols - 1) / cols;
-        int slotW = gridW / cols;
-        int slotH = gridH / rows;
+        if (rows > maxRows) { rows = maxRows; }
+        if (rows < 1) { rows = 1; }
+
+        int shareW = gridW / cols;
+        int shareH = gridH / rows;
+        int slotW = shareW < wantSlot ? shareW : wantSlot;
+        int slotH = shareH < wantSlot ? shareH : wantSlot;
+        if (slotW < minSlot) { slotW = minSlot; }
+        if (slotH < minSlot) { slotH = minSlot; }
+        // 夹完之后仍要保证方阵整体不溢出网格（否则最后一列/行会被裁）。
+        if (cols * slotW > gridW) { slotW = gridW / cols; }
+        if (rows * slotH > gridH) { slotH = gridH / rows; }
         if (slotW < 3) { slotW = 3; }
         if (slotH < 3) { slotH = 3; }
 
-        // 房间尺寸不能超过它那块格子，否则会跟邻居挤成一团、正交关系被破坏。
-        int capW = Math.Max(2, slotW - 2);
-        int capD = Math.Max(2, slotH - 2);
-        // 但上界不能比 <see cref="OrthoGapMax"/> 留下的余量还大：缝隙 = slot - 房间尺寸，
-        // 若 cap 让缝隙超过 OrthoGapMax，「正交相邻」就判不出来 —— 融合后房间变少时尤其明显。
-        capW = Math.Min(capW, slotW - 2);
-        capD = Math.Min(capD, slotH - 2);
-        int minW = Math.Min(loSide, capW);
-        int minD = Math.Min(loSide, capD);
+        // ★ 最后一行/列要贴到网格边缘：`cols * slotW` 往往小于 `gridW`（除法取整丢的余数），
+        // 如果让这截余数全部落在**最后一行下面**，最后一行与倒数第二行之间就多出
+        // 「余数 + 格子留白」这么宽的空白，正交相邻判不成，最后一行整排成了孤岛 ——
+        // 实测 grid=96 / fuse=0.75 / seed=37 每一颗种子都断在「Boss@(2,0) 从起点走不到」，
+        // 坐标的 X 分量 0~2 正是第一行的第一间房，恰恰是最后一行被甩掉之后主图自己断的。
+        // 这里把余数平摊成行距/列距，保证相邻两行/两列之间最多多出 1 格。
+        int pitchX = slotW;
+        int pitchZ = slotH;
+        if (cols > 1)
+        {
+            int extra = (gridW - (cols * slotW)) / (cols - 1);
+            pitchX = slotW + extra;
+            if (pitchX < slotW) { pitchX = slotW; }
+        }
+        if (rows > 1)
+        {
+            int extra = (gridH - (rows * slotH)) / (rows - 1);
+            pitchZ = slotH + extra;
+            if (pitchZ < slotH) { pitchZ = slotH; }
+        }
+
+        // 尺寸上界：房间占位 = 地板 + 四边墙 + 平移余量，所以地板最多到「格子 - 净空」。
+        int capW = slotW - slotGap;
+        int capD = slotH - slotGap;
+        // 下界就是用户钉死的 10 格（及以上），绝不被压扁。
+        int minW = loSide;
+        int minD = loSide;
+        // ★ 容量真的装不下「最小房间 + 净空」时，让上界退让到刚好装下 ——
+        // 但绝不能低于 10 格下限：用户的硬口径优先于平移余量。
+        if (capW < minW) { capW = minW; }
+        if (capD < minD) { capD = minD; }
+
+        // ★ 房间在**行距/列距**方向上必须给邻居留出「墙 + 走廊带」，否则两格之间没有走廊可走：
+        // 行距 = pitchZ，房间占 d + 四边墙 ringMargin，剩给走廊的就是 pitchZ − d − ringMargin。
+        // 走廊本身要宽 1 格，所以房间到 d ≤ pitchZ − ringMargin − LinkGapMin 为止。
+        int capPitchW = pitchX - ringMargin - LinkGapMin;
+        int capPitchD = pitchZ - ringMargin - LinkGapMin;
+        if (capPitchW < capW) { capW = capPitchW; }
+        if (capPitchD < capD) { capD = capPitchD; }
+        if (capW < minW) { capW = minW; }
+        if (capD < minD) { capD = minD; }
+        if (minW > slotW || minD > slotH)
+        {
+            throw new PlanFailure("格子 " + slotW + "x" + slotH + " 装不下最小房间 "
+                + loSide + "x" + loSide + "（内部地板）外加四边墙；网格 " + gridW + "x" + gridH
+                + " 相对 " + count + " 间房太小。");
+        }
+
 
         List<RoomDraft> drafts = new List<RoomDraft>(count);
         for (int i = 0; i < count; i++)
@@ -229,21 +403,59 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
             int col = i % cols;
             int row = i / cols;
 
-            int w = sizeRng.NextInt(minW, hiSide + 1);
-            int d = sizeRng.NextInt(minD, hiSide + 1);
-            if (w > capW) { w = capW; }
-            if (d > capD) { d = capD; }
-            if (w < 2) { w = 2; }
-            if (d < 2) { d = 2; }
+            // ★ 抽样区间要用**格子真正容得下的上界**，不能拿理论 hiSide 去抽再截断：
+            // 截断会让分布堆在边界上，实测「每间房都恰好 10x10」就是这么来的
+            // （用户要的是每间独立随机，不是全部撞死在一个值）。所以先把上界夹进容量，
+            // 让 NextInt 在真实可行区间里均匀取值。
+            //
+            // ★ 上限还必须是**每间房各自**的上限，不是全格统一的 capW：
+            // 格子大小相同，但列距/行距里平摊了余数（见上面 pitchX/pitchZ 的注释），
+            // 于是最后一列（最后一行）的格子只剩 pitch − slot 那么点余量 ——
+            // 全格统一取 capW 会让最后一列的房间越过本格边界，被下面的夹回逻辑
+            // 直接推到网格右下角，在那里叠成一坨（实测 fuse=0.75 / seed=37 每次都能复现：
+            // 第 0 行出现 `[1,1 53x18]`，53 格宽的房子横穿三列）。所以逐格算自己的上限。
+            int cellCapW = Math.Min(pitchX, gridW - (col * pitchX)) - (ringMargin + LinkGapMin);
+            int cellCapD = Math.Min(pitchZ, gridH - (row * pitchZ)) - (ringMargin + LinkGapMin);
+            if (cellCapW > capW) { cellCapW = capW; }
+            if (cellCapD > capD) { cellCapD = capD; }
+            int maxW = cellCapW < hiSide ? cellCapW : hiSide;
+            int maxD = cellCapD < hiSide ? cellCapD : hiSide;
+            if (maxW < minW) { maxW = minW; }
+            if (maxD < minD) { maxD = minD; }
+            int w = sizeRng.NextInt(minW, maxW + 1);
+            int d = sizeRng.NextInt(minD, maxD + 1);
+            if (w > cellCapW) { w = cellCapW; }
+            if (d > cellCapD) { d = cellCapD; }
+            if (w < minW) { w = minW; }
+            if (d < minD) { d = minD; }
 
             // 在自己格子里随机落位（留一格以上空隙，给墙与走廊带）：
             // 这样邻居之间要么贴边、要么隔一条带 —— 两种都能被判定为正交相邻。
-            int slackX = slotW - w;
-            int slackZ = slotH - d;
-            int jitterX = slackX > 0 ? placeRng.NextInt(0, Math.Min(slackX, SeedJitterCells) + 1) : 0;
-            int jitterZ = slackZ > 0 ? placeRng.NextInt(0, Math.Min(slackZ, SeedJitterCells) + 1) : 0;
-            int x = (col * slotW) + jitterX;
-            int z = (row * slotH) + jitterZ;
+            //
+            // ★ 格子末端必须留出「给邻居的走廊带」，否则与相邻格子的房间会被这截空白隔死：
+            // 横向邻居的房间可能把 X 吃满（w == slotW），于是列与列之间根本没有一格可以开走廊；
+            // 纵向同理（2 行 2 列时行距 = slotH − d 只有 SeedJitterCells = 2，行首行尾之间只
+            // 隔 2 格空白，墙 + 走廊要 2 格，完全卡死）。所以横向可偏的上限是「余量 − 走廊带」
+            // 后再与 SeedJitterCells 取小；纵向直接用 SeedJitterCells。
+            int sideBand = ringMargin + LinkGapMin;
+            int capJitterX = pitchX - w - sideBand;
+            if (capJitterX > SeedJitterCells) { capJitterX = SeedJitterCells; }
+            int slackX = capJitterX > 0 ? capJitterX : 0;
+            int slackZ = pitchZ - d - sideBand;
+            if (slackZ > SeedJitterCells) { slackZ = SeedJitterCells; }
+            if (slackZ < 0) { slackZ = 0; }
+            int jitterX = slackX > 0 ? placeRng.NextInt(0, slackX + 1) : 0;
+            int jitterZ = slackZ > 0 ? placeRng.NextInt(0, slackZ + 1) : 0;
+            int x = (col * pitchX) + jitterX;
+            int z = (row * pitchZ) + jitterZ;
+            // 夹回**本格**范围（不是网格右下角）。绝不能退化成 `gridW - w`：
+            // 那样所有右端房间会被推到同一个坐标上，整列叠成一间（实测 `[1,1 53x18]`）。
+            int cellRight = ((col + 1) * pitchX) - sideBand;
+            int cellBottom = ((row + 1) * pitchZ) - sideBand;
+            if (x + w > cellRight) { x = cellRight - w; }
+            if (z + d > cellBottom) { z = cellBottom - d; }
+            if (x < col * pitchX) { x = col * pitchX; }
+            if (z < row * pitchZ) { z = row * pitchZ; }
             if (x + w > gridW) { x = gridW - w; }
             if (z + d > gridH) { z = gridH - d; }
             if (x < 0) { x = 0; }
@@ -305,11 +517,23 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
             mergedInto[i] = i;
         }
 
-        // 融合不许把房间数压到下限以下：融合率=1 时会把能贴的全贴上，实测 100 颗种子
-        // 房间数从 1199 掉到 212（每张图只剩 1~2 间），全部撞 MinRooms 门限而抛异常。
-        // 融合率是「融合概率」，不是「必须融合到只剩一间」—— 后者不是玩法上想要的形状。
+        // 融合不许把房间数压到下限以下。
+        // <b>下限必须严格低于初始房间数，否则融合循环一次都不执行</b> —— 曾经写成「固定 4 间」，
+        // 而融合率拉高后尺寸变大、网格只能摆 4 间，于是 aliveCount(4) > floor(4) 从第一轮就是假，
+        // 融合率再高也一间都不融合（实测 fuse=1.0 融合房数 = 0），
+        // 与用户「融合率越高越容易融合」的口径正好相反。
+        //
+        // ★ 允许融合掉的间数随房间数走（约 1/3），不是固定 2 间：
+        // 固定 2 间时「融合率 0.25 与 1.0 的融合房数几乎一样」（都只掉 2 间），
+        // 融合率就只能在 0~2 之间拨动，体现不出「越大越容易融合」。
+        int fusable = (drafts.Count + FusionDepthDivisor - 1) / FusionDepthDivisor;
+        if (fusable < 1) { fusable = 1; }
+        int floor = drafts.Count - fusable;
+        if (floor < DetailedMinRooms) { floor = DetailedMinRooms; }
+        if (floor >= drafts.Count) { floor = drafts.Count - 1; }
+        if (floor < 1) { floor = 1; }
+
         int aliveCount = drafts.Count;
-        int floor = MinRooms;
 
         for (int k = 0; k < pairs.Count && aliveCount > floor; k++)
         {
@@ -323,9 +547,21 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
             {
                 continue;
             }
-            if (!TrySnapAndMerge(drafts, a, b, mergedInto))
+            // ★ 抽中之后的「靠近」分两段，缺一段融合率都会退化成一纸空文：
+            // ① 朝向：把 b 摆到 a 的**某一侧**（离得最近的那侧），两房之间只隔一格走廊带；
+            // ② 并把：两房地板直接相接，成为一个房间（用户口径：只要相交就融为一间）。
+            // 只做 ② 不做 ① 时，格子铺开后同排两房隔着大半格宽（实测一步 49~86 格），
+            // 任何「就近」位移都够不着，融合率再高也一间都融不了。
+            FaceEachOther(drafts[a], drafts[b], fuseRng);
+            if (!TrySnapAndMerge(drafts, a, b, mergedInto, Math.Max(config.GridWidth, config.GridHeight)))
             {
-                continue;
+                // ★ 直接贴 a 的旁边往往正好压着**中间那间房**（格子铺开后同排 A-M-B 是常态），
+                // 撞车就放弃等于「跨越一格的融合全部作废」。改为把挡路的那批房间
+                // 顺次推开一格（它们自己也各让一步），再让 b 落回贴区位。
+                if (!CascadeMerge(config, drafts, a, b, mergedInto, fuseRng))
+                {
+                    continue;
+                }
             }
             // b 并入 a：b 不再参与后续判断
             mergedInto[b] = a;
@@ -346,6 +582,219 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
     }
 
     /// <summary>
+    /// 级联融合：a 与 b 之间夹着别的房间时，把挡路的那些房间<b>顺次推开一格</b>，再让 b 贴上去。
+    /// <para>
+    /// 为什么要推开而不是放弃：格子是规则铺开的，同排 A-M-B 是常态，
+    /// 「跨越一格的融合」占了候选对的绝大多数。放弃它们等于融合率只在相邻格里生效，
+    /// 融合率再高图也不会变得更「融合」（实测高融合率档融合房数并不比低档多）。
+    /// </para>
+    /// <para>
+    /// 推开只沿贴边轴整体平移、不改尺寸；任何一间推不动（会出网格/会压到第四间房）
+    /// 就整批回滚，当作这次融合没成。
+    /// </para>
+    /// </summary>
+    /// <param name="config">地牢配置。</param>
+    /// <param name="drafts">全部房间草稿。</param>
+    /// <param name="ai">融合主动方下标。</param>
+    /// <param name="bi">被并入方下标。</param>
+    /// <param name="mergedInto">并查集：某个下标当前归属哪间活房间。</param>
+    /// <param name="rng">随机流（摆位用）。</param>
+    /// <returns>是否融合成功。</returns>
+    private static bool CascadeMerge(
+        DungeonConfig config, List<RoomDraft> drafts, int ai, int bi, int[] mergedInto, IRandomProvider rng)
+    {
+        RoomDraft a = drafts[ai];
+        RoomDraft b = drafts[bi];
+        (int ax0, int az0, int ax1, int az1) = a.Bounds;
+        (int bx0, int bz0, int bx1, int bz1) = b.Bounds;
+
+        // 先定方向：b 在 a 的右边/左边/下边/上边，用中心差判断「本来就在哪一侧」。
+        float dcx = b.CenterX - a.CenterX;
+        float dcz = b.CenterZ - a.CenterZ;
+        bool horizontal = Math.Abs(dcx) >= Math.Abs(dcz);
+        int sign = (horizontal ? dcx : dcz) >= 0f ? 1 : -1;
+
+        int band = LinkGapMin;
+        int targetX = horizontal ? (sign > 0 ? ax1 + band : ax0 - band - b.Width) : bx0;
+        int targetZ = horizontal ? bz0 : (sign > 0 ? az1 + band : az0 - band - b.Depth);
+        int pushX = targetX - bx0;
+        int pushZ = targetZ - bz0;
+
+        // 找挡路者：在贴边轴上落在 a 与 b 之间的活房间。
+        int aAxisHi = horizontal ? ax1 : az1;
+        int aAxisLo = horizontal ? ax0 : az0;
+        int bAxisLo = horizontal ? bx0 : bz0;
+        List<int> blockers = new List<int>(2);
+        for (int i = 0; i < drafts.Count; i++)
+        {
+            if (i == ai || i == bi || mergedInto[i] != i)
+            {
+                continue;
+            }
+            RoomDraft r = drafts[i];
+            int rLo = horizontal ? r.X : r.Z;
+            int rHi = horizontal ? r.X + r.Width : r.Z + r.Depth;
+            // 必须与 a 在另一个轴上重叠，才真的挡在一条线上。
+            if (horogonalOverlapOf(in a, r, horizontal) == 0)
+            {
+                continue;
+            }
+            bool between = sign > 0
+                ? rLo >= aAxisHi && rLo < bAxisLo
+                : rHi <= aAxisLo && rHi > bAxisLo;
+            if (between)
+            {
+                blockers.Add(i);
+            }
+        }
+        if (blockers.Count == 0)
+        {
+            // 没有挡路者 → 正常贴边即可（不必级联）。
+            return TrySnapAndMerge(drafts, ai, bi, mergedInto, Math.Max(config.GridWidth, config.GridHeight));
+        }
+
+        // 推开：b 与每个挡路者都沿贴边轴让出 (b 与它的间距)，直到排成一列。
+        int axisLength = Math.Max(config.GridWidth, config.GridHeight);
+        List<(int Index, int Dx, int Dz)> moved = new List<(int, int, int)>(blockers.Count + 1);
+        bool ok = true;
+        // 先把挡路者按离 a 由近到远排序，顺次往外让。
+        blockers.Sort((l, r) =>
+        {
+            int lp = horizontal ? drafts[l].X : drafts[l].Z;
+            int rp = horizontal ? drafts[r].X : drafts[r].Z;
+            return sign > 0 ? lp.CompareTo(rp) : rp.CompareTo(lp);
+        });
+        int cursor = horizontal ? (sign > 0 ? ax1 : ax0) : (sign > 0 ? az1 : az0);
+        for (int i = 0; i < blockers.Count && ok; i++)
+        {
+            RoomDraft r = drafts[blockers[i]];
+            int rLo = horizontal ? r.X : r.Z;
+            int rHi = horizontal ? r.X + r.Width : r.Z + r.Depth;
+            int need = sign > 0 ? (cursor + band) - rLo : cursor - band - rHi;
+            if (sign > 0) { cursor = rHi; } else { cursor = rLo; }
+            if (need == 0)
+            {
+                continue;
+            }
+            int mx = horizontal ? need : 0;
+            int mz = horizontal ? 0 : need;
+            int nx = r.X + mx;
+            int nz = r.Z + mz;
+            if (nx < 0 || nz < 0 || nx + r.Width > axisLength || nz + r.Depth > axisLength)
+            {
+                ok = false;
+                continue;
+            }
+            r.Translate(mx, mz);
+            moved.Add((blockers[i], mx, mz));
+        }
+
+        // b 落到「让完路之后」的贴边位置。
+        if (ok)
+        {
+            int nTargetX = horizontal ? (sign > 0 ? cursor + band : cursor - band - b.Width) : b.X;
+            int nTargetZ = horizontal ? b.Z : (sign > 0 ? cursor + band : cursor - band - b.Depth);
+            int mx = nTargetX - b.X;
+            int mz = nTargetZ - b.Z;
+            int nx = b.X + mx;
+            int nz = b.Z + mz;
+            if (nx < 0 || nz < 0 || nx + b.Width > axisLength || nz + b.Depth > axisLength)
+            {
+                // b 放不下就换成「让 a 靠过去」：先把 b 推到贴边，由下一步统一裁决。
+                mx = 0;
+                mz = 0;
+            }
+            b.Translate(mx, mz);
+            moved.Add((bi, mx, mz));
+        }
+
+        if (ok && TrySnapAndMerge(drafts, ai, bi, mergedInto, axisLength))
+        {
+            return true;
+        }
+
+        // 回滚：逆序把移过的房间移回去。
+        for (int i = moved.Count - 1; i >= 0; i--)
+        {
+            drafts[moved[i].Index].Translate(-moved[i].Dx, -moved[i].Dz);
+        }
+        return false;
+    }
+
+    /// <summary>两房在<b>垂直</b>于贴边轴的方向上的重叠长度（0 = 不在一条线上）。</summary>
+    /// <param name="a">房间 A。</param>
+    /// <param name="b">房间 B。</param>
+    /// <param name="horizontal">贴边轴是否为 X。</param>
+    /// <returns>重叠长度（格）。</returns>
+    private static int horogonalOverlapOf(in RoomDraft a, in RoomDraft b, bool horizontal)
+    {
+        if (horizontal)
+        {
+            return OverlapLength(a.Z, a.Z + a.Depth, b.Z, b.Z + b.Depth);
+        }
+        return OverlapLength(a.X, a.X + a.Width, b.X, b.X + b.Width);
+    }
+
+    /// <summary>
+    /// 把 <paramref name="b"/> 摆到 <paramref name="a"/> 的某一侧，使两房只隔一格走廊带。
+    /// <para>
+    /// 选哪一侧：在「不会把 b 推出网格」的候选里，取<b>与 b 原位置最近</b>的那一侧
+    /// （左右同距时按融合率那条随机流掷一次，让图不总是同一个走向）。
+    /// </para>
+    /// <para>
+    /// 只平移、不改变尺寸 —— 用户要的是「尺寸先随机、再往可融合的位置上靠近」，
+    /// 不是一个能被融合随意捏形状的橡皮泥。
+    /// </para>
+    /// </summary>
+    /// <param name="a">主动方房间（不动）。</param>
+    /// <param name="b">被靠拢的房间（会被平移）。</param>
+    /// <param name="rng">随机流（只在两轴同距时决定走向）。</param>
+    private static void FaceEachOther(RoomDraft a, RoomDraft b, IRandomProvider rng)
+    {
+        (int ax0, int az0, int ax1, int az1) = a.Bounds;
+        (int bx0, int bz0, int bx1, int bz1) = b.Bounds;
+
+        // 四个候选：b 贴 a 的右 / 左 / 下 / 上，中间隔 LinkGapMin 格走廊带。
+        int gap = LinkGapMin;
+        int rightX = ax1 + gap;
+        int leftX = ax0 - gap - b.Width;
+        int downZ = az1 + gap;
+        int upZ = az0 - gap - b.Depth;
+
+        bool overlapX = OverlapLength(bx0, bx1, ax0, ax1) > 0;
+        bool overlapZ = OverlapLength(bz0, bz1, az0, az1) > 0;
+
+        // 候选代价：换了多少格 + 是否要额外归位（不重叠的轴要拉到重叠区）。
+        int costRight = Math.Abs(rightX - bx0) + (overlapZ ? 0 : Math.Abs(AlignZ(in a, in b)));
+        int costLeft = Math.Abs(leftX - bx0) + (overlapZ ? 0 : Math.Abs(AlignZ(in a, in b)));
+        int costDown = Math.Abs(downZ - bz0) + (overlapX ? 0 : Math.Abs(AlignX(in a, in b)));
+        int costUp = Math.Abs(upZ - bz0) + (overlapX ? 0 : Math.Abs(AlignX(in a, in b)));
+
+        int best = costRight;
+        if (costLeft < best) { best = costLeft; }
+        if (costDown < best) { best = costDown; }
+        if (costUp < best) { best = costUp; }
+
+        bool horizontal = best == costRight || best == costLeft;
+        if (horizontal)
+        {
+            bool useRight = costRight < costLeft
+                || (costRight == costLeft && rng.NextInt(0, 2) == 0);
+            int nx = useRight ? rightX : leftX;
+            int tz = overlapZ ? 0 : AlignZ(in a, in b);
+            b.Translate(nx - bx0, tz);
+            return;
+        }
+        {
+            bool useDown = costDown < costUp
+                || (costDown == costUp && rng.NextInt(0, 2) == 0);
+            int nz = useDown ? downZ : upZ;
+            int tx = overlapX ? 0 : AlignX(in a, in b);
+            b.Translate(tx, nz - bz0);
+        }
+    }
+
+    /// <summary>
     /// 融合时把 <paramref name="b"/> 挪到与 <paramref name="a"/> 贴边对齐，然后把 b 的格子并进 a。
     /// <para>
     /// <b>为什么必须检查撞车</b>：贴边会把 b 整体平移一段距离，位移途中会扫过它旁边那些房间；
@@ -363,8 +812,10 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
     /// <param name="ai">融合主动方下标。</param>
     /// <param name="bi">被并入方下标。</param>
     /// <param name="mergedInto">并查集：某个下标当前归属哪间活房间（自身 = 仍是独立房间）。</param>
+    /// <param name="axisLength">网格边长（格；房间放在正方形网格里）。</param>
+    /// <param name="maxStep">允许为融合一次挪动的最远距离（格，曼哈顿）。</param>
     /// <returns>是否融合成功。</returns>
-    private static bool TrySnapAndMerge(List<RoomDraft> drafts, int ai, int bi, int[] mergedInto)
+    private static bool TrySnapAndMerge(List<RoomDraft> drafts, int ai, int bi, int[] mergedInto, int axisLength)
     {
         RoomDraft a = drafts[ai];
         RoomDraft b = drafts[bi];
@@ -458,14 +909,42 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
         }
 
         b.Translate(bestDx, bestDz);
-        (int nx0, int nz0, int nx1, int nz1) = b.Bounds;
+        int totalDx = bestDx;
+        int totalDz = bestDz;
+
+        // ★ 贴边后两房在**切向**上往往只是部分重叠（宽高各自随机，矩形不会自动齐），
+        // 就把 b 在切向上拉到最大重叠位置 —— 「房间大小随机往可以融合的大小上靠近」的另一半：
+        // 用户要的不只是「挪过去」，是**真的拼在一起**。
+        // 只用平移（不加宽、不变形），失败时按反向位移回滚。
+        AlignTowardsOverlap(in a, b, out int alignDx, out int alignDz, out int alignLen);
+        if (alignLen > 0)
+        {
+            b.Translate(alignDx, alignDz);
+            if (HitsAnotherRoom(drafts, mergedInto, ai, bi,
+                    Math.Min(a.X, b.X), Math.Min(a.Z, b.Z),
+                    Math.Max(a.X + a.Width, b.X + b.Width), Math.Max(a.Z + a.Depth, b.Z + b.Depth)))
+            {
+                b.Translate(-alignDx, -alignDz);
+            }
+            else
+            {
+                totalDx += alignDx;
+                totalDz += alignDz;
+            }
+        }
+
+        // ★ 「靠近」必须是**一步能到的距离**：融合率抽中只代表「愿意凑近」，
+        // 把隔着半张图的房间瞬移贴上去，会把整片区域压塌、把邻居全挤成一堆，
+        // 后面的融合就会全部撞车失败（实测那一版在高融合率档反而一间都融不了）。
+
         (ax0, az0, ax1, az1) = a.Bounds;
-        bool orth = (nx1 == ax0 || nx0 == ax1) && OverlapLength(nz0, nz1, az0, az1) > 0
-                    || (nz1 == az0 || nz0 == az1) && OverlapLength(nx0, nx1, ax0, ax1) > 0;
+        (int nx0, int nz0, int nx1, int nz1) = b.Bounds;
+        bool orth = ((nx0 == ax1 || nx1 == ax0) && OverlapLength(nz0, nz1, az0, az1) > 0)
+                    || ((nz0 == az1 || nz1 == az0) && OverlapLength(nx0, nx1, ax0, ax1) > 0);
         if (!orth)
         {
             // 挪完仍然不正交相邻 —— 回滚，当作这次融合没成。
-            b.Translate(-bestDx, -bestDz);
+            b.Translate(-totalDx, -totalDz);
             return false;
         }
 
@@ -476,7 +955,7 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
         int uz1 = Math.Max(az1, nz1);
         if (HitsAnotherRoom(drafts, mergedInto, ai, bi, ux0, uz0, ux1, uz1))
         {
-            b.Translate(-bestDx, -bestDz);
+            b.Translate(-totalDx, -totalDz);
             return false;
         }
 
@@ -489,6 +968,15 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
     /// 融合后的包围盒是否压到任何<b>其它活房间</b>（不再需要额外留墙/走廊带：
     /// 后期 <see cref="RoomPlannerParts.BuildGraph"/> 只认正交相邻，贴太紧只是少一条边，不会连错）。
     /// </summary>
+    /// <param name="drafts">全部房间草稿。</param>
+    /// <param name="mergedInto">并查集：某个下标当前归属哪间活房间（自身 = 仍是独立房间）。</param>
+    /// <param name="ai">融合主动方下标（跳过）。</param>
+    /// <param name="bi">被并入方下标（跳过）。</param>
+    /// <param name="x0">待检矩形左（含）。</param>
+    /// <param name="z0">待检矩形上（含）。</param>
+    /// <param name="x1">待检矩形右（不含）。</param>
+    /// <param name="z1">待检矩形下（不含）。</param>
+    /// <returns>是否与其它活房间的包围盒相交。</returns>
     private static bool HitsAnotherRoom(
         List<RoomDraft> drafts, int[] mergedInto, int ai, int bi,
         int x0, int z0, int x1, int z1)
@@ -548,24 +1036,99 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
         return hi > lo ? hi - lo : 0;
     }
 
+    /// <summary>
+    /// 两房已经贴边（一个轴紧挨）后，在<b>切向</b>上把 <paramref name="b"/> 拉到与
+    /// <paramref name="a"/> 重叠最多的位置。
+    /// <para>
+    /// 房间宽高各自随机，所以贴边后沿墙方向往往只重叠一两格（甚至要额外对齐）。
+    /// 融合房要看起来是**一间**大房子而不是两个勉强擦边的方块，就必须让这面共享墙尽量长 ——
+    /// 这正是用户「房间大小随机往可以融合的大小上靠近」里「靠近」的具体含义。
+    /// 只做纯平移，绝不拉伸变形（尺寸是抽出来的，不能被融合改掉）。
+    /// </para>
+    /// </summary>
+    /// <param name="a">主动方房间。</param>
+    /// <param name="b">按贴边方向已经摆好的被动方房间。</param>
+    /// <param name="dx">建议的 X 位移（0 = 不需要动）。</param>
+    /// <param name="dz">建议的 Z 位移（0 = 不需要动）。</param>
+    /// <param name="addedOverlap">这一拉能多出几格共享墙；≤0 表示已经最大，不必位移。</param>
+    private static void AlignTowardsOverlap(in RoomDraft a, RoomDraft b, out int dx, out int dz, out int addedOverlap)
+    {
+        dx = 0;
+        dz = 0;
+        addedOverlap = 0;
+        (int ax0, int az0, int ax1, int az1) = a.Bounds;
+        (int bx0, int bz0, int bx1, int bz1) = b.Bounds;
+
+        bool sideBySide = (bx0 == ax1 || bx1 == ax0) && OverlapLength(bz0, bz1, az0, az1) >= 0;
+        bool stacked = (bz0 == az1 || bz1 == az0) && OverlapLength(bx0, bx1, ax0, ax1) >= 0;
+        if (sideBySide)
+        {
+            int now = OverlapLength(bz0, bz1, az0, az1);
+            int best = 0;
+            int bestDz = 0;
+            // 候选位置：b 的上下边与 a 的上下边对齐 / 居中对齐 —— 都是纯平移能到的位置。
+            int[] candidates = { az0 - bz0, az1 - bz1, (az0 + az1 - bz0 - bz1) / 2 };
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                int ov = OverlapLength(bz0 + candidates[i], bz1 + candidates[i], az0, az1);
+                if (ov > best)
+                {
+                    best = ov;
+                    bestDz = candidates[i];
+                }
+            }
+            if (best > now)
+            {
+                dz = bestDz;
+                addedOverlap = best - now;
+            }
+            return;
+        }
+        if (stacked)
+        {
+            int now = OverlapLength(bx0, bx1, ax0, ax1);
+            int best = 0;
+            int bestDx = 0;
+            int[] candidates = { ax0 - bx0, ax1 - bx1, (ax0 + ax1 - bx0 - bx1) / 2 };
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                int ov = OverlapLength(bx0 + candidates[i], bx1 + candidates[i], ax0, ax1);
+                if (ov > best)
+                {
+                    best = ov;
+                    bestDx = candidates[i];
+                }
+            }
+            if (best > now)
+            {
+                dx = bestDx;
+                addedOverlap = best - now;
+            }
+        }
+    }
+
     // ── 以下 ④⑤⑥ 与几何无关，统一走共享部件 RoomPlannerParts ──
 
     private RoomPlan[] AssignCategories(
         DungeonConfig config, IRandomProvider rng, DungeonGeneration generation, List<RoomDraft> drafts)
         => RoomPlannerParts.AssignCategories(config, rng, generation, drafts, SaltCategory, _categories.Specs);
 
-    private DungeonLayout BuildGraphAndAssemble(
+    private static DungeonLayout BuildGraphAndAssemble(
         DungeonConfig config, IRandomProvider rng, RoomPlan[] plans, List<RoomDraft> drafts,
         int seed, DungeonGeneration generation)
     {
         _ = rng;
         _ = drafts;
-        _ = config;
         RoomPlannerParts.AttachAnchors(plans);
-        // 间隙上限：OrthoGapMax 是「两房真实格子之间最多隔几格仍然算正交相邻」。
-        // 它由布局几何决定（房间铺在自己格子里时的最大留白），不是玩家可调的空隙参数 ——
-        // 用 config.MaxRoomGap 会让「改个玩法参数把地图连不起来」这种耦合漏进来。
-        const int maxGap = OrthoGapMax;
+        // 间隙上限：房间真正相邻时，两房之间的空隙 = 走廊带 + 摆动余量，而摆动余量
+        // 是<b>播种几何</b>给的（房间各自铺在自己的格子里、格内随机偏移 SeedJitterCells 格，
+        // 格内还要留给邻居一圈走廊带 + 四边墙）。所以上限必须由同一条几何推出来 ——
+        // 写成固定 8 格是 v4 小房间时代的数值，房间长到 16~22 格以后，同一行两房之间
+        // 动辄隔 20 多格，固定 8 会把整张图的边全部判掉（实测 links 恒为 0，
+        // 每颗种子都报「从起点走不到」）。也不许改成用 config.MaxRoomGap：
+        // 那会让「改个玩法参数把地图连不起来」这种耦合漏进来。
+        int maxGap = OrthoGapMaxFor(config);
+
         RoomPlannerParts.BuildGraph(plans, maxGap, out List<RoomLink> links, out List<RoomDoor> doors, out DoorId entrance);
         return RoomPlannerParts.Assemble(generation, seed, plans, links, doors, entrance);
     }

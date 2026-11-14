@@ -194,6 +194,12 @@ internal static class Program
 
         /// <summary>实际占地不是规整矩形的房间数（= 融合派出生的并集形状）。</summary>
         public int FusedRooms { get; set; }
+
+        /// <summary>含墙占地（地板边长 + 两侧各一圈墙）的直方图（键 = 格数）。</summary>
+        public Dictionary<int, int> FootprintSides { get; } = new Dictionary<int, int>();
+
+        /// <summary>刚好是「地板 10×10 → 占地 12×12」的房间数（用户 2026-11-14 点名的那条算术）。</summary>
+        public int TenByTenChecked { get; set; }
     }
 
     private static RunResult Run(int seeds)
@@ -257,6 +263,21 @@ internal static class Program
                     {
                         result.FusedRooms++;
                     }
+                }
+
+                // 用户 2026-11-14：「10x10 的房间实际显示应该是 12x12，上下左右各多 1 行墙」。
+                // 这里统计**理论占地**（地板宽 + 两侧各 RoomWallRingCells 格墙），
+                // 与 MapCheck 的逐格墙圈体检互为印证：一个验算术，一个验地图上真的有墙。
+                int ring = DungeonConfig.RoomWallRingCells;
+                int footprintW = w + (ring * 2);
+                int footprintD = d + (ring * 2);
+                result.FootprintSides.TryGetValue(footprintW, out int pw);
+                result.FootprintSides[footprintW] = pw + 1;
+                result.FootprintSides.TryGetValue(footprintD, out int pd);
+                result.FootprintSides[footprintD] = pd + 1;
+                if (w == 10 && d == 10 && footprintW == 12 && footprintD == 12)
+                {
+                    result.TenByTenChecked++;
                 }
             }
 
@@ -609,12 +630,14 @@ internal static class Program
     /// </summary>
     private static DungeonConfig DungeonOptionsDefaults() => new DungeonConfig
     {
-        // 以下逐项对应 DungeonOptions 的 *Default 常量
-        GridWidth = 24,
-        GridHeight = 24,
-        RoomSide = 4,
-        RoomSideMin = 4,
-        RoomSideMax = 8,
+        // 以下逐项对应 DungeonOptions 的 *Default 常量。
+        // ★ 2026-11-14 起房间下限是 RoomSideFloor = 10（加四周各一圈墙 = 12×12 占地），
+        //   旧的 24×24 场景连一间最小房间都塞不下，必须与面板默认（SceneSize 96）同步。
+        GridWidth = 96,
+        GridHeight = 96,
+        RoomSide = 10,
+        RoomSideMin = 10,
+        RoomSideMax = 14,
         // 与 DungeonOptions.FuseChanceDefault（0.5）对齐（见 BuildConfig 的同款注释）。
         // 单测/探针可用 --fuse 覆盖，用于证明「融合率越大，融合越多」。
         FuseChance = FuseChanceOverride ?? 0.5f,
@@ -639,14 +662,16 @@ internal static class Program
 
     private static DungeonConfig BuildConfig() => new DungeonConfig
     {
-        GridWidth = 40,
-        GridHeight = 40,
-        RoomSide = 4,
-        // 与 DungeonOptions 的 RoomSideMin/Max 默认值（4..8）对齐。
+        // 与面板默认（DungeonMap2DPanel.SliderRanges.SceneSize 默认 96）对齐。
+        // 房间下限是 RoomSideFloor = 10，加四周各一圈墙后最小占地 12×12，40×40 一间最小房都摆不下 12 间。
+        GridWidth = 96,
+        GridHeight = 96,
+        RoomSide = 10,
+        // 与 DungeonOptions 的 RoomSideMin/Max 默认值对齐（自由尺寸：单间 10..14 格）。
         // 之前这里没写，导致 EffectiveRoomSideMin == EffectiveRoomSideMax == RoomSide == 4：
         // 每间房都被夹成 4×4 正方形，且大房间根本不在可抽范围里，融合率再高也抽不出可融合的尺寸。
-        RoomSideMin = 4,
-        RoomSideMax = 8,
+        RoomSideMin = 10,
+        RoomSideMax = 14,
         // 与 DungeonOptions.FuseChanceDefault（0.5）对齐。
         // 之前这里没写 → DungeonConfig.FuseChance 取默认 0 → 规划器里「融合率 0 = 不融合」，
         // 于是「融合房间机制」在整条工具链上一次都没被触发过，报告里也看不出来。
@@ -797,6 +822,16 @@ internal static class Program
         sb.AppendLine("| 不同边长的种数 | " + Int(r.SideSizes.Count) + " |");
         sb.AppendLine("| 宽 ≠ 高的房间数 | " + Int(r.NonSquareRooms) + " |");
         sb.AppendLine("| 融合房数（实际格 ≠ 包围盒矩形） | " + Int(r.FusedRooms) + " |");
+        sb.AppendLine("| 地板 10×10 → 占地 12×12 的房间数（上下左右各一圈墙） | " + Int(r.TenByTenChecked) + " |");
+        sb.AppendLine();
+        sb.AppendLine("### 含墙占地（地板边长 + 两侧各 " + Int(DungeonConfig.RoomWallRingCells) + " 格墙）");
+        sb.AppendLine();
+        sb.AppendLine("| 占地边长 | 次数 |");
+        sb.AppendLine("|---|---|");
+        foreach (KeyValuePair<int, int> kv in SortedInt(r.FootprintSides))
+        {
+            sb.AppendLine("| " + Int(kv.Key) + " | " + Int(kv.Value) + " |");
+        }
         sb.AppendLine();
 
         sb.AppendLine("## 房间类别分布");

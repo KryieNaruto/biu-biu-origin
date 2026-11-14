@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v37  最后更新: 2026-11-13（**§30 自由尺寸房间 + 融合率驱动靠拢：v4 重写**：用户打回 v3「怎么都是方方正正的正方形，没有那种随机性。我想要的是自由大小，这样才有概率触发融合房间机制」，并给出机制口径「房间大小随机，融合率随机，如果融合率抽到了融合，则房间大小随机往可以融合的大小上靠近」。**去掉宏格**：每间房独立抽宽抽高（不要求正方形）、正交相邻直接判定、MST 连边；融合改为「按 FuseChance 掷骰 → 抽中就把房间平移贴边 → 格子并集（L 形自然长出来）」。挖出四个真缺陷：① 工具的 BuildConfig 没写 RoomSideMin/Max → 每间房恒为 4×4，且漏写 FuseChance → **融合一次都没触发过**（报告里没有指标，看不出来）；② DungeonOptions 的 RoomSideMin/Max 忘了绑默认值；③ MST 度数 ≤ 4 **不足以保证每面墙一个门**（L 形房同一罗盘方向可能有两个凹口邻居）→ Kruskal 加 wallTaken 方向约束；④ 贴边平移会撞第三间房 → 加并集包围盒冲突检查 + 连通性门限 + 重试后期收窄融合率。删除 v3 的 PointRoomDungeonPlanner.cs / RectMacroGrid.cs。验收 200 种子 **200/200**、不同边长 34 种、宽≠高 1018/1124、融合房 669；测试 560/560；守卫 errors=0）
+> 状态: v38  最后更新: 2026-11-14（**§30.6 面板只留两个变量 · 房间下限 10 · 墙圈计入尺寸**：用户三条要求「右侧可变量太多了，全部改成随机无法拖动；场景大小可以设置；房间大小也是随机的吗？」「房间最小就是10格子」「如果生成是10x10的房间，实际显示计算应该加入墙壁，变成12x12，上下左右各多出1行作为墙壁」。① 面板只剩**场景大小（96）**与**融合率（50%）**两个滑条，其余全部由 `RollParams` 掷骰；② `RoomSideFloor = 10`，融合率同时抬下限与上限（10→16 / 14→22），实测融合房数 0→40/40；③ 墙圈是**结构性的**（画布先填墙、只挖 `room.Cells`），实测 `--fuse 0` 档「地板 10×10 → 占地 12×12 的房间数 = 24」、占地边长从 12 起；④ 新增验收指标「每个房间四周恰好一圈墙」（逐房间逐格八方向），200 种子 **漏墙样本 0/200、占地圈非墙 0/1523**；⑤ `tools/dungeon_check` 默认配置同步到 96×96，否则量的是装不下最小房间的老场景 ...[+299 chars]... 材料：`FreeSizeRoomDungeonPlanner.cs` / `DungeonConfig.cs` / `DungeonMap2DPanel.cs` / `tools/dungeon_check/**`）：用户打回 v3「怎么都是方方正正的正方形，没有那种随机性。我想要的是自由大小，这样才有概率触发融合房间机制」，并给出机制口径「房间大小随机，融合率随机，如果融合率抽到了融合，则房间大小随机往可以融合的大小上靠近」。**去掉宏格**：每间房独立抽宽抽高（不要求正方形）、正交相邻直接判定、MST 连边；融合改为「按 FuseChance 掷骰 → 抽中就把房间平移贴边 → 格子并集（L 形自然长出来）」。挖出四个真缺陷：① 工具的 BuildConfig 没写 RoomSideMin/Max → 每间房恒为 4×4，且漏写 FuseChance → **融合一次都没触发过**（报告里没有指标，看不出来）；② DungeonOptions 的 RoomSideMin/Max 忘了绑默认值；③ MST 度数 ≤ 4 **不足以保证每面墙一个门**（L 形房同一罗盘方向可能有两个凹口邻居）→ Kruskal 加 wallTaken 方向约束；④ 贴边平移会撞第三间房 → 加并集包围盒冲突检查 + 连通性门限 + 重试后期收窄融合率。删除 v3 的 PointRoomDungeonPlanner.cs / RectMacroGrid.cs。验收 200 种子 **200/200**、不同边长 34 种、宽≠高 1018/1124、融合房 669；测试 560/560；守卫 errors=0）
+> 上一版: v37  最后更新: 2026-11-13（**§30 自由尺寸房间 + 融合率驱动靠拢：v4 重写**：用户打回 v3「怎么都是方方正正的正方形，没有那种随机性。我想要的是自由大小，这样才有概率触发融合房间机制」，并给出机制口径「房间大小随机，融合率随机，如果融合率抽到了融合，则房间大小随机往可以融合的大小上靠近」。**去掉宏格**：每间房独立抽宽抽高（不要求正方形）、正交相邻直接判定、MST 连边；融合改为「按 FuseChance 掷骰 → 抽中就把房间平移贴边 → 格子并集（L 形自然长出来）」。材料：`FreeSizeRoomDungeonPlanner.cs` / `RoomDraft.cs` / `RoomPlannerParts.cs` / `DungeonLayout.cs` / `DungeonMapBuilder.cs` / `RectMacroGrid.cs`。验收 200 种子 **200/200**、不同边长 34 种、宽≠高 1018/1124、融合房 669；测试 560/560；守卫 errors=0）
 > 上一版: v35  最后更新: 2026-11-12（**§28 点房间地牢生成（SDF 并集 + 六步流程）：推翻 v1 全部房间算法重写**：用户判定上一版「完全失败」，钦定六步（随机房中心 → 随机房大小并外圈补墙 → 中心距 < 两边长之和 + 2 即融合 → 随机房间属性 → 随机奖励物件 → 就近连边、门开在墙中间）。三条澄清把设计从「矩形 + 生长期」整体换掉：① **形状走 SDF**（`SdfKind.Box/Ellipse`，并集 = `min`，融合 = 追加 primitive + `RecomputeBounds` + `Rasterize`），以后加形状只加一个 `SdfKind`；② **融合率控制「靠多近」而不是「融不融」**（相交必融，`RequiredClearance = round((1-fuse)*4)`）；③ **门取 SDF 边界上离目标房最近的点**（`RoomDoor.Cell` + `NearestBoundaryCell`）。**挖出并结清四类事故**：`Bounds` 是**半开区间**（`x1-x0`，写成 `+1` 会让面积/融合判据恒假且零报错）、**包围盒 ≠ 真实形状**（一律按 `room.Cells` 走，新增 `DistanceToRoom`）、**死角判据度数语义不一致**（`IsWalkable` 而非 `!= Wall`）、**重连种子取错**（改为全场单遍、以起点房中心为种子）。**布局合法 ≠ 地图可玩**——`Plan()` 内建 `Build()` + `Inspect()` 门禁，任何问题换随机分叉重试。**隐藏房退化为普通房间**，`CheckHiddenIsolation` 降为休眠诊断并移出 `Validate`。v1 `BranchDungeonPlanner`（2105 行）**删除**。验收：build 0/0、测试 **560/560**、`dungeon_check` 200 种子全部断言通过、5 档融合率 × 80 种子 = 400 图 `plan fail = 0 / map problems = 0`、守卫 `errors=0`）
 > 上一版: v34  最后更新: 2026-11-12（**§14.8.1b 2D 房间独立封闭 + 贴紧概率融合**：用户否定上一版「共享一道墙」方案，改为元气骑士式「每个房间独立封闭」，并新增贴紧融合——「如果紧贴，就融合房间，可以多个房间融合」。① 墙环含四角（`0<dx<2 && 0<dz<2`），画布初始全 `Wall`、`margin` 硬下限 `WallRingCells=1`；② **间隙 0 的语义是「合并」不是「贴住」**，`N=1/2` 拓扑上无法铺通道（`N=3` 最小可行），`MinOpenGapCells=3` 为硬门，`MinRoomGap` 默认 3 / `MaxRoomGap` 4；③ 生长期 `TryFuseGeometry` 以「并集面积 == 面积和（无洞）」为唯一合法性条件，`Draft.AddFused` 原位替换、`Count` 不增长；④ **一轮静默失效**：面积判据按闭区间写 `w=x1-x0+1`，而 `Bounds` 是半开区间 → 面积判据恒假、融合永不发生且零报错，改为 `w=x1-x0` 后立刻出现 `8x4`/`4x8` 巨房间；⑤ 顺带修 `CarveWalk` 丢中段挖开（走廊格 4404→46、连通性全挂）与 owner 感知。验收：150 种子 → 房间 1213 / **融合巨房间 70** / 四项几何检查全 0 / 失败种子 0；测试 **560/560**，守卫 `errors=0`）
 > 上一版: v33  最后更新: 2026-11-12（**§24.12.9 上下拖方向颠倒 + 「轴对 ≠ 方向对」**：修完转轴后用户立刻报「上下旋转颠倒了」。根因是 `dPitchRad` 的符号——本工程 `FromQuat` 是标准右手矩阵，但 `TransformPoint` 走**行向量 `v*M`**（等价转置），净效果与四元数名义方向相反，所以「绕 +X 转正角」在屏幕上倒向与直觉相反。**`[DragAxis]` 没抓到是因为 `axisGapDeg()` 对点积取了 `abs()`——只判轴、不判转向，轴对方向反照样全绿**。现增加方向判据：往下拖 `up.z` 必须为正（实测 `down.z=+0.7660 up.z=-0.7660`）。**过程记**：我第一次用手写 Python 探针"验证"了错误符号，因为探针的 `TransformPoint` 写成 `M*v` 转置形式、与工程 `v*M` 不一致——**照自己以为的公式复刻只会得到自己想要的答案**；定案靠逐行精确复刻 `math3d.h` 后重算。`--selftest-camera` **8/8** `CODE=0`，全套 `CODE=0`）
@@ -2414,6 +2415,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-14 | v38 | **面板只留两个变量 · 房间下限 10 格 · 墙圈计入尺寸（§30.6）** | 用户三条要求：「右侧可变量太多了，全部改成随机无法拖动。场景大小可以设置。房间大小我不是说也是随机吗？而且核心的融合率也没有体现出来」「房间最小就是10格子」「如果生成是10x10的房间，那么实际显示计算应该加入墙壁，变成12x12，上下左右各多出1行作为墙壁」。① **面板只剩两个滑条**：场景大小（48..160，默认 **96**）与融合率（0..100%，默认 50%）；房间数/尺寸/特殊房全部由 `RollParams(seed)` 掷骰，种子 = `(sceneSize*73856093) ^ (fusePct*19349663)`。② **`RoomSideFloor = 10`**（单间地板边长下限），**融合率同时抬下限与上限**：`GrowthCells(f) = round(f*6)`，`Min = 10 + G`、`Max = max(14, Min) + G` → 融合率 0/0.25/0.5/0.75/1 对应抽签区间 10..14 / 12..16 / 13..17 / 15..20 / 16..22；实测融合房数 0 → **40/40 种子全有融合**。③ **墙圈是结构性的**：画布先整张填 `Wall`、再只挖 `room.Cells` 成 `Floor`，播种容量按 `footprint = 地板 + RoomWallRingCells*2` 算 —— 所以 10×10 地板真的占 12×12。`--fuse 0` 档报告直接写出「地板 10×10 → 占地 12×12 的房间数 = **24**」，占地边长直方图从 **12** 起。④ **新增验收指标「每个房间四周恰好一圈墙」**（`MapCheck.CountWallRingViolations`）：逐房间逐格八方向探邻居，墙/障碍放行、门/秘道/走廊视为墙上开口放行、同房间地板放行、**其它房间的地板才算漏墙**；斜角单独豁免（SDF 凸角必然斜对）。配套 `MeasureFootprints` 直接在地图上量「地板包围盒 + 一圈墙」的占地。**实测**：`dungeon_check --seeds 200 --map` → 连通性 0/200 不合格、**漏墙样本 0/200、漏墙格 0、占地圈非墙 0/1523**；`ladder`（96/128 × 5 档 × 40 种子）10 格全绿 `planFail=0`。⑤ **工具默认配置同步**：`tools/dungeon_check` 的 `DungeonOptionsDefaults`/`BuildConfig` 从 24×24 / 40×40 改到 **96×96 / 房间 10..14** —— 旧的 24×24 连一间 12×12 的占地都放不下，工具全绿也不代表实机能开。**两处「拿错口径」的教训**：`RoomSalt` 存的是**布局数组下标**而非 `room.Id.Slot`（融合会把草稿从数组里删掉，两者此后不再相等），用槽位号比会把自家地板判成别人的（200/200 全红）；走廊是「墙上的洞」而不是漏光，第一版把它算进漏墙导致每条走廊转角都报错 | `scripts/spawn/rooms/DungeonConfig.cs`、`scripts/spawn/rooms/FreeSizeRoomDungeonPlanner.cs`、`scripts/host/debug/DungeonMap2DPanel.cs`、`tools/dungeon_check/MapCheck.cs`、`tools/dungeon_check/Program.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v33 | **2D 房间独立封闭 + 贴紧概率融合：间隙下限 3 → 0，0 即融合（§14.8.1b，取代 §14.8.1）** | 用户否定「共享一道墙」方案（原话：「没必要共用一道墙了，类似元气骑士的地牢，每个房间都是独立固定的房间，有墙壁围起来……如果紧贴，就融合房间，可以多个房间融合」）。① **墙环含四角**：`InRoomZocOf` 判据 `0<dx<2 && 0<dz<2`，画布初始全 `Wall`、只刷房间本体，墙角天然被包住；`margin` 硬下限 `WallRingCells=1`。② **间隙 0 的语义是「合并」不是「贴住」**：`N=1/2` 拓扑上不可能铺通道（`N=3` 才是最小可行值，因 `A地板→①A墙环→②邻房墙环→B地板`），故 `MinOpenGapCells=3` 为硬门、`HasTooNarrowGap` 在出口拒绝；`MinRoomGap` 默认 **3** / `MaxRoomGap` **4**。③ **生长期融合** `TryFuseGeometry`：两矩形并集面积 == 各自面积之和（无洞）才融合，`Draft.AddFused` 原位替换、**`Count` 不增长**。④ **一轮静默失效**：面积判据曾按闭区间写 `w=x1-x0+1`，而 `Bounds` 是半开区间 → `w*d > 面积和` 恒成立，**融合永远不发生且零报错**（实测 `area=40 sum=32`），改成 `w=x1-x0` 后立刻出现 `8x4`/`4x8` 巨房间；同一口径错误在本模块已踩第二次。⑤ **顺带修两个真缺陷**：`CarveWalk` 的 `if(!InRoomZoc(...)) return;` 让走廊中段从不被挖开（走廊格 4404→46、`AllRoomsReachable` 判几乎所有布局不连通）；`CarveWalk` 补回 owner 感知。**验收**：150 种子 × 24×24、间隙 3~4 → 房间 1213 / **融合巨房间 70** / 走廊 4331 / 墙洞 0 / 过窄 0 / 秘密错位 0 / 地图问题 0 / 失败种子 **0**；`dotnet test` **560/560**；build 0 错；守卫 `errors=0`。清理 `IsDoorHoleOf`/`RoomClearance`/`IsInsideRoom` 死代码，`DoorHole`/`FindOutsidePath` 收回 `private` | `scripts/spawn/rooms/BranchDungeonPlanner.cs`、`scripts/spawn/rooms/DungeonMapBuilder.cs`、`scripts/host/DungeonOptions.cs`、`tools/dungeon_check/Program.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v31 | **2D 房间被墙包住：共享边 = 一道墙 + 一个门洞（§14.8.1）** | 用户报「每个房间不是全封闭的，灰色的墙理论上应该包住整个房间」。**根因不是没画墙，是墙被通道替换**：DungeonMapBuilder 第 2 步对每条链路 FillLine(..., Corridor)，而 TryLinkSegment 取的正是「两房共享墙那一列/行」（`direction == East ? ax1 : ax0`），于是整条共享边被刷成 `Corridor` 色 `(0.62,0.63,0.66)`（比 `Wall` 的 `(0.13,0.14,0.17)` 亮，读作「浅灰的墙」）——**8 格通道 ` , ` + 1 格门 `+`，没有一格是墙**。`Corridor` 的注释（「门外的缓冲格，两房共存这一行」）说明设计意图一直是共享一道墙，实现从未做到。**修复按用户裁定**（「规划阶段允许房间贴边；没贴边的地方要有墙；贴边共用一个墙即可」）：① 第 2 步**整段删掉**，画布初填的 `Wall` 保留 → 两房共享那道墙；② 门照旧写 `Door`（门就是墙上的开口，本身可走）；③ 新增 `SealLinkGaps` 只在门**没落在墙线上**时才补**一格**门洞（`onlyIfWall: true`），正常贴边布局补 0 格。**实测（7 种子）**：非秘密链路共享边上的非墙格 **95/95 条从「整条」降到 0 格**；地图 `Corridor` 格数每种子数百 → **0**；`DungeonMapCheck.Inspect` 问题数 7/7 **仍为 0**（连通性没被墙打断，门格 22~38）。**测量口径的坑（如实记录）**：按「房间外一圈必须是 Wall」量出 1000 个「洞」全是**误报** —— 贴边那段外围是**邻居房间自己的地板**（如 R0 宽 12 / R1 宽 10，R1 覆盖的格 `roomSalt==0`），符合「贴边共用一道墙」；另 `ToArt()` 输出的是**房型符号** `c $ h B` 而非 `. , #`，看字符画别把 `c` 当走廊。**范围**：只改 2D 栅格化，3D 铺砖层与玩法寻路未动 | `scripts/spawn/rooms/DungeonMapBuilder.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-12 | v32 | **调试自由漫游摄像机（§27）+ 生成物接线全通** | 用户要「Debug 摄像机，启用后自由漫游」，同时报地牢调试场景启动即炸。① **启动报错根治**：`CharacterContentSet.BuildFromGenerated` 只读前 4 张表，`Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 五张**从未被读**、也从不调 `Assemblies.Resolve`，于是 `CharacterSession` 查 `test_hero` 得到「已解析的变体：〈尚未解析〉」。补齐五张表的填充与收尾 `Resolve`，并把「技能包必须在 Flush 之前按 builder 查表」这条前提放宽。② **`SkillId` 段位解码写错**：`1401` 被算成 slot 4（应 5）。`1000 + slot·100 + serial` 里百位是**零基**段号，且 `offset/100` 对 `1001` 得 0 是地板除；改为 `serial = offset % 100`、`slotNo = (offset - serial)/100`，返回 `slotNo + 1`，并用 `SkillLoads.Slot` 列做**交叉校验**（两说不一致即抛，不再静默取其一）。③ **日志不再说谎**：以前把「槽位号非法（行丢了）」与「kind 还没实现（行在、施放是空操作）」混成一条 `skipped`。`ContentSkillSet.BuildWithReport` 拆成 `skippedSlots` / `placeholderSlots`，两条告警各自说清后果。④ **调试自由漫游相机落地**（新增 §27）：`DebugCameraOptions`（全部数值走 Resource）+ `DebugFreeCamera`（四态状态机 `Inactive/Active/Disabled/Stalled`）+ `DebugCameraSelfCheck`（`--debug-camera-probe` **18 项**，全部读回 `Camera3D` 真实位姿）+ 宿主 `--debug-camera` / F10 热切换；启用时**同时**挂起棋盘跟拍与 `CharacterSession` 随拍——否则两套相机抢 `Current`，表现是「按 W 没反应」。⑤ **把飞行数学抽成零引擎的 `DebugFlight`**（`scripts/core/Camera/`）并写 11 条裸用例：宿主层不被测试工程编译，方向类错误只能靠“看画面”。**这层立刻兑现价值** —— 用例抓到并修正了**两处**方向错误：前进沿局部 `+Z`（按 W 会倒退）、绕 Y 旋转符号与 `Forward` 相反（yaw=+90° 时按 W 往 +X 飞）。**验证**：`dotnet build` 0 错 0 警；`dotnet test` 559 → **560 全绿**；`--debug-camera-probe` **18/18**；headless 主场景 120 帧 **0 ERROR**；架构守卫 `new=0 existing=0 errors=0 warnings=50`（50 条全为既有，本轮文件零命中） | `scripts/data/CharacterContentSet.cs`、`scripts/data/CharacterAssemblySpec.cs`、`scripts/host/composition/ContentSkillSet.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/core/Camera/DebugFlight.cs`、`scripts/host/debug/DebugFreeCamera.cs`、`scripts/host/debug/DebugCameraOptions.cs`、`scripts/host/debug/DebugCameraSelfCheck.cs`、`project.godot`、`tests/Camera/DebugFlightTests.cs`、`tests/Characters/CharacterGeneratedPathTests.cs`、`tests/Characters/SkillPlaceholderLoggingTests.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md` |
@@ -6002,7 +6004,121 @@ v4 早期版本试过 `Relayout`（按剩余房间数重新铺）和 `Repack`（
 融合房 **669**；`dotnet test` **560/560**；`dotnet build` 0 警 0 错；架构守卫 `errors=0`（50 warnings
 全部来自于另一会话的 `scripts/host/ui/DebugUiStyle.cs`，与本任务无关）。
 
-### 30.6 未做 / 下一步
+### 30.6 v5：面板只留两个变量 · 房间下限 10 · 墙圈计入尺寸（2026-11-14）
+
+用户三条要求（原话）：
+
+1. 「右侧可变量太多了。修改一下，全部改成随机无法拖动。场景大小可以设置。房间大小我不是说也是随机吗？
+   而且核心的融合率也没有体现出来」
+2. 「房间最小就是10格子」
+3. 「我之前说的最核心的墙壁，也没有体现出来，我说了如果生成是10x10的房间，那么实际显示计算应该加入墙壁，
+   变成12x12，上下左右各多出1行作为墙壁。」
+
+#### 30.6.1 面板只剩两个滑条（`DungeonMap2DPanel`）
+
+「可变量太多」不是界面问题，是**契约问题**：面板上每个滑条都是一个「用户会在意」的承诺，而房间数、
+房间尺寸、特殊房数量都该由融合率和随机决定。现在只剩：
+
+| 滑条 | 范围 | 默认 | 为什么保留 |
+|---|---|---|---|
+| 场景大小 | 48..160 格（步进 1） | **96** | 唯一真正需要人定的是「这一层有多大」 |
+| 融合率 | 0..100%（显示），0..1（配置） | 50% | 用户点名的核心机制，必须能直接拖 |
+
+其余全部由 `RollParams(seed)` 掷出（`SaltRolled = 0x7A11`），种子 =
+`(sceneSize * 73856093) ^ (int)(fuse * 100 * 19349663)`，所以「同尺寸同融合率 = 同一张图」，
+换场景大小或融合率就是另一张图。**默认场景从 56 提到 96** 是被尺寸下限逼出来的（见 30.7.2）：
+房间下限 10 + 两侧墙圈 = 12 占地，56×56 连 8 间房都摆不下。
+
+#### 30.6.2 房间下限 10 格，融合率抬高上限
+
+`DungeonConfig.RoomSideFloor = 10`（单间地板边长下限，不含墙圈）。
+融合率的作用从「只给上限」改成**同时抬下限和上限**：
+
+```csharp
+GrowthCells(f) = f <= 0 ? 0 : (int)(f * FuseSizeGrowthCells + 0.5f);   // FuseSizeGrowthCells = 6
+EffectiveRoomSideMin = RoomSideFloor + GrowthCells(f);                    // 10 → 16
+EffectiveRoomSideMax = max(RoomSideMax, EffectiveRoomSideMin) + GrowthCells(f);  // 14 → 22
+```
+
+用户口径「融合率越高越容易融合，房间尺寸理应越大容易相交」→ 抽中的房间本来就更大，
+相邻两间更容易对面贴边。实测（`ladder`，96 与 128 两档网格 × 40 种子）：
+
+| 融合率 | 房间地板边长（抽签区间） | 单间实测边长 | 融合房数/40 种子 |
+|---|---|---|---|
+| 0.00 | 10..14 | 10..13 | 0 |
+| 0.25 | 12..16 | 12..26 | 40 |
+| 0.50 | 13..17 | 13..17 | 40 |
+| 0.75 | 15..20 | 15..20 | 40 |
+| 1.00 | 16..22 | 16..21 | 40 |
+
+**尺寸区间是「抽签」不是「夹紧」**：早先版本先抽 `[lo, hi]` 再 `clamp` 到格子容量，
+结果所有房间都撞在上界上（实测「每间房都恰好 10×10」「恒为 16×16」）。现在把**采样上界**
+先压到 `cellCapW`，再 `NextInt`。
+
+#### 30.6.3 墙圈计入尺寸：10×10 地板 = 12×12 占地
+
+用户要的是「生成 10×10 的房间，实际显示是 12×12」。落地方式是**结构性**的而不是加法式的：
+
+- `DungeonConfig.RoomWallRingCells = 1`：单间地板四周各一圈墙。
+- `DungeonMapBuilder` 先用 `Wall` 填满整张画布，再**只把 `room.Cells` 挖成 `Floor`** ——
+  所以墙圈不是「额外画上去的」，而是「没被挖掉的」。地板挖多大，墙圈就在外面留多厚。
+- 播种时按 `footprint = loSide + RoomWallRingCells * 2` 算容量，所以 96×96 场景装的是
+  「12×12 的占地」而不是「10×10 的地板」。
+
+实测两条互为印证的证据（`tools/dungeon_check`）：
+
+```text
+含墙占地：1523 间房，地板格 + 2 = 占地边长（边长×间数：15×646，16×800，17×677，18×446，19×200，32×77，63×77，79×123）
+占地圈不是墙的房间：0 / 1523（每间房的占地圈都是实心墙/门洞）
+```
+
+`--fuse 0` 档（房间只抽 10..14 的原始区间）报告里直接写出
+**「地板 10×10 → 占地 12×12 的房间数：24」**，占地边长分布从 **12** 起（= 地板 10 + 2）。
+
+#### 30.6.4 新增的体检指标：每个房间四周恰好一圈墙
+
+这是本轮唯一新增的**验收**手段，因为「看整张画布的外框」根本证不了这件事 —— 外框只有一圈，
+而墙必须包住**每一间**房。`MapCheck.CountWallRingViolations` 逐房间逐格检查：
+
+对 `room.Cells` 里每个地板格，取它八个方向的地图邻居（偏移量必须加在**布局空间**再 `ToMapX/Z` 换算，
+否则整圈探针会一起偏出去），放行三类：
+
+| 邻居 | 含义 | 处理 |
+|---|---|---|
+| `Wall` / `Obstacle` | 墙 | ✅ 正常 |
+| `Door` / `SecretPassage` / `Corridor` | 墙上的**开口** | 放行并计入「门/秘道开口」 |
+| 同房间地板（`RoomSalt == r`） | 还是这间房 | ✅ 正常 |
+| 其它房间的 `Floor` | 两房地板直接贴在一起 | ❌ 漏墙 |
+
+斜角单独处理：房间是 SDF 并集，凸角上与邻居斜对是**几何必然**，中间那两格各自都是墙、走不过去，
+不算漏光。
+
+> **两个踩过的坑（都是「拿错口径」，不是几何错）**
+> ① `RoomSalt` 存的是房间在**布局数组里的下标**（`DungeonMapBuilder` 写的是循环变量 `r`），
+>    不是 `room.Id.Slot`。自由尺寸布局会把被融合的草稿从数组里删掉，融合之后下标与槽位号就对不上 ——
+>    用 `Id.Slot` 比会把「自己房间的格子」判成别人的，实测整片地板误报漏墙（200/200 样本全红）。
+> ② 第一版把 `Corridor` 当漏光，于是每条走廊的转角都报错；走廊本来就是「墙上的洞」，
+>    真正的漏光是**地板直接贴着地板**。
+
+### 30.6.5 v5 验收
+
+`dungeon_check --seeds 200 --map`（96 场景 / 融合率 0.5）：
+
+```text
+房间图生成尝试：200 / 200（失败 0）
+连通性不合格：0 / 200（全部通过）
+房间墙圈：漏墙样本 0 / 200，漏墙格 0，门/秘道开口 12984（每间房四周都是完整一圈墙）
+占地圈不是墙的房间：0 / 1523（每间房的占地圈都是实心墙/门洞）
+RESULT: 2D 地图连通性、房间墙圈与含墙占地全部通过。
+```
+
+`ladder`（网格 96 与 128 × 融合率 0/0.25/0.5/0.75/1 × 40 种子）10 格全绿、`planFail=0`，
+融合房数在高融合率档恒为 40/40（见 30.6.2 表）。
+`tools/dungeon_check` 的两套默认配置（`DungeonOptionsDefaults` / `BuildConfig`）已从
+24×24 / 40×40 同步到 **96×96 / 房间 10..14**，否则工具量的是「装不下最小房间的老场景」，
+全绿也不代表实机能开。
+
+### 30.7 未做 / 下一步
 
 - 走廊宽度仍固定 1 格（`RoomPlannerParts.CorridorBand`）。
 - 环路仍未做：树没有环。
