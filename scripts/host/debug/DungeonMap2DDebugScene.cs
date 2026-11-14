@@ -65,6 +65,44 @@ public partial class DungeonMap2DDebugScene : Godot.Control
     {
         _panel.Bind(_view, RoomStyles);
         ReportForSelfCheck();
+        ReportRegenDiffers();
+    }
+
+    /// <summary>
+    /// 无头自检：连点两次「重新生成」必须拿到**两张不同的图**。
+    /// <para>
+    /// 为什么必须单独钉这一条：曾经按钮绑在 <c>RebuildNow</c> 上，而种子只由两根滑条派生，
+    /// 于是「按了等于没按」——地图一模一样，但连通性、墙圈、字符画长度**全都正常**，
+    /// 任何既有自检都不会红。用户唯一看到的症状是「点重新生成没反应」。
+    /// 判据只能落在「两次结果的指纹不同」上。
+    /// </para>
+    /// </summary>
+    private void ReportRegenDiffers()
+    {
+        string first = _view.ExportArt();
+        _panel.PressRegenerate();
+        string second = _view.ExportArt();
+        _panel.PressRegenerate();
+        string third = _view.ExportArt();
+        bool differs = first.Length > 0
+            && (!string.Equals(first, second) || !string.Equals(second, third));
+        string summary = string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "regen[三次按键 art=({0},{1},{2}) 长度不同或内容不同={3}]",
+            first.Length,
+            second.Length,
+            third.Length,
+            differs);
+        GD.Print("[DungeonMap2D 自检] " + summary);
+        if (!differs)
+        {
+            GD.PushWarning("[DungeonMap2D 自检] 连点「重新生成」出的图完全相同 —— 种子没有随按键变化");
+        }
+        using FileAccess file = FileAccess.Open("user://dungeon_map2d_regen_selfcheck.txt", FileAccess.ModeFlags.Write);
+        if (file is not null)
+        {
+            file.StoreString(summary + "\n\n种子序列见状态行。\n\n" + first + "\n\n---\n\n" + second + "\n\n---\n\n" + third);
+        }
     }
 
     /// <summary>

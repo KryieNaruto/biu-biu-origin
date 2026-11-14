@@ -42,6 +42,8 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
     private const int SaltFuse = 0x2005;     // arch-ok: 随机子流盐常量，非玩法数值
     private const int SaltLink = 0x2006;     // arch-ok: 随机子流盐常量，非玩法数值
     private const int SaltRetry = 0x2007;    // arch-ok: 随机子流盐常量，非玩法数值
+    private const int SaltSeal = 0x2008;     // arch-ok: 随机子流盐常量（形状抽样轮），非玩法数值
+    private const int SaltShape = 0x2009;    // arch-ok: 随机子流盐常量（形状抽样轮），非玩法数值
 
     /// <summary>规划失败重试上限（防死循环，不是玩法数值）。</summary>
     public const int DefaultMaxAttempts = 32; // arch-ok: 重试上限（防死循环）
@@ -191,10 +193,14 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
     {
         // ① / ② 随机尺寸：宽高各自独立抽（用户可以要求长方形）
         int count = PickRoomCount(config, rng);
-        List<RoomDraft> drafts = SeedFreeSized(config, rng, count);
+        List<RoomDraft> drafts = SeedBestIrregular(config, rng, count);
 
         // ③ 融合率判定 + 靠拢 + 贴边即合并
-        FuseByChance(config, rng, drafts, fuseScale);
+        //    ★ 缝合必须夹在**每一次**融合之间做，不能等全部融完再缝一次：
+        //    融合会把 b 摆到 a 旁边贴边对齐，而 b 自己的形状可能已经被前一轮融合撑成 L 形 ——
+        //    此时按包围盒摆位，两块地形的凸角就会插进对方里（实测漏墙 38 处）。
+        FuseByChance(config, rng, drafts, fuseScale, () => SealDraftHoles(drafts));
+        SealDraftHoles(drafts);
 
         // ④ 房间属性（与几何无关，沿用上一版）
         RoomPlan[] plans = AssignCategories(config, rng, generation, drafts);
@@ -217,6 +223,68 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
         // 让它落地，只是分数低；极端情况交给外层重试换另一个融合数。
         // 实测把「链路不够」当错误时，grid=96 / fuse=0.75 有 19/40 颗种子 32 次全撞这堵墙。
         return layout;
+    }
+
+    /// <summary>
+    /// 对每间活房间跑一遍「缝合」（见 <see cref="RoomDraft.SealHolesAgainst"/>），并在格子撞车时退回。
+    /// <para>
+    /// 缝合只往**自己本体紧邻**的空格里补，所以正常情况下不会压到别人；
+    /// 但两间房形状交错时仍可能补进对方占的格子 —— 那一次就整间回滚，
+    /// 宁可留个洞交给连通性检查，也不制造「两间房地板贴在一起」的漏墙。
+    /// </para>
+    /// </summary>
+    /// <param name="drafts">全部房间草稿（顺序即布局顺序）。</param>
+    private static void SealDraftHoles(List<RoomDraft> drafts)
+    {
+        for (int i = 0; i < drafts.Count; i++)
+        {
+            RoomDraft room = drafts[i];
+            if (room.Cells.Count == 0)
+            {
+                continue;
+            }
+            int before = room.Cells.Count;
+            room.SealHolesAgainst(drafts);
+            if (room.Cells.Count == before)
+            {
+                continue;
+            }
+            // 与其它房间撞格 → 回滚到缝合前（重新栅格化即可恢复）。
+            if (OverlapsAnotherRoom(drafts, i, room))
+            {
+                room.RecomputeBounds();
+                room.Rasterize();
+            }
+        }
+    }
+
+    /// <summary>房间 <paramref name="index"/> 的格子是否与任何其它活房间的格子重合。</summary>
+    /// <param name="drafts">全部房间草稿。</param>
+    /// <param name="index">待检房间下标。</param>
+    /// <param name="room">待检房间。</param>
+    /// <returns>是否有重合格。</returns>
+    private static bool OverlapsAnotherRoom(List<RoomDraft> drafts, int index, RoomDraft room)
+    {
+        HashSet<long> mine = new HashSet<long>(room.Cells.Count * 2);
+        for (int c = 0; c < room.Cells.Count; c++)
+        {
+            mine.Add(RoomDraft.PackKey(room.Cells[c].X, room.Cells[c].Z));
+        }
+        for (int j = 0; j < drafts.Count; j++)
+        {
+            if (j == index || drafts[j].Cells.Count == 0)
+            {
+                continue;
+            }
+            for (int c = 0; c < drafts[j].Cells.Count; c++)
+            {
+                if (mine.Contains(RoomDraft.PackKey(drafts[j].Cells[c].X, drafts[j].Cells[c].Z)))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static int PickRoomCount(DungeonConfig config, IRandomProvider rng)
@@ -243,9 +311,9 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
     /// </para>
     /// </summary>
     private static List<RoomDraft> SeedFreeSized(
-        DungeonConfig config, IRandomProvider rng, int count)
+        DungeonConfig config, IRandomProvider rng, int count, IRandomProvider freeRng)
     {
-        IRandomProvider sizeRng = rng.Fork(SaltSize);
+        IRandomProvider sizeRng = freeRng.Fork(SaltSize);
         IRandomProvider placeRng = rng.Fork(SaltPlace);
         // 尺寸区间完全由融合率派生（见 DungeonConfig.EffectiveRoomSideMin/Max）：
         // 融合率越高 → 区间整体上移 → 房间越大 → 越容易相交融合。用户 2026-11-14 口径。
@@ -420,6 +488,12 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
             if (cellCapD > capD) { cellCapD = capD; }
             int maxW = cellCapW < hiSide ? cellCapW : hiSide;
             int maxD = cellCapD < hiSide ? cellCapD : hiSide;
+            // ★ 给「长形状」预扣余量：副基元要伸出主矩形，主矩形就不能吃满格子。
+            // 扣掉 2×(最小形状 + 墙带 + 走廊带)，于是两侧各有「最小形状」那么宽的缝可以长。
+            // 只扣上界、不碰下限 —— 10 格地板是用户硬口径，压不得。
+            int growReserve = (LobeMinExtent + ringMargin + LinkGapMin) * 2;
+            if (maxW - growReserve >= minW) { maxW -= growReserve; }
+            if (maxD - growReserve >= minD) { maxD -= growReserve; }
             if (maxW < minW) { maxW = minW; }
             if (maxD < minD) { maxD = minD; }
             int w = sizeRng.NextInt(minW, maxW + 1);
@@ -462,11 +536,166 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
             if (z < 0) { z = 0; }
 
             RoomDraft draft = new RoomDraft();
+            // 缝合时的缝格归属裁决用「原始房号」定唯一所有者（见 RoomDraft.ClaimsSealCell）：
+            // 必须按原始下标赋、且融合后保持，否则两间房会同时认领同一格、互相抵消。
+            draft.SealId = i + 1;
             draft.AppendRect(x, z, w, d, i);
+            // ★ 副基元能伸出的**真实**余量 = 房间到本格边缘的距离 − 墙 − 走廊带。
+            // 这一步不是可选的：房间若伸到格子边缘，两块地板会在门洞处直接贴住，
+            // 「两格地板之间没有墙」→ 墙圈检查红（实测 123/200 种子）。
+            //
+            // ★ 取「两侧余量之和」的一半再减墙带：房间被夹回格子边缘时单侧会是 0，
+            // 但**总缝隙**仍然存在（w 比 slotW 小就一定有缝），副基元可以往有缝的那侧长。
+            // 只看单侧最小余量会把「贴左墙」的房间全判成不能长 —— 实测只有 13% 的房间长出形状。
+            // ★ 按房间的**实际位置**算四边余量，四个方向各自成预算。
+            // 不能只用「总余量」：房间被夹到格子某一边时那侧余量是 0，
+            // 副基元仍会长过去 → 地板贴到邻居 → 墙圈红（实测 77/200）。
+            int ringBand = ringMargin + LinkGapMin;
+            int[] budgets =
+            {
+                (x - (col * pitchX)) - ringBand,          // 左
+                (cellRight - (x + w)) - ringBand,         // 右
+                (z - (row * pitchZ)) - ringBand,          // 上
+                (cellBottom - (z + d)) - ringBand,        // 下
+            };
+            // 硬裁剪：副基元最多把房间撑到这个范围，绝不越过走廊带。
+            draft.SetClipBounds(
+                x - Math.Max(budgets[0], 0),
+                z - Math.Max(budgets[2], 0),
+                (x + w - 1) + Math.Max(budgets[1], 0),
+                (z + d - 1) + Math.Max(budgets[3], 0));
+            GrowIrregularShape(draft, budgets, sizeRng);
             drafts.Add(draft);
         }
         return drafts;
     }
+
+    /// <summary>
+    /// 换几条随机流重撒，取「圆度最好」的那一版。
+    /// <para>
+    /// <b>为什么需要</b>：每间房的副基元是各自抽的，抽到「沿长边的一条窄弧」时，
+    /// SDF 并集就变成「主矩形 + 一侧鼓起」，而包围盒的那一侧还剩大片属于本格、
+    /// 却既不在本体里也不在别人家旁边的空格。这不是几何缺陷（地板不贴地板、联通、没死角），
+    /// 但按「占地圈」口径看就是一圈缺了角 —— 实测 246/2646 间房如此。
+    /// 参数化改一个阈值都只是把这条尾巴换个形状，真正对症的是**抽到好形状就收下**。
+    /// </para>
+    /// </summary>
+    /// <param name="config">地牢配置。</param>
+    /// <param name="rng">规划随机流（用于派生每一轮的籽）。</param>
+    /// <param name="count">房间数。</param>
+    /// <returns>圆度最好的那一版房间草稿。</returns>
+    private static List<RoomDraft> SeedBestIrregular(DungeonConfig config, IRandomProvider rng, int count)
+    {
+        List<RoomDraft> best = SeedFreeSized(config, rng, count, rng.Fork(SaltShape));
+        int bestScore = ShapeScore(best);
+        for (int round = 1; round < ShapeRounds; round++)
+        {
+            List<RoomDraft> candidate = SeedFreeSized(config, rng, count, rng.Fork(SaltShape + round));
+            int score = ShapeScore(candidate);
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// 形状分（越小越好）= 全部房间「包围盒里不属于本体的空格」之和。
+    /// <para>
+    /// 融合后的房间本来就是多块地形拼的，缺角是它的形状本身，不该被计分；
+    /// 只惩罚 <b>单块</b>房间的缺角 —— 那才是「抽歪了」。
+    /// </para>
+    /// </summary>
+    /// <param name="drafts">房间草稿。</param>
+    /// <returns>缺角总数。</returns>
+    private static int ShapeScore(List<RoomDraft> drafts)
+    {
+        int score = 0;
+        for (int i = 0; i < drafts.Count; i++)
+        {
+            RoomDraft room = drafts[i];
+            if (room.Members.Count != 1 || room.Cells.Count == 0)
+            {
+                continue;
+            }
+            (int x0, int z0, int x1, int z1) = CellsBounds(room);
+            int box = (x1 - x0) * (z1 - z0);
+            score += box - room.Cells.Count;
+        }
+        return score;
+    }
+
+    /// <summary>形状抽样轮数（每轮一条独立随机流，取最规整的一版）。</summary>
+    private const int ShapeRounds = 4; // arch-ok: 抽样轮数（防随机尾巴），非玩法数值
+
+    /// <summary>
+    /// 给一间刚摆好的矩形房**长出 0~2 块副基元**，让轮廓不再是纯矩形（用户 2026-11-14：
+    /// 「房间不应该是纯正方形，可以是任意形状的 SDF 函数」）。
+    /// <para>
+    /// 为什么在**固定矩形**上追加而不是直接生成自由多边形：连墙圈、开门、连通性、
+    /// 物件摆放全部只依赖 <see cref="RoomDraft.Cells"/>（栅格化结果），
+    /// 所以「形状更花」不需要动那套逻辑 —— 这正是 SDF 并集的意义。
+    /// </para>
+    /// <para>
+    /// 约束（每条都对应一个会红的既有校验）：
+    /// ① 副基元中心必须与矩形重叠，否则长出孤岛 → 连通性红；
+    /// ② 长出后总占位不得超过本格容量，否则出格 → 出界检查红；
+    /// ③ 至少保留「矩形本身」这一块，所以形状永远连通且不小于 10×10 地板。
+    /// </para>
+    /// </summary>
+    /// <param name="draft">要长形状的房间（已含主矩形）。</param>
+    /// <param name="budgets">四个方向各自还剩几格可用（左/右/上/下），已扣掉墙带与走廊带。</param>
+    /// <param name="rng">随机源。</param>
+    private static void GrowIrregularShape(RoomDraft draft, int[] budgets, IRandomProvider rng)
+    {
+        // 多数房间都长出副基元（用户要的是「房间不是纯正方形」，纯矩形该是少数）。
+        int lobes = rng.NextInt(LobeCountLow, LobeMaxCount + 1);
+        for (int n = 0; n < lobes; n++)
+        {
+            // ★ 先挑一个**真的有缝**的方向再决定能长多大：
+            // 「先随机方向再按总预算抽半径」会让长在窄缝那边的副基元越界，
+            // 把地板贴到邻居墙上（实测 77/200 种子墙圈红）。
+            int direction = rng.NextInt(0, budgets.Length);
+            int room = budgets[direction];
+            if (room < LobeMinExtent)
+            {
+                continue;
+            }
+            // 方向 0/1 = 左右（沿 X），2/3 = 上下（沿 Z）。
+            int axis = direction < 2 ? 0 : 1;
+            int sign = direction == 0 || direction == 2 ? -1 : 1;
+            int extent = rng.NextInt(LobeMinExtent, room + 1);
+            int cross = rng.NextInt(LobeMinExtent, extent + 1);
+            SdfKind kind = rng.NextInt(0, LobeShapeKinds) == 0 ? SdfKind.Ellipse : SdfKind.Box;
+            // 重叠要够深：并集靠在重叠处连成一片，只叠 1 格时长出的身子太短，看着还是个方块。
+            float overlap = extent * LobeOverlapRatio;
+            if (overlap < 1f)
+            {
+                overlap = 1f;
+            }
+            draft.GrowLobe(kind, axis, sign, extent, cross, overlap);
+        }
+        // 长完再按新并集重算包围盒与占用格。
+        draft.RecomputeBounds();
+        draft.Rasterize();
+    }
+
+    /// <summary>副基元的最小半径（格）。再小栅格化后可能一格都不占，等于白加。</summary>
+    private const int LobeMinExtent = 2; // arch-ok: 栅格化可分辨的最小形状（几何下限），非玩法数值
+
+    /// <summary>每间房最少长几块副基元（保证「不规则」是常态而不是彩蛋）。</summary>
+    private const int LobeCountLow = 1; // arch-ok: 形状复杂度下限（随机抽样区间），非玩法数值
+
+    /// <summary>每间房最多长几块副基元。</summary>
+    private const int LobeMaxCount = 2; // arch-ok: 形状复杂度上限（随机抽样区间），非玩法数值
+
+    /// <summary>副基元中心相对自身半径的内缩比例（决定并集重叠多深）。</summary>
+    private const float LobeOverlapRatio = 0.5f; // arch-ok: 形状几何比例，非玩法数值
+
+    /// <summary>副基元形状种类数（0 = 椭圆，1 = 矩形）。</summary>
+    private const int LobeShapeKinds = 2; // arch-ok: 抽样区间上界，非玩法数值
 
     /// <summary>
     /// ③ 用户钦定的融合机制：<b>按融合率掷骰，抽中就刻意靠拢</b>。
@@ -484,7 +713,8 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
     /// 用户要的是「尺寸先随机、再朝可融合的形状靠近」，不是一个能任意伸缩的橡皮泥。
     /// </para>
     /// </summary>
-    private static void FuseByChance(DungeonConfig config, IRandomProvider rng, List<RoomDraft> drafts, float fuseScale)
+    private static void FuseByChance(
+        DungeonConfig config, IRandomProvider rng, List<RoomDraft> drafts, float fuseScale, Action stitch)
     {
         float chance = config.FuseChance * fuseScale;
         if (chance <= 0f || drafts.Count < 2)
@@ -566,6 +796,9 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
             // b 并入 a：b 不再参与后续判断
             mergedInto[b] = a;
             aliveCount--;
+            // 每融一次就缝一次：下一次融合是按**包围盒**摆位，而刚融合出来的并集可能已经在
+            // 自己身上留了洞、轮廓也不再是矩形（见 RoomDraft.SealHolesAgainst）。
+            stitch();
         }
 
         // 清掉被并入的空壳，保持顺序稳定
@@ -605,8 +838,8 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
     {
         RoomDraft a = drafts[ai];
         RoomDraft b = drafts[bi];
-        (int ax0, int az0, int ax1, int az1) = a.Bounds;
-        (int bx0, int bz0, int bx1, int bz1) = b.Bounds;
+        (int ax0, int az0, int ax1, int az1) = CellsBounds(a);
+        (int bx0, int bz0, int bx1, int bz1) = CellsBounds(b);
 
         // 先定方向：b 在 a 的右边/左边/下边/上边，用中心差判断「本来就在哪一侧」。
         float dcx = b.CenterX - a.CenterX;
@@ -751,15 +984,21 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
     /// <param name="rng">随机流（只在两轴同距时决定走向）。</param>
     private static void FaceEachOther(RoomDraft a, RoomDraft b, IRandomProvider rng)
     {
-        (int ax0, int az0, int ax1, int az1) = a.Bounds;
-        (int bx0, int bz0, int bx1, int bz1) = b.Bounds;
+        // ★ 一律用**实际占格**的包围盒，不能用 `Width/Depth` 字段读数。
+        // 融合房是多块基元的并集，`Width/Depth` 可能是「主矩形宽」，而它真正占的格子早已超出这个数
+        // （SDF 并集里每块基元都按自己的半径扩）。按字段对齐会让 b 落进 a 里 —— 实测融合率 50% 时
+        // 有 135 处「两格地板之间没有墙」（房间#0 与房间#2 互相嵌进去）。
+        (int ax0, int az0, int ax1, int az1) = CellsBounds(a);
+        (int bx0, int bz0, int bx1, int bz1) = CellsBounds(b);
+        int bw = bx1 - bx0;
+        int bd = bz1 - bz0;
 
         // 四个候选：b 贴 a 的右 / 左 / 下 / 上，中间隔 LinkGapMin 格走廊带。
         int gap = LinkGapMin;
         int rightX = ax1 + gap;
-        int leftX = ax0 - gap - b.Width;
+        int leftX = ax0 - gap - bw;
         int downZ = az1 + gap;
-        int upZ = az0 - gap - b.Depth;
+        int upZ = az0 - gap - bd;
 
         bool overlapX = OverlapLength(bx0, bx1, ax0, ax1) > 0;
         bool overlapZ = OverlapLength(bz0, bz1, az0, az1) > 0;
@@ -820,8 +1059,8 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
         RoomDraft a = drafts[ai];
         RoomDraft b = drafts[bi];
 
-        (int ax0, int az0, int ax1, int az1) = a.Bounds;
-        (int bx0, int bz0, int bx1, int bz1) = b.Bounds;
+        (int ax0, int az0, int ax1, int az1) = CellsBounds(a);
+        (int bx0, int bz0, int bx1, int bz1) = CellsBounds(b);
 
         // 选一个方向贴：上下（z 方向对齐）或左右（x 方向对齐），取位移最小的那个。
         // 贴边后两房在另一轴必须有重叠，否则不是正交相邻，走廊无处可走。
@@ -937,8 +1176,8 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
         // 把隔着半张图的房间瞬移贴上去，会把整片区域压塌、把邻居全挤成一堆，
         // 后面的融合就会全部撞车失败（实测那一版在高融合率档反而一间都融不了）。
 
-        (ax0, az0, ax1, az1) = a.Bounds;
-        (int nx0, int nz0, int nx1, int nz1) = b.Bounds;
+        (ax0, az0, ax1, az1) = CellsBounds(a);
+        (int nx0, int nz0, int nx1, int nz1) = CellsBounds(b);
         bool orth = ((nx0 == ax1 || nx1 == ax0) && OverlapLength(nz0, nz1, az0, az1) > 0)
                     || ((nz0 == az1 || nz1 == az0) && OverlapLength(nx0, nx1, ax0, ax1) > 0);
         if (!orth)
@@ -992,7 +1231,7 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
                 // 已经是别的融合体的从属方，它的格子已经算在主人房上了。
                 continue;
             }
-            (int rx0, int rz0, int rx1, int rz1) = drafts[i].Bounds;
+            (int rx0, int rz0, int rx1, int rz1) = CellsBounds(drafts[i]);
             if (x0 < rx1 && rx0 < x1 && z0 < rz1 && rz0 < z1)
             {
                 return true;
@@ -1001,31 +1240,63 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
         return false;
     }
 
+    /// <summary>
+    /// 房间**实际占格**的包围盒（半开区间）。
+    /// <para>
+    /// 不能直接用 <see cref="RoomDraft.Bounds"/>（即 `X/Z/Width/Depth` 字段）：那是「主矩形」的读数，
+    /// 而房间真正的形状是 SDF 并集，每块基元都按自己的半径扩、融合后又多出整间房。
+    /// 相邻判定、对齐、撞车检测全部是**几何**问题，只有占格才算数 ——
+    /// 用字段读数会让被靠拢的房间落进邻居里（实测融合率 50% 时 135 处「两格地板之间没有墙」）。
+    /// </para>
+    /// </summary>
+    /// <param name="room">房间草稿。</param>
+    /// <returns>占格包围盒 (x0, z0, x1, z1)，右/下为开区间；无占格时退回字段读数。</returns>
+    private static (int X0, int Z0, int X1, int Z1) CellsBounds(in RoomDraft room)
+    {
+        if (room.Cells.Count == 0)
+        {
+            return room.Bounds;
+        }
+        int x0 = int.MaxValue;
+        int z0 = int.MaxValue;
+        int x1 = int.MinValue;
+        int z1 = int.MinValue;
+        for (int i = 0; i < room.Cells.Count; i++)
+        {
+            GridOffset c = room.Cells[i];
+            if (c.X < x0) { x0 = c.X; }
+            if (c.Z < z0) { z0 = c.Z; }
+            if (c.X + 1 > x1) { x1 = c.X + 1; }
+            if (c.Z + 1 > z1) { z1 = c.Z + 1; }
+        }
+        return (x0, z0, x1, z1);
+    }
+
     private static bool CanAlignX(in RoomDraft a, in RoomDraft b)
     {
-        (int ax0, _, int ax1, _) = a.Bounds;
-        (int bx0, _, int bx1, _) = b.Bounds;
+        (int ax0, _, int ax1, _) = CellsBounds(a);
+        (int bx0, _, int bx1, _) = CellsBounds(b);
         return OverlapLength(ax0, ax1, bx0, bx1) == 0 && (ax1 - ax0) > 0 && (bx1 - bx0) > 0;
     }
 
     private static bool CanAlignZ(in RoomDraft a, in RoomDraft b)
     {
-        (_, int az0, _, int az1) = a.Bounds;
-        (_, int bz0, _, int bz1) = b.Bounds;
+        (_, int az0, _, int az1) = CellsBounds(a);
+        (_, int bz0, _, int bz1) = CellsBounds(b);
         return OverlapLength(az0, az1, bz0, bz1) == 0 && (az1 - az0) > 0 && (bz1 - bz0) > 0;
     }
 
     private static int AlignX(in RoomDraft a, in RoomDraft b)
     {
-        (int ax0, _, int ax1, _) = a.Bounds;
-        (int bx0, _, int bx1, _) = b.Bounds;
+        (int ax0, _, int ax1, _) = CellsBounds(a);
+        (int bx0, _, int bx1, _) = CellsBounds(b);
         return (ax0 + ax1 - bx0 - bx1) / 2;
     }
 
     private static int AlignZ(in RoomDraft a, in RoomDraft b)
     {
-        (_, int az0, _, int az1) = a.Bounds;
-        (_, int bz0, _, int bz1) = b.Bounds;
+        (_, int az0, _, int az1) = CellsBounds(a);
+        (_, int bz0, _, int bz1) = CellsBounds(b);
         return (az0 + az1 - bz0 - bz1) / 2;
     }
 
@@ -1056,8 +1327,8 @@ public sealed class FreeSizeRoomDungeonPlanner : IDungeonPlanner
         dx = 0;
         dz = 0;
         addedOverlap = 0;
-        (int ax0, int az0, int ax1, int az1) = a.Bounds;
-        (int bx0, int bz0, int bx1, int bz1) = b.Bounds;
+        (int ax0, int az0, int ax1, int az1) = CellsBounds(a);
+        (int bx0, int bz0, int bx1, int bz1) = CellsBounds(b);
 
         bool sideBySide = (bx0 == ax1 || bx1 == ax0) && OverlapLength(bz0, bz1, az0, az1) >= 0;
         bool stacked = (bz0 == az1 || bz1 == az0) && OverlapLength(bx0, bx1, ax0, ax1) >= 0;
