@@ -69,11 +69,11 @@ public partial class DungeonOptions : Resource
     /// <para>0 表示沿用 <see cref="RoomSide"/>（旧口径，无随机）。</para>
     /// </summary>
     [Export(PropertyHint.Range, "0,16,1")]
-    public int RoomSideMin { get; set; }
+    public int RoomSideMin { get; set; } = RoomSideMinDefault;
 
     /// <summary>房间边长随机区间上界（格）；小于下界时按 <see cref="RoomSideMin"/> 处理。</summary>
     [Export(PropertyHint.Range, "0,16,1")]
-    public int RoomSideMax { get; set; }
+    public int RoomSideMax { get; set; } = RoomSideMaxDefault;
 
     /// <summary>
     /// 融合率（0~1）：越大房间挨得越近、越容易相交融合成一个大房间。
@@ -137,7 +137,7 @@ public partial class DungeonOptions : Resource
     /// <b>为什么默认 3</b>：两间房之间是 <c>A 地板 → ①A 的墙 → ②中间 → ③B 的墙 → B 地板</c>，
     /// 空隙 2 格时中间那一格同时是双方的墙 —— 拓扑上根本铺不出走廊；空隙 3 格才有 1 格是真正的走道。
     /// 这不是「通道多长才好看」的选择，是几何下限：规划器另有一道硬门槛
-    /// <c>PointRoomDungeonPlanner</c> 的融合率决定的净空下限，配置填得太小会让房间直接融合成一个。
+    /// <c>FreeSizeRoomDungeonPlanner</c> 的融合率决定的净空下限，配置填得太小会让房间直接融合成一个。
     /// </para>
     /// </summary>
     [Export(PropertyHint.Range, "0,16,1")]

@@ -51,6 +51,136 @@ internal sealed class RoomDraft
     /// <summary>中心格坐标。</summary>
     public float CenterZ { get; set; }
 
+    /// <summary>包围盒（半开区间）：<c>(x0, z0, x1, z1)</c>，右/下边界开区间。</summary>
+    public (int X0, int Z0, int X1, int Z1) Bounds => (X, Z, X + Width, Z + Depth);
+
+    /// <summary>
+    /// 追加一个**矩形**房间本体（按 Z 再 X 的格子顺序），并把包围盒/中心一次性算准。
+    /// <para>
+    /// 走整数格而不是靠 <see cref="Rasterize"/> 的浮点取整：偶数边长 + 半格中心会丢掉一列/一行
+    /// （见 <c>RectMacroGrid.AppendCells</c> 的同款注释）。这里是「哪几格属于这间房」的唯一真源。
+    /// </para>
+    /// </summary>
+    /// <param name="x0">左上角 X（格）。</param>
+    /// <param name="z0">左上角 Z（格）。</param>
+    /// <param name="width">宽（格，≥1）。</param>
+    /// <param name="depth">深（格，≥1）。</param>
+    /// <param name="member">原始房间序号（写进 <see cref="Members"/>）。</param>
+    public void AppendRect(int x0, int z0, int width, int depth, int member = 0)
+    {
+        if (width < 1 || depth < 1)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(width), "矩形房间边长必须 ≥ 1 格，实际 " + width + "x" + depth + "。");
+        }
+        Shapes.Add(SdfPrimitive.Rect(x0 + ((width - 1) * 0.5f) + 0.5f, z0 + ((depth - 1) * 0.5f) + 0.5f, width, depth));
+        for (int z = 0; z < depth; z++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                Cells.Add(new GridOffset(x0 + x, z0 + z));
+            }
+        }
+        Members.Add(member);
+        RecomputeBoundsFromCells();
+    }
+
+    /// <summary>整体平移（格）。同时移动基元、占格与包围盒。</summary>
+    /// <param name="dx">X 位移。</param>
+    /// <param name="dz">Z 位移。</param>
+    public void Translate(int dx, int dz)
+    {
+        if (dx == 0 && dz == 0)
+        {
+            return;
+        }
+        for (int i = 0; i < Shapes.Count; i++)
+        {
+            SdfPrimitive p = Shapes[i];
+            Shapes[i] = new SdfPrimitive
+            {
+                Kind = p.Kind,
+                CenterX = p.CenterX + dx,
+                CenterZ = p.CenterZ + dz,
+                HalfX = p.HalfX,
+                HalfZ = p.HalfZ,
+                RadiusX = p.RadiusX,
+                RadiusZ = p.RadiusZ,
+                Margin = p.Margin,
+            };
+        }
+        for (int i = 0; i < Cells.Count; i++)
+        {
+            Cells[i] = new GridOffset(Cells[i].X + dx, Cells[i].Z + dz);
+        }
+        X += dx;
+        Z += dz;
+        CenterX += dx;
+        CenterZ += dz;
+    }
+
+    /// <summary>
+    /// 把另一间房的**全部内容**并进本房间（融合）：基元、占格、成员。
+    /// <para>贴边处两房共有的格子会去重 —— 融合后的房间不能有一格算两次。</para>
+    /// </summary>
+    /// <param name="other">被并入的房间。</param>
+    public void MergeFrom(RoomDraft other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return;
+        }
+        Shapes.AddRange(other.Shapes);
+        HashSet<long> have = new HashSet<long>(Cells.Count + other.Cells.Count);
+        for (int i = 0; i < Cells.Count; i++)
+        {
+            have.Add(PackKey(Cells[i].X, Cells[i].Z));
+        }
+        for (int i = 0; i < other.Cells.Count; i++)
+        {
+            GridOffset c = other.Cells[i];
+            if (have.Add(PackKey(c.X, c.Z)))
+            {
+                Cells.Add(c);
+            }
+        }
+        Members.AddRange(other.Members);
+        other.Absorbed = true;
+        RecomputeBoundsFromCells();
+    }
+
+    /// <summary>
+    /// 按**实际占格**重算包围盒与中心（不按基元）。
+    /// <para>
+    /// 融合出的 L 形房用基元包围盒会偏 ——真源是格子：包围盒只是粗筛用的矩形。
+    /// </para>
+    /// </summary>
+    public void RecomputeBoundsFromCells()
+    {
+        if (Cells.Count == 0)
+        {
+            return;
+        }
+        int x0 = int.MaxValue;
+        int z0 = int.MaxValue;
+        int x1 = int.MinValue;
+        int z1 = int.MinValue;
+        for (int i = 0; i < Cells.Count; i++)
+        {
+            GridOffset c = Cells[i];
+            if (c.X < x0) { x0 = c.X; }
+            if (c.Z < z0) { z0 = c.Z; }
+            if (c.X + 1 > x1) { x1 = c.X + 1; }
+            if (c.Z + 1 > z1) { z1 = c.Z + 1; }
+        }
+        X = x0;
+        Z = z0;
+        Width = x1 - x0;
+        Depth = z1 - z0;
+        CenterX = (x0 + x1) * 0.5f;
+        CenterZ = (z0 + z1) * 0.5f;
+    }
+
     /// <summary>重新按当前基元与包围盒栅格化占用格。</summary>
     public void Rasterize()
     {

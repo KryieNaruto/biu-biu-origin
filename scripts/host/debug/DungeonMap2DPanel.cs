@@ -455,7 +455,7 @@ public partial class DungeonMap2DPanel : PanelContainer
             // 每次重算都换一代 generation：旧句柄随之失效（与 DungeonLayoutProvider 的做法一致）。
             _generation = new DungeonGeneration(_generation.Value + 1);
             IRandomProvider random = new DeterministicRandom(seed);
-            PointRoomDungeonPlanner planner = new PointRoomDungeonPlanner(random, PointRoomDungeonPlanner.DefaultCategories());
+            FreeSizeRoomDungeonPlanner planner = new FreeSizeRoomDungeonPlanner(random, RoomPlannerParts.DefaultCategories());
             layout = planner.Plan(dungeonConfig, seed, _generation);
         }
         catch (InvalidOperationException ex)

@@ -1445,10 +1445,10 @@ public sealed partial class DungeonDebugScene : Node3D
         DeterministicRandom root = new DeterministicRandom(seed);
 
         // 房型表：配了 .tres 就用数据，没配就用规划器自带的默认拓扑（它自己会校验 Start/Boss 是否存在）。
-        RoomCategoryTable categories = options.ToRoomCategoryTable() ?? PointRoomDungeonPlanner.DefaultCategories();
+        RoomCategoryTable categories = options.ToRoomCategoryTable() ?? RoomPlannerParts.DefaultCategories();
 
         return new DungeonLayoutProvider(
-            planner: new PointRoomDungeonPlanner(root.Fork(PlannerStreamSalt), categories, options.PlannerMaxAttempts),
+            planner: new FreeSizeRoomDungeonPlanner(root.Fork(PlannerStreamSalt), categories),
             contentPlanner: new GridContentPlanner(root.Fork(ContentStreamSalt), options.ToRoomContentConfig()),
             contentSpawners: new IRoomContentSpawner[]
             {
