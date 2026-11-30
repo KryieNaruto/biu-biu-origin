@@ -82,6 +82,9 @@ public sealed class CharacterSession : IDisposable
     private DamageResolutionSystem? _damageResolution;
     private LifespanSystem? _lifespan;
 
+    /// <summary>非持久物件死亡回收（子弹/特效置死后真正销毁，见 <see cref="TransientReclaimSystem"/>）。</summary>
+    private TransientReclaimSystem? _reclaim;
+
     /// <summary>
     /// combat 内容首帧解析的确定性随机种子（结构性常量，不是玩法数值）。
     /// <para>为什么是常量而不是 <c>Time.GetTicksUsec()</c>：战斗内容的规则值（<c>rand:</c>）必须可回放，
@@ -412,6 +415,9 @@ public sealed class CharacterSession : IDisposable
         return slot > 0 ? _views?.GetNode(slot) : null;
     }
 
+    /// <summary>视图池里正在租用的槽位总数（诊断：子弹全部到期后应回落到开火前的基线）。</summary>
+    public int ViewInUseCount => _views?.InUseCount ?? -1;
+
     private void Install(World world, SystemPipeline pipeline, WorldHostOptions worldOptions, bool enableCamera)
     {
         _pipeline = pipeline;
@@ -530,6 +536,12 @@ public sealed class CharacterSession : IDisposable
         //     （搬迁前这里写的是"无条件注册"却传了 Fire 模块 —— 注释与行为不一致，本身就是缺陷。）
         _lifespan = new LifespanSystem();
         pipeline.Add(_lifespan, CharacterSessionRail.Fixed);
+
+        // ⑤c 回收：临时物件（子弹/特效）判死后真正离开世界。
+        //     没有它，死弹实体与它的视图会永久留在场上 —— 画面上就是弹道末端堆积的箭头「残影」。
+        //     与寿命系统一样**无条件注册、不挂模块**：只对同时带 DeathState + Lifespan 的实体做事。
+        _reclaim = new TransientReclaimSystem();
+        pipeline.Add(_reclaim, CharacterSessionRail.Fixed);
 
         // ⑤ 冲刺：把 DashState 翻译成 Velocity。
         //    **无条件注册**，不挂 CharacterModules：DashSystem 只在实体身上真有 DashState 时才做事
@@ -671,13 +683,12 @@ public sealed class CharacterSession : IDisposable
     /// <summary>视图桥阶段：先还后租，再推变换（顺序错了会看到同一帧内视图错位）。</summary>
     private void SyncViews(float alpha)
     {
-        _visualBridge?.ReapDead(_world, _viewQuery);
+        _visualBridge?.ReapDead(_world);
         _visualBridge?.RentMissing(_viewQuery);
         // 外观必须在本帧「租出之后、推变换之前」套：新实体的 View.Slot 此刻才分配好，
         // 晚一帧才套外观的话，第一帧会看到一个空壳（没有网格 = 看不见）。
         _viewDirector?.ApplyAll(_world, _appearanceQuery);
         _transformBridge?.Push(alpha);
-        _visualBridge?.FlushReleases();
 
         // ★ 可见性最后统一落盘：上面每个环节都只登记「我想要它可见/隐藏」，这里才真正写 Visible。
         //   顺序无关后，「被剔除的实体因为别处置了一次 true 而永远可见」这类幽灵节点就不会再出现。

@@ -73,10 +73,16 @@ public static class CombatPipelinePlan
     /// <b>搬迁前的缺陷形状</b>：<c>CharacterSession</c> 的注释写着「无条件注册」，代码却传了
     /// <c>CharacterModules.Fire</c> —— 注释与行为不一致本身即缺陷，且只在"没有射击模块的变体"上才暴露。
     /// </para>
+    /// <para>
+    /// <b>为什么回收也在这里</b>：<see cref="TransientReclaimSystem"/> 只对同时带 <c>DeathState + Lifespan</c>
+    /// 的实体做事（子弹 / 特效），对不射击的变体是纯空转；它同样不挂任何模块、无条件注册。
+    /// </para>
     /// </summary>
     public static readonly Type[] AlwaysOnSystems =
     {
         typeof(LifespanSystem),
+        // 回收：临时物件（子弹 / 特效）判死后真正离开世界 —— 缺了它，死弹实体与视图永久滞留（弹道残影）。
+        typeof(TransientReclaimSystem),
     };
 
     /// <summary>某类型是否属于 Fire 模块（用例与调试面板用）。</summary>

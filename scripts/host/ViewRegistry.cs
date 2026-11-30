@@ -1,4 +1,5 @@
 using System;
+using Game.Core.Ecs;
 using Godot;
 
 namespace Game.Host;
@@ -49,6 +50,12 @@ public sealed class ViewRegistry : IDisposable
 
         /// <summary>当前是否由宿主设为可见（与 <see cref="InUse"/> 分开：租出 ≠ 可见，剔除会隐藏但仍在租）。</summary>
         public bool Wanted;
+
+        /// <summary>租用该槽位的实体号（回收判据：实体不在世上 → 槽位归还）。</summary>
+        public Entity Owner;
+
+        /// <summary>刚租出的第一帧是否直接采用权威位置（跳过插值，防止从世界原点"飞过来"）。</summary>
+        public bool NeedsSnap;
     }
 
     private readonly Node3D _root;
@@ -119,7 +126,11 @@ public sealed class ViewRegistry : IDisposable
     /// <summary>
     /// 租一个视图，返回 <c>ViewId</c>。空闲栈非空时**不分配、不 Instantiate**。
     /// </summary>
-    public int Rent(Vector3 position, Quaternion rotation, float scale)
+    /// <param name="position">初始逻辑位置（权威值）。</param>
+    /// <param name="rotation">初始逻辑旋转（权威值）。</param>
+    /// <param name="scale">视图缩放（视觉尺寸，不影响逻辑）。</param>
+    /// <param name="owner">租用该视图的实体（回收时用 World.IsAlive 复核）。</param>
+    public int Rent(Vector3 position, Quaternion rotation, float scale, Entity owner)
     {
         int id;
         if (_freeCount > 0)
@@ -141,6 +152,8 @@ public sealed class ViewRegistry : IDisposable
         slot.Wanted = true;
         slot.PreviousPosition = position;
         slot.PreviousRotation = rotation;
+        slot.Owner = owner;
+        slot.NeedsSnap = true;
         _slots[id] = slot;
 
         if (node is not null)
@@ -216,16 +229,28 @@ public sealed class ViewRegistry : IDisposable
         }
 
         Vector3 shown;
-        if (interpolate)
+        Quaternion shownRotation;
+        if (slot.NeedsSnap)
+        {
+            // ★ 刚租出的第一帧：直接采用权威位置。
+            //   旧实现把 PreviousPosition 初始化成 (0,0,0)，首帧会从世界原点插值过来 ——
+            //   表现就是"奇怪位置会有一帧的子弹"。吸附一次之后才允许插值。
+            shown = currentPos;
+            shownRotation = currentRot;
+            slot.NeedsSnap = false;
+        }
+        else if (interpolate)
         {
             shown = slot.PreviousPosition.Lerp(currentPos, alpha);
+            shownRotation = slot.PreviousRotation.Slerp(currentRot, alpha);
         }
         else
         {
             shown = currentPos;
+            shownRotation = currentRot;
         }
 
-        slot.Node.Transform = new Transform3D(new Basis(slot.PreviousRotation.Slerp(currentRot, interpolate ? alpha : 1f)), shown);
+        slot.Node.Transform = new Transform3D(new Basis(shownRotation), shown);
 
         // 摊平：本帧的权威值成为下一帧的插值起点。
         slot.PreviousPosition = currentPos;
@@ -281,6 +306,37 @@ public sealed class ViewRegistry : IDisposable
             }
         }
         return changed;
+    }
+
+    /// <summary>
+    /// 回收「宿主实体已经不在世界上」的槽位（写回空闲栈，节点在帧末 <see cref="ApplyVisibility"/> 时隐藏）。
+    /// <para>
+    /// <b>为什么不能遍历 ECS 的 <c>View</c> 列找死实体</b>：<c>World.Destroy</c> 会把实体的组件行从原型里删掉，
+    /// 死实体根本不会出现在 <c>Query&lt;View&gt;</c> 的结果里 —— 那样写永远回收不到任何东西。
+    /// 判据必须是「槽位自己记得的实体号 + <see cref="World.IsAlive"/>」。
+    /// </para>
+    /// </summary>
+    /// <param name="world">实体世界（只读复核）。</param>
+    /// <returns>本帧归还的槽位数。</returns>
+    public int ReapDead(World world)
+    {
+        int reaped = 0;
+        for (int i = 0; i < _slotCount; i++)
+        {
+            if (!_slots[i].InUse || world.IsAlive(_slots[i].Owner))
+            {
+                continue;
+            }
+            _slots[i].InUse = false;
+            _slots[i].Wanted = false;
+            if (_freeCount >= _freeStack.Length)
+            {
+                Array.Resize(ref _freeStack, _freeStack.Length * 2);
+            }
+            _freeStack[_freeCount++] = i;
+            reaped++;
+        }
+        return reaped;
     }
 
     private Node3D InstantiateNode()

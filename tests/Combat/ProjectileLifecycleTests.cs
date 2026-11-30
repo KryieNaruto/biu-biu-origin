@@ -224,6 +224,34 @@ public sealed class ProjectileLifecycleTests
         }
     }
 
+    [TestMethod]
+    public void Projectile_ExpiredEntityIsReclaimed()
+    {
+        // 到期只置死、不销毁会让死弹永久滞留（弹道残影 + 实体数单调上涨）。
+        // 本用例钉住：射程到期被判死后，回收系统让实体真正离开世界。
+        using var world = new World();
+        var pipeline = new SystemPipeline(world);
+        pipeline.Add(NewMotionSystem(world), 0);
+        pipeline.Add(new LifespanSystem(), 1);
+        pipeline.Add(new TransientReclaimSystem(), 2);
+        pipeline.Build();
+
+        Entity bullet = SpawnBullet(world, Vector3.Zero, Vector3.UnitZ, speed: 10f, range: 5f, lifetimeSeconds: 30f);
+        Assert.IsTrue(world.IsAlive(bullet), "前置：刚生成的子弹必须活着");
+
+        const float speed = 10f;
+        const float range = 5f;
+        int framesToExpireAndReclaim = (int)MathF.Ceiling(range / speed / Dt) + 8;
+        for (int f = 0; f < framesToExpireAndReclaim; f++)
+        {
+            pipeline.Execute(Dt);
+            world.Commands.Flush();
+        }
+
+        Assert.IsFalse(world.IsAlive(bullet),
+            "射程到期并被判死后，实体必须被回收系统销毁（否则死弹永久滞留 → 弹道残影）");
+    }
+
     /// <summary>
     /// 建一个只用于推进的 <see cref="ProjectileMotionSystem"/>。
     /// <para>

@@ -154,6 +154,12 @@ public partial class TrainingRoomScene : Node3D
     private bool _clickProbeRequested;
     private int _clickProbeFrames;
 
+    /// <summary>--ghost-probe：验证「死弹回收 + 首帧位置正确」（弹道残影回归探针）。</summary>
+    private bool _ghostProbeRequested;
+    private int _ghostProbeFrames;
+    private int _ghostViewsBefore;
+    private float _ghostSpawnOffset = -1f;
+
     /// <summary>自检倒计时（&gt; 0 表示还在等出生落地；0 = 还没排期；&lt; 0 = 已出过报告）。</summary>
     private int _selfCheckFrames = -1;
 
@@ -221,6 +227,7 @@ public partial class TrainingRoomScene : Node3D
 
         _walkActive = WalkThroughWanted();
         _clickProbeRequested = HasCommandLineFlag("--click-probe");
+        _ghostProbeRequested = HasCommandLineFlag("--ghost-probe");
 
         // 人物：整块交给 CharacterSession（组合根），本场景只负责"造一个会话、每帧推一下"。
         // 出生点放在房间靠后一侧，给前面的假人留出射线空间。
@@ -690,6 +697,85 @@ public partial class TrainingRoomScene : Node3D
         }
     }
 
+    /// <summary>
+    /// 弹道残影回归探针：按住左键打几发 → 等子弹全部到期 → 断言
+    /// ① 场上没有存活抛射物实体；② 视图池租用数回落到开火前基线；③ 子弹视图出现的第一帧就位于实体位置。
+    /// </summary>
+    private void TickGhostProbe()
+    {
+        if (_character is null || _world is null)
+        {
+            _ghostProbeRequested = false;
+            return;
+        }
+
+        int f = _ghostProbeFrames++;
+
+        if (f == 0)
+        {
+            _ghostViewsBefore = _character.ViewInUseCount;
+            _character.PressPrimaryForSmoke();
+        }
+
+        if (f == 20)
+        {
+            _character.StopSmokeFire();
+        }
+
+        // 第一颗带视图的子弹出现的那一帧：节点位置必须就是实体位置（不允许从世界原点插值过来）。
+        if (_ghostSpawnOffset < 0f)
+        {
+            _ghostSpawnOffset = MeasureFirstBulletViewOffset();
+        }
+
+        if (f >= 240)
+        {
+            int live = CountProjectileEntities();
+            int ghostViews = _character.ViewInUseCount - _ghostViewsBefore;
+            bool ok = live == 0 && ghostViews == 0 && _ghostSpawnOffset >= 0f && _ghostSpawnOffset < 0.01f;
+            GD.Print("[GhostProbe] liveProjectiles=", live, " ghostViews=", ghostViews,
+                " spawnFrameOffset=", _ghostSpawnOffset.ToString("F4", System.Globalization.CultureInfo.InvariantCulture),
+                " ok=", ok);
+            _ghostProbeRequested = false;
+            GetTree().Quit();
+        }
+    }
+
+    /// <summary>第一颗「带视图的子弹」的节点位置与实体位置的偏差（没有子弹时返回 -1）。</summary>
+    private float MeasureFirstBulletViewOffset()
+    {
+        if (_world is null || _character is null)
+        {
+            return -1f;
+        }
+
+        float offset = -1f;
+        _world.Query<Game.Combat.ProjectileMotion, Game.Core.Ecs.Transform3, Game.Core.Ecs.View>()
+            .ForEach<Game.Combat.ProjectileMotion, Game.Core.Ecs.Transform3, Game.Core.Ecs.View>(
+                (System.Span<Game.Combat.ProjectileMotion> _, System.Span<Game.Core.Ecs.Transform3> transforms, System.Span<Game.Core.Ecs.View> views) =>
+                {
+                    for (int i = 0; i < views.Length; i++)
+                    {
+                        if (views[i].Slot <= 0)
+                        {
+                            continue;
+                        }
+                        Node3D? node = _character.ViewNodeOf(views[i].Owner);
+                        if (node is null)
+                        {
+                            continue;
+                        }
+                        Godot.Vector3 p = node.Position;
+                        float dx = p.X - transforms[i].Position.X;
+                        float dy = p.Y - transforms[i].Position.Y;
+                        float dz = p.Z - transforms[i].Position.Z;
+                        offset = Mathf.Sqrt(dx * dx + dy * dy + dz * dz);
+                        return;
+                    }
+                });
+        return offset;
+    }
+
     /// <summary>场上带 ProjectileMotion 的实体数（诊断用）。</summary>
     private int CountProjectileEntities()
     {
@@ -790,7 +876,10 @@ public partial class TrainingRoomScene : Node3D
 
         if (_character is not null)
         {
-            _character.Tick((float)delta);
+            // ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
+            // 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
+            float tickDelta = _ghostProbeRequested ? 1f / 60f : (float)delta;
+            _character.Tick(tickDelta);
         }
 
         _freeCameraController?.Tick((float)delta);
@@ -798,6 +887,11 @@ public partial class TrainingRoomScene : Node3D
         if (_clickProbeRequested && _character is not null && !_character.Player.IsNone)
         {
             TickClickProbe();
+        }
+
+        if (_ghostProbeRequested && _character is not null && !_character.Player.IsNone)
+        {
+            TickGhostProbe();
         }
 
         RefreshDebugPanel();
