@@ -115,6 +115,21 @@ public sealed partial class DungeonGameScene : Node3D
     /// <summary>探针期间观察到的最大阻挡计数（每帧取最大值）。</summary>
     private int _wallProbeBlockedSeen;
 
+    /// <summary>--fire-probe 模式：自检后按住左键若干帧，验证子弹从施放者身上出膛（T16）。</summary>
+    private bool _fireProbeRequested;
+
+    /// <summary>fire-probe 已推进帧数（到 <see cref="FireProbeFrames"/> 收尾）。</summary>
+    private int _fireProbeFrames;
+
+    /// <summary>fire-probe 推进帧数：30 帧足够走过一次射击冷却并让子弹离膛。</summary>
+    private const int FireProbeFrames = 30; // arch-ok: 探针推进帧数（冒烟时长），非玩法数值
+
+    /// <summary>冒烟判定：子弹 Y 漂移上限（米）。子弹应始终在水平面内推进。</summary>
+    private const float FireProbeMaxYDrift = 0.01f; // arch-ok: 冒烟判定阈值，非玩法数值
+
+    /// <summary>冒烟判定：子弹离世界原点的最小距离（米）。小于它说明子弹还在 (0,0,0) 出膛。</summary>
+    private const float FireProbeMinOriginDistance = 10f; // arch-ok: 冒烟判定阈值，非玩法数值
+
     /// <summary>探针推进帧数：180 帧 = 3 秒，足够从格中心压到墙（移速约 5 m/s，可走 15m）。</summary>
     private const int WallProbeFrames = 180; // arch-ok: 探针推进帧数（冒烟时长），非玩法数值
 
@@ -157,6 +172,7 @@ public sealed partial class DungeonGameScene : Node3D
         _shotPath = ReadArgValue("--shot=");
         _variantId = ReadArgValue("--variant=") ?? DefaultVariantId;
         _wallProbeRequested = HasArg("--wall-probe");
+        _fireProbeRequested = HasArg("--fire-probe");
 
         // 先生成地牢并取出生格：人物的出生点要落在可走格上，所以必须早于会话构造。
         Generate();
@@ -248,6 +264,17 @@ public sealed partial class DungeonGameScene : Node3D
         {
             TryPrintSelfCheck();
             if (!_selfCheckPrinted)
+            {
+                return;
+            }
+        }
+
+        // ④b --fire-probe 模式：自检后先按住左键 30 帧，证明「子弹从施放者出膛且不往天上飞」。
+        //     探针推进期间每帧提前返回，结束后交回流程（截图逻辑仍有机会运行）。
+        if (_fireProbeRequested)
+        {
+            TickFireProbe();
+            if (_fireProbeRequested)
             {
                 return;
             }
@@ -577,6 +604,79 @@ public sealed partial class DungeonGameScene : Node3D
             + " blockedCount=" + _wallProbeBlockedSeen);
 
         _wallProbeRequested = false;
+    }
+
+    /// <summary>
+    /// 推进 <c>--fire-probe</c>：伪造「按住左键」<see cref="FireProbeFrames"/> 帧（走真实技能 → 子弹链路），
+    /// 然后统计本轮子弹的<b>出膛位置</b>。
+    /// <para>
+    /// <b>为什么看最小原点距离而不是"有没有子弹"</b>：子弹一直打得出来，缺陷是它们全都从世界原点
+    /// <c>(0,0,0)</c> 出膛（<c>SkillCastSystem</c> 的施放原点曾是硬编码 0）。在原点附近看不出来，
+    /// 在地图另一头就是「人站在原地、枪口却在世界原点」的静默错误。出膛点接近角色时该值 ≈ 角色到原点的距离
+    /// （300+ 米），退化成 0 就说明施放原点又接错（T16）。
+    /// </para>
+    /// </summary>
+    private void TickFireProbe()
+    {
+        if (_session is null)
+        {
+            _fireProbeRequested = false;
+            return;
+        }
+
+        // 每帧伪造一次「按住左键 + 瞄准」，走真实技能链路（与手动开火同一段代码）。
+        _session.PressPrimaryForSmoke();
+        _fireProbeFrames++;
+        if (_fireProbeFrames < FireProbeFrames)
+        {
+            return;
+        }
+
+        _session.StopSmokeFire();
+
+        int bullets = 0;
+        float maxY = 0f;
+        float minOriginDist = 0f;
+        bool hasBullet = false;
+
+        Query query = _world.Query<Game.Combat.ProjectileMotion, Transform3>();
+        query.ForEach<Game.Combat.ProjectileMotion, Transform3>(
+            (Span<Game.Combat.ProjectileMotion> _, Span<Transform3> transforms) =>
+            {
+                for (int i = 0; i < transforms.Length; i++)
+                {
+                    System.Numerics.Vector3 position = transforms[i].Position;
+                    float y = position.Y;
+                    float distance = position.Length();
+                    if (!hasBullet)
+                    {
+                        maxY = y;
+                        minOriginDist = distance;
+                        hasBullet = true;
+                    }
+                    else
+                    {
+                        if (y > maxY)
+                        {
+                            maxY = y;
+                        }
+                        if (distance < minOriginDist)
+                        {
+                            minOriginDist = distance;
+                        }
+                    }
+                    bullets++;
+                }
+            });
+
+        bool ok = bullets > 0 && maxY <= FireProbeMaxYDrift && minOriginDist > FireProbeMinOriginDistance;
+        GD.Print("[DungeonGame] fireProbe bullets=" + bullets
+            + " maxY=" + maxY.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+            + " minOriginDist=" + minOriginDist.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+            + " casts=" + _session.CastCount
+            + " ok=" + ok);
+
+        _fireProbeRequested = false;
     }
 
     /// <summary>命令行里是否存在某个无值开关（如 <c>--wall-probe</c>）。</summary>
