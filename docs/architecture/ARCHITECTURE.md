@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v69  最后更新: 2026-11-30（**§37 射击可见性 T33**：`FireProjectileSkill` 造的子弹补 `View` + `ViewAppearance`（保留槽位 `VisualSlotIds.ProjectilePlaceholder`），宿主注册细长箭头占位外观；角色身上按 `WeaponState` 挂武器箭头。根因是子弹只有 ECS 实体、没有任何视图节点，所以"开火了但看不见"。build 0/0、test 616/616、`--click-probe bulletViews=1 ok=True`、`fireProbe ok=True`）
+> 状态: v70  最后更新: 2026-11-30（**§38 人物选择面板 T34**：debug 面板新增「人物选择」按钮，点击实例化 2D 场景 `scenes/debug/CharacterSelectPanel.tscn`；清单来自 `CharacterSelectCatalog`（只收 Player，可玩 = 有 VariantAssembly 行），选中后写 `CharacterSelectionState` 并重启当前场景，`DungeonGameScene` / `TrainingRoomScene` 以该变体重建会话；build 0/0、test 620/620、守卫 errors=0、headless `charPanel entries=7 playable=5 selected=test_hero ok=True`）
+> 上一版: v69  最后更新: 2026-11-30（**§37 射击可见性 T33**：`FireProjectileSkill` 造的子弹补 `View` + `ViewAppearance`（保留槽位 `VisualSlotIds.ProjectilePlaceholder`），宿主注册细长箭头占位外观；角色身上按 `WeaponState` 挂武器箭头。根因是子弹只有 ECS 实体、没有任何视图节点，所以"开火了但看不见"。build 0/0、test 616/616、`--click-probe bulletViews=1 ok=True`、`fireProbe ok=True`）
 > 上一版: v68  最后更新: 2026-11-30（**§33.12 追加 T31**：去掉屏幕中心的相机准星，只保留系统鼠标指针；`ShowCrosshair=false` + `HideOsCursor=false`，build 0/0、test 615/615、`fireProbe ok=True`）
 > 上一版: v67  最后更新: 2026-11-30（§33.13.1 面板加 git 版本号 + 去掉 IsDebugBuild 门槛，T30）
 > 上一版: v67  最后更新: 2026-11-30（**§33.13.1 面板加 git 版本号 + 去掉 IsDebugBuild 门槛（T30）**：面板第四行显示当前短提交号；`ResolveGitCommit()` 解析 `.git`（目录 / worktree 的 `.git` 文件 + commondir + packed-refs）；创建条件只看 `ShowDebugPanel`；实测 `git 559ec0f`）
@@ -2539,6 +2540,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v70 | **人物选择面板：2D 场景 + debug 面板按钮实例化（§38，T34）** | 用户：「新增人物选择面板。作为一个2D场景。加入debug面板按钮中实例化。」① `DebugOverlayPanel` 新增「人物选择」按钮与 `CharacterSelectRequested` 事件（折叠时一并隐藏）；② 新增 2D 场景 `scenes/debug/CharacterSelectPanel.tscn`（CanvasLayer 120 + 脚本）与 `CharacterSelectPanel.cs`：`Create()` / `ToggleOn(owner)` / `TrySelect(id, reload)`，全屏遮罩 + 居中列表面板，UI 按数据行循环生成；③ 新增纯数据层 `scripts/data/CharacterSelectCatalog.cs`（只收 `ActorKind.Player`，`Playable = Assemblies.Find(id) != null`，HP/移速走 `StatPacks.Compose`，武器走 `WeaponOfActor`，按 Id 序数排序）与 `CharacterSelectionState`（跨 `ReloadCurrentScene` 传递选择）；④ 宿主接线：`DungeonGameScene` / `TrainingRoomScene` 订阅按钮事件、变体优先级 `选择状态 > 参数/Inspector`，并在 `_Process` 自检后支持 `--character-panel-probe`。当前 7 个 Player 行中 5 个可玩，`player_hero`/`chosen_hero` 缺 `VariantAssembly` 行置灰并显示原因。实测 build 0/0、test **620/620**（新增 4 条）、守卫 errors=0、headless `charPanel entries=7 playable=5 selected=test_hero ok=True`。 | `scenes/debug/CharacterSelectPanel.tscn`、`scripts/host/debug/CharacterSelectPanel.cs`、`scripts/host/debug/CharacterSelectionState.cs`、`scripts/host/debug/DebugOverlayPanel.cs`、`scripts/data/CharacterSelectCatalog.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Characters/CharacterSelectCatalogTests.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v69 | **射击可见性：子弹带视图 + 武器占位箭头（§37，T33）** | 用户：「为什么鼠标按下没有子弹射出？？」＋「武器模型预设先使用一个细长箭头代表方向即可」。**根因**：左键一直能开火、ECS 里也确实生成了子弹（`casts=1 子弹=1`），但 `FireProjectileSkill.SpawnProjectile` 手工拼的 9 个组件里没有 `View`，而画面节点只由 `VisualBridge.RentMissing`（查 `<View>`）租出 —— 子弹在飞、场景里一个节点都没有，且计数/冷却/命中全部正常，属于静默失效。**修法**：① core 新增 `VisualSlotIds.ProjectilePlaceholder = 4095`（代码约定的保留外观槽位）；② 子弹组件补 `View` + `ViewAppearance`（槽位 = 占位上表）；③ 宿主 `RegisterProjectilePlaceholderStyle()` 把该槽位注册成 Arrow 白模，尺寸/颜色走 `GameViewOptions` 三个新 `[Export]`；④ `ActorViewDirector` 给「带 `WeaponState` 且 `ContractSlot != NoContractSlot`」的实体在视图根部挂一支 +Z 细长箭头当武器（长 2.4×身体半径），`hasWeapon` 混进外观缓存键；⑤ `--click-probe` 增 `bulletViews`（`View.Slot>0` 的子弹数），`ok` 要求 `bullets>0 && bulletViews>0`；⑥ 灰盒自检 `actors`/`arrowViews` 期望值改为 `ExpectedActors + 场上子弹数`（不开火时不变）。实测 build 0/0、test **616/616**（新增 `ProjectileVisibilityTests`）、守卫 `errors=0`（50 条既有 GS005）、`[ClickProbe] done bullets=1 bulletViews=1 casts=1 ok=True`、`fireProbe bullets=2 casts=2 ok=True`。 | `scripts/core/ecs/components/OfficialComponents.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`tests/Combat/ProjectileVisibilityTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v68 | **去掉相机准星，只保留系统鼠标指针（§33.12 追加，T31）** | 用户：「原来准星是摄像机的，去掉这个准星，只保留鼠标位置」。HUD 在**屏幕中心**画十字准星（`CharacterHudDrawer.ShowCrosshair` 默认 true），同时 `GameViewOptions.HideOsCursor` 默认 true 把系统指针藏了 —— 结果瞄准位置由一个「属于相机、不跟鼠标走」的图形表示。改为：`CharacterSession` 构造 HUD 时显式 `ShowCrosshair = false`，`HideOsCursor` 默认改 `false`，瞄准位置只由系统指针表示；§33.12 的朝向箭头随准星一起默认不绘制（换算与用例保留）。实测 build 0/0、test **615/615**、守卫 errors=0、`fireProbe ok=True`。 | `scripts/host/CharacterSession.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/view/HeroHudPanel.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v68 | **debug 面板折叠 + 相机热调 + 自由相机按钮（§33.15，T32）** | 用户：「debug 面板能展开收起」「相机参数能调整」「接入 debug 相机按钮，按下切换到 debug 漫游相机」。① `DebugOverlayPanel` 增 `Collapsed/ToggleCollapsed`（展开五行 + 按钮，收起单行）；② 新增 `DebugCameraKeys`（F3 / `[ ]` 视野 / `, .` 俯仰 / `; '` 偏航 / `- =` 距离 / `0` 重置）；③ `CharacterSession` 暴露 `CameraSettings` + `ApplyCameraSettings`（走 `TopDownCameraRig.ApplySettings`）；④ 新增 `DebugFreeCameraController`：按钮切换自由漫游，进入时 SuspendFollowCamera + ForceInput 冻结玩家，退出时恢复并重新应用正交投影（`SnapTo` 不会改回投影）。实测 headless 自检 `ortho=14.0 pitch=90.0 yaw=0.0 distance=12.0 freeCam=off`；窗口截图确认面板与按钮渲染。 | `scripts/host/debug/DebugOverlayPanel.cs`、`DebugCameraKeys.cs`、`DebugFreeCameraController.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/CharacterSession.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -7343,3 +7345,50 @@ ActorIntent(PressedMask/HeldMask)
 - 子弹占位外观走**代码约定的保留槽位**，不读 Excel 外观包表；将来接真子弹外观（`combat.xlsx/Projectiles` 的 VisualPack）时，把 `FireProjectileSkill` 的槽位改成从契约解析，`VisualSlotIds` 即可删除。
 - 武器箭头只挂在**白模分支**：有 `ModelPath` 的模型外观不挂 —— 这正是「先占位」的口径。
 - `SessionCommandSink.SpawnProjectile` 仍是只打日志的空壳（外观已改由技能自己写组件）；等接特效/音效时再回填。
+
+## 38. 人物选择面板：2D 场景 + debug 面板按钮实例化（2026-11-30 落地，T34）
+
+### 38.1 交互
+
+- 右上角 debug 面板在「自由相机」下方新增「人物选择」按钮（`DebugOverlayPanel.CharacterSelectRequested`）。
+- 点击后由宿主把 `scenes/debug/CharacterSelectPanel.tscn` **实例化到当前场景**：`CanvasLayer`（`layer=120`）上的全屏 2D UI，深色遮罩吃掉鼠标点击，避免选人时误开火。
+- 再次点按钮、点「关闭（Esc）」或按 Esc 都会关闭面板。
+- 选中一个**可玩**角色 → 写 `CharacterSelectionState.SelectedVariantId` → `GetTree().ReloadCurrentScene()`。场景重启时 `DungeonGameScene` / `TrainingRoomScene` 用 `Override(fallback)` 读取该 id 构造 `CharacterSession`，相机/HUD/武器/技能全部按新变体重建。
+
+### 38.2 数据来源（纯 C#，可裸进程测试）
+
+`scripts/data/CharacterSelectCatalog.cs`：`CharacterSelectCatalog.Build(CharacterContentSet)`。
+
+| 规则 | 实现 |
+|---|---|
+| 只收玩家 | `ActorDefinition.Kind == ActorKind.Player` |
+| 可玩判定 | `content.Assemblies.Find(id) is not null`（有 VariantAssembly 行才生得出来） |
+| 展示数值 | `StatPacks.Compose(def.StatPackageIds)` 取 `HpMax` / `MoveSpeed`；`WeaponOfActor(id)` 取武器 id / 伤害 / 冷却 |
+| 不可玩说明 | `DisabledReason = "缺 VariantAssembly 装配行"`，面板置灰并显示 |
+| 顺序 | 按 `Id` 序数排序，UI 与测试拿到同一顺序 |
+
+当前内置内容：**7 个 Player 定义**，其中 **5 个** `test_hero` 变体有装配行可玩；`player_hero` / `chosen_hero` 缺 `VariantAssembly` 行，面板置灰。新增一个 Player 行并补装配行后，面板**自动多一条**，不改 UI 代码。
+
+### 38.3 文件与接线
+
+| 文件 | 职责 |
+|---|---|
+| `scenes/debug/CharacterSelectPanel.tscn` | 最小场景：`CanvasLayer` 根 + 脚本，UI 全在 C# 构建（行数随数据变化，不能写死在场景里） |
+| `scripts/host/debug/CharacterSelectPanel.cs` | `Create()` / `ToggleOn(owner)` / `TrySelect(id, reload)`；`_Ready` 读清单建按钮；Esc 关闭 |
+| `scripts/host/debug/CharacterSelectionState.cs` | 跨 `ReloadCurrentScene` 的静态选择；`Override(fallback)` |
+| `scripts/host/debug/DebugOverlayPanel.cs` | 「人物选择」按钮 + `CharacterSelectRequested` 事件；折叠时一并隐藏 |
+| `scripts/host/DungeonGameScene.cs` | 订阅事件；变体优先级 `选择状态 > --variant= > 默认`；`--character-panel-probe` |
+| `scripts/host/debug/TrainingRoomScene.cs` | 订阅事件；`HeroVariantId` 经 `Override` 后交给 `CharacterSession` |
+
+### 38.4 已知边界
+
+- **选中 = 整场景重启**：当前地图/战斗进度会重新生成（用户选定；不重启的「即时换人」需要重绑相机/HUD/视图，改动面大，暂不做）。
+- 只列 Player 定义，不列怪物；也不做 3D 预览（白模阶段）。
+- `player_hero` / `chosen_hero` 是旧定义，缺 `VariantAssembly` 行，只能在面板里看到并置灰；把它们接进装配清单是独立的数据任务。
+
+### 38.5 验证
+
+- `dotnet build`（主工程）**0 错 0 警**；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **620/620**（新增 `CharacterSelectCatalogTests` 4 条）；架构守卫 `errors=0`（50 条既有 warning）。
+- Godot headless：`-- --character-panel-probe` 输出
+  `[DungeonGame] charPanel entries=7 playable=5 selected=test_hero ok=True`，退出码 0。
+- 人工检验点：F5 打开 debug 面板 → 点「人物选择」→ 面板出现 → 点一个可玩角色 → 场景以该角色重启（HUD/武器变化）。

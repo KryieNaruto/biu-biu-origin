@@ -129,6 +129,9 @@ public sealed partial class DungeonGameScene : Node3D
     /// <summary>--fire-probe 模式：自检后按住左键若干帧，验证子弹从施放者身上出膛（T16）。</summary>
     private bool _fireProbeRequested;
 
+    /// <summary>--character-panel-probe 模式：自检后建一次人物选择面板并打印条目/可玩数，验证面板可用。</summary>
+    private bool _characterPanelProbeRequested;
+
     /// <summary>fire-probe 已推进帧数（到 <see cref="FireProbeFrames"/> 收尾）。</summary>
     private int _fireProbeFrames;
 
@@ -181,9 +184,10 @@ public sealed partial class DungeonGameScene : Node3D
 
         _seed = ReadSeedFromArgs();
         _shotPath = ReadArgValue("--shot=");
-        _variantId = ReadArgValue("--variant=") ?? DefaultVariantId;
+        _variantId = CharacterSelectionState.Override(ReadArgValue("--variant=") ?? DefaultVariantId);
         _wallProbeRequested = HasArg("--wall-probe");
         _fireProbeRequested = HasArg("--fire-probe");
+        _characterPanelProbeRequested = HasArg("--character-panel-probe");
 
         // 先生成地牢并取出生格：人物的出生点要落在可走格上，所以必须早于会话构造。
         Generate();
@@ -236,6 +240,9 @@ public sealed partial class DungeonGameScene : Node3D
         _debugPanel = new DebugOverlayPanel { Name = "DebugOverlay" };
         AddChild(_debugPanel);
         GD.Print("[DebugPanel] attached git=", _gitCommit);
+
+        // 「人物选择」按钮 → 弹出全屏选择面板（面板自己管开关）。
+        _debugPanel.CharacterSelectRequested += () => CharacterSelectPanel.ToggleOn(this);
 
         if (_camera is not null && _session is not null)
         {
@@ -314,6 +321,12 @@ public sealed partial class DungeonGameScene : Node3D
             {
                 return;
             }
+        }
+
+        // ④a --character-panel-probe：自检后建一次人物选择面板，验证清单/可玩数/选中链路。
+        if (_characterPanelProbeRequested)
+        {
+            RunCharacterPanelProbe();
         }
 
         // ④b --fire-probe 模式：自检后先按住左键 30 帧，证明「子弹从施放者出膛且不往天上飞」。
@@ -683,6 +696,29 @@ public sealed partial class DungeonGameScene : Node3D
             + " blockedCount=" + _wallProbeBlockedSeen);
 
         _wallProbeRequested = false;
+    }
+
+    /// <summary>
+    /// 推进 <c>--character-panel-probe</c>：建一次人物选择面板，读条目数 / 可玩数 / 首个可玩 id，
+    /// 并尝试选中它（不重启场景），打印一行结果供无头自检判定。
+    /// </summary>
+    private void RunCharacterPanelProbe()
+    {
+        _characterPanelProbeRequested = false;
+
+        CharacterSelectPanel panel = CharacterSelectPanel.Create();
+        AddChild(panel);
+
+        int entries = panel.EntryCount;
+        int playable = panel.PlayableCount;
+        string selected = panel.FirstPlayableId ?? "none";
+        bool selectedOk = panel.FirstPlayableId is not null && panel.TrySelect(panel.FirstPlayableId!, reload: false);
+        bool ok = entries > 0 && playable > 0 && selectedOk;
+        GD.Print("[DungeonGame] charPanel entries=" + entries + " playable=" + playable
+            + " selected=" + selected + " ok=" + ok);
+
+        CharacterSelectionState.Clear(); // 探针不污染后续启动
+        panel.QueueFree();
     }
 
     /// <summary>

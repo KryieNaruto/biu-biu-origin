@@ -94,6 +94,12 @@
       契约：docs/design/character-hud-contract.md §8（验收必须在无引擎进程里可跑）。
     -->
     <CharacterSourceGlob5>..\scripts\data\CharacterAssemblySpec.cs</CharacterSourceGlob5>
+    <!--
+      ★ 2026-11-30 人物选择面板任务：选择清单是纯数据层（只依赖 Game.Core.Actors + Game.Core，
+      零 Godot）。编进来才能在裸进程里钉住「只收 Player」「可玩判定 = 有装配行」「数值来自数据」这三条。
+      一旦它出现 `using Godot`，本工程立刻编译失败 —— 与上面几组是同一道硬守卫。
+    -->
+    <CharacterSourceGlob6>..\scripts\data\CharacterSelectCatalog.cs</CharacterSourceGlob6>
     <CompositionSourceGlob>..\scripts\host\composition\**\*.cs</CompositionSourceGlob>
 
     <!--
@@ -136,6 +142,7 @@
     <Compile Include="$(ContentSourceGlob)" Link="Game.Data.Content\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="$(CombatSourceGlob)" Link="Game.Combat\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="$(CharacterSourceGlob5)" Link="Game.Data\%(Filename)%(Extension)" />
+    <Compile Include="$(CharacterSourceGlob6)" Link="Game.Data\%(Filename)%(Extension)" />
     <Compile Include="$(GeneratedSourceGlob)" Link="Game.Data\%(Filename)%(Extension)" />
     <!--
       ★ 组合根里**纯逻辑**的那部分（技能工厂 / 技能包实例化）。
