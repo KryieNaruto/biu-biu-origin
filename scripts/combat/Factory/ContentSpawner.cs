@@ -68,6 +68,7 @@ public sealed class ContentSpawner
     /// <param name="sourceWeapon">链上的武器实体（可空）。</param>
     /// <param name="chainDepth">链深。</param>
     /// <param name="damageScale">伤害倍率（分裂 / 链式衰减；1 = 不衰减）。</param>
+    /// <param name="damageType">伤害类型（来自武器契约或链上一段子弹的快照，不在工厂里硬编码）。</param>
     /// <param name="produced">产物实体（帧末才真正存在）。</param>
     public bool TrySpawnProjectile(
         int projectileSlot,
@@ -78,6 +79,7 @@ public sealed class ContentSpawner
         Entity sourceWeapon,
         int chainDepth,
         float damageScale,
+        DamageType damageType,
         out Entity produced)
     {
         produced = Entity.None;
@@ -126,7 +128,8 @@ public sealed class ContentSpawner
             Amount = damage,
             Critical = false,
             CriticalMultiplier = 1f, // arch-ok: "不暴击"的中性倍率（暴击由开火方写；契约式路径不定暴击）
-            Type = DamageType.Kinetic,
+            // 来自武器契约或链上一段子弹的快照，不在工厂里硬编码。
+            Type = damageType,
             SourceWeaponSlot = DamageProfile.NoSourceWeapon,
             SourceWeapon = sourceWeapon,
             Knockback = 0f,

@@ -543,6 +543,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
                 state: in motion,
                 source: Entity.None,
                 sourceWeapon: Entity.None,
+                damageType: DamageType.Kinetic,
                 produced: out Entity shard));
             world.Commands.Flush();
 
@@ -557,7 +558,8 @@ namespace BiuBiuOrigin.Tests.Content.Factory
             deepMotion.ChainDepth = bomb.MaxChainDepth;
             Assert.IsFalse(factory.TrySpawnDeath(
                 bomb, position: NVector3.Zero, direction: NVector3.UnitX,
-                team: TeamId.Player, state: in deepMotion, source: Entity.None, sourceWeapon: Entity.None, produced: out _),
+                team: TeamId.Player, state: in deepMotion, source: Entity.None, sourceWeapon: Entity.None,
+                damageType: DamageType.Kinetic, produced: out _),
                 "链深达到 maxChainDepth 后必须拒绝再派生");
         }
 

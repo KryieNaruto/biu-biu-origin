@@ -105,7 +105,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 
             Assert.IsTrue(spawner.TrySpawnProjectile(
                 bulletSlot, NVector3.Zero, NVector3.UnitX, TeamId.Player,
-                Entity.None, Entity.None, 0, 1f, out Entity bullet), "子弹必须造得出来");
+                Entity.None, Entity.None, 0, 1f, DamageType.Kinetic, out Entity bullet), "子弹必须造得出来");
             Assert.IsTrue(spawner.TrySpawnActor(monsterSlot, NVector3.Zero, TeamId.Enemy, out Entity monster),
                 "怪物必须造得出来");
             Assert.IsTrue(spawner.TrySpawnEffect(effectSlot, NVector3.Zero, 1f, out Entity effect),

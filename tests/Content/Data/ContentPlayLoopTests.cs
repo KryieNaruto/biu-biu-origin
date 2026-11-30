@@ -126,6 +126,7 @@ public sealed class ContentPlayLoopTests
             state: in arrowState,
             source: Entity.None,
             sourceWeapon: Entity.None,
+            damageType: DamageType.Kinetic,
             produced: out Entity second), "到期应派生第二段子弹。");
         rig.World.Commands.Flush();
 
@@ -170,6 +171,7 @@ public sealed class ContentPlayLoopTests
             state: in state,
             source: Entity.None,
             sourceWeapon: Entity.None,
+            damageType: DamageType.Kinetic,
             produced: out Entity spawned), "到期应派生出怪物实体。");
         rig.World.Commands.Flush();
 

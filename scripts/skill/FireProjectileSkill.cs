@@ -214,7 +214,10 @@ public sealed class FireProjectileSkill : ISkill
         float critChance = ctx.World.StatsOf(ctx.CasterActorId)?.Get(StatId.CritChance) ?? 0f;
         float critMultiplier = ctx.World.StatsOf(ctx.CasterActorId)?.Get(StatId.CritMultiplier) ?? 1f;
         bool critical = random is not null && critChance > 0f && random.NextFloat() < critChance;
-        float finalDamage = critical ? damage * critMultiplier : damage;
+        // ★ T37：暴击倍率不在这里乘。骰子在这里掷一次并快照进 DamageProfile，
+        //   真正的相乘由命中结算的 CritSnapshotModifier 完成（§6.9）——
+        //   否则「开火时算一次 + 结算时再算一次」就是双重结算。
+        float baseDamage = damage;
         float spread = muzzle.SpreadDegrees;
 
         // 生命周期 = 射程 / 弹速（由数据算出来，不在代码里写秒数）。
@@ -226,7 +229,7 @@ public sealed class FireProjectileSkill : ISkill
         for (int shot = 0; shot < pellets; shot++)
         {
             Vector3 shotDirection = ApplySpread(direction, spread, random);
-            SpawnProjectile(world, ctx, shotDirection, origin, finalDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius);
+            SpawnProjectile(world, ctx, shotDirection, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius, contract.DamageType);
         }
 
         LastCastSpawned = true;
@@ -295,7 +298,8 @@ public sealed class FireProjectileSkill : ISkill
         float knockback,
         float criticalMultiplier,
         int pierceLeft,
-        float bulletRadius)
+        float bulletRadius,
+        DamageType damageType)
     {
         Quaternion rotation = MoveAimSystem.LookTowards(direction);
         var at = new SpawnPoint(origin, rotation);
@@ -313,7 +317,8 @@ public sealed class FireProjectileSkill : ISkill
             Amount = damage,
             Critical = critical,
             CriticalMultiplier = criticalMultiplier,
-            Type = DamageType.Kinetic,
+            // 类型来自武器契约（orb 类武器是 Energy），不在技能里硬编码 Kinetic。
+            Type = damageType,
             SourceWeaponSlot = DamageProfile.NoSourceWeapon,
             SourceWeapon = ctx.CasterEntity,
             Knockback = knockback,

@@ -241,6 +241,25 @@ public enum StatId : ushort
     //     这次统一成"抵抗"：字段名 KnockbackResistance、本注释、公式三者从此对齐。
     /// <summary>击退抵抗比例（0 = 完整承受，1 = 完全免疫）。由数值包给，缺配置 = 数据错误（校验器成组检查）。</summary>
     KnockbackResist = 1061,
+
+    // ★ 2026-11-30（T37 战斗框架）：三种伤害类型的抗性。
+    //   为什么是三个而不是一张通用表：DamageType 是闭枚举（Kinetic/Energy/Fire），
+    //   三档各自是独立的角色数值，可以同时存在于一个数值包里（火抗高的冰怪同时怕物理）。
+    //   语义：比例 0..1，0 = 无抗性（未配置与配成 0 同义），>=1 = 完全免疫；负值 = 易伤。
+    /// <summary>动能抗性（0 = 无抗性，1 = 免疫；负值 = 易伤）。</summary>
+    ResistKinetic = 1062,
+
+    /// <summary>能量抗性（同上）。</summary>
+    ResistEnergy = 1063,
+
+    /// <summary>火焰抗性（同上）。</summary>
+    ResistFire = 1064,
+
+    // ★ 2026-11-30（T37）：死亡后实体保留时长（秒）。
+    //   0 / 未配置 = 不自动回收（尸体留在场上，与旧行为一致）；> 0 = 到期由 TransientReclaimSystem 销毁。
+    //   写入口唯一：DamageResolutionSystem 致死时写 Lifespan（复用 T35 唯一回收链）。
+    /// <summary>尸体延迟（秒）：伤害致死时给尸体挂的回收倒计时；0 = 不自动回收。</summary>
+    CorpseDelay = 1065,
 }
 
 /// <summary><see cref="StatId"/> 的号段查询：给数据生成器与单测做构建期校验用。</summary>

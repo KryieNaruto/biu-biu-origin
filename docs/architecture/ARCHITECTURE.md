@@ -1095,6 +1095,32 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 
 > 设计全貌见 `docs/superpowers/specs/2026-11-30-combat-framework-design.md`（分层契约与 F1~F7 任务切分）。
 
+### 6.9 伤害管线：暴击快照 → 类型抗性 → 护甲（T37 落地）
+
+`HitRecord` 携带**开火那一刻**的快照：`Damage`（基础伤害）、`Critical`、`CriticalMultiplier`、`DamageType`。
+命中结算（`DamageResolutionSystem`）只消费快照，不重掷随机、不回查武器。
+
+```text
+HitRecord（基础伤害 + 暴击快照 + 类型）
+  → IDamageModifier[]（构造期按 Order 升序）
+      100 CritSnapshotModifier   骰子已在开火时掷过，这里只应用倍率（<=1 视为无加成）
+      200 ResistanceModifier     ResistKinetic / ResistEnergy / ResistFire —— 三档都生效（含 Kinetic）
+      300 ArmorModifier          ArmorFormula.Apply(armor, ArmorK)，唯一护甲实现
+  → Health（唯一写入方）→ DamageApplied / ActorKilled（帧末事件）
+```
+
+| 项 | 契约 |
+|---|---|
+| 暴击 | 开火时掷一次并快照（`DamageProfile.Critical/CriticalMultiplier`）；结算只应用，**不重掷**，不会双算 |
+| 抗性 | `StatId.ResistKinetic/ResistEnergy/ResistFire`；比例 0..1，0 = 无抗性（未配置同义），>=1 = 免疫，负值 = 易伤 |
+| 护甲 | 仍由 `ArmorFormula` 唯一实现（HUD 与结算共用一个函数） |
+| 伤害类型 | `FireProjectileSkill` 与 `ContentSpawner` 都从武器契约/链上一段子弹继承 `DamageType`；代码里不再有 `Kinetic` 常量 |
+| 尸体回收 | 致死时 `StatId.CorpseDelay > 0` ⇒ 命令写 `Lifespan`；`TransientReclaimSystem` 只回收「已死且（非伤害致死 或 寿命已走完）」的实体 |
+
+**扩展点**：新增修正（易伤/斩杀/吸血）= 一个 `IDamageModifier` 实现 + 一个 `Order`，结算系统不改。
+**数据现状**：数值包尚未配置 `Resist*` / `CorpseDelay`，运行期默认 0（无抗性 / 不自动回收）；
+内容任务补表值即生效，无需改代码。
+
 ---
 
 ## 7. 渲染与特效架构
@@ -2569,6 +2595,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v76 | **T37 伤害管线：暴击快照 + 类型抗性 + 护甲（§6.9）** | ① 新增 `scripts/combat/DamageModifiers.cs`：`DamageContext` + `IDamageModifier` + 三个默认修正（`CritSnapshotModifier` 100 / `ResistanceModifier` 200 / `ArmorModifier` 300），`DamageResolutionSystem` 构造期按 `Order` 排序、结算期零分配遍历。② **修正一处与设计文档不符的现状**：`finalDamage` 并非死变量——开火时已经把暴击倍率乘进 `DamageProfile.Amount`；本轮把「相乘」移到命中结算（开火只掷骰 + 快照 `Critical/CriticalMultiplier`，`HitRecord` 增带倍率字段），否则与新管线叠加就是双算。③ 子弹 `DamageType` 继承收口：`FireProjectileSkill` 读 `contract.DamageType`；`ContentSpawner.TrySpawnProjectile` 新增必填 `damageType`；`EcsObjectFactory.TrySpawnDeath` 把链上一段 `DamageProfile.Type` 透传给派生子弹（分裂不改类型）。`SpawnDirectorSystem` 的 0 伤害冒烟子弹保持 Kinetic（不参与结算）。④ `StatId` 追加 `ResistKinetic/ResistEnergy/ResistFire`（三档都生效、含 Kinetic；0 = 无抗性、负值 = 易伤、>=1 免疫）与 `CorpseDelay`（>0 才在致死时写 `Lifespan`，复用 T35 唯一回收链；0/未配置 = 不自动回收，行为与旧版一致）。⑤ `TransientReclaimSystem` 只对「伤害致死且寿命未走完」的尸体跳过，子弹/特效死亡仍当帧回收。**数据现状**：数值包尚未配置 `Resist*`/`CorpseDelay`，默认 0（无抗性/不自动回收），内容任务补表值即生效。 | `scripts/combat/DamageModifiers.cs`（新建）、`scripts/combat/DamageResolutionSystem.cs`、`scripts/combat/CombatComponents.cs`、`scripts/combat/Components/DamageComponents.cs`、`scripts/combat/HitDetectionSystem.cs`、`scripts/combat/TransientReclaimSystem.cs`、`scripts/combat/Factory/{ContentSpawner,EcsObjectFactory}.cs`、`scripts/combat/ProjectileMotionSystem.cs`、`scripts/core/StatId.cs`、`scripts/skill/FireProjectileSkill.cs`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v75 | **T36 战斗事件契约收口：`ActorAttacked` + `CombatFeedbackDirector`** | 战斗层与表现层之间的第二条通道（帧末事件）接通。① `CoreEvents` 新增 `ActorAttacked(Source, Slot)`；`HostEventSink`/`AppEvents`/`HostEventQueue` 端到端补齐，`Dispatch` 在既有事件相对顺序不变的前提下追加派发；② `SkillCastSystem` 增加可选 `HostEventSink`，**成功施放（含 `SkillCastResult.Melee`）**时发一次攻击事件；③ 新增 `CombatFeedbackDirector`（`scripts/host/view/`，纯 C#）：订阅命中/伤害/击杀/攻击四类事件并计数，用 `() => world.Commands.PendingCount` 判定派发是否发生在 Flush 之后；④ `CharacterSession` 构造器新增可选 `appEvents`，注入后 `DispatchEvents()` 真正派发，并在 Dispose 退订；三处场景构造点（正式场景/训练房/地牢调试）接入。**验证**：build 0/0、test **635/635**、守卫 errors=0；headless 训练房 `[Feedback] hit=1 damage=1 killed=0 attacked=21 afterFlush=True`。**如实登记**：同次运行里训练房 `--walk` 自身 `FAIL shots=0`，在基线 `e3e9278` 上完全相同（A/B 复现），属既有环境/探针问题，与本任务无关。 | `scripts/core/Events/CoreEvents.cs`、`scripts/actor/HostEventSink.cs`、`scripts/host/AppEvents.cs`、`scripts/host/HostEventQueue.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/host/view/CombatFeedbackDirector.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Combat/CombatChainRig.cs`、`tests/Combat/MonsterHurtChainTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v70 | **人物选择面板：2D 场景 + debug 面板按钮实例化（§38，T34）** | 用户：「新增人物选择面板。作为一个2D场景。加入debug面板按钮中实例化。」① `DebugOverlayPanel` 新增「人物选择」按钮与 `CharacterSelectRequested` 事件（折叠时一并隐藏）；② 新增 2D 场景 `scenes/debug/CharacterSelectPanel.tscn`（CanvasLayer 120 + 脚本）与 `CharacterSelectPanel.cs`：`Create()` / `ToggleOn(owner)` / `TrySelect(id, reload)`，全屏遮罩 + 居中列表面板，UI 按数据行循环生成；③ 新增纯数据层 `scripts/data/CharacterSelectCatalog.cs`（只收 `ActorKind.Player`，`Playable = Assemblies.Find(id) != null`，HP/移速走 `StatPacks.Compose`，武器走 `WeaponOfActor`，按 Id 序数排序）与 `CharacterSelectionState`（跨 `ReloadCurrentScene` 传递选择）；④ 宿主接线：`DungeonGameScene` / `TrainingRoomScene` 订阅按钮事件、变体优先级 `选择状态 > 参数/Inspector`，并在 `_Process` 自检后支持 `--character-panel-probe`。当前 7 个 Player 行中 5 个可玩，`player_hero`/`chosen_hero` 缺 `VariantAssembly` 行置灰并显示原因。实测 build 0/0、test **620/620**（新增 4 条）、守卫 errors=0、headless `charPanel entries=7 playable=5 selected=test_hero ok=True`。 | `scenes/debug/CharacterSelectPanel.tscn`、`scripts/host/debug/CharacterSelectPanel.cs`、`scripts/host/debug/CharacterSelectionState.cs`、`scripts/host/debug/DebugOverlayPanel.cs`、`scripts/data/CharacterSelectCatalog.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Characters/CharacterSelectCatalogTests.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v69 | **射击可见性：子弹带视图 + 武器占位箭头（§37，T33）** | 用户：「为什么鼠标按下没有子弹射出？？」＋「武器模型预设先使用一个细长箭头代表方向即可」。**根因**：左键一直能开火、ECS 里也确实生成了子弹（`casts=1 子弹=1`），但 `FireProjectileSkill.SpawnProjectile` 手工拼的 9 个组件里没有 `View`，而画面节点只由 `VisualBridge.RentMissing`（查 `<View>`）租出 —— 子弹在飞、场景里一个节点都没有，且计数/冷却/命中全部正常，属于静默失效。**修法**：① core 新增 `VisualSlotIds.ProjectilePlaceholder = 4095`（代码约定的保留外观槽位）；② 子弹组件补 `View` + `ViewAppearance`（槽位 = 占位上表）；③ 宿主 `RegisterProjectilePlaceholderStyle()` 把该槽位注册成 Arrow 白模，尺寸/颜色走 `GameViewOptions` 三个新 `[Export]`；④ `ActorViewDirector` 给「带 `WeaponState` 且 `ContractSlot != NoContractSlot`」的实体在视图根部挂一支 +Z 细长箭头当武器（长 2.4×身体半径），`hasWeapon` 混进外观缓存键；⑤ `--click-probe` 增 `bulletViews`（`View.Slot>0` 的子弹数），`ok` 要求 `bullets>0 && bulletViews>0`；⑥ 灰盒自检 `actors`/`arrowViews` 期望值改为 `ExpectedActors + 场上子弹数`（不开火时不变）。实测 build 0/0、test **616/616**（新增 `ProjectileVisibilityTests`）、守卫 `errors=0`（50 条既有 GS005）、`[ClickProbe] done bullets=1 bulletViews=1 casts=1 ok=True`、`fireProbe bullets=2 casts=2 ok=True`。 | `scripts/core/ecs/components/OfficialComponents.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`tests/Combat/ProjectileVisibilityTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
