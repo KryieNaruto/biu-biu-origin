@@ -1208,13 +1208,16 @@ public sealed class CharacterSession : IDisposable
 
     private float AimAngleDegrees()
     {
-        if (_world.TryGet(_player, out Game.Core.Ecs.Transform3 t))
+        if (_world.TryGet(_player, out Game.Core.Ecs.Transform3 t)
+            && _world.TryGet(_cameraFrame, out CameraFrame frame)
+            && frame.Valid != 0)
         {
             // 朝向用 Rotation 的偏航角；+Z 为 0°，+X 为 90°（与 MoveAimSystem.LookTowards 一致）。
             System.Numerics.Vector3 forward = System.Numerics.Vector3.Transform(
                 System.Numerics.Vector3.UnitZ,
                 t.Rotation);
-            return MathF.Atan2(forward.X, forward.Z) * DegreesPerRadian;
+            // 世界 +Z 在正俯视下是屏幕下方：偏航角不能直接交给 HUD，必须投影到相机屏幕基再取角度。
+            return Game.Core.Camera.AimScreenAngle.Degrees(forward, frame.Right, frame.Forward);
         }
         return 0f;
     }
