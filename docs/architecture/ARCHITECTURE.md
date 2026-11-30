@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v62  最后更新: 2026-11-30（**§33.11 数据陈旧必须大声失败**：`CharacterSession.Install()` 里「装配清单声明了模块但管线没注册」由 `GD.PushError` 改为**启动即抛** `InvalidOperationException`，消息里直接给出 `python -B tools/data_pipeline/gen_content_json.py` 修复命令。旧检出里 `data/generated/` 是旧词表 JSON（该目录不入 git），静默表现就是「人物完全不动」；实测修复前灰盒日志 `modules=Stat,Skill,...` + 7 条 ERROR，重新生成后 `modules=move_standard,aim_cursor,...`、自检 ok）
+> 状态: v63  最后更新: 2026-11-30（**§33.12 准星朝向箭头**：HUD 的 `AimAngleDeg` 约定是「0 = 屏幕右、顺时针为正」，而 `CharacterSession.AimAngleDegrees()` 原来直接返回世界偏航角（0 = 世界 +Z、+90 = +X），两者差 90°。新增零引擎依赖的纯函数 `Game.Core.Camera.AimScreenAngle.Degrees()`，把瞄准方向投影到 `CameraFrame.Right/Forward` 再取 atan2；四象限单测 612/612）
+> 上一版: v62  最后更新: 2026-11-30（**§33.11 数据陈旧必须大声失败**：`CharacterSession.Install()` 里「装配清单声明了模块但管线没注册」由 `GD.PushError` 改为**启动即抛** `InvalidOperationException`，消息里直接给出 `python -B tools/data_pipeline/gen_content_json.py` 修复命令。旧检出里 `data/generated/` 是旧词表 JSON（该目录不入 git），静默表现就是「人物完全不动」；实测修复前灰盒日志 `modules=Stat,Skill,...` + 7 条 ERROR，重新生成后 `modules=move_standard,aim_cursor,...`、自检 ok）
 > 上一版: v61  最后更新: 2026-11-30（**§36 预设组合测试组 T22**：抽出共享整链测试台 `CombatChainRig`（两份各约 220 行的私有 `Rig` 合一，净减 222 行），新增 `PresetCombatChainTests` —— 遍历 `CharacterContentSet` 全部 12 个角色行跑「装配→扳机→子弹→飞行→命中→掉血」；远程逐项断言弹速/射程/穿透/判定半径来自数据链，近战断言 `WeaponIsMelee` 且零子弹。build 0/0、test 605/605、守卫 errors=0）
 > 上一版: v60  最后更新: 2026-11-30（**§33.11 操作接入 ECS**：宿主只写一帧的 `CameraFrame`（屏幕右 / 屏幕上方，世界水平单位向量），新增 `ScreenMoveIntentSystem`（`[Module("move_standard")]`、FixedUpdate、排在 `MoveAimSystem` 之前）把「玩家输入」实体的屏幕基意图旋成世界方向；删除宿主里的 `DriveMove/DriveMoves/EnableMoveDriving/_moveDriven`。同时修三处方向缺陷：W/S 反了（`Axis` 参数次序）、「屏幕上方」误用相机 `GlobalBasis.Z`（正俯视时退化为零向量）、占位箭头/鼻子的前方是 +X 而逻辑约定是 +Z。实测 D→`(1,0,0)`、W→`(0,0,-1)`，各走 3.7m；build 0/0，test 600/600）
 > 上一版: v59  最后更新: 2026-11-30（**§35 死路清理 T20**：删除 `WeaponFireSystem` / `CastSystem` / `CastQueue` / `PrimaryAttackModule` / `CastState` 与对应测试；`CastRequest` 与 `ForgeValueWorld` 迁出为独立文件；运行期开火只剩 §34 一条链路。build 0/0、test 593/593、守卫 errors=0、`fireProbe ok=True`）
@@ -2531,6 +2532,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v63 | **准星朝向箭头偏 90°（§33.12，T24）** | 用户：「准星旁箭头方向错误」。HUD 的 `AimAngleDeg` 约定「0 = 屏幕右、顺时针为正」，而 `AimAngleDegrees()` 直接返回世界偏航角（0 = +Z、90 = +X）；正俯视时 +Z 是屏幕下方 ⇒ 箭头整体偏 90°。新增 `Game.Core.Camera.AimScreenAngle.Degrees()`（`sx=dot(aim,Right)`、`sy=-dot(aim,Forward)`、`atan2(sy,sx)`），屏幕基读 `CameraFrame`，相机转任意角度都对；带符号零归一避免 -180/180 漂移。新增 `AimScreenAngleTests` 4 例，全量 612/612。 | `scripts/core/Camera/AimScreenAngle.cs`、`scripts/host/CharacterSession.cs`、`tests/Characters/AimScreenAngleTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v61 | **预设组合测试组：人物A × 武器B × 子弹C 整链矩阵（§36，T22）** | 用户问「人物/枪械/子弹/怪物是否都有测试组」。核查结论：有整链用例，但**没有统一预设测试组**——两份 `Rig` 各 ~220 行重复，12 个角色行只有 2 个跑到命中掉血。① 抽出 `tests/Combat/CombatChainRig.cs`（怪物版超集 + 玩家版 `Aim`/`PullTrigger`，期望值统一走 `CombatChainReadings.ReadWeapon`），两个原文件只剩 `class Rig : CombatChainRig {}` 空壳，净减 222 行；② 新增 `tests/Combat/PresetCombatChainTests.cs`：`[DynamicData]` 枚举 `CharacterContentSet.BuildBuiltinV1().Definitions` 全部角色行（当前 12），远程断言 `ProjectileCount` 颗子弹 + 弹速/射程/穿透/判定半径逐项等于契约 + 飞出命中 + 掉血等于伤害快照，近战断言 `WeaponIsMelee` 且零子弹；新增角色只加数据行即自动覆盖。**已知边界**：`flags:` 伤害在本路径解析为 0（`ForgeValueWorld.Flags()` 恒 0），`orb_501` 驱动的 3 个角色绿着记录 0 伤害。实测 build 0/0、test **605/605**（+12）、守卫 errors=0。 | `tests/Combat/CombatChainRig.cs`、`tests/Combat/PresetCombatChainTests.cs`、`tests/Combat/PlayerArmedFireChainTests.cs`、`tests/Combat/MonsterArmedFireChainTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v60 | **操作接入 ECS + 三处方向缺陷（§33.11）** | 用户：「人物无法移动，朝向无法跟随鼠标」＋「操作需要 ECS 思想」。① **取证**：临时 `--input-probe` 注入真实 `InputEventKey` 并读回 `ActorIntent → MoveIntent → Transform3`，证明链路通（D 键 2s 走 3.75m），缺陷在方向映射。② **ECS 化**：新增 `CameraFrame` 组件（宿主每帧写屏幕右/屏幕上方的世界水平单位向量，`Valid=0` 表示无相机）与 `ScreenMoveIntentSystem`（`[Module("move_standard")]`、FixedUpdate、排在 `MoveAimSystem` 之前；只驱动 `ControlScheme.PlayerInput`），删除宿主 `DriveMove/DriveMoves/EnableMoveDriving/_moveDriven`；「哪些实体受键鼠控制」由组件表达，宿主不再维护清单。③ **修三处方向缺陷**：W/S 反了（`Axis(negative, positive)` 参数次序）；「屏幕上方」误用相机 `GlobalBasis.Z`（正俯视时投影退化为零，之前靠 1e-8 浮点残差才没坏），改为 `GlobalBasis.Y`；占位箭头箭尖与「鼻子」由 +X 改为 +Z（对齐 `MoveAimSystem.LookTowards` 的 +Z 前向约定）。④ 新增 `ScreenMoveIntentTests` 3 例并登记 `NonCombatSystems`。实测 D→`(1,0,0)`、W→`(0,0,-1)` 各 3.7m；build 0/0，test 600/600。**边界**：怪物仍无系统写 `MoveIntent`（只会转向不会移动）。 | `scripts/core/ecs/components/OfficialComponents.cs`、`scripts/actor/ScreenMoveIntentSystem.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/control/PlayerInputIntentSource.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/combat/CombatPipelinePlan.cs`、`tests/Characters/ScreenMoveIntentTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-30 | v57 | **占位白模 = 箭头：玩家也改（§14.12.4 第二轮，T18 跟进）** | 人验反馈「当前的人物还是椭圆的！」。根因：`CharacterSession` 用外观包 `VisualSlot`（xlsx 无此列，恒 0）注册样式，而装配系统写进 `ViewAppearance.VisualSlotIndex` 的是 `DefinitionSlot`——**注册键与外观索引不同源**，玩家因此落到「未注册 → `DefaultBodyShape.Capsule`」分支；第一轮只给敌方定义槽位显式注册了箭头。修法：玩家样式的注册键改为 `_assembly.DefinitionSlot`（顺带修掉潜在匹配缺陷），`BuildViewStyle` 的玩家形状改为 `ActorBodyShape.Arrow`；`DefaultBodyShape` 保持 `Capsule`，子弹/特效等非角色外观不受影响。灰盒自检 `monsterArrows==4` 改为 `arrowViews==ExpectedActors`（玩家 + 4 怪 = 5）。 | `scripts/host/CharacterSession.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -7046,6 +7048,22 @@ W → `drive=(0,1)`、`moveWorld=(0,0,-1)`（= 相机上方），两次各走 3.
 `InvalidOperationException`**，消息里点名缺的模块、说明「旧生成物」这一最常见原因，并给出
 `python -B tools/data_pipeline/gen_content_json.py` 重新生成命令——把「玩法静默坏掉」变成「起不来 + 怎么修」。
 实测：修复前灰盒日志 `modules=Stat,Skill,...` + 7 条模块 ERROR；重新生成后 `modules=move_standard,aim_cursor,...`、自检 ok。
+
+### 33.12 准星旁的朝向箭头（2026-11-30 落地，T24）
+
+**用户报告**：「准星旁箭头方向错误」。
+
+**根因**：`HudModel.AimAngleDeg` 的约定是「0 = 屏幕右，顺时针为正」（屏幕坐标 Y 向下），
+而 `CharacterSession.AimAngleDegrees()` 直接返回世界偏航角 `atan2(forward.X, forward.Z)`
+（0 = 世界 +Z、+90 = +X）。正俯视时世界 +Z 是**屏幕下方**，于是箭头整体偏 90°。
+
+**修法**：新增零引擎依赖的纯函数 `Game.Core.Camera.AimScreenAngle.Degrees(aimWorld, screenRight, screenUp)`：
+` sx = dot(aim, Right)`、`sy = -dot(aim, Forward)`（`Forward` = 屏幕上，屏幕 Y 向下取反），
+`angle = atan2(sy, sx)`。屏幕基直接读宿主每帧写好的 `CameraFrame`（§33.11），所以**相机转到任何角度都对**，
+不依赖「世界 +Z 一定朝下」这种假设。带符号零（`-0`）在函数内归一，避免 `-180°/180°` 两个等价值在日志里漂。
+
+**判据**：`tests/Characters/AimScreenAngleTests.cs` 覆盖四象限（+X/+Z/-X/-Z → 0/90/180/-90）、
+相机转 90°、两类退化（零瞄准 / 零屏幕基）；全量 **612/612**。
 
 ## 34. 开火链路收敛：武器触发节奏接回技能路径（2026-11-30 落地）
 
