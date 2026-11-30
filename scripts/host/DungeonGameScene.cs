@@ -7,6 +7,7 @@ using Game.Core.Randomness;
 using Game.Core.Skills;
 using Game.Data;
 using Game.Data.Content;
+using Game.Host.Debug;
 using Game.Spawn.Rooms;
 
 namespace Game.Host;
@@ -77,6 +78,7 @@ public sealed partial class DungeonGameScene : Node3D
     private Node3D _tilesRoot = null!;
     private Camera3D? _camera;
     private Label? _info;
+    private DebugOverlayPanel? _debugPanel;
 
     private CharacterSession? _session;
     private TileBatchView? _view;
@@ -213,6 +215,12 @@ public sealed partial class DungeonGameScene : Node3D
         _info.OffsetBottom -= InfoMargin;
 
         UpdateInfo();
+
+        if (OS.IsDebugBuild())
+        {
+            _debugPanel = new DebugOverlayPanel { Name = "DebugOverlay" };
+            AddChild(_debugPanel);
+        }
     }
 
     /// <inheritdoc />
@@ -254,6 +262,7 @@ public sealed partial class DungeonGameScene : Node3D
         }
 
         UpdateInfo();
+        RefreshDebugPanel();
 
         // ④ 自检：等角色出生、地图实体与视图都就绪后打印一次。
         if (!_selfCheckPrinted)
@@ -436,6 +445,18 @@ public sealed partial class DungeonGameScene : Node3D
             + "　视图=" + (_view?.LastCellCount ?? 0)
             + "　出生格=(" + _spawnX + "," + _spawnZ + ")"
             + "\n[R] 换一张　[Esc] 退出";
+    }
+
+    /// <summary>每帧刷新右上角 debug 面板（FPS + 摄像机 pitch/yaw）；没有面板或相机时直接返回。</summary>
+    private void RefreshDebugPanel()
+    {
+        if (_camera is null)
+        {
+            return;
+        }
+
+        Godot.Vector3 rot = _camera.GlobalRotationDegrees;
+        _debugPanel?.Refresh((float)Engine.GetFramesPerSecond(), rot.X, rot.Y);
     }
 
     /// <summary>Q16 的 1.0（用来把 ±1 的方向写进意图的定点字段）。</summary>
