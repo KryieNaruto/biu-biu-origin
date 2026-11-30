@@ -8,7 +8,7 @@ using Game.Spawn.Rooms;
 namespace DungeonCheck;
 
 /// <summary>
-/// 物件摆放（建筑 / 奖励 / 可破坏 / 不可破坏）的批量验证。
+/// 物件摆放（建筑 / 奖励 / 可破坏 / 不可破坏 / 陷阱）的批量验证。
 /// <para>
 /// 验的就是一条铁律：<b>摆完东西之后，从起始房仍然能走到每一间（隐藏房除外）</b>。
 /// 这条不是「物件之间别重叠」能保证的 —— 两个独立摆放的障碍可以刚好把走廊夹死，
@@ -51,10 +51,12 @@ internal static class PropCheck
         int planFailures = 0;
         int doorViolations = 0;
         int wallViolations = 0;
+        int trapInStartRooms = 0;
         long buildings = 0;
         long rewards = 0;
         long breakables = 0;
         long solids = 0;
+        long traps = 0;
         int galleryLeft = printGallery;
         List<string> failures = new();
 
@@ -85,6 +87,7 @@ internal static class PropCheck
             int r = 0;
             int br = 0;
             int s = 0;
+            int t = 0;
             for (int i = 0; i < map.PropCount; i++)
             {
                 switch (map.Props[i].Kind)
@@ -101,6 +104,9 @@ internal static class PropCheck
                     case DungeonPropKind.Solid:
                         s++;
                         break;
+                    case DungeonPropKind.Trap:
+                        t++;
+                        break;
                     default:
                         break;
                 }
@@ -109,6 +115,25 @@ internal static class PropCheck
             rewards += r;
             breakables += br;
             solids += s;
+            traps += t;
+
+            // 陷阱不允许出现在起点房（出生点周围保持清爽）。
+            for (int i = 0; i < map.PropCount; i++)
+            {
+                DungeonProp prop = map.Props[i];
+                if (prop.Kind != DungeonPropKind.Trap)
+                {
+                    continue;
+                }
+                if (prop.RoomSlot < 0 || prop.RoomSlot >= map.Layout.RoomCount)
+                {
+                    continue; // 不属于任何房间（走廊）的物件不参与起点房判定
+                }
+                if (map.Layout.Rooms[prop.RoomSlot].Category == RoomCategory.Start)
+                {
+                    trapInStartRooms++;
+                }
+            }
 
             // 铁律 1：摆完东西后仍然互通。
             if (!ReachableAfterProps(in map))
@@ -169,12 +194,14 @@ internal static class PropCheck
             maps == 0 ? 0 : (double)solids / maps,
             maps);
         Console.WriteLine("  平均每图：建筑 " + F(stats.Building) + "  奖励 " + F(stats.Reward)
-            + "  可破坏 " + F(stats.Breakable) + "  不可破坏 " + F(stats.Solid));
+            + "  可破坏 " + F(stats.Breakable) + "  不可破坏 " + F(stats.Solid)
+            + "  陷阱 " + F(maps == 0 ? 0 : (double)traps / maps));
         Console.WriteLine("  物件堵死通路：" + blockedFailures.ToString(CultureInfo.InvariantCulture));
         Console.WriteLine("  物件压门：" + doorViolations.ToString(CultureInfo.InvariantCulture));
         Console.WriteLine("  物件压非地面：" + wallViolations.ToString(CultureInfo.InvariantCulture));
+        Console.WriteLine("  陷阱在起点房：" + trapInStartRooms.ToString(CultureInfo.InvariantCulture));
 
-        bool ok = blockedFailures == 0 && doorViolations == 0 && wallViolations == 0;
+        bool ok = blockedFailures == 0 && doorViolations == 0 && wallViolations == 0 && trapInStartRooms == 0;
         if (!ok)
         {
             Console.WriteLine();
@@ -275,9 +302,11 @@ internal static class PropCheck
             return false;
         }
         int propIndex = map.PropAt(x, z);
-        if (propIndex >= 0 && map.Props[propIndex].Kind != DungeonPropKind.Reward)
+        if (propIndex >= 0
+            && map.Props[propIndex].Kind != DungeonPropKind.Reward
+            && map.Props[propIndex].Kind != DungeonPropKind.Trap)
         {
-            // 奖励是「踩过去捡」的东西，不挡路；建筑/可破坏/不可破坏都挡路。
+            // 奖励与陷阱都是「踩过去」的东西，不挡路；建筑/可破坏/不可破坏都挡路。
             // 这里与 DungeonPropPlanner.ConnectivityHolds 同一口径 —— 两处口径不一致时，
             // 生成器认为合法、校验器却报「堵死」，排查会绕很久。
             return false;

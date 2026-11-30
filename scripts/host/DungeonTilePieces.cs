@@ -188,6 +188,9 @@ public sealed class DungeonTilePieces
     /// <summary>目录里「不可破坏物」用的模型名。</summary>
     public const string SolidPieceName = "Cannon"; // arch-ok: 数据选择（材质/外观），由 Options 覆盖
 
+    /// <summary>目录里「陷阱」用的模型名。</summary>
+    public const string TrapPieceName = "Bear Trap"; // arch-ok: 数据选择（材质/外观），由 Options 覆盖
+
     /// <summary>目录里「建筑」用的模型名（房间中央地标）。</summary>
     public const string BuildingPieceName = "Barracks"; // arch-ok: 数据选择（材质/外观），由 Options 覆盖
 }

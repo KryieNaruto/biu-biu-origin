@@ -291,17 +291,19 @@ public readonly struct DungeonMap
                 ? Layout.Rooms[RoomSalt[i]]
                 : default;
             sb.Append(Kind[i].SymbolFor(in room));
-            // 物件**盖在地面符号之上**：`B`（建筑）`R`（奖励）`b`（可破坏）`o`（不可破坏）。
+            // 物件**盖在地面符号之上**：`D`（建筑）`R`（奖励）`b`（可破坏）`o`（不可破坏）`t`（陷阱）。
+            // 建筑用 `D` 而不是 `B`：`B` 已是 Boss 房间的房型字符，共用会把 Boss 地板误数成建筑。
             // 用字母而不是符号，是因为字符画要能直接粘到 issue / 日志里不串行。
             int prop = PropAt(x, row);
             if (prop >= 0)
             {
                 sb[sb.Length - 1] = Props[prop].Kind switch
                 {
-                    DungeonPropKind.Building => 'B',
+                    DungeonPropKind.Building => 'D',
                     DungeonPropKind.Reward => 'R',
                     DungeonPropKind.Breakable => 'b',
                     DungeonPropKind.Solid => 'o',
+                    DungeonPropKind.Trap => 't',
                     _ => sb[sb.Length - 1],
                 };
             }

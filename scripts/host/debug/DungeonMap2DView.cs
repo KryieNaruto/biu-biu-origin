@@ -94,7 +94,7 @@ public partial class DungeonMap2DView : Node2D
     private static readonly string[] LegendTexts =
     {
         "起始房", "战斗房", "奖励房", "隐藏房", "Boss房", "墙", "门", "秘密通道",
-        "建筑", "奖励", "可破坏", "不可破坏", "障碍", RoomLegendTitle, PropLegendTitle, "网格 99×99",
+        "建筑", "奖励", "可破坏", "不可破坏", "陷阱", "障碍", RoomLegendTitle, PropLegendTitle, "网格 99×99",
     };
 
     /// <summary>
@@ -183,6 +183,10 @@ public partial class DungeonMap2DView : Node2D
     /// <summary>不可破坏物颜色。</summary>
     [Export]
     public Color SolidColor { get; set; } = new Color(0.36f, 0.38f, 0.44f); // arch-ok: 调试视图默认底色
+
+    /// <summary>陷阱颜色（踩上去触发，画成红色叉号）。</summary>
+    [Export]
+    public Color TrapColor { get; set; } = new Color(0.95f, 0.32f, 0.22f); // arch-ok: 调试视图默认底色
 
     /// <summary>走廊颜色（房间之间的连接地面）。</summary>
     [Export]
@@ -560,8 +564,8 @@ public partial class DungeonMap2DView : Node2D
     }
 
     /// <summary>
-    /// 画四类物件。**形状区分比颜色更可靠**（色弱/小屏都认得出），所以每类有自己的画法：
-    /// 建筑 = 整块铺满并描边，奖励 = 小菱形，可破坏 = 小圆点，不可破坏 = 小方块。
+    /// 画五类物件。**形状区分比颜色更可靠**（色弱/小屏都认得出），所以每类有自己的画法：
+    /// 建筑 = 整块铺满并描边，奖励 = 小菱形，可破坏 = 小圆点，不可破坏 = 小方块，陷阱 = 红色叉号。
     /// </summary>
     private void DrawProps()
     {
@@ -595,10 +599,28 @@ public partial class DungeonMap2DView : Node2D
                         new Rect2((prop.X * cell) + (cell * 0.3f), (prop.Z * cell) + (cell * 0.3f), cell * 0.4f, cell * 0.4f),
                         SolidColor);
                     break;
+                case DungeonPropKind.Trap:
+                    DrawTrapMark(prop, cell);
+                    break;
                 default:
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// 画陷阱：格子中心一个红色叉号（两条对角线）。
+    /// 用形状与可破坏的圆点、不可破坏的小方块区分——小屏/色弱光靠颜色分不出三类。
+    /// </summary>
+    private void DrawTrapMark(in DungeonProp prop, float cell)
+    {
+        float x0 = (prop.X * cell) + (cell * 0.2f);
+        float z0 = (prop.Z * cell) + (cell * 0.2f);
+        float x1 = (prop.X * cell) + (cell * 0.8f);
+        float z1 = (prop.Z * cell) + (cell * 0.8f);
+        float width = Mathf.Max(cell * 0.12f, 2f);
+        DrawLine(new Vector2(x0, z0), new Vector2(x1, z1), TrapColor, width);
+        DrawLine(new Vector2(x1, z0), new Vector2(x0, z1), TrapColor, width);
     }
 
     private void DrawRewardDiamond(in DungeonProp prop, float cell)
@@ -786,7 +808,7 @@ public partial class DungeonMap2DView : Node2D
         return items;
     }
 
-    /// <summary>四类物件 + 障碍的图例。</summary>
+    /// <summary>五类物件 + 障碍的图例。</summary>
     private (string Label, Color Color)[] PropLegendItems()
     {
         return new (string, Color)[]
@@ -795,6 +817,7 @@ public partial class DungeonMap2DView : Node2D
             ("奖励", RewardColor),
             ("可破坏", BreakableColor),
             ("不可破坏", SolidColor),
+            ("陷阱", TrapColor),
             ("障碍", ObstacleColor),
         };
     }

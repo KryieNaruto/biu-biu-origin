@@ -85,6 +85,7 @@ public static class DungeonGenerationPreset
         public int RewardsPerRoom { get; init; }
         public int BreakablesPerRoom { get; init; }
         public int SolidsPerRoom { get; init; }
+        public int TrapsPerRoom { get; init; }
         public int PropClearance { get; init; }
         public int RoomSideMin { get; init; }
         public int RoomSideMax { get; init; }
@@ -175,6 +176,7 @@ public static class DungeonGenerationPreset
             // 这里让区间上界也随机（同一融合率每次生成的房间大小分布不同）。
             RoomSideMin = DungeonConfig.RoomSideFloor,
             RoomSideMax = DungeonConfig.RoomSideFloor + rng.NextInt(4, 11), // arch-ok: 随机上界
+            TrapsPerRoom = rng.NextInt(0, 3), // arch-ok: 随机值
         };
     }
 
@@ -234,6 +236,8 @@ public static class DungeonGenerationPreset
             BreakablesPerRoom = roll.BreakablesPerRoom,
             SolidsEnabled = roll.SolidsPerRoom > 0,
             SolidsPerRoom = roll.SolidsPerRoom,
+            TrapsEnabled = roll.TrapsPerRoom > 0,
+            TrapsPerRoom = roll.TrapsPerRoom,
             WallClearance = roll.PropClearance,
         };
     }
