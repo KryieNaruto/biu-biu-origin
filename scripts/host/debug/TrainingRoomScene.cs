@@ -431,7 +431,7 @@ public partial class TrainingRoomScene : Node3D
     /// 「世界里除玩家以外的那一个角色实体」反查（不缓存实体号 = 不会缓存一个失效句柄）。
     /// </para>
     /// </summary>
-    private Entity SpawnDummy(CharacterContentSet content)
+    protected virtual Entity SpawnDummy(CharacterContentSet content)
     {
         if (_character is null)
         {
