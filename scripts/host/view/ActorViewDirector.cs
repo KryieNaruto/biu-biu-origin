@@ -133,7 +133,7 @@ public sealed class ActorViewDirector
         }
 
         ApplyTo(viewSlot, root, style, appearance);
-        _applied[viewSlot] = new AppliedView { Key = styleKey };
+        _applied[viewSlot] = new AppliedView { Key = styleKey, Shape = style.BodyShape };
         LastAppliedCount++;
 
         // 视图节点是池里的公共资源：刚归还的节点可能被别人藏着，被新主人租到的那一刻必须点亮
@@ -180,6 +180,22 @@ public sealed class ActorViewDirector
 
     /// <summary>清空全部旁路记录（切场景 / 重建视图池）。</summary>
     public void ForgetAll() => _applied.Clear();
+
+    /// <summary>当前有多少个视图套用了指定形状的白模（自检/诊断用）。</summary>
+    /// <param name="shape">要统计的白模形状。</param>
+    /// <returns>套用了该形状的视图数。</returns>
+    public int CountAppliedShape(ActorBodyShape shape)
+    {
+        int count = 0;
+        foreach (AppliedView applied in _applied.Values)
+        {
+            if (applied.Shape == shape)
+            {
+                count++;
+            }
+        }
+        return count;
+    }
 
     /// <summary>
     /// 把一个外观套到视图节点上：清掉旧的子节点，挂新的白模（或模型），再按 <c>Scale</c> 缩放。
@@ -251,7 +267,7 @@ public sealed class ActorViewDirector
 
         // 朝向指示（鼻子）：没有它，俯视下看不出角色朝哪（手感优先项目的必要读图信息）。
         float noseRatio = _options.ActorNoseRatio;
-        if (noseRatio > 0f)
+        if (noseRatio > 0f && style.BodyShape != ActorBodyShape.Arrow)
         {
             float noseLength = bodyRadius * noseRatio;
             float noseThickness = bodyRadius * _options.ActorNoseThicknessRatio;
@@ -327,9 +343,12 @@ public sealed class ActorViewDirector
             return cached;
         }
 
-        Mesh mesh = shape == ActorBodyShape.Capsule
-            ? BuildCapsuleMesh(radius, height)
-            : BuildBoxMesh(radius, height);
+        Mesh mesh = shape switch
+        {
+            ActorBodyShape.Capsule => BuildCapsuleMesh(radius, height),
+            ActorBodyShape.Arrow => BuildArrowMesh(radius, height),
+            _ => BuildBoxMesh(radius, height),
+        };
         _meshCache[(shape, r, h)] = mesh;
         return mesh;
     }
@@ -347,6 +366,8 @@ public sealed class ActorViewDirector
             AlbedoColor = color,
             Roughness = _options.ActorRoughness,
             Metallic = 0f,
+            // 箭头是朝向体，双面渲染避免绕序导致某一侧看不见；方块/胶囊是封闭体，行为不变。
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
         };
         if (_options.LightingDisabled)
         {
@@ -445,11 +466,58 @@ public sealed class ActorViewDirector
         };
     }
 
+    /// <summary>
+    /// 造一个三角棱柱的**箭头**网格：XZ 截面是三角形，<b>箭尖朝 +X、原点在几何中心</b>
+    /// （Y 方向 -height/2 ~ +height/2，与方块 / 胶囊「原点在几何中心」的约定一致）。
+    /// <para>用它当怪物/精英的占位白模：机身本身就是朝向指示，俯视下无需额外的「鼻子」。</para>
+    /// </summary>
+    /// <param name="radius">半宽（米）：Z 方向左右各 ±radius，箭尖/尾端的伸出量按该值换算。</param>
+    /// <param name="height">高度（米）。</param>
+    public static ArrayMesh BuildArrowMesh(float radius, float height)
+    {
+        float tipX = radius * ArrowTipRadiusFactor;
+        float backX = -radius * ArrowBackRadiusFactor;
+        float halfHeight = height * HalfUnit;
+        float zLeft = -radius;
+        float zRight = radius;
+
+        // 六个角点：下标 a~c = 底（y = -h/2），d~f = 顶（y = +h/2）。
+        Vector3 a = new(tipX, -halfHeight, 0f);
+        Vector3 b = new(backX, -halfHeight, zLeft);
+        Vector3 c = new(backX, -halfHeight, zRight);
+        Vector3 d = new(tipX, halfHeight, 0f);
+        Vector3 e = new(backX, halfHeight, zLeft);
+        Vector3 f = new(backX, halfHeight, zRight);
+
+        SurfaceTool st = new();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+
+        // 顶面（1 个三角形，法线 +Y）
+        st.AddVertex(d); st.AddVertex(f); st.AddVertex(e);
+        // 底面（1 个三角形，法线 -Y）
+        st.AddVertex(a); st.AddVertex(b); st.AddVertex(c);
+        // 尾面（2 个三角形，法线 -X）
+        st.AddVertex(b); st.AddVertex(f); st.AddVertex(e);
+        st.AddVertex(b); st.AddVertex(c); st.AddVertex(f);
+        // 左斜面（2 个三角形）
+        st.AddVertex(a); st.AddVertex(b); st.AddVertex(e);
+        st.AddVertex(a); st.AddVertex(e); st.AddVertex(d);
+        // 右斜面（2 个三角形）
+        st.AddVertex(a); st.AddVertex(d); st.AddVertex(f);
+        st.AddVertex(a); st.AddVertex(f); st.AddVertex(c);
+
+        st.GenerateNormals();
+        return st.Commit();
+    }
+
     /// <summary>已套用的外观状态（只有键，够用；为什么不用整套样式：判定只看「是否变化」）。</summary>
     private struct AppliedView
     {
         /// <summary>外观键。</summary>
         public uint Key;
+
+        /// <summary>当前套用的白模形状（诊断：数「有几个视图是箭头」）。</summary>
+        public ActorBodyShape Shape;
     }
 
     /// <summary>1/2：从中心到边的换算系数。</summary>
@@ -460,6 +528,12 @@ public sealed class ActorViewDirector
 
     /// <summary>朝向指示比身体亮多少（0..1）。</summary>
     private const float NoseLightening = 0.3f; // arch-ok: 表现参数（朝向指示提亮系数）
+
+    /// <summary>箭头尖端在 +X 方向相对半径的伸出比例。</summary>
+    private const float ArrowTipRadiusFactor = 1.8f; // arch-ok: 几何比例（箭头长度/宽度换算）
+
+    /// <summary>箭头尾端在 -X 方向相对半径的伸出比例。</summary>
+    private const float ArrowBackRadiusFactor = 1.2f; // arch-ok: 几何比例（箭头长度/宽度换算）
 
     /// <summary>网格缓存量化精度（1 / 米）。</summary>
     private const float CacheQuantization = 100f; // arch-ok: 缓存键量化精度（不是玩法数值）

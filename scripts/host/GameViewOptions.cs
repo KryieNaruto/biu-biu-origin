@@ -144,7 +144,8 @@ public partial class GameViewOptions : Resource
     // =========================================================================
 
     /// <summary>
-    /// 角色白模的**身体**网格种类。v1 只有「方块 / 胶囊」两种，配合外观包的高饱和配色即可区分变体。
+    /// 角色白模的**身体**网格种类。用于「没有注册外观样式的角色（怪物/精英占位）」，
+    /// 可选值现在是 方块 / 胶囊 / 箭头；配合外观包的高饱和配色即可区分变体。
     /// </summary>
     [ExportGroup("角色外观")]
     [Export]
@@ -584,6 +585,9 @@ public enum ActorBodyShape
 
     /// <summary>胶囊（更适合第三人称，但俯视下更圆润）。</summary>
     Capsule = 1,
+
+    /// <summary>三角棱柱，尖端指向 +X；占位体本身就带朝向。</summary>
+    Arrow = 2,
 }
 
 /// <summary>
