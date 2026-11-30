@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v44  最后更新: 2026-11-30（**§14.12.1 材质 / 光照基准区**：北侧 3×3 材质球（列=金属度 0/0.5/1 × 行=粗糙度 0.1/0.5/0.9，每球独立材质）+ 9 底座 + 3 块粗糙度对照板 + 补光/轮廓光/材质区聚光三盏灯；自检 `materialSpheres=9 lights=4`，`pieces=78/78`）
+> 状态: v45  最后更新: 2026-11-30（**§14.12.2 多靶位 + 特效挂点**：高台顶 / 掩体后 / 场地东侧各一个假人（共 4 靶），4 个 `Marker3D` 挂点进 `fx_anchor` 组并开放 `FxAnchor(name)` 查询；自检 `actors=5/5 fxAnchors=4`。**如实登记**：`--walk` 走查在基类 `TrainingRoom` 上同样 `walked=False moved=0.00m`，属 main 上既有回归，另立 T9）
+> 上一版: v44  最后更新: 2026-11-30（**§14.12.1 材质 / 光照基准区**：北侧 3×3 材质球（列=金属度 0/0.5/1 × 行=粗糙度 0.1/0.5/0.9，每球独立材质）+ 9 底座 + 3 块粗糙度对照板 + 补光/轮廓光/材质区聚光三盏灯；自检 `materialSpheres=9 lights=4`，`pieces=78/78`）
 > 上一版: v43  最后更新: 2026-11-30（**§32 ECS 3D 地图场景**：2D 地牢网格逐格变成 ECS 实体（`MapCell` + `Transform3`），`MapTileSpawnSystem` 换图、`TileBatchView` 按格类型分桶画彩色方块，正式场景 `scenes/main/DungeonWorld.tscn`；地牢生成参数抽成 `DungeonGenerationPreset` 供 2D 面板与 3D 场景共用。实测 seed 1/2/7 均 `viewCells == cells`，截图见 §32.6）
 > 上一版: v42  最后更新: 2026-11-30（**§14.12 灰盒试验场 `GreyboxArena.tscn`**：训练房只换场地——24m blockout（网格地面 / 高台 / 斜坡 / 台阶 / 立柱 / 掩体箱 / 人高标尺）+ 近 3/4 机位与掠射光；人物 / 假人 / HUD / 走查全部沿用 `TrainingRoomScene`，自检 `pieces=56/56 hero=True actors=2/2 hud=True`）
 > 上一版: v41  最后更新: 2026-11-30（**§4.8.1 测试临时目录的唯一入口 `TestScratch`**：十三个 `Generated_*`/`Load_*` 用例集体 `Access to the path … denied`，真因不是路径——该环境 .NET 进程令牌缺完整性级别组（`S-1-16-*`），CLR 的**任何**写盘操作一律 `E_ACCESSDENIED`，而同机 `pwsh`/`cmd` 照常可写；`TestScratch` 逐根真写探测后再落盘，另加契约用例**读源码**禁止任何人绕过它直接调 `Path.GetTempPath`；`dotnet test` 由 13 红 → **563/563 全绿**）
@@ -2459,6 +2460,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v45 | **灰盒试验场：多靶位 + 特效挂点（§14.12.2）** | `SpawnDummy` 改 `protected virtual`，灰盒场保留中心靶并追加高台顶 `(-6,2,-6)` / 掩体后 `(8,0,7.8)` / 场地东侧 `(6,0,3)` 三个靶（共 4 靶，同一 `ActorSpawnRequest` 造人路径）。`_Ready` 建 `FxAnchors` + 4 个 `Marker3D`（Muzzle / Impact_Center / Impact_Platform / Impact_Cover）进 `fx_anchor` 组，开放 `FxAnchor(name)` 查询；本轮不写任何 VFX。自检 `pieces=78/78 materialSpheres=9 lights=4 actors=5/5 fxAnchors=4`。**如实登记**：`--walk` 走查 `walked=False moved=0.00m`，基类 `TrainingRoom.tscn` 同样复现（非本次引入），另立 T9。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v44 | **灰盒试验场：材质 / 光照基准区（§14.12.1）** | 北侧加 3×3 材质球（列=金属度 0/0.5/1 × 行=粗糙度 0.1/0.5/0.9，每球独立材质）+ 9 个底座 + 3 块粗糙度对照板 + 深色背景板；`.tscn` 加补光（冷）/轮廓光（暖）/材质区聚光三盏灯。自检新增 `materialSpheres=9 lights=4`，`pieces=78/78`。**踩坑**：`.tscn` 的 `Transform3D` 12 个数字是 basis 的**行**，`LabSpot` 按列理解导致光柱朝天——编译/自检全绿、只有截图能发现，已按 `Sun` 反推修正。`tools/probes/scene_shot.gd` 增加可选机位/注视点参数（向后兼容）用于近距验收。 | `scripts/host/debug/GreyboxArenaScene.cs`、`scenes/debug/GreyboxArena.tscn`、`tools/probes/scene_shot.gd`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v42 | **灰盒试验场 `GreyboxArena.tscn`（§14.12）** | 用户要求「搭建一个灰盒场景，用于我的人物、特效等测试，样子类似于 TA 求职作品中的场景」。做法是**只换场地、不新造装置**：`TrainingRoomScene.BuildGround/EmitSelfCheck` 改 `protected virtual` + 4 个 protected 只读访问器，新增 `GreyboxArenaScene : TrainingRoomScene` 只重写场地 / 自检 / 机位；新建 `scenes/debug/GreyboxArena.tscn`（24×24m，`RoomCells=24`）。场地 56 件：地板 1 + 2m 网格 22 + 墙 4 + 高台 1 + 斜坡 1 + 台阶 6 + 立柱 4 + 掩体箱 6 + 低墙 2 + 人高标尺 9，全部 `Piece_` 前缀，自检按前缀数真实节点与构建计数比对。人物 / 假人 / HUD / 走查**一行未改**（基类 `_Ready` 完成），0 行玩法逻辑。实测 headless `pieces=56/56 hero=True view=62 dummy=True dummyView=63 actors=2/2 hud=True`；`dotnet build` 0 错 0 警。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`scenes/debug/GreyboxArena.tscn`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v41 | **测试临时目录唯一入口 `TestScratch`：修「测试写不了 %TEMP%」的假故障（§4.8.1）** | 现象：`Generated_*` / `Load_*` **13 个**用例集体 `System.UnauthorizedAccessException: Access to the path '…\Temp\biubiu-generated-…' is denied`，且**10ms 内失败、目录根本没被创建**——先怀疑过「临时目录被占用」「路径太长（现场确实有个 229 字符的残留目录名）」「ACL 写坏」，**三条全是死胡同**（ACL 显示 `H104003186\Administrator` FullControl，人工用 `New-Item` 建同一路径成功）。**真因在进程不在路径**：该环境 .NET 进程令牌缺完整性级别组（`S-1-16-*` 缺失），CLR 发起的任何文件创建/写入一律 `0x80070005 E_ACCESSDENIED`；同机 `pwsh`/`cmd.exe` 照常可写，.NET 读已有文件也正常（只有写被拒）。做了三组对照定案：net10 与 net8 一样失败（不是运行时版本）、从 CLI 与从 `cmd` 启动一样失败（不是 DSH 的 shell 管道）、`cmd /c mkdir` 成功而同路径 `File.WriteAllText` 失败（不是 ACL）。**对策**：新增 `tests/TestScratch.cs` 作为「测试往哪儿写」的**唯一**入口，不假定某个根可用，而是**逐根真写一个探针文件**再定 —— `BIUBIU_TEST_TMP` → `Path.GetTempPath()` → 工程根 `.testtmp/`（已入 `.gitignore`），全失败时抛一条带**逐根原因**的异常而不是让 13 个用例各自报「拒绝访问」。四个调用点收敛（`GeneratedContentTests` 的生成目录 / 重复生成目录 / `Sandbox` 构造 / 「缺失目录」用例改用 `NewPath` 只算不建）。**钉法**：`TestScratchContractTests.OnlyTestScratch_MayCallGetTempPath()` **读源码**断言 `tests/` 下除 `TestScratch*.cs` 外无 `GetTempPath`（故意放 `_TempOffender.cs` → 立即红并点名）；另两条钉「根真的可写」「`NewPath` 真的不建」。**实测**：修复前 `dotnet test` **13 红 / 547 绿**，修复后 **563/563 全绿**（新增 3 条契约用例）；`dotnet build` 0 警 0 错；守卫 `errors=0`。**教训同 §30.7.4**：报错指向的位置往往不是问题所在，「access to the path … is denied」把注意力全引到路径上，而真正缺席的是令牌里的一个 SID | `tests/TestScratch.cs`、`tests/TestScratchContractTests.cs`、`tests/Content/Data/GeneratedContentTests.cs`、`.gitignore`、`docs/architecture/ARCHITECTURE.md` |
@@ -3282,6 +3284,38 @@ shell.Free();               // ← 模板用完即弃；池节点由 Instantiate
 ```
 Godot --path . --script tools/probes/scene_shot.gd -- res://scenes/debug/GreyboxArena.tscn 1280 720 res://out/greybox_material.png 2.5,3.2,-4.2 0,1.1,-8.6
 ```
+
+### 14.12.2 多靶位 + 特效挂点（同日落地）
+
+**靶位**。`GreyboxArenaScene` 重写 `SpawnDummy()`（基类改 `protected virtual`）：先调基类保留中心假人，
+再向**同一个世界**的装配队列追加 3 个 `ActorSpawnRequest`（阵营 Enemy，与玩家同一条造人路径）：
+
+| 靶 | 位置 | 测什么 |
+|---|---|---|
+| 中心 | `(0, 0, 5)`（基类原有） | 水平射击、走查瞄准 |
+| 高台顶 | `(-6, 2, -6)` | 高度差：子弹俯仰、上台阶后可打 |
+| 掩体后 | `(8, 0, 7.8)` | 掩体遮挡关系 |
+| 场地东侧 | `(6, 0, 3)` | 开阔地横向目标 |
+
+`ActorSpawnRequest.Position` 的 **y 是落点（脚底）**，所以 `y=2` 正好站在高台顶面。
+
+**特效挂点**。`_Ready` 末尾建 `FxAnchors` 根 + 4 个 `Marker3D`（`Muzzle` / `Impact_Center` /
+`Impact_Platform` / `Impact_Cover`），全部加入 `fx_anchor` 组；对外入口：
+
+```csharp
+public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
+```
+
+后续 VFX 系统只需按名字取挂点，不必知道场地形状；场景这边不写任何特效代码——本轮**只留靶位与挂点**（用户明确选择）。
+
+**自检**：
+
+```
+[灰盒 自检] pieces=78/78 materialSpheres=9 lights=4 hero=True view=59 dummy=True dummyView=63 actors=5/5 fxAnchors=4 hud=True
+```
+
+**如实登记的阻塞**：`--walk` 走查在这台机器上 `walked=False moved=0.00m`（`shots` 正常、`dummyInPlace=True`），
+**基类 `TrainingRoom.tscn` 同样复现**——不是灰盒场景引入的回归，单独立 **T9** 跟踪。
 
 ## 15. 角色抽象（2026-11-05 落地）
 

@@ -1,6 +1,10 @@
 using System;
 using Godot;
+using Game.Actor;
+using Game.Core;
 using Game.Core.Ecs;
+using Game.Data;
+using Game.Data.Content;
 
 namespace Game.Host.Debug;
 
@@ -24,8 +28,14 @@ public partial class GreyboxArenaScene : TrainingRoomScene
     /// <summary>材质球命名前缀（自检单独数它们；不带 <c>Piece_</c> 前缀便于区分）。</summary>
     private const string SpherePrefix = "MaterialSphere_";
 
-    /// <summary>自检期望的在场角色数（玩家 + 假人）。</summary>
-    private const int ExpectedActors = 2; // arch-ok: 结构计数（玩家+假人），自检断言用，非玩法数值
+    /// <summary>自检期望的在场角色数（玩家 + 4 假人）。</summary>
+    private const int ExpectedActors = 5; // arch-ok: 结构计数（玩家+4假人），自检断言用，非玩法数值
+
+    /// <summary>特效挂点根节点名。</summary>
+    private const string FxAnchorRoot = "FxAnchors";
+
+    /// <summary>特效挂点分组名（自检与后续 VFX 系统按它查询）。</summary>
+    private const string FxAnchorGroup = "fx_anchor";
 
     /// <summary>构建时实际建出的件数（自检与场景树实数比对）。</summary>
     private int _builtPieces;
@@ -48,7 +58,55 @@ public partial class GreyboxArenaScene : TrainingRoomScene
             camera.Fov = 50f; // arch-ok: 场景布局参数（相机视野）
             camera.Current = true;
         }
+
+        // 特效挂点：后续 VFX 按名字取位置（枪口 / 三个靶位命中点），不依赖假人实体是否已出生。
+        Node3D anchors = new() { Name = FxAnchorRoot };
+        AddChild(anchors);
+        AddFxAnchor(anchors, "Muzzle", new Vector3(0f, 1.2f, 4f));            // arch-ok: 场景布局参数（玩家枪口位置）
+        AddFxAnchor(anchors, "Impact_Center", new Vector3(0f, 1f, 5f));       // arch-ok: 场景布局参数（中心假人命中点）
+        AddFxAnchor(anchors, "Impact_Platform", new Vector3(-6f, 2.8f, -6f)); // arch-ok: 场景布局参数（高台靶命中点）
+        AddFxAnchor(anchors, "Impact_Cover", new Vector3(8f, 1f, 7.8f));      // arch-ok: 场景布局参数（掩体后靶命中点）
     }
+
+    /// <inheritdoc />
+    protected override Entity SpawnDummy(CharacterContentSet content)
+    {
+        // 基类那只假人保留（世界中心前方，走查沿用同一条瞄准轴）。
+        Entity first = base.SpawnDummy(content);
+
+        int slot = content.Definitions.SlotOf(DummyVariantId);
+        if (slot < 0)
+        {
+            return first;   // 基类已经报过「内容集里没有假人定义」
+        }
+
+        // 三个额外靶位：高台顶（y=2）、掩体后、场地东侧。y 是角色落点（站立时的脚底）。
+        Vector3[] spots =
+        {
+            new(-6f, 2f, -6f),   // arch-ok: 场景布局参数（靶位：高台顶，脚底 y=2）
+            new(8f, 0f, 7.8f),   // arch-ok: 场景布局参数（靶位：低掩体墙后）
+            new(6f, 0f, 3f),     // arch-ok: 场景布局参数（靶位：场地东侧）
+        };
+        for (int i = 0; i < spots.Length; i++)
+        {
+            Session?.EnqueueSpawn(new ActorSpawnRequest(
+                slot,
+                new System.Numerics.Vector3(spots[i].X, spots[i].Y, spots[i].Z),
+                teamOverride: TeamId.Enemy));
+        }
+        return first;
+    }
+
+    /// <summary>建一个特效挂点（Marker3D），并加入 <c>fx_anchor</c> 组供自检/后续 VFX 查询。</summary>
+    private static void AddFxAnchor(Node3D root, string name, Vector3 position)
+    {
+        Marker3D marker = new() { Name = name, Position = position };
+        marker.AddToGroup(FxAnchorGroup);
+        root.AddChild(marker);
+    }
+
+    /// <summary>按名字取特效挂点（<c>Muzzle</c> / <c>Impact_Center</c> / …），没有返回 null。</summary>
+    public Node3D? FxAnchor(string name) => GetNodeOrNull<Node3D>(FxAnchorRoot + "/" + name);
 
     /// <inheritdoc />
     protected override void BuildGround()
@@ -373,14 +431,17 @@ public partial class GreyboxArenaScene : TrainingRoomScene
         int materialSpheres = CountMaterialSpheres();
         // 整个场景子树（含 .tscn 里的 Sun/FillLight/RimLight/LabSpot）里的 Light3D 数量。
         int lights = GetTree().Root.FindChildren("*", "Light3D", true, false).Count;
+        // 特效挂点（Muzzle + 三个命中点）：场景树里真实存在的 Marker3D 数量。
+        int fxAnchors = GetTree().GetNodesInGroup(FxAnchorGroup).Count;
 
         bool ok = pieces == built && materialSpheres == 9 && lights >= 3 // arch-ok: 结构计数（9 个材质球 / 至少 3 盏灯），自检断言用
-            && heroOk && dummyOk && actors == ExpectedActors && hudOk;
+            && heroOk && dummyOk && actors == ExpectedActors && fxAnchors >= 3 // arch-ok: 结构计数（至少 3 个特效挂点），自检断言用
+            && hudOk;
 
         string summary = string.Format(
             System.Globalization.CultureInfo.InvariantCulture,
-            "pieces={0}/{1} materialSpheres={2} lights={3} hero={4} view={5} dummy={6} dummyView={7} actors={8}/{9} hud={10}",
-            pieces, built, materialSpheres, lights, heroOk, heroView, dummyOk, dummyView, actors, ExpectedActors, hudOk);
+            "pieces={0}/{1} materialSpheres={2} lights={3} hero={4} view={5} dummy={6} dummyView={7} actors={8}/{9} fxAnchors={10} hud={11}",
+            pieces, built, materialSpheres, lights, heroOk, heroView, dummyOk, dummyView, actors, ExpectedActors, fxAnchors, hudOk);
         GD.Print("[灰盒 自检] " + summary);
 
         if (!ok)
