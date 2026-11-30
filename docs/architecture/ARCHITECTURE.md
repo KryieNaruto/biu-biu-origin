@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v55  最后更新: 2026-11-30（**§33.8 战斗接缝 T16**：`SkillCastSystem` 的施放原点由恒 `(0,0,0)` 改为施放者 `Transform3.Position`；宿主每帧把光标世界点写进 `AimTarget`。`--fire-probe` 实测 `bullets=2 maxY=0.000 minOriginDist=440.232 ok=True`；新增 2 例原点单测，全量 597/597）
+> 状态: v56  最后更新: 2026-11-30（**§14.12.4 占位白模 = 箭头（第二轮）**：人验反馈「人物还是椭圆的」→ 玩家样式的注册键改为 `_assembly.DefinitionSlot`（与 `ViewAppearance.VisualSlotIndex` 同源，修掉潜在匹配缺陷），`BuildViewStyle` 的玩家形状改为 `Arrow`；默认形状仍 `Capsule`（子弹/特效不变）；灰盒自检口径 `arrowViews == ExpectedActors`（玩家 + 4 怪 = 5））
+> 上一版: v55  最后更新: 2026-11-30（**§33.8 战斗接缝 T16**：`SkillCastSystem` 的施放原点由恒 `(0,0,0)` 改为施放者 `Transform3.Position`；宿主每帧把光标世界点写进 `AimTarget`。`--fire-probe` 实测 `bullets=2 maxY=0.000 minOriginDist=440.232 ok=True`；新增 2 例原点单测，全量 597/597）
 > 上一版: v54  最后更新: 2026-11-30（**§14.12.4 怪物占位白模 = 箭头**：新增 `ActorBodyShape.Arrow`（三角棱柱，箭尖朝 +X，原点同 Box/Capsule）+ `CharacterSession.RegisterEnemyPlaceholderStyles()` 按 `ActorDefinition.Kind`（Monster/Elite）给定义槽位注册箭头样式；箭头自带朝向、跳过「鼻子」，占位材质双面渲染。灰盒自检 `monsterArrows=4`；build 0/0、test 589/589、守卫 errors=0）
 > 上一版: v53  最后更新: 2026-11-30（**§33.7 墙体阻挡 T15**：新增 `TileCollisionSystem`（FixedUpdate、MovementSystem 之后，只挡有 `IncomingDamage` 的角色、不挡子弹），按轴回滚 + 卡墙自愈；场景 `--wall-probe` 实测 `blocked=True distance=2.996 blockedCount=1`。**探针独立复现了 T9 的根因**（`Assemblies.Modules` 写能力位词而宿主只认模块 id，移动/瞄准/命中三组系统从未装配）；该根因已由 T9/v51 修掉，本任务验证修复后三组系统确实在管线里）
 > 上一版: v52  最后更新: 2026-11-30（**§7.5.2 ⑦ 第五类摆件：陷阱**：`DungeonPropKind.Trap` 走同一条摆放管线（`TrapSalt` 独立随机流、不参与连通性检查、不进起点房），2D 画红色叉号、3D 用 `Bear Trap` 模型；顺带修掉建筑字符 `B` 与 Boss 房型字符冲突（自检把 1215 个 Boss 地板数成建筑）。实测 `--props --seeds 20` 陷阱 20.21/图、堵路 0、压门 0、陷阱在起点房 0；test 589/589）
@@ -2519,6 +2520,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v56 | **占位白模 = 箭头：玩家也改（§14.12.4 第二轮，T18 跟进）** | 人验反馈「当前的人物还是椭圆的！」。根因：`CharacterSession` 用外观包 `VisualSlot`（xlsx 无此列，恒 0）注册样式，而装配系统写进 `ViewAppearance.VisualSlotIndex` 的是 `DefinitionSlot`——**注册键与外观索引不同源**，玩家因此落到「未注册 → `DefaultBodyShape.Capsule`」分支；第一轮只给敌方定义槽位显式注册了箭头。修法：玩家样式的注册键改为 `_assembly.DefinitionSlot`（顺带修掉潜在匹配缺陷），`BuildViewStyle` 的玩家形状改为 `ActorBodyShape.Arrow`；`DefaultBodyShape` 保持 `Capsule`，子弹/特效等非角色外观不受影响。灰盒自检 `monsterArrows==4` 改为 `arrowViews==ExpectedActors`（玩家 + 4 怪 = 5）。 | `scripts/host/CharacterSession.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v54 | **怪物占位白模 = 箭头（§14.12.4，T18）** | 用户：「将当前的任务怪物占位模型改成箭头，我好辨别方向。」① `ActorBodyShape` 新增 `Arrow = 2`，`BuildArrowMesh` 生成三角棱柱（箭尖 +X、原点在几何中心，Z 半宽 = 半径；顶/底面绕序修正为法线朝外）；② `CharacterSession.RegisterEnemyPlaceholderStyles()` 按 `ActorDefinition.Kind`（Monster/Elite）给**定义槽位号**注册 `ActorViewStyle.Default(Arrow)`——装配系统把 `ViewAppearance.VisualSlotIndex` 写成 `DefinitionSlot`，此前敌方全部落到「未注册 → 默认胶囊」；人物不受影响；③ 箭头自带朝向，`BuildPrimitive` 对 Arrow 跳过「鼻子」；占位材质 `CullMode=Disabled` 双面渲染，避免手写绕序导致某侧不可见；④ 自检链路 `CountAppliedShape(Arrow)` → `ArrowBodyViewCount` → 灰盒 `monsterArrows=`，`ok` 要求 `monsterArrows == 4`。实测 `[灰盒 自检] pieces=78/78 materialSpheres=9 lights=4 hero=True view=59 dummy=True dummyView=60 actors=5/5 monsters=4/4 camera=follow fxAnchors=4 hud=True monsterArrows=4`；`dotnet build` 0 错 0 警、`dotnet test` **589/589**、守卫 `errors=0`（50 条既有 GS005 warning）。边界：训练房 `test_dummy` 同为 `ActorKind.Monster`，也显示为箭头。 | `scripts/host/GameViewOptions.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v52 | **第五类摆件：陷阱（§7.5.2 ⑦）** | 用户点名的摆件里只有「陷阱」是新增项（可破坏/不可破坏/可以吃/门都已有概念）。① `DungeonPropKind.Trap` 走同一条 `DungeonPropPlanner` 管线，独立随机流 `TrapSalt`，`requireConnectivity:false`（踩上去触发、不挡路），沿 `ShouldDecorate` 不进起点房；② `DungeonPropConfig` / `DungeonOptions` / `DungeonGenerationPreset` 全部加 `Traps*` 参数（随机 0~2/房）；③ 2D 画红色叉号 + 图例「陷阱」，3D 用素材库既有 `Bear Trap.glb`（高度 0.18），`DungeonCellSet` 把陷阱与奖励同列为可通行；④ `PropCheck` 新增陷阱计数与「陷阱在起点房」断言；⑤ **顺带修静默缺陷**：字符画 `B` 同时表示建筑和 Boss 地板，自检把 1215 个 Boss 地板数成建筑 —— 建筑改用 `D`。实测 `--props --seeds 20` 陷阱 20.21/图、堵路 0、压门 0、压非地面 0、陷阱在起点房 0；`dotnet test` 589/589、build 0/0、守卫 errors=0。 | `scripts/spawn/rooms/DungeonProp.cs`、`DungeonPropConfig.cs`、`DungeonPropPlanner.cs`、`DungeonMap.cs`、`DungeonGenerationPreset.cs`、`scripts/host/DungeonCellSet.cs`、`DungeonTilePieces.cs`、`DungeonTileView.cs`、`DungeonOptions.cs`、`scripts/host/debug/DungeonMap2DView.cs`、`DungeonMap2DDebugScene.cs`、`tools/dungeon_check/PropCheck.cs`、`docs/tasks/BOARD.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-30 | v51 | **T9 走查回归根治：装配模块词表错配（§14.10.4）** | `--walk` 恒 `walked=False moved=0.00m`。三段探针一次定位：意图/`MoveIntent` 都有值而 `Velocity=0`，同行的 `pipeline=[...]` 显示只有输入采集与冲刺 —— `move_standard`/`aim_cursor`/`fire_primary` 整族没进管线。根因是 `Assemblies.Modules` 写能力位词（`Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput`）而运行期按模块 id 比对，全程不报错；子弹也因此只生成不推进（`hitsNearDummy=0`）。修法：生成器改写模块 id 并重新生成 xlsx/json；`CharacterSession` 把 `camera_ortho_topdown`/`hud_character` 按约定登记为空模块，并对「清单有、管线无」的模块装配期 `PushError`；新增 `WalkRequiresDummyChecks`（灰盒的靶是会跑的怪物，不判「原地不动/挨打」）；顺带修掉走查报告每 1.5 s 重复输出的门闩缺失。实测 `TrainingRoom` `PASS moved=13.25m hitsNearDummy=1`、`GreyboxArena` `PASS moved=12.61m`（怪物移动属预期）；校验器 6102 项 exit 0；build 0 错 0 警；测试全绿；守卫 errors=0。 | `tools/data_pipeline/gen_characters_xlsx.py`、`data/excel/characters.xlsx`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`scripts/data/CharacterContentSet.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -3474,9 +3476,16 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 ③ 跟随相机在 headless 下同样接管机位（`TopDownCameraRig` 只写 Transform/Projection/Current，不采样鼠标），
 因此 T6~T8 的固定 3/4 截图不再代表当前运行画面——这是预期的「接轨游戏」。
 
-### 14.12.4 怪物占位白模 = 箭头（2026-11-30 落地）
+### 14.12.4 占位白模 = 箭头（2026-11-30 落地，两轮）
 
 **需求**（用户原话）：「将当前的任务怪物占位模型改成箭头，我好辨别方向。」
+
+**第二轮（人验反馈）**：用户看到「当前的人物还是椭圆的！」——第一轮只给敌方定义槽位注册了箭头，玩家样式没有生效。
+根因：`CharacterSession` 用外观包的 `VisualSlot`（xlsx 没有这一列，恒为 0）注册样式，而装配系统写进
+`ViewAppearance.VisualSlotIndex` 的是 `DefinitionSlot`，**两者不同源**，于是玩家也落到「未注册 → 默认 `Capsule`」分支。
+本轮把**玩家样式的注册键改成 `_assembly.DefinitionSlot`**（顺带修掉这个潜在的匹配缺陷），并在
+`BuildViewStyle` 里把玩家白模形状设为 `Arrow`；`DefaultBodyShape` 仍为 `Capsule`，子弹 / 特效等非角色外观
+不受影响。自检口径随之改为 `arrowViews == ExpectedActors`（灰盒 5 = 玩家 + 4 怪）。
 
 **问题**：`ActorViewDirector` 的白模只有 `Box` / `Capsule` 两种，朝向靠一个细小的「鼻子」；
 灰盒里 4 只怪物与人物同尺寸同形状，俯视下一眼分不出谁朝哪。
@@ -3488,12 +3497,12 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 | 新增 `ActorBodyShape.Arrow = 2`；`BuildArrowMesh` 生成三角棱柱：**箭尖朝 +X**、原点在几何中心（与 Box/Capsule 同约定） | `ActorViewDirector` |
 | `RegisterEnemyPlaceholderStyles()`：遍历角色定义，`Kind` 为 `Monster` / `Elite` 时按**定义槽位号**注册 `ActorViewStyle.Default(Arrow)` | `CharacterSession` |
 | 箭头本身即朝向指示，`BuildPrimitive` 对 Arrow 跳过「鼻子」；占位材质 `CullMode = Disabled`（双面），避免手写三角形绕序导致某侧不可见 | `ActorViewDirector` |
-| 自检入口 `CountAppliedShape(Arrow)` → `ArrowBodyViewCount`；灰盒自检新增 `monsterArrows=`，`ok` 判据要求 `monsterArrows == 4` | `ActorViewDirector` / `CharacterSession` / `GreyboxArenaScene` |
+| 自检入口 `CountAppliedShape(Arrow)` → `ArrowBodyViewCount`；灰盒自检输出 `arrowViews=`，`ok` 判据要求 `arrowViews == ExpectedActors`（玩家 + 4 怪） | `ActorViewDirector` / `CharacterSession` / `GreyboxArenaScene` |
 
 **为什么按定义槽位号注册**：装配系统把 `ViewAppearance.VisualSlotIndex` 统一写成
-`ActorSpawnRequest.DefinitionSlot`（§15 的造人路径），而此前只有玩家自己的外观包样式被注册（键是外观包
-`VisualSlot`），敌方角色全部落到「未注册 → 默认形状」分支。这里补的是**敌方定义槽位**的默认形状，
-人物仍走自己的外观包注册，互不影响（规则7：新增一种占位形状 = 0 个其它文件改动）。
+`ActorSpawnRequest.DefinitionSlot`（§15 的造人路径）。第一轮只给**敌方定义槽位**注册了箭头，玩家样式仍挂在
+外观包 `VisualSlot` 上（与外观索引不同源、匹配不上）；第二轮把玩家注册键也改成 `DefinitionSlot` 并设为箭头，
+于是玩家与敌方统一为箭头占位（规则7：新增一种占位形状 = 0 个其它文件改动）。
 
 **朝向从哪来**：`MoveAimSystem` 把朝向写进 `Transform3.Rotation`，`TransformBridge` 驱动视图根节点，
 所以箭头会跟着 AI 的瞄准方向转；不需要视图层再读一次瞄准方向。
