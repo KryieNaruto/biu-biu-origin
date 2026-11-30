@@ -20,6 +20,7 @@ public sealed partial class DebugOverlayPanel : CanvasLayer
 {
     private readonly Label _label;
     private readonly Button _freeCameraButton;
+    private readonly Button _characterSelectButton;
 
     // 最近一次 Refresh 的入参缓存：折叠/展开时立即重绘用，不等到下一帧。
     private bool _hasData;
@@ -71,12 +72,29 @@ public sealed partial class DebugOverlayPanel : CanvasLayer
         _freeCameraButton.Pressed += OnFreeCameraButtonPressed;
         AddChild(_freeCameraButton);
 
+        // 人物选择按钮：贴在自由相机按钮下方，与 Label 同宽同边距。
+        _characterSelectButton = new Button
+        {
+            Name = "CharacterSelectButton",
+            Text = "人物选择",
+        };
+        _characterSelectButton.SetAnchorsAndOffsetsPreset(Godot.Control.LayoutPreset.TopRight);
+        _characterSelectButton.OffsetLeft = -400; // arch-ok: 表现参数（按钮位置/高度），非玩法数值
+        _characterSelectButton.OffsetTop = 152;   // arch-ok: 表现参数（按钮位置/高度），非玩法数值
+        _characterSelectButton.OffsetRight = -12; // arch-ok: 表现参数（按钮位置/高度），非玩法数值
+        _characterSelectButton.OffsetBottom = 186; // arch-ok: 表现参数（按钮位置/高度），非玩法数值
+        _characterSelectButton.Pressed += OnCharacterSelectButtonPressed;
+        AddChild(_characterSelectButton);
+
         AddChild(_label);
         // 先加按钮再加 Label 会让 Label 后绘制（盖在按钮上）；把 Label 的鼠标吃穿关掉，按钮仍可点。
     }
 
     /// <summary>自由相机切换按钮被点击（场景据此切换控制器并回写按钮文字）。</summary>
     public event Action? FreeCameraToggled;
+
+    /// <summary>「人物选择」按钮被点击（场景据此弹出选择面板）。</summary>
+    public event Action? CharacterSelectRequested;
 
     /// <summary>最近一次 <see cref="Refresh"/> 写进去的文本（诊断/自检读它，证明面板确实在刷新）。</summary>
     public string LastText { get; private set; } = string.Empty;
@@ -97,6 +115,7 @@ public sealed partial class DebugOverlayPanel : CanvasLayer
         Collapsed = !Collapsed;
         _label.OffsetBottom = Collapsed ? CollapsedOffsetBottom : ExpandedOffsetBottom;
         _freeCameraButton.Visible = !Collapsed;
+        _characterSelectButton.Visible = !Collapsed;
         if (_hasData)
         {
             Render();
@@ -108,6 +127,13 @@ public sealed partial class DebugOverlayPanel : CanvasLayer
         FreeCameraToggled?.Invoke();
         // 释放焦点：否则按钮吃掉空格/回车，键盘调试键全部失效。
         _freeCameraButton.ReleaseFocus();
+    }
+
+    private void OnCharacterSelectButtonPressed()
+    {
+        CharacterSelectRequested?.Invoke();
+        // 同 FreeCamera：释放焦点，避免吃掉键盘调试键。
+        _characterSelectButton.ReleaseFocus();
     }
 
     /// <summary>原地覆写面板文本（每帧调用，不分配新节点）。</summary>

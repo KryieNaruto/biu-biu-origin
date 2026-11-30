@@ -244,12 +244,14 @@ public partial class TrainingRoomScene : Node3D
         // ★ 2026-11-11（t6）：注入 combat 内容源 —— 这是"子弹真的会飞、真的会打中、真的会扣血"的前提。
         //   没有它，ProjectileMotionSystem 装不上（会话构造会直接抛，不再静默降级）。
         CombatContentTable combatContent = CombatContentTable.Build();
+        // 人物选择面板选过的变体优先；未选则用 Inspector 给的默认（HeroVariantId）。
+        string heroVariantId = CharacterSelectionState.Override(HeroVariantId);
         _character = new CharacterSession(
             this,
             _world,
             pipeline,
             content,
-            HeroVariantId,
+            heroVariantId,
             new System.Numerics.Vector3(0f, 0f, half * 0.5f),
             _camera,
             worldOptions,
@@ -276,6 +278,9 @@ public partial class TrainingRoomScene : Node3D
             _debugPanel = new DebugOverlayPanel { Name = "DebugOverlay" };
             AddChild(_debugPanel);
             GD.Print("[DebugPanel] attached git=", _gitCommit);
+
+            // 「人物选择」按钮 → 弹出全屏选择面板（面板自己管开关）。
+            _debugPanel.CharacterSelectRequested += () => CharacterSelectPanel.ToggleOn(this);
 
             if (_camera is not null && _character is not null)
             {
