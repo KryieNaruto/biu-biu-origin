@@ -141,6 +141,10 @@ public partial class TrainingRoomScene : Node3D
     private DebugOverlayPanel? _debugPanel;
     private Entity _dummy = Entity.None;
 
+    /// <summary>--click-probe：左键开火链路诊断（只读探针，不改玩法）。</summary>
+    private bool _clickProbeRequested;
+    private int _clickProbeFrames;
+
     /// <summary>自检倒计时（&gt; 0 表示还在等出生落地；0 = 还没排期；&lt; 0 = 已出过报告）。</summary>
     private int _selfCheckFrames = -1;
 
@@ -204,6 +208,7 @@ public partial class TrainingRoomScene : Node3D
         BuildGround();
 
         _walkActive = WalkThroughWanted();
+        _clickProbeRequested = HasCommandLineFlag("--click-probe");
 
         // 人物：整块交给 CharacterSession（组合根），本场景只负责"造一个会话、每帧推一下"。
         // 出生点放在房间靠后一侧，给前面的假人留出射线空间。
@@ -546,7 +551,98 @@ public partial class TrainingRoomScene : Node3D
         }
 
         Godot.Vector3 rot = _camera.GlobalRotationDegrees;
-        _debugPanel?.Refresh((float)Engine.GetFramesPerSecond(), rot.X, rot.Y);
+        _debugPanel?.Refresh(
+            (float)Engine.GetFramesPerSecond(), rot.X, rot.Y,
+            _character?.CastCount ?? 0, CountProjectileEntities());
+    }
+
+    /// <summary>左键开火链路诊断：真实鼠标事件 → 动作状态 → ActorIntent → WeaponState → 子弹。只读。</summary>
+    private void TickClickProbe()
+    {
+        if (_character is null || _world is null)
+        {
+            _clickProbeRequested = false;
+            return;
+        }
+
+        int f = _clickProbeFrames++;
+        Entity player = _character.Player;
+
+        if (f == 0)
+        {
+            Godot.Collections.Array<InputEvent> events = InputMap.HasAction("actor_primary_attack")
+                ? InputMap.ActionGetEvents("actor_primary_attack")
+                : new Godot.Collections.Array<InputEvent>();
+            string kinds = "";
+            foreach (InputEvent e in events)
+            {
+                kinds += e.GetClass() + (e is InputEventMouseButton mb ? "(button=" + (int)mb.ButtonIndex + ")" : "") + ";";
+            }
+            GD.Print("[ClickProbe] action events=", events.Count, " kinds=", kinds);
+
+            Vector2 center = GetViewport().GetVisibleRect().Size * 0.5f;
+            Input.ParseInputEvent(new InputEventMouseButton
+            {
+                ButtonIndex = MouseButton.Left,
+                Pressed = true,
+                Position = center,
+                GlobalPosition = center,
+            });
+        }
+
+        if (f == 5 || f == 20)
+        {
+            bool pressed = Input.IsActionPressed("actor_primary_attack");
+            bool held = Input.IsActionPressed("actor_primary_attack");
+            string intent = "n/a";
+            string weapon = "n/a";
+            if (_world.TryGet(player, out Game.Actor.ActorIntent ai))
+            {
+                intent = "pressed=" + ai.PressedMask + " held=" + ai.HeldMask;
+            }
+            if (_world.TryGet(player, out Game.Combat.WeaponState ws))
+            {
+                weapon = "fireRequested=" + ws.FireRequested + " cd=" + ws.CooldownRemaining.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+            }
+            GD.Print("[ClickProbe] f=", f, " isActionPressed=", pressed, " isActionHeld=", held,
+                " intent=", intent, " weapon=", weapon, " casts=", _character.CastCount);
+        }
+
+        if (f == 30)
+        {
+            Input.ParseInputEvent(new InputEventMouseButton
+            {
+                ButtonIndex = MouseButton.Left,
+                Pressed = false,
+                Position = GetViewport().GetVisibleRect().Size * 0.5f,
+            });
+        }
+
+        if (f >= 60)
+        {
+            int bullets = CountProjectileEntities();
+            GD.Print("[ClickProbe] done bullets=", bullets, " casts=", _character.CastCount,
+                " ok=", bullets > 0);
+            _clickProbeRequested = false;
+            GetTree().Quit();
+        }
+    }
+
+    /// <summary>场上带 ProjectileMotion 的实体数（诊断用）。</summary>
+    private int CountProjectileEntities()
+    {
+        if (_world is null)
+        {
+            return 0;
+        }
+        int count = 0;
+        _world.Query<Game.Combat.ProjectileMotion, Game.Core.Ecs.Transform3>()
+            .ForEach<Game.Combat.ProjectileMotion, Game.Core.Ecs.Transform3>(
+                (Span<Game.Combat.ProjectileMotion> _, Span<Game.Core.Ecs.Transform3> transforms) =>
+                {
+                    count += transforms.Length;
+                });
+        return count;
     }
 
     /// <summary>自检用：打印 debug 面板的当前数值（子类覆写自检输出时也要调它）。</summary>
@@ -560,6 +656,7 @@ public partial class TrainingRoomScene : Node3D
         GD.Print("[DebugPanel] fps=", Engine.GetFramesPerSecond().ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
             " camPitch=", _camera is null ? "n/a" : _camera.GlobalRotationDegrees.X.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
             " camYaw=", _camera is null ? "n/a" : _camera.GlobalRotationDegrees.Y.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+            " casts=", _character?.CastCount ?? 0,
             " text=", _debugPanel.LastText.Replace('\n', '|'));
     }
 
@@ -576,6 +673,11 @@ public partial class TrainingRoomScene : Node3D
         if (_character is not null)
         {
             _character.Tick((float)delta);
+        }
+
+        if (_clickProbeRequested && _character is not null && !_character.Player.IsNone)
+        {
+            TickClickProbe();
         }
 
         RefreshDebugPanel();

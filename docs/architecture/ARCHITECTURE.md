@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v64  最后更新: 2026-11-30（**§33.12 准星朝向箭头**：HUD 的 `AimAngleDeg` 约定是「0 = 屏幕右、顺时针为正」，而 `CharacterSession.AimAngleDegrees()` 原来直接返回世界偏航角（0 = 世界 +Z、+90 = +X），两者差 90°。新增零引擎依赖的纯函数 `Game.Core.Camera.AimScreenAngle.Degrees()`，把瞄准方向投影到 `CameraFrame.Right/Forward` 再取 atan2；四象限单测 612/612）
+> 状态: v65  最后更新: 2026-11-30（**§33.12 准星朝向箭头**：HUD 的 `AimAngleDeg` 约定是「0 = 屏幕右、顺时针为正」，而 `CharacterSession.AimAngleDegrees()` 原来直接返回世界偏航角（0 = 世界 +Z、+90 = +X），两者差 90°。新增零引擎依赖的纯函数 `Game.Core.Camera.AimScreenAngle.Degrees()`，把瞄准方向投影到 `CameraFrame.Right/Forward` 再取 atan2；四象限单测 612/612）
+> 上一版: v64  最后更新: 2026-11-30（§33.13 常驻 debug 面板：FPS + 摄像机 pitch/yaw，灰盒/训练房/正式场景自动挂载，headless 自检 `[DebugPanel]`）
 > 上一版: v63  最后更新: 2026-11-30（§33.12 准星朝向箭头：HUD 角度改用相机屏幕基换算，新增 `AimScreenAngle` + 4 例单测，612/612）
 > 上一版: v62  最后更新: 2026-11-30（**§33.11 数据陈旧必须大声失败**：`CharacterSession.Install()` 里「装配清单声明了模块但管线没注册」由 `GD.PushError` 改为**启动即抛** `InvalidOperationException`，消息里直接给出 `python -B tools/data_pipeline/gen_content_json.py` 修复命令。旧检出里 `data/generated/` 是旧词表 JSON（该目录不入 git），静默表现就是「人物完全不动」；实测修复前灰盒日志 `modules=Stat,Skill,...` + 7 条 ERROR，重新生成后 `modules=move_standard,aim_cursor,...`、自检 ok）
 > 上一版: v61  最后更新: 2026-11-30（**§36 预设组合测试组 T22**：抽出共享整链测试台 `CombatChainRig`（两份各约 220 行的私有 `Rig` 合一，净减 222 行），新增 `PresetCombatChainTests` —— 遍历 `CharacterContentSet` 全部 12 个角色行跑「装配→扳机→子弹→飞行→命中→掉血」；远程逐项断言弹速/射程/穿透/判定半径来自数据链，近战断言 `WeaponIsMelee` 且零子弹。build 0/0、test 605/605、守卫 errors=0）
@@ -2533,6 +2534,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v65 | **左键开火：真实鼠标事件探针 + 面板计数（§33.14，T26）** | 用户：「人物左键没反应」。新增 `--click-probe`：`Input.ParseInputEvent` 注入真实 `InputEventMouseButton`，逐段读回动作状态 / `ActorIntent` / `WeaponState` / 子弹数；实测整链通（`isActionPressed=True held=2 casts=1 bullets=1 ok=True`）。debug 面板加 `开火 casts=N 子弹=M` 一行，让人一眼区分「点击没进游戏」与「子弹看不见」。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/DebugOverlayPanel.cs`、`scripts/host/DungeonGameScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v64 | **常驻 debug 面板：FPS + 摄像机角度（§33.13，T25）** | 新增 `DebugOverlayPanel`（CanvasLayer + Label，右上角常驻、每帧原地覆写），`TrainingRoomScene`（含灰盒）与 `DungeonGameScene` 在 `OS.IsDebugBuild()` 时自动挂载；`TrainingRoomScene` 加 `[Export] ShowDebugPanel`。headless 灰盒实测 `[DebugPanel] fps=1.0 camPitch=-90.0 camYaw=-0.0`。 | `scripts/host/debug/DebugOverlayPanel.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`scripts/host/DungeonGameScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v63 | **准星朝向箭头偏 90°（§33.12，T24）** | 用户：「准星旁箭头方向错误」。HUD 的 `AimAngleDeg` 约定「0 = 屏幕右、顺时针为正」，而 `AimAngleDegrees()` 直接返回世界偏航角（0 = +Z、90 = +X）；正俯视时 +Z 是屏幕下方 ⇒ 箭头整体偏 90°。新增 `Game.Core.Camera.AimScreenAngle.Degrees()`（`sx=dot(aim,Right)`、`sy=-dot(aim,Forward)`、`atan2(sy,sx)`），屏幕基读 `CameraFrame`，相机转任意角度都对；带符号零归一避免 -180/180 漂移。新增 `AimScreenAngleTests` 4 例，全量 612/612。 | `scripts/core/Camera/AimScreenAngle.cs`、`scripts/host/CharacterSession.cs`、`tests/Characters/AimScreenAngleTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v61 | **预设组合测试组：人物A × 武器B × 子弹C 整链矩阵（§36，T22）** | 用户问「人物/枪械/子弹/怪物是否都有测试组」。核查结论：有整链用例，但**没有统一预设测试组**——两份 `Rig` 各 ~220 行重复，12 个角色行只有 2 个跑到命中掉血。① 抽出 `tests/Combat/CombatChainRig.cs`（怪物版超集 + 玩家版 `Aim`/`PullTrigger`，期望值统一走 `CombatChainReadings.ReadWeapon`），两个原文件只剩 `class Rig : CombatChainRig {}` 空壳，净减 222 行；② 新增 `tests/Combat/PresetCombatChainTests.cs`：`[DynamicData]` 枚举 `CharacterContentSet.BuildBuiltinV1().Definitions` 全部角色行（当前 12），远程断言 `ProjectileCount` 颗子弹 + 弹速/射程/穿透/判定半径逐项等于契约 + 飞出命中 + 掉血等于伤害快照，近战断言 `WeaponIsMelee` 且零子弹；新增角色只加数据行即自动覆盖。**已知边界**：`flags:` 伤害在本路径解析为 0（`ForgeValueWorld.Flags()` 恒 0），`orb_501` 驱动的 3 个角色绿着记录 0 伤害。实测 build 0/0、test **605/605**（+12）、守卫 errors=0。 | `tests/Combat/CombatChainRig.cs`、`tests/Combat/PresetCombatChainTests.cs`、`tests/Combat/PlayerArmedFireChainTests.cs`、`tests/Combat/MonsterArmedFireChainTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -7082,6 +7084,29 @@ W → `drive=(0,1)`、`moveWorld=(0,0,-1)`（= 相机上方），两次各走 3.
 **判据**：headless 灰盒日志
 `[DebugPanel] fps=1.0 camPitch=-90.0 camYaw=-0.0 text=FPS 1.0|相机 pitch -90.0°  yaw -0.0°`；
 窗口运行时面板常驻右上角、数值每帧刷新（人验）。
+
+### 33.14 左键开火：真实鼠标事件探针 + 面板计数（2026-11-30 落地，T26）
+
+**用户报告**：「人物左键没反应」（追问确认：既没子弹也没闪光；项目本身没有音效）。
+
+**先取证再改**：新增 `--click-probe`（训练房/灰盒可用）。它用 `Input.ParseInputEvent` 注入**真实**
+`InputEventMouseButton`（ButtonIndex = Left），然后逐段读回：
+
+```
+[ClickProbe] action events=2 kinds=InputEventMouseButton(button=1);InputEventJoypadButton;
+[ClickProbe] f=5 isActionPressed=True isActionHeld=True intent=pressed=0 held=2 weapon=fireRequested=False cd=0.00 casts=1
+[ClickProbe] done bullets=1 casts=1 ok=True
+```
+
+结论：**「真实鼠标事件 → 动作状态 → ActorIntent → WeaponTriggerSystem → SkillCastSystem → 子弹」整条链是通的**，
+一次点击产 1 发子弹。也就是说代码侧没有断点；剩下的可能是「窗口没拿到点击」或「子弹太小看不见」。
+
+**为了让这件事以后能自证**，debug 面板（§33.13）加了一行 `开火 casts=N  子弹=M`：
+点一下左键，`casts` 与 `子弹` 各 +1 = 输入与开火都到了；数字不动 = 点击没进游戏（窗口焦点问题）。
+`--click-probe` 本身保留为回归探针（真实鼠标事件必须至少产出一颗子弹）。
+
+**如实登记的边界**：本轮没有改开火的视觉表现（子弹仍是默认白模胶囊）；如果面板数字在涨而屏幕上看不到，
+那是「子弹太小/配色不显眼」的表现问题，不是开火没接上。
 
 ## 34. 开火链路收敛：武器触发节奏接回技能路径（2026-11-30 落地）
 
