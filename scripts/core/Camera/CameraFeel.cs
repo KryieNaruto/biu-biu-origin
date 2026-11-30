@@ -119,69 +119,87 @@ public static class CameraFeel
     // =========================================================================
 
     /// <summary>
-    /// 计算「瞄准偏移」的<b>未平滑目标值</b>（水平面内，米）。纯函数：同样的输入永远同样的输出。
+    /// 盒式死区（box deadzone）下的瞄准偏移目标值（纯函数，水平面内，米）。
     /// <para>
-    /// <b>职责切分</b>：本函数只回答「最终该偏移到哪」；<u>平滑</u>由调用方用
-    /// <see cref="SmoothDampStep"/> 做，<u>「瞄准为零时保持上一帧」</u>这种状态机也归调用方。
-    /// 这样「偏移方向对不对」「死区是否连续」与「平滑得好不好」可以分别断言。
+    /// <b>为什么不再用「瞄准方向」当输入</b>：方向向量的模长恒为 1，模长里没有「光标离角色多远」
+    /// 这个信息。旧实现把方向归一化后，死区永远被跨过、偏移恒等于封顶值 —— 光标一动，相机就以
+    /// 固定幅度甩过去，这正是「晕」的来源。现在输入改为「光标相对角色的位移」，模长就是距离。
     /// </para>
     /// <para>
-    /// <b>死区</b>：<paramref name="aimX"/>/<paramref name="aimZ"/> 是瞄准方向在屏幕平面上的
-    /// 两个分量（满偏时模长为 1）。模长小于 <paramref name="deadZoneRatio"/> 时返回零偏移；
-    /// 超过后把 <c>[deadZone, 1]</c> 线性重映射到 <c>[0, 1]</c> 再乘最大位移。
-    /// 因此死区边界上偏移量<b>连续</b>（两侧都是 0），不会出现「准星在边界抖 → 相机一下一下跳」。
+    /// <b>盒式死区</b>：把位移按半视野宽/高归一化后，两个轴<u>各自</u>先吃掉
+    /// <paramref name="deadZoneRatio"/> 的死区，再对剩余部分做线性映射并在屏幕边缘达到封顶。
+    /// 死区是矩形而不是圆：俯视射击里「原地小幅瞄准」是常态，矩形死区对水平/竖直的容忍度一致。
+    /// 死区边界处输出为 0、向外连续增长，没有台阶。
+    /// </para>
+    /// <para>
+    /// <b>封顶口径</b>：输出向量的<u>长度</u>不超过 <paramref name="maxMeters"/>（对角方向两轴同时
+    /// 满值时会先按长度统一缩放，避免 √2 倍超限）。
     /// </para>
     /// </summary>
-    /// <param name="aimX">瞄准方向的第 1 个屏幕平面分量（0 表示无方向）。</param>
-    /// <param name="aimZ">瞄准方向的第 2 个屏幕平面分量（0 表示无方向）。</param>
-    /// <param name="orthoHeight">正交可见高度（米）——偏移按它成比例，换分辨率不改变手感比例。</param>
-    /// <param name="ratio">偏移比例（&lt;= 0 表示不偏移）。</param>
-    /// <param name="maxMeters">偏移封顶（米）；&lt;= 0 表示不封顶。</param>
-    /// <param name="deadZoneRatio">死区（0..1，相对满偏比例；0 = 无死区）。</param>
-    /// <returns>未平滑的 (offsetX, offsetZ)。</returns>
+    /// <param name="cursorRightMeters">光标相对角色在「屏幕右」方向上的位移（米）。</param>
+    /// <param name="cursorUpMeters">光标相对角色在「屏幕上」方向上的位移（米）。</param>
+    /// <param name="halfWidthMeters">半视野宽（米）= 可见高度的一半 × 宽高比。</param>
+    /// <param name="halfHeightMeters">半视野高（米）= 正交可见高度的一半。</param>
+    /// <param name="deadZoneRatio">死区半宽（相对半视野的比例，0..1；0.45 = 屏幕中央 45% 的矩形）。</param>
+    /// <param name="maxMeters">偏移封顶（米）；&lt;= 0 表示不偏移。</param>
+    /// <returns>平滑前的 (offsetX, offsetZ)，单位米。</returns>
     public static (float offsetX, float offsetZ) LookAheadOffset(
-        float aimX, float aimZ, float orthoHeight, float ratio, float maxMeters, float deadZoneRatio)
+        float cursorRightMeters,
+        float cursorUpMeters,
+        float halfWidthMeters,
+        float halfHeightMeters,
+        float deadZoneRatio,
+        float maxMeters)
     {
-        if (!(ratio > 0f) || !(orthoHeight > 0f) || float.IsNaN(aimX) || float.IsNaN(aimZ))
+        if (!(halfWidthMeters > 0f) || !(halfHeightMeters > 0f) || !(maxMeters > 0f)
+            || float.IsNaN(cursorRightMeters) || float.IsNaN(cursorUpMeters))
         {
             return (0f, 0f);
         }
 
-        float len = MathF.Sqrt(aimX * aimX + aimZ * aimZ);
-        if (!(len > MinDirectionLength))
+        float deadZone = deadZoneRatio > MaxRatio ? MaxRatio : (deadZoneRatio > 0f ? deadZoneRatio : 0f);
+        float span = 1f - deadZone;
+        if (!(span > 0f))
         {
-            return (0f, 0f);   // 零向量：没有方向就没有偏移（调用方负责「保持上一帧」）
+            return (0f, 0f);   // 死区占满整个半视野 = 永久关闭偏移
         }
 
-        // 归一化后再算比例 —— 调用方传进来的不一定是单位向量，不能假设。
-        float nx = aimX / len;
-        float nz = aimZ / len;
+        float offsetX = AxisOverflow(cursorRightMeters / halfWidthMeters, deadZone, span, maxMeters);
+        float offsetZ = AxisOverflow(cursorUpMeters / halfHeightMeters, deadZone, span, maxMeters);
 
-        // 相对满偏的比例（0 = 中心，1 = 满偏）。
-        float magnitude = orthoHeight * ratio;
-        float fullness;
-        if (deadZoneRatio > 0f)
+        // 两轴各自可到 maxMeters，对角方向长度会到 maxMeters*√2；按向量长度统一封顶。
+        float length = MathF.Sqrt(offsetX * offsetX + offsetZ * offsetZ);
+        if (length > maxMeters)
         {
-            float dz = deadZoneRatio > MaxRatio ? MaxRatio : deadZoneRatio;
-            if (!(len > dz))
-            {
-                return (0f, 0f);
-            }
-            float span = 1f - dz;
-            fullness = span > 0f ? (len - dz) / span : 1f;
-        }
-        else
-        {
-            fullness = len > 1f ? 1f : len;
+            float scale = maxMeters / length;
+            offsetX *= scale;
+            offsetZ *= scale;
         }
 
-        magnitude *= fullness;
-        if (maxMeters > 0f && magnitude > maxMeters)
+        return (offsetX, offsetZ);
+    }
+
+    /// <summary>单轴：吃掉死区后把剩余部分线性映射到 [0, maxMeters]，保留符号。</summary>
+    /// <param name="normalized">该轴位移 / 半视野（1 = 屏幕边缘）。</param>
+    /// <param name="deadZone">死区（0..1）。</param>
+    /// <param name="span">1 - deadZone。</param>
+    /// <param name="maxMeters">封顶。</param>
+    private static float AxisOverflow(float normalized, float deadZone, float span, float maxMeters)
+    {
+        float magnitude = MathF.Abs(normalized);
+        if (magnitude <= deadZone || float.IsNaN(magnitude))
         {
-            magnitude = maxMeters;
+            return 0f;
         }
 
-        return (nx * magnitude, nz * magnitude);
+        float t = (magnitude - deadZone) / span;
+        if (t > 1f)
+        {
+            t = 1f;
+        }
+
+        float value = t * maxMeters;
+        return normalized < 0f ? -value : value;
     }
 
     // =========================================================================
@@ -268,14 +286,60 @@ public static class CameraFeel
     }
 
     // =========================================================================
+    // 7. 子步速度限速
+    // =========================================================================
+
+    /// <summary>
+    /// 把一步（子步）的位移与速度夹到最大速度。纯函数。
+    /// <para>
+    /// <b>为什么需要</b>：临界阻尼弹簧在「目标突然反向满幅」时峰值速度约
+    /// <c>0.736 × 位移 / smoothTime</c>，可以让画面平移得比角色跑动还快 —— 玩家对「跑动时画面动」
+    /// 有因果预期，对「没动、画面却在快速滑」没有，后者正是晕动的主要来源。夹住位移后，
+    /// 相机最多以设定速度平移，观感变成「稳稳地跟过去」。
+    /// </para>
+    /// <para>
+    /// 夹取后速度一并改写为实际位移 / dt，保证下一步弹簧读到的速度与真实运动一致。
+    /// </para>
+    /// </summary>
+    /// <param name="fromX">本子步起点 X。</param>
+    /// <param name="fromZ">本子步起点 Z。</param>
+    /// <param name="x">弹簧给出的终点 X。</param>
+    /// <param name="z">弹簧给出的终点 Z。</param>
+    /// <param name="vx">弹簧给出的速度 X。</param>
+    /// <param name="vz">弹簧给出的速度 Z。</param>
+    /// <param name="maxSpeed">最大平移速度（米/秒）；&lt;= 0 表示不限速。</param>
+    /// <param name="deltaSeconds">本子步时长（秒）。</param>
+    /// <returns>限速后的 (x, z, vx, vz)。</returns>
+    public static (float x, float z, float vx, float vz) LimitStepSpeed(
+        float fromX, float fromZ, float x, float z, float vx, float vz,
+        float maxSpeed, float deltaSeconds)
+    {
+        if (!(maxSpeed > 0f) || !(deltaSeconds > 0f))
+        {
+            return (x, z, vx, vz);
+        }
+
+        float maxDistance = maxSpeed * deltaSeconds;
+        float dx = x - fromX;
+        float dz = z - fromZ;
+        float distance = MathF.Sqrt(dx * dx + dz * dz);
+        if (!(distance > maxDistance))
+        {
+            return (x, z, vx, vz);
+        }
+
+        float scale = maxDistance / distance;
+        dx *= scale;
+        dz *= scale;
+        return (fromX + dx, fromZ + dz, dx / deltaSeconds, dz / deltaSeconds);
+    }
+
+    // =========================================================================
     // 常量
     // =========================================================================
 
     /// <summary>临界阻尼系统的 ω 系数：ω = 系数 / smoothTime，ζ = 1 时取 2。</summary>
     private const float OmegaCoefficient = 2f; // arch-ok: 临界阻尼数学定义（ζ=1 时 ω=2/T），不是玩法数值
-
-    /// <summary>判定「方向向量非零」的长度下限（纯浮点安全阈值）。</summary>
-    private const float MinDirectionLength = 1e-6f; // arch-ok: 浮点安全阈值（归一化除零保护）
 
     /// <summary>比例上限（死区夹取用）。</summary>
     private const float MaxRatio = 1f; // arch-ok: 比例定义域上限

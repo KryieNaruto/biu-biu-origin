@@ -6,7 +6,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace BiuBiuOrigin.Tests.Camera;
 
 /// <summary>
-/// 相机手感回归：收敛性 / 帧率无关性 / 无过冲 / 稳定性 / 瞄准偏移方向与死区 / 平滑。
+/// 相机手感回归：收敛性 / 帧率无关性 / 无过冲 / 稳定性 / 瞄准偏移的距离驱动 / 盒式死区 / 平移限速 / 平滑。
 /// <para>
 /// <b>为什么这些必须被钉住</b>：相机手感配错<u>不会报任何错</u>——它不会编译失败、不会抛异常、
 /// 日志里也没有一行。它只表现为「这台机器上顺滑，换台机器手感不一样」，或者「转身时画面甩出去」。
@@ -392,230 +392,145 @@ public sealed class CameraRigTests
     }
 
     // =========================================================================
-    // D. 瞄准偏移
+    // D. 瞄准偏移（盒式死区）
     // =========================================================================
 
+    /// <summary>半视野高（米）= 可见高度的一半。</summary>
+    private const float HalfHeightMeters = OrthoHeightMeters * 0.5f;
+
+    /// <summary>测试用视口宽高比（16:9）。</summary>
+    private const float TestAspect = 16f / 9f;
+
+    /// <summary>半视野宽（米）。</summary>
+    private const float HalfWidthMeters = HalfHeightMeters * TestAspect;
+
     /// <summary>
-    /// 瞄准 +X 时，前瞻偏移必须指向 +X，且无竖直/Z 分量。
+    /// 光标在屏幕右侧时，偏移必须指向 +X，且无第二轴分量。
     /// <para>
-    /// 这条钉的是「偏移方向」而不是「偏移存在」——把偏移写成 <c>aim * -1</c> 或屏幕基算错，
-    /// 偏移依然存在，只是方向反了（相机朝背离瞄准的方向漂）。这种错误肉眼看「好像也在动」，
-    /// 只有方向断言能抓到。
+    /// 钉的是「方向」而不是「存在」——把偏移写成反向或屏幕基算错，偏移依然存在但会朝反方向漂。
     /// </para>
     /// </summary>
     [TestMethod]
-    public void LookAhead_AimTowardsPositiveX_OffsetsTowardsPositiveX()
+    public void LookAhead_CursorToScreenRight_OffsetsTowardsPositiveX()
     {
         (float offsetX, float offsetZ) = CameraFeel.LookAheadOffset(
-            aimX: 1f,
-            aimZ: 0f,
-            orthoHeight: OrthoHeightMeters,
-            ratio: LookAheadRatio,
-            maxMeters: LookAheadMaxMeters,
-            deadZoneRatio: 0f);
+            5f, 0f, HalfWidthMeters, HalfHeightMeters, 0f, LookAheadMaxMeters);
 
         Assert.IsTrue(offsetX > PositionTolerance,
-            $"瞄准 +X 时偏移的 X 分量是 {offsetX}，应为正。" +
-            "为负说明方向算反了，相机将朝背离瞄准的方向漂。");
+            $"光标在屏幕右 5m 时偏移 X 分量是 {offsetX}，应为正。为负说明方向算反了。");
         Assert.AreEqual(0f, offsetZ, 1e-4f,
-            $"瞄准 +X 时偏移不应有 Z 分量（实际 {offsetZ}）。");
+            $"光标只在屏幕右时偏移不应有第二轴分量（实际 {offsetZ}）。");
     }
 
-    /// <summary>
-    /// 瞄准 +Z 时偏移必须指向 +Z。
-    /// <para>
-    /// 抓「只处理了 X 轴、Z 轴写反或没处理」的错误。
-    /// </para>
-    /// </summary>
+    /// <summary>光标在屏幕上方时，偏移必须指向 +Z（屏幕基的上方向）。</summary>
     [TestMethod]
-    public void LookAhead_AimTowardsPositiveZ_OffsetsTowardsPositiveZ()
+    public void LookAhead_CursorToScreenUp_OffsetsTowardsPositiveZ()
     {
         (float offsetX, float offsetZ) = CameraFeel.LookAheadOffset(
-            aimX: 0f,
-            aimZ: 1f,
-            orthoHeight: OrthoHeightMeters,
-            ratio: LookAheadRatio,
-            maxMeters: LookAheadMaxMeters,
-            deadZoneRatio: 0f);
+            0f, 5f, HalfWidthMeters, HalfHeightMeters, 0f, LookAheadMaxMeters);
 
         Assert.IsTrue(offsetZ > PositionTolerance,
-            $"瞄准 +Z 时偏移的 Z 分量是 {offsetZ}，应为正。为负说明 Z 轴处理写反了。");
+            $"光标在屏幕上方 5m 时偏移第二轴分量是 {offsetZ}，应为正。");
         Assert.AreEqual(0f, offsetX, 1e-4f,
-            $"瞄准 +Z 时偏移不应有 X 分量（实际 {offsetX}）。");
+            $"光标只在上方时偏移不应有屏幕右分量（实际 {offsetX}）。");
     }
 
-    /// <summary>
-    /// 偏移长度永不超过 <c>maxMeters</c>。
-    /// <para>
-    /// 封顶失效时，加大可见高度或比例会让相机越漂越远，准星直接跑出画面——
-    /// 且因为「偏移随瞄准变化」而看起来像是在正常工作。
-    /// </para>
-    /// </summary>
+    /// <summary>偏移向量长度永不超过封顶（含对角方向，两轴同时满值会被按长度缩放）。</summary>
     [TestMethod]
     public void LookAhead_NeverExceedsConfiguredMaximum()
     {
-        // 故意用「比例很大」的设置：不封顶时长度会是 14 × 2.0 = 28 m，与 1.6 m 封顶差 17 倍。
-        const float hugeRatio = 2.0f;
-
-        (float aimX, float aimZ)[] aims =
+        (float cursorRight, float cursorUp)[] cursors =
         {
-            (1f, 0f),
-            (0f, 1f),
-            (1f, 1f),
-            (-0.6f, 0.8f),
+            (100f, 0f),
+            (0f, 100f),
+            (100f, 100f),
+            (-60f, 80f),
         };
 
-        foreach ((float aimX, float aimZ) in aims)
+        foreach ((float cursorRight, float cursorUp) in cursors)
         {
             (float offsetX, float offsetZ) = CameraFeel.LookAheadOffset(
-                aimX, aimZ, OrthoHeightMeters, hugeRatio, LookAheadMaxMeters, deadZoneRatio: 0f);
+                cursorRight, cursorUp, HalfWidthMeters, HalfHeightMeters, 0f, LookAheadMaxMeters);
 
             float len = MathF.Sqrt(offsetX * offsetX + offsetZ * offsetZ);
             Assert.IsTrue(len <= LookAheadMaxMeters + 1e-3f,
-                $"瞄准 ({aimX},{aimZ}) 时偏移长度 {len} m 超过封顶 {LookAheadMaxMeters} m。" +
+                $"光标 ({cursorRight},{cursorUp}) 时偏移长度 {len} m 超过封顶 {LookAheadMaxMeters} m。" +
                 "封顶逻辑应当把位移按比例缩回上限。");
         }
     }
 
     /// <summary>
-    /// 偏移长度只由方向决定，与瞄准向量的模长无关。
+    /// 偏移量随「光标离角色多远」变化 —— 这是本轮修复的核心缺陷。
     /// <para>
-    /// 鼠标瞄准向量可能未归一化。若偏移直接乘原始向量，「鼠标离得远」会让相机偏移更大——
-    /// 典型的输入口径错误。
+    /// 旧实现的输入是归一化后的瞄准方向，模长恒为 1：光标距角色 0.5m 与 6m 会得到完全相同的
+    /// 封顶偏移，光标一动画面就整幅甩。现在 1m（落在 45% 死区内）必须为 0，6m 必须更大。
     /// </para>
     /// </summary>
     [TestMethod]
-    public void LookAhead_LengthDependsOnDirectionNotInputMagnitude()
+    public void LookAhead_MagnitudeGrowsWithCursorDistance()
     {
-        (float offsetX, float offsetZ) unit = CameraFeel.LookAheadOffset(
-            aimX: 1f, aimZ: 0f, OrthoHeightMeters, LookAheadRatio, LookAheadMaxMeters, deadZoneRatio: 0f);
-        (float offsetX, float offsetZ) scaled = CameraFeel.LookAheadOffset(
-            aimX: 37f, aimZ: 0f, OrthoHeightMeters, LookAheadRatio, LookAheadMaxMeters, deadZoneRatio: 0f);
+        const float deadZoneRatio = 0.45f;
 
-        float unitLen = MathF.Sqrt(unit.offsetX * unit.offsetX + unit.offsetZ * unit.offsetZ);
-        float scaledLen = MathF.Sqrt(scaled.offsetX * scaled.offsetX + scaled.offsetZ * scaled.offsetZ);
+        (float nearX, _) = CameraFeel.LookAheadOffset(
+            1f, 0f, HalfWidthMeters, HalfHeightMeters, deadZoneRatio, LookAheadMaxMeters);
+        (float farX, _) = CameraFeel.LookAheadOffset(
+            6f, 0f, HalfWidthMeters, HalfHeightMeters, deadZoneRatio, LookAheadMaxMeters);
 
-        Assert.AreEqual(unitLen, scaledLen, 1e-3f,
-            $"瞄准 (1,0) 偏移 {unitLen} m，瞄准 (37,0) 偏移 {scaledLen} m，长度不该受输入模长影响。");
+        Assert.AreEqual(0f, nearX, 1e-4f,
+            $"光标 1m 落在死区内（死区半宽 {HalfWidthMeters * deadZoneRatio:F2}m），偏移应为 0，实际 {nearX}。" +
+            "若非 0，说明死区没有按「光标位移」判定。");
+        Assert.IsTrue(farX > nearX + PositionTolerance,
+            $"光标 6m 的偏移 {farX} 必须大于 1m 的 {nearX}。相等说明模长信息又被归一化掉了。");
     }
 
-    /// <summary>
-    /// 瞄准方向为零向量时不崩、不产生 NaN，且偏移为零。
-    /// <para>
-    /// 零向量常见于「鼠标还没进入窗口」的首帧。对零向量做归一化会得到 NaN 并污染整个相机位置——
-    /// 这是最容易被忽略的崩溃点。
-    /// </para>
-    /// </summary>
+    /// <summary>零光标（角色正上方）不崩、不产生 NaN、偏移为零。</summary>
     [TestMethod]
-    public void LookAhead_ZeroAim_ReturnsZeroWithoutThrowing()
+    public void LookAhead_ZeroCursor_ReturnsZeroWithoutThrowing()
     {
         (float offsetX, float offsetZ) = CameraFeel.LookAheadOffset(
-            aimX: 0f, aimZ: 0f, OrthoHeightMeters, LookAheadRatio, LookAheadMaxMeters, deadZoneRatio: 0f);
+            0f, 0f, HalfWidthMeters, HalfHeightMeters, 0f, LookAheadMaxMeters);
 
         Assert.IsFalse(float.IsNaN(offsetX) || float.IsNaN(offsetZ),
-            $"零瞄准向量产生了 NaN：({offsetX},{offsetZ})。归一化零向量会得到 NaN 并污染相机位置。");
-        Assert.AreEqual(0f, offsetX, 1e-6f, $"零瞄准向量时偏移 X 应为 0，实际 {offsetX}。");
-        Assert.AreEqual(0f, offsetZ, 1e-6f, $"零瞄准向量时偏移 Z 应为 0，实际 {offsetZ}。");
+            $"零光标产生了 NaN：({offsetX},{offsetZ})。");
+        Assert.AreEqual(0f, offsetX, 1e-6f, $"零光标时偏移 X 应为 0，实际 {offsetX}。");
+        Assert.AreEqual(0f, offsetZ, 1e-6f, $"零光标时偏移 Z 应为 0，实际 {offsetZ}。");
     }
 
     /// <summary>
-    /// 前瞻比例为 0（镜头包关闭前瞻）时，偏移必须恒为零。
-    /// <para>
-    /// 钉住「可调参」的语义：策划把比例填 0 就是「不要前瞻」，而不是「用某个最小前瞻」。
-    /// </para>
-    /// </summary>
-    [TestMethod]
-    public void LookAhead_ZeroRatioDisablesOffsetEntirely()
-    {
-        (float aimX, float aimZ)[] aims = { (1f, 0f), (0f, 1f), (0.6f, 0.8f) };
-
-        foreach ((float aimX, float aimZ) in aims)
-        {
-            (float offsetX, float offsetZ) = CameraFeel.LookAheadOffset(
-                aimX, aimZ, OrthoHeightMeters, ratio: 0f, LookAheadMaxMeters, deadZoneRatio: 0f);
-
-            float len = MathF.Sqrt(offsetX * offsetX + offsetZ * offsetZ);
-            Assert.AreEqual(0f, len, 1e-6f,
-                $"ratio=0 时瞄准 ({aimX},{aimZ}) 仍产生偏移 ({offsetX},{offsetZ})。比例 0 应完全关闭前瞻。");
-        }
-    }
-
-    /// <summary>
-    /// 死区：输入模长落在死区内时，实际偏移必须在死区内可忽略。
-    /// <para>
-    /// <b>死区口径（必须与 view 实现一致）</b>：<c>deadZoneRatio</c> 是<u>输入模长的比例</u>，
-    /// 阈值 = <c>deadZoneRatio</c>（输入模长 1 = 满瞄准）。若实现改成「偏移量 &lt;
-    /// orthoHeight × deadZoneRatio」的绝对口径，<b>本条与下一条都要跟着改</b>。
-    /// </para>
-    /// <para>
-    /// <b>断言口径</b>：死区内不强制「严格等于 0」——连续衰减型实现（smoothstep）在死区边缘
-    /// 会有极小值，这是<u>正确</u>的（硬归零反而会造成阈值跳变）。这里断言
-    /// 「死区内的偏移 &lt; 满偏移的 1%」，既吸收微动又不逼实现写死 0。
-    /// 连续性由 <see cref="LookAhead_DeadZoneExit_IsContinuous"/> 单独守护。
-    /// </para>
+    /// 死区内的光标位移必须产生可忽略的偏移（矩形内两个轴都吃掉死区）。
     /// </summary>
     [TestMethod]
     public void LookAhead_BelowDeadZone_ProducesNoOffset()
     {
         const float deadZoneRatio = 0.5f;
-
-        // 满偏移 = min(orthoHeight × ratio, maxMeters) = min(2.52, 1.6) = 1.6 m。
-        // 取满偏移的 1% 作为「可忽略」阈值 = 0.016 m。
         float negligible = LookAheadMaxMeters * 0.01f;
 
-        // 输入模长 0.1 远小于死区阈值 0.5 → 落在死区深处。
-        (float offsetX, float offsetZ) inside = CameraFeel.LookAheadOffset(
-            aimX: 0.1f,
-            aimZ: 0f,
-            orthoHeight: OrthoHeightMeters,
-            ratio: LookAheadRatio,
-            maxMeters: LookAheadMaxMeters,
-            deadZoneRatio: deadZoneRatio);
+        (float offsetX, float offsetZ) = CameraFeel.LookAheadOffset(
+            HalfWidthMeters * 0.2f, HalfHeightMeters * 0.3f,
+            HalfWidthMeters, HalfHeightMeters, deadZoneRatio, LookAheadMaxMeters);
 
-        float len = MathF.Sqrt(inside.offsetX * inside.offsetX + inside.offsetZ * inside.offsetZ);
+        float len = MathF.Sqrt(offsetX * offsetX + offsetZ * offsetZ);
         Assert.IsTrue(len < negligible,
-            $"瞄准偏移落在死区深处（输入模长 0.1，死区阈值 {deadZoneRatio}）却产生了偏移 " +
-            $"({inside.offsetX},{inside.offsetZ})，长度 {len} m ≥ 可忽略阈值 {negligible} m。" +
-            "死区内的微动应被基本吸收，否则鼠标轻微抖动会让画面持续微晃。");
+            $"光标落在死区内（半视野的 0.2 / 0.3，死区 {deadZoneRatio}）却产生了偏移 " +
+            $"({offsetX},{offsetZ})，长度 {len} m ≥ 可忽略阈值 {negligible} m。");
     }
 
-    /// <summary>
-    /// 死区外必须恢复产生偏移——死区不能写成「永远关闭」。
-    /// <para>
-    /// 与上一条成对：只测「死区内可忽略」的实现即使把偏移恒置为 0 也能通过，
-    /// 必须同时证明「超过阈值时偏移非零」，死区才真的是死区而不是关闭。
-    /// </para>
-    /// </summary>
+    /// <summary>死区外必须恢复产生偏移——死区不能写成「永远关闭」。</summary>
     [TestMethod]
     public void LookAhead_OutsideDeadZone_ProducesOffset()
     {
-        const float deadZoneRatio = 0.5f;
+        (float offsetX, float offsetZ) = CameraFeel.LookAheadOffset(
+            HalfWidthMeters * 0.8f, 0f, HalfWidthMeters, HalfHeightMeters, 0.5f, LookAheadMaxMeters);
 
-        (float offsetX, float offsetZ) outside = CameraFeel.LookAheadOffset(
-            aimX: 1f,
-            aimZ: 0f,
-            orthoHeight: OrthoHeightMeters,
-            ratio: LookAheadRatio,
-            maxMeters: LookAheadMaxMeters,
-            deadZoneRatio: deadZoneRatio);
-
-        Assert.IsTrue(Math.Abs(outside.offsetX) > PositionTolerance,
-            $"瞄准方向满值（模长 1，远超死区阈值 {deadZoneRatio}）却没有偏移（X={outside.offsetX}）。" +
-            "死区只能吸收阈值内的微动，不能吞掉正常瞄准。");
+        Assert.IsTrue(Math.Abs(offsetX) > PositionTolerance,
+            $"光标在半视野 0.8 处（远超死区 0.5）却没有偏移（X={offsetX}）。");
     }
 
     /// <summary>
-    /// 死区必须随输入连续过渡（不能有台阶跳变）。
+    /// 死区出口必须连续（无台阶）：采样加密 10 倍后最大跳变应缩小到约 1/10。
     /// <para>
-    /// 若实现写成「if (len &lt; threshold) return 0; else return full;」，阈值处会出现
-    /// 从 0 直接跳到满值的台阶——鼠标划过阈值瞬间画面会猛跳一下。
-    /// </para>
-    /// <para>
-    /// <b>判据为什么用「加密采样后跳变是否消失」而不是「跳变小于某个固定预算」</b>：
-    /// 最初我写的是固定预算（满偏移的 5%），结果对正确实现也报红——因为<u>任何</u>连续函数
-    /// 在有限采样下的相邻差都正比于采样步长，预算定多小都可能误伤、定多大都抓不到小台阶。
-    /// 真正的区别是：<b>真台阶的跳变不随采样加密而缩小，连续函数的跳变则成比例缩小。</b>
-    /// 因此这里比较 40 点与 400 点（10 倍加密）的跳变：真台阶比值 ≈ 1，连续函数比值 ≈ 0.1。
+    /// 真台阶的跳变不随采样加密而缩小；连续函数的跳变成比例缩小。因此用两种采样密度的
+    /// 跳变比值判定，而不是固定预算。
     /// </para>
     /// </summary>
     [TestMethod]
@@ -626,20 +541,14 @@ public sealed class CameraRigTests
         float coarseJump = LargestOffsetJump(Samples: 40, deadZoneRatio);
         float fineJump = LargestOffsetJump(Samples: 400, deadZoneRatio);
 
-        // 采样密度 ×10 后，连续函数的相邻差应缩小到约 1/10；留 2 倍余量（阈值 0.2）。
-        // 真台阶（阈值处从 0 跳到满值）在两种密度下跳变都约等于满偏移，比值 ≈ 1。
         float ratio = fineJump / MathF.Max(coarseJump, 1e-9f);
 
         Assert.IsTrue(ratio < 0.2f,
             $"死区出口处出现台阶：40 点采样的最大跳变 {coarseJump:F4} m，" +
-            $"加密到 400 点后仍有 {fineJump:F4} m（比值 {ratio:F3}，应 ≈0.1）。" +
-            "跳变不随采样加密而消失 = 存在真实的不连续，而不是采样密度问题。" +
-            "死区应当连续衰减，而不是 if(len<r) 0 else full 的硬切换（会让鼠标划过阈值瞬间画面猛跳）。");
+            $"加密到 400 点后仍有 {fineJump:F4} m（比值 {ratio:F3}，应 ≈0.1）。");
     }
 
-    /// <summary>
-    /// 在 0..1 的瞄准模长上均匀采样，返回相邻采样点之间偏移长度的最大跳变。
-    /// </summary>
+    /// <summary>沿屏幕右方向从 0 采到屏幕边缘，返回相邻采样点之间偏移长度的最大跳变。</summary>
     /// <param name="Samples">采样点数。</param>
     /// <param name="deadZoneRatio">死区比例。</param>
     private static float LargestOffsetJump(int Samples, float deadZoneRatio)
@@ -649,9 +558,9 @@ public sealed class CameraRigTests
 
         for (int i = 1; i <= Samples; i++)
         {
-            float aim = (float)i / Samples;
+            float cursorRight = HalfWidthMeters * i / Samples;
             (float offsetX, float offsetZ) = CameraFeel.LookAheadOffset(
-                aimX: aim, aimZ: 0f, OrthoHeightMeters, LookAheadRatio, LookAheadMaxMeters, deadZoneRatio);
+                cursorRight, 0f, HalfWidthMeters, HalfHeightMeters, deadZoneRatio, LookAheadMaxMeters);
             float len = MathF.Sqrt(offsetX * offsetX + offsetZ * offsetZ);
 
             float jump = Math.Abs(len - previous);
@@ -663,6 +572,95 @@ public sealed class CameraRigTests
         }
 
         return largestJump;
+    }
+
+    // =========================================================================
+    // G. 子步限速（相机平移速度封顶）
+    // =========================================================================
+
+    /// <summary>超出限速的一步必须被缩回，且速度改写为实际位移 / dt。</summary>
+    [TestMethod]
+    public void LimitStepSpeed_CapsDisplacementAndRewritesVelocity()
+    {
+        const float dt = 1f / 240f;
+        const float maxSpeed = 4.8f;
+
+        (float x, float z, float vx, float vz) = CameraFeel.LimitStepSpeed(
+            fromX: 0f, fromZ: 0f, x: 3.2f, z: 0f, vx: 30f, vz: 0f,
+            maxSpeed: maxSpeed, deltaSeconds: dt);
+
+        float maxDistance = maxSpeed * dt;
+        Assert.IsTrue(MathF.Abs(x) <= maxDistance + 1e-5f,
+            $"位移 {x} m 超过限速允许的 {maxDistance} m（{maxSpeed} m/s × {dt}s）。");
+        Assert.AreEqual(0f, z, 1e-6f, $"本步没有 Z 方向位移，Z 应保持 0，实际 {z}。");
+
+        float speed = MathF.Sqrt(vx * vx + vz * vz);
+        Assert.AreEqual(maxSpeed, speed, 1e-3f,
+            $"限速后速度应为 {maxSpeed} m/s，实际 {speed} m/s（速度必须与实际位移一致）。");
+    }
+
+    /// <summary>未超限速的步必须原样返回（限速不能改变正常轨迹）。</summary>
+    [TestMethod]
+    public void LimitStepSpeed_DoesNotChangeStepsBelowCap()
+    {
+        const float dt = 1f / 240f;
+        const float maxSpeed = 4.8f;
+
+        (float x, float z, float vx, float vz) = CameraFeel.LimitStepSpeed(
+            0f, 0f, 0.01f, 0f, 5f, 0f, maxSpeed, dt);
+
+        Assert.AreEqual(0.01f, x, 1e-6f, $"未超限的位移被改写成 {x}。");
+        Assert.AreEqual(5f, vx, 1e-6f, $"未超限的速度被改写成 {vx}。");
+        Assert.AreEqual(0f, z, 1e-6f, $"未超限的 Z 被改写成 {z}。");
+        Assert.AreEqual(0f, vz, 1e-6f, $"未超限的 vz 被改写成 {vz}。");
+    }
+
+    /// <summary>maxSpeed &lt;= 0 表示不限速：原样返回。</summary>
+    [TestMethod]
+    public void LimitStepSpeed_ZeroMaxSpeed_DisablesLimit()
+    {
+        (float x, _, float vx, _) = CameraFeel.LimitStepSpeed(
+            0f, 0f, 3.2f, 0f, 30f, 0f, 0f, 1f / 60f);
+
+        Assert.AreEqual(3.2f, x, 1e-6f, $"maxSpeed=0 时应不限速，实际位移 {x}。");
+        Assert.AreEqual(30f, vx, 1e-6f, $"maxSpeed=0 时应不限速，实际速度 {vx}。");
+    }
+
+    /// <summary>
+    /// 弹簧 + 限速的组合：目标瞬间反向满幅，逐子步推进时每一步位移都不超过限速 × dt。
+    /// <para>
+    /// 这是「相机不许甩得比角色跑还快」的整链判据 —— 单独测弹簧、单独测限速都证明不了
+    /// 二者真的接在一起。
+    /// </para>
+    /// </summary>
+    [TestMethod]
+    public void LimitStepSpeed_WithSpring_NeverExceedsSpeed()
+    {
+        const float dt = 1f / 60f;
+        const float maxSpeed = 4.8f;
+        const float smoothTime = 0.25f;
+        const float start = 1.6f;
+
+        float x = start;
+        float velocity = 0f;
+        int steps = CameraFeel.SubStepCount(dt);
+        float step = dt / steps;
+
+        for (int frame = 0; frame < 60; frame++)
+        {
+            for (int i = 0; i < steps; i++)
+            {
+                float previous = x;
+                (float nextX, _, float nextV, _) = CameraFeel.SmoothDampStepXZ(
+                    x, 0f, -start, 0f, velocity, 0f, smoothTime, step);
+                (x, _, velocity, _) = CameraFeel.LimitStepSpeed(
+                    previous, 0f, nextX, 0f, nextV, 0f, maxSpeed, step);
+
+                float moved = MathF.Abs(x - previous);
+                Assert.IsTrue(moved <= maxSpeed * step + 1e-4f,
+                    $"第 {frame} 帧子步位移 {moved} m 超过限速 {maxSpeed * step} m。");
+            }
+        }
     }
 
     // =========================================================================

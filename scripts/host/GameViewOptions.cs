@@ -89,11 +89,26 @@ public partial class GameViewOptions : Resource
     public float CameraLookAheadMaxMeters { get; set; } = CameraLookAheadMaxMetersDefault;
 
     /// <summary>
-    /// 瞄准偏移的**死区**（0..1，相对满偏比例）。0 = 无死区。
+    /// 瞄准偏移的**最大平移速度**（米/秒）。&lt;= 0 表示不限速。
     /// <para>
-    /// 为什么需要：角色站在画面中心时，鼠标在中心附近微动（手抖、点射时的小幅调整）
-    /// 若直接映射成位移，镜头会持续以毫米级抖动，久看极累。死区把这部分吃掉，
-    /// 越过死区后偏移量从 0 <u>连续</u>增长（不是阶跃），所以不会有「一下弹出去」的突兀感。
+    /// 为什么需要：临界阻尼弹簧在目标反向满幅时峰值速度约 0.736×位移/T，能比角色跑动还快；
+    /// 玩家对「跑动时画面动」有预期，对「没动、画面却在快速滑」没有，后者最晕。
+    /// 取角色跑速量级（~4.8 m/s）即可：既保留「往准星方向多看一点」，又不会甩。
+    /// </para>
+    /// </summary>
+    [Export(PropertyHint.Range, "0,30,0.1")]
+    public float CameraLookAheadMaxSpeed { get; set; } = CameraLookAheadMaxSpeedDefault;
+
+    /// <summary>
+    /// 瞄准偏移的**盒式死区**（0..0.9，相对「半个屏幕」的比例）。0.45 = 屏幕中央 45% 的矩形内
+    /// **相机完全不动**；光标越过矩形后才开始偏移，从 0 连续增长，在屏幕边缘达到封顶。
+    /// <para>
+    /// 为什么是矩形而不是圆：俯视射击里「原地小幅瞄准」是常态，两个轴的容忍度应该一致；
+    /// 死区吃掉的是「瞄准近处目标时相机跟着晃」这类无收益的运动 —— 它正是晕动的主因。
+    /// </para>
+    /// <para>
+    /// 注意：旧口径是「输入方向模长的比例」，而瞄准方向恒为单位向量，死区因此从未生效
+    /// （偏移恒为封顶值）。本字段现在按「光标相对角色的位移 / 半视野」判定。
     /// </para>
     /// </summary>
     [Export(PropertyHint.Range, "0,0.9,0.01")]
@@ -314,7 +329,7 @@ public partial class GameViewOptions : Resource
     /// <para>
     /// <b>合并规则</b>：镜头包的字段若为「有效值」则覆盖本资源的默认机身，否则沿用本资源
     /// （Excel 允许留空 = 用默认，避免策划漏填导致相机跑到原点）。
-    /// 前瞻比例 / 最大位移 / 边界 / 裁剪面不来自镜头包，直接取自本资源。
+    /// 前瞻比例 / 最大位移 / 最大速度 / 边界 / 裁剪面不来自镜头包，直接取自本资源。
     /// </para>
     /// <para>
     /// <b>为什么返回普通 struct 而不是把自己传过去</b>：<c>TopDownCameraRig</c> 不认识 <c>Game.Data</c>、
@@ -360,7 +375,8 @@ public partial class GameViewOptions : Resource
             CameraBoundsMax,
             CameraBoundsPadding,
             CameraLookAheadSmoothTime,
-            CameraLookAheadDeadZoneRatio);
+            CameraLookAheadDeadZoneRatio,
+            CameraLookAheadMaxSpeed);
     }
 
     /// <summary>
@@ -479,8 +495,8 @@ public partial class GameViewOptions : Resource
     /// </summary>
     public const float CameraLookAheadSmoothTimeDefault = 0.25f; // arch-ok: 表现参数默认值，由 .tres 覆盖
 
-    /// <summary>瞄准偏移死区默认值：中心 15% 的半径内不产生偏移，抵掉手抖。</summary>
-    public const float CameraLookAheadDeadZoneRatioDefault = 0.15f; // arch-ok: 表现参数默认值，由 .tres 覆盖
+    /// <summary>瞄准偏移死区默认值：屏幕中央 45% 的矩形内相机完全不动，抵掉手抖与近处瞄准。</summary>
+    public const float CameraLookAheadDeadZoneRatioDefault = 0.45f; // arch-ok: 表现参数默认值，由 .tres 覆盖
 
     /// <summary>正交可见高度默认值（米）。</summary>
     public const float CameraOrthoHeightDefault = 14f; // arch-ok: 表现参数默认值，由 .tres / 镜头包覆盖
@@ -490,6 +506,8 @@ public partial class GameViewOptions : Resource
 
     /// <summary>前瞻最大位移默认值（米）。</summary>
     public const float CameraLookAheadMaxMetersDefault = 1.6f; // arch-ok: 表现参数默认值，由 .tres 覆盖
+
+    public const float CameraLookAheadMaxSpeedDefault = 4.8f; // arch-ok: 表现参数默认值，由 .tres 覆盖
 
     /// <summary>近裁剪面默认值（米）。</summary>
     public const float CameraNearPlaneMetersDefault = 0.1f; // arch-ok: 相机参数默认值，由 .tres 覆盖
@@ -704,6 +722,9 @@ public readonly struct CameraRigSettings
     /// <summary>前瞻最大位移（米）。</summary>
     public readonly float LookAheadMaxMeters;
 
+    /// <summary>瞄准偏移的最大平移速度（米/秒）；&lt;= 0 表示不限速。</summary>
+    public readonly float LookAheadMaxSpeed;
+
     /// <summary>是否跟随 Y。</summary>
     public readonly bool FollowHeight;
 
@@ -742,7 +763,8 @@ public readonly struct CameraRigSettings
         Vector2 boundsMax,
         float boundsPadding,
         float lookAheadSmoothTime = float.NaN,
-        float lookAheadDeadZoneRatio = 0f)
+        float lookAheadDeadZoneRatio = 0f,
+        float lookAheadMaxSpeed = 0f)
     {
         Distance = distance;
         PitchDegrees = pitchDegrees;
@@ -762,6 +784,7 @@ public readonly struct CameraRigSettings
         BoundsPadding = boundsPadding;
         LookAheadSmoothTime = lookAheadSmoothTime > 0f ? lookAheadSmoothTime : followLerp;
         LookAheadDeadZoneRatio = lookAheadDeadZoneRatio;
+        LookAheadMaxSpeed = lookAheadMaxSpeed > 0f ? lookAheadMaxSpeed : 0f;
     }
 
     /// <summary>用 <see cref="GameViewOptions"/> 的默认机身构造（等同「表里没给镜头包」）。</summary>
@@ -788,6 +811,6 @@ public readonly struct CameraRigSettings
         return new CameraRigSettings(
             Distance, PitchDegrees, YawDegrees, FollowSmoothTime, OrthoHeight,
             LookAheadRatio, LookAheadMaxMeters, FollowHeight, NearMeters, FarMeters,
-            enabled, minXZ, maxXZ, BoundsPadding, LookAheadSmoothTime, LookAheadDeadZoneRatio);
+            enabled, minXZ, maxXZ, BoundsPadding, LookAheadSmoothTime, LookAheadDeadZoneRatio, LookAheadMaxSpeed);
     }
 }
