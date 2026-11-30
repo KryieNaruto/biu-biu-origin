@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v77  最后更新: 2026-11-30（**§44 Shift 冲刺在真实管线里位移恒 0 T45**：`DashSystem` 在真实装配里注册在 `MovementSystem` 之后，冲刺速度写晚一步、下一步又被 `MoveAimSystem` 覆盖 → 按 Shift 纹丝不动；单测因手工按「Dash 先于 Movement」建管线而一直绿。改为类上声明 `[UpdateAfter(MoveAimSystem)]` + `[UpdateBefore(MovementSystem)]` 由特性保证顺序；回归测试改成真实顺序（MoveAim → Movement → Dash），撤掉特性时该用例红（`moved=0`），加回即绿。build 0/0、test 637/637、守卫 errors=0）
+> 状态: v78  最后更新: 2026-11-30（**§45 技能属性表按实体号查（Shift 冲刺真正可放）+ 灰盒技能链探针 T46**：`SessionSkillContext` 原来用 `new Entity(id, 0)` 查完整句柄字典，generation=0 永远 miss → `DashSkill` 读不到 `DashDuration`、`CanCast` 恒假，按 Shift 永不冲刺（这就是上一轮修好顺序后灰盒仍「无反应」的原因）。`StatSnapshotTable` 新增按 `Entity.Index` 的旁路表与 `ViewOfActorId`，技能上下文改用它。新增 headless `--skill-probe`（真实 `InputEventKey` Shift/R/Q → HUD 快照）：`dashMoved=1.72 dashStateSeen=True slot1[remain=0.22 LSHIFT] slot4[remain=11.35 R] ok=True`（剩余秒数直接来自 Excel 1.2s / 12s）。build 0/0、test 637/637、守卫 errors=0）
+> 上一版: v77  最后更新: 2026-11-30（**§44 Shift 冲刺在真实管线里位移恒 0 T45**：`DashSystem` 在真实装配里注册在 `MovementSystem` 之后，冲刺速度写晚一步、下一步又被 `MoveAimSystem` 覆盖 → 按 Shift 纹丝不动；单测因手工按「Dash 先于 Movement」建管线而一直绿。改为类上声明 `[UpdateAfter(MoveAimSystem)]` + `[UpdateBefore(MovementSystem)]` 由特性保证顺序；回归测试改成真实顺序（MoveAim → Movement → Dash），撤掉特性时该用例红（`moved=0`），加回即绿。build 0/0、test 637/637、守卫 errors=0）
 > 上一版: v76  最后更新: 2026-11-30（**§43 按住按武器类型连续触发 T44**：玩家按住左键时按武器的 `Trigger` 持续触发 —— `Semi` 按住按 FireInterval 重复开火（不再要求点按）、`Auto` 不变、`Charge` 蓄满自动释放且继续按住自动重新蓄力；`Trigger` 仍保留为武器类型标签。数据表保持原样（`pistol_101`/`revolver_103` 回到 `Semi`）。build 0/0、test 637/637、守卫 errors=0、`--click-probe` / `--ghost-probe` 绿）
 > 上一版: v75  最后更新: 2026-11-30（**§6.8 战斗事件契约收口 T36**：新增 `ActorAttacked` 事件（`SkillCastSystem` 成功施放时发出，含近战）与 `CombatFeedbackDirector` 订阅骨架（命中/伤害/击杀/攻击四类）；`CharacterSession` 注入 `AppEvents` 并在 `CommandFlush` 之后派发；订阅方用 `Commands.PendingCount == 0` 自检时序。headless `[Feedback] hit=1 damage=1 attacked=21 afterFlush=True`；build 0/0、test 635/635、守卫 errors=0）
 > 上一版: v74  最后更新: 2026-11-30（**§42 视图插值语义修正 T43**：`ViewRegistry.SyncTransform` 每个渲染帧都把插值起点覆写成当前位置，59Hz 屏 / 60Hz 逻辑下出现「冻一帧再跳两格」的断续残影，把快速子弹的拖尾放大。改为只在**固定步真正执行过**的渲染帧推进 `From/To` 两个样本（`FixedFramePipeline` 把 `steps > 0` 透传给视图桥），首帧 `NeedsSnap` 语义保留。新增 headless `--smooth-probe`：修前 `minStep=0.0000 maxStep=0.8333 ratio=0.00 ok=False`，修后 `minStep=0.2083 maxStep=0.3472 ratio=0.60 ok=True`；build 0/0、test 635/635、守卫 errors=0、`--ghost-probe` 回归绿）
@@ -7660,3 +7661,29 @@ T28 的 10/10 是临时恢复场景跑出来的。
 ### 44.5 已知边界
 
 - 冲刺本身没有特效/音效/相机反馈，位移只有约 0.18s × 2.2 倍速 ≈ 2m；手感的「爽度」属于表现层任务，本轮只保证它真的发生。
+
+## 45. 技能属性表按实体号查 + 灰盒技能链探针（2026-11-30 落地，T46）
+
+### 45.1 一句话
+
+上一轮（§44）把 `DashSystem` 的执行顺序修好后，灰盒里按 Shift 仍然纹丝不动。`--skill-probe`（真实键盘事件 + HUD 快照）定位到第二处断点：**技能上下文查属性表用了 `new Entity(id, 0)`**，而 `StatSnapshotTable` 以完整句柄（index + generation）为键 —— generation=0 永远 miss，`DashSkill` 读到 `DashDuration = 0`，`CanCast` 恒假，施放从未发生。R 槽能起 12s 冷却，反证输入层与 HUD/Excel 联动本身是通的。
+
+### 45.2 修法
+
+| 文件 | 改动 |
+|---|---|
+| `scripts/host/CharacterSession.cs` | `StatSnapshotTable` 新增 `_viewsByActorId`（键 = `Entity.Index`），`Bind` 时与完整句柄表同时写入；新增 `ViewOfActorId(int)`；`SessionSkillContext` 的 `statsOf` 回调由 `id => _stats.ViewOf(new Entity(id, 0))` 改为 `id => _stats.ViewOfActorId(id)` |
+| `scripts/host/debug/TrainingRoomScene.cs` | 新增 `--skill-probe`：注入真实 `InputEventKey`（Shift / R / Q）→ 读 `ActorIntent` 掩码、玩家位移、`DashState`、`HudSnapshot.Skills` 的 `HasSkill/Ready/RemainingSeconds/KeyLabel` |
+
+### 45.3 验证
+
+- `--skill-probe`（GreyboxArena，headless）修复后：
+  `[SkillProbe] dashMoved=1.72 dashStateSeen=True slot1[has=True,ready=False,remain=0.22,key=LSHIFT] slot3[has=True,ready=True,remain=0.00,key=Q] slot4[has=True,ready=False,remain=11.35,key=R] frames=61 ok=True`
+  —— 位移来自冲刺；`slot1` 的倒计时来自 Excel `SkillLoads.CooldownSeconds=1.2`，`slot4` 来自 12s。
+- 修复前同探针：`dashMoved=0.00 dashStateSeen=False slot1[ready=True,remain=0.00] ... ok=False`（输入层诊断行显示 `dashPressed=True intent=pressed=0x1`，证明输入没问题、被拒在施放门控）。
+- `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **637/637**；架构守卫 `errors=0`。
+
+### 45.4 已知边界
+
+- Q / R / F 仍由 `NullSkill` 占槽：按 R 会起 Excel 配的 12s 冷却但无效果。若希望它们显示为「空槽」，只需在 `RefreshHud` 的 `hasSkill` 里排除 `NullSkill`（本轮未做，等口径确认）。
+- `--skill-probe` 与其它探针一样以日志 `ok=True/False` 判定，不改进程退出码。
