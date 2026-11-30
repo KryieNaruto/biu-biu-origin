@@ -933,19 +933,23 @@ public partial class TrainingRoomScene : Node3D
             return;
         }
 
+        // ★ 判空之后显式落成非空局部量：字段的 null 推断不会跨方法调用保持，
+        //   直接用 _character / _world 会在后面的 TryGet / PlayerPosition 处报 CS8602。
+        CharacterSession character = _character!;
+        World world = _world!;
+
         int f = _skillProbeFrames++;
 
         if (f == 0)
         {
-            _skillProbeStartPos = _character.PlayerPosition();
+            _skillProbeStartPos = character.PlayerPosition();
             InjectKey(Godot.Key.Shift, pressed: true);
         }
 
         if (f == 1)
         {
             string intent = "n/a";
-            if (_world is not null && _character is not null
-                && _world.TryGet(_character.Player, out Game.Actor.ActorIntent ai))
+            if (world.TryGet(character.Player, out Game.Actor.ActorIntent ai))
             {
                 intent = "pressed=0x" + ai.PressedMask.ToString("X") + " held=0x" + ai.HeldMask.ToString("X");
             }
@@ -960,14 +964,14 @@ public partial class TrainingRoomScene : Node3D
             InjectKey(Godot.Key.Shift, pressed: false);
         }
 
-        if (f >= 2 && f <= 12 && _world.TryGet(_character.Player, out Game.Actor.DashState _))
+        if (f >= 2 && f <= 12 && world.TryGet(character.Player, out Game.Actor.DashState _))
         {
             _skillProbeDashSeen = true;
         }
 
         if (f == 10)
         {
-            _skillProbeDashMoved = System.Numerics.Vector3.Distance(_character.PlayerPosition(), _skillProbeStartPos);
+            _skillProbeDashMoved = System.Numerics.Vector3.Distance(character.PlayerPosition(), _skillProbeStartPos);
             _skillProbeSlot1Remain = HudRemaining(0);
         }
 
