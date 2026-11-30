@@ -51,12 +51,16 @@ public sealed partial class DebugOverlayPanel : CanvasLayer
     /// <param name="fps">当前帧率。</param>
     /// <param name="pitchDegrees">摄像机 pitch（绕 X，度）。</param>
     /// <param name="yawDegrees">摄像机 yaw（绕 Y，度）。</param>
-    public void Refresh(float fps, float pitchDegrees, float yawDegrees)
+    /// <param name="casts">技能施放累计次数（本会话）。</param>
+    /// <param name="bulletCount">场上带 ProjectileMotion 的实体数。</param>
+    public void Refresh(float fps, float pitchDegrees, float yawDegrees, int casts, int bulletCount)
     {
         LastText =
             "FPS " + fps.ToString("F1", CultureInfo.InvariantCulture) + "\n"
             + "相机 pitch " + pitchDegrees.ToString("F1", CultureInfo.InvariantCulture) + "°"
-            + "  yaw " + yawDegrees.ToString("F1", CultureInfo.InvariantCulture) + "°";
+            + "  yaw " + yawDegrees.ToString("F1", CultureInfo.InvariantCulture) + "°\n"
+            + "开火 casts=" + casts.ToString(CultureInfo.InvariantCulture)
+            + "  子弹=" + bulletCount.ToString(CultureInfo.InvariantCulture);
         _label.Text = LastText;
     }
 }

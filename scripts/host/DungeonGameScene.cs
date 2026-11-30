@@ -456,7 +456,22 @@ public sealed partial class DungeonGameScene : Node3D
         }
 
         Godot.Vector3 rot = _camera.GlobalRotationDegrees;
-        _debugPanel?.Refresh((float)Engine.GetFramesPerSecond(), rot.X, rot.Y);
+        _debugPanel?.Refresh(
+            (float)Engine.GetFramesPerSecond(), rot.X, rot.Y,
+            _session?.CastCount ?? 0, CountProjectileEntities());
+    }
+
+    /// <summary>场上带 ProjectileMotion 的实体数（debug 面板/探针用）。</summary>
+    private int CountProjectileEntities()
+    {
+        int count = 0;
+        _world.Query<Game.Combat.ProjectileMotion, Transform3>()
+            .ForEach<Game.Combat.ProjectileMotion, Transform3>(
+                (Span<Game.Combat.ProjectileMotion> _, Span<Transform3> transforms) =>
+                {
+                    count += transforms.Length;
+                });
+        return count;
     }
 
     /// <summary>Q16 的 1.0（用来把 ±1 的方向写进意图的定点字段）。</summary>
