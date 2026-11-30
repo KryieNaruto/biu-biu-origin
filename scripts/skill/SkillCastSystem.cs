@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Game.Actor;
+using Game.Combat;
 using Game.Core;
 using Game.Core.Actors;
 using Game.Core.Ecs;
@@ -92,7 +93,15 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
                 continue;
             }
 
-            SkillSlot requested = IntentRules.NextRequestedSlot(intent[i].PressedMask, intent[i].HeldMask);
+            Entity owner = identity[i].Owner;
+            // 武器触发门控授权本帧开火时，把「左键」当作本帧按下 —— 射速/蓄力的节奏由
+            // WeaponTriggerSystem 决定，技能系统只把它翻译成一次技能施放（技能冷却仍是通用门控）。
+            uint pressedMask = intent[i].PressedMask;
+            if (World.TryGet(owner, out WeaponState weaponState) && weaponState.FireRequested)
+            {
+                pressedMask |= 1u << ((int)SkillSlot.PrimaryAttack - 1);
+            }
+            SkillSlot requested = IntentRules.NextRequestedSlot(pressedMask, intent[i].HeldMask);
             if (requested == SkillSlot.None)
             {
                 state[i].RequestedSlot = SkillSlot.None;
@@ -109,7 +118,6 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
                 continue;
             }
 
-            Entity owner = identity[i].Owner;
             var aim = IntentRules.AimOrFallback(intent[i].AimX, intent[i].AimY, intent[i].AimZ);
             // 施放原点 = 施放者当前 Transform3.Position。
             // 以前这里恒为 (0,0,0)，所有子弹/特效都从世界原点出膛 —— 在原点附近看不出来，

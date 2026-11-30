@@ -92,6 +92,9 @@ public sealed class CharacterSession : IDisposable
     /// <summary>子弹推进（仅在注入了 combat 内容源时注册；见 Install 的 ⑤）。</summary>
     private ProjectileMotionSystem? _projectileMotion;
 
+    /// <summary>武器触发门控（把 Trigger/FireDelay/ChargeTime 兑现成开火授权；仅在注入 combat 内容源时注册）。</summary>
+    private WeaponTriggerSystem? _weaponTrigger;
+
     /// <summary>
     /// combat 内容源（<c>combat.xlsx</c> → <c>ContentIndex</c>）。<c>null</c> = 本会话没有 combat 内容，
     /// 子弹不会推进（会在 Build 之前打一次警告，**不静默**）。
@@ -506,6 +509,11 @@ public sealed class CharacterSession : IDisposable
                 EcsObjectFactory factory = new EcsObjectFactory(spawner, _combatContent.Index, registry, combatRandom);
                 _projectileMotion = new ProjectileMotionSystem(_combatContent.Index, factory);
                 pipeline.AddModule(CharacterModules.Fire, _projectileMotion);
+
+                // 武器触发门控：每帧按 Trigger/FireDelay/ChargeTime 算 FireRequested，
+                // 由 SkillCastSystem 在本帧把它翻译成一次左键施放（射速节奏的真源从测试路径转入正式管线）。
+                _weaponTrigger = new WeaponTriggerSystem(_combatContent.Index);
+                pipeline.AddModule(CharacterModules.Fire, _weaponTrigger);
             }
             else
             {
@@ -1350,9 +1358,9 @@ public sealed class CharacterSession : IDisposable
     /// 只有 Fire 模块被数据启用时才要求那五个 —— 否则"不射击的变体"会被误判成缺件。
     /// </para>
     /// <para>
-    /// <b>额外的一条</b>：没接 combat 内容源时，<c>ProjectileMotionSystem</c> 必然缺席（它依赖内容契约）。
-    /// 把它的名字并进差集，是为了让"没接内容源"这件事在计数器里**可断言**，
-    /// 而不是只靠一行 <c>GD.PushWarning</c>（无头 CI 里没人看）。
+    /// <b>额外的一条</b>：没接 combat 内容源时，<c>ProjectileMotionSystem</c> 与 <c>WeaponTriggerSystem</c>
+    /// 必然缺席（两者都依赖内容契约）。把它们的名字并进差集，是为了让"没接内容源"这件事在计数器里
+    /// **可断言**，而不是只靠一行 <c>GD.PushWarning</c>（无头 CI 里没人看）。
     /// </para>
     /// </summary>
     private IReadOnlyList<string> ComputeMissingSystems(SystemPipeline pipeline, CharacterModuleSet modules)
@@ -1363,10 +1371,17 @@ public sealed class CharacterSession : IDisposable
         if (modules.Contains(CharacterModules.Fire))
         {
             Check(CombatPipelinePlan.FireModuleSystems);
-            if (_combatContent is null && !missing.Contains(nameof(ProjectileMotionSystem)))
+            if (_combatContent is null)
             {
-                // 内容源缺席 ⇒ 推进系统按设计不注册。它必须在缺件清单里出现（可断言）。
-                missing.Add(nameof(ProjectileMotionSystem));
+                // 内容源缺席 ⇒ 推进与门控这两个依赖内容契约的系统按设计不注册。它们必须在缺件清单里出现（可断言）。
+                if (!missing.Contains(nameof(ProjectileMotionSystem)))
+                {
+                    missing.Add(nameof(ProjectileMotionSystem));
+                }
+                if (!missing.Contains(nameof(WeaponTriggerSystem)))
+                {
+                    missing.Add(nameof(WeaponTriggerSystem));
+                }
             }
         }
 

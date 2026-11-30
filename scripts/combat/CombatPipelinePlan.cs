@@ -42,12 +42,14 @@ public static class CombatPipelinePlan
     /// Fire 模块**必须**包含的系统（顺序即讲解顺序，真实帧内顺序由各系统的
     /// <c>[UpdateBefore]</c>/<c>[UpdateAfter]</c> 拓扑排序决定，见 ARCH §26.4）。
     /// <para>
-    /// 五个缺一不可：少了推进"子弹不飞"、少了命中"打不中"、少了结算"扣不了血"、
-    /// 少了受击"没有无敌帧/击退"、少了表现"没有命中反馈"。
+    /// 六个缺一不可：少了门控"表里的 Semi/Auto/Charge 全部退化成按住刷技能"、少了推进"子弹不飞"、
+    /// 少了命中"打不中"、少了结算"扣不了血"、少了受击"没有无敌帧/击退"、少了表现"没有命中反馈"。
     /// </para>
     /// </summary>
     public static readonly Type[] FireModuleSystems =
     {
+        // 开火节奏门控：按 Trigger/FireDelay/ChargeTime 决定本帧是否授权主槽开火（先于技能施放）。
+        typeof(Game.Skill.WeaponTriggerSystem),
         // 受击窗口：递减无敌帧/闪白（排在命中之前，见 §26.4）。
         typeof(IncomingDamageSystem),
         // 弹道推进：位置积分 + 到期判死。

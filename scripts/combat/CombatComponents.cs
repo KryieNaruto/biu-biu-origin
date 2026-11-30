@@ -20,7 +20,7 @@ namespace Game.Combat;
 /// <summary>
 /// 武器状态：实体身上「当前生效的那份武器契约」+ 冷却/蓄力/弹药这些每帧会变的数。
 /// <para>
-/// <b>唯一的运行期写入方是开火系统</b>（<c>WeaponFireSystem</c> / <c>FiringSystem</c>）。
+/// <b>唯一的运行期写入方是开火节奏系统</b>（<c>WeaponTriggerSystem</c>）。
 /// </para>
 /// <para>
 /// <b>为什么 <see cref="ContractSlot"/> 是 int 而不是 <c>WeaponContract</c> 引用</b>：J2 一票否决——
@@ -63,6 +63,13 @@ public struct WeaponState
 
     /// <summary>阵营层：子弹按谁的身份结算敌我（来自武器契约，可被夺舍改写）。</summary>
     public TeamId TeamLayer;
+
+    /// <summary>
+    /// 本帧武器触发规则是否授权开火（每帧由 <c>WeaponTriggerSystem</c> 重算，其它系统只读）。
+    /// <para>为什么放在 <see cref="WeaponState"/> 而不放进 <c>SkillState</c>：这是武器的节奏状态，
+    /// 与技能的冷却/法力是两件事；写的人只有一个（WeaponTriggerSystem），读的人只有一个（SkillCastSystem）。</para>
+    /// </summary>
+    public bool FireRequested;
 }
 
 /// <summary>
