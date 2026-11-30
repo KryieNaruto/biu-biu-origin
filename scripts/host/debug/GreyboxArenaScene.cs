@@ -21,6 +21,9 @@ public partial class GreyboxArenaScene : TrainingRoomScene
     /// <summary>场地件名统一前缀（自检按它数件）。</summary>
     private const string PiecePrefix = "Piece_";
 
+    /// <summary>材质球命名前缀（自检单独数它们；不带 <c>Piece_</c> 前缀便于区分）。</summary>
+    private const string SpherePrefix = "MaterialSphere_";
+
     /// <summary>自检期望的在场角色数（玩家 + 假人）。</summary>
     private const int ExpectedActors = 2; // arch-ok: 结构计数（玩家+假人），自检断言用，非玩法数值
 
@@ -73,6 +76,7 @@ public partial class GreyboxArenaScene : TrainingRoomScene
         BuildCrates(root, crateMat);
         BuildCovers(root, wallMat);
         BuildRuler(root, rulerMat, accentMat);
+        BuildMaterialLab(root);
     }
 
     /// <summary>地板：24×0.2×24，中心 y=-0.1（顶面正好 y=0）。</summary>
@@ -253,6 +257,73 @@ public partial class GreyboxArenaScene : TrainingRoomScene
             new Vector3(x + markOffsetX, markY, z), accentMat);
     }
 
+    /// <summary>
+    /// 材质 / 光照基准区：北侧深色背景板前摆 3×3 材质球（列 = 金属度 {0,0.5,1}、行 = 粗糙度 {0.1,0.5,0.9}），
+    /// 每个球独立一份材质（不能共用，否则后写的覆盖前面的）、独立圆柱底座；再配一排金属粗糙度对照板。
+    /// </summary>
+    private void BuildMaterialLab(Node3D root)
+    {
+        StandardMaterial3D backdropMat = MakeGrayMaterial(0.18f); // arch-ok: 场景布局参数（背景板深灰）
+        StandardMaterial3D baseMat = MakeGrayMaterial(0.25f); // arch-ok: 场景布局参数（球底座灰度）
+
+        // 深色背景板：板面在 z -10.5..-10.3，球列全在其前方（z -9.6..-6.8）。
+        AddPiece(root, PiecePrefix + "MaterialBackdrop", Box(8f, 3f, 0.2f), // arch-ok: 场景布局参数（背景板尺寸）
+            new Vector3(0f, 1.5f, -10.4f), backdropMat); // arch-ok: 场景布局参数（背景板位置）
+
+        float[] metallics = { 0f, 0.5f, 1f }; // arch-ok: 场景布局参数（金属度档位 0/0.5/1）
+        float[] roughnesses = { 0.1f, 0.5f, 0.9f }; // arch-ok: 场景布局参数（粗糙度档位）
+
+        for (int col = 0; col < 3; col++) // arch-ok: 场景布局参数（3 列 = 金属度）
+        {
+            for (int row = 0; row < 3; row++) // arch-ok: 场景布局参数（3 行 = 粗糙度）
+            {
+                float x = (col - 1) * 2.0f; // arch-ok: 场景布局参数（列间距 2m，中心 X=0）
+                float z = -8.2f + ((row - 1) * 1.4f); // arch-ok: 场景布局参数（行间距 1.4m，z -9.6/-8.2/-6.8）
+
+                SphereMesh sphere = new()
+                {
+                    Radius = 0.5f,
+                    Height = 1f,
+                    RadialSegments = 32, // arch-ok: 场景布局参数（球径向分段）
+                    Rings = 16, // arch-ok: 场景布局参数（球纬向分段）
+                };
+                // 每个球独立一份材质：金属度/粗糙度不同，共用会被后写的覆盖。
+                StandardMaterial3D sphereMat = new()
+                {
+                    AlbedoColor = new Color(0.8f, 0.8f, 0.8f), // arch-ok: 场景布局参数（材质球反照率）
+                    Metallic = metallics[col],
+                    Roughness = roughnesses[row],
+                };
+                AddPiece(root, SpherePrefix + col + "_" + row, sphere,
+                    new Vector3(x, 1.1f, z), sphereMat); // arch-ok: 场景布局参数（球心高度=底座顶 0.6+半径 0.5）
+
+                CylinderMesh baseMesh = new()
+                {
+                    TopRadius = 0.55f, // arch-ok: 场景布局参数（底座半径）
+                    BottomRadius = 0.55f, // arch-ok: 场景布局参数（底座半径）
+                    Height = 0.6f, // arch-ok: 场景布局参数（底座高）
+                    RadialSegments = 24, // arch-ok: 场景布局参数（底座圆周分段）
+                };
+                AddPiece(root, PiecePrefix + "SphereBase_" + col + "_" + row, baseMesh,
+                    new Vector3(x, 0.3f, z), baseMat); // arch-ok: 场景布局参数（底座中心，落在地面顶 y=0）
+            }
+        }
+
+        // 金属粗糙度对照板一排 3 块：金属度恒为 1，只变粗糙度。
+        float[] panelRough = { 0.05f, 0.5f, 0.95f }; // arch-ok: 场景布局参数（对照板粗糙度档位）
+        for (int i = 0; i < 3; i++) // arch-ok: 场景布局参数（3 块对照板）
+        {
+            StandardMaterial3D panelMat = new()
+            {
+                AlbedoColor = new Color(0.8f, 0.8f, 0.8f), // arch-ok: 场景布局参数（对照板反照率）
+                Metallic = 1f,
+                Roughness = panelRough[i],
+            };
+            AddPiece(root, PiecePrefix + "MaterialPanel_" + i, Box(2.4f, 1.4f, 0.1f), // arch-ok: 场景布局参数（对照板尺寸）
+                new Vector3((i - 1) * 2f, 2.6f, -10.25f), panelMat); // arch-ok: 场景布局参数（对照板位置）
+        }
+    }
+
     // ─────────────────────────────────────────────────────────────
     // 构建辅助
     // ─────────────────────────────────────────────────────────────
@@ -299,12 +370,17 @@ public partial class GreyboxArenaScene : TrainingRoomScene
         int actors = CountActorGuestsForSelfCheck();
         bool hudOk = session is not null && session.HudSubmitCount > 0;
 
-        bool ok = pieces == built && heroOk && dummyOk && actors == ExpectedActors && hudOk;
+        int materialSpheres = CountMaterialSpheres();
+        // 整个场景子树（含 .tscn 里的 Sun/FillLight/RimLight/LabSpot）里的 Light3D 数量。
+        int lights = GetTree().Root.FindChildren("*", "Light3D", true, false).Count;
+
+        bool ok = pieces == built && materialSpheres == 9 && lights >= 3 // arch-ok: 结构计数（9 个材质球 / 至少 3 盏灯），自检断言用
+            && heroOk && dummyOk && actors == ExpectedActors && hudOk;
 
         string summary = string.Format(
             System.Globalization.CultureInfo.InvariantCulture,
-            "pieces={0}/{1} hero={2} view={3} dummy={4} dummyView={5} actors={6}/{7} hud={8}",
-            pieces, built, heroOk, heroView, dummyOk, dummyView, actors, ExpectedActors, hudOk);
+            "pieces={0}/{1} materialSpheres={2} lights={3} hero={4} view={5} dummy={6} dummyView={7} actors={8}/{9} hud={10}",
+            pieces, built, materialSpheres, lights, heroOk, heroView, dummyOk, dummyView, actors, ExpectedActors, hudOk);
         GD.Print("[灰盒 自检] " + summary);
 
         if (!ok)
@@ -319,7 +395,7 @@ public partial class GreyboxArenaScene : TrainingRoomScene
         }
     }
 
-    /// <summary>数 <c>Ground</c> 根下名字以 <c>Piece_</c> 开头的真实 <see cref="MeshInstance3D"/> 节点数。</summary>
+    /// <summary>数 <c>Ground</c> 根下名字以 <c>Piece_</c> 或 <see cref="SpherePrefix"/> 开头的真实 <see cref="MeshInstance3D"/> 节点数。</summary>
     private int CountPieces()
     {
         Node3D? ground = GetNodeOrNull<Node3D>(TrainingRoomScene.GroundRootName);
@@ -330,7 +406,32 @@ public partial class GreyboxArenaScene : TrainingRoomScene
         int count = 0;
         foreach (Node child in ground.GetChildren())
         {
-            if (child is MeshInstance3D mesh && mesh.Name.ToString().StartsWith(PiecePrefix, StringComparison.Ordinal))
+            if (child is MeshInstance3D mesh)
+            {
+                string n = mesh.Name.ToString();
+                if (n.StartsWith(PiecePrefix, StringComparison.Ordinal)
+                    || n.StartsWith(SpherePrefix, StringComparison.Ordinal))
+                {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    /// <summary>数 <c>Ground</c> 根下名字以 <see cref="SpherePrefix"/> 开头的材质球数量（自检断言 = 9）。</summary>
+    private int CountMaterialSpheres()
+    {
+        Node3D? ground = GetNodeOrNull<Node3D>(TrainingRoomScene.GroundRootName);
+        if (ground is null)
+        {
+            return 0;
+        }
+        int count = 0;
+        foreach (Node child in ground.GetChildren())
+        {
+            if (child is MeshInstance3D mesh
+                && mesh.Name.ToString().StartsWith(SpherePrefix, StringComparison.Ordinal))
             {
                 count++;
             }
