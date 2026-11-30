@@ -519,10 +519,14 @@ def main(out: "Path | None" = None) -> int:
         [
             ("Id", "string", "装配id", "一组变体共用的模块集合；如 hero"),
             ("Note", "string", "备注", "这个装配代表什么"),
-            ("Modules", "string", "模块集合", "逗号分隔的 CharacterModuleSet 成员；宿主按它挂系统族"),
+            ("Modules", "string", "模块集合", "逗号分隔的运行期模块 id（不是能力位词）；宿主按它挂系统族，不认识的名字会被静默忽略"),
         ],
         [
-            ["hero", "测试人物装配", "Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput"],
+            # 模块集合必须是**运行期模块 id**（CharacterModules 常量 / 系统上的 [Module] 声明）：
+            # move_standard / aim_cursor / fire_primary / input_cursor。写能力位词（Stat/Skill/Aim/Move…）
+            # 会让宿主 `modules.Contains("move_standard")` 恒假 → 移动/瞄准/命中三组系统从未装上，
+            # 且宿主没有任何报错（静默失效）。2026-11-30 T15 结清。
+            ["hero", "测试人物装配", "move_standard,aim_cursor,fire_primary,input_cursor"],
         ],
     )
 

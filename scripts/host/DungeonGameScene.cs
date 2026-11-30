@@ -1,8 +1,10 @@
 using System;
 using Godot;
+using Game.Actor;
 using Game.Core;
 using Game.Core.Ecs;
 using Game.Core.Randomness;
+using Game.Core.Skills;
 using Game.Data;
 using Game.Data.Content;
 using Game.Spawn.Rooms;
@@ -70,6 +72,7 @@ public sealed partial class DungeonGameScene : Node3D
 
     private World _world = null!;
     private MapTileSpawnSystem _spawn = null!;
+    private TileCollisionSystem _collision = null!;
     private SystemPipeline _pipeline = null!;
     private Node3D _tilesRoot = null!;
     private Camera3D? _camera;
@@ -86,6 +89,34 @@ public sealed partial class DungeonGameScene : Node3D
     private string? _shotPath;
     private int _shotWait;
     private bool _selfCheckPrinted;
+
+    /// <summary>--wall-probe 模式是否还待执行（自检打印后、截图前跑一次「朝墙走」的探针）。</summary>
+    private bool _wallProbeRequested;
+
+    /// <summary>探针是否已开始（已把玩家挪到起始格并锁死方向）。</summary>
+    private bool _wallProbeStarted;
+
+    /// <summary>探针已推进的帧数（到 <see cref="WallProbeFrames"/> 收尾）。</summary>
+    private int _wallProbeFrames;
+
+    /// <summary>探针施力的 Q16 移动分量（+65536/-65536）。</summary>
+    private int _wallProbeMoveX;
+    private int _wallProbeMoveY;
+
+    /// <summary>探针起始格与目标墙格（地图坐标）。</summary>
+    private int _wallProbeFromX;
+    private int _wallProbeFromZ;
+    private int _wallProbeToX;
+    private int _wallProbeToZ;
+
+    /// <summary>探针起点格的搜索半径（切比雪夫，格）；仅用于打印。</summary>
+    private int _wallProbeSearchRadius;
+
+    /// <summary>探针期间观察到的最大阻挡计数（每帧取最大值）。</summary>
+    private int _wallProbeBlockedSeen;
+
+    /// <summary>探针推进帧数：180 帧 = 3 秒，足够从格中心压到墙（移速约 5 m/s，可走 15m）。</summary>
+    private const int WallProbeFrames = 180; // arch-ok: 探针推进帧数（冒烟时长），非玩法数值
 
     /// <summary>出生格（地图坐标）：自检打印与换图挪人都用它。</summary>
     private int _spawnX;
@@ -114,6 +145,9 @@ public sealed partial class DungeonGameScene : Node3D
         _spawn = new MapTileSpawnSystem(DungeonOptions.TileSizeMetersDefault);
         _pipeline = new SystemPipeline(_world);
         _pipeline.Add(_spawn, 0);
+        // 墙体阻挡：固定步长、跑在 MovementSystem 之后（地图先摊成实体，它才有格可查）。
+        _collision = new TileCollisionSystem(_spawn, DungeonOptions.TileSizeMetersDefault);
+        _pipeline.Add(_collision, 1);
         // 刻意**不**在这里 Build：CharacterSession 构造时会按变体模块把角色系统加进来，再统一 Build。
 
         _tilesRoot = new Node3D { Name = "Tiles" };
@@ -122,6 +156,7 @@ public sealed partial class DungeonGameScene : Node3D
         _seed = ReadSeedFromArgs();
         _shotPath = ReadArgValue("--shot=");
         _variantId = ReadArgValue("--variant=") ?? DefaultVariantId;
+        _wallProbeRequested = HasArg("--wall-probe");
 
         // 先生成地牢并取出生格：人物的出生点要落在可走格上，所以必须早于会话构造。
         Generate();
@@ -218,7 +253,18 @@ public sealed partial class DungeonGameScene : Node3D
             }
         }
 
-        // ⑤ --shot 模式：自检打印后再等 ShotWaitFrames 帧（让相机 Snap 与视图池上屏），存图后退出。
+        // ⑤ --wall-probe 模式：自检后先做一次「朝最近的不可走邻格走 60 帧」的探针。
+        //    探针推进期间每帧提前返回，避免与下面的截图计时互相干扰。
+        if (_wallProbeRequested)
+        {
+            TickWallProbe();
+            if (_wallProbeRequested)
+            {
+                return;
+            }
+        }
+
+        // ⑥ --shot 模式：自检打印后再等 ShotWaitFrames 帧（让相机 Snap 与视图池上屏），存图后退出。
         if (_shotPath is not null && ++_shotWait >= ShotWaitFrames)
         {
             Image image = GetViewport().GetTexture().GetImage();
@@ -341,6 +387,7 @@ public sealed partial class DungeonGameScene : Node3D
             + " cells=" + _spawn.SpawnedCount
             + " viewCells=" + _view.LastCellCount
             + " buckets=" + _view.LastBucketCount
+            + " blocked=" + _collision.BlockedCount
             + " " + _view.Describe());
 
         if (_view.LastCellCount != _spawn.SpawnedCount)
@@ -369,6 +416,180 @@ public sealed partial class DungeonGameScene : Node3D
             + "　视图=" + (_view?.LastCellCount ?? 0)
             + "　出生格=(" + _spawnX + "," + _spawnZ + ")"
             + "\n[R] 换一张　[Esc] 退出";
+    }
+
+    /// <summary>Q16 的 1.0（用来把 ±1 的方向写进意图的定点字段）。</summary>
+    private const int FixedOne = 1 << 16; // arch-ok: Q16 定点表示法，不是玩法数值
+
+    /// <summary>
+    /// 推进 <c>--wall-probe</c>：首帧定位并挪到起始格，随后强制朝墙走 <see cref="WallProbeFrames"/> 帧，最后判定。
+    /// <para>
+    /// <b>为什么必须伪造输入而不是直接挪位置</b>：只有走「意图 → 移动 → 阻挡」这条真实链路，
+    /// 才能证明阻挡真的接在管线上；直接改 Transform 只是把结果摆出来，测不到任何东西。
+    /// </para>
+    /// </summary>
+    private void TickWallProbe()
+    {
+        if (_session is null)
+        {
+            _wallProbeRequested = false;
+            return;
+        }
+
+        float cell = DungeonOptions.TileSizeMetersDefault;
+
+        if (!_wallProbeStarted)
+        {
+            System.Numerics.Vector3 pos = _session.PlayerPosition();
+            int sx = (int)MathF.Floor(pos.X / cell);
+            int sz = (int)MathF.Floor(pos.Z / cell);
+
+            // 从玩家当前格向外按切比雪夫半径逐环找「贴着墙的可走格」：
+            // 起点必须是可走格，且它的四邻里至少有一个不可走格。
+            // 只扫到 24 环（与换图挪人同一档容错半径）：出生在房间中央时四邻全是地板，
+            // 必须往外找才有墙可撞。环内按 z→x 升序扫描，同一张图永远给出同一格（确定性）。
+            const int ProbeSearchRadius = 24; // arch-ok: 探针起点搜索半径（容错），非玩法数值
+            int fromX = 0;
+            int fromZ = 0;
+            int wallX = 0;
+            int wallZ = 0;
+            int searchR = -1;
+            for (int r = 0; r <= ProbeSearchRadius && searchR < 0; r++)
+            {
+                for (int rz = -r; rz <= r && searchR < 0; rz++)
+                {
+                    for (int rx = -r; rx <= r; rx++)
+                    {
+                        // 只扫恰好在这个环上的格子（环内已由更小半径扫过）。
+                        if (Math.Max(Math.Abs(rx), Math.Abs(rz)) != r)
+                        {
+                            continue;
+                        }
+
+                        int cx = sx + rx;
+                        int cz = sz + rz;
+                        if (!_spawn.IsWalkable(cx, cz))
+                        {
+                            // 起点格必须可走；越界也由 IsWalkable 返回 false。
+                            continue;
+                        }
+
+                        // 四邻找第一个不可走格（顺序固定）：(+1,0) → (-1,0) → (0,+1) → (0,-1)。
+                        // 墙格允许越界（越界同样不可走，当墙用）。
+                        int wX = 0;
+                        int wZ = 0;
+                        bool hasWall = false;
+                        if (!_spawn.IsWalkable(cx + 1, cz))
+                        {
+                            wX = cx + 1;
+                            wZ = cz;
+                            hasWall = true;
+                        }
+                        else if (!_spawn.IsWalkable(cx - 1, cz))
+                        {
+                            wX = cx - 1;
+                            wZ = cz;
+                            hasWall = true;
+                        }
+                        else if (!_spawn.IsWalkable(cx, cz + 1))
+                        {
+                            wX = cx;
+                            wZ = cz + 1;
+                            hasWall = true;
+                        }
+                        else if (!_spawn.IsWalkable(cx, cz - 1))
+                        {
+                            wX = cx;
+                            wZ = cz - 1;
+                            hasWall = true;
+                        }
+
+                        if (!hasWall)
+                        {
+                            continue;
+                        }
+
+                        fromX = cx;
+                        fromZ = cz;
+                        wallX = wX;
+                        wallZ = wZ;
+                        searchR = r;
+                        break;
+                    }
+                }
+            }
+
+            if (searchR < 0)
+            {
+                GD.Print("[DungeonGame] wallProbe skipped=no-wall-neighbor");
+                _wallProbeRequested = false;
+                return;
+            }
+
+            _wallProbeFromX = fromX;
+            _wallProbeFromZ = fromZ;
+            _wallProbeToX = wallX;
+            _wallProbeToZ = wallZ;
+            _wallProbeSearchRadius = searchR;
+
+            // 朝目标格的方向写进意图：+X/-X 进 moveX，+Z/-Z 进 moveY（Q16 定点）。
+            int dirX = wallX - fromX;
+            int dirZ = wallZ - fromZ;
+            _wallProbeMoveX = (dirX > 0 ? 1 : dirX < 0 ? -1 : 0) * FixedOne;
+            _wallProbeMoveY = (dirZ > 0 ? 1 : dirZ < 0 ? -1 : 0) * FixedOne;
+
+            // 先把玩家精确摆到起点格中心，让「有没有位移」可判定。
+            _session.MovePlayerForProbe(TileGridSpace.Center(fromX, fromZ, cell));
+            _wallProbeFrames = 0;
+            _wallProbeBlockedSeen = 0;
+            _wallProbeStarted = true;
+        }
+
+        // 每帧伪造一次「朝墙方向的输入」，走真实意图 → 移动 → 阻挡链路。
+        _session.InputIntentSource.ForceInput(
+            new InputIntent(0u, 0u, 0, 0, 0, _wallProbeMoveX, _wallProbeMoveY));
+
+        _wallProbeFrames++;
+        _wallProbeBlockedSeen = Math.Max(_wallProbeBlockedSeen, _collision.BlockedCount);
+        if (_wallProbeFrames < WallProbeFrames)
+        {
+            return;
+        }
+
+        // 收尾：恢复真实输入，判定最终落在哪一格。
+        _session.InputIntentSource.ForceInput(null);
+
+        System.Numerics.Vector3 final = _session.PlayerPosition();
+        int ex = (int)MathF.Floor(final.X / cell);
+        int ez = (int)MathF.Floor(final.Z / cell);
+        bool sameCell = ex == _wallProbeFromX && ez == _wallProbeFromZ;
+        bool blocked = sameCell && _wallProbeBlockedSeen > 0;
+        float distance = System.Numerics.Vector3.Distance(
+            final, TileGridSpace.Center(_wallProbeFromX, _wallProbeFromZ, cell));
+
+        GD.Print("[DungeonGame] wallProbe blocked=" + blocked
+            + " distance=" + distance.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+            + " frames=" + WallProbeFrames
+            + " searchR=" + _wallProbeSearchRadius
+            + " target=(" + _wallProbeToX + "," + _wallProbeToZ + ")"
+            + " from=(" + _wallProbeFromX + "," + _wallProbeFromZ + ")"
+            + " to=(" + ex + "," + ez + ")"
+            + " blockedCount=" + _wallProbeBlockedSeen);
+
+        _wallProbeRequested = false;
+    }
+
+    /// <summary>命令行里是否存在某个无值开关（如 <c>--wall-probe</c>）。</summary>
+    private static bool HasArg(string exact)
+    {
+        foreach (string arg in OS.GetCmdlineUserArgs())
+        {
+            if (string.Equals(arg, exact, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static string? ReadArgValue(string prefix)

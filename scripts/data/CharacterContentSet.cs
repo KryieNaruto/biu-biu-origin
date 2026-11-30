@@ -207,11 +207,13 @@ public sealed class CharacterContentSet
     /// <item><b>已接</b>：<c>Characters</c> / <c>StatPacks</c> / <c>SkillLoads</c> / <c>Weapons</c> /
     /// <c>Assemblies</c> / <c>VariantAssembly</c> / <c>VisualPacks</c> / <c>CameraPacks</c> / <c>InputPacks</c>
     /// 九张表 —— 也就是「角色定义 + 数值包 + 技能包 + 武器行 + 变体与装配 + 三张表现包」这条运行期链路。</item>
-    /// <item><b>词汇映射的裁定</b>：<c>Assemblies.Modules</c> 是 7 个能力位词
-    /// （<c>Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput</c>），运行期 <c>CharacterModuleSet</c> 是 6 个模块词
-    /// （<c>move_standard</c> …）。两者**不做字的映射**：模块集合以变体行 + 装配行的并集原样带进
-    /// <see cref="CharacterVariantSpec.Modules"/>，由宿主按模块名装配管线；不认识的名字在那里报错，
-    /// 而不是在这里被静默翻译成另一个词。</item>
+    /// <item><b>词汇映射的裁定</b>：<c>Assemblies.Modules</c> 必须是**运行期模块 id**
+    /// （<c>move_standard</c> / <c>aim_cursor</c> / <c>fire_primary</c> / <c>input_cursor</c>，见
+    /// <c>CharacterModules</c> 与各系统上的 <c>[Module]</c> 声明）。两者**不做字的映射**：
+    /// 模块集合以变体行 + 装配行的并集原样带进 <see cref="CharacterVariantSpec.Modules"/>，
+    /// 宿主按模块名装配管线。**不在模块集合里的名字会被宿主静默忽略**——因此写错词不会报错，
+    /// 症状是「对应系统族根本没装上、人物不动也不瞄准」。2026-11-30：该列此前写的是能力位词
+    /// （Stat/Skill/Aim/Move…），导致移动/瞄准/命中从未装配（T15 结清）。</item>
     /// </list>
     /// </summary>
     /// <param name="generated">已加载并通过版本校验的生成物。</param>

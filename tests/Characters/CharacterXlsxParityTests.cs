@@ -508,11 +508,9 @@ namespace BiuBiuOrigin.Tests.Characters
         /// <item><b>镜像侧的载体也不来自这几张表</b>：<c>CharacterContentSet</c> 用 C# 常量
         ///   （<c>HeroRow</c> 数组、<c>HeroAssemblyId</c>、硬编码模块名）直接写字面量，
         ///   与表行没有解析关系 —— 即使补一个读取器，比对的也是「两份手抄」谁更像。</item>
-        /// <item><b>词汇表根本不同</b>（最硬的一条）：<c>Assemblies.Modules</c> 表里是
-        ///   <c>Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput</c>（7 个"能力位"词），
-        ///   镜像 <c>CharacterModuleSet</c> 用的是
-        ///   <c>move_standard, aim_cursor, fire_primary, input_cursor, camera_ortho_topdown, hud_character</c>
-        ///   （6 个"模块"词）。数量不同、词汇不同、语义不同 —— **不存在可映射的一一对应**。
+        /// <item><b>词汇表现在一致</b>（2026-11-30 起表里就是
+        ///   <c>move_standard,aim_cursor,fire_primary,input_cursor</c>）；本条保留作为历史教训：
+        ///   曾经两边词汇不同且宿主静默忽略未知模块名，导致移动/瞄准/命中系统从未装配。
         ///   同理 <c>InputPacks</c> 表列是摇杆手感参数（LookSensitivity/StickDeadZone/AimAssistStrength），
         ///   镜像 <c>CharacterInputPack</c> 里全是 InputMap 动作名，**零交集**。</item>
         /// </list>
