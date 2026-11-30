@@ -9,6 +9,7 @@ using Game.Core.Ecs;
 using Game.Data;
 using Game.Data.Content;
 using Game.Host;
+using Game.UI;
 
 namespace Game.Host.Debug;
 
@@ -176,6 +177,16 @@ public partial class TrainingRoomScene : Node3D
     private float _smoothProbeSumStep;
     private int _smoothProbeStrides;
 
+    /// <summary>--skill-probe：真实按键 → 技能/冲刺 → HUD 冷却计时器（Excel 联动）回归探针。</summary>
+    private bool _skillProbeRequested;
+    private int _skillProbeFrames;
+    private System.Numerics.Vector3 _skillProbeStartPos;
+    private bool _skillProbeDashSeen;
+    private float _skillProbeDashMoved;
+    private float _skillProbeSlot1Remain;
+    private float _skillProbeSlot3Remain;
+    private float _skillProbeSlot4Remain;
+
     /// <summary>自检倒计时（&gt; 0 表示还在等出生落地；0 = 还没排期；&lt; 0 = 已出过报告）。</summary>
     private int _selfCheckFrames = -1;
 
@@ -245,6 +256,7 @@ public partial class TrainingRoomScene : Node3D
         _clickProbeRequested = HasCommandLineFlag("--click-probe");
         _ghostProbeRequested = HasCommandLineFlag("--ghost-probe");
         _smoothProbeRequested = HasCommandLineFlag("--smooth-probe");
+        _skillProbeRequested = HasCommandLineFlag("--skill-probe");
 
         // 人物：整块交给 CharacterSession（组合根），本场景只负责"造一个会话、每帧推一下"。
         // 出生点放在房间靠后一侧，给前面的假人留出射线空间。
@@ -909,6 +921,145 @@ public partial class TrainingRoomScene : Node3D
         _smoothProbeHasLast = true;
     }
 
+    /// <summary>
+    /// 技能链探针：注入真实键盘事件（Shift / R / Q），验证「按键 → 施放 → HUD 冷却倒计时」。
+    /// 判据全部读运行期真实数据：冲刺用玩家位移，冷却用 HUD 快照里的 RemainingSeconds（来自 Excel CooldownSeconds）。
+    /// </summary>
+    private void TickSkillProbe()
+    {
+        if (_character is null || _world is null)
+        {
+            _skillProbeRequested = false;
+            return;
+        }
+
+        int f = _skillProbeFrames++;
+
+        if (f == 0)
+        {
+            _skillProbeStartPos = _character.PlayerPosition();
+            InjectKey(Godot.Key.Shift, pressed: true);
+        }
+
+        if (f == 1)
+        {
+            string intent = "n/a";
+            if (_world is not null && _character is not null
+                && _world.TryGet(_character.Player, out Game.Actor.ActorIntent ai))
+            {
+                intent = "pressed=0x" + ai.PressedMask.ToString("X") + " held=0x" + ai.HeldMask.ToString("X");
+            }
+            GD.Print("[SkillProbe] f=1 input hasDashAction=", InputMap.HasAction("actor_dash"),
+                " dashPressed=", Input.IsActionPressed("actor_dash"),
+                " sigPressed=", Input.IsActionPressed("actor_signature"),
+                " intent=", intent);
+        }
+
+        if (f == 2)
+        {
+            InjectKey(Godot.Key.Shift, pressed: false);
+        }
+
+        if (f >= 2 && f <= 12 && _world.TryGet(_character.Player, out Game.Actor.DashState _))
+        {
+            _skillProbeDashSeen = true;
+        }
+
+        if (f == 10)
+        {
+            _skillProbeDashMoved = System.Numerics.Vector3.Distance(_character.PlayerPosition(), _skillProbeStartPos);
+            _skillProbeSlot1Remain = HudRemaining(0);
+        }
+
+        if (f == 20)
+        {
+            InjectKey(Godot.Key.R, pressed: true);
+        }
+
+        if (f == 22)
+        {
+            InjectKey(Godot.Key.R, pressed: false);
+        }
+
+        if (f == 30)
+        {
+            _skillProbeSlot4Remain = HudRemaining(3);
+        }
+
+        if (f == 40)
+        {
+            InjectKey(Godot.Key.Q, pressed: true);
+        }
+
+        if (f == 42)
+        {
+            InjectKey(Godot.Key.Q, pressed: false);
+        }
+
+        if (f == 50)
+        {
+            _skillProbeSlot3Remain = HudRemaining(2);
+        }
+
+        if (f >= 60)
+        {
+            bool slot1Has = HudHas(0);
+            bool slot4Has = HudHas(3);
+            bool ok = _skillProbeDashMoved > 0.3f
+                && _skillProbeDashSeen
+                && slot1Has && _skillProbeSlot1Remain > 0f
+                && slot4Has && _skillProbeSlot4Remain > 0f;
+
+            GD.Print("[SkillProbe] dashMoved=", _skillProbeDashMoved.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+                " dashStateSeen=", _skillProbeDashSeen,
+                " slot1[", DescribeHudSlot(0), "]",
+                " slot3[", DescribeHudSlot(2), "]",
+                " slot4[", DescribeHudSlot(3), "]",
+                " frames=", _skillProbeFrames,
+                " ok=", ok);
+            _skillProbeRequested = false;
+            GetTree().Quit();
+        }
+    }
+
+    /// <summary>向 Godot 输入系统注入一次真实键盘事件（physical + logical 都设，InputMap 才认）。</summary>
+    private static void InjectKey(Godot.Key key, bool pressed)
+    {
+        Input.ParseInputEvent(new InputEventKey
+        {
+            Keycode = key,
+            PhysicalKeycode = key,
+            Pressed = pressed,
+        });
+    }
+
+    private float HudRemaining(int index)
+    {
+        HudSkillSlot[]? skills = _character?.Hud.Skills;
+        return skills is not null && index < skills.Length ? skills[index].RemainingSeconds : -1f;
+    }
+
+    private bool HudHas(int index)
+    {
+        HudSkillSlot[]? skills = _character?.Hud.Skills;
+        return skills is not null && index < skills.Length && skills[index].HasSkill;
+    }
+
+    private string DescribeHudSlot(int index)
+    {
+        HudSkillSlot[]? skills = _character?.Hud.Skills;
+        if (skills is null || index >= skills.Length)
+        {
+            return "n/a";
+        }
+        HudSkillSlot s = skills[index];
+        return string.Concat(
+            "has=", s.HasSkill,
+            ",ready=", s.Ready,
+            ",remain=", s.RemainingSeconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+            ",key=", s.KeyLabel ?? "");
+    }
+
     /// <summary>场上带 ProjectileMotion 的实体数（诊断用）。</summary>
     private int CountProjectileEntities()
     {
@@ -1058,7 +1209,7 @@ public partial class TrainingRoomScene : Node3D
             // ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
             // 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
             float tickDelta = _smoothProbeRequested ? 1f / 144f
-                : _ghostProbeRequested ? 1f / 60f
+                : _ghostProbeRequested || _skillProbeRequested ? 1f / 60f
                 : (float)delta;
             _character.Tick(tickDelta);
         }
@@ -1086,6 +1237,11 @@ public partial class TrainingRoomScene : Node3D
         if (_smoothProbeRequested && _character is not null && !_character.Player.IsNone)
         {
             TickSmoothProbe();
+        }
+
+        if (_skillProbeRequested && _character is not null && !_character.Player.IsNone)
+        {
+            TickSkillProbe();
         }
 
         RefreshDebugPanel();

@@ -468,7 +468,9 @@ public sealed class CharacterSession : IDisposable
 
         // ③ 技能施放：门控 → 施放 → 扣法力。技能实例已由工厂造好并注册进运行时技能包仓库。
         _eventSink = _appEvents is not null ? _appEvents : new WarningEventSink();
-        _skillContext = new SessionSkillContext(_owner, world, _eventSink, id => _stats.ViewOf(new Entity(id, 0)));
+        // ★ 技能契约只给 CasterActorId（无 generation），必须按实体号查属性表；
+        //   用 new Entity(id, 0) 去查完整句柄的字典永远 miss（冲刺因此读不到 DashDuration）。
+        _skillContext = new SessionSkillContext(_owner, world, _eventSink, id => _stats.ViewOfActorId(id));
         _skillCast = new SkillCastSystem(_runtimeLoadouts, _skillContext, _eventSink);
         pipeline.Add(_skillCast, CharacterSessionRail.Skill);
 
@@ -1644,6 +1646,18 @@ internal sealed class StatSnapshotTable
 {
     private readonly IStatPackageRepository _packages;
     private readonly Dictionary<Entity, IReadOnlyStatView> _views = new Dictionary<Entity, IReadOnlyStatView>();
+
+    /// <summary>
+    /// 按 <c>Entity.Index</c>（= 技能契约里的 <c>CasterActorId</c>）索引的旁路表。
+    /// <para>
+    /// <b>为什么需要它</b>：<c>SkillContext.CasterActorId</c> 只有实体号、没有 generation，
+    /// 而 <see cref="_views"/> 以完整句柄为键。用 <c>new Entity(id, 0)</c> 去查永远查不到 →
+    /// <c>StatsOf</c> 返回 null → 冲刺读到 DashDuration=0、CanCast 恒假（按 Shift 永远不冲）。
+    /// 技能侧的正确口径就是「按实体号取当前那条属性表」。
+    /// </para>
+    /// </summary>
+    private readonly Dictionary<int, IReadOnlyStatView> _viewsByActorId = new Dictionary<int, IReadOnlyStatView>();
+
     private readonly Dictionary<int, Entity> _ownerOfDefinitionSlot = new Dictionary<int, Entity>();
 
     public StatSnapshotTable(IStatPackageRepository packages) => _packages = packages;
@@ -1651,13 +1665,19 @@ internal sealed class StatSnapshotTable
     /// <summary>登记一个实体的属性表（装配后由宿主调用；重复登记以最后一次为准）。</summary>
     public void Bind(Entity owner, in StatPackageIds ids, int definitionSlot)
     {
-        _views[owner] = _packages.Compose(ids);
+        IReadOnlyStatView view = _packages.Compose(ids);
+        _views[owner] = view;
+        _viewsByActorId[owner.Index] = view;
         _ownerOfDefinitionSlot[definitionSlot] = owner;
     }
 
     /// <summary>按实体取属性表；未登记返回 <c>null</c>。</summary>
     public IReadOnlyStatView? ViewOf(Entity entity) =>
         _views.TryGetValue(entity, out IReadOnlyStatView? view) ? view : null;
+
+    /// <summary>按实体号（技能契约的 <c>CasterActorId</c>）取属性表；未登记返回 <c>null</c>。</summary>
+    public IReadOnlyStatView? ViewOfActorId(int actorId) =>
+        _viewsByActorId.TryGetValue(actorId, out IReadOnlyStatView? view) ? view : null;
 
     /// <summary>按定义槽位号取"那个实体的属性表"；未出生返回 <c>null</c>。</summary>
     public IReadOnlyStatView? ViewOfDefinition(int definitionSlot) =>
