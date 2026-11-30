@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v42  最后更新: 2026-11-30（**§14.12 灰盒试验场 `GreyboxArena.tscn`**：训练房只换场地——24m blockout（网格地面 / 高台 / 斜坡 / 台阶 / 立柱 / 掩体箱 / 人高标尺）+ 近 3/4 机位与掠射光；人物 / 假人 / HUD / 走查全部沿用 `TrainingRoomScene`，自检 `pieces=56/56 hero=True actors=2/2 hud=True`）
+> 状态: v43  最后更新: 2026-11-30（**§32 ECS 3D 地图场景**：2D 地牢网格逐格变成 ECS 实体（`MapCell` + `Transform3`），`MapTileSpawnSystem` 换图、`TileBatchView` 按格类型分桶画彩色方块，正式场景 `scenes/main/DungeonWorld.tscn`；地牢生成参数抽成 `DungeonGenerationPreset` 供 2D 面板与 3D 场景共用。实测 seed 1/2/7 均 `viewCells == cells`，截图见 §32.6）
+> 上一版: v42  最后更新: 2026-11-30（**§14.12 灰盒试验场 `GreyboxArena.tscn`**：训练房只换场地——24m blockout（网格地面 / 高台 / 斜坡 / 台阶 / 立柱 / 掩体箱 / 人高标尺）+ 近 3/4 机位与掠射光；人物 / 假人 / HUD / 走查全部沿用 `TrainingRoomScene`，自检 `pieces=56/56 hero=True actors=2/2 hud=True`）
 > 上一版: v41  最后更新: 2026-11-30（**§4.8.1 测试临时目录的唯一入口 `TestScratch`**：十三个 `Generated_*`/`Load_*` 用例集体 `Access to the path … denied`，真因不是路径——该环境 .NET 进程令牌缺完整性级别组（`S-1-16-*`），CLR 的**任何**写盘操作一律 `E_ACCESSDENIED`，而同机 `pwsh`/`cmd` 照常可写；`TestScratch` 逐根真写探测后再落盘，另加契约用例**读源码**禁止任何人绕过它直接调 `Path.GetTempPath`；`dotnet test` 由 13 红 → **563/563 全绿**）
 > 上一版: v40  最后更新: 2026-11-30（**§31 AI 工作流技能化：god-paint 技能入口复刻**：新增 `.claude/skills/session-workflow`（规则8 M1~M6 的可执行摘要：main 唯一主干 / 每任务一个 worktree / commit → finish 测试门禁 → main 复跑 → stop → push，含 WSL 的 git 等价命令）与 `.claude/skills/drive-task`（`/drive-task <需求>`：拆 3~7 个可验收任务 → 写 `docs/tasks/BOARD.md` → 申领 → worktree → 分工实现 → DoD → 合并推送）；保留「能自动核验的不推给人、人工检验点只写最终效果」两条纪律。**刻意不搬**：god-paint 的 `hipaint-ui-reference` / `module-ui` / `device-connect` / `branch-release` 均绑定其 Android + HiPaint + `dev_*` 发版拓扑，与本工程 Godot/ECS 栈无关。纯文档改动，未编译/未跑测试（WSL 无 dotnet/pwsh））
 > 上一版: v39  最后更新: 2026-11-14（**§30.7 重新生成必须真的重掷 · 房间不再是正方形**：用户两条要求「重新生成没有变化」「房间不应该是纯正方形，可以是任意形状的SDF函数」。① **种子里没有按钮**是 v5 的真缺陷 —— `seed` 只是两个滑条的纯函数，按「重新生成」等于重画同一张图；加 `_reroll` 作第三随机源，按钮必变、滑条仍可复现（旧公式 5 次按键→1 张图，新公式→5 张；真机 `regen[...]=True`）；② 房间在下游本来就只以 `RoomDraft.Cells` 的形式存在，所以「任意形状」是**加法**：`GrowIrregularShape` 在主矩形外再并 1~2 个 Box/Ellipse 副基元，墙圈/门/连通性/道具一行未改；③ 长出形状踩到的五个坑（脖子尖端 → `KeepLargestOrthogonalComponent`、残留尾巴 → `PruneDanglingCells`、用 `Bounds` 而非真实格 → `CellsBounds`、越过走廊带 → `SetClipBounds`、接缝空洞 → `SealHolesAgainst` + `SealId` 仲裁）；④ **一次量错自己的教训**：`MeasureFootprints` 拿地图坐标比布局坐标（`maxD` 恒 0、判据形同虚设），修好坐标后剩下的破圈 100% 是斜角相切 —— 与墙圈体检口径不一致所致，补 `IsDiagonalOnlyContact` 归零。200 种子 **连通性 0/200、漏墙 0/200、占地圈非墙 0/2646**、**非正方形 392/392 纯正方形 0**；测试 560/560；守卫 errors=0）
@@ -2516,6 +2517,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 | 2026-11-12 | v30 | **无光照模式：只保留模型/材质本身颜色（§25.8）** | 用户要求「去掉当前场景的所有光照，只保留原始模型颜色」。落地为**开关** `DungeonOptions.LightingDisabled`（默认 true）而非把强度调 0：`ApplyEnvironment` 关灯分支把环境光/反射源设为 `Disabled`、**太阳节点从场景树移除**（留在树里即使能量为 0 仍参与阴影收集）；所有材质改走 `ShadingModeEnum.Unshaded`（像素 = `AlbedoColor` 原值）。同一开关下发到 `GameViewOptions`，角色白模/准星/冒烟子弹一起关，避免「地牢平色、人物带光」的自相矛盾；`Unshaded` 下忽略自发光（否则颜色算两遍）且不叠棋盘暗格（否则同一地面两种颜色）。**验证读像素不看画面**：同一棋盘同相机，开灯 2035 种颜色 / 亮度 26.7~177.7，关灯 **3 种颜色** / 110.3~167.3 —— 颜色数回不到个位数就说明还有光。**已知阻塞（非本改动引入）**：`BuildFromGenerated` 未接 `Assemblies`/`VariantAssembly`，`DungeonDebug` 用生成物启动报「找不到变体 test_hero」，main 上同样存在。测试 540/540，守卫 errors=0 |
 | 2026-11-13 | v36 | **点房间地牢 v3 重写：宏格 + 块级 MST，道路不交叉 / 每面墙一门（§29）** | 用户拿测试图打回 v2：「1. 道路交叉 2. 每面墙有多个门」，要求「1. 道路不交叉 2. 每面墙只有一个门 3. 参考关键词，MST 房间最小生成树，正交嵌入平面图，平面图正交布局问题」。**换模型不是调参**——v2 的自由撒点 + 每条链路独立 Dijkstra，交叉是必然结果；同一侧墙长出两个门也是模型定义使然。① 新增 RectMacroGrid：地图切宏格，每格 = 方屋 + 自己一格墙 + 共享车道（StrideWidthCells = 4+1+1 = 6），相邻两房恒定隔「墙/共享车道/墙」3 格。② 边只取宏格相邻边、在**块级**邻接图上跑 Kruskal（平局按格序号）：网格图子图天然平面 ⇒ 走廊不交叉；度数 ≤ 4 ⇒ 每面墙至多一扇门。两条都是**结构性结论**，不靠后验检测。③ 融合改为「相邻宏格按融合率并块」（严格保留用户「只要相交就融合」的语义，并块形状就是任意形状）；❗ 每边概率必须是 p/2 而不是 p/(1-p)（p=0.5 时 = 1.0 → 整层并成一条，200 种子全败）。④ ❗ 并块必须用 AppendBridgeCells 补中间 3 格，否则一间 2×2 融合房是**四块互不相连的地板**，实测 200 种子 53 个抛异常 → 0。⑤ 门：一条链路两扇门在**两面不同的墙**上、各取共享墙中点；CarveLinkDoorHoles 两头各拉一条单宽轴对齐走廊打通（不需 BFS，几何已保证在同一条车道）。⑥ 校验器两处「按包围盒思考」改回按 RoomPlan.Cells 集合判（Overlaps / LinkDirectionWithGap + 新增 SpanOf）—— L 形房**包围盒相交、格子一格不碰**，旧判法会报假的「房间重叠」（12/200）。⑦ 	ools/dungeon_check 新增 CheckMapInvariants，**只读成品 DungeonMap**断言「走廊基格都在巷子带内」与「同房同朝向门格 ≤ 1」，不复用规划器内部逻辑（避免自己验自己）。**收尾清理**：删 DumpDbg 调试脚手架、无引用的 RoomMacroGraph.cs、.scratch/ 与各类 .zz* 临时产物。**验收**：200 种子 **200/200**、抛异常 0、不同布局 **200**、链路总数 1800 = 房间数 2000 − 200（每种子恰好 n−1，MST 成立）、门 3600 = 2×链路、走廊跑出巷子带 0、同墙多门 0；dotnet test **560/560**；dotnet build 0/0；守卫 errors=0 | scripts/spawn/rooms/RectMacroGrid.cs、scripts/spawn/rooms/PointRoomDungeonPlanner.cs、scripts/spawn/rooms/DungeonMapBuilder.cs、scripts/spawn/rooms/DungeonValidation.cs、	ools/dungeon_check/Program.cs、docs/architecture/ARCHITECTURE.md |
 | 2026-11-13 | v37 | **自由尺寸房间 + 融合率驱动靠拢（v4，取代 §29 宏格）** | 用户打回 v3：「我一开始说的，如果房间是6x6的，那么生成需要占用7x7，应为外围一圈是墙壁。而却怎么都是方方正正的正方形，没有那种随机性。我想要的是自由大小，这样才有概率触发融合房间机制。」机制口径：「房间大小随机，融合率随机，如果融合率抽到了融合，则房间大小随机往可以融合的大小上靠近。这个融合率后期也将作为角色等词条属性影响地图的。」① **去掉宏格**：新增 `FreeSizeRoomDungeonPlanner`，每间房独立抽宽/抽高（不要求 w==d），正交相邻直接判定，MST 连边——「道路不交叉 / 每面墙一个门」的真正来源是正交相邻 + 度数约束，宏格只是实现它的过硬手段。② **融合改为掷骰驱动**：所有房间对按中心距离排序，逐对掷 `FuseChance`；抽中就把 B 平移贴到 A 边（4 方向取位移最小且另一轴有重叠者），`MergeFrom` 取格子并集（L 形自然长出来）。融合率是一等配置，将来由角色词条驱动；实测单调：0→1199 房/0 融合，0.25→776/276，0.5→553/338，0.75→449/296，1.0→407/269。③ **挖出四个真缺陷**：(a) `tools/dungeon_check` 的 `BuildConfig()` 从没写 `RoomSideMin/Max`，`EffectiveRoomSideMin == Max == RoomSide == 4` ⇒ 每间房恒为 4×4 正方形；同一处还漏了 `FuseChance`（默认 0）⇒ **融合机制在整条工具链上一次都没触发过，而报告里没有任何一列在数融合，所以看起来是「通过」**。教训落成指标：报告新增「不同边长种数 / 宽≠高房间数 / 融合房数」三行。(b) `DungeonOptions.RoomSideMin/Max` 声明了却忘绑 `= *Default`，3D 实机同样退化成单一尺寸。(c) **MST 度数 ≤ 4 不足以保证「每面墙一个门」**：L 形/十字形房间在同一个罗盘方向上可能有两个凹口邻居，度数只有 2 也会让同一面墙开两扇门（seed 5 / fuse=1）⇒ Kruskal 增加 `wallTaken[room*4+direction]` 方向去重约束。(d) 贴边平移会把 B 扫过旁边的房间 ⇒ 50 种子里 45 种报「房间重叠 / 主出生图断连」⇒ 加并集包围盒冲突检查（碰撞即回滚）+ `LinkCount < RoomCount-1` 连通性门限 + 重试最后 1/4 次逐步收窄融合率（seed 27 / fuse=0.75 曾连续 32 次撞同一堵墙）。④ **删除 v3 死代码**：`PointRoomDungeonPlanner.cs`、`RectMacroGrid.cs`（红线 3）；`DefaultCategories()` 迁到共享部件 `RoomPlannerParts`，对外经新门面 `RoomTopologyDefaults.Categories()`（类保持 internal，否则 CS0051）。⑤ 计划器接入生产：`DungeonDebugScene` / `TileDebugScene` / `DungeonMap2DPanel` 三处全部换成 `FreeSizeRoomDungeonPlanner`。**验收**：200 种子 **200/200**、抛异常 0、不同布局 200、不同边长 **34 种**、宽≠高 **1018/1124**、融合房 **669**；`dotnet test` **560/560**；`dotnet build` 0 警 0 错；守卫 `errors=0 warnings=50`（全部来自另一会话的 `DebugUiStyle.cs`）。详见 `ARCHITECTURE.md` §30 |
+| 2026-11-30 | v38 | **ECS 3D 地图场景：2D 网格逐格变成实体，视图按类型画彩色方块（§32）** | 用户：「现在的地图 2D 版本已经完成。使用 ECS 的模式，基于这个 2D 数据，生成 3D 场景。场景暂时使用方块作为数据，颜色代表不同数据类型」，随后定调「这是正式场景的底座，后续所有地图都以这套系统运转」。① **组件** `MapCell`（Identity Owner / X / Z / Kind / RoomSlot / DoorSlot）+ `MapCells.Collect`（行优先、跳过 OutOfGrid）+ `TileGridSpace.Center`（格→世界坐标唯一换算点），零 Godot、测试工程直接编译。② **系统** `MapTileSpawnSystem`：`Load` 只记快照 + `Version++`，下一帧 OnExecute 一次性「收集旧 Owner → Commands.Destroy → Create + Set<Transform3>」，全部走帧末命令缓冲（J5）；没有新 Load 的帧不重复生成。③ **视图** `TileBatchView`：按 `DungeonCellKind` 分桶建 MultiMesh，版本没变不重建；材质 **Unshaded**（颜色即类型，受光会让同类型出现多种颜色）；几何比例地面 0.06 / 门 0.12 / 墙 0.55。④ **正式场景** `scenes/main/DungeonWorld.tscn`（`--seed` / `--shot` / HUD / R 换图），删除已无引用的 `TileDebugScene` / `TileSceneRenderer`。⑤ **关键修复**：`DungeonOptions` 默认值（24×24 / 4~8 格房）对 v4 规划器已失效，所有种子都抛「32 次尝试都没能生出合法地牢」；把 2D 面板的「种子 → 随机参数 → 三份 Config」抽成 `DungeonGenerationPreset`（零 Godot），2D 面板与 3D 场景共用，改规则只改一处。⑥ **两个口径坑**：`World.EntityCount` 是槽位高水位不是活实体数（换图后可能是旧+新，判断剩余格子必须查 `Query<MapCell>`）；`Entity.None` 的 index 是 -1，`default(Entity)=(0,0)` 的 `IsNone` 为 false 但已死，有效实体还要看 `Generation>0`。**验证**：seed 1/2/7 均 `viewCells == cells`（11110 / 12625 / 10500），seed 2 截图确认按类型上色；`dotnet build` 0 错 0 警；新增单测 7（MapCell）+ 6（SpawnSystem）+ 4（GenerationPreset）全绿；全量 577/580（3 个 `GeneratedPath_*` 因 `data/generated` 未生成，干净 main 上同样红）；守卫 `errors=0`。**未做**：Props 未实体化；旧 `tile_catalog.json` 路径仍存在但无场景使用；R 键无头下未实按 |
 ## 12. 待办与下一步（按优先级）
 
 | 优先级 | 待办 | 产出位置 | 完工时必须回写本文件的章节 |
@@ -6470,3 +6472,119 @@ RESULT: 2D 地图连通性、房间墙圈与含墙占地全部通过。
 - 规则真源仍是 `docs/rules/08-parallel-sessions.md` 与 `docs/rules/07-definition-of-done.md`；技能只是它们的入口摘要，冲突以规则文档为准。
 - `AGENTS.md` §1 的开工顺序不变；技能不替代读 `ARCHITECTURE.md` 与对应 `docs/rules/NN-*.md`。
 - 新增技能 = 在 `.claude/skills/<name>/SKILL.md` 写 frontmatter（`name` / `description`）+ 正文，并在本节与 `AGENTS.md` §9 登记一行。
+
+## 32. ECS 3D 地图场景：2D 网格 → 实体 → 彩色方块（2026-11-30 落地）
+
+### 32.1 一句话
+
+`DungeonMap` 里的**每个格子 = 一个 ECS 实体**（`MapCell` + `Transform3`）；3D 场景只读 ECS 数据，
+按格子类型分桶画彩色方块。屏幕上的每一块方块背后都有实体，**表现与数据不会漂移**。
+
+### 32.2 数据流（单向）
+
+```text
+seed ──► DungeonGenerationPreset.For ──► FreeSizeRoomDungeonPlanner ──► DungeonMapBuilder
+                                                                      │
+                                                                 DungeonMap（逐格）
+                                                                      │
+                                          MapTileSpawnSystem.Load ◄───┘
+                                                      │（帧末 CommandBuffer）
+                                                      ▼
+                                          <MapCell, Transform3> 实体
+                                                      │（只读查询）
+                                                      ▼
+                                     TileBatchView.Sync(version) ──► 每类一个 MultiMesh
+                                                      │
+                                                      ▼
+                                        scenes/main/DungeonWorld.tscn
+```
+
+### 32.3 组件契约
+
+`MapCell`（`scripts/spawn/rooms/MapCell.cs`，零 Godot，测试工程直接编译）：
+
+| 字段 | 含义 |
+|---|---|
+| `[Identity] Entity Owner` | 首字段；内核写入，业务侧不填 |
+| `int X` / `int Z` | 地图列 / 行 |
+| `DungeonCellKind Kind` | 2D 格类型（墙/地/门/走廊/障碍/密道） |
+| `int RoomSlot` / `int DoorSlot` | 房间槽位 / 门槽位（-1 = 无） |
+
+- **位置**：`Transform3.Position = TileGridSpace.Center(x, z, cellMeters)`，即格中心、Y=0。
+- **OutOfGrid 不产出实体**（`MapCells.Collect` 跳过）：图外格不是真实格子。
+- `MapCells.Collect` 是「DungeonMap → 组件」的唯一入口，行优先、与 `DungeonMap.Index` 一致。
+
+### 32.4 系统：`MapTileSpawnSystem`
+
+- `Load(in DungeonMap)` 只记快照并 `Version++`；真正的实体变更发生在下一帧 `OnExecute`。
+- 一次换图 = **先收集旧 `MapCell.Owner` → `Commands.Destroy` → `Collect` → `Commands.Create + Set<Transform3>`**，
+  全部走 `World.Commands`，帧末统一落地（J5）。
+- 用 `MapCell.Owner` 取实体号，不另存「我创建过哪些实体」——否则就是第二个真源。
+- 没有新 `Load` 的帧什么都不做（重复生成会造成幽灵格子，有测试钉住）。
+
+### 32.5 视图：`TileBatchView`
+
+- 分桶键 = `DungeonCellKind`，每类一个 `MultiMeshInstance3D`；一种类型 = 一次 draw call。
+- `Sync(mapVersion)`：版本没变直接返回；换图才清空重建。
+- 材质必须 **`ShadingModeEnum.Unshaded`**：颜色就是类型，受光后同类型会因明暗出现多种颜色，判读失效。
+- 几何比例（相对格边长，表现常量）：地面/走廊 `0.06`（压在 y=0 下方一半）、门/密道 `0.12`、墙/障碍 `0.55`。
+- 配色：Wall `(0.35,0.35,0.40)`、Obstacle `(0.55,0.40,0.25)`、Door `(0.95,0.75,0.20)`、
+  Corridor `(0.45,0.50,0.45)`、SecretPassage `(0.60,0.30,0.60)`、Floor `(0.55,0.55,0.60)`。
+
+### 32.6 场景：`DungeonWorld.tscn`
+
+- 根节点挂 `scripts/host/DungeonWorldScene.cs`：`World` + `SystemPipeline`（只装 `MapTileSpawnSystem`）
+  + `TileBatchView` + 透视相机 + HUD；方块是 Unshaded，不加任何光源。
+- 命令行：`--seed=N`（默认 1）、`--shot=<绝对路径>`（存 PNG 后退出）；运行时 `R` 换一张、`Esc` 退出。
+- 自检行（首帧打印一次）：
+
+```text
+[Tile3D] cells=<SpawnedCount> buckets=<LastBucketCount> viewCells=<LastCellCount> kinds=...
+```
+
+`viewCells != cells` 时追加 `PushWarning`。实测（Windows 侧 Godot 4.7.2）：
+
+| seed | cells | buckets | kinds |
+|---|---|---|---|
+| 1 | 11110 | 4 | Corridor:2, Door:7, Floor:6871, Wall:4230 |
+| 2 | 12625 | 4 | Corridor:78, Door:8, Floor:5659, Wall:6880 |
+| 7 | 10500 | 4 | Corridor:30, Door:10, Floor:4662, Wall:5798 |
+
+三次 `viewCells == cells`；seed 2 的渲染截图确认房间地面、墙、门（黄）、走廊（绿）都按类型上色。
+
+### 32.7 共享生成预设：`DungeonGenerationPreset`
+
+用户口径：「这是正式场景的底座，后续所有地图都以这套系统运转」。
+
+`DungeonOptions` 的默认值（24×24 格 / 4~8 格房）是 v4 规划器之前的口径，**所有种子都会抛
+「连续 32 次尝试没能生出合法地牢图」**。唯一能生成合法图的是 2D 面板 `DungeonMap2DPanel`，
+它内部有一套「种子 → 随机参数 → 三份 Config」的规则。
+
+因此把该规则抽成 `scripts/spawn/rooms/DungeonGenerationPreset.cs`（零 Godot）：
+
+```csharp
+DungeonGenerationPlan plan = DungeonGenerationPreset.For(seed, sceneSize, fusePercent);
+// plan.Dungeon / plan.Map / plan.Props / plan.Describe
+```
+
+- 2D 面板与 3D 场景**都只调它**；改随机规则只改一处。
+- `MakeSeed(sceneSize, fusePercent, reroll)` 保留原哈希：滑条值 ⊕ 重掷计数，按「重新生成」必换图。
+- 3D 场景用 `SceneSize=96`、`FusePercent=50`（与 2D 面板滑条默认值对齐）。
+
+### 32.8 口径与坑（必须知道）
+
+1. **`World.EntityCount` 是槽位高水位，不是活实体数**（`EntityIndex._recordCount`，只在释放尾部槽位时缩小）。
+   换图时 `Commands.Create` 先预留新槽位、再执行销毁，所以换完图 `EntityCount` 可能是旧值 + 新值。
+   **判断地图还剩多少格必须查 `Query<MapCell>`**，不能看 `EntityCount`。
+2. `Entity.None` 是 `(index=-1, generation=0)`；`default(Entity)` 是 `(0,0)`，`IsNone == false` 但已死。
+   断言「实体有效」要同时看 `Generation > 0`（或直接用 `World.IsAlive`）。
+3. 颜色与高度比例是**表现常量**（带 `// arch-ok:`），不是玩法数值；玩法数值仍只来自 Excel。
+4. 视图只读 ECS，**不回写**；碰撞/寻路等玩法后续查同一批 `<MapCell, Transform3>` 实体。
+
+### 32.9 本轮未做（登记在案）
+
+- **Props 未实体化**：建筑 / 奖励 / 可破坏 / 不可破坏物件仍是 `DungeonMap.Props` 数组，不进 ECS。
+- **旧铺砖表路径未接线**：`TileCatalog` / `TileLayoutBuilder` / `config/tile_catalog.json` 仍存在、
+  仍被 `tests/Rooms/TileLayoutTests.cs` 覆盖，但**没有任何场景使用它**；模型化铺砖是后续选项。
+- `R` 键换图在无头运行下未实按（无法注入输入）；换种子走的是同一个 `Generate()` 路径，
+  已用 `--seed=1/2/7` 覆盖。

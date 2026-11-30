@@ -38,6 +38,7 @@
 | 8 | C++ 批量 job 扩展骨架 | `native/` | ☐ 未落地（本轮只登记契约） | `ecs-native` |
 | 9 | **内容契约**（`ObjectArchetype`/`WeaponContract`/`ProjectileContract`/`ValueRef`/`ForgeRules`） | `scripts/core/Content/`、`scripts/combat/` | ✅ 已落地（见 ARCHITECTURE §17） | `object-archetype` |
 | 10 | **空间划分 / 宽相**（命中检测从 O(n·m) → O(n)） | `scripts/combat/`（尚未创建） | ☐ 未落地（§12 #4，属游戏逻辑） | `broadphase` |
+| 11 | **地图格实体化**（2D 网格 → `MapCell` + `Transform3`，3D 视图按类型铺方块） | `scripts/spawn/rooms/`、`scripts/host/` | ✅ 已落地（见 ARCHITECTURE §32） | `dungeon-ecs-tiles` |
 
 ---
 
@@ -152,6 +153,7 @@ Game.UI                  ─▶ Game.Core（只读视图）         ✗ 不得 u
 | `Projectile` | ☞ combat | `int ShooterIndex; int ShooterGeneration; TeamId Team; float Damage; float Radius; float Speed; float RangeMeters; bool Critical; int WeaponId; DamageType DamageType; float Traveled; bool Spent`（唯一真源 `Game.Combat.Projectile`，落在 `scripts/combat/CombatComponents.cs`；`scripts/core/ecs/components/` 里曾有的同名示例组件已删除） | `scripts/combat/` | 开火技能 / `ProjectileSystem` / `HitDetectionSystem` |
 | `TakeoverState` | ☞ core.ecs | `Entity Self; Entity Target; float Remaining; int SnapshotSlot` | ECS 内核 | 夺舍系统 |
 | `View` | ☞ **host 旁路** | `int ViewId`（→ `ViewRegistry`） | `ViewRegistry` | `VisualBridge` |
+| `MapCell` | ☞ spawn | `int X; int Z; DungeonCellKind Kind; int RoomSlot; int DoorSlot`（唯一真源 `Game.Spawn.Rooms.MapCell`，落在 `scripts/spawn/rooms/MapCell.cs`；每个非 `OutOfGrid` 地图格一个实体，位置见 `Transform3`） | `scripts/spawn/rooms/` | `MapTileSpawnSystem`（换图时整体重建） |
 | `Hurtbox` | ☞ combat | `float Radius`（命中形状的 v1 简化；后续可拆 `ColliderShape`） | ECS 内核 | 生成系统 |
 
 > **新增组件 = 新加 1 个文件（不需要改 `World`/`Query`/注册表）**。这是规则7 在本层的直接体现。
@@ -501,6 +503,7 @@ public interface IEcsBatchSolver
 
 | 日期 | 版本 | 任务 | 变更摘要 | 影响文件 |
 |---|---|---|---|---|
+| 2026-11-30 | ECS-v3 | ECS 3D 地图场景（ARC §32） | **地图格成为 ECS 实体**：① §4.2 组件表新增 `MapCell`（`scripts/spawn/rooms/MapCell.cs`，`[Identity] Owner` 首字段，零 Godot），每格一个实体，位置在 `Transform3`；② §0.1 补第 11 行（地图格实体化 ✅）；③ 系统 `MapTileSpawnSystem` 换图走 `World.Commands`（J5），`Load` 只记快照 + `Version++`；④ 视图 `TileBatchView` 只读 `<MapCell, Transform3>`、按 `DungeonCellKind` 分桶，不回写；⑤ **口径**：`World.EntityCount` 是槽位高水位（不是活实体数），判断剩余格子查 `Query<MapCell>`；`default(Entity)=(0,0)` 的 `IsNone` 为 false 但已死，有效实体看 `Generation>0` | `docs/architecture/ECS.md`、`docs/architecture/ARCHITECTURE.md`、`scripts/spawn/rooms/MapCell.cs`、`scripts/spawn/rooms/MapTileSpawnSystem.cs`、`scripts/host/TileBatchView.cs`、`scripts/host/DungeonWorldScene.cs` |
 | 2026-11-06 | ECS-v2 | 基础物件抽象（ARC §17） | **组件表扩容 + 铸造工厂的零分配约定**：① 新增内容域契约 `Game.Core.Content`（`ObjectArchetype` / `WeaponContract` / `ProjectileContract` / `ValueRef` / `ObjectBitMatrix`）——它们是**纯数据、进不进 chunk 都可**（目前放仓库、组件只存 int 槽位号，符合 J2）；② 新增战斗域组件 `WeaponState` / `ProjectileState` / `CastState`（`scripts/combat/CombatComponents.cs`，unmanaged、`[Identity]` 首字段、无方法）；③ **工厂约定**：结构化生成走 `CastQueue`（帧内队列）→ `CastSystem`(PreUpdate) → `EcsObjectFactory`；**稳态零托管分配**由 `GC.GetAllocatedBytesForCurrentThread()` 用例钉住（J6 的具体化：不 new `List`/不 LINQ/不装箱，`IReadOnlyList<Entity>` 用定长环形缓冲 + struct 枚举器实现）；④ §0.1 补第 9/10 行（内容契约 ✅、空间划分/宽相 ☐ 仍未做）；⑤ 判空纪律补一条：**`ContentRef` 的空引用判据是 `HasTarget`，不是 `DefId < 0`**（FNV-1a32 有符号哈希近一半为负，用符号判空会让近半内容静默消失，见 ARCHITECTURE §17.8 bug#1） | `docs/architecture/ECS.md`、`docs/architecture/ARCHITECTURE.md`、`scripts/core/Content/**`、`scripts/combat/**` |
 | 2026-11-03 | ECS-v1 | ECS 架构立骨架（Lead 定稿） | 建立 ECS 技术路线与全部形状：自研数据导向 ECS（`Game.Core.Ecs`，archetype 列式存储 + unmanaged 组件 + chunk 迭代）、`SystemBase`+`SystemPipeline` 分组执行、`CommandBuffer` 帧末唯一结构化提交、`Game.Host` 宿主层（唯一 `using Godot` 处）、`ViewRegistry` 视图旁路、七条判定 J1~J7、§4.2 官方组件 v1 表、§6 一帧顺序、§9 性能四路线 + `IEcsBatchSolver` C++ 扩展契约；`IActor.Id: ActorId → ActorHandle` 记为**破坏性变更**（实现由 `Game.Host/Handles` 提供） | `docs/architecture/ECS.md`、`docs/architecture/ARCHITECTURE.md`、`docs/rules/03-abstract-first.md`、`docs/rules/06-extensibility.md`、`docs/rules/07-definition-of-done.md`、`config/architecture-rules.json`、`AGENTS.md` |
 
