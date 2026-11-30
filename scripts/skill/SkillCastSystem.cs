@@ -121,6 +121,18 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
                 continue;
             }
 
+            // ★ 通用冷却门控：冷却状态属于槽位（SkillLoadout），不是技能实现的私有事项。
+            //   任何技能（包括 NullSkill 占位）都不能绕过它 —— 否则 R 在冷却中会再放一次，
+            //   StartCooldown 把倒计时重置（T47）。
+            float remaining = loadout.CooldownRemaining(requested);
+            if (remaining > 0f)
+            {
+                state[i].LastFailure = SkillCastFailure.Cooldown;
+                state[i].RequestedSlot = requested;
+                RejectCount++;
+                continue;
+            }
+
             var aim = IntentRules.AimOrFallback(intent[i].AimX, intent[i].AimY, intent[i].AimZ);
             // 施放原点 = 施放者当前 Transform3.Position。
             // 以前这里恒为 (0,0,0)，所有子弹/特效都从世界原点出膛 —— 在原点附近看不出来，

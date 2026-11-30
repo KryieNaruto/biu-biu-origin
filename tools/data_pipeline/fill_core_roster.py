@@ -211,8 +211,10 @@ HERO_KITS = {
 # 五个人共用的非攻击槽（保持五槽技能结构与既有约定一致）
 COMMON_SLOTS = [
     ("Dash",      1001, 1.2, 8, "冲刺（Shift）"),
-    ("WeaponSwap", 1201, 0.0, 0, "切换武器（Q）"),
-    ("Interact",  1401, 0.0, 0, "交互（F）"),
+    # Q/F 是 kind=data 的占位技能：给 1s 冷却，按下后 HUD 才有可见倒计时（T47；
+    # 与 characters.xlsx 及 CharacterContentSet 内置镜像逐字段一致）。
+    ("WeaponSwap", 1201, 1.0, 0, "切换武器（Q）"),
+    ("Interact",  1401, 1.0, 0, "交互（F）"),
 ]
 SIGNATURE = {
     "test_hero_kit":           (1304, 12, 25, "角色独有技能（R）"),

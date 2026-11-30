@@ -5,6 +5,7 @@ using Game.Combat;
 using Game.Combat.Factory;
 using Game.Core;
 using Game.Core.Actors;
+using Game.Core.Content;
 using Game.Core.Ecs;
 using Game.Core.Handles;
 using Game.Core.Randomness;
@@ -125,6 +126,9 @@ public sealed class CharacterSession : IDisposable
     public IReadOnlyList<string> MissingRequiredSystems => _missingRequiredSystems;
 
     private DashSystem? _dashSystem;
+
+    /// <summary>法力回复（读数值包 ManaRegenPerSec 的唯一系统；无条件注册）。</summary>
+    private ManaRegenSystem? _manaRegen;
     private MoveAimSystem? _moveAim;
     private ScreenMoveIntentSystem? _screenMove;
     /// <summary>AI 移动：读 <c>AiTarget</c> 写 <c>MoveIntent</c>（与玩家共用 MoveAim/Movement 这条链）。</summary>
@@ -464,7 +468,7 @@ public sealed class CharacterSession : IDisposable
             new RepositoryPackageSlotResolver(_content.StatPacks),
             _spawnQueue,
             _intentSystem,
-            new ContentWeaponStatsSource(_content),
+            new ContentWeaponStatsSource(_content, _combatContent.Index),
             new ContentActorDecorSource(_content));
         pipeline.Add(_assemblySystem, CharacterSessionRail.Assembly);
 
@@ -573,6 +577,11 @@ public sealed class CharacterSession : IDisposable
         //    DashState，系统空转，行为与今天完全一致 —— 这就是规则7 的「新增一种能力不惊动其他变体」。
         _dashSystem = new DashSystem();
         pipeline.AddModule(CharacterModules.Dash, _dashSystem);
+
+        // ⑤e 法力回复：ManaRegenPerSec 的唯一读取方。资源回复是「所有角色」的事，
+        //     不挂 CharacterModules（数据里 regen=0 的角色本系统就是纯空转）。
+        _manaRegen = new ManaRegenSystem(_statReader);
+        pipeline.Add(_manaRegen, CharacterSessionRail.Fixed);
 
         // 表现层模块：宿主层按帧驱动，不在 ECS 管线里；按管线约定以「空模块」登记，
         // 这样下面的一致性检查就不需要维护一张「哪些模块允许没有系统」的白名单。
@@ -1573,8 +1582,13 @@ public sealed class CharacterSession : IDisposable
     private sealed class ContentWeaponStatsSource : IWeaponStatsSource
     {
         private readonly CharacterContentSet _content;
+        private readonly ContentIndex _combatIndex;
 
-        public ContentWeaponStatsSource(CharacterContentSet content) => _content = content;
+        public ContentWeaponStatsSource(CharacterContentSet content, ContentIndex combatIndex)
+        {
+            _content = content;
+            _combatIndex = combatIndex;
+        }
 
         public bool TryResolve(int definitionSlot, out WeaponStats stats)
         {
@@ -1606,6 +1620,23 @@ public sealed class CharacterSession : IDisposable
                 WeaponId = w.WeaponId,
             };
             return true;
+        }
+
+        /// <inheritdoc />
+        public int ContractSlotOf(int definitionSlot)
+        {
+            ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
+            if (definition is null)
+            {
+                return Game.Combat.WeaponState.NoContractSlot;
+            }
+            CharacterWeaponSpec? weapon = _content.WeaponOfActor(definition.Id);
+            if (weapon is null || string.IsNullOrEmpty(weapon.CombatWeaponId))
+            {
+                return Game.Combat.WeaponState.NoContractSlot;
+            }
+            int slot = _combatIndex.WeaponSlotOf(weapon.CombatWeaponId);
+            return slot == ContentIndex.NoneSlot ? Game.Combat.WeaponState.NoContractSlot : slot;
         }
     }
 

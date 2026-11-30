@@ -160,6 +160,8 @@ public partial class TrainingRoomScene : Node3D
     /// <summary>--click-probe：左键开火链路诊断（只读探针，不改玩法）。</summary>
     private bool _clickProbeRequested;
     private int _clickProbeFrames;
+    private int _clickProbeMaxPlayerBullets;
+    private bool _clickProbeFireRequestedSeen;
 
     /// <summary>--ghost-probe：验证「死弹回收 + 首帧位置正确」（弹道残影回归探针）。</summary>
     private bool _ghostProbeRequested;
@@ -186,6 +188,13 @@ public partial class TrainingRoomScene : Node3D
     private float _skillProbeSlot1Remain;
     private float _skillProbeSlot3Remain;
     private float _skillProbeSlot4Remain;
+    private System.Numerics.Vector3 _skillProbeStartPos2;
+    private float _skillProbeDashMoved2;
+    private float _skillProbeSlot4Remain2;
+    private bool _skillProbeRSignatureRejected;
+    private float _skillProbeManaAfterDash;
+    private float _skillProbeManaBeforeSecondDash;
+    private float _skillProbeSlot5Remain;
 
     /// <summary>自检倒计时（&gt; 0 表示还在等出生落地；0 = 还没排期；&lt; 0 = 已出过报告）。</summary>
     private int _selfCheckFrames = -1;
@@ -714,7 +723,25 @@ public partial class TrainingRoomScene : Node3D
                 weapon = "fireRequested=" + ws.FireRequested + " cd=" + ws.CooldownRemaining.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
             }
             GD.Print("[ClickProbe] f=", f, " isActionPressed=", pressed, " isActionHeld=", held,
-                " intent=", intent, " weapon=", weapon, " casts=", _character.CastCount);
+                " intent=", intent, " weapon=", weapon, " casts=", _character.CastCount,
+                " fireRequestedSeen=", _clickProbeFireRequestedSeen);
+        }
+
+        // 按住左键期间（f<=30）持续采样两个观测量：
+        // ① 玩家子弹数最大值 —— 0.5s 按住、手枪 0.15s 间隔应至少同时存在 2 颗；
+        // ② FireRequested 是否真的被武器门控读到（修复前永远 false）。
+        if (f <= 30)
+        {
+            int live = CountProjectileEntitiesOf(player);
+            if (live > _clickProbeMaxPlayerBullets)
+            {
+                _clickProbeMaxPlayerBullets = live;
+            }
+            if (_world.TryGet(player, out Game.Combat.WeaponState ws)
+                && ws.FireRequested)
+            {
+                _clickProbeFireRequestedSeen = true;
+            }
         }
 
         if (f == 30)
@@ -731,8 +758,13 @@ public partial class TrainingRoomScene : Node3D
         {
             int bullets = CountProjectileEntities();
             int bulletViews = CountProjectileViews();
+            bool ok = bullets > 0 && bulletViews > 0
+                && _clickProbeMaxPlayerBullets >= 2 && _clickProbeFireRequestedSeen;
             GD.Print("[ClickProbe] done bullets=", bullets, " bulletViews=", bulletViews,
-                " casts=", _character.CastCount, " ok=", bullets > 0 && bulletViews > 0);
+                " casts=", _character.CastCount,
+                " maxPlayerBullets=", _clickProbeMaxPlayerBullets,
+                " fireRequestedSeen=", _clickProbeFireRequestedSeen,
+                " ok=", ok);
             GD.Print("[Feedback] ", _character?.Feedback?.Summary ?? "none");
             _clickProbeRequested = false;
             GetTree().Quit();
@@ -990,35 +1022,118 @@ public partial class TrainingRoomScene : Node3D
             _skillProbeSlot4Remain = HudRemaining(3);
         }
 
+        // 冷却中再按 R：必须被拒绝（LastFailure = Cooldown），冷却计时器不能被重置。
         if (f == 40)
         {
-            InjectKey(Godot.Key.Q, pressed: true);
+            InjectKey(Godot.Key.R, pressed: true);
         }
 
         if (f == 42)
         {
-            InjectKey(Godot.Key.Q, pressed: false);
+            InjectKey(Godot.Key.R, pressed: false);
+        }
+
+        if (f == 41)
+        {
+            if (world.TryGet(character.Player, out Game.Actor.SkillState ss)
+                && ss.RequestedSlot == Game.Core.SkillSlot.Signature
+                && ss.LastFailure == Game.Core.SkillCastFailure.Cooldown)
+            {
+                _skillProbeRSignatureRejected = true;
+            }
         }
 
         if (f == 50)
         {
+            _skillProbeSlot4Remain2 = HudRemaining(3);
+        }
+
+        // 法力基线取在两次 R 都结束、且没有新技能消耗之后：f==20 的 R 会扣 25 点，
+        // 若在 f==12 取基线，差值里会混进 R 的消耗（实测 -20.60）。
+        if (f == 60)
+        {
+            _skillProbeManaAfterDash = character.Hud.Mana.Value;
+        }
+
+        if (f == 78)
+        {
+            _skillProbeManaBeforeSecondDash = character.Hud.Mana.Value;
+        }
+
+        if (f == 80)
+        {
+            _skillProbeStartPos2 = character.PlayerPosition();
+            InjectKey(Godot.Key.Shift, pressed: true);
+        }
+
+        if (f == 82)
+        {
+            InjectKey(Godot.Key.Shift, pressed: false);
+        }
+
+        if (f == 95)
+        {
+            _skillProbeDashMoved2 = System.Numerics.Vector3.Distance(character.PlayerPosition(), _skillProbeStartPos2);
+        }
+
+        if (f == 110)
+        {
+            InjectKey(Godot.Key.Q, pressed: true);
+        }
+
+        if (f == 112)
+        {
+            InjectKey(Godot.Key.Q, pressed: false);
+        }
+
+        if (f == 122)
+        {
             _skillProbeSlot3Remain = HudRemaining(2);
         }
 
-        if (f >= 60)
+        if (f == 130)
+        {
+            InjectKey(Godot.Key.F, pressed: true);
+        }
+
+        if (f == 132)
+        {
+            InjectKey(Godot.Key.F, pressed: false);
+        }
+
+        if (f == 142)
+        {
+            _skillProbeSlot5Remain = HudRemaining(4);
+        }
+
+        if (f >= 150)
         {
             bool slot1Has = HudHas(0);
             bool slot4Has = HudHas(3);
-            bool ok = _skillProbeDashMoved > 0.3f
+            float manaRegen = _skillProbeManaBeforeSecondDash - _skillProbeManaAfterDash;
+            // 阈值 0.3 / 0.1 为探针判据（位移下限 / 冷却计时器必须缩短的下限），非玩法数值。
+            bool ok = _skillProbeDashMoved > 0.3f // arch-ok: 探针判定阈值
                 && _skillProbeDashSeen
                 && slot1Has && _skillProbeSlot1Remain > 0f
-                && slot4Has && _skillProbeSlot4Remain > 0f;
+                && _skillProbeDashMoved2 > 0.3f // arch-ok: 探针判定阈值
+                && slot4Has && _skillProbeSlot4Remain > 0f
+                && _skillProbeRSignatureRejected
+                && _skillProbeSlot4Remain2 < _skillProbeSlot4Remain - 0.1f // arch-ok: 探针判定阈值
+                && _skillProbeSlot3Remain > 0f
+                && _skillProbeSlot5Remain > 0f
+                && manaRegen > 0f;
 
             GD.Print("[SkillProbe] dashMoved=", _skillProbeDashMoved.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
                 " dashStateSeen=", _skillProbeDashSeen,
+                " dashMoved2=", _skillProbeDashMoved2.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
                 " slot1[", DescribeHudSlot(0), "]",
                 " slot3[", DescribeHudSlot(2), "]",
                 " slot4[", DescribeHudSlot(3), "]",
+                " slot5[", DescribeHudSlot(4), "]",
+                " rRejected=", _skillProbeRSignatureRejected,
+                " rRemain1=", _skillProbeSlot4Remain.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+                " rRemain2=", _skillProbeSlot4Remain2.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+                " manaRegen=", manaRegen.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
                 " frames=", _skillProbeFrames,
                 " ok=", ok);
             _skillProbeRequested = false;
@@ -1213,7 +1328,7 @@ public partial class TrainingRoomScene : Node3D
             // ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
             // 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
             float tickDelta = _smoothProbeRequested ? 1f / 144f
-                : _ghostProbeRequested || _skillProbeRequested ? 1f / 60f
+                : _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested ? 1f / 60f
                 : (float)delta;
             _character.Tick(tickDelta);
         }

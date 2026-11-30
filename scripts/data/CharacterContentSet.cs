@@ -1039,9 +1039,10 @@ public sealed class CharacterContentSet
         {
             (SkillSlot.Dash, 1001, 1.2f, 8f),
             (SkillSlot.PrimaryAttack, 1101, 0.15f, 0f),
-            (SkillSlot.WeaponSwap, 1201, 0f, 0f),
+            // Q/F 占位技能给 1s 冷却，让按下后 HUD 有可见倒计时（T47；与 characters.xlsx 逐字段同步）。
+            (SkillSlot.WeaponSwap, 1201, 1f, 0f),
             (SkillSlot.Signature, 1301, 6f, 25f),
-            (SkillSlot.Interact, 1401, 0f, 0f),
+            (SkillSlot.Interact, 1401, 1f, 0f),
         });
         RegisterLoadout("goblin_kit", new (SkillSlot, int, float, float)[]
         {
@@ -1060,9 +1061,9 @@ public sealed class CharacterContentSet
         {
             (SkillSlot.Dash, 1001, 1.0f, 8f),
             (SkillSlot.PrimaryAttack, 1105, 0.16f, 0f),
-            (SkillSlot.WeaponSwap, 1201, 0f, 0f),
+            (SkillSlot.WeaponSwap, 1201, 1f, 0f),
             (SkillSlot.Signature, 1303, 8f, 40f),
-            (SkillSlot.Interact, 1401, 0f, 0f),
+            (SkillSlot.Interact, 1401, 1f, 0f),
         });
 
         Definitions.Register(new ActorDefinition("player_hero", "actor.player_hero",
@@ -1449,13 +1450,14 @@ public sealed class CharacterContentSet
             new CharacterSkillSpec(attackSkillId, CharacterSkillSpec.KindFireProjectile,
                 weapon.Id, projectileId,
                 weapon.ShotCooldown, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
+            // Q/F 占位技能给 1s 冷却，让按下后 HUD 有可见倒计时（T47；与 characters.xlsx 逐字段同步）。
             new CharacterSkillSpec(1201, CharacterSkillSpec.KindData, string.Empty, "skill_1201",
-                0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
+                1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
             new CharacterSkillSpec(signatureSkillId, CharacterSkillSpec.KindData,
                 string.Empty, string.Concat("skill_", signatureSkillId.ToString()),
                 signatureCooldown, signatureMana, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
             new CharacterSkillSpec(1401, CharacterSkillSpec.KindData, string.Empty, "skill_1401",
-                0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
+                1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
         };
 
         // ① 技能行按 SkillId 进字典（宿主 ISkillFactory 的输入，数据层的对外契约），

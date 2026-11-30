@@ -83,6 +83,8 @@ public static class CombatPipelinePlan
         typeof(LifespanSystem),
         // 回收：临时物件（子弹 / 特效）判死后真正离开世界 —— 缺了它，死弹实体与视图永久滞留（弹道残影）。
         typeof(TransientReclaimSystem),
+        // 法力回复：所有角色共用（数据里 regen=0 时纯空转）。
+        typeof(Game.Actor.ManaRegenSystem),
     };
 
     /// <summary>某类型是否属于 Fire 模块（用例与调试面板用）。</summary>
