@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v58  最后更新: 2026-11-30（**§34 开火链路收敛**：新增 `WeaponTriggerSystem`，把 `Trigger/FireDelay/ChargeTime` 从仅测试路径接回正式管线——写 `WeaponState.FireRequested`，由 `SkillCastSystem` 翻译成主槽施放；Auto 按住连发 / Semi 边沿单发 / Charge 松手发射生效；build 0/0、test 602/602、守卫 errors=0、`fireProbe ok=True`）
+> 状态: v59  最后更新: 2026-11-30（**§35 死路清理 T20**：删除 `WeaponFireSystem` / `CastSystem` / `CastQueue` / `PrimaryAttackModule` / `CastState` 与对应测试；`CastRequest` 与 `ForgeValueWorld` 迁出为独立文件；运行期开火只剩 §34 一条链路。build 0/0、test 593/593、守卫 errors=0、`fireProbe ok=True`）
+> 上一版: v58  最后更新: 2026-11-30（**§34 开火链路收敛**：新增 `WeaponTriggerSystem`，把 `Trigger/FireDelay/ChargeTime` 从仅测试路径接回正式管线——写 `WeaponState.FireRequested`，由 `SkillCastSystem` 翻译成主槽施放；Auto 按住连发 / Semi 边沿单发 / Charge 松手发射生效；build 0/0、test 602/602、守卫 errors=0、`fireProbe ok=True`）
 > 上一版: v57  最后更新: 2026-11-30（**§14.12.4 占位白模 = 箭头（第二轮）**：人验反馈「人物还是椭圆的」→ 玩家样式的注册键改为 `_assembly.DefinitionSlot`（与 `ViewAppearance.VisualSlotIndex` 同源，修掉潜在匹配缺陷），`BuildViewStyle` 的玩家形状改为 `Arrow`；默认形状仍 `Capsule`（子弹/特效不变）；灰盒自检口径 `arrowViews == ExpectedActors`（玩家 + 4 怪 = 5））
 > 上一版: v56  最后更新: 2026-11-30（**§33.9 正式入口 T17**：`project.godot` 设 `run/main_scene=res://scenes/main/DungeonGame.tscn`，F5 直接进正式场景；不带场景参数 headless 仍出 `[DungeonGame] hero=True cells=11110 viewCells=11110`。§33.10 登记剩余债务：Props 未实体化 / 碰撞不看半径 / 子弹不撞墙 / 换图保留运行期状态）
 > 上一版: v55  最后更新: 2026-11-30（**§33.8 战斗接缝 T16**：`SkillCastSystem` 的施放原点由恒 `(0,0,0)` 改为施放者 `Transform3.Position`；宿主每帧把光标世界点写进 `AimTarget`。`--fire-probe` 实测 `bullets=2 maxY=0.000 minOriginDist=440.232 ok=True`；新增 2 例原点单测，全量 597/597）
@@ -68,6 +69,7 @@
 
 | 项目 | 内容 |
 |---|---|
+| 2026-11-30 | v59 | **死路清理：删掉「武器自己开火」的第二条链路（§35，T20）** | T19 把节奏接回技能路径后，`WeaponFireSystem` / `CastSystem` / `CastQueue` / `PrimaryAttackModule` / `CastState` 在运行期已无构造点，仅测试或彼此引用。① 删除 5 个类型与 `WeaponFireSystemTests`（7 例）；`CastRequest` 迁到 `scripts/combat/CastRequest.cs`（工厂 API 入参，去掉无用的 `Toward`），`ForgeValueWorld` 从 `CastSystem.cs` 迁到 `scripts/combat/ForgeValueWorld.cs`（`ContentSpawner` / `WeaponValues` / `FireProjectileSkill` 仍在用）；② `CombatFactoryTests` 删除 2 个 CastSystem 用例、Rig 去掉队列；`ContentPlayLoopTests` 改为直调 `EcsObjectFactory.TryCast`；③ 文档中「已删除系统仍是现行链路」的表述改为 `WeaponTriggerSystem`，历史设计段（§17.4/§17.5/§26.4/§26.5）加注「T20 更新」。实测 build 0/0、test **593/593**、守卫 errors=0、`fireProbe ok=True casts=2`；代码检索死类型仅剩 2 处历史说明注释。 | `scripts/combat/CastSystem.cs`、`CastQueue.cs`、`WeaponFireSystem.cs`、`scripts/skill/PrimaryAttackModule.cs`、`scripts/combat/CombatComponents.cs`、`scripts/combat/CastRequest.cs`、`scripts/combat/ForgeValueWorld.cs`、`scripts/combat/ForgeRules.cs`、`scripts/combat/WeaponValues.cs`、`scripts/combat/Factory/{CapabilitySets,IObjectFactory}.cs`、`scripts/skill/WeaponTriggerSystem.cs`、`tests/Combat/WeaponFireSystemTests.cs`、`tests/Content/{Factory/CombatFactoryTests,Data/ContentPlayLoopTests}.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v58 | **开火链路收敛：Trigger/FireDelay/ChargeTime 接回技能路径（§34，T19）** | 用户问「开火是人物动作，触发 weapon 的开火实现，现在是这个流程嘛？」——查证：正式场景只走技能路径，武器三列只有仅测试使用的 `WeaponFireSystem` 在读。① 新增 `WeaponTriggerSystem`（Update、`[UpdateBefore(SkillCastSystem)]`、模块 `fire_primary`）：读 `WeaponContract` + `WeaponState`/`ActorIntent`，经 `WeaponFireRules.Evaluate` 写 `WeaponState.FireRequested`，并成为冷却/蓄力/弹药的唯一写入方；② `SkillCastSystem` 在授权时把主槽并入本帧 pressed；③ `CombatPipelinePlan.FireModuleSystems` 登记新系统（六个缺一不可），无内容源时与 `ProjectileMotionSystem` 同列缺件；④ 明确不做：Burst 仍单发（表无列）、Hold 无持续结算。实测 build 0/0、test **602/602**（新增 5 例）、守卫 errors=0、`fireProbe ok=True casts=2`。 | `scripts/skill/WeaponTriggerSystem.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/combat/CombatComponents.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/host/CharacterSession.cs`、`tests/Combat/WeaponTriggerSystemTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 工程名 | BiuBiuOrigin（`config/name="BiuBiuOrigin"`，C# 程序集 `BiuBiuOrigin`） |
 | 引擎 | Godot **4.7.2-stable mono**，.NET SDK **10**，`net10.0` |
@@ -1620,7 +1622,7 @@ public static class CapabilitySets
 | `Presence` | `Transform3`、`Team`、`View`、`ViewAppearance` | 位置是唯一真值（ECS.md §4.2）；`Team` 缺 → `HitDetectionSystem` 的 `Query<Hurtbox,Team,Transform3>` 看不见它、敌我判定无从谈起；`View`+`ViewAppearance` 必须成对（§17.11 的历史事故：只有其中一个 = 实体静默隐身）。**`Scale` 在 `Transform3` 里必须显式写 `Vector3.One`**（default 是 0 ⇒ 消失） |
 | `Mover` | `Velocity`、`MoveIntent` | 缺 → 所有推进系统查不到它，实体「站着不动」且不报错。**`MoveIntent` 同属移动栈**：意图是输入（WASD/AI 写），速度是结果（移动系统写），只给其一等于「有结果没输入」或「有输入没落点」（实现时实测缺 `MoveIntent` 会让玩家按键无效） |
 | `Aimer` | `AimTarget` | 缺 → `AimAtCursorSystem`/AI 没有落点，射击方向只剩 `ActorIntent.AimX/Y/Z` 一条来源（今天正是这个分叉） |
-| `Firers` | `WeaponState` | `WeaponState` 是冷却/弹药/蓄力的唯一宿主；缺 → `WeaponFireSystem` 的 `Query<WeaponState, ...>` 看不见它，「枪在手但永远不开火」。**它定义在 `scripts/actor/`、消费在 `scripts/combat/`**，方向合法（只向下依赖）；本表因此必须放在 `Game.Combat.Factory`（不能放 `Game.Core`，否则 `Game.Core → Game.Actor` 反向依赖会被 `LayerDependencyTests` 判红） |
+| `Firers` | `WeaponState` | `WeaponState` 是冷却/弹药/蓄力的唯一宿主；缺 → `WeaponTriggerSystem` 的 `Query<WeaponState, ActorIntent>` 看不见它，「枪在手但永远不开火」。**它定义在 `scripts/actor/`、消费在 `scripts/combat/`**，方向合法（只向下依赖）；本表因此必须放在 `Game.Combat.Factory`（不能放 `Game.Core`，否则 `Game.Core → Game.Actor` 反向依赖会被 `LayerDependencyTests` 判红） |
 | `MuzzleLaunch` | `MuzzleLaunch`（新组件，§26.2.4） | 缺 → 枪口偏移/散布只能局部从 `AimOffset`/`SpreadDegrees` 现算，`SpreadDeg` 成为死列（§3.4-C） |
 | `ProjectileMotion` | `ProjectileMotion`（新组件，§26.2.4） | 缺 → 「飞」无从谈起；今天它被塞进 `ProjectileState` 的 6 个字段里，与「命中快照」抢同一个组件 |
 | `OutgoingDamage` | `DamageProfile`（新组件，§26.2.4） | 缺 → 命中时拿不到「开火那一刻」的伤害/暴击/类型快照，会退化成命中时再查武器（飞行期间换武器/加 Buff 会污染已飞出的子弹） |
@@ -1628,7 +1630,7 @@ public static class CapabilitySets
 | `Health` | `Health`（官方）、`DeathState`（新组件，§26.2.4） | `Health` 已有 `IsDead`，但**死亡原因/死亡帧**无处记（击杀统计、死亡动画、复活都需要）；把 `IsDead` 迁到 `DeathState` 后 `Health` 只留「当前/上限」 |
 | `Hurtbox` | `Hurtbox` | 有形状 ≠ 能挨打：场景物、子弹今天都挂了 `Hurtbox`，于是命中检测把它们也当目标 |
 | `Affiliation` | `Team`、`StatLayerSlots`、`Mana` | 阵营与数值包槽位是「我属于谁、我的数值从哪来」，缺 → 数值读取退化成硬编码。**`Mana` 跟着它走**：法力是「角色这条数据行的资源」，技能门控要读它 |
-| `IntentDriven` | `ActorIntent` | 缺 → 输入/AI 的意图写不进去，`WeaponFireSystem` 的 `With<ActorIntent>` 直接把它排除 |
+| `IntentDriven` | `ActorIntent` | 缺 → 输入/AI 的意图写不进去，`WeaponTriggerSystem` 的 `Query<WeaponState, ActorIntent>` 直接把它排除 |
 | `SkillCaster` | `SkillState`、`ActorIdentity`、`ActorTag` | 缺 → `SkillCastSystem` 不可见，五槽冷却不成立。`ActorIdentity` 回答「我是哪一行角色」，`ActorTag` 回答「我是哪个变体」（HUD 小字 / 批量回收 / 夺舍归组） |
 | `Feedback` | `View`、`ViewAppearance`（与 `Presence` 同一对，幂等并集） | 表现层只租不解释；成对缺失 = 隐身 |
 | `Effect` | `Lifetime`、`View`、`ViewAppearance` | 特效 = 「活一段时间的可见物」，形状/伤害/受击一律**不带** |
@@ -1993,6 +1995,8 @@ Update           FiringSystem        （原 WeaponFireSystem 的更名：只读 
                  FeedbackSystem      （原 ImpactEventSystem：读 DeathState/Flash 出发事件与特效）
 ```
 
+> **T20 更新（2026-11-30）**：`CastSystem` / `CastQueue` / `WeaponFireSystem` 已删除，运行期开火只有一条链路（`ActorIntent → WeaponTriggerSystem → SkillCastSystem → FireProjectileSkill`，见 §34/§35）。下面的流程图保留为当时的设计记录。
+
 顺序纪律：**伤害结算必须在命中检测之后、生命周期销毁之前**；`IncomingDamageSystem` 在命中检测**之前**
 推进一步（否则「这一帧的无敌帧」到底算不算，会随系统顺序漂移）。
 
@@ -2009,7 +2013,7 @@ Update           FiringSystem        （原 WeaponFireSystem 的更名：只读 
 | `Hurtbox` | **保留，瘦身为「纯几何」** | 只留 `Radius/Height`（`Height=0` 表示纯球体）。`InvulnerableRemaining/FlashRemaining/KnockbackResistance` **迁进 `IncomingDamage`**；语义从「有 Hurtbox 就能挨打」改为「有 Hurtbox 才有形状」，**能不能挨打由 `IncomingDamage` 的存在表达**（于是子弹/场景物不再被命中检测当成目标） |
 | `Health` | **保留，只留 `Current/Max`** | `IsDead` 迁进 `DeathState`（死亡原因/步数无处安放，且 `IsDead` 会被「过期销毁」误用） |
 | `Lifetime`（官方） | **保留但只给「非游戏物件」用**（视图壳、调试实体）；游戏实体统一用 `Lifespan` | 今天 `ProjectileSystem` 与 `LifetimeSystem` **抢同一颗子弹**的寿命字段（注释里写明了这条坑）。`Lifespan` 让「谁递减」唯一 |
-| `WeaponFireSystem` / `WeaponFireRules` / `WeaponValues` | **保留并改名** → `FiringSystem` | 逻辑不变（触发方式/冷却/蓄力），只把枪口偏移与散布从「局部现算」改为读 `MuzzleLaunch` |
+| `WeaponFireSystem` / `WeaponFireRules` / `WeaponValues` | **保留并改名** → `FiringSystem`（T20 落地时改为：`WeaponFireSystem` 删除；`WeaponFireRules` / `WeaponValues` 保留并接入 `WeaponTriggerSystem`） | 逻辑不变（触发方式/冷却/蓄力），只把枪口偏移与散布从「局部现算」改为读 `MuzzleLaunch` |
 
 **内容槽位怎么办（`ContentSlot`）**：`ProjectileState.ContractSlot/ArchetypeDefId`、`WeaponState.ContractSlot/ArchetypeDefId`
 这 4 个 int 统一迁到一个窄组件：
@@ -4029,12 +4033,16 @@ ContentBinder 摊平成扁平 int[]/float[]   ─┘        float[] weights, int
 
 | 设计点（用户需求③「工厂必须高性能，用对象池减少 GC」） | 落点 |
 |---|---|
-| 稳态**零托管分配** | `ForgeRules` 纯函数只吃 `ReadOnlySpan`；`CastSystem` 的暂存/环形缓冲**构造期一次预分配**；用例断言 1000 次迭代 `GC.GetAllocatedBytesForCurrentThread()` 增量为 **0** |
-| 「对象池」在本层指**结构化缓冲池 + ECS 原型列式** | ECS 实体本身不是 Node，创建走 `World.Create`（chunk 复用）；`CastQueue` / `LastProjectiles` 定长环形缓冲；`ContentSpawner` 的**三张预建组件表**随实体复用，不每发子弹重新拼结构。真正的 Node 侧 GC 在宿主层 `ViewRegistry`（另一任务） |
+| 稳态**零托管分配** | `ForgeRules` 纯函数只吃 `ReadOnlySpan`；`WeaponTriggerSystem` 用 `ISpanAction` 逐 chunk 处理、只写 `WeaponState`；用例断言 1000 次迭代 `GC.GetAllocatedBytesForCurrentThread()` 增量为 **0** |
+| 「对象池」在本层指**结构化缓冲池 + ECS 原型列式** | ECS 实体本身不是 Node，创建走 `World.Create`（chunk 复用）；`EcsObjectFactory` / `ContentSpawner` 的**预建组件表**随实体复用，不每发子弹重新拼结构。真正的 Node 侧 GC 在宿主层 `ViewRegistry`（另一任务） |
 | 字符串不进热路径 | 所有 `id → int` 在装配期解析：`ObjectArchetype.IdHash`（FNV-1a32）、`ContentIndex` 槽位号、`ContentRef.DefId`；热路径只有数组下标 |
 | 每个实体一份"寄存器" | `ContentRegistry` 按「簇 + 槽位名」编址（如 `weapon.slot.primary`），`TryBind` 装默认件，`ResolveWithRegister` 开炉覆盖，`Purge(generation)` 整代回收回**不可变的 `InitialDefId`** |
 
-### 17.5 一帧内的铸造顺序（怎么接进 §6 / §13.2 的七阶段）
+### 17.5 一帧内的铸造顺序
+
+> **T20 更新（2026-11-30）**：`CastSystem` / `CastQueue` / `WeaponFireSystem` 已删除，运行期开火只有一条链路（`ActorIntent → WeaponTriggerSystem → SkillCastSystem → FireProjectileSkill`，见 §34/§35）。下面的流程图保留为当时的设计记录。
+
+（怎么接进 §6 / §13.2 的七阶段）
 
 ```text
 PreUpdate   CastSystem      消费 CastQueue → ValueContext → Resolve/Forge → EcsObjectFactory.TryCast
@@ -4076,7 +4084,7 @@ data/excel/
   `StatPacks` 唯一性、**同簇能力位一致**（防"熔炉把子弹换成枪"）、`ClusterWeight>0`、
   **外观包必填 + 外键闭合 + `ModelPath` 磁盘存在性**（§17.10）；
 - **闭环证明**：`ContentBinderTests` / `ValueRefParserTests` / `ContentPlayLoopTests` 直接用**零第三方包**的
-  `XlsxReader` 读**真 xlsx** → 绑定 → 真 `CastSystem` 铸造成实体，验证"武器射出怪物""子弹到期生成子弹"
+  `XlsxReader` 读**真 xlsx** → 绑定 → 真 `EcsObjectFactory` 铸造成实体，验证"武器射出怪物""子弹到期生成子弹"
   "子弹变成怪物""改 `BaseDamage`/`ClusterWeight` 后运行期行为随之改变"。**运行期代码不读 xlsx**（§4.8 不变）。
 
 ### 17.7 边界与明确不做（本轮）
@@ -7034,3 +7042,37 @@ ActorIntent(PressedMask/HeldMask)
 
 - **T20**：删除 `WeaponFireSystem`（职责已被本系统取代）与 `PrimaryAttackModule`（未注入必需内容源，一调用就抛）；`CastSystem/CastQueue` 目前只被用例使用，需收敛为「工厂等价性 API」或改用例直调 `EcsObjectFactory`。
 - **数据双源**：`FireInterval`（combat.xlsx）与 `SkillLoads.CooldownSeconds`（characters.xlsx）都在门控射速，长期应收敛到一处。
+
+
+## 35. 死路清理：删掉「武器自己开火」的第二条链路（2026-11-30 落地，T20）
+
+### 35.1 删了什么（运行期 0 构造点）
+
+| 删除项 | 依据 |
+|---|---|
+| `scripts/combat/WeaponFireSystem.cs` | 触发节奏已由 `WeaponTriggerSystem`（§34）承担；`new WeaponFireSystem` 只在测试里出现 |
+| `scripts/combat/CastSystem.cs` | 队列消费者（PreUpdate）；`new CastSystem` 只在测试里出现 |
+| `scripts/combat/CastQueue.cs`（类） | 仅 `CastSystem` / `WeaponFireSystem` / 测试使用；`CastRequest` 值载荷迁出 |
+| `scripts/skill/PrimaryAttackModule.cs` | 运行期无调用点，且 `CreateSkill()` 不注入必需的内容源，一调用就抛 |
+| `CastState` 组件（`CombatComponents.cs`） | `CastSystem` 的诊断输出；删除后无写入方、无读取方 |
+| `tests/Combat/WeaponFireSystemTests.cs`（7 例） | 被 `WeaponTriggerSystemTests` 取代 |
+| `CombatFactoryTests` 的 2 个 CastSystem 用例 | 队列语义随 `CastQueue` 消失；工厂等价性仍由 `Factory_*` 用例覆盖 |
+
+### 35.2 保留了什么
+
+- `CastRequest` → `scripts/combat/CastRequest.cs`：`EcsObjectFactory.TryCast` 的入参（同步消费，不再需要队列）；删掉唯一调用方已消失的 `Toward(...)`。
+- `ForgeValueWorld` → `scripts/combat/ForgeValueWorld.cs`：原定义在 `CastSystem.cs` 里，被 `ContentSpawner` / `WeaponValues` / `FireProjectileSkill` 使用；删除 `CastSystem` 时必须迁出，否则主工程编译失败（本轮验证实际抓到）。
+- `EcsObjectFactory` / `ContentSpawner` / `CapabilityAssembler`：子弹到期派生（`ProjectileMotionSystem`）仍在走。
+- `WeaponFireRules` / `WeaponValues`：纯规则，`WeaponTriggerSystem` 在用。
+- `CombatFactoryTests` 的 `Factory_*` 与 `ContentPlayLoopTests`：直接调 `EcsObjectFactory.TryCast`，继续钉住「真表 → 实体组件集合」的等价性。
+
+### 35.3 验证
+
+- `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **593/593**（比 T19 的 602 少 9：删除 7 + 2 个不再适用的用例）；架构守卫 `errors=0`。
+- Godot headless `-- --fire-probe`：`fireProbe bullets=2 maxY=0.000 minOriginDist=437.735 casts=2 ok=True`，退出码 0。
+- 代码检索 `CastSystem|CastQueue|WeaponFireSystem|PrimaryAttackModule|CastState`：`scripts/` 与 `tests/` 只剩两处**历史说明注释**（`CastRequest.cs` / `ForgeValueWorld.cs` 文件头），无任何活引用。
+
+### 35.4 边界
+
+- `CastRequest` 仍保留 `RecipeTagIndex` 等熔炉字段；当前运行期开火路径（`FireProjectileSkill`）不填它们，只有工厂用例与到期派生使用。这是内容层能力，不属于死路。
+- 历史设计段（§17.4 / §17.5 / §26.4 / §26.5）保留原文并加注「T20 更新」，不把历史记录改写成今天的样子。

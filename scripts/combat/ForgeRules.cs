@@ -100,7 +100,7 @@ public readonly struct ForgeResult
 /// <b>为什么熔炉必须是纯函数而不是系统</b>：
 /// </para>
 /// <list type="bullet">
-/// <item>它要被三个地方复用：<see cref="CastSystem"/> 开火时选武器、子弹到期时选下一段子弹、测试直接钉规则；</item>
+/// <item>它要被三个地方复用：<c>EcsObjectFactory</c> 开火选物时、子弹到期时选下一段子弹、测试直接钉规则；</item>
 /// <item>纯函数没有字段 → 不会被"上一次的残留状态"污染 → 同一帧同一输入永远同一输出（回放对得上）；</item>
 /// <item>规则里<b>不出现任何具体 tag</b>：配方是 <c>ulong</c>，候选是位掩码，命中判定只有一次按位与（规则7：
 /// 新增一种 tag / 一种配方 = 改数据，改 0 个文件）。</item>
@@ -130,7 +130,7 @@ public static class ForgeRules
     /// <param name="recipeTag">配方：8 字符 tag 编码成的 64 位整数（编码方式由数据层决定，这里只认 ulong）。</param>
     /// <param name="candidates">候选（扁平数组的一段，调用方用 <c>ReadOnlySpan</c> 给出，**不复制**）。</param>
     /// <param name="ctx">求值环境（随机源从它取；同 seed 同结果）。</param>
-    /// <param name="result">判定结果（含 Perf 命中率，调用方写进 <see cref="CastState.LastPerf"/>）。</param>
+    /// <param name="result">判定结果（含 Perf 命中率，调用方自行决定写到哪）。</param>
     /// <returns>选中的 def 槽位号；没选中返回 <see cref="NoneDefId"/>。</returns>
     public static int Evaluate(ulong recipeTag, ReadOnlySpan<ForgeCandidate> candidates, in ValueContext ctx, out ForgeResult result)
     {

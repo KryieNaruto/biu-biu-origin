@@ -14,7 +14,7 @@ namespace BiuBiuOrigin.Tests.Content.Data;
 
 /// <summary>
 /// <b>端到端回归</b>：真实 <c>combat.xlsx</c> → <see cref="ContentBinder"/> → <see cref="ContentIndex"/>
-/// → <see cref="CastSystem"/> / <see cref="ContentSpawner"/> → 世界里的实体组件集合。
+/// → <see cref="EcsObjectFactory"/> / <see cref="ContentSpawner"/> → 世界里的实体组件集合。
 /// <para>
 /// <b>为什么要跨层跑这一条</b>：用户的核心需求是「高自由度拼装」——
 /// <i>子弹可能是怪物、武器射出怪物、武器具有子弹属性、子弹具有武器属性</i>。
@@ -38,7 +38,7 @@ public sealed class ContentPlayLoopTests
     /// <b>组合闭环 ①：武器射出怪物</b>。
     /// <para>
     /// <c>orb_501</c> 的 <c>Delivery = SpawnActor</c> 且 <c>ActorRef = slime_401</c>。用真表绑出来的内容集
-    /// 驱动 <see cref="CastSystem"/>，产出的实体必须是<b>角色</b>（有 <see cref="Hurtbox"/>、无
+    /// 驱动 <see cref="EcsObjectFactory"/>，产出的实体必须是<b>角色</b>（有 <see cref="Hurtbox"/>、无
     /// <see cref="ProjectileState"/>），而不是一颗子弹。
     /// </para>
     /// <para>
@@ -231,8 +231,6 @@ public sealed class ContentPlayLoopTests
         public ContentIndex Index = null!;
         public ContentRegistry Registry = null!;
         public EcsObjectFactory Factory = null!;
-        public CastQueue Queue = null!;
-        public CastSystem Cast = null!;
     }
 
     /// <summary>用真表构造内容集：读 combat.xlsx 五张表 → 绑定器 → 运行时内容集。</summary>
@@ -314,24 +312,19 @@ public sealed class ContentPlayLoopTests
         throw new InvalidOperationException("找不到 data/excel/combat.xlsx —— 测试需从仓库根运行。");
     }
 
-    /// <summary>把内容集接成一套可铸造的世界：世界 + 寄存器 + 工厂 + 队列 + CastSystem。</summary>
+    /// <summary>把内容集接成一套可铸造的世界：世界 + 寄存器 + 工厂。</summary>
     private static Rig BuildRig(ContentSet set)
     {
         var world = new World(chunkCapacity: 64);
         var registry = new ContentRegistry(set.Index);
         var spawner = new ContentSpawner(world, set.Index, Random);
         var factory = new EcsObjectFactory(spawner, set.Index, registry, Random);
-        var queue = new CastQueue(16);
 
-        // 声明一个主武器槽位并绑到表里的第一把武器：CastSystem 需要一个"默认武器"才能处理
+        // 声明一个主武器槽位并绑到表里的第一把武器：工厂需要一个"默认武器"才能处理
         // 未指定 WeaponSlotId 的请求。
         int firstWeapon = set.Index.WeaponSlotOf("orb_501");
         registry.DeclareSlot("slot.primary", clusterSlot: ObjectArchetype.NoCluster,
             defSpace: ContentSpace.Weapon, defaultDefId: firstWeapon);
-
-        var cast = new CastSystem(
-            set.Index, registry, queue, factory, Random,
-            defaultWeaponSlotId: firstWeapon);
 
         return new Rig
         {
@@ -339,8 +332,6 @@ public sealed class ContentPlayLoopTests
             Index = set.Index,
             Registry = registry,
             Factory = factory,
-            Queue = queue,
-            Cast = cast,
         };
     }
 

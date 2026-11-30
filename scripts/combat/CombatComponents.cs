@@ -14,8 +14,7 @@ namespace Game.Combat;
 //     · 受击状态 → IncomingDamage、生死 → DeathState（Components/DamageComponents.cs）
 //     · 寿命 → Lifespan、内容槽位 → ContentSlot、产出记录 → SpawnTrace（Components/SpawnComponents.cs）
 //     · 枪口 → MuzzleLaunch（Components/LaunchComponents.cs）
-//   保留在这里的只有「武器运行时」（WeaponState）、「铸造诊断」（CastState）与
-//   「命中记录 / 命中缓冲」两类**纯值类型**。
+//   保留在这里的只有「武器运行时」（WeaponState）与「命中记录 / 命中缓冲」两类**纯值类型**。
 
 /// <summary>
 /// 武器状态：实体身上「当前生效的那份武器契约」+ 冷却/蓄力/弹药这些每帧会变的数。
@@ -70,35 +69,6 @@ public struct WeaponState
     /// 与技能的冷却/法力是两件事；写的人只有一个（WeaponTriggerSystem），读的人只有一个（SkillCastSystem）。</para>
     /// </summary>
     public bool FireRequested;
-}
-
-/// <summary>
-/// 铸造诊断向量：最近一次「熔炉选物」的结果快照。
-/// <para>
-/// <b>为什么诊断要作为组件存在、而不是打日志</b>：HUD 要显示「这枪现在装的是什么、命中率多少」，
-/// 调试面板要回放「这一枪为什么选了这个配方」。把它做成组件后，
-/// 表现层用 <c>Query&lt;CastState&gt;</c> 一次读全，逻辑层不需要任何回调或事件订阅（零分配，J3）。
-/// </para>
-/// </summary>
-public struct CastState
-{
-    /// <summary>「没有命中配方」哨兵（用 -1 而不是 0，因为 0 是合法的第一个 tag 下标）。</summary>
-    public const int NoRecipe = -1;
-
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
-
-    /// <summary>最近一次命中的配方 tag 下标（&lt; 0 = 没有命中任何配方）。</summary>
-    public int LastRecipeTag;
-
-    /// <summary>候选集里「可发动（viable）」的个数。</summary>
-    public int ViableCount;
-
-    /// <summary>整簇命中率（命中候选的权重和 / 全部候选的权重和），0..1。</summary>
-    public float LastPerf;
-
-    /// <summary>本帧接收了这次铸造的实体（可空 <see cref="Entity.None"/>）。</summary>
-    public Entity LastReceiver;
 }
 
 /// <summary>

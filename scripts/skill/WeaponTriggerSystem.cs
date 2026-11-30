@@ -11,7 +11,7 @@ namespace Game.Skill;
 /// 把结果写进 <see cref="WeaponState.FireRequested"/>，供 <see cref="SkillCastSystem"/> 消费。
 /// <para>
 /// <b>为什么需要这个系统</b>：武器契约里的 <c>Trigger</c> / <c>FireDelay</c> / <c>ChargeTime</c>
-/// 此前只有 <c>WeaponFireSystem</c>（仅测试路径）在读，正式场景没人接 —— 半自动、连发、蓄力
+/// 此前只有一条仅测试使用的武器开火实现读它，正式场景没人接 —— 半自动、连发、蓄力
 /// 在表里填什么都一样。为了让「改表 → 手感变化」重新成立，必须有一条正式管线消费这三列。
 /// 它把「射速节奏」这一层放进 <see cref="WeaponState"/>，于是 <see cref="SkillCastSystem"/>
 /// 只需读一个布尔位，不必知道武器是 Auto / Semi / Charge。
