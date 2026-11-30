@@ -1,0 +1,139 @@
+---
+name: drive-task
+description: 输入需求后自动拆解为 3~7 个可独立验收的任务、写入 docs/tasks/BOARD.md 并申领第一个开始执行。用法：/drive-task <需求描述>。拆解、排期、看板、开工、验收、合并、推送的完整闭环。
+---
+
+# /drive-task · 需求驱动开工
+
+用户输入：`/drive-task <需求描述>`
+
+配套：`session-workflow`（worktree 与合并）、`AGENTS.md`（入口契约）、`docs/rules/07`（收工定义）。
+
+## 硬规则（违反即停下上报）
+
+0. **不在 main 上开工**。每个任务通过 `session-workflow` 开独立 worktree；一个任务一个 worktree。
+1. **看板是唯一任务真源**：`docs/tasks/BOARD.md`。拆出来的任务必须先写进看板再动手；
+   没有验收标准的任务视为非法任务，不得申领。
+2. **开工前读入口，不通读代码**：`AGENTS.md` → `docs/architecture/ARCHITECTURE.md` 相关章节 →
+   本次对应的 `docs/rules/NN-*.md`；玩法改动另读 `docs/architecture/ECS.md` 的 J1~J7。
+3. **一个任务一次只申领一个**，做完（含合并、推送、停 worktree）再申领下一个；
+   不许并行开两条任务分支抢同一批文件。
+4. **代码内容交给 `deepseek-coder`**，主线只做拆解、定位、审 diff、整合；
+   编译/测试派 `verify-green`，长日志派 `log-analyzer`，git 操作可派 `git-ops`。
+5. **能自动核验的不推给人**：命令可判定、脚本可断言、编译/测试、diff 范围、数据校验 →
+   agent 自己跑，把命令与原始输出贴进回报，不占人工检验点。
+6. **人工检验点只写最终效果**：在哪个界面 → 做什么 → 肉眼看到什么。
+   禁止写类名、函数名、文件路径、命令、提交号；需要懂实现才能判断的项，改写成自动项或删掉。
+7. **需要人给结论的改动，先合入 main 再交人验**：人验的结论必须对应 main 上一个提交，
+   不许让人去验只存在于 worktree / `session/*` 分支上的东西。
+
+## 步骤
+
+### 1. 定位上下文（定点读取，禁止整包通读）
+
+- `AGENTS.md` §0 / §1 / §2 / §7
+- `ARCHITECTURE.md` 的相关章节（先看 §0 一页速览，再按需读章节）
+- 本任务对应的 `docs/rules/`；玩法逻辑加读 `ECS.md`
+- 数据改动先确认 `data/excel/` 真源与生成链路（规则4）
+
+### 2. 拆解（3~7 个可独立验收的任务）
+
+每个任务写清：
+
+- **ID**：`T1`、`T2`…（同日/同需求内唯一；跨需求接续编号）
+- **标题**
+- **验收标准**：一条，可执行、可判定（「跑 X 得到 Y」「HUD 显示 Z」「测试 N 通过」）
+- **来源**：ARCHITECTURE 章节号 / rules / 用户原话要点
+- **依赖**：阻塞关系（无则留空）
+
+拆不动的地方不要猜：只拆能拆的，剩余写进任务描述并问用户一次。
+
+### 3. 写看板
+
+编辑 `docs/tasks/BOARD.md`，按表追加行：
+
+| ID | 标题 | 验收标准 | 来源 | 状态 | 会话 / 所有者 |
+|---|---|---|---|---|---|
+
+状态只用：`todo` / `doing` / `review` / `done`。
+看板改动随任务提交一起合并，**不要**在 main 上直接改。
+
+### 4. 确认并申领
+
+把拆解结果原样贴给用户（ID / 标题 / 验收 / 依赖），然后按
+**依赖顺序 → 优先级 → ID 字典序**选第一个，状态改 `doing`。
+
+### 5. 开工
+
+```powershell
+.\tools\session.ps1 start -Name <会话名>
+cd ..\.worktrees\<会话名>
+```
+
+（WSL 用 `session-workflow` 里的 git 等价命令。工作目录名与分支名建议带任务 ID。）
+
+实现分工：
+
+| 要做的事 | 交给谁 |
+|---|---|
+| 写/改代码、测试用例、重构 | `deepseek-coder`（给绝对路径 + 工作目录） |
+| 编译 / 跑测试 / 装机验证 | `verify-green` |
+| 长日志 / 崩溃栈 / CI 输出 | `log-analyzer` |
+| 提交 / 合并 / 推送 / 分支 | `git-ops` |
+| 代码 ↔ 文档漂移核对 | `doc-verifier` |
+
+主线职责：用 LSP / rg 定点定位、审 `git diff` 的**改动落点**、整合结论。
+语法自检通过 ≠ 编译通过 ≠ 测试通过，三者分开报告。
+
+### 6. 收工（规则7 DoD）
+
+在 worktree 内：
+
+```powershell
+dotnet build
+.\tools\check_architecture.ps1
+dotnet test tests\BiuBiuOrigin.Tests.csproj
+```
+
+- 覆盖更新 `docs/architecture/ARCHITECTURE.md` 相关章节 + §11 变更日志追加一行 + 刷新文件头时间戳。
+- 数据改动：改 Excel 后重新生成，禁止手改 `data/generated/`。
+- 逐文件暂存，提交信息前缀 = 会话名。
+
+### 7. 合并 + 推送 + 停工作区
+
+```powershell
+.\tools\session.ps1 finish -Name <会话名>
+# 回 main 复跑 dotnet build + .\tools\check_architecture.ps1
+.\tools\session.ps1 stop -Name <会话名>
+git push origin main          # 用户要求推送时
+```
+
+看板状态：先置 `review`；全部检验点通过后置 `done`。
+**没有人工检验点的任务**，自动核验通过即可置 `done`，不必停下等人。
+
+### 8. 回报（固定格式）
+
+1. 任务 ID / 标题 / 最终状态
+2. **自动核验证据**：逐条「命令 → 实际输出 / 退出码」
+3. **人工检验点表**（仅当存在必须人判断的项）：
+
+   | # | 检验点（在哪点、做什么） | 预期结果 | 人工结果 |
+   |---|---|---|---|
+   | 1 | … | … | ☐ |
+
+4. main 上的提交号
+5. 改动文件清单 + `git status --short`（应为空）
+6. 未执行项如实写「未执行」及原因
+
+## 失败处理
+
+| 情况 | 做法 |
+|---|---|
+| 文档里查不到该功能点 | 不猜；回用户确认是新增功能还是文档缺漏 |
+| 验收标准写不出可判定形式 | 拆到能拆的为止，剩余问用户一次 |
+| `deepseek-coder` 回报改了但不通过编译 | 派 `verify-green` 拿根因，再派 `deepseek-coder` 修；不许主线代写 |
+| 测试红 | 只回该任务修；不许带红合并、不许 `-SkipTests` 绕过 |
+| 人工检验点存在且未回填 | 不许自判 `done`，停下等人 |
+| 检验点失败 | 回该任务修复并重走第 6~8 步；不许开下一个任务 |
+| 需求涉及数值 | 先改 `data/excel/` 真源再生成；代码里出现数值 = 违规 |
+| 改动跨多个任务 | 拆开；一个任务一个 worktree，共享文件逐文件暂存 |
