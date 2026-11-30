@@ -1,6 +1,6 @@
 ---
 name: session-workflow
-description: 开工 / 提交 / 合并 / 推送前必读。本工程唯一主干是 main，每个任务必须开独立 git worktree（../.worktrees/<会话名>，分支 session/<会话名>），禁止在 main 上直接改；收工顺序 commit → finish（内含测试门禁）→ main 复跑 → stop → push。用户说「开工、继续做、提交、合并、推送、发版」时触发。
+description: 开工 / 提交 / 合并 / 推送前必读。本工程唯一主干是 main，每个任务必须开独立 git worktree（../.worktrees/<会话名>，分支 session/<会话名>），禁止在 main 上直接改；收工顺序 commit → finish（内含测试门禁）→ main 复跑 → stop → **有「人工检验点」的改动自动 push 并让 Windows 侧检出拉取**。用户说「开工、继续做、提交、合并、推送、发版」时触发。
 ---
 
 # 会话工作流：main 唯一主干 + worktree 隔离
@@ -58,14 +58,42 @@ dotnet build
 # ⑦ 清理 worktree 与分支
 .\tools\session.ps1 stop -Name <会话名>
 
-# ⑧ 用户明确要求推送时
+# ⑧ 需要人工核验的改动（人物/场景/手感等要看效果）：合并 main 后**自动**推送
 git push origin main
+
+# ⑨ 让 Windows 侧检出拉取最新 main（人在 Windows 上开 Godot 验收）
+git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin pull --ff-only
+git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin log --oneline -1
 ```
 
 - `finish` **只做本地合并，不推送**。
 - `finish` **不跑架构守卫**（避免工具替人决定要不要 `-UpdateBaseline`），合并后的复跑必须由人/agent 执行。
 - 纯文档会话才能用 `-SkipTests`，且输出会留下「合并未附带测试通过证据」的记录；有代码改动的会话不许跳。
 - `start` 打印 worktree 绝对路径；名字已存在时拒绝创建，不要换名重来。
+
+## 人工核验交付（自动推送 + Windows 侧拉取）
+
+**触发条件**：本任务有「人工检验点」（例如人物/场景做完要人看效果），或用户说「完成后自动推送、Windows 侧拉取」。
+
+顺序固定，缺一不可：
+
+1. 先合入 `main`（`finish` 或 `git merge --no-ff`）。
+2. `git push origin main` —— **不再等用户点名「推送」**；有检验点就必须推。
+3. 拉取 Windows 侧检出，让人在 Windows 上开 Godot 验收：
+   ```bash
+   WIN_REPO=/mnt/e/workspace/myspace/godot_game/biu-biu-origin
+   git -c safe.directory='*' -C "$WIN_REPO" pull --ff-only
+   git -c safe.directory='*' -C "$WIN_REPO" log --oneline -1
+   ```
+   Windows 路径：`E:\workspace\myspace\godot_game\biu-biu-origin`。
+
+**硬约束**：
+
+- 人验的对象必须是 **main 上的提交**。禁止让人去验 worktree / `session/*` 分支。
+- 从 WSL 访问 `/mnt/e` 的仓库必须带 `-c safe.directory='*'`，否则 git 报 `dubious ownership`。
+- 推送或拉取失败（网络 / 认证 / Windows 工作区有本地改动 / 分叉）：**停下如实上报**，
+  禁止 `push --force`、禁止在 Windows 侧 `reset --hard` 或 `checkout -- .` 覆盖别人的改动。
+- 拉取后回报里必须带上 Windows 检出的 `log --oneline -1`，证明确实停在目标提交。
 
 ## WSL / Linux 等价命令（本机无 PowerShell / dotnet 时）
 
@@ -85,7 +113,11 @@ git merge --no-ff session/<会话名>
 # 复跑构建 / 守卫（Windows 侧执行）
 git worktree remove .worktrees/<会话名>
 git branch -d session/<会话名>
+
+# 有「人工检验点」的改动（人物/场景/手感等）：自动推送 + Windows 侧拉取
 git push origin main
+git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin pull --ff-only
+git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin log --oneline -1
 ```
 
 - WSL 侧无法跑 `dotnet build` / `check_architecture.ps1` / `dotnet test` 时，**如实上报「未执行」**，并在 Windows 项目根补跑；不许把未跑写成通过。
@@ -101,3 +133,6 @@ git push origin main
 | `start` 报会话已存在 | 用 `status` / `list` 查看，复用或 `stop` 后再建，不要换名 |
 | 共享文件被别的会话改过 | 逐文件 `git add` + `git diff --cached` 复核；不确定归属的改动留在工作区并上报 |
 | 推送被拒 | 先 `git fetch origin && git rebase origin/main`，再推；**禁止强推 main** |
+| Windows 侧 `pull` 报 `dubious ownership` | 从 WSL 访问 `/mnt/e` 的仓库必须带 `git -c safe.directory='*' -C <path>` |
+| Windows 侧 `pull` 报本地改动/分叉 | 停下如实上报，让用户先处理 Windows 工作区；**禁止** `reset --hard` / `checkout -- .` 覆盖 |
+| 有「人工检验点」却只合了 main 没推 | 违规。必须 push，并让 Windows 检出拉取到同一提交后再交人验 |

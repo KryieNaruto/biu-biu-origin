@@ -1,6 +1,6 @@
 ---
 name: drive-task
-description: 输入需求后自动拆解为 3~7 个可独立验收的任务、写入 docs/tasks/BOARD.md 并申领第一个开始执行。用法：/drive-task <需求描述>。拆解、排期、看板、开工、验收、合并、推送的完整闭环。
+description: 输入需求后自动拆解为 3~7 个可独立验收的任务、写入 docs/tasks/BOARD.md 并申领第一个开始执行。用法：/drive-task <需求描述>。拆解、排期、看板、开工、验收、合并、推送的完整闭环；有「人工检验点」的改动（人物/场景/手感等）合并后自动 push 并让 Windows 侧检出拉取，再交人验。
 ---
 
 # /drive-task · 需求驱动开工
@@ -24,8 +24,10 @@ description: 输入需求后自动拆解为 3~7 个可独立验收的任务、�
    agent 自己跑，把命令与原始输出贴进回报，不占人工检验点。
 6. **人工检验点只写最终效果**：在哪个界面 → 做什么 → 肉眼看到什么。
    禁止写类名、函数名、文件路径、命令、提交号；需要懂实现才能判断的项，改写成自动项或删掉。
-7. **需要人给结论的改动，先合入 main 再交人验**：人验的结论必须对应 main 上一个提交，
-   不许让人去验只存在于 worktree / `session/*` 分支上的东西。
+7. **需要人给结论的改动，先合入 main、推送、并让 Windows 侧检出拉取，再交人验**：
+   人验的结论必须对应 main 上一个提交，不许让人去验只存在于 worktree / `session/*` 分支上的东西。
+   交付顺序固定：`merge main → git push origin main → Windows 检出 git pull --ff-only`；
+   推送或拉取失败就停下如实上报，不许强推、不许覆盖 Windows 侧的本地改动。
 8. **每次触发 `/drive-task`，先拉取最新代码**：第一条命令是
    `git fetch origin && git pull --rebase origin main`（WSL 等价）。拉取失败（离线 / 冲突）就**停下如实上报**，
    禁止在过期的 main 上开工；worktree 必须从**刚拉过的** main 建出。
@@ -109,8 +111,20 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj
 .\tools\session.ps1 finish -Name <会话名>
 # 回 main 复跑 dotnet build + .\tools\check_architecture.ps1
 .\tools\session.ps1 stop -Name <会话名>
-git push origin main          # 用户要求推送时
 ```
+
+**有「人工检验点」的改动（人物/场景/手感等要看效果）→ 自动交付给人，不再等用户点名推送**：
+
+```powershell
+git push origin main
+# 让 Windows 侧检出拉到同一个提交，人直接在 Windows 上开 Godot 验收
+git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin pull --ff-only
+git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin log --oneline -1
+```
+
+- 顺序固定：**先合 main → 再 push → 再 Windows pull → 才请人验**。人验的对象只能是 main 上的提交。
+- 推送/拉取失败：停下如实上报；禁止强推，禁止在 Windows 侧覆盖本地改动。
+- Windows 检出：`E:\workspace\myspace\godot_game\biu-biu-origin`（WSL 侧 `/mnt/e/...`；访问要带 `-c safe.directory='*'`）。
 
 看板状态：先置 `review`；全部检验点通过后置 `done`。
 **没有人工检验点的任务**，自动核验通过即可置 `done`，不必停下等人。
@@ -126,8 +140,10 @@ git push origin main          # 用户要求推送时
    | 1 | … | … | ☐ |
 
 4. main 上的提交号
-5. 改动文件清单 + `git status --short`（应为空）
-6. 未执行项如实写「未执行」及原因
+5. **人工核验交付证据**（有人工检验点时必填）：推送结果 + Windows 检出 `log --oneline -1`
+   （应等于第 4 项的提交号；失败则写失败原因）
+6. 改动文件清单 + `git status --short`（应为空）
+7. 未执行项如实写「未执行」及原因
 
 ## 失败处理
 
