@@ -1280,6 +1280,8 @@ public sealed class CharacterSession : IDisposable
         {
             Name = "CharacterHudDrawer",
             Skin = LoadHudSkin(),
+            // 屏幕中心的十字准星属于相机，不跟鼠标走；瞄准位置只由系统鼠标指针表示（T31）。
+            ShowCrosshair = false,
         };
         _hudPanel = new HeroHudPanel(_viewOptions, CharacterHudDrawerTarget.ForDrawer(drawer))
         {

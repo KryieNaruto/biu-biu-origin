@@ -314,10 +314,12 @@ public partial class GameViewOptions : Resource
     public int HudCanvasLayer { get; set; } = HudCanvasLayerDefault;
 
     /// <summary>
-    /// 是否隐藏操作系统的鼠标指针（准星替代它）。headless / 截图模式下引擎会忽略，不会报错。
+    /// 是否隐藏操作系统鼠标指针。**默认 false**：画面上只保留系统指针作为瞄准位置，
+    /// HUD 不再绘制屏幕中心的十字准星（那个准星属于相机，不跟鼠标走，会误导瞄准）。
+    /// 打开它 = 回到「隐藏指针 + 由准星替代」的旧做法，仅在确实需要时使用。
     /// </summary>
     [Export]
-    public bool HideOsCursor { get; set; } = true;
+    public bool HideOsCursor { get; set; } = false;
 
     // =========================================================================
     // 派生 / 校验
