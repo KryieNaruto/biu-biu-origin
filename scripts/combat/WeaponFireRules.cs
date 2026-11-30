@@ -34,7 +34,7 @@ public enum WeaponFireDecision : byte
 /// 「本帧开火 / 开始蓄力 / 继续蓄力 / 什么都不做」。
 /// <para>
 /// <b>为什么是静态纯函数而不是直接写在系统里</b>：射速与蓄力是肉鸽手感的核心，
-/// 必须能被表驱动地单独测（"Auto 在按住时按 FireInterval 节奏开火""Semi 按住只打一发"
+/// 必须能被表驱动地单独测（"Auto 在按住时按 FireInterval 节奏开火""Semi 按住按同一节奏重复开火"
 /// 这类断言不能靠跑整个 World 才能验证）。系统只负责读组件→调本类→回写组件→投递请求。
 /// </para>
 /// <para>
@@ -92,8 +92,10 @@ public static class WeaponFireRules
                 return cooldownRemaining > 0f ? WeaponFireDecision.Cooldown : WeaponFireDecision.Fire;
 
             case Game.Core.Content.WeaponTrigger.Semi:
-                // 边沿触发：按住不会连打（这是它与 Auto 的唯一区别，也是最常被做错的一条）。
-                if (!pressed)
+                // 按住也按 FireInterval 重复开火（用户裁定 2026-11-30：长按应能一直触发点射型武器，
+                // 不必一下一下点）。Trigger 仍然区分武器类型（Semi / Auto / Charge 的语义标签保留），
+                // 但玩家侧的「按住扳机」对 Semi 与 Auto 都是连发。
+                if (!held && !pressed)
                 {
                     return WeaponFireDecision.Idle;
                 }
@@ -110,13 +112,13 @@ public static class WeaponFireRules
 
             case Game.Core.Content.WeaponTrigger.Charge:
             {
-                // 蓄力：按住累积时长，松开才发射；从未开始蓄力时松开 = 什么都不发生。
+                // 蓄力：按住累积时长，**蓄满即自动释放**（不必松手）；仍按住则自动重新蓄力、再次蓄满再释放。
+                // 松手仍然是一条合法发射路径（提前松手且已蓄过 = 打出去），从未蓄过就松手 = 什么都不发生。
                 if (held)
                 {
-                    // 蓄满后继续按住不再加时长（上限由表决定），但仍算"可继续蓄力"。
-                    if (chargeTime > 0f && chargeElapsed >= chargeTime)
+                    if (chargeTime <= 0f || chargeElapsed >= chargeTime)
                     {
-                        return WeaponFireDecision.Charging;
+                        return cooldownRemaining > 0f ? WeaponFireDecision.Cooldown : WeaponFireDecision.Fire;
                     }
                     return WeaponFireDecision.Charging;
                 }

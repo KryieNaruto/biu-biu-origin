@@ -120,40 +120,50 @@ public sealed class WeaponTriggerSystemTests
             "Auto 武器按住 1 秒、间隔 0.2 秒应恰好授权 5 次开火，实际 " + total.ToString() + " 次。");
     }
 
-    // ── Semi：按住只打一发（边沿触发） ──
+    // ── Semi：按住按 FireInterval 连发（与 Auto 同节奏） ──
 
     [TestMethod]
-    public void Semi_Held_FiresOncePerClick()
+    public void Semi_Held_FiresAtFireInterval()
     {
         Rig rig = BuildRig(WeaponTrigger.Semi, fireDelay: 0.2f);
 
+        // 60 帧 ≈ 1 秒；间隔 0.2 秒 → 第 0/12/24/36/48 帧开火，共 5 次。
         int total = 0;
         for (int i = 0; i < 60; i++)
         {
-            // 只有第 0 帧是 pressed（边沿），之后一直 held。
             total += rig.Step(pressed: i == 0, held: true);
         }
 
-        Assert.AreEqual(1, total,
-            "Semi 武器按住 1 秒只应授权 1 次开火（边沿触发），实际 " + total.ToString() + " 次。");
+        Assert.AreEqual(5, total,
+            "Semi 武器按住 1 秒、间隔 0.2 秒应授权 5 次开火（长按连发），实际 " + total.ToString() + " 次。");
     }
 
-    // ── Charge：蓄力期间不授权，松手才发射 ──
+    // ── Charge：按住蓄满即自动释放，继续按住自动重新蓄力 ──
 
     [TestMethod]
-    public void Charge_ReleaseFiresOnLetGo()
+    public void Charge_Held_AutoFiresWhenFull_AndRecharges()
     {
         Rig rig = BuildRig(WeaponTrigger.Charge, fireDelay: 0.1f, chargeTime: 1f);
 
-        int whileHeld = 0;
-        for (int i = 0; i < 20; i++)
+        // 3 秒（180 帧）：蓄满 1 秒自动释放，之后继续按住自动重新蓄力 → 至少再释放一次。
+        int shots = 0;
+        for (int i = 0; i < 180; i++)
         {
-            whileHeld += rig.Step(pressed: i == 0, held: true);
+            shots += rig.Step(pressed: i == 0, held: true);
         }
 
-        Assert.AreEqual(0, whileHeld, "蓄力期间不应授权开火，实际 " + whileHeld.ToString() + " 次");
+        Assert.IsTrue(shots >= 2,
+            "Charge 武器按住 3 秒（蓄满 1 秒自动释放 + 自动重新蓄力）应至少授权 2 次开火，实际 " + shots.ToString() + " 次。");
 
-        int onRelease = rig.Step(pressed: false, held: false);
+        // 松手仍然可以打出蓄好的那一发（提前松手路径保留）。
+        Rig rig2 = BuildRig(WeaponTrigger.Charge, fireDelay: 0.1f, chargeTime: 1f);
+        int heldShots = 0;
+        for (int i = 0; i < 20; i++)
+        {
+            heldShots += rig2.Step(pressed: i == 0, held: true);
+        }
+        Assert.AreEqual(0, heldShots, "蓄力未满时不应开火，实际 " + heldShots.ToString() + " 次");
+        int onRelease = rig2.Step(pressed: false, held: false);
         Assert.AreEqual(1, onRelease, "松开蓄力键应当恰好授权 1 次开火，实际 " + onRelease.ToString() + " 次");
     }
 

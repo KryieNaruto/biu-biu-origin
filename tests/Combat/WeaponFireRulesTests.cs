@@ -54,7 +54,7 @@ public sealed class WeaponFireRulesTests
         Assert.AreEqual(WeaponFireDecision.Idle, Eval(WeaponTrigger.Auto, pressed: false, held: false));
     }
 
-    // ── Semi：点击一次打一次（这是与 Auto 的唯一区别，也最常被做错）──
+    // ── Semi：按住按 FireInterval 重复开火（与 Auto 同节奏，Trigger 仅作类型标签）──
 
     [TestMethod]
     public void Semi_Pressed_Fires()
@@ -63,25 +63,27 @@ public sealed class WeaponFireRulesTests
     }
 
     [TestMethod]
-    public void Semi_HeldWithoutPress_DoesNotFire()
+    public void Semi_Held_RepeatsFire()
     {
-        // ★ 关键断言：按住不放，Semi 不发第二发。
-        Assert.AreEqual(WeaponFireDecision.Idle, Eval(WeaponTrigger.Semi, pressed: false, held: true));
+        // 用户裁定 2026-11-30：点射型武器按住也要按 FireInterval 重复开火。
+        Assert.AreEqual(WeaponFireDecision.Fire, Eval(WeaponTrigger.Semi, pressed: false, held: true));
     }
 
     [TestMethod]
-    public void SemiAndAuto_DifferOnHeld()
+    public void Semi_Held_BlockedByCooldown()
     {
-        // ★ 直接对照：同一组输入下两种触发必须给出不同结论，
-        // 否则说明 Trigger 列又变成了摆设。
-        WeaponFireDecision auto = Eval(WeaponTrigger.Auto, pressed: false, held: true);
-        WeaponFireDecision semi = Eval(WeaponTrigger.Semi, pressed: false, held: true);
-        Assert.AreNotEqual(auto, semi, "Auto 与 Semi 在「按住不放」时必须行为不同，否则 Trigger 列是死的。");
-        Assert.AreEqual(WeaponFireDecision.Fire, auto);
-        Assert.AreEqual(WeaponFireDecision.Idle, semi);
+        Assert.AreEqual(WeaponFireDecision.Cooldown, Eval(WeaponTrigger.Semi, pressed: false, held: true, cooldown: 0.05f));
     }
 
-    // ── Charge：蓄力后松手才发射 ──
+    [TestMethod]
+    public void SemiAndAuto_BothFireWhileHeld()
+    {
+        // 按住不放时两者都连发；Trigger 仍用于区分武器类型（Semi 的语义标签保留）。
+        Assert.AreEqual(WeaponFireDecision.Fire, Eval(WeaponTrigger.Auto, pressed: false, held: true));
+        Assert.AreEqual(WeaponFireDecision.Fire, Eval(WeaponTrigger.Semi, pressed: false, held: true));
+    }
+
+    // ── Charge：蓄满即自动释放；松手仍是合法发射路径 ──
 
     [TestMethod]
     public void Charge_Press_StartsChargingWithoutFiring()
@@ -109,10 +111,18 @@ public sealed class WeaponFireRulesTests
     }
 
     [TestMethod]
-    public void Charge_NeverFiresWhileHeld()
+    public void Charge_Held_AutoReleasesWhenFull()
     {
-        // ★ 蓄力武器的标志：按住期间一发都不打。
-        Assert.AreNotEqual(WeaponFireDecision.Fire, Eval(WeaponTrigger.Charge, pressed: false, held: true, chargeElapsed: ChargeTime, isCharging: true));
+        // 蓄满后仍按住：自动释放（不再要求松手）。
+        Assert.AreEqual(WeaponFireDecision.Fire,
+            Eval(WeaponTrigger.Charge, pressed: false, held: true, chargeElapsed: ChargeTime, isCharging: true));
+    }
+
+    [TestMethod]
+    public void Charge_Held_CooldownBlocksAutoRelease()
+    {
+        Assert.AreEqual(WeaponFireDecision.Cooldown,
+            Eval(WeaponTrigger.Charge, pressed: false, held: true, cooldown: 0.05f, chargeElapsed: ChargeTime, isCharging: true));
     }
 
     // ── 串射 / 持续 / 事件驱动 ──
