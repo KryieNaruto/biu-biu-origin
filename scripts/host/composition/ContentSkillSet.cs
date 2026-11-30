@@ -64,6 +64,49 @@ public sealed class ContentSkillSet
     }
 
     /// <summary>
+    /// 把内容集里的**每一个**技能包都实例化成真技能（宿主启动期的唯一入口）。
+    /// <para>
+    /// 为什么不能用 `Build` 只建玩家那一个：灰盒/地牢里的怪物用的是别的技能包 id。
+    /// 只建玩家包时，怪物技能包会以内容集里的 <c>DataSkill</c> 占位参与装配 ——
+    /// 数据里配了 <c>fire_projectile</c>，运行时却一颗子弹都不出，且日志干净（静默失效）。
+    /// </para>
+    /// </summary>
+    public void BuildAll(CharacterContentSet content)
+    {
+        if (content is null)
+        {
+            throw new ArgumentNullException(nameof(content));
+        }
+
+        for (int i = 0; i < content.Loadouts.Count; i++)
+        {
+            SkillLoadout? placeholder = content.Loadouts.Get(i);
+            if (placeholder is null || string.IsNullOrEmpty(placeholder.Id))
+            {
+                continue;
+            }
+
+            var rows = new List<CharacterSkillSpec>(CharacterSkillSpecs.SlotCount);
+            for (int slotNumber = CharacterSkillSpecs.MinSlotNumber;
+                 slotNumber <= CharacterSkillSpecs.MaxSlotNumber;
+                 slotNumber++)
+            {
+                CharacterSkillSpec? row = content.SkillRowOf(placeholder.Id, slotNumber);
+                if (row is not null)
+                {
+                    rows.Add(row.Value);
+                }
+            }
+
+            if (rows.Count == 0)
+            {
+                continue;
+            }
+            Build(placeholder.Id, rows, out _);
+        }
+    }
+
+    /// <summary>
     /// 建技能包，并把<b>两种不同的"跳过"分开报</b>。
     /// <para>
     /// 历史上这两件事共用一个 <c>skipped</c> 列表，于是日志写的是「跳过了 3 行（槽位非法）：1201,1304,1401」——

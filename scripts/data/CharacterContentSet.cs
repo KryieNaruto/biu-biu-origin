@@ -1643,6 +1643,12 @@ public sealed class CharacterContentSet
         //   详见 BuildHeroV1 末尾的「player_kit 重新绑定」注释。
         RegisterMonsterKit("chosen_kit", 1105, chosenOrb, "proj_orb_chosen");
 
+        // ★ 2026-11-30（T27）：真表里 player_kit / chosen_kit 的 Dash 槽是 Kind=dash，
+        //   而 RegisterLoadout 建的占位行是 Kind=data —— 镜像必须与真表一致，否则这两个包
+        //   的冲刺永远落到 NullSkill（T27 的 SkillLoads parity 用例抓到的第一条分叉）。
+        RegisterDashRow("player_kit", 1001, 1.2f, 8f); // arch-ok: 镜像 characters.xlsx/SkillLoads 的冲刺激活行
+        RegisterDashRow("chosen_kit", 1001, 1.0f, 8f); // arch-ok: 镜像 characters.xlsx/SkillLoads 的冲刺激活行
+
         // ── 定义 id → 武器行 ──
         // 怪物没有 VariantAssembly 行（那是人物专用的"装配清单"），所以与武器的关联在这里显式登记。
         // 统一喂进 _actorWeapons，让「定义 → 武器」对人物和怪物只留一条查询路径
@@ -1782,6 +1788,21 @@ public sealed class CharacterContentSet
         //    不查运行时技能包，所以静默通过。改为按槽位重建，保留五个槽。
         //    （Replace 而非重注册 —— 槽位号不变，已生成角色的 LoadoutSlot 继续有效。）
         RebuildLoadoutKeepingOtherSlots(loadoutId, row);
+    }
+
+    /// <summary>
+    /// 给用 <see cref="RegisterLoadout"/> 建骨架的旧技能包补一条**真 dash 行**
+    /// （真表里这两个包的 Dash 槽写的是 <c>Kind=dash</c>，不是占位）。
+    /// </summary>
+    private void RegisterDashRow(string loadoutId, int skillId, float cooldownSeconds, float manaCost)
+    {
+        var row = new CharacterSkillSpec(
+            skillId, CharacterSkillSpec.KindDash, string.Empty,
+            string.Concat("skill_", skillId.ToString()),
+            cooldownSeconds, manaCost,
+            CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash));
+        RegisterGlobalSkillRow(row);
+        RegisterSkillRow(loadoutId, row);
     }
 
     /// <summary>

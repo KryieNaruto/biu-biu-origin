@@ -462,7 +462,7 @@ def main(out: "Path | None" = None) -> int:
             #   （0.15）不等，而两表表头都要求相等。注意这一行的 0.12 **在运行期从未生效**：
             #   `RegisterMonsterKit` 用 `weapon.ShotCooldown` 建左键技能行并原地替换槽位，
             #   0.12 只是 `RegisterLoadout` 的占位值，随后被 0.15 覆盖 —— 策划改这一格不会有任何反应。
-            ["player_kit", "PrimaryAttack", 1101, 0.15, 0, "fire_projectile", "pistol_basic", "", "左键射击"],
+            ["player_kit", "PrimaryAttack", 1101, 0.15, 0, "fire_projectile", "pistol_basic", "proj_pistol_legacy", "左键射击"],
             ["player_kit", "WeaponSwap", 1201, 0, 0, "data", "", "", "切武器（Q）"],
             ["player_kit", "Signature", 1301, 6, 25, "data", "", "", "大招（R）"],
             ["player_kit", "Interact", 1401, 0, 0, "data", "", "", "交互（F）"],
@@ -490,13 +490,13 @@ def main(out: "Path | None" = None) -> int:
             ["test_hero_lucky_kit", "WeaponSwap", 1201, 0.0, 0, "data", "", "", "切换武器（Q）"],
             ["test_hero_lucky_kit", "Signature", 1307, 14.0, 25, "data", "", "", "角色独有技能（R）"],
             ["test_hero_lucky_kit", "Interact", 1401, 0.0, 0, "data", "", "", "交互（F）"],
-            # ── 怪物（沿用 v1，占位种类）──
-            ["goblin_kit", "PrimaryAttack", 1102, 1.4, 0, "data", "", "", "近身挥击"],
-            ["goblin_archer_kit", "PrimaryAttack", 1103, 1.8, 0, "data", "", "", "远程射击"],
-            ["ogre_kit", "PrimaryAttack", 1104, 2.4, 0, "data", "", "", "重砸"],
+            # ── 怪物（预设行：人物 + 武器 + 子弹；近战武器的 ProjectileId 为空）──
+            ["goblin_kit", "PrimaryAttack", 1102, 1.4, 0, "fire_projectile", "club_goblin", "", "近身挥击（近战：无抛射物）"],
+            ["goblin_archer_kit", "PrimaryAttack", 1103, 1.8, 0, "fire_projectile", "bow_goblin", "proj_arrow_goblin", "远程射击"],
+            ["ogre_kit", "PrimaryAttack", 1104, 2.4, 0, "fire_projectile", "maul_ogre", "", "重砸（近战：无抛射物）"],
             ["ogre_kit", "Signature", 1302, 9.0, 0, "data", "", "", "冲锋（精英独有）"],
             ["chosen_kit", "Dash", 1001, 1.0, 8, "dash", "", "", "冲刺"],
-            ["chosen_kit", "PrimaryAttack", 1105, 0.16, 0, "data", "", "", "法术弹"],
+            ["chosen_kit", "PrimaryAttack", 1105, 0.16, 0, "fire_projectile", "orb_chosen", "proj_orb_chosen", "法术弹"],
             ["chosen_kit", "WeaponSwap", 1201, 0.0, 0, "data", "", "", "切换武器"],
             ["chosen_kit", "Signature", 1303, 8.0, 40, "data", "", "", "天选者：时间减速"],
             ["chosen_kit", "Interact", 1401, 0.0, 0, "data", "", "", "交互"],

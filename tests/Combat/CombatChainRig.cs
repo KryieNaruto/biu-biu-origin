@@ -31,7 +31,7 @@ namespace BiuBiuOrigin.Tests.Combat;
 public class CombatChainRig : IDisposable
 {
     public readonly World World = new World();
-    public readonly CharacterContentSet Content = new CharacterContentSet().BuildBuiltinV1();
+    public readonly CharacterContentSet Content;
     public readonly Dictionary<Entity, IReadOnlyStatView> Views = new();
     public readonly ActorSpawnQueue Queue = new();
     public readonly ActorAssemblySystem Assembly;
@@ -47,8 +47,9 @@ public class CombatChainRig : IDisposable
     public readonly ActorIntentSystem Intents;
     public readonly SkillCastSystem CastJob;
 
-    public CombatChainRig()
+    public CombatChainRig(CharacterContentSet? content = null)
     {
+        Content = content ?? new CharacterContentSet().BuildBuiltinV1();
         // 两表零重叠：技能行写 characters.xlsx 的武器行 id，运行期数值的唯一真源是 combat.xlsx。
         Contracts = StubWeaponContracts.WithRealContentAndCharacterLinks(Content.BuildCombatWeaponIdMap());
         Registry = RealLoadouts(Content, Contracts);
@@ -307,36 +308,23 @@ public class CombatChainRig : IDisposable
     /// 而槽位号来自注册顺序 —— 所以这里也要把内容集的全部技能包按同样顺序注册一遍。
     /// 只注册自己那一包会让槽位号错位（曾经的真实事故）。
     /// </para>
+    /// <para>实例化复用 <see cref="ContentSkillSet.BuildAll"/>（与宿主同一入口），不再手抄一份循环。</para>
     /// </summary>
     private static SkillLoadoutRegistry RealLoadouts(CharacterContentSet content, IWeaponContractSource contracts)
     {
         var registry = new SkillLoadoutRegistry();
         for (int i = 0; i < content.Loadouts.Count; i++)
         {
-            registry.Register(content.Loadouts.Get(i)!);
+            SkillLoadout? existing = content.Loadouts.Get(i);
+            if (existing is not null)
+            {
+                registry.Register(existing);
+            }
         }
 
         var set = new ContentSkillSet(new ContentSkillFactory(contracts));
-        for (int i = 0; i < content.Loadouts.Count; i++)
-        {
-            SkillLoadout placeholder = content.Loadouts.Get(i)!;
-            var rows = new List<CharacterSkillSpec>(CharacterSkillSpecs.SlotCount);
-            for (int slotNumber = CharacterSkillSpecs.MinSlotNumber;
-                 slotNumber <= CharacterSkillSpecs.MaxSlotNumber;
-                 slotNumber++)
-            {
-                CharacterSkillSpec? row = content.SkillRowOf(placeholder.Id, slotNumber);
-                if (row is not null)
-                {
-                    rows.Add(row.Value);
-                }
-            }
-            SkillLoadout? real = set.Build(placeholder.Id, rows, out _);
-            if (real is not null)
-            {
-                registry.Replace(placeholder.Id, real);
-            }
-        }
+        set.BuildAll(content);
+        set.PublishTo(registry);
         return registry;
     }
 

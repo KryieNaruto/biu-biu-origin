@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v71  最后更新: 2026-11-30（**§39 开火视觉收口 T35**：死弹只置死从不销毁、视图池回收路径结构失效 → 弹道末端堆积箭头「残影」；新租视图首帧从世界原点插值 → 一帧怪位置。新增 `TransientReclaimSystem`（`DeathState + Lifespan` 判死后销毁）、`ViewRegistry` 槽位记实体号用 `World.IsAlive` 复核回收、`Rent` 首帧 `NeedsSnap` 吸附；新增 `--ghost-probe`。build 0/0、test 621/621、守卫 errors=0、`[GhostProbe] liveProjectiles=0 ghostViews=0 spawnFrameOffset=0.0000 ok=True`）
+> 状态: v72  最后更新: 2026-11-30（**§40 预设行 T27**：一行数据 = 人物 + 武器 + 子弹。真表 `goblin/goblin_archer/ogre/chosen` 左键从 `Kind=data` 占位改成 `fire_projectile` + 武器 + 子弹，`player_kit` 补子弹外观 id；宿主补三处静默断点：`ContentSkillSet.BuildAll` 把**所有**技能包过工厂、`BindAssembledStats` 给所有新装配实体绑属性表（AI 感知参数）、内置镜像补 `player_kit/chosen_kit` 的 dash 行。灰盒 headless 实测怪物开火（`proj_arrow_goblin`/`proj_spit_slime`）。build 0/0、test 630/630、守卫 errors=0）
+> 上一版: v71  最后更新: 2026-11-30（**§39 开火视觉收口 T35**：死弹只置死从不销毁、视图池回收路径结构失效 → 弹道末端堆积箭头「残影」；新租视图首帧从世界原点插值 → 一帧怪位置。新增 `TransientReclaimSystem`（`DeathState + Lifespan` 判死后销毁）、`ViewRegistry` 槽位记实体号用 `World.IsAlive` 复核回收、`Rent` 首帧 `NeedsSnap` 吸附；新增 `--ghost-probe`。build 0/0、test 621/621、守卫 errors=0、`[GhostProbe] liveProjectiles=0 ghostViews=0 spawnFrameOffset=0.0000 ok=True`）
 > 上一版: v70  最后更新: 2026-11-30（**§38 人物选择面板 T34**：debug 面板新增「人物选择」按钮，点击实例化 2D 场景 `scenes/debug/CharacterSelectPanel.tscn`；清单来自 `CharacterSelectCatalog`（只收 Player，可玩 = 有 VariantAssembly 行），选中后写 `CharacterSelectionState` 并重启当前场景，`DungeonGameScene` / `TrainingRoomScene` 以该变体重建会话；build 0/0、test 620/620、守卫 errors=0、headless `charPanel entries=7 playable=5 selected=test_hero ok=True`）
 > 上一版: v69  最后更新: 2026-11-30（**§37 射击可见性 T33**：`FireProjectileSkill` 造的子弹补 `View` + `ViewAppearance`（保留槽位 `VisualSlotIds.ProjectilePlaceholder`），宿主注册细长箭头占位外观；角色身上按 `WeaponState` 挂武器箭头。根因是子弹只有 ECS 实体、没有任何视图节点，所以"开火了但看不见"。build 0/0、test 616/616、`--click-probe bulletViews=1 ok=True`、`fireProbe ok=True`）
 > 上一版: v68  最后更新: 2026-11-30（**§33.12 追加 T31**：去掉屏幕中心的相机准星，只保留系统鼠标指针；`ShowCrosshair=false` + `HideOsCursor=false`，build 0/0、test 615/615、`fireProbe ok=True`）
@@ -7430,3 +7431,46 @@ ActorIntent(PressedMask/HeldMask)
 - 角色（玩家 / 怪物）死后仍不销毁：它们没有 `Lifespan`，死亡 → 销毁要留给死亡动画 / 掉落，属后续任务。
 - 视图回收从「实体存活复核」变成槽位自查，仍然是**每帧 O(槽位总数)** 的线性扫描（与 `ApplyVisibility` 同阶）；实体数上万时可改为按需队列，当前规模不需要。
 - `EntityDestroyed` 事件仍无生产者（P3）；视图池已不再依赖它。
+## 40. 预设行：一行数据 = 人物 + 武器 + 子弹（2026-11-30 落地，T27）
+
+### 40.1 一句话
+
+「角色能开火」不再靠宿主特判，而是收敛成**数据行的完整性**：`characters.xlsx/SkillLoads` 的左键行必须同时给出
+`Kind=fire_projectile` + `WeaponId`（查伤害/弹速/射程的武器行）+ `ProjectileId`（远程非空、近战留空）。
+本节点名的三处断点，任何一处都足以让「数据配了开火」在灰盒里变成「一颗子弹都不出、日志干净」。
+
+### 40.2 三个断点（各自独立，缺一不可）
+
+| # | 层 | 症状 | 修法 |
+|---|---|---|---|
+| 1 | 数据 | `goblin_kit / goblin_archer_kit / ogre_kit / chosen_kit` 左键是 `Kind=data` 占位；`player_kit` 的 `ProjectileId` 为空（运行期判成近战） | `tools/data_pipeline/gen_characters_xlsx.py` 改 5 行 → 重新生成 xlsx/json；校验器 6117 项通过 |
+| 2 | 宿主·技能实例化 | `CharacterSession` 只对**玩家自己的**技能包调 `ISkillFactory`，其余技能包原样镜像自内容集（`DataSkill` 占位） | 新增 `ContentSkillSet.BuildAll(CharacterContentSet)` 作为唯一入口；`CharacterSession` 启动时调用；`CombatChainRig.RealLoadouts` 改为复用同一入口 |
+| 3 | 宿主·属性快照 | `StatSnapshotTable` 只在玩家出生时 `Bind`，怪物 `HasStats == false` → `AiIntentSource.Poll` 直接返回默认意图（瞄准都不做） | 新增 `CharacterSession.BindAssembledStats()`：每帧给 `ActorAssemblySystem.LastAssembled` 里**所有**实体按自己的定义行绑属性表 |
+
+### 40.3 判据（新增/加强的用例）
+
+| 用例 | 钉住什么 |
+|---|---|
+| `PresetRowCompletenessTests.EveryCharacterRow_DeclaresCharacterWeaponProjectile` | 生成物每一行：左键 `fire_projectile` + `WeaponId` 外键闭合 + 远程武器 `ProjectileId` 非空 / 近战留空 |
+| `PresetRowGeneratedTests.EveryGeneratedRow_RunsFullChain`（12 行 × DynamicData） | **生成物**每个角色跑完整链（装配→扳机→子弹→飞行→命中→掉血），与内置镜像共用 `PresetChainAssertions` |
+| `PresetRowGeneratedTests.HostBuildAll_InstantiatesRealSkill_ForEveryRangedRow` | 宿主 `BuildAll` 对每个远程角色的左键产出真 `FireProjectileSkill`（钉住断点 2 的宿主接线） |
+| `CharacterXlsxParityTests.EverySkillLoad_FromXlsx_MatchesBuiltinFieldByField` | 真表 `Kind / WeaponId / ProjectileId` 与 C# 镜像逐行一致（此前这三列被明确排除在 parity 之外，是两边长期分叉的缺口） |
+
+`PresetCombatChainTests` 与 `PresetRowGeneratedTests` 的断言体已抽成 `tests/Combat/PresetChainAssertions.cs`，两份矩阵只换内容源，不复制判据。
+
+### 40.4 同轮附带修正
+
+- **内置镜像补齐 dash 行**：真表里 `player_kit` / `chosen_kit` 的 Dash 槽是 `Kind=dash`，镜像却由 `RegisterLoadout` 生成 `data` 占位 —— 新的 parity 用例当场抓到。新增 `RegisterDashRow(...)` 让这两个包的冲刺落到真 `DashSkill`。
+- **`HeroSandbox.SpawnHero` 支持无变体定义行**：`player_hero` / `chosen_hero` 只有 Characters 定义、没有 `VariantAssembly` 行；测试台改为「有变体按变体行折叠，无变体按定义行折叠（与宿主 `BindAssembledStats` 同口径）」，`DashLoadoutRegressionTests` 因此真正覆盖到 7 个 `Kind=dash` 角色。
+
+### 40.5 验证
+
+- `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **630/630**；架构守卫 `new=50 existing=0 errors=0 warnings=50`（GS005 基线不变）。
+- 灰盒 headless（`--fixed-fps 60 --quit-after 300`，玩家无任何输入）：`[Combat] 子弹请求 id=proj_arrow_goblin 阵营=Enemy` ×3、`id=proj_spit_slime 阵营=Enemy` ×3 —— 全部来自怪物，证明预设行 + AI + 装配 + 技能实例化四段都通。
+- 灰盒自检仍为 `actors=5/5 monsters=4/4 arrowViews=5`。
+
+### 40.6 已知边界
+
+- `ogre_kit` 的 Signature 1302 仍是 `kind=data`（冲锋技能未实现），不影响左键预设行。
+- `ProjectileId` 是「子弹长什么样」的外观 id，**不是** `combat.xlsx/Projectiles` 的外键（校验器有意不查）；运行期数值一律来自武器契约（§36.4 同款口径）。
+- 怪物没有 `VariantAssembly` 行：它挂哪套模块由会话的装配决定，武器关联走 `FillCharacters` 的「左键 `WeaponId` → `_actorWeapons`」唯一入口。
