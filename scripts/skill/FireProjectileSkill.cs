@@ -378,6 +378,19 @@ public sealed class FireProjectileSkill : ISkill
         world.Commands.Set(entity, life);
         world.Commands.Set(entity, hurtbox);
         world.Commands.Set(entity, team);
+
+        // 可见性：技能直接造的子弹不经过内容工厂，必须自己带上 View + ViewAppearance。
+        // 少了这两样，VisualBridge 按 <View> 租节点时永远轮不到它 —— 子弹在 ECS 里飞、画面上什么都没有，
+        // 而且没有任何报错（T33 的根因）。槽位用宿主约定的占位外观（细长箭头）。
+        world.Commands.Set(entity, new View { Slot = 0, Kind = 0, Dirty = true });
+        world.Commands.Set(entity, new ViewAppearance
+        {
+            VisualKey = 0,
+            VisualSlotIndex = VisualSlotIds.ProjectilePlaceholder,
+            PaletteSlot = -1,
+            Scale = 1f, // arch-ok: 原始尺寸的中性填充值（真实尺寸来自外观样式）
+        });
+
         world.Commands.Set(entity, new SpawnTrace
         {
             Capabilities = Capability.Bullet,
@@ -403,7 +416,7 @@ public sealed class FireProjectileSkill : ISkill
             return _bulletTypes;
         }
 
-        _bulletTypes = new System.Collections.Generic.List<ComponentType>(9) // arch-ok: 列表初始容量（与游戏数值无关），下面是 9 个组件
+        _bulletTypes = new System.Collections.Generic.List<ComponentType>(11) // arch-ok: 列表初始容量（与游戏数值无关），下面是 11 个组件
         {
             world.Register<Game.Combat.DamageProfile>(),
             world.Register<Game.Combat.ProjectileMotion>(),
@@ -414,6 +427,8 @@ public sealed class FireProjectileSkill : ISkill
             world.Register<Team>(),
             world.Register<SpawnTrace>(),
             world.Register<Game.Combat.ContentSlot>(),
+            world.Register<View>(),
+            world.Register<ViewAppearance>(),
         };
         _bulletTypesOwner = registry;
         return _bulletTypes;

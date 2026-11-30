@@ -593,6 +593,8 @@ public sealed class CharacterSession : IDisposable
         _viewDirector = new ActorViewDirector(views, _viewOptions);
         // 装配系统写进 ViewAppearance.VisualSlotIndex 的是定义槽位号，注册键必须同源，否则样式永远匹配不上。
         _viewDirector.Register(_assembly.DefinitionSlot, BuildViewStyle(_assembly.Visual));
+        // 子弹占位外观：技能直接生成的抛射物用这个保留槽位，缺了它子弹会回退默认白模。
+        RegisterProjectilePlaceholderStyle();
         // 怪物/精英的占位白模用箭头（朝向一眼可辨）；人物仍走自己的外观包注册、不受影响。
         // 注册键 = 定义槽位号，与装配系统写入 ViewAppearance.VisualSlotIndex 的值同源。
         RegisterEnemyPlaceholderStyles();
@@ -1338,6 +1340,27 @@ public sealed class CharacterSession : IDisposable
             color,
             hasColor,
             1f); // arch-ok: 体型缩放单位值，非玩法数值
+    }
+
+    /// <summary>
+    /// 注册「技能直接生成的抛射物」占位外观：一支细长箭头（+Z 为前，与子弹朝向一致）。
+    /// <para>
+    /// 注册键 = <see cref="VisualSlotIds.ProjectilePlaceholder"/>，与 <c>FireProjectileSkill</c>
+    /// 写进 <c>ViewAppearance.VisualSlotIndex</c> 的值同源；尺寸/颜色是表现参数，走 <see cref="GameViewOptions"/>。
+    /// </para>
+    /// </summary>
+    private void RegisterProjectilePlaceholderStyle()
+    {
+        _viewDirector?.Register(VisualSlotIds.ProjectilePlaceholder, new ActorViewStyle(
+            VisualSlotIds.ProjectilePlaceholder,
+            modelPath: null,
+            modelScale: 1f,
+            bodyShape: ActorBodyShape.Arrow,
+            bodyRadiusOverride: _viewOptions.ProjectileArrowRadius,
+            bodyHeightOverride: _viewOptions.ProjectileArrowHeight,
+            color: _viewOptions.ProjectileArrowColor,
+            hasColor: true,
+            bodyScale: 1f));
     }
 
     /// <summary>

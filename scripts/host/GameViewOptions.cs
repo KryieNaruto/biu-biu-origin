@@ -186,6 +186,18 @@ public partial class GameViewOptions : Resource
     [Export(PropertyHint.Range, "0.02,1,0.01")]
     public float ActorNoseThicknessRatio { get; set; } = ActorNoseThicknessRatioDefault;
 
+    /// <summary>子弹占位箭头的半宽（米）：箭头总长 = 半宽 × 3，总宽 = 半宽 × 2。</summary>
+    [Export(PropertyHint.Range, "0.02,1,0.01")]
+    public float ProjectileArrowRadius { get; set; } = ProjectileArrowRadiusDefault;
+
+    /// <summary>子弹占位箭头的高度（米）。</summary>
+    [Export(PropertyHint.Range, "0.02,1,0.01")]
+    public float ProjectileArrowHeight { get; set; } = ProjectileArrowHeightDefault;
+
+    /// <summary>子弹占位箭头的颜色（高饱和，俯视下一眼可见）。</summary>
+    [Export]
+    public Color ProjectileArrowColor { get; set; } = new Color("ffd24a");
+
     /// <summary>
     /// **关掉光照**：角色白模改用不受光的材质，像素颜色 = 外观包颜色原值。
     /// 与 <see cref="DungeonOptions.LightingDisabled"/> 必须同时为 true，由场景在 `_Ready` 里统一下发，
@@ -531,6 +543,12 @@ public partial class GameViewOptions : Resource
 
     /// <summary>朝向指示粗细比例默认值。</summary>
     public const float ActorNoseThicknessRatioDefault = 0.45f; // arch-ok: 表现参数默认值，由 .tres 覆盖
+
+    /// <summary>子弹占位箭头半宽默认值（米）。</summary>
+    public const float ProjectileArrowRadiusDefault = 0.14f; // arch-ok: 表现参数默认值，由 .tres 覆盖
+
+    /// <summary>子弹占位箭头高度默认值（米）。</summary>
+    public const float ProjectileArrowHeightDefault = 0.14f; // arch-ok: 表现参数默认值，由 .tres 覆盖
 
     /// <summary>角色自发光默认值。</summary>
     public const float ActorEmissionEnergyDefault = 0.25f; // arch-ok: 表现参数默认值，由 .tres 覆盖

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Combat;
 using Game.Core.Ecs;
 using Godot;
 using NVector3 = System.Numerics.Vector3;
@@ -60,6 +61,9 @@ public sealed class ActorViewDirector
     /// <summary>材质缓存（颜色 + 自发光 → 一份材质，稳态下不重复 new）。</summary>
     private readonly Dictionary<(uint, uint), StandardMaterial3D> _materialCache = new();
 
+    /// <summary>本帧的世界引用（ApplySpan 里查「这个实体身上有没有武器」用；ApplyAll 结束时清空）。</summary>
+    private World? _applyWorld;
+
     /// <summary>
     /// 构造视图导演。
     /// </summary>
@@ -111,7 +115,8 @@ public sealed class ActorViewDirector
     /// <param name="entity">实体。</param>
     /// <param name="appearance">该实体的外观组件。</param>
     /// <param name="viewSlot">该实体的视图号（来自 <c>View.Slot</c>）。</param>
-    public void Apply(Entity entity, in ViewAppearance appearance, int viewSlot)
+    /// <param name="hasWeapon">该实体身上是否装着武器（决定是否挂占位箭头）。</param>
+    public void Apply(Entity entity, in ViewAppearance appearance, int viewSlot, bool hasWeapon)
     {
         if (viewSlot <= 0)
         {
@@ -124,7 +129,7 @@ public sealed class ActorViewDirector
         }
 
         ActorViewStyle style = ResolveStyle(appearance.VisualSlotIndex);
-        uint styleKey = HashOf(style, appearance);
+        uint styleKey = HashOf(style, appearance, hasWeapon);
 
         if (_applied.TryGetValue(viewSlot, out AppliedView applied) && applied.Key == styleKey)
         {
@@ -132,7 +137,7 @@ public sealed class ActorViewDirector
             return;
         }
 
-        ApplyTo(viewSlot, root, style, appearance);
+        ApplyTo(viewSlot, root, style, appearance, hasWeapon);
         _applied[viewSlot] = new AppliedView { Key = styleKey, Shape = style.BodyShape };
         LastAppliedCount++;
 
@@ -167,8 +172,9 @@ public sealed class ActorViewDirector
         }
         LastAppliedCount = 0;
         LastSkippedCount = 0;
+        _applyWorld = world;
         viewQuery.ForEach<View, ViewAppearance>(ApplySpan);
-        _ = world;
+        _applyWorld = null;
     }
 
     /// <summary>
@@ -205,7 +211,7 @@ public sealed class ActorViewDirector
     /// 不在每帧热路径上。
     /// </para>
     /// </summary>
-    private void ApplyTo(int viewSlot, Node3D root, in ActorViewStyle style, in ViewAppearance appearance)
+    private void ApplyTo(int viewSlot, Node3D root, in ActorViewStyle style, in ViewAppearance appearance, bool hasWeapon)
     {
         // ① 清掉上次的外观子节点（不动根节点本身：TransformBridge 正在驱动它）。
         for (int i = root.GetChildCount() - 1; i >= 0; i--)
@@ -229,7 +235,7 @@ public sealed class ActorViewDirector
         // ③ 回退白模：方块 / 胶囊 + 外观包颜色（或配色档位保底色）。
         if (!built)
         {
-            BuildPrimitive(style, appearance, root);
+            BuildPrimitive(style, appearance, root, hasWeapon);
             if (!string.IsNullOrEmpty(style.ModelPath))
             {
                 FallbackCount++;
@@ -246,7 +252,7 @@ public sealed class ActorViewDirector
     }
 
     /// <summary>造白模：身体 + 朝向指示（鼻子），颜色来自外观包或配色档位。</summary>
-    private void BuildPrimitive(in ActorViewStyle style, in ViewAppearance appearance, Node3D root)
+    private void BuildPrimitive(in ActorViewStyle style, in ViewAppearance appearance, Node3D root, bool hasWeapon)
     {
         Color color = ResolveColor(style, appearance);
         StandardMaterial3D material = GetMaterial(color);
@@ -280,6 +286,29 @@ public sealed class ActorViewDirector
                 Scale = new Vector3(noseThickness, noseThickness, noseLength),
             };
             root.AddChild(nose);
+        }
+
+        // 武器占位：一支细长箭头，指向 +Z（角色朝向 = 瞄准方向）。
+        // 为什么用 Z 向拉长而不是换个网格：箭头网格的长度是 XZ 对称的（长 = 3×半宽），
+        // 把 X 压扁、长度按比例给足，就得到「细长」；用同一份网格缓存，不新增网格种类。
+        if (hasWeapon)
+        {
+            float weaponLength = bodyRadius * WeaponArrowLengthRatio;
+            float weaponThickness = bodyRadius * WeaponArrowThicknessRatio;
+            float halfWidth = weaponLength / ArrowLengthToRadiusFactor;
+            MeshInstance3D weapon = new MeshInstance3D
+            {
+                Name = "Weapon",
+                Mesh = GetMesh(ActorBodyShape.Arrow, halfWidth, weaponThickness),
+                MaterialOverride = GetMaterial(color.Lightened(WeaponLightening)),
+                // 侧向偏一点 + 前伸出身体：俯视下读作「手里举着的枪」而不是身体的一部分。
+                Position = new Vector3(
+                    bodyRadius * WeaponLateralOffsetRatio,
+                    bodyHeight * HalfUnit + _options.ActorGroundOffset,
+                    bodyRadius * WeaponForwardOffsetRatio + weaponLength * HalfUnit),
+                Scale = new Vector3(weaponThickness / (halfWidth * FullSizeFactor), 1f, 1f),
+            };
+            root.AddChild(weapon);
         }
     }
 
@@ -426,12 +455,17 @@ public sealed class ActorViewDirector
     {
         for (int i = 0; i < views.Length; i++)
         {
-            Apply(views[i].Owner, appearances[i], views[i].Slot);
+            // 「身上有武器行」= 画一支细长箭头当枪（占位表现，用户明确要求先用箭头）。
+            // 判据只看组件 + 契约槽位，不看阵营：玩家和远程怪物同一套规则。
+            bool hasWeapon = _applyWorld is not null
+                && _applyWorld.TryGet<WeaponState>(views[i].Owner, out WeaponState weapon)
+                && weapon.ContractSlot != WeaponState.NoContractSlot;
+            Apply(views[i].Owner, appearances[i], views[i].Slot, hasWeapon);
         }
     }
 
     /// <summary>把外观 + 组件组合成一个整数键（稳态下「外观没变」的快速判定）。</summary>
-    private static uint HashOf(in ActorViewStyle style, in ViewAppearance appearance)
+    private static uint HashOf(in ActorViewStyle style, in ViewAppearance appearance, bool hasWeapon)
     {
         unchecked
         {
@@ -442,6 +476,7 @@ public sealed class ActorViewDirector
             h = h * HashPrime + BitConverter.SingleToUInt32Bits(appearance.Scale);
             h = h * HashPrime + (uint)appearance.VisualKey;
             h = h * HashPrime + (style.ModelPath is null ? 0u : unchecked((uint)style.ModelPath.GetHashCode()));
+            h = h * HashPrime + (hasWeapon ? 1u : 0u);
             return h;
         }
     }
@@ -537,6 +572,24 @@ public sealed class ActorViewDirector
 
     /// <summary>箭头尾端在 -Z 方向相对半径的伸出比例。</summary>
     private const float ArrowBackRadiusFactor = 1.2f; // arch-ok: 几何比例（箭头长度/宽度换算）
+
+    /// <summary>武器占位箭头长度 ÷ 身体半径。</summary>
+    private const float WeaponArrowLengthRatio = 2.4f; // arch-ok: 表现参数（武器占位箭头的长度比例）
+
+    /// <summary>武器占位箭头粗细 ÷ 身体半径。</summary>
+    private const float WeaponArrowThicknessRatio = 0.16f; // arch-ok: 表现参数（武器占位箭头的粗细比例）
+
+    /// <summary>武器横向偏移 ÷ 身体半径（像「右手持握」）。</summary>
+    private const float WeaponLateralOffsetRatio = 0.55f; // arch-ok: 表现参数（武器占位箭头的横向偏置）
+
+    /// <summary>武器前向偏移 ÷ 身体半径。</summary>
+    private const float WeaponForwardOffsetRatio = 0.4f; // arch-ok: 表现参数（武器占位箭头的前向偏置）
+
+    /// <summary>武器比身体亮多少（0..1）。</summary>
+    private const float WeaponLightening = 0.35f; // arch-ok: 表现参数（武器占位箭头提亮系数）
+
+    /// <summary>箭头总长 ÷ 半宽（= ArrowTipRadiusFactor + ArrowBackRadiusFactor）。</summary>
+    private const float ArrowLengthToRadiusFactor = ArrowTipRadiusFactor + ArrowBackRadiusFactor;
 
     /// <summary>网格缓存量化精度（1 / 米）。</summary>
     private const float CacheQuantization = 100f; // arch-ok: 缓存键量化精度（不是玩法数值）
