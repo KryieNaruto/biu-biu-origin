@@ -137,6 +137,9 @@ public partial class TrainingRoomScene : Node3D
 
     private World? _world;
     private CharacterSession? _character;
+
+    /// <summary>帧末事件队列（与人物会话共用；供表现层订阅）。</summary>
+    private AppEvents? _events;
     private Camera3D? _camera;
     private DebugOverlayPanel? _debugPanel;
 
@@ -265,6 +268,8 @@ public partial class TrainingRoomScene : Node3D
         // ★ 2026-11-11（t6）：注入 combat 内容源 —— 这是"子弹真的会飞、真的会打中、真的会扣血"的前提。
         //   没有它，ProjectileMotionSystem 装不上（会话构造会直接抛，不再静默降级）。
         CombatContentTable combatContent = CombatContentTable.Build();
+        // 事件出口：与人物会话共用同一个实例，帧末派发给表现层订阅方。
+        _events = new AppEvents();
         // 人物选择面板选过的变体优先；未选则用 Inspector 给的默认（HeroVariantId）。
         string heroVariantId = CharacterSelectionState.Override(HeroVariantId);
         _character = new CharacterSession(
@@ -279,7 +284,8 @@ public partial class TrainingRoomScene : Node3D
             new GameViewOptions(),
             EnableHud,
             enableCamera: EnableFollowCamera,
-            combatContent: combatContent.Set);
+            combatContent: combatContent.Set,
+            appEvents: _events);
 
         // 记下启动时的相机设置：debug 调参键「0」要能一键回到这里。
         if (_character.CameraSettings is CameraRigSettings initialCamera)
@@ -715,6 +721,7 @@ public partial class TrainingRoomScene : Node3D
             int bulletViews = CountProjectileViews();
             GD.Print("[ClickProbe] done bullets=", bullets, " bulletViews=", bulletViews,
                 " casts=", _character.CastCount, " ok=", bullets > 0 && bulletViews > 0);
+            GD.Print("[Feedback] ", _character?.Feedback?.Summary ?? "none");
             _clickProbeRequested = false;
             GetTree().Quit();
         }
@@ -1293,6 +1300,7 @@ public partial class TrainingRoomScene : Node3D
             + " accelTime=" + _character.PlayerStat(StatId.MoveAccelTime).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
             + " skippedKeys=" + (_drive?.SkippedCount ?? 0);
         GD.Print("[训练房 走查] " + verdict + " " + text);
+        GD.Print("[Feedback] ", _character?.Feedback?.Summary ?? "none");
 
         using FileAccess file = FileAccess.Open(WalkResultPath, FileAccess.ModeFlags.Write);
         if (file is not null)

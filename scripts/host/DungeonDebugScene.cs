@@ -1273,7 +1273,8 @@ public sealed partial class DungeonDebugScene : Node3D
 			_camera,
 			WorldOptions,
 			viewOptions,
-			combatContent: combatContent.Set);
+			combatContent: combatContent.Set,
+			appEvents: _events);
 
 		if (_cameraProbeWanted && _camera is not null)
 		{

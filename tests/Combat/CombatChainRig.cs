@@ -468,6 +468,10 @@ internal sealed class NullEventSink : HostEventSink
     {
     }
 
+    public void RaiseActorAttacked(ActorHandle source, SkillSlot slot)
+    {
+    }
+
     public void RaiseLifetimeExpired(ActorHandle entity)
     {
     }

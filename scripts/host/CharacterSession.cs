@@ -51,6 +51,7 @@ public sealed class CharacterSession : IDisposable
 {
     private readonly Node3D _owner;
     private readonly World _world;
+    private readonly AppEvents? _appEvents;
     private readonly CharacterContentSet _content;
     private readonly CharacterAssemblyOf<SkillLoadout> _assembly;
     private readonly GodotCameraProvider _cameraProvider;
@@ -142,7 +143,7 @@ public sealed class CharacterSession : IDisposable
     /// </para>
     /// </summary>
     private Query _appearanceQuery = null!;
-    private WarningEventSink? _eventSink;
+    private HostEventSink? _eventSink;
     private TopDownCameraRig? _cameraRig;
     /// <summary>俯视跟随相机是否被外部停用（调试自由漫游 / 过场 / 截图）。见 <see cref="SuspendFollowCamera"/>。</summary>
     private bool _followCameraSuspended;
@@ -201,10 +202,16 @@ public sealed class CharacterSession : IDisposable
         GameViewOptions? viewOptions = null,
         bool enableHud = true,
         bool enableCamera = true,
-        ContentSet? combatContent = null)
+        ContentSet? combatContent = null,
+        AppEvents? appEvents = null)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _world = world ?? throw new ArgumentNullException(nameof(world));
+        _appEvents = appEvents;
+        if (appEvents is not null)
+        {
+            Feedback = new CombatFeedbackDirector(appEvents.Bus, () => _world.Commands.PendingCount);
+        }
         // 屏幕基 → 世界方向的载体：宿主每帧写一次，ScreenMoveIntentSystem 只读。
         _cameraFrame = _world.Create(new CameraFrame { Valid = 0 });
         _content = content ?? throw new ArgumentNullException(nameof(content));
@@ -297,6 +304,9 @@ public sealed class CharacterSession : IDisposable
 
     /// <summary>HUD 已推送次数（headless 断言用：主循环每帧应 +1）。</summary>
     public int HudSubmitCount => _hudSubmits;
+
+    /// <summary>战斗表现订阅骨架（仅当宿主注入了 <see cref="AppEvents"/> 时存在）。</summary>
+    public CombatFeedbackDirector? Feedback { get; }
 
     /// <summary>底层键位意图源（调试与测试可以据此模拟按键）。</summary>
     public PlayerInputIntentSource InputIntentSource { get; }
@@ -457,9 +467,9 @@ public sealed class CharacterSession : IDisposable
         pipeline.Add(_assemblySystem, CharacterSessionRail.Assembly);
 
         // ③ 技能施放：门控 → 施放 → 扣法力。技能实例已由工厂造好并注册进运行时技能包仓库。
-        _eventSink = new WarningEventSink();
+        _eventSink = _appEvents is not null ? _appEvents : new WarningEventSink();
         _skillContext = new SessionSkillContext(_owner, world, _eventSink, id => _stats.ViewOf(new Entity(id, 0)));
-        _skillCast = new SkillCastSystem(_runtimeLoadouts, _skillContext);
+        _skillCast = new SkillCastSystem(_runtimeLoadouts, _skillContext, _eventSink);
         pipeline.Add(_skillCast, CharacterSessionRail.Skill);
 
         // ④ 移动与瞄准：两个系统都靠 IMoveStatReader/IAimStatReader 读属性；
@@ -682,7 +692,8 @@ public sealed class CharacterSession : IDisposable
     /// <summary>帧末派发：把本帧攒下的玩法事件交给订阅方（v1 只清队列，表现层按需扩展）。</summary>
     private void DispatchEvents()
     {
-        // v1：表现层事件暂由 WarningEventSink 直接打日志消费，这里无需再派发。
+        // 帧末派发：把本帧攒下的玩法事件交给订阅方（此时命令已经 Flush，句柄可靠）。
+        _appEvents?.Dispatch(null);
     }
 
     /// <summary>视图桥阶段：先还后租，再推变换（顺序错了会看到同一帧内视图错位）。</summary>
@@ -903,6 +914,7 @@ public sealed class CharacterSession : IDisposable
         {
             _cursorAim.WorldPointChanged -= OnWorldPointChanged;
         }
+        Feedback?.Dispose();
         _viewDirector?.ClearStyles();
         _viewDirector = null;
         // 视图池的节点由本会话 new 出来（见 Create 处的 new ViewRegistry），生命周期归这里。
@@ -1752,6 +1764,9 @@ internal sealed class WarningEventSink : HostEventSink
     /// <summary>累计收到的命中事件数。</summary>
     public int HitCount { get; private set; }
 
+    /// <summary>累计收到的攻击已施放事件数。</summary>
+    public int AttackedCount { get; private set; }
+
     /// <inheritdoc />
     public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type)
     {
@@ -1779,6 +1794,14 @@ internal sealed class WarningEventSink : HostEventSink
         _ = killer;
         _ = type;
         GD.Print("[Combat] 击倒 ", victim.Index, ":", victim.Generation);
+    }
+
+    /// <inheritdoc />
+    public void RaiseActorAttacked(ActorHandle source, SkillSlot slot)
+    {
+        AttackedCount++;
+        _ = source;
+        _ = slot;
     }
 
     /// <inheritdoc />

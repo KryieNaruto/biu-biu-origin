@@ -90,6 +90,9 @@ public sealed partial class DungeonGameScene : Node3D
     private string _gitCommit = "unknown";
 
     private CharacterSession? _session;
+
+    /// <summary>帧末事件队列（与人物会话共用；供表现层订阅）。</summary>
+    private AppEvents? _events;
     private TileBatchView? _view;
 
     private DungeonMap _map;
@@ -196,6 +199,9 @@ public sealed partial class DungeonGameScene : Node3D
         CharacterContentSet content = CharacterContentSet.BuildFromGeneratedFiles();
         CombatContentTable combat = CombatContentTable.Build();
 
+        // 事件出口：与人物会话共用同一个实例，帧末派发给表现层订阅方。
+        _events = new AppEvents();
+
         // 相机：构图交给 CharacterSession 的俯视跟随 rig，这里只负责存在与 current。
         _camera = new Camera3D { Name = "Camera" };
         AddChild(_camera);
@@ -213,7 +219,8 @@ public sealed partial class DungeonGameScene : Node3D
             new GameViewOptions(),
             enableHud: true,
             enableCamera: true,
-            combatContent: combat.Set);
+            combatContent: combat.Set,
+            appEvents: _events);
 
         // 记下启动时的相机设置：debug 调参键「0」要能一键回到这里。
         if (_session.CameraSettings is CameraRigSettings initialCamera)

@@ -5,6 +5,7 @@ using Game.Combat;
 using Game.Core;
 using Game.Core.Actors;
 using Game.Core.Ecs;
+using Game.Core.Handles;
 using Game.Core.Skills;
 
 namespace Game.Skill;
@@ -30,6 +31,7 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
 {
     private readonly SkillLoadoutRegistry _loadouts;
     private readonly ISkillContext _context;
+    private readonly HostEventSink? _events;
     private Query _query = null!;
     /// <summary>接口视图（自身）：避免 `in this` 把 class 装箱成只读副本。</summary>
     private readonly ISpanAction<ActorIdentity, SkillState, Mana, ActorIntent> _action;
@@ -44,10 +46,11 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
     /// 构造。<paramref name="context"/> 由宿主提供（命令缓冲 + 随机源 + 数值读取），
     /// 系统不直接依赖 <see cref="World"/> 之外的东西（可裸测）。
     /// </summary>
-    public SkillCastSystem(SkillLoadoutRegistry loadouts, ISkillContext context)
+    public SkillCastSystem(SkillLoadoutRegistry loadouts, ISkillContext context, HostEventSink? events = null)
     {
         _loadouts = loadouts ?? throw new ArgumentNullException(nameof(loadouts));
         _context = context ?? throw new ArgumentNullException(nameof(context));
+        _events = events;
         _action = this;
     }
 
@@ -170,6 +173,9 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
                 loadout.StartCooldown(requested);
             }
             state[i].CastThisFrame = true;
+
+            // 成功施放（含近战 SkillCastResult.Melee）发一次「攻击已发生」，供表现层播动作/音效。
+            _events?.RaiseActorAttacked(Actors.FromEntity(owner), requested);
 
             // 成功也可能带"原因"：近战施放成立但没有弹道（SkillCastResult.Melee）。
             // 这不是拒绝 —— 冷却已起、施放已计数 —— 但 HUD/日志必须能区分
