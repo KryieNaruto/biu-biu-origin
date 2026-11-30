@@ -108,6 +108,12 @@ public partial class TrainingRoomScene : Node3D
     [Export]
     public bool EnableHud { get; set; } = true;
 
+    /// <summary>
+    /// 是否启用会话自带的俯视跟随相机（游戏机位）。默认 false：训练房这类「相机由场景自己摆」的场景
+    /// 保持原行为；子类要接轨游戏时覆写成 true，<see cref="CharacterSession"/> 的 TopDownCameraRig 接管相机。
+    /// </summary>
+    protected virtual bool EnableFollowCamera => false;
+
     /// <summary>是否自检并打印报告（无头环境下唯一的验收证据）。</summary>
     [Export]
     public bool ReportSelfCheck { get; set; } = true;
@@ -138,6 +144,28 @@ public partial class TrainingRoomScene : Node3D
 
     /// <summary>子类自检用：世界里第一个敌方角色实体。</summary>
     protected Entity FindFirstEnemyForSelfCheck() => FirstEnemyActor();
+
+    /// <summary>子类自检用：世界里阵营 = 敌方的角色实体数。</summary>
+    protected int CountEnemiesForSelfCheck()
+    {
+        if (_world is null)
+        {
+            return 0;
+        }
+        int count = 0;
+        Query enemies = _world.Query<Team, ActorIdentity>();
+        enemies.ForEach<Team, ActorIdentity>((Span<Team> teams, Span<ActorIdentity> identities) =>
+        {
+            for (int i = 0; i < teams.Length; i++)
+            {
+                if (teams[i].Value == TeamId.Enemy)
+                {
+                    count++;
+                }
+            }
+        });
+        return count;
+    }
 
     /// <summary>子类自检用：视图池下可见的角色视图节点数。</summary>
     protected int CountActorGuestsForSelfCheck() => CountActorGuests();
@@ -196,7 +224,7 @@ public partial class TrainingRoomScene : Node3D
             worldOptions,
             new GameViewOptions(),
             EnableHud,
-            enableCamera: false,
+            enableCamera: EnableFollowCamera,
             combatContent: combatContent.Set);
 
         // 假人：往**同一个世界**的装配队列里塞一行，下一次 Tick 由同一个装配系统生下它。

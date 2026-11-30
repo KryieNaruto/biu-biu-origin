@@ -28,8 +28,11 @@ public partial class GreyboxArenaScene : TrainingRoomScene
     /// <summary>材质球命名前缀（自检单独数它们；不带 <c>Piece_</c> 前缀便于区分）。</summary>
     private const string SpherePrefix = "MaterialSphere_";
 
-    /// <summary>自检期望的在场角色数（玩家 + 4 假人）。</summary>
-    private const int ExpectedActors = 5; // arch-ok: 结构计数（玩家+4假人），自检断言用，非玩法数值
+    /// <summary>自检期望的在场角色数（玩家 + 4 怪）。</summary>
+    private const int ExpectedActors = 5; // arch-ok: 结构计数（玩家+4怪），自检断言用，非玩法数值
+
+    /// <inheritdoc />
+    protected override bool EnableFollowCamera => true;
 
     /// <summary>特效挂点根节点名。</summary>
     private const string FxAnchorRoot = "FxAnchors";
@@ -51,7 +54,8 @@ public partial class GreyboxArenaScene : TrainingRoomScene
 
         // 基类 FrameCameraToRoom 按整屋边长退到大俯视（24m 房间会退到 38m 高，人物只有几个像素）。
         // 灰盒场要同时看清人物与场地，所以基类摆完后再覆写一次：3/4 侧俯视，看向场地中心。
-        if (GetNodeOrNull<Node3D>("MainCamera") is Camera3D camera)
+        // 启用跟随相机时跳过本覆写：TopDownCameraRig 每帧会接管同一把相机，覆写只会被下一帧抹掉。
+        if (!EnableFollowCamera && GetNodeOrNull<Node3D>("MainCamera") is Camera3D camera)
         {
             camera.Position = new Vector3(13f, 10f, 18f); // arch-ok: 场景布局参数（相机机位）
             camera.LookAt(new Vector3(0f, 0.5f, 0f), Vector3.Up); // arch-ok: 场景布局参数（相机注视点）
@@ -68,33 +72,42 @@ public partial class GreyboxArenaScene : TrainingRoomScene
         AddFxAnchor(anchors, "Impact_Cover", new Vector3(8f, 1f, 7.8f));      // arch-ok: 场景布局参数（掩体后靶命中点）
     }
 
+    /// <summary>灰盒里的敌人：三个普通怪 + 一个精英，全部走与玩家相同的 ActorSpawnRequest 造人路径。</summary>
+    private static readonly string[] MonsterVariantIds =
+    {
+        "goblin_grunt",   // 近战小怪
+        "goblin_archer",  // 远程小怪
+        "slime_401",      // 普通史莱姆
+        "ogre_brute",     // 精英
+    };
+
+    /// <summary>怪物落点（y = 脚底）：中心空地 / 高台顶 / 掩体后 / 场地东侧。</summary>
+    private static readonly Vector3[] MonsterSpots =
+    {
+        new(0f, 0f, 1f),    // arch-ok: 场景布局参数（怪物落点）
+        new(-6f, 2f, -6f),  // arch-ok: 场景布局参数（高台顶）
+        new(8f, 0f, 7.8f),  // arch-ok: 场景布局参数（掩体后）
+        new(6f, 0f, 3f),    // arch-ok: 场景布局参数（东侧）
+    };
+
     /// <inheritdoc />
     protected override Entity SpawnDummy(CharacterContentSet content)
     {
-        // 基类那只假人保留（世界中心前方，走查沿用同一条瞄准轴）。
-        Entity first = base.SpawnDummy(content);
-
-        int slot = content.Definitions.SlotOf(DummyVariantId);
-        if (slot < 0)
+        for (int i = 0; i < MonsterVariantIds.Length; i++)
         {
-            return first;   // 基类已经报过「内容集里没有假人定义」
-        }
-
-        // 三个额外靶位：高台顶（y=2）、掩体后、场地东侧。y 是角色落点（站立时的脚底）。
-        Vector3[] spots =
-        {
-            new(-6f, 2f, -6f),   // arch-ok: 场景布局参数（靶位：高台顶，脚底 y=2）
-            new(8f, 0f, 7.8f),   // arch-ok: 场景布局参数（靶位：低掩体墙后）
-            new(6f, 0f, 3f),     // arch-ok: 场景布局参数（靶位：场地东侧）
-        };
-        for (int i = 0; i < spots.Length; i++)
-        {
+            int slot = content.Definitions.SlotOf(MonsterVariantIds[i]);
+            if (slot < 0)
+            {
+                GD.PushError("[灰盒] 内容集里没有怪物变体 '" + MonsterVariantIds[i] + "'，跳过该靶位。");
+                continue;
+            }
+            Vector3 spot = MonsterSpots[i];
             Session?.EnqueueSpawn(new ActorSpawnRequest(
                 slot,
-                new System.Numerics.Vector3(spots[i].X, spots[i].Y, spots[i].Z),
+                new System.Numerics.Vector3(spot.X, spot.Y, spot.Z),
                 teamOverride: TeamId.Enemy));
         }
-        return first;
+        return Entity.None;
     }
 
     /// <summary>建一个特效挂点（Marker3D），并加入 <c>fx_anchor</c> 组供自检/后续 VFX 查询。</summary>
@@ -426,6 +439,8 @@ public partial class GreyboxArenaScene : TrainingRoomScene
         int dummyView = session is not null ? session.ViewSlotOf(dummy) : 0;
         bool dummyOk = dummyView > 0;
         int actors = CountActorGuestsForSelfCheck();
+        int monsters = CountEnemiesForSelfCheck();
+        string camera = EnableFollowCamera ? "follow" : "fixed";
         bool hudOk = session is not null && session.HudSubmitCount > 0;
 
         int materialSpheres = CountMaterialSpheres();
@@ -435,13 +450,14 @@ public partial class GreyboxArenaScene : TrainingRoomScene
         int fxAnchors = GetTree().GetNodesInGroup(FxAnchorGroup).Count;
 
         bool ok = pieces == built && materialSpheres == 9 && lights >= 3 // arch-ok: 结构计数（9 个材质球 / 至少 3 盏灯），自检断言用
-            && heroOk && dummyOk && actors == ExpectedActors && fxAnchors >= 3 // arch-ok: 结构计数（至少 3 个特效挂点），自检断言用
+            && heroOk && actors == ExpectedActors && monsters == 4 // arch-ok: 结构计数（4 个敌方怪），自检断言用
+            && fxAnchors >= 3 // arch-ok: 结构计数（至少 3 个特效挂点），自检断言用
             && hudOk;
 
         string summary = string.Format(
             System.Globalization.CultureInfo.InvariantCulture,
-            "pieces={0}/{1} materialSpheres={2} lights={3} hero={4} view={5} dummy={6} dummyView={7} actors={8}/{9} fxAnchors={10} hud={11}",
-            pieces, built, materialSpheres, lights, heroOk, heroView, dummyOk, dummyView, actors, ExpectedActors, fxAnchors, hudOk);
+            "pieces={0}/{1} materialSpheres={2} lights={3} hero={4} view={5} dummy={6} dummyView={7} actors={8}/{9} monsters={12}/4 camera={13} fxAnchors={10} hud={11}", // arch-ok: 自检日志模板（怪物数 4）
+            pieces, built, materialSpheres, lights, heroOk, heroView, dummyOk, dummyView, actors, ExpectedActors, fxAnchors, hudOk, monsters, camera);
         GD.Print("[灰盒 自检] " + summary);
 
         if (!ok)
