@@ -140,9 +140,15 @@ public partial class TrainingRoomScene : Node3D
     private Camera3D? _camera;
     private DebugOverlayPanel? _debugPanel;
 
+    /// <summary>自由漫游相机开关控制器（相机或会话缺失时为 null）。</summary>
+    private DebugFreeCameraController? _freeCameraController;
+
     /// <summary>当前检出的 git 短提交号（创建面板时解析一次，供面板与自检对照版本）。</summary>
     private string _gitCommit = "unknown";
     private Entity _dummy = Entity.None;
+
+    /// <summary>启动时的相机设置（0 键重置目标；没有跟随相机时保持默认值）。</summary>
+    private CameraRigSettings _initialCameraSettings;
 
     /// <summary>--click-probe：左键开火链路诊断（只读探针，不改玩法）。</summary>
     private bool _clickProbeRequested;
@@ -249,6 +255,12 @@ public partial class TrainingRoomScene : Node3D
             enableCamera: EnableFollowCamera,
             combatContent: combatContent.Set);
 
+        // 记下启动时的相机设置：debug 调参键「0」要能一键回到这里。
+        if (_character.CameraSettings is CameraRigSettings initialCamera)
+        {
+            _initialCameraSettings = initialCamera;
+        }
+
         // 假人：往**同一个世界**的装配队列里塞一行，下一次 Tick 由同一个装配系统生下它。
         _dummy = SpawnDummy(content);
 
@@ -261,6 +273,16 @@ public partial class TrainingRoomScene : Node3D
             _debugPanel = new DebugOverlayPanel { Name = "DebugOverlay" };
             AddChild(_debugPanel);
             GD.Print("[DebugPanel] attached git=", _gitCommit);
+
+            if (_camera is not null && _character is not null)
+            {
+                _freeCameraController = new DebugFreeCameraController(_camera, _character, new DebugCameraOptions());
+                _debugPanel.FreeCameraToggled += () =>
+                {
+                    _freeCameraController?.Toggle();
+                    _debugPanel?.SetFreeCameraActive(_freeCameraController?.IsActive ?? false);
+                };
+            }
         }
 
         if (ReportSelfCheck || _walkActive)
@@ -559,7 +581,32 @@ public partial class TrainingRoomScene : Node3D
         Godot.Vector3 rot = _camera.GlobalRotationDegrees;
         _debugPanel?.Refresh(
             (float)Engine.GetFramesPerSecond(), rot.X, rot.Y,
-            _character?.CastCount ?? 0, CountProjectileEntities(), _gitCommit);
+            _character?.CastCount ?? 0, CountProjectileEntities(), _gitCommit,
+            _character?.CameraSettings?.OrthoHeight ?? 0f,
+            _character?.CameraSettings?.Distance ?? 0f);
+    }
+
+    /// <inheritdoc />
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion motion && _freeCameraController is { IsActive: true })
+        {
+            _freeCameraController.ReceiveMouseLook(motion.Relative);
+            GetViewport().SetInputAsHandled();
+        }
+
+        if (@event is not InputEventKey { Pressed: true, Echo: false } key)
+        {
+            return;
+        }
+        if (_character is null)
+        {
+            return;
+        }
+        if (DebugCameraKeys.TryHandle(key, _character, _initialCameraSettings, _debugPanel))
+        {
+            GetViewport().SetInputAsHandled();
+        }
     }
 
     /// <summary>左键开火链路诊断：真实鼠标事件 → 动作状态 → ActorIntent → WeaponState → 子弹。只读。</summary>
@@ -659,10 +706,29 @@ public partial class TrainingRoomScene : Node3D
             return;
         }
 
+        string camOrtho = "n/a";
+        string camPitch = "n/a";
+        string camYaw = "n/a";
+        string camDistance = "n/a";
+        if (_character?.CameraSettings is CameraRigSettings cs)
+        {
+            System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+            camOrtho = cs.OrthoHeight.ToString("F1", ci);
+            camPitch = cs.PitchDegrees.ToString("F1", ci);
+            camYaw = cs.YawDegrees.ToString("F1", ci);
+            camDistance = cs.Distance.ToString("F1", ci);
+        }
+
         GD.Print("[DebugPanel] fps=", Engine.GetFramesPerSecond().ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
             " camPitch=", _camera is null ? "n/a" : _camera.GlobalRotationDegrees.X.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
             " camYaw=", _camera is null ? "n/a" : _camera.GlobalRotationDegrees.Y.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
             " casts=", _character?.CastCount ?? 0,
+            " ortho=", camOrtho,
+            " pitch=", camPitch,
+            " yaw=", camYaw,
+            " distance=", camDistance,
+            " freeCam=", _freeCameraController?.IsActive == true ? "on" : "off",
+            " state=", _freeCameraController?.State.ToString() ?? "Inactive",
             " git=", _gitCommit,
             " text=", _debugPanel.LastText.Replace('\n', '|'));
 
@@ -694,6 +760,8 @@ public partial class TrainingRoomScene : Node3D
         {
             _character.Tick((float)delta);
         }
+
+        _freeCameraController?.Tick((float)delta);
 
         if (_clickProbeRequested && _character is not null && !_character.Player.IsNone)
         {

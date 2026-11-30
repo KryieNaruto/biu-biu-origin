@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
 > 状态: v68  最后更新: 2026-11-30（**§33.12 追加 T31**：去掉屏幕中心的相机准星，只保留系统鼠标指针；`ShowCrosshair=false` + `HideOsCursor=false`，build 0/0、test 615/615、`fireProbe ok=True`）
+> 上一版: v67  最后更新: 2026-11-30（§33.13.1 面板加 git 版本号 + 去掉 IsDebugBuild 门槛，T30）
 > 上一版: v67  最后更新: 2026-11-30（**§33.13.1 面板加 git 版本号 + 去掉 IsDebugBuild 门槛（T30）**：面板第四行显示当前短提交号；`ResolveGitCommit()` 解析 `.git`（目录 / worktree 的 `.git` 文件 + commondir + packed-refs）；创建条件只看 `ShowDebugPanel`；实测 `git 559ec0f`）
 > 上一版: v66  最后更新: 2026-11-30（**§15.8 相机视野偏移降晕 T28**：旧实现把瞄准方向归一化后偏移恒为封顶 1.6m（死区从未生效），一次左右扫镜画面横移 3.2m、峰值 9.4 m/s ≈ 角色跑速的两倍。改为**光标世界点**输入 + **盒式死区**（屏幕中央 45% 矩形内相机不动）+ **平移限速**（4.8 m/s）；单测 D 组重写并新增 G 组 4 例，全量 615/615；相机探针 10/10）
 > 上一版: v65  最后更新: 2026-11-30（§33.14 左键开火探针 `--click-probe` + 面板 `开火 casts/子弹` 计数）
@@ -2538,6 +2539,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
 | 2026-11-30 | v68 | **去掉相机准星，只保留系统鼠标指针（§33.12 追加，T31）** | 用户：「原来准星是摄像机的，去掉这个准星，只保留鼠标位置」。HUD 在**屏幕中心**画十字准星（`CharacterHudDrawer.ShowCrosshair` 默认 true），同时 `GameViewOptions.HideOsCursor` 默认 true 把系统指针藏了 —— 结果瞄准位置由一个「属于相机、不跟鼠标走」的图形表示。改为：`CharacterSession` 构造 HUD 时显式 `ShowCrosshair = false`，`HideOsCursor` 默认改 `false`，瞄准位置只由系统指针表示；§33.12 的朝向箭头随准星一起默认不绘制（换算与用例保留）。实测 build 0/0、test **615/615**、守卫 errors=0、`fireProbe ok=True`。 | `scripts/host/CharacterSession.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/view/HeroHudPanel.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
+| 2026-11-30 | v68 | **debug 面板折叠 + 相机热调 + 自由相机按钮（§33.15，T32）** | 用户：「debug 面板能展开收起」「相机参数能调整」「接入 debug 相机按钮，按下切换到 debug 漫游相机」。① `DebugOverlayPanel` 增 `Collapsed/ToggleCollapsed`（展开五行 + 按钮，收起单行）；② 新增 `DebugCameraKeys`（F3 / `[ ]` 视野 / `, .` 俯仰 / `; '` 偏航 / `- =` 距离 / `0` 重置）；③ `CharacterSession` 暴露 `CameraSettings` + `ApplyCameraSettings`（走 `TopDownCameraRig.ApplySettings`）；④ 新增 `DebugFreeCameraController`：按钮切换自由漫游，进入时 SuspendFollowCamera + ForceInput 冻结玩家，退出时恢复并重新应用正交投影（`SnapTo` 不会改回投影）。实测 headless 自检 `ortho=14.0 pitch=90.0 yaw=0.0 distance=12.0 freeCam=off`；窗口截图确认面板与按钮渲染。 | `scripts/host/debug/DebugOverlayPanel.cs`、`DebugCameraKeys.cs`、`DebugFreeCameraController.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/CharacterSession.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v67 | **debug 面板加 git 版本号 + 去掉 IsDebugBuild 门槛（§33.13.1，T30）** | `ResolveGitCommit()` 直接解析 `.git`（目录 / worktree 的 `.git` 文件 + `commondir` + `packed-refs`），面板第四行显示短哈希；创建条件改为只看 `[Export] ShowDebugPanel`，挂载时打印 `[DebugPanel] attached git=…`。实测 `git 559ec0f` 与 `git rev-parse --short HEAD` 一致。 | `scripts/host/debug/DebugOverlayPanel.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/DungeonGameScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v66 | **相机视野偏移降晕：盒式死区 + 平移限速（§15.8，T28）** | 用户：「摄像机操作有点头晕，核心是视角偏移；保留偏移但不要太晕」。**根因**：`TopDownCameraRig` 先把瞄准方向归一化再算偏移，模长恒为 1 → 死区永远被跨过、偏移恒为封顶 1.6m；一次左右扫镜画面横移 3.2m，临界阻尼弹簧（T=0.25s）峰值 ≈9.4 m/s，是角色跑速 4.8 m/s 的两倍，且站桩瞄准时角色没动画面却持续平移。**修法**：① 输入从「瞄准方向」改为**光标世界点相对角色的位移**（`CameraFeel.LookAheadOffset` 新签名，按半视野归一化）；② **盒式死区**：两轴各自先吃掉 `deadZoneRatio`（默认 0.45 = 屏幕中央 45% 矩形，相机绝对不动），越界后线性展开、屏幕边缘达到封顶；③ **平移限速**：新增 `CameraFeel.LimitStepSpeed`，偏移弹簧每个子步位移 ≤ `CameraLookAheadMaxSpeed`（4.8 m/s），`CameraRigSettings` 增 `LookAheadMaxSpeed`。`TopDownCameraRig.Tick/SnapTo` 改为接收光标点 + `hasCursor`；`CharacterSession` 传 `_cursorAim.WorldPoint/HasWorldPoint`（headless 无光标时保持上一帧）。单测 D 组按新口径重写（新增「距离驱动」回归：1m 与 6m 必须不同），新增 G 组 4 例（含弹簧+限速整链每步不超速）。实测 build 0/0、test **615/615**、守卫 errors=0、`fireProbe ok=True`、相机探针 **10/10**（盒式死区 0.5m→0.0036m；10m→1.5952m）。**如实登记**：`--camera-probe` 的宿主场景 `DungeonDebug.tscn` 已在 `25e6b68` 删除，探针目前从任何 tscn 不可达（新任务 T29）。 | `scripts/core/Camera/CameraFeel.cs`、`scripts/host/view/TopDownCameraRig.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/CameraFollowSelfCheck.cs`、`tests/Camera/CameraRigTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v65 | **左键开火：真实鼠标事件探针 + 面板计数（§33.14，T26）** | 用户：「人物左键没反应」。新增 `--click-probe`：`Input.ParseInputEvent` 注入真实 `InputEventMouseButton`，逐段读回动作状态 / `ActorIntent` / `WeaponState` / 子弹数；实测整链通（`isActionPressed=True held=2 casts=1 bullets=1 ok=True`）。debug 面板加 `开火 casts=N 子弹=M` 一行，让人一眼区分「点击没进游戏」与「子弹看不见」。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/DebugOverlayPanel.cs`、`scripts/host/DungeonGameScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -7138,6 +7140,40 @@ W → `drive=(0,1)`、`moveWorld=(0,0,-1)`（= 相机上方），两次各走 3.
 
 **如实登记的边界**：本轮没有改开火的视觉表现（子弹仍是默认白模胶囊）；如果面板数字在涨而屏幕上看不到，
 那是「子弹太小/配色不显眼」的表现问题，不是开火没接上。
+
+### 33.15 debug 面板收起/展开 + 相机参数热调 + 自由漫游相机按钮（2026-11-30 落地，T32）
+
+**需求**（用户原话）：「debug 面板能展开收起。然后相机参数能调整」「同时接入 debug 相机按钮，按下后切换到 debug 漫游相机」。
+
+**面板折叠**：`DebugOverlayPanel` 增加 `Collapsed` / `ToggleCollapsed()`。展开态 = 五行（FPS / 相机参数 / 开火 / git / 按键提示）+ 一个「自由相机：关/开」按钮；
+收起态 = 单行 `FPS 59.8 · git 559ec0f · F3 展开`，按钮隐藏（高度 148 → 36）。文本右对齐，宽度固定 400px。
+
+**相机热调**（`DebugCameraKeys`，按键走场景 `_UnhandledInput`）：
+
+| 键 | 作用 |
+|---|---|
+| `F3` | 收起 / 展开面板 |
+| `[` `]` | 正交可见高度 ∓/± 1m（2..80） |
+| `,` `.` | 俯仰 ∓/± 5°（10..90） |
+| `;` `'` | 偏航 ∓/± 5° |
+| `-` `=` | 相机距离 ∓/± 1m（2..60） |
+| `0` | 恢复启动时的机身设置 |
+
+实现：`CharacterSession` 暴露 `CameraSettings`（读 `TopDownCameraRig.Settings`）与 `ApplyCameraSettings(in CameraRigSettings)`
+（→ `TopDownCameraRig.ApplySettings` → `ApplyStaticProjection`），所以改完当帧生效，不重建任何东西。
+
+**自由漫游相机**（`DebugFreeCameraController`，面板按钮触发，F1/F10 的 `debug_free_camera` 动作仍保留）：
+- 进入：`SuspendFollowCamera` 停掉跟随装置 → `InputIntentSource.ForceInput(零意图)` 冻结玩家 → 用当前机位构造 `DebugFreeCamera`
+  （自动切透视投影）；右键拖拽转视角（`ReceiveMouseLook`）。
+- 退出：解除冻结 → `ResumeFollowCamera()` → **再 `ApplyCameraSettings(当前设置)`**。
+  最后这步是必须的：`TopDownCameraRig.SnapTo()` 只写变换，不会把 `Perspective` 改回 `Orthogonal`，少了它会退出后一直是透视。
+
+**判据**：headless 灰盒自检
+`[DebugPanel] … ortho=14.0 pitch=90.0 yaw=0.0 distance=12.0 freeCam=off state=Inactive text=…|F3 收起 [ ]视野 , .俯仰 ; '偏航 - =距离 0重置`；
+窗口截图（gl_compatibility）确认面板五行 + 「自由相机：关」按钮都渲染。人验：F3 折叠、按键改视角、按钮切自由相机。
+
+**边界**：`TrainingRoomScene` 基类 `EnableFollowCamera = false`，其相机不是跟随装置，`CameraSettings` 为 null →
+该场景只有 F3 与自由相机按钮生效；灰盒（覆写为 true）与 `DungeonGame` 全部生效。
 
 ## 34. 开火链路收敛：武器触发节奏接回技能路径（2026-11-30 落地）
 
