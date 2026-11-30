@@ -108,7 +108,7 @@ public partial class TrainingRoomScene : Node3D
     [Export]
     public bool EnableHud { get; set; } = true;
 
-    /// <summary>是否显示常驻 debug 面板（FPS / 摄像机角度）。release 构建自动关闭。</summary>
+    /// <summary>是否显示常驻 debug 面板（FPS / 摄像机角度 / 开火统计 / git 提交）。</summary>
     [Export]
     public bool ShowDebugPanel { get; set; } = true;
 
@@ -139,6 +139,9 @@ public partial class TrainingRoomScene : Node3D
     private CharacterSession? _character;
     private Camera3D? _camera;
     private DebugOverlayPanel? _debugPanel;
+
+    /// <summary>当前检出的 git 短提交号（创建面板时解析一次，供面板与自检对照版本）。</summary>
+    private string _gitCommit = "unknown";
     private Entity _dummy = Entity.None;
 
     /// <summary>--click-probe：左键开火链路诊断（只读探针，不改玩法）。</summary>
@@ -251,10 +254,13 @@ public partial class TrainingRoomScene : Node3D
 
         FrameCameraToRoom();
 
-        if (ShowDebugPanel && OS.IsDebugBuild())
+        // 开发期默认常驻；release 导出可在 Inspector 关掉 ShowDebugPanel。
+        if (ShowDebugPanel)
         {
+            _gitCommit = DebugOverlayPanel.ResolveGitCommit();
             _debugPanel = new DebugOverlayPanel { Name = "DebugOverlay" };
             AddChild(_debugPanel);
+            GD.Print("[DebugPanel] attached git=", _gitCommit);
         }
 
         if (ReportSelfCheck || _walkActive)
@@ -553,7 +559,7 @@ public partial class TrainingRoomScene : Node3D
         Godot.Vector3 rot = _camera.GlobalRotationDegrees;
         _debugPanel?.Refresh(
             (float)Engine.GetFramesPerSecond(), rot.X, rot.Y,
-            _character?.CastCount ?? 0, CountProjectileEntities());
+            _character?.CastCount ?? 0, CountProjectileEntities(), _gitCommit);
     }
 
     /// <summary>左键开火链路诊断：真实鼠标事件 → 动作状态 → ActorIntent → WeaponState → 子弹。只读。</summary>
@@ -657,6 +663,7 @@ public partial class TrainingRoomScene : Node3D
             " camPitch=", _camera is null ? "n/a" : _camera.GlobalRotationDegrees.X.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
             " camYaw=", _camera is null ? "n/a" : _camera.GlobalRotationDegrees.Y.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
             " casts=", _character?.CastCount ?? 0,
+            " git=", _gitCommit,
             " text=", _debugPanel.LastText.Replace('\n', '|'));
     }
 

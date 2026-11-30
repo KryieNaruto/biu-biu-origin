@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v65  最后更新: 2026-11-30（**§33.12 准星朝向箭头**：HUD 的 `AimAngleDeg` 约定是「0 = 屏幕右、顺时针为正」，而 `CharacterSession.AimAngleDegrees()` 原来直接返回世界偏航角（0 = 世界 +Z、+90 = +X），两者差 90°。新增零引擎依赖的纯函数 `Game.Core.Camera.AimScreenAngle.Degrees()`，把瞄准方向投影到 `CameraFrame.Right/Forward` 再取 atan2；四象限单测 612/612）
+> 状态: v66  最后更新: 2026-11-30（**§33.12 准星朝向箭头**：HUD 的 `AimAngleDeg` 约定是「0 = 屏幕右、顺时针为正」，而 `CharacterSession.AimAngleDegrees()` 原来直接返回世界偏航角（0 = 世界 +Z、+90 = +X），两者差 90°。新增零引擎依赖的纯函数 `Game.Core.Camera.AimScreenAngle.Degrees()`，把瞄准方向投影到 `CameraFrame.Right/Forward` 再取 atan2；四象限单测 612/612）
+> 上一版: v65  最后更新: 2026-11-30（§33.14 左键开火探针 `--click-probe` + 面板 `开火 casts/子弹` 计数）
 > 上一版: v64  最后更新: 2026-11-30（§33.13 常驻 debug 面板：FPS + 摄像机 pitch/yaw，灰盒/训练房/正式场景自动挂载，headless 自检 `[DebugPanel]`）
 > 上一版: v63  最后更新: 2026-11-30（§33.12 准星朝向箭头：HUD 角度改用相机屏幕基换算，新增 `AimScreenAngle` + 4 例单测，612/612）
 > 上一版: v62  最后更新: 2026-11-30（**§33.11 数据陈旧必须大声失败**：`CharacterSession.Install()` 里「装配清单声明了模块但管线没注册」由 `GD.PushError` 改为**启动即抛** `InvalidOperationException`，消息里直接给出 `python -B tools/data_pipeline/gen_content_json.py` 修复命令。旧检出里 `data/generated/` 是旧词表 JSON（该目录不入 git），静默表现就是「人物完全不动」；实测修复前灰盒日志 `modules=Stat,Skill,...` + 7 条 ERROR，重新生成后 `modules=move_standard,aim_cursor,...`、自检 ok）
@@ -2534,6 +2535,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v66 | **debug 面板加 git 版本号 + 去掉 IsDebugBuild 门槛（§33.13.1，T28）** | `ResolveGitCommit()` 直接解析 `.git`（目录 / worktree 的 `.git` 文件 + `commondir` + `packed-refs`），面板第四行显示短哈希；创建条件改为只看 `[Export] ShowDebugPanel`，挂载时打印 `[DebugPanel] attached git=…`。实测 `git 559ec0f` 与 `git rev-parse --short HEAD` 一致。 | `scripts/host/debug/DebugOverlayPanel.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/DungeonGameScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v65 | **左键开火：真实鼠标事件探针 + 面板计数（§33.14，T26）** | 用户：「人物左键没反应」。新增 `--click-probe`：`Input.ParseInputEvent` 注入真实 `InputEventMouseButton`，逐段读回动作状态 / `ActorIntent` / `WeaponState` / 子弹数；实测整链通（`isActionPressed=True held=2 casts=1 bullets=1 ok=True`）。debug 面板加 `开火 casts=N 子弹=M` 一行，让人一眼区分「点击没进游戏」与「子弹看不见」。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/DebugOverlayPanel.cs`、`scripts/host/DungeonGameScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v64 | **常驻 debug 面板：FPS + 摄像机角度（§33.13，T25）** | 新增 `DebugOverlayPanel`（CanvasLayer + Label，右上角常驻、每帧原地覆写），`TrainingRoomScene`（含灰盒）与 `DungeonGameScene` 在 `OS.IsDebugBuild()` 时自动挂载；`TrainingRoomScene` 加 `[Export] ShowDebugPanel`。headless 灰盒实测 `[DebugPanel] fps=1.0 camPitch=-90.0 camYaw=-0.0`。 | `scripts/host/debug/DebugOverlayPanel.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`scripts/host/DungeonGameScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v63 | **准星朝向箭头偏 90°（§33.12，T24）** | 用户：「准星旁箭头方向错误」。HUD 的 `AimAngleDeg` 约定「0 = 屏幕右、顺时针为正」，而 `AimAngleDegrees()` 直接返回世界偏航角（0 = +Z、90 = +X）；正俯视时 +Z 是屏幕下方 ⇒ 箭头整体偏 90°。新增 `Game.Core.Camera.AimScreenAngle.Degrees()`（`sx=dot(aim,Right)`、`sy=-dot(aim,Forward)`、`atan2(sy,sx)`），屏幕基读 `CameraFrame`，相机转任意角度都对；带符号零归一避免 -180/180 漂移。新增 `AimScreenAngleTests` 4 例，全量 612/612。 | `scripts/core/Camera/AimScreenAngle.cs`、`scripts/host/CharacterSession.cs`、`tests/Characters/AimScreenAngleTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -7084,6 +7086,19 @@ W → `drive=(0,1)`、`moveWorld=(0,0,-1)`（= 相机上方），两次各走 3.
 **判据**：headless 灰盒日志
 `[DebugPanel] fps=1.0 camPitch=-90.0 camYaw=-0.0 text=FPS 1.0|相机 pitch -90.0°  yaw -0.0°`；
 窗口运行时面板常驻右上角、数值每帧刷新（人验）。
+
+### 33.13.1 面板加上 git 版本号（2026-11-30，T28 跟进）
+
+用户要「面板加 git commit，方便对照版本」。`DebugOverlayPanel.ResolveGitCommit()` 直接读仓库里的 `.git`：
+
+- `.git` 是**目录**（普通检出）：读 `.git/HEAD` → `refs/heads/<branch>`；引用被 pack 时读 `.git/packed-refs`。
+- `.git` 是**文件**（git worktree，即本工程的会话工作区）：读 `gitdir: <path>` 指向的实际目录，
+  HEAD 在 worktree 私有目录、引用在 `commondir` 指向的公共仓库目录——两处都查。
+- 读不到（例如导出包不带 `.git`）返回 `unknown`，面板照常显示。
+
+同时把面板的创建条件从 `ShowDebugPanel && OS.IsDebugBuild()` 收敛为 `ShowDebugPanel`
+（用户反馈「手动启动灰盒也没有面板」，不再依赖 `OS.IsDebugBuild()` 的取值），并在挂载时打一行
+`[DebugPanel] attached git=<短哈希>`。实测面板第四行 `git 559ec0f` 与 `git rev-parse --short HEAD` 一致。
 
 ### 33.14 左键开火：真实鼠标事件探针 + 面板计数（2026-11-30 落地，T26）
 
