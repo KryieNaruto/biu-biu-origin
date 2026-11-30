@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v75  最后更新: 2026-11-30（**§6.8 战斗事件契约收口 T36**：新增 `ActorAttacked` 事件（`SkillCastSystem` 成功施放时发出，含近战）与 `CombatFeedbackDirector` 订阅骨架（命中/伤害/击杀/攻击四类）；`CharacterSession` 注入 `AppEvents` 并在 `CommandFlush` 之后派发；订阅方用 `Commands.PendingCount == 0` 自检时序。headless `[Feedback] hit=1 damage=1 attacked=21 afterFlush=True`；build 0/0、test 635/635、守卫 errors=0）
+> 状态: v76  最后更新: 2026-11-30（**§43 按住按武器类型连续触发 T44**：玩家按住左键时按武器的 `Trigger` 持续触发 —— `Semi` 按住按 FireInterval 重复开火（不再要求点按）、`Auto` 不变、`Charge` 蓄满自动释放且继续按住自动重新蓄力；`Trigger` 仍保留为武器类型标签。数据表保持原样（`pistol_101`/`revolver_103` 回到 `Semi`）。build 0/0、test 637/637、守卫 errors=0、`--click-probe` / `--ghost-probe` 绿）
+> 上一版: v75  最后更新: 2026-11-30（**§6.8 战斗事件契约收口 T36**：新增 `ActorAttacked` 事件（`SkillCastSystem` 成功施放时发出，含近战）与 `CombatFeedbackDirector` 订阅骨架（命中/伤害/击杀/攻击四类）；`CharacterSession` 注入 `AppEvents` 并在 `CommandFlush` 之后派发；订阅方用 `Commands.PendingCount == 0` 自检时序。headless `[Feedback] hit=1 damage=1 attacked=21 afterFlush=True`；build 0/0、test 635/635、守卫 errors=0）
 > 上一版: v74  最后更新: 2026-11-30（**§42 视图插值语义修正 T43**：`ViewRegistry.SyncTransform` 每个渲染帧都把插值起点覆写成当前位置，59Hz 屏 / 60Hz 逻辑下出现「冻一帧再跳两格」的断续残影，把快速子弹的拖尾放大。改为只在**固定步真正执行过**的渲染帧推进 `From/To` 两个样本（`FixedFramePipeline` 把 `steps > 0` 透传给视图桥），首帧 `NeedsSnap` 语义保留。新增 headless `--smooth-probe`：修前 `minStep=0.0000 maxStep=0.8333 ratio=0.00 ok=False`，修后 `minStep=0.2083 maxStep=0.3472 ratio=0.60 ok=True`；build 0/0、test 635/635、守卫 errors=0、`--ghost-probe` 回归绿）
 > 上一版: v73  最后更新: 2026-11-30（**§41 相机跟随探针接入可运行场景 T29**：`--camera-probe` 的宿主场景 `DungeonDebug.tscn` 早已删除，探针从任何 `.tscn` 都不可达。改为在基类 `TrainingRoomScene` 用 `EnableFollowCamera` 门禁装载 `CameraFollowSelfCheck`，`GreyboxArena.tscn` 继承即自动可用；`_Process` 里会话 Tick 后推进，跑完按失败条数 `Quit`。headless 实测 `[camera-probe] === 结果: 10 项检查, 0 失败 ===`，build 0/0、test 635/635、守卫 errors=0）
 > 上一版: v72  最后更新: 2026-11-30（**§40 预设行 T27**：一行数据 = 人物 + 武器 + 子弹。真表 `goblin/goblin_archer/ogre/chosen` 左键从 `Kind=data` 占位改成 `fire_projectile` + 武器 + 子弹，`player_kit` 补子弹外观 id；宿主补三处静默断点：`ContentSkillSet.BuildAll` 把**所有**技能包过工厂、`BindAssembledStats` 给所有新装配实体绑属性表（AI 感知参数）、内置镜像补 `player_kit/chosen_kit` 的 dash 行。灰盒 headless 实测怪物开火（`proj_arrow_goblin`/`proj_spit_slime`）。build 0/0、test 630/630、守卫 errors=0）
@@ -7577,3 +7578,30 @@ T28 的 10/10 是临时恢复场景跑出来的。
 
 - 本次只消除「冻一帧跳两格」这个**放大器**。60Hz 显示 + 25~50 m/s 弹速下，每个显示帧本来就要推进 0.4~0.8m（正交视野 14m、900px 时约 27~52px），拖尾的**主因是时间采样率**，不会因此消失；要彻底消除只能做曳光拉伸或降低弹速（未做，用户本轮只要修插值）。
 - `stepAdvanced` 是整条管线的帧级事实：一帧内跑多个固定步时，样本跨多步推进、插值把这段位移摊到下一渲染帧（比逐帧冻结更平滑，但不是逐固定步精确回放）。
+
+## 43. 按住按武器类型连续触发（2026-11-30 落地，T44）
+
+### 43.1 一句话
+
+玩家按住左键时，武器按自己的 `Trigger` **持续触发**：`Semi` 按 FireInterval 重复开火（不必点按）、`Auto` 不变、`Charge` 蓄满即自动释放且继续按住会自动重新蓄力。`Trigger` 列保留为「武器类型」标签，不再是「玩家必须点按」的判据。
+
+### 43.2 规则（`WeaponFireRules.Evaluate`）
+
+| Trigger | 按住时 | 松开 |
+|---|---|---|
+| `Auto` | 冷却就绪即开火 | Idle |
+| `Semi` | **改为与 Auto 同节奏重复开火**（用户裁定：长按应能一直触发点射型武器） | Idle |
+| `Charge` | 蓄力；**蓄满当帧返回 Fire（自动释放）**，系统清零蓄力并起冷却，下一帧继续蓄力 → 长按 = 自动连续蓄力射击 | 已蓄过的提前松手仍可打出那一发 |
+| `Burst` / `Hold` / `Triggered` / `Manual` | 语义不变 | — |
+
+### 43.3 修法与验证
+
+- 只改 `scripts/combat/WeaponFireRules.cs` 的 `Semi` / `Charge` 两个分支与类注释；`WeaponTriggerSystem` 无需改（它本来就在 `Fire` 时清零 `ChargeElapsed` 并起冷却）。
+- 测试同步改为新语义：`Semi_Held_RepeatsFire` / `Semi_Held_FiresAtFireInterval`（按住 1 秒、间隔 0.2 秒 = 5 发）、`Charge_Held_AutoReleasesWhenFull` / `Charge_Held_AutoFiresWhenFull_AndRecharges`（长按 3 秒至少 2 发；提前松手路径保留）。
+- `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **637/637**；架构守卫 `errors=0`；`--click-probe` `bullets=2 bulletViews=2 casts=3 ok=True`；`--ghost-probe` 回归绿。
+- 数据表未改：`pistol_101` / `revolver_103` 仍是 `Semi`（语义标签），按住连发由规则层统一保证。
+
+### 43.4 已知边界
+
+- `Semi` 与 `Auto` 在玩家按住时的行为已一致，区别只剩数据标签（AI 侧仍按各自 Trigger 解释）。
+- 蓄力自动释放发生在「蓄满后的下一帧」（`Evaluate` 只看已累计时长，增量由系统在 Charging 分支累加），最多晚一帧。
