@@ -80,6 +80,9 @@ public sealed partial class DungeonGameScene : Node3D
     private Label? _info;
     private DebugOverlayPanel? _debugPanel;
 
+    /// <summary>当前检出的 git 短提交号（创建面板时解析一次，供面板对照版本）。</summary>
+    private string _gitCommit = "unknown";
+
     private CharacterSession? _session;
     private TileBatchView? _view;
 
@@ -216,11 +219,11 @@ public sealed partial class DungeonGameScene : Node3D
 
         UpdateInfo();
 
-        if (OS.IsDebugBuild())
-        {
-            _debugPanel = new DebugOverlayPanel { Name = "DebugOverlay" };
-            AddChild(_debugPanel);
-        }
+        // 开发期默认常驻（不再按 OS.IsDebugBuild() 判定——某些运行方式下它为 false，面板会整块消失）。
+        _gitCommit = DebugOverlayPanel.ResolveGitCommit();
+        _debugPanel = new DebugOverlayPanel { Name = "DebugOverlay" };
+        AddChild(_debugPanel);
+        GD.Print("[DebugPanel] attached git=", _gitCommit);
     }
 
     /// <inheritdoc />
@@ -458,7 +461,7 @@ public sealed partial class DungeonGameScene : Node3D
         Godot.Vector3 rot = _camera.GlobalRotationDegrees;
         _debugPanel?.Refresh(
             (float)Engine.GetFramesPerSecond(), rot.X, rot.Y,
-            _session?.CastCount ?? 0, CountProjectileEntities());
+            _session?.CastCount ?? 0, CountProjectileEntities(), _gitCommit);
     }
 
     /// <summary>场上带 ProjectileMotion 的实体数（debug 面板/探针用）。</summary>
