@@ -522,7 +522,7 @@ def main(out: "Path | None" = None) -> int:
             ("Modules", "string", "模块集合", "逗号分隔的 CharacterModuleSet 成员；宿主按它挂系统族"),
         ],
         [
-            ["hero", "测试人物装配", "Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput"],
+            ["hero", "测试人物装配", "move_standard,aim_cursor,fire_primary,input_cursor,camera_ortho_topdown,hud_character"],
         ],
     )
 

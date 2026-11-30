@@ -530,6 +530,24 @@ public sealed class CharacterSession : IDisposable
         _dashSystem = new DashSystem();
         pipeline.AddModule(CharacterModules.Dash, _dashSystem);
 
+        // 表现层模块：宿主层按帧驱动，不在 ECS 管线里；按管线约定以「空模块」登记，
+        // 这样下面的一致性检查就不需要维护一张「哪些模块允许没有系统」的白名单。
+        pipeline.AddModule(CharacterModules.Camera, System.Array.Empty<SystemBase>());
+        pipeline.AddModule(CharacterModules.Hud, System.Array.Empty<SystemBase>());
+
+        // 装配清单里的每个模块名都必须真的有系统（或显式登记为空模块）。
+        // 为什么必须在这里喊出来：模块名对不上时不会报任何错，只会表现为「人物能开火但不能走」
+        // —— 这正是 walk 走查回归（T9）的根因，从装配到运行一路静默。
+        for (int i = 0; i < modules.Ids.Count; i++)
+        {
+            string moduleId = modules.Ids[i];
+            if (!pipeline.HasModule(moduleId))
+            {
+                GD.PushError("[Hero] 装配清单声明了模块 '", moduleId,
+                    "'，但管线里没有任何系统注册它 —— 这个变体的相关系统族不会运行。");
+            }
+        }
+
         // ⑥ 收口：所有系统就位后才初始化（OnInitialize 里会建查询）。
         //    ★ 2026-11-11（captain 裁定 1）：Build 之前先算一次「期望清单 − 实际注册清单」，
         //    差集就是"说了要装却没装"的系统名。**不是手写 ++** —— 手写的计数器永远会对，
@@ -580,6 +598,13 @@ public sealed class CharacterSession : IDisposable
 
     /// <summary>管线里有哪些系统（诊断用：输入不生效时第一眼看这里）。</summary>
     public string PipelineDiagnostics => PipelineNameList();
+
+    /// <summary>诊断：玩家实体身上某个属性的最终值（读不到属性表时返回 NaN）。</summary>
+    public float PlayerStat(StatId stat)
+    {
+        IReadOnlyStatView? view = _stats.ViewOf(_player);
+        return view is null ? float.NaN : view.Get(stat);
+    }
 
     private string PipelineNameList()
     {
@@ -1711,4 +1736,10 @@ internal static class CharacterModules
 
     /// <summary>手柄输入（`"input_gamepad`"）：消费层已就位，映射表未落地。</summary>
     public const string IntentGamepad = "input_gamepad";
+
+    /// <summary>俯视跟随镜头（宿主层按帧驱动，不进 ECS 管线；以空模块登记占位）。</summary>
+    public const string Camera = "camera_ortho_topdown";
+
+    /// <summary>角色 HUD（宿主层按帧驱动，不进 ECS 管线；以空模块登记占位）。</summary>
+    public const string Hud = "hud_character";
 }
