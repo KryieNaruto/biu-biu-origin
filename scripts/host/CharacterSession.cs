@@ -539,14 +539,27 @@ public sealed class CharacterSession : IDisposable
         // 装配清单里的每个模块名都必须真的有系统（或显式登记为空模块）。
         // 为什么必须在这里喊出来：模块名对不上时不会报任何错，只会表现为「人物能开火但不能走」
         // —— 这正是 walk 走查回归（T9）的根因，从装配到运行一路静默。
+        // ★ 2026-11-30：从 PushError 改成**直接抛**。静默降级的表现是「人物完全不动」，
+        //   而 data/generated/ 是 gitignore 的生成物 —— 旧检出里可能还是旧词表的 JSON，
+        //   运行时只打一行错误照常跑，玩的人只会说「操作坏了」。
+        //   抛出来把「玩法坏掉」变成「起不来 + 怎么修」。
+        var missingModules = new System.Collections.Generic.List<string>();
         for (int i = 0; i < modules.Ids.Count; i++)
         {
             string moduleId = modules.Ids[i];
             if (!pipeline.HasModule(moduleId))
             {
-                GD.PushError("[Hero] 装配清单声明了模块 '", moduleId,
-                    "'，但管线里没有任何系统注册它 —— 这个变体的相关系统族不会运行。");
+                missingModules.Add(moduleId);
             }
+        }
+
+        if (missingModules.Count > 0)
+        {
+            throw new System.InvalidOperationException(
+                "[Hero] 装配清单声明了模块 '" + string.Join("'、'", missingModules)
+                + "'，但管线里没有任何系统注册它 —— 这个变体的相关系统族不会运行。"
+                + " 最常见原因：data/generated/*.json 是旧生成物（该目录不入 git，干净/旧检出不会自动更新）。"
+                + " 修法：在项目根执行 python -B tools/data_pipeline/gen_content_json.py 重新生成后重启。");
         }
 
         // ⑥ 收口：所有系统就位后才初始化（OnInitialize 里会建查询）。

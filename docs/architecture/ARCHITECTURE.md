@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v61  最后更新: 2026-11-30（**§36 预设组合测试组 T22**：抽出共享整链测试台 `CombatChainRig`（两份各约 220 行的私有 `Rig` 合一，净减 222 行），新增 `PresetCombatChainTests` —— 遍历 `CharacterContentSet` 全部 12 个角色行跑「装配→扳机→子弹→飞行→命中→掉血」；远程逐项断言弹速/射程/穿透/判定半径来自数据链，近战断言 `WeaponIsMelee` 且零子弹。build 0/0、test 605/605、守卫 errors=0）
+> 状态: v62  最后更新: 2026-11-30（**§33.11 数据陈旧必须大声失败**：`CharacterSession.Install()` 里「装配清单声明了模块但管线没注册」由 `GD.PushError` 改为**启动即抛** `InvalidOperationException`，消息里直接给出 `python -B tools/data_pipeline/gen_content_json.py` 修复命令。旧检出里 `data/generated/` 是旧词表 JSON（该目录不入 git），静默表现就是「人物完全不动」；实测修复前灰盒日志 `modules=Stat,Skill,...` + 7 条 ERROR，重新生成后 `modules=move_standard,aim_cursor,...`、自检 ok）
+> 上一版: v61  最后更新: 2026-11-30（**§36 预设组合测试组 T22**：抽出共享整链测试台 `CombatChainRig`（两份各约 220 行的私有 `Rig` 合一，净减 222 行），新增 `PresetCombatChainTests` —— 遍历 `CharacterContentSet` 全部 12 个角色行跑「装配→扳机→子弹→飞行→命中→掉血」；远程逐项断言弹速/射程/穿透/判定半径来自数据链，近战断言 `WeaponIsMelee` 且零子弹。build 0/0、test 605/605、守卫 errors=0）
 > 上一版: v60  最后更新: 2026-11-30（**§33.11 操作接入 ECS**：宿主只写一帧的 `CameraFrame`（屏幕右 / 屏幕上方，世界水平单位向量），新增 `ScreenMoveIntentSystem`（`[Module("move_standard")]`、FixedUpdate、排在 `MoveAimSystem` 之前）把「玩家输入」实体的屏幕基意图旋成世界方向；删除宿主里的 `DriveMove/DriveMoves/EnableMoveDriving/_moveDriven`。同时修三处方向缺陷：W/S 反了（`Axis` 参数次序）、「屏幕上方」误用相机 `GlobalBasis.Z`（正俯视时退化为零向量）、占位箭头/鼻子的前方是 +X 而逻辑约定是 +Z。实测 D→`(1,0,0)`、W→`(0,0,-1)`，各走 3.7m；build 0/0，test 600/600）
 > 上一版: v59  最后更新: 2026-11-30（**§35 死路清理 T20**：删除 `WeaponFireSystem` / `CastSystem` / `CastQueue` / `PrimaryAttackModule` / `CastState` 与对应测试；`CastRequest` 与 `ForgeValueWorld` 迁出为独立文件；运行期开火只剩 §34 一条链路。build 0/0、test 593/593、守卫 errors=0、`fireProbe ok=True`）
 > 上一版: v58  最后更新: 2026-11-30（**§34 开火链路收敛**：新增 `WeaponTriggerSystem`，把 `Trigger/FireDelay/ChargeTime` 从仅测试路径接回正式管线——写 `WeaponState.FireRequested`，由 `SkillCastSystem` 翻译成主槽施放；Auto 按住连发 / Semi 边沿单发 / Charge 松手发射生效；build 0/0、test 602/602、守卫 errors=0、`fireProbe ok=True`）
@@ -71,6 +72,7 @@
 
 | 项目 | 内容 |
 |---|---|
+| 2026-11-30 | v62 | **数据陈旧必须大声失败（§33.11 追加）** | 用户报「人物完全不动」。根因不是代码：`data/generated/characters.json` 是旧生成物（该目录不入 git），`Assemblies.Modules` 仍是能力位词 `Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput`，移动/瞄准/输入系统族整族没注册；`Install()` 只打一行 `GD.PushError` 就带着半套系统继续跑。改为**缺模块直接抛** `InvalidOperationException`，消息写明「旧生成物」这一最常见原因与重新生成命令，把「玩法坏掉」变成「起不来 + 怎么修」。实测：修复前灰盒日志 `modules=Stat,Skill,...` + 7 条 ERROR 后照常运行；`python -B tools/data_pipeline/gen_content_json.py` 重新生成后 `modules=move_standard,aim_cursor,...`、自检 ok | `scripts/host/CharacterSession.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v59 | **死路清理：删掉「武器自己开火」的第二条链路（§35，T20）** | T19 把节奏接回技能路径后，`WeaponFireSystem` / `CastSystem` / `CastQueue` / `PrimaryAttackModule` / `CastState` 在运行期已无构造点，仅测试或彼此引用。① 删除 5 个类型与 `WeaponFireSystemTests`（7 例）；`CastRequest` 迁到 `scripts/combat/CastRequest.cs`（工厂 API 入参，去掉无用的 `Toward`），`ForgeValueWorld` 从 `CastSystem.cs` 迁到 `scripts/combat/ForgeValueWorld.cs`（`ContentSpawner` / `WeaponValues` / `FireProjectileSkill` 仍在用）；② `CombatFactoryTests` 删除 2 个 CastSystem 用例、Rig 去掉队列；`ContentPlayLoopTests` 改为直调 `EcsObjectFactory.TryCast`；③ 文档中「已删除系统仍是现行链路」的表述改为 `WeaponTriggerSystem`，历史设计段（§17.4/§17.5/§26.4/§26.5）加注「T20 更新」。实测 build 0/0、test **593/593**、守卫 errors=0、`fireProbe ok=True casts=2`；代码检索死类型仅剩 2 处历史说明注释。 | `scripts/combat/CastSystem.cs`、`CastQueue.cs`、`WeaponFireSystem.cs`、`scripts/skill/PrimaryAttackModule.cs`、`scripts/combat/CombatComponents.cs`、`scripts/combat/CastRequest.cs`、`scripts/combat/ForgeValueWorld.cs`、`scripts/combat/ForgeRules.cs`、`scripts/combat/WeaponValues.cs`、`scripts/combat/Factory/{CapabilitySets,IObjectFactory}.cs`、`scripts/skill/WeaponTriggerSystem.cs`、`tests/Combat/WeaponFireSystemTests.cs`、`tests/Content/{Factory/CombatFactoryTests,Data/ContentPlayLoopTests}.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v58 | **开火链路收敛：Trigger/FireDelay/ChargeTime 接回技能路径（§34，T19）** | 用户问「开火是人物动作，触发 weapon 的开火实现，现在是这个流程嘛？」——查证：正式场景只走技能路径，武器三列只有仅测试使用的 `WeaponFireSystem` 在读。① 新增 `WeaponTriggerSystem`（Update、`[UpdateBefore(SkillCastSystem)]`、模块 `fire_primary`）：读 `WeaponContract` + `WeaponState`/`ActorIntent`，经 `WeaponFireRules.Evaluate` 写 `WeaponState.FireRequested`，并成为冷却/蓄力/弹药的唯一写入方；② `SkillCastSystem` 在授权时把主槽并入本帧 pressed；③ `CombatPipelinePlan.FireModuleSystems` 登记新系统（六个缺一不可），无内容源时与 `ProjectileMotionSystem` 同列缺件；④ 明确不做：Burst 仍单发（表无列）、Hold 无持续结算。实测 build 0/0、test **602/602**（新增 5 例）、守卫 errors=0、`fireProbe ok=True casts=2`。 | `scripts/skill/WeaponTriggerSystem.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/combat/CombatComponents.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/host/CharacterSession.cs`、`tests/Combat/WeaponTriggerSystemTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 工程名 | BiuBiuOrigin（`config/name="BiuBiuOrigin"`，C# 程序集 `BiuBiuOrigin`） |
@@ -7034,6 +7036,16 @@ W → `drive=(0,1)`、`moveWorld=(0,0,-1)`（= 相机上方），两次各走 3.
 
 **边界（如实登记）**：怪物目前没有任何系统写 `MoveIntent`（`AiIntentSource` 只写 `ActorIntent`），
 所以它们会转向、不会移动；本系统刻意不碰 AI 实体，等 AI 移动系统落地时再补。
+
+**为什么改成启动即抛（2026-11-30）**：用户报灰盒场景「人物完全不动」，根因不在代码——`data/generated/characters.json`
+是旧生成物，`Assemblies.Modules` 还写着能力位词 `Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput`，于是
+`move_standard` / `aim_cursor` / `fire_primary` 等模块全都没被注册，移动/瞄准/输入系统族**整族不运行**。
+`Install()` 原来只对每个缺模块 `GD.PushError` 一行然后带着半套系统继续跑，表现为「能开火但不能走」直到这次
+连开火也没了——玩的人只会说「操作坏了」，没人会去看日志。而 `data/generated/` 是 `.gitignore` 的生成物，
+**旧检出的 JSON 不会随代码更新**，所以这个坑会随仓库被检出无数次。现在缺任何模块**直接抛
+`InvalidOperationException`**，消息里点名缺的模块、说明「旧生成物」这一最常见原因，并给出
+`python -B tools/data_pipeline/gen_content_json.py` 重新生成命令——把「玩法静默坏掉」变成「起不来 + 怎么修」。
+实测：修复前灰盒日志 `modules=Stat,Skill,...` + 7 条模块 ERROR；重新生成后 `modules=move_standard,aim_cursor,...`、自检 ok。
 
 ## 34. 开火链路收敛：武器触发节奏接回技能路径（2026-11-30 落地）
 
