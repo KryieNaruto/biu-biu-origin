@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v65  最后更新: 2026-11-30（**§33.12 准星朝向箭头**：HUD 的 `AimAngleDeg` 约定是「0 = 屏幕右、顺时针为正」，而 `CharacterSession.AimAngleDegrees()` 原来直接返回世界偏航角（0 = 世界 +Z、+90 = +X），两者差 90°。新增零引擎依赖的纯函数 `Game.Core.Camera.AimScreenAngle.Degrees()`，把瞄准方向投影到 `CameraFrame.Right/Forward` 再取 atan2；四象限单测 612/612）
+> 状态: v66  最后更新: 2026-11-30（**§15.8 相机视野偏移降晕 T28**：旧实现把瞄准方向归一化后偏移恒为封顶 1.6m（死区从未生效），一次左右扫镜画面横移 3.2m、峰值 9.4 m/s ≈ 角色跑速的两倍。改为**光标世界点**输入 + **盒式死区**（屏幕中央 45% 矩形内相机不动）+ **平移限速**（4.8 m/s）；单测 D 组重写并新增 G 组 4 例，全量 615/615；相机探针 10/10）
+> 上一版: v65  最后更新: 2026-11-30（**§33.12 准星朝向箭头**：HUD 的 `AimAngleDeg` 约定是「0 = 屏幕右、顺时针为正」，而 `CharacterSession.AimAngleDegrees()` 原来直接返回世界偏航角（0 = 世界 +Z、+90 = +X），两者差 90°。新增零引擎依赖的纯函数 `Game.Core.Camera.AimScreenAngle.Degrees()`，把瞄准方向投影到 `CameraFrame.Right/Forward` 再取 atan2；四象限单测 612/612）
 > 上一版: v64  最后更新: 2026-11-30（§33.13 常驻 debug 面板：FPS + 摄像机 pitch/yaw，灰盒/训练房/正式场景自动挂载，headless 自检 `[DebugPanel]`）
 > 上一版: v63  最后更新: 2026-11-30（§33.12 准星朝向箭头：HUD 角度改用相机屏幕基换算，新增 `AimScreenAngle` + 4 例单测，612/612）
 > 上一版: v62  最后更新: 2026-11-30（**§33.11 数据陈旧必须大声失败**：`CharacterSession.Install()` 里「装配清单声明了模块但管线没注册」由 `GD.PushError` 改为**启动即抛** `InvalidOperationException`，消息里直接给出 `python -B tools/data_pipeline/gen_content_json.py` 修复命令。旧检出里 `data/generated/` 是旧词表 JSON（该目录不入 git），静默表现就是「人物完全不动」；实测修复前灰盒日志 `modules=Stat,Skill,...` + 7 条 ERROR，重新生成后 `modules=move_standard,aim_cursor,...`、自检 ok）
@@ -2534,6 +2535,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v66 | **相机视野偏移降晕：盒式死区 + 平移限速（§15.8，T28）** | 用户：「摄像机操作有点头晕，核心是视角偏移；保留偏移但不要太晕」。**根因**：`TopDownCameraRig` 先把瞄准方向归一化再算偏移，模长恒为 1 → 死区永远被跨过、偏移恒为封顶 1.6m；一次左右扫镜画面横移 3.2m，临界阻尼弹簧（T=0.25s）峰值 ≈9.4 m/s，是角色跑速 4.8 m/s 的两倍，且站桩瞄准时角色没动画面却持续平移。**修法**：① 输入从「瞄准方向」改为**光标世界点相对角色的位移**（`CameraFeel.LookAheadOffset` 新签名，按半视野归一化）；② **盒式死区**：两轴各自先吃掉 `deadZoneRatio`（默认 0.45 = 屏幕中央 45% 矩形，相机绝对不动），越界后线性展开、屏幕边缘达到封顶；③ **平移限速**：新增 `CameraFeel.LimitStepSpeed`，偏移弹簧每个子步位移 ≤ `CameraLookAheadMaxSpeed`（4.8 m/s），`CameraRigSettings` 增 `LookAheadMaxSpeed`。`TopDownCameraRig.Tick/SnapTo` 改为接收光标点 + `hasCursor`；`CharacterSession` 传 `_cursorAim.WorldPoint/HasWorldPoint`（headless 无光标时保持上一帧）。单测 D 组按新口径重写（新增「距离驱动」回归：1m 与 6m 必须不同），新增 G 组 4 例（含弹簧+限速整链每步不超速）。实测 build 0/0、test **615/615**、守卫 errors=0、`fireProbe ok=True`、相机探针 **10/10**（盒式死区 0.5m→0.0036m；10m→1.5952m）。**如实登记**：`--camera-probe` 的宿主场景 `DungeonDebug.tscn` 已在 `25e6b68` 删除，探针目前从任何 tscn 不可达（新任务 T29）。 | `scripts/core/Camera/CameraFeel.cs`、`scripts/host/view/TopDownCameraRig.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/CameraFollowSelfCheck.cs`、`tests/Camera/CameraRigTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v65 | **左键开火：真实鼠标事件探针 + 面板计数（§33.14，T26）** | 用户：「人物左键没反应」。新增 `--click-probe`：`Input.ParseInputEvent` 注入真实 `InputEventMouseButton`，逐段读回动作状态 / `ActorIntent` / `WeaponState` / 子弹数；实测整链通（`isActionPressed=True held=2 casts=1 bullets=1 ok=True`）。debug 面板加 `开火 casts=N 子弹=M` 一行，让人一眼区分「点击没进游戏」与「子弹看不见」。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/DebugOverlayPanel.cs`、`scripts/host/DungeonGameScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v64 | **常驻 debug 面板：FPS + 摄像机角度（§33.13，T25）** | 新增 `DebugOverlayPanel`（CanvasLayer + Label，右上角常驻、每帧原地覆写），`TrainingRoomScene`（含灰盒）与 `DungeonGameScene` 在 `OS.IsDebugBuild()` 时自动挂载；`TrainingRoomScene` 加 `[Export] ShowDebugPanel`。headless 灰盒实测 `[DebugPanel] fps=1.0 camPitch=-90.0 camYaw=-0.0`。 | `scripts/host/debug/DebugOverlayPanel.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`scripts/host/DungeonGameScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v63 | **准星朝向箭头偏 90°（§33.12，T24）** | 用户：「准星旁箭头方向错误」。HUD 的 `AimAngleDeg` 约定「0 = 屏幕右、顺时针为正」，而 `AimAngleDegrees()` 直接返回世界偏航角（0 = +Z、90 = +X）；正俯视时 +Z 是屏幕下方 ⇒ 箭头整体偏 90°。新增 `Game.Core.Camera.AimScreenAngle.Degrees()`（`sx=dot(aim,Right)`、`sy=-dot(aim,Forward)`、`atan2(sy,sx)`），屏幕基读 `CameraFrame`，相机转任意角度都对；带符号零归一避免 -180/180 漂移。新增 `AimScreenAngleTests` 4 例，全量 612/612。 | `scripts/core/Camera/AimScreenAngle.cs`、`scripts/host/CharacterSession.cs`、`tests/Characters/AimScreenAngleTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -3699,7 +3701,7 @@ data/excel/characters.xlsx
 | 需求 | 机制 | 数据来源 |
 |---|---|---|
 | ① 丝滑跟随 | 二阶**临界阻尼弹簧**跟踪人物位置（不是逐帧 `lerp`） | `characters.xlsx` 的 `CameraPacks.FollowRatePerSecond` |
-| ② 鼠标方向偏移 | 把瞄准方向投到**屏幕基**上，按比例偏移并封顶，再过一个独立弹簧 | `CameraPacks.LookAheadRatio` / `LookAheadMaxMeters` |
+| ② 光标偏移（前瞻） | 把**光标相对角色的位移**投到**屏幕基**上，先过**盒式死区**再线性映射并封顶，最后过一个独立弹簧（带平移限速） | `CameraPacks.LookAheadRatio` / `LookAheadMaxMeters` + 资源里的死区 / 限速 |
 
 **为什么不能用逐帧 `lerp`**：`a = lerp(a, b, k)` 的收敛速度**依赖帧率**——144fps 下比 60fps 快约 2.4 倍，
 配置出来的「手感」换个显示器就变了。临界阻尼弹簧用解析解推进，任意 dt 下轨迹一致。
@@ -3751,21 +3753,31 @@ v' = (B - wA - wB*dt)*r
 | `LookAheadMaxMeters` | 偏移封顶（米） | 1.6 | 1.4 | 2.0 |
 
 表现层默认值：`CameraFollowSmoothTime = 0.12s`（约 0.3s 到位）、`CameraLookAheadSmoothTime = 0.25s`
-（**刻意取跟随的 2 倍**：偏移稍滞后于鼠标才「顺手」，同速会晕）、`CameraLookAheadDeadZoneRatio = 0.15`
-（吃掉中心 15% 半径的手抖；死区边界**连续**，把 `[dz,1]` 重映射到 `[0,1]`，不会一下弹出去）。
+（**刻意取跟随的 2 倍**：偏移稍滞后于鼠标才「顺手」，同速会晕）、`CameraLookAheadDeadZoneRatio = 0.45`
+（**盒式死区**：屏幕中央 45% 的矩形内相机<u>完全不动</u>；死区边界连续，越界后线性展开，屏幕边缘达到封顶）、
+`CameraLookAheadMaxSpeed = 4.8 m/s`（偏移平移速度封顶，取角色跑速量级）。
+
+> **2026-11-30 修正（T28，用户报「镜头晕」）**：旧实现把瞄准方向**归一化**后再算偏移，而方向模长恒为 1
+> —— `len` 永远跨过死区，**死区从未生效、偏移恒为封顶 1.6m**。一次左右扫镜 = 画面横移 3.2m，
+> 临界阻尼弹簧（T=0.25s）的峰值速度约 **9.4 m/s**，是角色跑速（4.8 m/s）的两倍：站桩瞄准时角色没动，
+> 画面却以两倍于跑动的速度持续平移 —— 这就是晕动的主因。修法三件套：
+> ① **输入换成光标世界点**（模长就是距离），近处瞄准时偏移自然为 0；
+> ② **盒式死区**（矩形、两轴各自吃掉），瞄准近处目标时相机绝对静止；
+> ③ **平移限速** `LimitStepSpeed`，任何甩镜都不超过设定速度。
 
 #### 15.8.5 怎么验证的（两层，缺一不可）
 
-**第一层——纯函数测试**（`tests/Camera/CameraRigTests.cs`，26 用例，全绿）：
+**第一层——纯函数测试**（`tests/Camera/CameraRigTests.cs`，29 用例，全绿）：
 
 | 组 | 数 | 覆盖 |
 |---|---|---|
 | A 收敛性 | 4 | 1 秒到位 / 给足时间必到 / 不过冲 / 轨迹单调 |
 | B 帧率无关性 | 3 | 60vs144 / **三点检查** / 30-60-240 三档 |
 | C 稳定性 | 5 | dt=0.5 / dt=5 / dt=0 / dt<0 / smoothTime=0 |
-| D 瞄准偏移 | 9 | 方向 / 封顶 / 只看方向不看模长 / 零向量 / 死区内外 / **死区连续性** |
+| D 瞄准偏移（盒式死区） | 8 | 方向 / **距离驱动（回归）** / 封顶（含对角）/ 零光标 / 死区内外 / **死区连续性** |
 | E 平滑 | 2 | 反向过渡 / 时间越长越慢 |
 | F 收敛函数 | 3 | `Convergence` 帧率无关 / 非正值硬锁 / 极端 dt 有界 |
+| G 平移限速 | 4 | 超限缩回并改写速度 / 未超限原样 / 0=不限速 / **弹簧+限速整链每步不超速** |
 
 **做了变异测试证明用例真的能抓 bug**（4/4 被抓）：固定 `Lerp` 被三点检查抓到（0.15s 处 60fps=8.66
 vs 144fps=9.93，**差 1.27m**）；去掉封顶、偏移取反、死区做成真台阶各被对应用例抓到。

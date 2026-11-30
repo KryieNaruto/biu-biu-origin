@@ -98,13 +98,16 @@ public sealed class TopDownCameraRig
     /// <para>速度状态一并清零——否则贴过去之后残余速度会让相机继续滑一段。</para>
     /// </summary>
     /// <param name="target">跟随目标的世界位置。</param>
-    /// <param name="aimDirection">瞄准方向（水平面单位向量；零向量表示无前瞻）。</param>
-    public void SnapTo(Vector3 target, Vector3 aimDirection)
+    /// <param name="cursorWorldPoint">光标在地面平面上的世界点（米）；距角色的位移决定偏移量。</param>
+    /// <param name="hasCursor">本帧是否有有效光标点（headless / 鼠标未入窗为 false，此时不偏移）。</param>
+    public void SnapTo(Vector3 target, Vector3 cursorWorldPoint, bool hasCursor)
     {
         Vector3 clamped = ClampToBounds(target);
         _focus = clamped;
         _focusVelocity = Vector3.Zero;
-        _lookAhead = ComputeLookAheadTarget(aimDirection, clamped);
+        _lookAhead = hasCursor
+            ? LookAheadOffset(cursorWorldPoint, clamped, CurrentAspect(), _settings)
+            : Vector3.Zero;
         _lookAheadVelocity = Vector3.Zero;
         _hasFocus = true;
         ApplyTransform();
@@ -117,13 +120,14 @@ public sealed class TopDownCameraRig
     /// </para>
     /// </summary>
     /// <param name="target">跟随目标的世界位置（通常 = 玩家的 <c>Transform3.Position</c>）。</param>
-    /// <param name="aimDirection">瞄准方向（水平面单位向量；零向量表示无前瞻）。</param>
+    /// <param name="cursorWorldPoint">光标在地面平面上的世界点（米）；距角色的位移决定偏移量。</param>
+    /// <param name="hasCursor">本帧是否有有效光标点（headless / 鼠标未入窗为 false，此时不偏移）。</param>
     /// <param name="deltaSeconds">本帧时长（秒）。</param>
-    public void Tick(Vector3 target, Vector3 aimDirection, float deltaSeconds)
+    public void Tick(Vector3 target, Vector3 cursorWorldPoint, bool hasCursor, float deltaSeconds)
     {
         if (!_hasFocus)
         {
-            SnapTo(target, aimDirection);
+            SnapTo(target, cursorWorldPoint, hasCursor);
             return;
         }
 
@@ -140,7 +144,7 @@ public sealed class TopDownCameraRig
         Vector3 desired = ClampToBounds(target);
 
         // ② 前瞻：算出「最终该偏移到哪」（纯函数），平滑交给下面的弹簧。
-        Vector3 desiredAhead = ComputeLookAheadTarget(aimDirection, desired);
+        Vector3 desiredAhead = ComputeLookAheadTarget(cursorWorldPoint, hasCursor, desired);
 
         // ③ 竖直轴：正交俯视通常不跟高度（地面是平的），免得上下坡时画面抖。
         if (!_settings.FollowHeight)
@@ -161,10 +165,15 @@ public sealed class TopDownCameraRig
             _focus = new Vector3(fx, desired.Y, fz);
             _focusVelocity = new Vector3(fvx, 0f, fvz);
 
+            float previousAheadX = _lookAhead.X;
+            float previousAheadZ = _lookAhead.Z;
             (float lx, float lz, float lvx, float lvz) = CameraFeel.SmoothDampStepXZ(
                 _lookAhead.X, _lookAhead.Z, desiredAhead.X, desiredAhead.Z,
                 _lookAheadVelocity.X, _lookAheadVelocity.Z,
                 _settings.LookAheadSmoothTime, step);
+            (lx, lz, lvx, lvz) = CameraFeel.LimitStepSpeed(
+                previousAheadX, previousAheadZ, lx, lz, lvx, lvz,
+                _settings.LookAheadMaxSpeed, step);
             _lookAhead = new Vector3(lx, 0f, lz);
             _lookAheadVelocity = new Vector3(lvx, 0f, lvz);
         }
@@ -225,27 +234,41 @@ public sealed class TopDownCameraRig
     /// <summary>
     /// 计算瞄准偏移的<b>未平滑目标值</b>（世界空间，水平面内）。纯函数，不读实例状态。
     /// <para>
-    /// <b>为什么不能直接用瞄准方向的水平分量</b>：相机有偏航角时，世界 X/Z 与屏幕左右/上下不对应。
-    /// 「朝屏幕外推」的正确做法是把瞄准方向投影到相机的<u>屏幕平面基</u>上：
-    /// 取相机的 right 轴（屏幕右）与「世界 -Y 在屏幕平面上的投影」得到屏幕上方向，
-    /// 再按分量加权合成世界位移。yaw = 0 时它退化成「瞄准方向的水平分量」，yaw 不为 0 时也能正确跟随。
+    /// <b>输入是「光标世界点」而不是「瞄准方向」</b>：方向向量模长恒为 1，「光标离角色多远」
+    /// 这个信息在方向里根本不存在 —— 旧实现因此让偏移永远是封顶值，光标一动画面就整幅甩。
+    /// 用位移当输入后，靠近角色瞄准时偏移为 0（盒式死区），只有瞄向远处才逐渐展开。
     /// </para>
     /// <para>
-    /// 死区 / 封顶 / 比例全部由 <see cref="CameraFeel.LookAheadOffset"/> 负责（纯、可测）。
+    /// 方向类常量（俯仰/偏航）决定屏幕基：偏移沿「屏幕右」与「屏幕上」两个分量合成，
+    /// 因此 yaw 不为 0 时也正确。死区 / 线性映射 / 封顶全部委托
+    /// <see cref="CameraFeel.LookAheadOffset"/>（纯、可测）。
     /// </para>
     /// </summary>
-    /// <param name="aimDirection">瞄准方向（水平面；零向量表示无方向）。</param>
+    /// <param name="cursorWorldPoint">光标在地面平面上的世界点。</param>
+    /// <param name="playerPosition">角色（聚焦点）世界位置。</param>
+    /// <param name="aspect">视口宽高比（宽/高）；&lt;= 0 时用 16:9 保底。</param>
     /// <param name="settings">镜头设置。</param>
     /// <returns>未平滑的偏移（世界空间，Y 恒为 0）。</returns>
-    public static Vector3 LookAheadOffset(Vector3 aimDirection, CameraRigSettings settings)
+    public static Vector3 LookAheadOffset(
+        Vector3 cursorWorldPoint, Vector3 playerPosition, float aspect, in CameraRigSettings settings)
     {
-        // 只取水平面分量：瞄准方向带一点点竖直分量时不该把相机推到地下或天上。
-        Vector3 flatAim = new Vector3(aimDirection.X, 0f, aimDirection.Z);
-        if (flatAim.LengthSquared() <= float.Epsilon || !(settings.LookAheadRatio > 0f))
+        float cap = MathF.Min(
+            settings.OrthoHeight * settings.LookAheadRatio,
+            settings.LookAheadMaxMeters);
+        if (!(cap > 0f) || !(settings.OrthoHeight > 0f))
         {
             return Vector3.Zero;
         }
-        flatAim = flatAim.Normalized();
+
+        // 只取水平面分量：光标点带一点点高度差时不该把相机推到地下或天上。
+        Vector3 flat = new Vector3(
+            cursorWorldPoint.X - playerPosition.X,
+            0f,
+            cursorWorldPoint.Z - playerPosition.Z);
+        if (flat.LengthSquared() <= float.Epsilon)
+        {
+            return Vector3.Zero;
+        }
 
         // 屏幕平面基。
         Vector3 toCamera = DirectionToCamera(settings.PitchDegrees, settings.YawDegrees);
@@ -254,7 +277,6 @@ public sealed class TopDownCameraRig
         if (right.LengthSquared() <= float.Epsilon)
         {
             // 正俯视（pitch ≈ 90°）时 forward 与 Up 平行，叉乘退化 —— 用偏航角直接给出 right。
-            // 注意：这里绝不能写 pitch == 90f，32 位浮点下 cos 会有 -4.37E-08 的残差。
             float yaw = Mathf.DegToRad(settings.YawDegrees);
             right = new Vector3(MathF.Cos(yaw), 0f, -MathF.Sin(yaw));
         }
@@ -268,14 +290,14 @@ public sealed class TopDownCameraRig
         }
         screenUpFlat = screenUpFlat.Normalized();
 
-        // 把世界瞄准方向投到屏幕平面上，得到 (往屏幕右, 往屏幕上) 两个分量。
-        float aimRight = flatAim.Dot(right);
-        float aimUp = flatAim.Dot(screenUpFlat);
+        float halfHeight = settings.OrthoHeight * 0.5f;
+        float safeAspect = aspect > 0f ? aspect : DefaultAspect;
+        float halfWidth = halfHeight * safeAspect;
 
-        // 手感数学（死区 / 比例 / 封顶）全部在 Game.Core.Camera.CameraFeel 里，纯函数。
         (float offsetRight, float offsetUp) = CameraFeel.LookAheadOffset(
-            aimRight, aimUp, settings.OrthoHeight,
-            settings.LookAheadRatio, settings.LookAheadMaxMeters, settings.LookAheadDeadZoneRatio);
+            flat.Dot(right), flat.Dot(screenUpFlat),
+            halfWidth, halfHeight,
+            settings.LookAheadDeadZoneRatio, cap);
 
         return right * offsetRight + screenUpFlat * offsetUp;
     }
@@ -315,17 +337,16 @@ public sealed class TopDownCameraRig
 
     /// <summary>
     /// 计算「平滑后的偏移该朝哪走」—— 这是<u>状态机</u>部分，与纯函数
-    /// <see cref="LookAheadOffset"/> 分开：瞄准方向为零时保持上一帧，而不是让相机弹回中心。
+    /// <see cref="LookAheadOffset"/> 分开：没有光标时保持上一帧，而不是让相机弹回中心。
     /// </summary>
-    private Vector3 ComputeLookAheadTarget(Vector3 aimDirection, Vector3 focus)
+    private Vector3 ComputeLookAheadTarget(Vector3 cursorWorldPoint, bool hasCursor, Vector3 focus)
     {
-        _ = focus;
-        if (!(aimDirection.X * aimDirection.X + aimDirection.Z * aimDirection.Z > float.Epsilon))
+        if (!hasCursor)
         {
-            // 没有瞄准方向（鼠标没指向地面 / headless）：保持上一帧偏移，避免画面突然回中。
+            // 没有光标（鼠标没指向地面 / headless）：保持上一帧偏移，避免画面突然回中。
             return _hasFocus ? _lookAhead : Vector3.Zero;
         }
-        return LookAheadOffset(aimDirection, _settings);
+        return LookAheadOffset(cursorWorldPoint, focus, CurrentAspect(), _settings);
     }
 
     /// <summary>把聚焦点夹进跟随边界（内缩 BoundsPadding）。</summary>
@@ -359,6 +380,18 @@ public sealed class TopDownCameraRig
             p.X < minX ? minX : (p.X > maxX ? maxX : p.X),
             p.Y,
             p.Z < minZ ? minZ : (p.Z > maxZ ? maxZ : p.Z));
+    }
+
+    /// <summary>当前视口宽高比（宽/高）。视口未就绪时用 16:9 保底。</summary>
+    private float CurrentAspect()
+    {
+        Viewport? viewport = _camera.GetViewport();
+        if (viewport is null)
+        {
+            return DefaultAspect;
+        }
+        Vector2 size = viewport.GetVisibleRect().Size;
+        return size.Y > 0f ? size.X / size.Y : DefaultAspect;
     }
 
     /// <summary>写相机的静态投影属性（正交 / 可见高度 / 裁剪面）。只在设置变化时调用。</summary>
@@ -396,4 +429,7 @@ public sealed class TopDownCameraRig
 
     /// <summary>判定「俯仰接近 90°」的角度容差（度）。32 位浮点下 90° 有 -4.37E-08 残差，必须留容差。</summary>
     private const float UpDegenerateEpsilon = 0.01f; // arch-ok: 浮点安全阈值
+
+    /// <summary>视口未就绪时的保底宽高比（16:9）。</summary>
+    private const float DefaultAspect = 16f / 9f; // arch-ok: 表现参数保底值（非玩法数值）
 }

@@ -774,18 +774,22 @@ public sealed class CharacterSession : IDisposable
         //    ★ 被外部停用时整段跳过：否则每帧又把相机拽回俯视，外部接管等于没接管。
         if (_cameraRig is not null && !_followCameraSuspended)
         {
-            Godot.Vector3 aimDir = _cursorAim is not null ? _cursorAim.AimDirection : Godot.Vector3.Forward;
+            // 相机前瞻读「光标世界点」而不是瞄准方向：方向模长恒为 1，里面没有「光标离角色多远」
+            // 这个信息，偏移会永远顶在封顶值上（旧实现即如此，也是「晕」的根因）。
+            // 没有有效光标（headless / 鼠标未入窗）时传 hasCursor=false，rig 保持上一帧偏移。
+            bool hasCursor = _cursorAim is not null && _cursorAim.HasWorldPoint;
+            Godot.Vector3 cursorPoint = hasCursor ? _cursorAim!.WorldPoint : playerPos;
             if (_snapCameraOnce)
             {
                 // 特写截图用：请求方在拍照前调用 SnapCameraToPlayer()，让相机**立刻**贴到玩家身上，
                 // 而不是等 FollowLerp 收敛（收敛要十几帧，拍出来还是旧构图 —— hero_closeup 与
                 // dungeon_overview 几乎同图那次事故的根因）。
                 _snapCameraOnce = false;
-                _cameraRig.SnapTo(playerPos, aimDir);
+                _cameraRig.SnapTo(playerPos, cursorPoint, hasCursor);
             }
             else
             {
-                _cameraRig.Tick(playerPos, aimDir, deltaSeconds);
+                _cameraRig.Tick(playerPos, cursorPoint, hasCursor, deltaSeconds);
             }
         }
 
@@ -1254,7 +1258,8 @@ public sealed class CharacterSession : IDisposable
                 _assembly.Camera.LookAheadMaxMeters);
             CameraRigSettings rig = _viewOptions.BuildCameraSettings(pack, float.NaN);
             _cameraRig = new TopDownCameraRig(cam, rig);
-            _cameraRig.SnapTo(ToGodot(SpawnPosition), Godot.Vector3.Forward);
+            // 装配期还没有光标：传 false，偏移从 0 起步，第一帧不会先把画面推到一侧。
+            _cameraRig.SnapTo(ToGodot(SpawnPosition), ToGodot(SpawnPosition), false);
         }
 
         // 准星：默认关闭 —— UI 层的 Drawer 已经画了屏幕中心的准星，

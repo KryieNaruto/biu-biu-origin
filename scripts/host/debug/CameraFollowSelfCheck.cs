@@ -44,6 +44,15 @@ namespace Game.Host.Debug
         /// <summary>「跟得上」的水平残差上限：2 厘米。</summary>
         private const float ConvergeToleranceMeters = 0.02f; // arch-ok: 探针的收敛判据容差，不是玩法数值
 
+        /// <summary>探针里「远距离光标」到角色的距离（米）：落在死区外、屏幕内。</summary>
+        private const float ProbeAimDistance = 6f; // arch-ok: 探针几何距离，不是玩法数值
+
+        /// <summary>探针里「近距离光标」到角色的距离（米）：落在盒式死区（半视野的 45%）内。</summary>
+        private const float NearProbeAimDistance = 0.5f; // arch-ok: 探针几何距离，不是玩法数值
+
+        /// <summary>探针里「屏幕边缘」光标到角色的距离（米）：水平方向约在半视野的 80%。</summary>
+        private const float FarProbeAimDistance = 10f; // arch-ok: 探针几何距离，不是玩法数值
+
         private enum Stage
         {
             /// <summary>静置收敛：初始快照落位。</summary>
@@ -270,14 +279,35 @@ namespace Game.Host.Debug
             Check(Math.Abs(posAhead.X) <= rig.Settings.LookAheadMaxMeters + 1e-3f,
                 "瞄准偏移不超镜头包上限",
                 $"|{posAhead.X:F4}| ≤ {rig.Settings.LookAheadMaxMeters:F3}m");
+
+            // 回归：旧实现把方向归一化后，光标距角色 0.5m 与 10m 得到完全相同的偏移。
+            // 现在偏移由「光标相对角色的位移」驱动：近处落在盒式死区内应为 0，远处必须明显更大。
+            Vector3 nearAhead = SettleAimAt(rig, hero, new Vector3(1f, 0f, 0f), NearProbeAimDistance);
+            Vector3 farAhead = SettleAimAt(rig, hero, new Vector3(1f, 0f, 0f), FarProbeAimDistance);
+
+            // 判据用长度 < 1cm 而不是「平方 ≈ 0」：临界阻尼弹簧 T=0.25s 跑 60 帧后残差不为 0
+            // （(1+ωt)e^{-ωt} 在 t=1s、ω=8 时约 3e-3 倍初值），那点残差不是「偏移」。
+            // 方向驱动的旧实现此处会是 1.6m，1cm 仍能抓住回归。
+            Check(nearAhead.Length() < 0.01f, // arch-ok: 探针收敛判据（1cm），不是玩法数值
+                "光标贴近角色时相机不偏移（盒式死区生效）",
+                $"光标 {NearProbeAimDistance:F2}m → lookAhead={nearAhead.Length():F4}m");
+
+            Check(farAhead.Length() > nearAhead.Length() + 0.5f, // arch-ok: 探针判定余量，不是玩法数值
+                "光标越远偏移越大（距离驱动，不是恒满幅）",
+                $"近 {nearAhead.Length():F4}m < 远 {farAhead.Length():F4}m");
         }
 
         /// <summary>以给定瞄准方向驱动相机到稳态，返回平滑后的前瞻量。</summary>
         private Vector3 SettleAim(TopDownCameraRig rig, Vector3 hero, Vector3 aim)
+            => SettleAimAt(rig, hero, aim, ProbeAimDistance);
+
+        /// <summary>把「方向 + 距离」换成光标世界点再驱动相机（相机读的是点，不是方向）。</summary>
+        private Vector3 SettleAimAt(TopDownCameraRig rig, Vector3 hero, Vector3 aim, float distance)
         {
+            Vector3 cursor = hero + aim * distance;
             for (int i = 0; i < FramesPerStage; i++)
             {
-                rig.Tick(hero, aim, 1f / 60f);
+                rig.Tick(hero, cursor, true, 1f / 60f);
             }
 
             return rig.CurrentLookAhead;
