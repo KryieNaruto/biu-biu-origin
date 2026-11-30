@@ -13,6 +13,7 @@ config_version=5
 config/name="BiuBiuOrigin"
 config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 config/icon="res://icon.svg"
+run/main_scene="res://scenes/main/DungeonGame.tscn"
 
 [display]
 
