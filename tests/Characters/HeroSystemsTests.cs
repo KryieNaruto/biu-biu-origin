@@ -127,8 +127,20 @@ namespace BiuBiuOrigin.Tests.Characters
             Assert.AreEqual(1, assembly.Assembled, $"'{variantId}' 必须被装配出一个实体");
             Entity entity = assembly.LastAssembled[0];
 
-            CharacterVariantSpec row = Content.Assemblies.Get(variantId).Variant;
-            Views[entity] = Content.StatPacks.Compose(new StatPackageIds(row.BasePackageId, growth: row.GrowthPackageId));
+            // 有 VariantAssembly 行：按变体行折叠（base + growth，镜像引擎里的既有口径）。
+            // 没有装配行的早期定义（player_hero / chosen_hero）：按**定义行**的三个包折叠 ——
+            // 宿主 CharacterSession.BindAssembledStats 用的就是定义行，这里与它同口径。
+            CharacterAssemblyOf<SkillLoadout>? variantView = Content.Assemblies.Find(variantId);
+            if (variantView is not null)
+            {
+                CharacterVariantSpec row = variantView.Variant;
+                Views[entity] = Content.StatPacks.Compose(new StatPackageIds(row.BasePackageId, growth: row.GrowthPackageId));
+            }
+            else
+            {
+                ActorDefinition definition = Content.Definitions.Get(slot)!;
+                Views[entity] = Content.StatPacks.Compose(definition.StatPackageIds);
+            }
             return entity;
         }
 

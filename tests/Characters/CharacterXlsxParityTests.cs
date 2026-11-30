@@ -419,16 +419,16 @@ namespace BiuBiuOrigin.Tests.Characters
         /// 任何一格与镜像不符，症状都是"按了没反应"而不是报错。
         /// </para>
         /// <para>
-        /// <b>可比的只有 4 列</b>（<c>SkillId</c>/<c>Slot</c>/<c>CooldownSeconds</c>/<c>ManaCost</c>）。
-        /// 另外 4 列**在运行期没有可比载体**，原因逐条写明：
-        /// <list type="bullet">
-        /// <item><c>Kind</c> / <c>WeaponId</c>：<c>RegisterLoadoutRow</c> 只接收
-        ///   (slot, skillId, cooldown, mana)，这两列既不进 <c>SkillLoadout</c> 也不进 <c>ISkill</c>；
-        ///   <c>WeaponId</c> 的外键闭合由校验器检查。</item>
-        /// <item><c>ProjectileId</c>：它**进了** <c>ISkill.DefId</c>，但两侧合成方式不同 ——
-        ///   真表侧 binder 自己拼 "skill_"+id，镜像侧显式传 "proj_*"。来源不同，比对只会产生噪音。</item>
-        /// <item><c>Note</c>：备注列，运行期有意不读。</item>
-        /// </list>
+        /// <b>可比的有 7 列</b>：<c>SkillId</c> / <c>Slot</c> / <c>CooldownSeconds</c> / <c>ManaCost</c>
+        /// 走技能包对象比对；<c>Kind</c> / <c>WeaponId</c> / <c>ProjectileId</c> 走
+        /// <c>CharacterContentSet.SkillRowOf(loadoutId, slot)</c>（技能行的唯一运行期载体）比对。
+        /// <para>
+        /// <c>ProjectileId</c> 只在 <c>fire_projectile</c> 行比对：<c>data</c> 占位行镜像侧合成
+        /// "skill_"+id、真表侧留空，来源不同，硬比只会产生噪音。
+        /// </para>
+        /// <para>
+        /// <c>Note</c> 是备注列，运行期有意不读，不参与比对。
+        /// </para>
         /// </para>
         /// </summary>
         [TestMethod]
@@ -476,6 +476,29 @@ namespace BiuBiuOrigin.Tests.Characters
                     got.DefaultSlot, "（来自 C# 镜像）"));
                 AssertFloat(want.CooldownSeconds, got.CooldownSeconds, where, "CooldownSeconds");
                 AssertFloat(want.ManaCost, got.ManaCost, where, "ManaCost");
+
+                // ★ 2026-11-30（T27）：Kind / WeaponId / ProjectileId 现在有运行期载体（SkillRowOf），
+                //   必须纳入比对 —— 这正是「真表怪物行还是 Kind=data 占位、C# 镜像早已真开火」
+                //   能长期分叉的缺口。ProjectileId 只在 fire_projectile 行比（data 占位行两侧合成方式不同）。
+                //    比的是**真表原始列**（Cell 直读）与镜像的技能行 —— 不经过测试侧 binder，
+                //    因为 binder 只登记 (slot, skillId, cooldown, mana)，Kind/WeaponId/ProjectileId 会被它丢掉。
+                string tableKind = Cell(row, "Kind");
+                string tableWeapon = Cell(row, "WeaponId");
+                string tableProjectile = Cell(row, "ProjectileId");
+                CharacterSkillSpec? specCode = Builtin.SkillRowOf(loadoutId, CharacterSkillSpecs.ToSlotNumber(slot));
+                Assert.IsNotNull(specCode, string.Concat(where, " 内置副本没有技能行（SkillRowOf 返回 null）"));
+                Assert.AreEqual(tableKind, specCode!.Value.Kind,
+                    string.Concat(where, " 字段 Kind 不一致：期望 '", tableKind,
+                        "'（来自 characters.xlsx），实际 '", specCode.Value.Kind, "（来自 C# 镜像）"));
+                Assert.AreEqual(tableWeapon, specCode.Value.WeaponId,
+                    string.Concat(where, " 字段 WeaponId 不一致：期望 '", tableWeapon,
+                        "'（来自 characters.xlsx），实际 '", specCode.Value.WeaponId, "（来自 C# 镜像）"));
+                if (string.Equals(tableKind, CharacterSkillSpec.KindFireProjectile, StringComparison.OrdinalIgnoreCase))
+                {
+                    Assert.AreEqual(tableProjectile, specCode.Value.ProjectileId,
+                        string.Concat(where, " 字段 ProjectileId 不一致：期望 '", tableProjectile,
+                            "'（来自 characters.xlsx），实际 '", specCode.Value.ProjectileId, "（来自 C# 镜像）"));
+                }
                 checkedCount++;
             }
 

@@ -228,7 +228,12 @@ public sealed class CharacterSession : IDisposable
         _statReader = new ActorStatReader(entity => _stats.ViewOf(entity));
 
         // ② 技能：数据层只给"哪一槽装哪个技能 id"，实例化是组合根的活（见 ISkillFactory 的说明）。
+        // ★ 2026-11-30（T27）：内容集里的**每一个**技能包都要过工厂 —— 灰盒/地牢的怪物用的是别的包。
+        //   只建玩家那一个时，怪物技能包留在 DataSkill 占位：数据里配了 fire_projectile，
+        //   灰盒里却一颗子弹都不出，而且日志干净（与「左键没反应」同类的静默失效）。
+        _skillSet.BuildAll(_content);
         _playerLoadout = BuildRuntimeLoadout();
+        GD.Print("[Hero] 已实例化内容集全部技能包 ", _skillSet.Count, " 个（玩家与怪物同一工厂）");
         // ★ 槽位号必须是"内容集仓库里的那个槽位" —— <see cref="ActorAssemblySystem"/> 装配时
         // 把 LoadoutId 解析成 Content.Loadouts 的槽位号写进 SkillState.LoadoutSlot，
         // 而 SkillCastSystem 用的正是这个号。这里先镜像整个仓库，再用真技能包**原地替换**同 id 的那一项：
@@ -772,6 +777,8 @@ public sealed class CharacterSession : IDisposable
         _fixed.Tick(deltaSeconds, timeScale);
 
         // ④ 实体可能本帧才出生：出生后才有位置、才有属性。
+        //    先给**所有**新装配实体绑属性表（AI 的感知参数从这里读），再定位玩家。
+        BindAssembledStats();
         ResolvePlayer();
 
         // ④a 诊断读数：意图（Q16 → float）与世界方向都从组件读，宿主不再自己缓存计算过程。
@@ -910,6 +917,37 @@ public sealed class CharacterSession : IDisposable
     // ─────────────────────────────────────────────────────────────
     // 内部：实体
     // ─────────────────────────────────────────────────────────────
+
+    private void BindAssembledStats()
+    {
+        if (_assemblySystem is null || _stats is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _assemblySystem.LastAssembled.Count; i++)
+        {
+            Entity entity = _assemblySystem.LastAssembled[i];
+            if (_stats.ViewOf(entity) is not null)
+            {
+                // 已经绑过（LastAssembled 可能跨帧保留同一批实体）：不重复 Compose。
+                continue;
+            }
+            if (!_world.TryGet(entity, out ActorIdentity identity))
+            {
+                continue;
+            }
+
+            ActorDefinition? definition = _content.Definitions.Get(identity.DefinitionSlot);
+            if (definition is null)
+            {
+                GD.PushWarning("[Hero] 实体 ", entity.Index, ":", entity.Generation,
+                    " 的定义槽位 ", identity.DefinitionSlot, " 找不到角色定义，属性表未绑定。");
+                continue;
+            }
+            _stats.Bind(entity, definition.StatPackageIds, identity.DefinitionSlot);
+        }
+    }
 
     private void ResolvePlayer()
     {
