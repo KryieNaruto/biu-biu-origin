@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v45  最后更新: 2026-11-30（**§14.12.2 多靶位 + 特效挂点**：高台顶 / 掩体后 / 场地东侧各一个假人（共 4 靶），4 个 `Marker3D` 挂点进 `fx_anchor` 组并开放 `FxAnchor(name)` 查询；自检 `actors=5/5 fxAnchors=4`。**如实登记**：`--walk` 走查在基类 `TrainingRoom` 上同样 `walked=False moved=0.00m`，属 main 上既有回归，另立 T9）
+> 状态: v46  最后更新: 2026-11-30（**§14.12.3 灰盒升级为游戏世界入口**：`EnableFollowCamera` 门控让 `CharacterSession` 的 `TopDownCameraRig` 接管机位；4 个测试假人换成真怪物（`goblin_grunt` / `goblin_archer` / `slime_401` / `ogre_brute`），走同一条 `ActorSpawnRequest` 造人路径并吃会话内置的 `AiIntentSource`；自检 `monsters=4/4 camera=follow actors=5/5`）
+> 上一版: v45  最后更新: 2026-11-30（**§14.12.2 多靶位 + 特效挂点**：高台顶 / 掩体后 / 场地东侧各一个假人（共 4 靶），4 个 `Marker3D` 挂点进 `fx_anchor` 组并开放 `FxAnchor(name)` 查询；自检 `actors=5/5 fxAnchors=4`。**如实登记**：`--walk` 走查在基类 `TrainingRoom` 上同样 `walked=False moved=0.00m`，属 main 上既有回归，另立 T9）
 > 上一版: v44  最后更新: 2026-11-30（**§14.12.1 材质 / 光照基准区**：北侧 3×3 材质球（列=金属度 0/0.5/1 × 行=粗糙度 0.1/0.5/0.9，每球独立材质）+ 9 底座 + 3 块粗糙度对照板 + 补光/轮廓光/材质区聚光三盏灯；自检 `materialSpheres=9 lights=4`，`pieces=78/78`）
 > 上一版: v43  最后更新: 2026-11-30（**§32 ECS 3D 地图场景**：2D 地牢网格逐格变成 ECS 实体（`MapCell` + `Transform3`），`MapTileSpawnSystem` 换图、`TileBatchView` 按格类型分桶画彩色方块，正式场景 `scenes/main/DungeonWorld.tscn`；地牢生成参数抽成 `DungeonGenerationPreset` 供 2D 面板与 3D 场景共用。实测 seed 1/2/7 均 `viewCells == cells`，截图见 §32.6）
 > 上一版: v42  最后更新: 2026-11-30（**§14.12 灰盒试验场 `GreyboxArena.tscn`**：训练房只换场地——24m blockout（网格地面 / 高台 / 斜坡 / 台阶 / 立柱 / 掩体箱 / 人高标尺）+ 近 3/4 机位与掠射光；人物 / 假人 / HUD / 走查全部沿用 `TrainingRoomScene`，自检 `pieces=56/56 hero=True actors=2/2 hud=True`）
@@ -2460,6 +2461,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v46 | **灰盒升级为游戏世界入口（§14.12.3）** | 用户：「灰盒不应该空落落，应该接轨游戏的世界系统；这个系统现在还有没有嘛？」查证：世界装配代码仍在（`CharacterSession` 内含 `TopDownCameraRig` + `AiIntentSource`），但旧入口 `scenes/main/DungeonDebug.tscn` 已在 `25e6b68` 被删、`project.godot` 无 `run/main_scene`，所以没有任何可运行入口。做法：`TrainingRoomScene` 新增 `protected virtual bool EnableFollowCamera`（默认 false，传给 `CharacterSession(enableCamera:)`），灰盒覆写为 true；固定 3/4 机位仅在未启用时执行。`SpawnDummy` 重写为 4 只真怪（goblin_grunt / goblin_archer / slime_401 / ogre_brute），落点中心/高台顶/掩体后/东侧，走同一条 `ActorSpawnRequest`，吃会话内置 AI。自检 `monsters=4/4 camera=follow actors=5/5`；build 0/0；test 580/580；守卫 errors=0。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v45 | **灰盒试验场：多靶位 + 特效挂点（§14.12.2）** | `SpawnDummy` 改 `protected virtual`，灰盒场保留中心靶并追加高台顶 `(-6,2,-6)` / 掩体后 `(8,0,7.8)` / 场地东侧 `(6,0,3)` 三个靶（共 4 靶，同一 `ActorSpawnRequest` 造人路径）。`_Ready` 建 `FxAnchors` + 4 个 `Marker3D`（Muzzle / Impact_Center / Impact_Platform / Impact_Cover）进 `fx_anchor` 组，开放 `FxAnchor(name)` 查询；本轮不写任何 VFX。自检 `pieces=78/78 materialSpheres=9 lights=4 actors=5/5 fxAnchors=4`。**如实登记**：`--walk` 走查 `walked=False moved=0.00m`，基类 `TrainingRoom.tscn` 同样复现（非本次引入），另立 T9。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v44 | **灰盒试验场：材质 / 光照基准区（§14.12.1）** | 北侧加 3×3 材质球（列=金属度 0/0.5/1 × 行=粗糙度 0.1/0.5/0.9，每球独立材质）+ 9 个底座 + 3 块粗糙度对照板 + 深色背景板；`.tscn` 加补光（冷）/轮廓光（暖）/材质区聚光三盏灯。自检新增 `materialSpheres=9 lights=4`，`pieces=78/78`。**踩坑**：`.tscn` 的 `Transform3D` 12 个数字是 basis 的**行**，`LabSpot` 按列理解导致光柱朝天——编译/自检全绿、只有截图能发现，已按 `Sun` 反推修正。`tools/probes/scene_shot.gd` 增加可选机位/注视点参数（向后兼容）用于近距验收。 | `scripts/host/debug/GreyboxArenaScene.cs`、`scenes/debug/GreyboxArena.tscn`、`tools/probes/scene_shot.gd`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v42 | **灰盒试验场 `GreyboxArena.tscn`（§14.12）** | 用户要求「搭建一个灰盒场景，用于我的人物、特效等测试，样子类似于 TA 求职作品中的场景」。做法是**只换场地、不新造装置**：`TrainingRoomScene.BuildGround/EmitSelfCheck` 改 `protected virtual` + 4 个 protected 只读访问器，新增 `GreyboxArenaScene : TrainingRoomScene` 只重写场地 / 自检 / 机位；新建 `scenes/debug/GreyboxArena.tscn`（24×24m，`RoomCells=24`）。场地 56 件：地板 1 + 2m 网格 22 + 墙 4 + 高台 1 + 斜坡 1 + 台阶 6 + 立柱 4 + 掩体箱 6 + 低墙 2 + 人高标尺 9，全部 `Piece_` 前缀，自检按前缀数真实节点与构建计数比对。人物 / 假人 / HUD / 走查**一行未改**（基类 `_Ready` 完成），0 行玩法逻辑。实测 headless `pieces=56/56 hero=True view=62 dummy=True dummyView=63 actors=2/2 hud=True`；`dotnet build` 0 错 0 警。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`scenes/debug/GreyboxArena.tscn`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -3316,6 +3318,38 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 
 **如实登记的阻塞**：`--walk` 走查在这台机器上 `walked=False moved=0.00m`（`shots` 正常、`dummyInPlace=True`），
 **基类 `TrainingRoom.tscn` 同样复现**——不是灰盒场景引入的回归，单独立 **T9** 跟踪。
+
+### 14.12.3 灰盒升级为游戏世界入口（2026-11-30 落地）
+
+**背景**：用户指出「灰盒不应该空落落，应该接轨游戏的世界系统」。查证结果：世界装配的**代码**一直在
+（`CharacterSession` 内含 `TopDownCameraRig` 跟随相机与 `AiIntentSource` 怪物 AI），但旧入口
+`scenes/main/DungeonDebug.tscn` 已在提交 `25e6b68` 被删，`project.godot` 也没有 `run/main_scene`——
+于是「人物 + 怪物 + 跟随相机」没有任何可运行入口。灰盒此前只用了 `CharacterSession` 的最小配置
+（`enableCamera: false` + 固定假人），所以看起来是测试台而不是游戏关卡。
+
+**做法**（不恢复旧场景、不搬 1564 行 `DungeonDebugScene`）：
+
+| 改动 | 位置 |
+|---|---|
+| `protected virtual bool EnableFollowCamera => false`，并把它传给 `CharacterSession(enableCamera: …)` | `TrainingRoomScene` |
+| 覆写为 `true`；固定 3/4 机位只在 `!EnableFollowCamera` 时执行 | `GreyboxArenaScene` |
+| `SpawnDummy` 重写：按 `goblin_grunt` / `goblin_archer` / `slime_401` / `ogre_brute` 四个变体，
+落点为中心空地 / 高台顶 / 掩体后 / 东侧，全部 `teamOverride: Enemy` | `GreyboxArenaScene` |
+| 自检新增 `monsters = CountEnemiesForSelfCheck()`、`camera = follow/fixed` | 两个场景类 |
+
+怪物不需要新代码就具备 AI：`CharacterSession` 的 `ActorIntentSystem` 已把 `AiIntentSource` 装在 AI 槽上，
+于是怪物与玩家写进**同一组** `ActorIntent`，由同一个 `SkillCastSystem` 消费（§15 的「玩家怪物同源」）。
+
+**自检**：
+
+```
+[灰盒 自检] pieces=78/78 materialSpheres=9 lights=4 hero=True view=59 dummy=True dummyView=60 actors=5/5 monsters=4/4 camera=follow fxAnchors=4 hud=True
+```
+
+**取舍**：① 怪物是固定 4 只、不是波次刷怪——本轮只要求「世界系统接上」，波次属于玩法，另立任务；
+② `dummy` 字段保留为诊断日志但移出 `ok` 判据（已无 `test_dummy`）；
+③ 跟随相机在 headless 下同样接管机位（`TopDownCameraRig` 只写 Transform/Projection/Current，不采样鼠标），
+因此 T6~T8 的固定 3/4 截图不再代表当前运行画面——这是预期的「接轨游戏」。
 
 ## 15. 角色抽象（2026-11-05 落地）
 
