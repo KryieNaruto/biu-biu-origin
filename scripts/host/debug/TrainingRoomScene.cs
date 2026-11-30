@@ -665,6 +665,19 @@ public partial class TrainingRoomScene : Node3D
             " casts=", _character?.CastCount ?? 0,
             " git=", _gitCommit,
             " text=", _debugPanel.LastText.Replace('\n', '|'));
+
+        if (_character is not null && _world is not null && !_character.Player.IsNone
+            && _world.TryGet(_character.Player, out Game.Core.Ecs.Transform3 t))
+        {
+            System.Numerics.Vector3 fwd = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitZ, t.Rotation);
+            GD.Print("[AimCheck] modelFwd=(",
+                fwd.X.ToString("F3", System.Globalization.CultureInfo.InvariantCulture), ",",
+                fwd.Z.ToString("F3", System.Globalization.CultureInfo.InvariantCulture), ")",
+                " worldYawDeg=", (MathF.Atan2(fwd.X, fwd.Z) * 180f / MathF.PI).ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+                " hudAimDeg=", _character.Hud.AimAngleDeg.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+                " mouse=", GetViewport().GetMousePosition(),
+                " camBasisY=", _camera is null ? "n/a" : _camera.GlobalBasis.Y.ToString());
+        }
     }
 
     /// <inheritdoc />
