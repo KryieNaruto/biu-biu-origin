@@ -276,8 +276,8 @@ public sealed class ActorViewDirector
                 Name = "Nose",
                 Mesh = GetMesh(ActorBodyShape.Box, noseThickness, noseThickness),
                 MaterialOverride = GetMaterial(color.Lightened(NoseLightening)),
-                Position = new Vector3(noseLength * HalfUnit, bodyHeight * HalfUnit + _options.ActorGroundOffset, 0f),
-                Scale = new Vector3(noseLength, noseThickness, noseThickness),
+                Position = new Vector3(0f, bodyHeight * HalfUnit + _options.ActorGroundOffset, noseLength * HalfUnit),
+                Scale = new Vector3(noseThickness, noseThickness, noseLength),
             };
             root.AddChild(nose);
         }
@@ -467,27 +467,30 @@ public sealed class ActorViewDirector
     }
 
     /// <summary>
-    /// 造一个三角棱柱的**箭头**网格：XZ 截面是三角形，<b>箭尖朝 +X、原点在几何中心</b>
+    /// 造一个三角棱柱的**箭头**网格：XZ 截面是三角形，<b>箭尖朝 +Z、原点在几何中心</b>
     /// （Y 方向 -height/2 ~ +height/2，与方块 / 胶囊「原点在几何中心」的约定一致）。
+    /// <para>箭尖朝 +Z 与 <c>MoveAimSystem.LookTowards</c> 的 +Z 前向约定一致，所有角色朝向因此对得齐。</para>
     /// <para>用它当怪物/精英的占位白模：机身本身就是朝向指示，俯视下无需额外的「鼻子」。</para>
     /// </summary>
-    /// <param name="radius">半宽（米）：Z 方向左右各 ±radius，箭尖/尾端的伸出量按该值换算。</param>
+    /// <param name="radius">半宽（米）：X 方向左右各 ±radius，箭尖/尾端的伸出量按该值换算。</param>
     /// <param name="height">高度（米）。</param>
     public static ArrayMesh BuildArrowMesh(float radius, float height)
     {
-        float tipX = radius * ArrowTipRadiusFactor;
-        float backX = -radius * ArrowBackRadiusFactor;
+        float tipZ = radius * ArrowTipRadiusFactor;
+        float backZ = -radius * ArrowBackRadiusFactor;
         float halfHeight = height * HalfUnit;
-        float zLeft = -radius;
-        float zRight = radius;
+        float xLeft = -radius;
+        float xRight = radius;
 
         // 六个角点：下标 a~c = 底（y = -h/2），d~f = 顶（y = +h/2）。
-        Vector3 a = new(tipX, -halfHeight, 0f);
-        Vector3 b = new(backX, -halfHeight, zLeft);
-        Vector3 c = new(backX, -halfHeight, zRight);
-        Vector3 d = new(tipX, halfHeight, 0f);
-        Vector3 e = new(backX, halfHeight, zLeft);
-        Vector3 f = new(backX, halfHeight, zRight);
+        // 与旧版（箭尖 +X）相比这是 X/Z 交换（一次反射），尾面与两个斜面的绕序因此各反向一次，
+        // 保证法线仍是「顶面 +Y / 底面 -Y / 尾面 -Z / 斜面朝外」。
+        Vector3 a = new(0f, -halfHeight, tipZ);
+        Vector3 b = new(xLeft, -halfHeight, backZ);
+        Vector3 c = new(xRight, -halfHeight, backZ);
+        Vector3 d = new(0f, halfHeight, tipZ);
+        Vector3 e = new(xLeft, halfHeight, backZ);
+        Vector3 f = new(xRight, halfHeight, backZ);
 
         SurfaceTool st = new();
         st.Begin(Mesh.PrimitiveType.Triangles);
@@ -496,15 +499,15 @@ public sealed class ActorViewDirector
         st.AddVertex(d); st.AddVertex(f); st.AddVertex(e);
         // 底面（1 个三角形，法线 -Y）
         st.AddVertex(a); st.AddVertex(b); st.AddVertex(c);
-        // 尾面（2 个三角形，法线 -X）
-        st.AddVertex(b); st.AddVertex(f); st.AddVertex(e);
-        st.AddVertex(b); st.AddVertex(c); st.AddVertex(f);
-        // 左斜面（2 个三角形）
-        st.AddVertex(a); st.AddVertex(b); st.AddVertex(e);
-        st.AddVertex(a); st.AddVertex(e); st.AddVertex(d);
-        // 右斜面（2 个三角形）
-        st.AddVertex(a); st.AddVertex(d); st.AddVertex(f);
-        st.AddVertex(a); st.AddVertex(f); st.AddVertex(c);
+        // 尾面（2 个三角形，法线 -Z）
+        st.AddVertex(b); st.AddVertex(f); st.AddVertex(c);
+        st.AddVertex(b); st.AddVertex(e); st.AddVertex(f);
+        // 左斜面（2 个三角形，法线朝外）
+        st.AddVertex(a); st.AddVertex(e); st.AddVertex(b);
+        st.AddVertex(a); st.AddVertex(d); st.AddVertex(e);
+        // 右斜面（2 个三角形，法线朝外）
+        st.AddVertex(a); st.AddVertex(f); st.AddVertex(d);
+        st.AddVertex(a); st.AddVertex(c); st.AddVertex(f);
 
         st.GenerateNormals();
         return st.Commit();
@@ -529,10 +532,10 @@ public sealed class ActorViewDirector
     /// <summary>朝向指示比身体亮多少（0..1）。</summary>
     private const float NoseLightening = 0.3f; // arch-ok: 表现参数（朝向指示提亮系数）
 
-    /// <summary>箭头尖端在 +X 方向相对半径的伸出比例。</summary>
+    /// <summary>箭头尖端在 +Z 方向相对半径的伸出比例。</summary>
     private const float ArrowTipRadiusFactor = 1.8f; // arch-ok: 几何比例（箭头长度/宽度换算）
 
-    /// <summary>箭头尾端在 -X 方向相对半径的伸出比例。</summary>
+    /// <summary>箭头尾端在 -Z 方向相对半径的伸出比例。</summary>
     private const float ArrowBackRadiusFactor = 1.2f; // arch-ok: 几何比例（箭头长度/宽度换算）
 
     /// <summary>网格缓存量化精度（1 / 米）。</summary>

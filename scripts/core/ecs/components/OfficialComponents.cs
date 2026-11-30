@@ -330,6 +330,33 @@ public struct MoveIntent
 }
 
 /// <summary>
+/// 一帧的相机基（屏幕基 → 世界方向的唯一数据来源）。
+/// <para>
+/// <b>为什么是一个独立实体上的组件，而不是注入到某个系统里</b>：从屏幕坐标到世界方向需要相机，
+/// 而相机是引擎对象（J4：只有宿主能碰 Godot）。宿主每帧把换算好的两个世界向量写进这里，
+/// 系统层只读数据、完全不认识相机 —— 换一套镜头/换一个视角，宿主改这一处即可。
+/// </para>
+/// <para>
+/// <see cref="Right"/> = 屏幕右方向在水平面的投影；<see cref="Forward"/> = 屏幕上方在水平面的投影。
+/// 两者都是单位向量；<see cref="Valid"/> = 0 表示本帧没有可用相机（系统不应驱动任何实体）。
+/// </para>
+/// </summary>
+public struct CameraFrame
+{
+    /// <summary>实体自引用。</summary>
+    [Identity] public Entity Owner;
+
+    /// <summary>屏幕右方向（世界空间、水平、单位向量）。</summary>
+    public System.Numerics.Vector3 Right;
+
+    /// <summary>屏幕上方在地面的投影（世界空间、水平、单位向量）。</summary>
+    public System.Numerics.Vector3 Forward;
+
+    /// <summary>1 = 本帧有效；0 = 没有可用相机。</summary>
+    public byte Valid;
+}
+
+/// <summary>
 /// 视图外观：外观包编号 + 配色档位 + 缩放。表现层据此挑模型/材质；<b>逻辑层不解释它的内容</b>。
 /// <para>
 /// <b>为什么不复用官方 <see cref="View"/></b>：<see cref="View"/> 是「视图池的租约」（借了哪个节点，

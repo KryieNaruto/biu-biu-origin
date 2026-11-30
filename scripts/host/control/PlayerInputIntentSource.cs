@@ -159,7 +159,9 @@ public sealed class PlayerInputIntentSource : IIntentSource
         }
 
         float x = Axis(ActorMoveLeftAction, ActorMoveRightAction);
-        float y = Axis(ActorMoveForwardAction, ActorMoveBackAction);
+        // Axis(negative, positive) 的第一个参数是「负方向」。W 是正前，所以前/后两个动作的顺序要反过来，
+        // 否则按 W 会得到 y = -1（屏幕上方变后方）。
+        float y = Axis(ActorMoveBackAction, ActorMoveForwardAction);
         Vector2 comb = new Vector2(x, y);
         return comb.LengthSquared() > 1f ? comb.Normalized() : comb;
     }

@@ -200,10 +200,6 @@ public sealed partial class DungeonGameScene : Node3D
             enableCamera: true,
             combatContent: combat.Set);
 
-        // ★ 必须把出生事件接到移动桥：CharacterSession.DriveMoves() 只对 EnableMoveDriving 过的实体
-        //   把屏幕基 WASD 旋成世界方向；不接这一步，按键只进 ActorIntent，MoveIntent 恒为零，人物不动。
-        _session.PlayerBorn += OnPlayerBorn;
-
         _view = new TileBatchView(_world, _tilesRoot, DungeonOptions.TileSizeMetersDefault);
 
         _info = new Label { Name = "MapInfo" };
@@ -301,9 +297,6 @@ public sealed partial class DungeonGameScene : Node3D
             GetTree().Quit();
         }
     }
-
-    /// <summary>角色出生后把它的移动输入接到「屏幕基 → 世界方向」的桥（见 <see cref="CharacterSession.EnableMoveDriving"/>）。</summary>
-    private void OnPlayerBorn(Entity entity) => _session?.EnableMoveDriving(entity);
 
     /// <summary>
     /// 生成一张地牢并装载进地图系统，同时算出生格。

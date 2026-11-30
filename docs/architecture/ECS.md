@@ -155,6 +155,7 @@ Game.UI                  ─▶ Game.Core（只读视图）         ✗ 不得 u
 | `View` | ☞ **host 旁路** | `int ViewId`（→ `ViewRegistry`） | `ViewRegistry` | `VisualBridge` |
 | `MapCell` | ☞ spawn | `int X; int Z; DungeonCellKind Kind; int RoomSlot; int DoorSlot`（唯一真源 `Game.Spawn.Rooms.MapCell`，落在 `scripts/spawn/rooms/MapCell.cs`；每个非 `OutOfGrid` 地图格一个实体，位置见 `Transform3`） | `scripts/spawn/rooms/` | `MapTileSpawnSystem`（换图时整体重建） |
 | `Hurtbox` | ☞ combat | `float Radius`（命中形状的 v1 简化；后续可拆 `ColliderShape`） | ECS 内核 | 生成系统 |
+| `CameraFrame` | ☞ core.ecs | `Vector3 Right; Vector3 Forward; byte Valid`（屏幕右 / 屏幕上方在世界水平面的投影，单位向量；`Valid=0` = 本帧没有可用相机） | ECS 内核 | **宿主**每帧写一次（唯一碰相机的地方，J4）；`ScreenMoveIntentSystem` 只读 |
 
 > **新增组件 = 新加 1 个文件（不需要改 `World`/`Query`/注册表）**。这是规则7 在本层的直接体现。
 > **修改组件字段形状 = 必须回写本节 + 变更日志**（存盘/回放兼容性）。

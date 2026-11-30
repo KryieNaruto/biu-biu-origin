@@ -100,6 +100,7 @@ public static class CombatPipelinePlan
         typeof(Game.Actor.ActorIntentSystem),
         // 移动与瞄准（FixedUpdate）
         typeof(Game.Actor.AimAtCursorSystem),
+        typeof(Game.Actor.ScreenMoveIntentSystem),
         typeof(Game.Actor.MoveAimSystem),
         typeof(Game.Actor.MovementSystem),
         // 冲刺（数据决定谁有资格冲）
