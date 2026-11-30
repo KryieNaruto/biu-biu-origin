@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v70  最后更新: 2026-11-30（**§38 人物选择面板 T34**：debug 面板新增「人物选择」按钮，点击实例化 2D 场景 `scenes/debug/CharacterSelectPanel.tscn`；清单来自 `CharacterSelectCatalog`（只收 Player，可玩 = 有 VariantAssembly 行），选中后写 `CharacterSelectionState` 并重启当前场景，`DungeonGameScene` / `TrainingRoomScene` 以该变体重建会话；build 0/0、test 620/620、守卫 errors=0、headless `charPanel entries=7 playable=5 selected=test_hero ok=True`）
+> 状态: v71  最后更新: 2026-11-30（**§39 开火视觉收口 T35**：死弹只置死从不销毁、视图池回收路径结构失效 → 弹道末端堆积箭头「残影」；新租视图首帧从世界原点插值 → 一帧怪位置。新增 `TransientReclaimSystem`（`DeathState + Lifespan` 判死后销毁）、`ViewRegistry` 槽位记实体号用 `World.IsAlive` 复核回收、`Rent` 首帧 `NeedsSnap` 吸附；新增 `--ghost-probe`。build 0/0、test 621/621、守卫 errors=0、`[GhostProbe] liveProjectiles=0 ghostViews=0 spawnFrameOffset=0.0000 ok=True`）
+> 上一版: v70  最后更新: 2026-11-30（**§38 人物选择面板 T34**：debug 面板新增「人物选择」按钮，点击实例化 2D 场景 `scenes/debug/CharacterSelectPanel.tscn`；清单来自 `CharacterSelectCatalog`（只收 Player，可玩 = 有 VariantAssembly 行），选中后写 `CharacterSelectionState` 并重启当前场景，`DungeonGameScene` / `TrainingRoomScene` 以该变体重建会话；build 0/0、test 620/620、守卫 errors=0、headless `charPanel entries=7 playable=5 selected=test_hero ok=True`）
 > 上一版: v69  最后更新: 2026-11-30（**§37 射击可见性 T33**：`FireProjectileSkill` 造的子弹补 `View` + `ViewAppearance`（保留槽位 `VisualSlotIds.ProjectilePlaceholder`），宿主注册细长箭头占位外观；角色身上按 `WeaponState` 挂武器箭头。根因是子弹只有 ECS 实体、没有任何视图节点，所以"开火了但看不见"。build 0/0、test 616/616、`--click-probe bulletViews=1 ok=True`、`fireProbe ok=True`）
 > 上一版: v68  最后更新: 2026-11-30（**§33.12 追加 T31**：去掉屏幕中心的相机准星，只保留系统鼠标指针；`ShowCrosshair=false` + `HideOsCursor=false`，build 0/0、test 615/615、`fireProbe ok=True`）
 > 上一版: v67  最后更新: 2026-11-30（§33.13.1 面板加 git 版本号 + 去掉 IsDebugBuild 门槛，T30）
@@ -2651,7 +2652,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 | **P3** | 编辑器可视化调参插件 | `addons/biu_biu_editor/` | 8.6、11 |
 | **P3** | 性能基线场景 + 实测回填 9.5 | `tests/` 或 `scenes/debug/` | 9.5、11 |
 | **P3** | 一键校验（守卫 + build + 测试）接 CI | `tools/` | 10(R11)、11 |
-| **P3** | **`EntityDestroyed` 事件的生产端**：目前 `World.Destroy` / `CommandBuffer.Flush` 销毁实体时**不广播任何事件**，导致 `EventBus.EntityDestroyed` 全工程只有声明没有生产者，`VisualBridge.QueueRelease` 是死代码。宿主侧已用 `World.IsAlive` 复核兜底（`VisualBridge.ReapDead`），但那是权宜；正解是内核销毁成功时发一次事件，所有消费方（视图池、统计、存档）就不必各自扫存活状态 | `scripts/core/ecs/`（`World`/`CommandBuffer`/`EventBus`） | 10、11 |
+| **P3** | **`EntityDestroyed` 事件的生产端**：目前 `World.Destroy` / `CommandBuffer.Flush` 销毁实体时**不广播任何事件**，导致 `EventBus.EntityDestroyed` 全工程只有声明没有生产者。视图池已不依赖它（§38：槽位记实体号 + `World.IsAlive` 自查），但统计 / 存档等消费方仍会各自扫存活状态；正解是内核销毁成功时发一次事件 | `scripts/core/ecs/`（`World`/`CommandBuffer`/`EventBus`） | 10、11 |
 
 ---
 
@@ -7392,3 +7393,40 @@ ActorIntent(PressedMask/HeldMask)
 - Godot headless：`-- --character-panel-probe` 输出
   `[DungeonGame] charPanel entries=7 playable=5 selected=test_hero ok=True`，退出码 0。
 - 人工检验点：F5 打开 debug 面板 → 点「人物选择」→ 面板出现 → 点一个可玩角色 → 场景以该角色重启（HUD/武器变化）。
+
+## 39. 开火视觉收口：死弹回收 + 视图池生命周期（2026-11-30 落地，T35）
+
+### 39.1 一句话
+
+开火后弹道末端会堆积一支支不动的箭头「残影」，且新子弹第一帧偶尔出现在远离枪口的怪位置。两个根因：(a) 子弹到期只被 `DeathState` 置死、**从不销毁实体**，死弹及其视图节点永久留在场上；(b) 视图池的回收函数遍历 ECS 的 `View` 列找已死实体，但 `World.Destroy` 会把组件行一起删掉，死实体根本不在查询结果里 —— 回收永远不生效；同一处 `Rent` 把插值起点初始化为世界原点，首帧从原点插过来。
+
+### 39.2 根因
+
+- `LifespanSystem` / `ProjectileMotionSystem` 都只投递 `DeathResolution.KillDeferred`（写 `DeathState`），ARCH §26.12-B2 把「销毁」留给回收系统 —— 但回收系统从未存在。子弹既没有 `Lifetime` 组件也不在 `LifetimeSystem` 的范围内，于是每开一枪就永久多一个实体。
+- 死弹仍然带 `Transform3 + View`，`TransformBridge` 每帧继续把它同步到节点、`ApplyVisibility` 保持可见 → 箭头停在射程尽头；连续开火就沿弹道堆成一串。
+- `VisualBridge.ReapDead` 用 `Query<View>` 遍历「活着的行」再查 `World.IsAlive(view.Owner)`，恒为真；`World.Destroy → Archetype.RemoveAt` 已经把死实体从列里 swap-remove 掉了。**这条路径结构上不可能回收任何槽位**，历史注释里"存活复核兜底"的说法不成立。
+- `ViewRegistry.Rent` 把 `PreviousPosition` 设为 `(0,0,0)`，`TransformBridge` 首帧 `lerp(原点, 枪口, alpha)` → 一帧怪位置。
+
+### 39.3 修法
+
+| 层 | 文件 | 改动 |
+|---|---|---|
+| combat | `scripts/combat/TransientReclaimSystem.cs`（新） | 查 `DeathState + Lifespan`；遍历里收集、遍历后 `World.Commands.Destroy` 落地。`[UpdateInGroup(FixedUpdate)]` + `[UpdateAfter(ProjectileMotionSystem)]`，不挂模块、无条件注册（与 `LifespanSystem` 同口径）。角色有 `DeathState` 但通常无 `Lifespan`，尸体 / 死亡动画不受影响 |
+| combat | `scripts/combat/CombatPipelinePlan.cs` | `AlwaysOnSystems` 登记 `TransientReclaimSystem` |
+| host | `scripts/host/ViewRegistry.cs` | `Slot` 新增 `Owner`（租出时记实体号）与 `NeedsSnap`；新增 `ReapDead(World)`：按槽位自查 `World.IsAlive(Owner)`，死了就回空闲栈（可见性仍由帧末 `ApplyVisibility` 统一落盘）；`SyncTransform` 首帧直接采用权威位置 |
+| host | `scripts/host/bridge/VisualBridge.cs` | `Rent(...)` 传 `view.Owner`；`ReapDead(World)` 委托 `ViewRegistry.ReapDead`；删除 `QueueRelease` / `FlushReleases` / `ReapProbe`（依赖「遍历 View 列找死人」的死路） |
+| host | `scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs` | 视图桥阶段改为「ReapDead(world) → RentMissing → ApplyAll → TransformBridge.Push → ApplyVisibility」，不再有释放队列；新增 `ViewInUseCount` 诊断 |
+| 诊断 | `scripts/host/debug/TrainingRoomScene.cs` | 新增 `--ghost-probe`：按住左键打一发 → 固定 1/60s 步长推进 240 帧 → 断言 `liveProjectiles=0`、`ghostViews=0`、`spawnFrameOffset<0.01` |
+
+### 39.4 验证
+
+- `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **621/621**（基线 620 + 本任务新增 `Projectile_ExpiredEntityIsReclaimed`：射程到期 + 回收系统后 `World.IsAlive == false`）；架构守卫 `errors=0`（50 条既有 GS005 warning）。
+- `GreyboxArena.tscn --ghost-probe`：`[GhostProbe] liveProjectiles=0 ghostViews=0 spawnFrameOffset=0.0000 ok=True`。
+- `GreyboxArena.tscn --click-probe`：`[ClickProbe] done bullets=1 bulletViews=1 casts=1 ok=True`（回归）。
+- 干净 worktree 首次跑测试前需要 `python3 -B tools/data_pipeline/gen_content_json.py` 生成 `data/generated/`（已 gitignore）。
+
+### 39.5 已知边界
+
+- 角色（玩家 / 怪物）死后仍不销毁：它们没有 `Lifespan`，死亡 → 销毁要留给死亡动画 / 掉落，属后续任务。
+- 视图回收从「实体存活复核」变成槽位自查，仍然是**每帧 O(槽位总数)** 的线性扫描（与 `ApplyVisibility` 同阶）；实体数上万时可改为按需队列，当前规模不需要。
+- `EntityDestroyed` 事件仍无生产者（P3）；视图池已不再依赖它。

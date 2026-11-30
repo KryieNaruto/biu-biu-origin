@@ -179,7 +179,7 @@ public sealed class ActorViewDirector
 
     /// <summary>
     /// 归还视图时清掉本类的旁路记录（视图号会被池复用给别的实体，外观必须重新套）。
-    /// <para>由宿主在 <c>VisualBridge.FlushReleases</c> 之后对每个归还的视图号调用一次。</para>
+    /// <para>由宿主在视图池回收槽位（<c>ViewRegistry.ReapDead</c>）后对每个归还的视图号调用一次。</para>
     /// </summary>
     /// <param name="viewSlot">被归还的视图号。</param>
     public void Forget(int viewSlot) => _applied.Remove(viewSlot);

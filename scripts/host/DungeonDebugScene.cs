@@ -1192,11 +1192,10 @@ public sealed partial class DungeonDebugScene : Node3D
 				// 这样同一帧内死掉的实体的视图能被活着的实体复用，池子规模不随帧数上涨。
 				if (visualBridge is not null)
 				{
-					visualBridge.ReapDead(_world!, _actorQuery);
+					visualBridge.ReapDead(_world!);
 				}
 				visualBridge?.RentMissing(_actorQuery);
 				transformBridge.Push(alpha);
-				visualBridge?.FlushReleases();
 			},
 			worldOptions.FixedHz,
 			worldOptions.MaxFixedStepsPerFrame);
