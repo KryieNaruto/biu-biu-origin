@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v68  最后更新: 2026-11-30（**§33.12 追加 T31**：去掉屏幕中心的相机准星，只保留系统鼠标指针；`ShowCrosshair=false` + `HideOsCursor=false`，build 0/0、test 615/615、`fireProbe ok=True`）
+> 状态: v69  最后更新: 2026-11-30（**§37 射击可见性 T33**：`FireProjectileSkill` 造的子弹补 `View` + `ViewAppearance`（保留槽位 `VisualSlotIds.ProjectilePlaceholder`），宿主注册细长箭头占位外观；角色身上按 `WeaponState` 挂武器箭头。根因是子弹只有 ECS 实体、没有任何视图节点，所以"开火了但看不见"。build 0/0、test 616/616、`--click-probe bulletViews=1 ok=True`、`fireProbe ok=True`）
+> 上一版: v68  最后更新: 2026-11-30（**§33.12 追加 T31**：去掉屏幕中心的相机准星，只保留系统鼠标指针；`ShowCrosshair=false` + `HideOsCursor=false`，build 0/0、test 615/615、`fireProbe ok=True`）
 > 上一版: v67  最后更新: 2026-11-30（§33.13.1 面板加 git 版本号 + 去掉 IsDebugBuild 门槛，T30）
 > 上一版: v67  最后更新: 2026-11-30（**§33.13.1 面板加 git 版本号 + 去掉 IsDebugBuild 门槛（T30）**：面板第四行显示当前短提交号；`ResolveGitCommit()` 解析 `.git`（目录 / worktree 的 `.git` 文件 + commondir + packed-refs）；创建条件只看 `ShowDebugPanel`；实测 `git 559ec0f`）
 > 上一版: v66  最后更新: 2026-11-30（**§15.8 相机视野偏移降晕 T28**：旧实现把瞄准方向归一化后偏移恒为封顶 1.6m（死区从未生效），一次左右扫镜画面横移 3.2m、峰值 9.4 m/s ≈ 角色跑速的两倍。改为**光标世界点**输入 + **盒式死区**（屏幕中央 45% 矩形内相机不动）+ **平移限速**（4.8 m/s）；单测 D 组重写并新增 G 组 4 例，全量 615/615；相机探针 10/10）
@@ -2538,6 +2539,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v69 | **射击可见性：子弹带视图 + 武器占位箭头（§37，T33）** | 用户：「为什么鼠标按下没有子弹射出？？」＋「武器模型预设先使用一个细长箭头代表方向即可」。**根因**：左键一直能开火、ECS 里也确实生成了子弹（`casts=1 子弹=1`），但 `FireProjectileSkill.SpawnProjectile` 手工拼的 9 个组件里没有 `View`，而画面节点只由 `VisualBridge.RentMissing`（查 `<View>`）租出 —— 子弹在飞、场景里一个节点都没有，且计数/冷却/命中全部正常，属于静默失效。**修法**：① core 新增 `VisualSlotIds.ProjectilePlaceholder = 4095`（代码约定的保留外观槽位）；② 子弹组件补 `View` + `ViewAppearance`（槽位 = 占位上表）；③ 宿主 `RegisterProjectilePlaceholderStyle()` 把该槽位注册成 Arrow 白模，尺寸/颜色走 `GameViewOptions` 三个新 `[Export]`；④ `ActorViewDirector` 给「带 `WeaponState` 且 `ContractSlot != NoContractSlot`」的实体在视图根部挂一支 +Z 细长箭头当武器（长 2.4×身体半径），`hasWeapon` 混进外观缓存键；⑤ `--click-probe` 增 `bulletViews`（`View.Slot>0` 的子弹数），`ok` 要求 `bullets>0 && bulletViews>0`；⑥ 灰盒自检 `actors`/`arrowViews` 期望值改为 `ExpectedActors + 场上子弹数`（不开火时不变）。实测 build 0/0、test **616/616**（新增 `ProjectileVisibilityTests`）、守卫 `errors=0`（50 条既有 GS005）、`[ClickProbe] done bullets=1 bulletViews=1 casts=1 ok=True`、`fireProbe bullets=2 casts=2 ok=True`。 | `scripts/core/ecs/components/OfficialComponents.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`tests/Combat/ProjectileVisibilityTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v68 | **去掉相机准星，只保留系统鼠标指针（§33.12 追加，T31）** | 用户：「原来准星是摄像机的，去掉这个准星，只保留鼠标位置」。HUD 在**屏幕中心**画十字准星（`CharacterHudDrawer.ShowCrosshair` 默认 true），同时 `GameViewOptions.HideOsCursor` 默认 true 把系统指针藏了 —— 结果瞄准位置由一个「属于相机、不跟鼠标走」的图形表示。改为：`CharacterSession` 构造 HUD 时显式 `ShowCrosshair = false`，`HideOsCursor` 默认改 `false`，瞄准位置只由系统指针表示；§33.12 的朝向箭头随准星一起默认不绘制（换算与用例保留）。实测 build 0/0、test **615/615**、守卫 errors=0、`fireProbe ok=True`。 | `scripts/host/CharacterSession.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/view/HeroHudPanel.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v68 | **debug 面板折叠 + 相机热调 + 自由相机按钮（§33.15，T32）** | 用户：「debug 面板能展开收起」「相机参数能调整」「接入 debug 相机按钮，按下切换到 debug 漫游相机」。① `DebugOverlayPanel` 增 `Collapsed/ToggleCollapsed`（展开五行 + 按钮，收起单行）；② 新增 `DebugCameraKeys`（F3 / `[ ]` 视野 / `, .` 俯仰 / `; '` 偏航 / `- =` 距离 / `0` 重置）；③ `CharacterSession` 暴露 `CameraSettings` + `ApplyCameraSettings`（走 `TopDownCameraRig.ApplySettings`）；④ 新增 `DebugFreeCameraController`：按钮切换自由漫游，进入时 SuspendFollowCamera + ForceInput 冻结玩家，退出时恢复并重新应用正交投影（`SnapTo` 不会改回投影）。实测 headless 自检 `ortho=14.0 pitch=90.0 yaw=0.0 distance=12.0 freeCam=off`；窗口截图确认面板与按钮渲染。 | `scripts/host/debug/DebugOverlayPanel.cs`、`DebugCameraKeys.cs`、`DebugFreeCameraController.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/CharacterSession.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v67 | **debug 面板加 git 版本号 + 去掉 IsDebugBuild 门槛（§33.13.1，T30）** | `ResolveGitCommit()` 直接解析 `.git`（目录 / worktree 的 `.git` 文件 + `commondir` + `packed-refs`），面板第四行显示短哈希；创建条件改为只看 `[Export] ShowDebugPanel`，挂载时打印 `[DebugPanel] attached git=…`。实测 `git 559ec0f` 与 `git rev-parse --short HEAD` 一致。 | `scripts/host/debug/DebugOverlayPanel.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/DungeonGameScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -7305,3 +7307,39 @@ ActorIntent(PressedMask/HeldMask)
 
 - `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **605/605**（原 593 + 矩阵 12 条）；架构守卫 `errors=0`。
 - 矩阵 12 条动态数据逐条通过：`player_hero` / `goblin_grunt` / `goblin_archer` / `ogre_brute` / `chosen_hero` / `slime_401` / `slime_403` / `test_hero` / `test_hero_tank` / `test_hero_agile` / `test_hero_lucky` / `test_hero_elemental`。
+
+## 37. 射击可见性：子弹带视图 + 武器占位箭头（2026-11-30 落地，T33）
+
+### 37.1 一句话
+
+左键一直能开火，但 3D 里看不见子弹：`FireProjectileSkill` 直接造子弹实体，组件清单里没有 `View`，而画面节点只由 `VisualBridge` 按 `<View>` 租出。补上 `View` + `ViewAppearance`（保留槽位 `VisualSlotIds.ProjectilePlaceholder = 4095`），宿主注册一支细长箭头当占位外观；同时给「身上有武器」的角色挂一支细长箭头表示朝向。
+
+### 37.2 根因（为什么「有子弹但看不见」）
+
+- 两条造弹路径：内容工厂 `ContentSpawner` 走 `FillAppearanceBySlot`，会写 `View` + `ViewAppearance`；技能路径 `FireProjectileSkill.SpawnProjectile` 是手工 `CreateDeferred` + `Set` 9 个组件，**没有** `View`。
+- `VisualBridge.RentMissing` 只遍历 `<View>`；`ActorViewDirector.ApplyAll` 只遍历 `<View, ViewAppearance>` —— 两个都轮不到它，于是子弹在 ECS 里飞、场景里一个节点都没有。
+- **完全静默**：`casts` / `子弹` 计数、冷却、命中、扣血全部正常；`--click-probe` 的 `bullets>0` 也是绿的（它数的是 ECS 实体，不是节点）。只有肉眼看画面才会发现。
+
+### 37.3 修法
+
+| 层 | 文件 | 改动 |
+|---|---|---|
+| core | `scripts/core/ecs/components/OfficialComponents.cs` | 新增 `VisualSlotIds.ProjectilePlaceholder = 4095`：代码约定的保留外观槽位（远高于 Excel 外观包号段，不会撞号） |
+| skill | `scripts/skill/FireProjectileSkill.cs` | 子弹组件 9 → 11：`View` + `ViewAppearance`。`Slot = 0`（由视图桥分配），`VisualSlotIndex = VisualSlotIds.ProjectilePlaceholder` |
+| host | `scripts/host/CharacterSession.cs` | `RegisterProjectilePlaceholderStyle()`：在该槽位注册 Arrow 白模；半宽/高度/颜色走 `GameViewOptions`（`ProjectileArrowRadius/Height/Color`，`[Export]` 可调） |
+| host | `scripts/host/view/ActorViewDirector.cs` | **武器占位箭头**：`ApplyAll` 逐实体查 `WeaponState.ContractSlot != WeaponState.NoContractSlot` → 在视图根部挂一支 +Z 细长箭头（长 2.4×身体半径、粗细 0.16×、侧向 0.55×、前伸 0.4×）；`hasWeapon` 混进外观缓存键，装/卸武器会重建 |
+| 诊断 | `scripts/host/debug/TrainingRoomScene.cs` | `--click-probe` 新增 `bulletViews`（子弹里 `View.Slot > 0` 的个数），`ok = bullets > 0 && bulletViews > 0` |
+| 自检 | `scripts/host/debug/GreyboxArenaScene.cs` | 灰盒 `actors` / `arrowViews` 的期望值改为 `ExpectedActors + 场上子弹数`（不开火时是 0，行为不变） |
+
+### 37.4 验证
+
+- `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **616/616**（新增 `tests/Combat/ProjectileVisibilityTests.cs`，钉住「子弹带 View + 占位外观槽位」）；架构守卫 `errors=0`（50 条既有 GS005 warning）。
+- 灰盒 `scenes/debug/GreyboxArena.tscn --click-probe`：`[ClickProbe] done bullets=1 bulletViews=1 casts=1 ok=True`，自检无警告。
+- 正式场景 `--fire-probe`：`fireProbe bullets=2 maxY=0.000 minOriginDist=441.895 casts=2 ok=True`。
+- 干净 worktree 首次跑测试前需要 `python3 -B tools/data_pipeline/gen_content_json.py` 生成 `data/generated/`（已 gitignore）。
+
+### 37.5 已知边界
+
+- 子弹占位外观走**代码约定的保留槽位**，不读 Excel 外观包表；将来接真子弹外观（`combat.xlsx/Projectiles` 的 VisualPack）时，把 `FireProjectileSkill` 的槽位改成从契约解析，`VisualSlotIds` 即可删除。
+- 武器箭头只挂在**白模分支**：有 `ModelPath` 的模型外观不挂 —— 这正是「先占位」的口径。
+- `SessionCommandSink.SpawnProjectile` 仍是只打日志的空壳（外观已改由技能自己写组件）；等接特效/音效时再回填。

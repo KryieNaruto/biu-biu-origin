@@ -197,6 +197,9 @@ public partial class TrainingRoomScene : Node3D
     /// <summary>子类自检用：视图池下可见的角色视图节点数。</summary>
     protected int CountActorGuestsForSelfCheck() => CountActorGuests();
 
+    /// <summary>场上子弹实体数（自检用：子弹现在也占一个可见视图节点，期望值要把它算进去）。</summary>
+    protected int CountProjectileEntitiesForSelfCheck() => CountProjectileEntities();
+
     /// <inheritdoc />
     public override void _Ready()
     {
@@ -285,7 +288,7 @@ public partial class TrainingRoomScene : Node3D
             }
         }
 
-        if (ReportSelfCheck || _walkActive)
+        if ((ReportSelfCheck || _walkActive) && _character is not null)
         {
             // 出生是异步的（第一次 Tick 才把请求交给装配系统，下一帧才落地）。
             // 自检 / 走查都不能在 _Ready 里立刻读 Player，否则会把「正常」误报成「没出生」。
@@ -674,8 +677,9 @@ public partial class TrainingRoomScene : Node3D
         if (f >= 60)
         {
             int bullets = CountProjectileEntities();
-            GD.Print("[ClickProbe] done bullets=", bullets, " casts=", _character.CastCount,
-                " ok=", bullets > 0);
+            int bulletViews = CountProjectileViews();
+            GD.Print("[ClickProbe] done bullets=", bullets, " bulletViews=", bulletViews,
+                " casts=", _character.CastCount, " ok=", bullets > 0 && bulletViews > 0);
             _clickProbeRequested = false;
             GetTree().Quit();
         }
@@ -694,6 +698,29 @@ public partial class TrainingRoomScene : Node3D
                 (Span<Game.Combat.ProjectileMotion> _, Span<Game.Core.Ecs.Transform3> transforms) =>
                 {
                     count += transforms.Length;
+                });
+        return count;
+    }
+
+    /// <summary>场上「真正有视图节点」的子弹实体数（诊断：0 表示子弹隐身，见 T33）。</summary>
+    private int CountProjectileViews()
+    {
+        if (_world is null)
+        {
+            return 0;
+        }
+        int count = 0;
+        _world.Query<Game.Combat.ProjectileMotion, Game.Core.Ecs.View>()
+            .ForEach<Game.Combat.ProjectileMotion, Game.Core.Ecs.View>(
+                (System.Span<Game.Combat.ProjectileMotion> _, System.Span<Game.Core.Ecs.View> views) =>
+                {
+                    for (int i = 0; i < views.Length; i++)
+                    {
+                        if (views[i].Slot > 0)
+                        {
+                            count++;
+                        }
+                    }
                 });
         return count;
     }

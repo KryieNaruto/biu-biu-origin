@@ -444,6 +444,9 @@ public partial class GreyboxArenaScene : TrainingRoomScene
         int actors = CountActorGuestsForSelfCheck();
         int monsters = CountEnemiesForSelfCheck();
         int arrowViews = session?.ArrowBodyViewCount ?? 0;
+        // 子弹现在也有可见视图（且形状就是箭头），期望值必须把场上子弹数算进去；
+        // 不开火时它是 0，正常跑的行为与改动前一致。
+        int projectiles = CountProjectileEntitiesForSelfCheck();
         string camera = EnableFollowCamera ? "follow" : "fixed";
         bool hudOk = session is not null && session.HudSubmitCount > 0;
 
@@ -454,15 +457,15 @@ public partial class GreyboxArenaScene : TrainingRoomScene
         int fxAnchors = GetTree().GetNodesInGroup(FxAnchorGroup).Count;
 
         bool ok = pieces == built && materialSpheres == 9 && lights >= 3 // arch-ok: 结构计数（9 个材质球 / 至少 3 盏灯），自检断言用
-            && heroOk && actors == ExpectedActors && monsters == 4 // arch-ok: 结构计数（4 个敌方怪），自检断言用
-            && arrowViews == ExpectedActors // arch-ok: 结构计数（玩家+4怪都是箭头占位），自检断言用
+            && heroOk && actors == ExpectedActors + projectiles && monsters == 4 // arch-ok: 结构计数（4 个敌方怪 + 场上子弹），自检断言用
+            && arrowViews == ExpectedActors + projectiles // arch-ok: 结构计数（玩家+4怪+子弹都是箭头占位），自检断言用
             && fxAnchors >= 3 // arch-ok: 结构计数（至少 3 个特效挂点），自检断言用
             && hudOk;
 
         string summary = string.Format(
             System.Globalization.CultureInfo.InvariantCulture,
             "pieces={0}/{1} materialSpheres={2} lights={3} hero={4} view={5} dummy={6} dummyView={7} actors={8}/{9} monsters={12}/4 camera={13} fxAnchors={10} hud={11} arrowViews={14}", // arch-ok: 自检日志模板（怪物数 4）
-            pieces, built, materialSpheres, lights, heroOk, heroView, dummyOk, dummyView, actors, ExpectedActors, fxAnchors, hudOk, monsters, camera, arrowViews);
+            pieces, built, materialSpheres, lights, heroOk, heroView, dummyOk, dummyView, actors, ExpectedActors + projectiles, fxAnchors, hudOk, monsters, camera, arrowViews);
         GD.Print("[灰盒 自检] " + summary);
 
         PrintDebugPanelSelfCheck();

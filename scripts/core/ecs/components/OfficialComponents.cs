@@ -392,3 +392,17 @@ public struct ViewAppearance
     /// <summary>视图缩放（相对预制体原始尺寸；1 = 原尺寸）。表现层专用，不参与任何判定。</summary>
     public float Scale;
 }
+
+/// <summary>
+/// 表现层约定的**保留外观槽位号**（不来自 Excel 外观包表，由代码约定）。
+/// <para>
+/// 为什么需要它：技能直接生成的抛射物不经过内容工厂，拿不到 Excel 里的 `VisualSlot`；
+/// 但又必须带一个宿主认识的槽位号，否则会回退到默认白模。取一个远大于内容表槽位号段
+/// （定义槽位只有几十个）的整数，既不会和真实外观包撞号，也能让宿主只注册一次就全局生效。
+/// </para>
+/// </summary>
+public static class VisualSlotIds
+{
+    /// <summary>技能直接生成的抛射物占位外观（细长箭头）。</summary>
+    public const int ProjectilePlaceholder = 4095;
+}
