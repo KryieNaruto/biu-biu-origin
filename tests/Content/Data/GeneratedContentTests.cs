@@ -45,9 +45,8 @@ namespace BiuBiuOrigin.Tests.Content.Data
             {
                 if (_generatedDirectory is null)
                 {
-                    string directory = Path.Combine(Path.GetTempPath(),
-                        "biubiu-generated-" + Guid.NewGuid().ToString("N"));
-                    Directory.CreateDirectory(directory);
+                    // 临时目录的**唯一**入口：见 TestScratch（.NET 进程可能写不了 %TEMP%）。
+                    string directory = TestScratch.NewDirectory("biubiu-generated-");
                     GeneratedContentTests_Generate(directory);
                     _generatedDirectory = directory;
                 }
@@ -363,8 +362,7 @@ namespace BiuBiuOrigin.Tests.Content.Data
         [TestMethod]
         public void Generated_IsByteIdenticalAcrossRuns_AndUtf8WithoutBom()
         {
-            string second = Path.Combine(Path.GetTempPath(), "biubiu-generated-repeat-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(second);
+            string second = TestScratch.NewDirectory("biubiu-generated-repeat-");
             try
             {
                 GeneratedContentTests_Generate(second);
@@ -556,7 +554,8 @@ namespace BiuBiuOrigin.Tests.Content.Data
         [TestMethod]
         public void Load_MissingDirectory_ThrowsWithHowToGenerate()
         {
-            string missing = Path.Combine(Path.GetTempPath(), "biubiu-no-such-dir-" + Guid.NewGuid().ToString("N"));
+            // 只要一个**必然不存在**的路径，不需要能写：NewPath 不建目录。
+            string missing = TestScratch.NewPath("biubiu-no-such-dir-");
             ContentLoadException error = Assert.ThrowsExactly<ContentLoadException>(
                 () => GeneratedContentSet.Load(missing));
             StringAssert.Contains(error.Message, "找不到生成物目录");
@@ -811,9 +810,7 @@ namespace BiuBiuOrigin.Tests.Content.Data
                 Action<string, Dictionary<string, JsonElement>>? tamper = null,
                 Func<string, byte[], byte[]>? rawTransform = null)
             {
-                Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
-                    "biubiu-sandbox-" + Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(Path);
+                Path = TestScratch.NewDirectory("biubiu-sandbox-");
 
                 try
                 {

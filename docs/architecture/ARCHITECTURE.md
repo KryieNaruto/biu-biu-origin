@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v40  最后更新: 2026-11-30（**§31 AI 工作流技能化：god-paint 技能入口复刻**：新增 `.claude/skills/session-workflow`（规则8 M1~M6 的可执行摘要：main 唯一主干 / 每任务一个 worktree / commit → finish 测试门禁 → main 复跑 → stop → push，含 WSL 的 git 等价命令）与 `.claude/skills/drive-task`（`/drive-task <需求>`：拆 3~7 个可验收任务 → 写 `docs/tasks/BOARD.md` → 申领 → worktree → 分工实现 → DoD → 合并推送）；保留「能自动核验的不推给人、人工检验点只写最终效果」两条纪律。**刻意不搬**：god-paint 的 `hipaint-ui-reference` / `module-ui` / `device-connect` / `branch-release` 均绑定其 Android + HiPaint + `dev_*` 发版拓扑，与本工程 Godot/ECS 栈无关。纯文档改动，未编译/未跑测试（WSL 无 dotnet/pwsh））
+> 状态: v41  最后更新: 2026-11-30（**§4.8.1 测试临时目录的唯一入口 `TestScratch`**：十三个 `Generated_*`/`Load_*` 用例集体 `Access to the path … denied`，真因不是路径——该环境 .NET 进程令牌缺完整性级别组（`S-1-16-*`），CLR 的**任何**写盘操作一律 `E_ACCESSDENIED`，而同机 `pwsh`/`cmd` 照常可写；`TestScratch` 逐根真写探测后再落盘，另加契约用例**读源码**禁止任何人绕过它直接调 `Path.GetTempPath`；`dotnet test` 由 13 红 → **563/563 全绿**）
+> 上一版: v40  最后更新: 2026-11-30（**§31 AI 工作流技能化：god-paint 技能入口复刻**：新增 `.claude/skills/session-workflow`（规则8 M1~M6 的可执行摘要：main 唯一主干 / 每任务一个 worktree / commit → finish 测试门禁 → main 复跑 → stop → push，含 WSL 的 git 等价命令）与 `.claude/skills/drive-task`（`/drive-task <需求>`：拆 3~7 个可验收任务 → 写 `docs/tasks/BOARD.md` → 申领 → worktree → 分工实现 → DoD → 合并推送）；保留「能自动核验的不推给人、人工检验点只写最终效果」两条纪律。**刻意不搬**：god-paint 的 `hipaint-ui-reference` / `module-ui` / `device-connect` / `branch-release` 均绑定其 Android + HiPaint + `dev_*` 发版拓扑，与本工程 Godot/ECS 栈无关。纯文档改动，未编译/未跑测试（WSL 无 dotnet/pwsh））
 > 上一版: v39  最后更新: 2026-11-14（**§30.7 重新生成必须真的重掷 · 房间不再是正方形**：用户两条要求「重新生成没有变化」「房间不应该是纯正方形，可以是任意形状的SDF函数」。① **种子里没有按钮**是 v5 的真缺陷 —— `seed` 只是两个滑条的纯函数，按「重新生成」等于重画同一张图；加 `_reroll` 作第三随机源，按钮必变、滑条仍可复现（旧公式 5 次按键→1 张图，新公式→5 张；真机 `regen[...]=True`）；② 房间在下游本来就只以 `RoomDraft.Cells` 的形式存在，所以「任意形状」是**加法**：`GrowIrregularShape` 在主矩形外再并 1~2 个 Box/Ellipse 副基元，墙圈/门/连通性/道具一行未改；③ 长出形状踩到的五个坑（脖子尖端 → `KeepLargestOrthogonalComponent`、残留尾巴 → `PruneDanglingCells`、用 `Bounds` 而非真实格 → `CellsBounds`、越过走廊带 → `SetClipBounds`、接缝空洞 → `SealHolesAgainst` + `SealId` 仲裁）；④ **一次量错自己的教训**：`MeasureFootprints` 拿地图坐标比布局坐标（`maxD` 恒 0、判据形同虚设），修好坐标后剩下的破圈 100% 是斜角相切 —— 与墙圈体检口径不一致所致，补 `IsDiagonalOnlyContact` 归零。200 种子 **连通性 0/200、漏墙 0/200、占地圈非墙 0/2646**、**非正方形 392/392 纯正方形 0**；测试 560/560；守卫 errors=0）
 > 上一版: v38  最后更新: 2026-11-14（**§30.6 面板只留两个变量 · 房间下限 10 · 墙圈计入尺寸**：用户三条要求「右侧可变量太多了，全部改成随机无法拖动；场景大小可以设置；房间大小也是随机的吗？」「房间最小就是10格子」「如果生成是10x10的房间，实际显示计算应该加入墙壁，变成12x12，上下左右各多出1行作为墙壁」。① 面板只剩**场景大小（96）**与**融合率（50%）**两个滑条，其余全部由 `RollParams` 掷骰；② `RoomSideFloor = 10`，融合率同时抬下限与上限（10→16 / 14→22），实测融合房数 0→40/40；③ 墙圈是**结构性的**（画布先填墙、只挖 `room.Cells`），实测 `--fuse 0` 档「地板 10×10 → 占地 12×12 的房间数 = 24」、占地边长从 12 起；④ 新增验收指标「每个房间四周恰好一圈墙」（逐房间逐格八方向），200 种子 **漏墙样本 0/200、占地圈非墙 0/1523**；⑤ `tools/dungeon_check` 默认配置同步到 96×96，否则量的是装不下最小房间的老场景 ...[+299 chars]... 材料：`FreeSizeRoomDungeonPlanner.cs` / `DungeonConfig.cs` / `DungeonMap2DPanel.cs` / `tools/dungeon_check/**`）：用户打回 v3「怎么都是方方正正的正方形，没有那种随机性。我想要的是自由大小，这样才有概率触发融合房间机制」，并给出机制口径「房间大小随机，融合率随机，如果融合率抽到了融合，则房间大小随机往可以融合的大小上靠近」。**去掉宏格**：每间房独立抽宽抽高（不要求正方形）、正交相邻直接判定、MST 连边；融合改为「按 FuseChance 掷骰 → 抽中就把房间平移贴边 → 格子并集（L 形自然长出来）」。挖出四个真缺陷：① 工具的 BuildConfig 没写 RoomSideMin/Max → 每间房恒为 4×4，且漏写 FuseChance → **融合一次都没触发过**（报告里没有指标，看不出来）；② DungeonOptions 的 RoomSideMin/Max 忘了绑默认值；③ MST 度数 ≤ 4 **不足以保证每面墙一个门**（L 形房同一罗盘方向可能有两个凹口邻居）→ Kruskal 加 wallTaken 方向约束；④ 贴边平移会撞第三间房 → 加并集包围盒冲突检查 + 连通性门限 + 重试后期收窄融合率。删除 v3 的 PointRoomDungeonPlanner.cs / RectMacroGrid.cs。验收 200 种子 **200/200**、不同边长 34 种、宽≠高 1018/1124、融合房 669；测试 560/560；守卫 errors=0）
 > 上一版: v37  最后更新: 2026-11-13（**§30 自由尺寸房间 + 融合率驱动靠拢：v4 重写**：用户打回 v3「怎么都是方方正正的正方形，没有那种随机性。我想要的是自由大小，这样才有概率触发融合房间机制」，并给出机制口径「房间大小随机，融合率随机，如果融合率抽到了融合，则房间大小随机往可以融合的大小上靠近」。**去掉宏格**：每间房独立抽宽抽高（不要求正方形）、正交相邻直接判定、MST 连边；融合改为「按 FuseChance 掷骰 → 抽中就把房间平移贴边 → 格子并集（L 形自然长出来）」。材料：`FreeSizeRoomDungeonPlanner.cs` / `RoomDraft.cs` / `RoomPlannerParts.cs` / `DungeonLayout.cs` / `DungeonMapBuilder.cs` / `RectMacroGrid.cs`。验收 200 种子 **200/200**、不同边长 34 种、宽≠高 1018/1124、融合房 669；测试 560/560；守卫 errors=0）
@@ -658,6 +659,44 @@ user://saves/<slot>.json
 - pipeline 必须是**幂等**的：同一份 Excel 重跑产出完全相同（排序稳定、浮点格式化固定）。
 - pipeline 使用 DSH 自带 Python（含 `openpyxl`）；**系统 Python 没有 openpyxl**，不要依赖。
 - 生成物 schema 变更必须同时改：Excel 表头 → 生成器 → C# `Resource` 类 → 本文件 4.2/4.3 → 变更日志。
+- **测试里的临时目录只能走 `tests/TestScratch.cs`**（见 4.8.1）。
+
+### 4.8.1 测试临时目录的唯一入口（`TestScratch`，2026-11-30）
+
+**触发它的现象**：`Generated_*` / `Load_*` 十三个用例集体
+`UnauthorizedAccessException: Access to the path '…\Temp\biubiu-generated-…' is denied`，
+而且 **10 毫秒内就失败、目录根本没被创建** —— 看着像「临时目录被占用」或「路径太长」，两条都是死胡同。
+
+**真因不在路径，在进程**：该环境下 .NET 进程令牌里**没有完整性级别组**（`S-1-16-*` 缺失），
+于是 CLR 发起的**任何**文件创建/写入都返回 `0x80070005 (E_ACCESSDENIED)`。
+实测对照（同一台机器、同一用户、同一路径）：
+
+| 发起方 | `Directory.CreateDirectory` / `File.WriteAllText` |
+|---|---|
+| `pwsh` / `cmd.exe` | **成功** |
+| .NET 控制台程序（net10 **和** net8、从 CLI 启动或从 `cmd` 启动） | **一律 E_ACCESSDENIED** |
+| .NET 读已有文件 | **成功**（读不受限） |
+
+所以「PowerShell 能建、测试建不了」不是权限配错，而是**写权限只对 .NET 进程缺失**。
+
+**对策**：`tests/TestScratch.cs` 是「测试往哪儿写」的**唯一**入口，它不假定某个根可用，
+而是**逐个根真写一个探针文件**再定：
+
+1. 环境变量 `BIUBIU_TEST_TMP`（人工兜底）
+2. `Path.GetTempPath()`
+3. 工程根下的 `.testtmp/`（`.gitignore` 已忽略）
+
+第一个写成功的即为 `TestScratch.Root`；全都不行时抛一条带**逐根失败原因**的异常，
+而不是让十三个用例各自报「拒绝访问」。对外三个方法：`NewDirectory(prefix)`（建好）、
+`NewPath(prefix)`（只算路径不建 —— 「缺失目录」类用例依赖这点）、`TryDelete(path)`。
+
+**钉法**：`TestScratchContractTests.OnlyTestScratch_MayCallGetTempPath()` **读源码**，
+断言 `tests/` 下除 `TestScratch*.cs` 外没有任何文件出现 `GetTempPath`
+（实测：故意放一个 `_TempOffender.cs` → 立即红并点名该文件）。
+另两条用例把「根真的可写」「`NewPath` 真的不建」也钉住。
+
+> 教训同 §30.7.4：**报错信息指向的位置，往往不是问题所在**。
+> 「Access to the path … is denied」把注意力全引到路径上，而真正缺席的是令牌里的一个 SID。
 
 ### 4.9 下一步
 
@@ -2417,6 +2456,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v41 | **测试临时目录唯一入口 `TestScratch`：修「测试写不了 %TEMP%」的假故障（§4.8.1）** | 现象：`Generated_*` / `Load_*` **13 个**用例集体 `System.UnauthorizedAccessException: Access to the path '…\Temp\biubiu-generated-…' is denied`，且**10ms 内失败、目录根本没被创建**——先怀疑过「临时目录被占用」「路径太长（现场确实有个 229 字符的残留目录名）」「ACL 写坏」，**三条全是死胡同**（ACL 显示 `H104003186\Administrator` FullControl，人工用 `New-Item` 建同一路径成功）。**真因在进程不在路径**：该环境 .NET 进程令牌缺完整性级别组（`S-1-16-*` 缺失），CLR 发起的任何文件创建/写入一律 `0x80070005 E_ACCESSDENIED`；同机 `pwsh`/`cmd.exe` 照常可写，.NET 读已有文件也正常（只有写被拒）。做了三组对照定案：net10 与 net8 一样失败（不是运行时版本）、从 CLI 与从 `cmd` 启动一样失败（不是 DSH 的 shell 管道）、`cmd /c mkdir` 成功而同路径 `File.WriteAllText` 失败（不是 ACL）。**对策**：新增 `tests/TestScratch.cs` 作为「测试往哪儿写」的**唯一**入口，不假定某个根可用，而是**逐根真写一个探针文件**再定 —— `BIUBIU_TEST_TMP` → `Path.GetTempPath()` → 工程根 `.testtmp/`（已入 `.gitignore`），全失败时抛一条带**逐根原因**的异常而不是让 13 个用例各自报「拒绝访问」。四个调用点收敛（`GeneratedContentTests` 的生成目录 / 重复生成目录 / `Sandbox` 构造 / 「缺失目录」用例改用 `NewPath` 只算不建）。**钉法**：`TestScratchContractTests.OnlyTestScratch_MayCallGetTempPath()` **读源码**断言 `tests/` 下除 `TestScratch*.cs` 外无 `GetTempPath`（故意放 `_TempOffender.cs` → 立即红并点名）；另两条钉「根真的可写」「`NewPath` 真的不建」。**实测**：修复前 `dotnet test` **13 红 / 547 绿**，修复后 **563/563 全绿**（新增 3 条契约用例）；`dotnet build` 0 警 0 错；守卫 `errors=0`。**教训同 §30.7.4**：报错指向的位置往往不是问题所在，「access to the path … is denied」把注意力全引到路径上，而真正缺席的是令牌里的一个 SID | `tests/TestScratch.cs`、`tests/TestScratchContractTests.cs`、`tests/Content/Data/GeneratedContentTests.cs`、`.gitignore`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-30 | v40 | **AI 工作流技能化（`.claude/skills`）** | 复刻 god-paint 的工作流入口为两个项目级 Skill：① `session-workflow`——把规则8 M1~M6 从「靠记得读文档」变成开工/合并时自动触发，含 Windows session.ps1 标准流程与 WSL 无 PowerShell 时的 git 等价命令（未执行项必须如实上报）；② `drive-task`——`/drive-task <需求>` 需求驱动闭环（读入口 → 拆 3~7 个可验收任务 → `docs/tasks/BOARD.md` → 申领 → 一个任务一个 worktree → deepseek-coder/verify-green 分工 → DoD → finish → push），并保留 god-paint 两条核心纪律「能自动核验的不推给人」「人工检验点只写最终效果」。新增 `docs/tasks/BOARD.md` 为唯一任务真源（纯 markdown，不引入 tasks.py/hook）。**不搬**：`hipaint-ui-reference`/`module-ui`（另一工程的 UI 框架与反编译参考）、`device-connect`（无 Android 真机链路）、`branch-release`（本工程分支模型是 main + session worktree，无 `dev_*`/`v_*`）。 | `.claude/skills/session-workflow/SKILL.md`、`.claude/skills/drive-task/SKILL.md`、`docs/tasks/BOARD.md`、`AGENTS.md` |
 | 2026-11-14 | v39 | **重新生成真的重掷 · 房间任意形状（SDF 并集）（§30.7）** | 用户两条要求：「重新生成没有变化」「房间不应该是纯正方形，可以是任意形状的SDF函数」。① **「重新生成」在数学上是空操作**：`seed = (sceneSize*73856093) ^ (fusePct*19349663)`，按钮完全没参与 —— 两个滑条不动就永远算出同一张图，按钮等于重画。加 `_reroll` 作第三随机源（`^ reroll*83492791`），**按钮必换图、滑条路径不碰 reroll**（否则「拖回去」也会变图，那是另一种不可复现）。验收靠 `ReportRegenDiffers()` 连按三次比 `ExportArt()` 字符串 + 旧公式对照：旧 **5 次按键 → 1 张图**、新 **→ 5 张**；真机 headless 跑 `DungeonMap2D.tscn` 得 `regen[三次按键 art=(8645,8649,8832) …=True]`。② **「任意形状」是加法不是重写**：房间在下游只以 `RoomDraft.Cells`（栅格化格集合）存在，墙圈/门/连通性/道具都不知道矩形这回事，所以在源头 `GrowIrregularShape` 里往主矩形外再并 1~2 个 `Box`/`Ellipse` 副基元（重叠比 0.5 保证连通）即可，下游 **0 行改动**。③ **长出形状踩到的五个坑**（逐个实测红过）：副基元栅格化成一格宽的脖子尖端（123/200 种子）→ `KeepLargestOrthogonalComponent()`；残留 1 格尾巴 → `PruneDanglingCells()`；**用 `room.Bounds`（主矩形）而不用真实格的包围盒做融合判定** → `CellsBounds(...)` 全面替换；副基元越过走廊带贴死邻居（77/200）→ `SetClipBounds` 按四方向预算硬夹；并集接缝留空洞 → `SealHolesAgainst()` 逐圈往「碰自己不碰别人」的格长，**认领必须按 `SealId` 大者赢仲裁**（不仲裁则两房相撞或都不封，种子直接生成失败 123/200），且封完要再剪一次尾巴。④ **一次「量错自己」的教训**：`占地圈不是墙的房间` 卡在 246/2646 不降而墙圈体检是 0，打样本才发现「破圈格」指向的**是另一间房的地板**、两房互为对方的失败原因。两层原因：`DistanceToRoomCells` 收到的 `mx/mz` 是**地图坐标**却拿去比布局坐标 `room.Cells`，`maxD` 恒为 0 → `d > ring` 永不成立，判据形同虚设；修正后判据首次生效，剩下 32/392 全是**斜角相切**（`CountWallRingViolations` 早已放行 diagonal，`MeasureFootprints` 没同步口径），补 `IsDiagonalOnlyContact` 后归零。**246 个「缺陷」里 246 个是量错了，0 个是真的。** ⑤ `Translate`/`MergeFrom` 改为「移动基元与 clip 边界后重新栅格化」而非搬 `Cells` 数组（逐格平移会让跨房回滚把旧地板与新区间取并集，房间越滚越大乃至清空）。⑥ 新增形状统计：**「非正方形」392/392、多基元 86、单基元非正方形 306、纯正方形 0**。**实测**：`--seeds 200 --map` → 生成 200/200、连通性 0/200 不合格、漏墙样本 0/200 漏墙格 0、**占地圈非墙 0/2646**、占地边长从 **20** 起；`dotnet build` 0 警 0 错、`dotnet test` **560/560**、守卫 `errors=0` | `scripts/spawn/rooms/RoomDraft.cs`、`scripts/spawn/rooms/FreeSizeRoomDungeonPlanner.cs`、`scripts/host/debug/DungeonMap2DPanel.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs`、`tools/dungeon_check/MapCheck.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-14 | v38 | **面板只留两个变量 · 房间下限 10 格 · 墙圈计入尺寸（§30.6）** | 用户三条要求：「右侧可变量太多了，全部改成随机无法拖动。场景大小可以设置。房间大小我不是说也是随机吗？而且核心的融合率也没有体现出来」「房间最小就是10格子」「如果生成是10x10的房间，那么实际显示计算应该加入墙壁，变成12x12，上下左右各多出1行作为墙壁」。① **面板只剩两个滑条**：场景大小（48..160，默认 **96**）与融合率（0..100%，默认 50%）；房间数/尺寸/特殊房全部由 `RollParams(seed)` 掷骰，种子 = `(sceneSize*73856093) ^ (fusePct*19349663)`。② **`RoomSideFloor = 10`**（单间地板边长下限），**融合率同时抬下限与上限**：`GrowthCells(f) = round(f*6)`，`Min = 10 + G`、`Max = max(14, Min) + G` → 融合率 0/0.25/0.5/0.75/1 对应抽签区间 10..14 / 12..16 / 13..17 / 15..20 / 16..22；实测融合房数 0 → **40/40 种子全有融合**。③ **墙圈是结构性的**：画布先整张填 `Wall`、再只挖 `room.Cells` 成 `Floor`，播种容量按 `footprint = 地板 + RoomWallRingCells*2` 算 —— 所以 10×10 地板真的占 12×12。`--fuse 0` 档报告直接写出「地板 10×10 → 占地 12×12 的房间数 = **24**」，占地边长直方图从 **12** 起。④ **新增验收指标「每个房间四周恰好一圈墙」**（`MapCheck.CountWallRingViolations`）：逐房间逐格八方向探邻居，墙/障碍放行、门/秘道/走廊视为墙上开口放行、同房间地板放行、**其它房间的地板才算漏墙**；斜角单独豁免（SDF 凸角必然斜对）。配套 `MeasureFootprints` 直接在地图上量「地板包围盒 + 一圈墙」的占地。**实测**：`dungeon_check --seeds 200 --map` → 连通性 0/200 不合格、**漏墙样本 0/200、漏墙格 0、占地圈非墙 0/1523**；`ladder`（96/128 × 5 档 × 40 种子）10 格全绿 `planFail=0`。⑤ **工具默认配置同步**：`tools/dungeon_check` 的 `DungeonOptionsDefaults`/`BuildConfig` 从 24×24 / 40×40 改到 **96×96 / 房间 10..14** —— 旧的 24×24 连一间 12×12 的占地都放不下，工具全绿也不代表实机能开。**两处「拿错口径」的教训**：`RoomSalt` 存的是**布局数组下标**而非 `room.Id.Slot`（融合会把草稿从数组里删掉，两者此后不再相等），用槽位号比会把自家地板判成别人的（200/200 全红）；走廊是「墙上的洞」而不是漏光，第一版把它算进漏墙导致每条走廊转角都报错 | `scripts/spawn/rooms/DungeonConfig.cs`、`scripts/spawn/rooms/FreeSizeRoomDungeonPlanner.cs`、`scripts/host/debug/DungeonMap2DPanel.cs`、`tools/dungeon_check/MapCheck.cs`、`tools/dungeon_check/Program.cs`、`docs/architecture/ARCHITECTURE.md` |
