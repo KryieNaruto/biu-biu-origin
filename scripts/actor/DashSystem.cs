@@ -17,9 +17,12 @@ namespace Game.Actor;
 ///       必须有一个系统在每帧参与速度决定 —— 这正是 <see cref="SystemBase"/> 该干的事（J1）；</item>
 /// <item>冲刺的方向/速度在开冲那一刻<u>定格</u>（之后改瞄准不该把冲刺拐弯），
 ///       这份"定格值"需要一个组件承载，否则每帧都要回查技能配置；</item>
-/// <item>和 <see cref="MoveAimSystem"/> 的分工严格单向：MoveAim 读 <see cref="MoveIntent"/> 写
-///       <see cref="Velocity"/>；本系统<u>在它之后</u>把 <see cref="Velocity"/> 顶掉。
-///       冲刺期间"走不走得动"与"往哪走"解耦，冲刺结束时 MoveAim 自然重新接管，不需要任何复位代码。</item>
+/// <item>和 <see cref="MoveAimSystem"/> / <see cref="MovementSystem"/> 的分工严格单向：MoveAim 读
+///       <see cref="MoveIntent"/> 写 <see cref="Velocity"/>；本系统<u>在它之后</u>把 <see cref="Velocity"/> 顶掉，
+///       再由 MovementSystem 积分位置。这条顺序由类上的
+///       <c>[UpdateAfter(MoveAimSystem)]</c> + <c>[UpdateBefore(MovementSystem)]</c> <b>结构性保证</b> ——
+///       只靠"注册顺序"会在真实装配里失效（Dash 被注册在 Movement 之后，冲刺位移恒为 0，
+///       而手工按正确顺序建管线的单测看不出来）。</item>
 /// </list>
 /// <para>
 /// <b>为什么分两遍扫描</b>：倒计时递减是纯数据写（可以在遍历里做）；而窗口结束要<u>移除组件</u>，
@@ -33,6 +36,8 @@ namespace Game.Actor;
 /// </summary>
 [Module("dash_impulse")]
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
+[UpdateAfter(typeof(MoveAimSystem))]
+[UpdateBefore(typeof(MovementSystem))]
 public sealed class DashSystem : SystemBase, ISpanAction<DashState, Velocity>
 {
     private Query _query = null!;
