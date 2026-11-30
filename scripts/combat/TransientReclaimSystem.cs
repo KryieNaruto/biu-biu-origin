@@ -1,4 +1,5 @@
 using System;
+using Game.Core;
 using Game.Core.Ecs;
 
 namespace Game.Combat;
@@ -12,9 +13,10 @@ namespace Game.Combat;
 /// 画面上表现为弹道末端堆积的箭头「残影」，世界里的实体数也随开火次数单调上涨。
 /// </para>
 /// <para>
-/// <b>为什么只查 <c>DeathState + Lifespan</c></b>：两个组件同时存在 = 寿命型临时物件（子弹、特效）。
-/// 角色有 <c>DeathState</c> 但通常没有 <see cref="Lifespan"/>，它们的「死亡 → 销毁」要留给死亡动画 / 掉落，
-/// 不能在这里一刀切。
+/// <b>为什么只查 <c>DeathState + Lifespan</c></b>：两个组件同时存在 = 有回收倒计时的临时物件（子弹、特效、尸体）。
+/// 角色通常**没有** <see cref="Lifespan"/>；一旦被伤害致死，由 <see cref="DamageResolutionSystem"/>
+/// 按目标数值包的 <see cref="StatId.CorpseDelay"/> 写一个 <see cref="Lifespan"/>（复用 T35 唯一回收链），
+/// 本系统在延迟走完后统一销毁。没有配 <c>CorpseDelay</c> 的尸体不写 <see cref="Lifespan"/>，留在场上。
 /// </para>
 /// <para>
 /// <b>为什么先收集再销毁</b>：本系统在 chunk 遍历里读列，遍历期间不能做结构变更（J5）。
@@ -83,6 +85,12 @@ public sealed class TransientReclaimSystem : SystemBase
             for (int i = 0; i < count; i++)
             {
                 if (!deaths[i].IsDead)
+                {
+                    continue;
+                }
+                // ★ T37：尸体（伤害致死）要等 CorpseDelay 走完才收；其余死亡（子弹到期/射程耗尽）
+                //   仍然当帧回收 —— 它们没有「尸体」语义，等着反而会让死弹挂在场上。
+                if (deaths[i].Cause == DeathCause.Damaged && lifespans[i].RemainingSeconds > 0f)
                 {
                     continue;
                 }

@@ -108,6 +108,7 @@ public sealed class EcsObjectFactory : IObjectFactory
             request.SourceWeapon,
             request.ChainDepth,
             DamageScaleOf(weapon),
+            weapon.DamageType,
             out produced);
     }
 
@@ -141,6 +142,7 @@ public sealed class EcsObjectFactory : IObjectFactory
     /// <param name="state">到期子弹的运动学（取链深）。</param>
     /// <param name="source">原始发射者（派生出的产物记得是谁打的）。</param>
     /// <param name="sourceWeapon">链上的武器实体（可空）。</param>
+    /// <param name="damageType">链上一段的伤害类型（派生子弹继承它：子弹分裂不会把能量弹变成物理弹）。</param>
     /// <param name="produced">派生出的实体。</param>
     public bool TrySpawnDeath(
         ProjectileContract deathContract,
@@ -150,6 +152,7 @@ public sealed class EcsObjectFactory : IObjectFactory
         in ProjectileMotion state,
         Entity source,
         Entity sourceWeapon,
+        DamageType damageType,
         out Entity produced)
     {
         produced = Entity.None;
@@ -166,7 +169,7 @@ public sealed class EcsObjectFactory : IObjectFactory
                 int slot = _index.ProjectileSlotOf(deathContract.OnExpireProjectile);
                 bool ok = _spawner.TrySpawnProjectile(
                     slot, in position, in direction, team, source, sourceWeapon,
-                    state.ChainDepth + 1, DamageScaleOf(null), out produced);
+                    state.ChainDepth + 1, DamageScaleOf(null), damageType, out produced);
                 if (ok)
                 {
                     _castCount++;

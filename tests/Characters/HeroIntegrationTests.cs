@@ -1004,14 +1004,11 @@ namespace BiuBiuOrigin.Tests.Characters
                 bulletMotion.RangeMeters / bulletMotion.BaseSpeed, 1e-4f,
                 "子弹的 射程/弹速 必须同时来自查到的同一份契约（分子或分母取自别的武器都会露馅）");
 
-            // ② 伤害：非暴击 = 契约伤害；暴击 = 契约伤害 × 暴击倍率。
-            //    掷骰结果在 bulletDamage.Critical 里，两种分支都能独立验，不需要假设随机种子。
-            float expectedDamage = bulletDamage.Critical
-                ? contractDamage * bulletDamage.CriticalMultiplier
-                : contractDamage;
-            Assert.AreEqual(expectedDamage, bulletDamage.Amount, 1e-3f,
-                $"子弹伤害应为 {(bulletDamage.Critical ? "暴击" : "普通")} 值 {expectedDamage}"
-                + $"（契约 '{contract.DefId}'：Damage={contractDamage}）");
+            // ② 伤害快照只存基础伤害；暴击倍率由命中结算的 CritSnapshotModifier 相乘（T37）。
+            //    掷骰结果仍在 bulletDamage.Critical 里，两种分支用同一份基础伤害断言。
+            Assert.AreEqual(contractDamage, bulletDamage.Amount, 1e-3f,
+                $"子弹快照应为基础伤害 {contractDamage}（契约 '{contract.DefId}'）；"
+                + "暴击倍率不得在开火时乘进 Amount（否则命中时会双算）");
             Assert.IsGreaterThan(0f, contractDamage, "契约伤害必须 > 0");
         }
 

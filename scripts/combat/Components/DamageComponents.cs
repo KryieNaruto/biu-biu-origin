@@ -34,7 +34,10 @@ public struct DamageProfile
     /// <summary>实体自引用（内核自动写入，系统只读）。</summary>
     [Identity] public Entity Owner;
 
-    /// <summary>单发伤害（未计护甲；**已含暴击倍率**）。</summary>
+    /// <summary>
+    /// 基础伤害（**未计暴击、抗性与护甲**；暴击倍率只在开火时掷一次骰并快照，
+    /// 真正相乘发生在命中结算的 <see cref="CritSnapshotModifier"/> —— 见 DamageModifiers.cs）。
+    /// </summary>
     public float Amount;
 
     /// <summary>本次是否暴击（开火瞬间掷一次骰；结果随产物飞，命中时不再重掷）。</summary>

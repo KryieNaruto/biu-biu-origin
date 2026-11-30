@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Game.Actor;
 using Game.Core;
 using Game.Core.Actors;
@@ -30,6 +31,12 @@ namespace Game.Combat;
 /// 死亡之后还有事要发生（死亡动画、掉落、尸体），而且"先扣血再出表现"的顺序必须可推理。
 /// </para>
 /// <para>
+/// <b>修正链</b>：伤害不是一步扣掉，而是依次经过默认三个 <see cref="IDamageModifier"/>
+/// （暴击快照 → 类型抗性 → 护甲，顺序由各自的 <see cref="IDamageModifier.Order"/> 决定）；
+/// 构造时可用参数替换整条链（测试/特殊玩法）。致死时还会按目标数值包的 <see cref="StatId.CorpseDelay"/>
+/// 给尸体挂一个回收倒计时（0 / 未配置 = 不自动回收）。
+/// </para>
+/// <para>
 /// <b>零分配</b>：<see cref="HitBuffer"/> 是复用数组，遍历走 <c>ReadOnlySpan</c>，不 new 任何东西。
 /// </para>
 /// </summary>
@@ -41,6 +48,7 @@ public sealed class DamageResolutionSystem : SystemBase
     private readonly HitBuffer _hits;
     private readonly HostEventSink _events;
     private readonly IActorStatReader _stats;
+    private readonly IDamageModifier[] _modifiers;
 
     private int _applied;
     private int _killed;
@@ -49,13 +57,22 @@ public sealed class DamageResolutionSystem : SystemBase
     /// <summary>构造。</summary>
     /// <param name="hits">与 <see cref="HitDetectionSystem"/> 共享的命中缓冲。</param>
     /// <param name="events">业务事件出口（只收不发；派发时机归宿主）。</param>
-    /// <param name="stats">数值读取接缝（护甲 / 软化常数从这里读，组件里不许缓存）。</param>
-    public DamageResolutionSystem(HitBuffer hits, HostEventSink events, IActorStatReader stats)
+    /// <param name="stats">数值读取接缝（抗性 / 软化常数从这里读，组件里不许缓存）。</param>
+    /// <param name="modifiers">伤害修正链（<c>null</c> = 用 <see cref="DamageModifiers.Default"/>）。</param>
+    public DamageResolutionSystem(HitBuffer hits, HostEventSink events, IActorStatReader stats,
+        IReadOnlyList<IDamageModifier>? modifiers = null)
     {
         _hits = hits ?? throw new ArgumentNullException(nameof(hits));
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _stats = stats ?? throw new ArgumentNullException(nameof(stats));
+        // 排序只在构造期做一次（热路径不排序）；Default 用 LINQ 复制，避免外部改动污染默认链。
+        _modifiers = modifiers is null
+            ? System.Linq.Enumerable.ToArray(DamageModifiers.Default)
+            : DamageModifiers.Sorted(modifiers);
     }
+
+    /// <summary>本系统实际使用的修正链（按 <see cref="IDamageModifier.Order"/> 升序；测试断言顺序用）。</summary>
+    public IReadOnlyList<IDamageModifier> Modifiers => _modifiers;
 
     /// <inheritdoc />
     public override string Name => "DamageResolution";
@@ -123,10 +140,13 @@ public sealed class DamageResolutionSystem : SystemBase
             return;
         }
 
-        // ③ 护甲：从数值包读，不在组件里缓存（§26.12-B1）。
-        float armor = _stats.Read(target, StatId.Armor, 0f);
-        float armorK = _stats.Read(target, StatId.ArmorK, 0f);
-        float final = ArmorFormula.Apply(record.Damage, armor, armorK);
+        // ③ 修正链：暴击快照 → 类型抗性 → 护甲（顺序由各 modifier 的 Order 决定，构造期已排序）。
+        var context = new DamageContext(target, record.DamageType, record.Critical, record.CriticalMultiplier);
+        float final = record.Damage;
+        for (int m = 0; m < _modifiers.Length; m++)
+        {
+            final = _modifiers[m].Apply(in context, final, _stats);
+        }
 
         // ④ 扣血（Health 的唯一写入方就是本系统）。
         health.Current -= final;
@@ -151,8 +171,42 @@ public sealed class DamageResolutionSystem : SystemBase
         if (lethal && DeathResolution.Kill(World, target, DeathCause.Damaged, KillEntityOf(in record), World.Version))
         {
             _killed++;
+            // ★ T37：给尸体挂回收倒计时（复用 T35 唯一回收链，不另开生命周期）。
+            WriteCorpseLifespan(target);
             _events.RaiseActorKilled(victim, source, record.DamageType);
         }
+    }
+
+    /// <summary>
+    /// 给尸体挂上回收倒计时。
+    /// <para>
+    /// <b>为什么是「写 Lifespan」而不是新开一个尸体组件</b>：T35 已经确立了唯一回收链
+    /// （Lifespan → DeathState → TransientReclaimSystem），尸体必须复用同一条链，
+    /// 否则就是第二条生命周期（红线 11 的同类产物两种生命周期）。
+    /// </para>
+    /// <para>
+    /// <b>为什么是命令而不是 World.Set</b>：这是在结算循环里给实体新增组件（结构变更），
+    /// 必须走帧末命令提交（J5）。
+    /// </para>
+    /// <para>
+    /// <b>0 / 未配置 = 不自动回收</b>：CorpseDelay 的合法值域是「&gt; 0 的秒数」；
+    /// 0 与「数值包里没这一项」都表示「不写 Lifespan、尸体留在场上」（两者语义相同，不是红线 15 的
+    /// 一个 0 两种含义）。这样没补数据时行为与以前一致，不会让怪物一死就凭空消失。
+    /// </para>
+    /// </summary>
+    private void WriteCorpseLifespan(Entity target)
+    {
+        float delay = _stats.Read(target, StatId.CorpseDelay, 0f);
+        if (delay <= 0f)
+        {
+            return;
+        }
+        World.Commands.Set(target, new Lifespan
+        {
+            RemainingSeconds = delay,
+            TotalSeconds = delay,
+            ExpireCause = DeathCause.Expired,
+        });
     }
 
     private void WriteIncoming(Entity target, in HitRecord record, float final)

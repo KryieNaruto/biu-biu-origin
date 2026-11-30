@@ -125,7 +125,7 @@ public sealed class ProjectileMotionSystem : SystemBase
         for (int i = 0; i < _pendingCount; i++)
         {
             PendingDeath d = _pending[i];
-            _factory.TrySpawnDeath(d.Contract, in d.Position, in d.Direction, d.Team, in d.State, d.Source, d.SourceWeapon, out _);
+            _factory.TrySpawnDeath(d.Contract, in d.Position, in d.Direction, d.Team, in d.State, d.Source, d.SourceWeapon, d.DamageType, out _);
         }
         _pendingCount = 0;
 
@@ -265,9 +265,15 @@ public sealed class ProjectileMotionSystem : SystemBase
         // 派生产物要记得"这条链上一段是谁"：来源实体与来源武器都从 SpawnTrace 读
         // （它们是铸造期的元数据，本系统只读、不写）。
         Entity source = World.TryGet(motion.Owner, out SpawnTrace trace) ? trace.Source : Entity.None;
-        Entity sourceWeapon = World.TryGet(motion.Owner, out DamageProfile profile) ? profile.SourceWeapon : Entity.None;
+        Entity sourceWeapon = Entity.None;
+        DamageType damageType = DamageType.None;
+        if (World.TryGet(motion.Owner, out DamageProfile profile))
+        {
+            sourceWeapon = profile.SourceWeapon;
+            damageType = profile.Type;
+        }
 
-        _pending[_pendingCount] = new PendingDeath(contract, transform.Position, direction, TeamId.Neutral, in motion, source, sourceWeapon);
+        _pending[_pendingCount] = new PendingDeath(contract, transform.Position, direction, TeamId.Neutral, in motion, source, sourceWeapon, damageType);
         _pendingCount++;
     }
 
@@ -584,6 +590,7 @@ public sealed class ProjectileMotionSystem : SystemBase
         public readonly ProjectileMotion State;
         public readonly Entity Source;
         public readonly Entity SourceWeapon;
+        public readonly DamageType DamageType;
 
         public PendingDeath(
             ProjectileContract contract,
@@ -592,7 +599,8 @@ public sealed class ProjectileMotionSystem : SystemBase
             TeamId team,
             in ProjectileMotion state,
             Entity source,
-            Entity sourceWeapon)
+            Entity sourceWeapon,
+            DamageType damageType)
         {
             Contract = contract;
             Position = position;
@@ -601,6 +609,7 @@ public sealed class ProjectileMotionSystem : SystemBase
             State = state;
             Source = source;
             SourceWeapon = sourceWeapon;
+            DamageType = damageType;
         }
     }
 }

@@ -109,6 +109,9 @@ public readonly struct HitRecord
     /// <summary>是否暴击。</summary>
     public readonly bool Critical;
 
+    /// <summary>暴击倍率快照（1 = 不暴击；快照后不再重掷）。</summary>
+    public readonly float CriticalMultiplier;
+
     /// <summary>伤害类型。</summary>
     public readonly DamageType DamageType;
 
@@ -129,7 +132,8 @@ public readonly struct HitRecord
         bool critical,
         DamageType damageType,
         int weaponSlot,
-        int step)
+        int step,
+        float criticalMultiplier = 1f)
     {
         Projectile = projectile;
         ShooterIndex = shooterIndex;
@@ -138,6 +142,7 @@ public readonly struct HitRecord
         Position = position;
         Damage = damage;
         Critical = critical;
+        CriticalMultiplier = criticalMultiplier;
         DamageType = damageType;
         WeaponSlot = weaponSlot;
         Step = step;
