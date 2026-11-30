@@ -11,7 +11,6 @@ config_version=5
 [application]
 
 config/name="BiuBiuOrigin"
-run/main_scene="res://scenes/main/DungeonDebug.tscn"
 config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 config/icon="res://icon.svg"
 
