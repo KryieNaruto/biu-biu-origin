@@ -67,7 +67,7 @@ public static class CapabilitySets
             typeof(AimTarget),
         },
 
-        // 冷却/弹药/蓄力的唯一宿主。WeaponFireSystem 的 Query<WeaponState,...> 看不见它 ⇒「枪在手但永远不开火」。
+        // 冷却/弹药/蓄力的唯一宿主。WeaponTriggerSystem 的 Query<WeaponState, ActorIntent> 看不见它 ⇒「枪在手但永远不开火」。
         // ★ 2026-11-11（captain 裁定 b）：WeaponStats 已从本行删除。
         //   武器数值的唯一真源是内容契约（combat.xlsx 的 Weapons 行 → WeaponContract），
         //   由 FireProjectileSkill 经 IWeaponContractSource 读取。快照组件不再是运行期读取点，
@@ -124,7 +124,7 @@ public static class CapabilitySets
             typeof(Mana),
         },
 
-        // ActorIntent 是输入/AI 的写入目标；缺了则 WeaponFireSystem 的 With<ActorIntent> 直接把它排除。
+        // ActorIntent 是输入/AI 的写入目标；缺了则 WeaponTriggerSystem 的 Query<WeaponState, ActorIntent> 直接把它排除。
         [Capability.IntentDriven] = new[]
         {
             typeof(ActorIntent),
@@ -191,7 +191,7 @@ public static class CapabilitySets
     /// <summary>
     /// 必需伴随：出现 A 就必须出现 B，否则某个系统会静默跳过它。
     /// <para>
-    /// 每条都对应一次真实事故或一次必然的空转：开火没有冷却宿主（<c>WeaponFireSystem</c> 查不到）、
+    /// 每条都对应一次真实事故或一次必然的空转：开火没有冷却宿主（<c>WeaponTriggerSystem</c> 查不到）、
     /// 有速度没有位置（<c>MovementSystem</c> 查不到）、能挨打却没有形状（<c>HitDetectionSystem</c> 看不见它）。
     /// </para>
     /// </summary>

@@ -6,7 +6,7 @@ namespace Game.Combat;
 /// <summary>
 /// 把武器契约里的 <see cref="ValueSet"/> 求值成开火系统需要的标量。
 /// <para>
-/// <b>为什么单独抽一个类</b>：<c>WeaponFireSystem</c> 里的规则判定必须是纯函数才好测，
+/// <b>为什么单独抽一个类</b>：<c>WeaponTriggerSystem</c> 里的规则判定必须是纯函数才好测，
 /// 而"求值"需要 <see cref="ValueContext"/>（可能掷随机数、查数值包）。
 /// 把求值隔离到这里，规则表就不需要知道 ValueSet 的存在；
 /// 将来数值来源从"契约直读"换成"数值包层叠"时，只改本类。

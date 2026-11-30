@@ -8,7 +8,7 @@ namespace Game.Combat.Factory;
 /// <b>为什么需要抽象成接口</b>（规则5 先抽象）：
 /// </para>
 /// <list type="bullet">
-/// <item>系统层（<see cref="CastSystem"/>、<see cref="ProjectileAdvanceSystem"/>）只认"会产生实体"这件事，
+/// <item>系统层（<c>WeaponTriggerSystem</c>、<c>ProjectileMotionSystem</c>）只认"会产生实体"这件事，
 /// 不认它到底造的是子弹、怪物还是一团特效；</item>
 /// <item>测试可以塞一个只记数的实现，把「生成了几次、每次生成了什么」变成可断言的纯数据，
 /// 而不必搭一个真实世界（<c>tests/Characters</c> 里的 <c>RecordingCommandSink</c> 就是同一思路）；</item>

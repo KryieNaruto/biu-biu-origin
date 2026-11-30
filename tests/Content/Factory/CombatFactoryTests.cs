@@ -12,7 +12,7 @@ using NVector3 = System.Numerics.Vector3;
 namespace BiuBiuOrigin.Tests.Content.Factory
 {
     /// <summary>
-    /// <b>「基础物件抽象」运行时层验收用例组</b>：寄存器回收、熔炉配方、铸造队列、铸造工厂、弹道推进。
+    /// <b>「基础物件抽象」运行时层验收用例组</b>：寄存器回收、熔炉配方、铸造工厂、弹道推进。
     /// <para>
     /// <b>为什么这些用例是这一层的全部证据</b>：本层对外只承诺四件事 ——
     /// ① 内容表 / 寄存器能把"这一帧该用哪个 def"解析成一个 <c>int</c>；
@@ -130,19 +130,18 @@ namespace BiuBiuOrigin.Tests.Content.Factory
         }
 
         /// <summary>建一套世界 + 工厂 + 寄存器（默认武器槽位已绑到手枪）。</summary>
-        private static (World World, ContentIndex Index, ContentRegistry Registry, EcsObjectFactory Factory, CastQueue Queue)
+        private static (World World, ContentIndex Index, ContentRegistry Registry, EcsObjectFactory Factory)
             BuildRig(ContentIndex index)
         {
             var world = new World(chunkCapacity: 64);
             var registry = new ContentRegistry(index);
             var spawner = new ContentSpawner(world, index, Random);
             var factory = new EcsObjectFactory(spawner, index, registry, Random);
-            var queue = new CastQueue(16);
 
             int weaponSlotId = index.WeaponSlotOf("weapon_pistol");
             registry.DeclareSlot("slot.primary", clusterSlot: 1, defSpace: ContentSpace.Weapon, defaultDefId: weaponSlotId);
 
-            return (world, index, registry, factory, queue);
+            return (world, index, registry, factory);
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -181,7 +180,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
         public void ContentRegistry_BindResolveAndPurge_RestoresDefault()
         {
             var index = BuildIndex(withMonster: true);
-            var (_, _, registry, _, _) = BuildRig(index);
+            var (_, _, registry, _) = BuildRig(index);
 
             int slotId = registry.SlotIdOf("slot.primary");
             Assert.IsTrue(slotId >= 0, "声明的槽位必须能按 key 查回");
@@ -371,7 +370,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
                 "weapon_rifle", ObjectCapability.Actor | ObjectCapability.Weapon,
                 clusterSlot: 1, weaponContract: rifleContract));
 
-            var (_, _, registry, _, _) = BuildRig(index);
+            var (_, _, registry, _) = BuildRig(index);
             int slotId = registry.SlotIdOf("slot.primary");
 
             int[] objectSlots = { pistolObject, rifleObject };
@@ -478,66 +477,6 @@ namespace BiuBiuOrigin.Tests.Content.Factory
         }
 
         // ─────────────────────────────────────────────────────────────
-        // ⑤ 铸造系统：队列 → 实体 → 组件取值正确
-        // ─────────────────────────────────────────────────────────────
-
-        [TestMethod]
-        public void CastSystem_DequeueSpawnsProjectile_WithCorrectState()
-        {
-            var index = BuildIndex();
-            var (world, _, registry, factory, queue) = BuildRig(index);
-
-            var caster = world.Create(new Transform3 { Position = NVector3.Zero, Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One }, new Team { Value = TeamId.Player });
-            var cast = new CastSystem(index, registry, queue, factory, Random, defaultWeaponSlotId: registry.Resolve(registry.SlotIdOf("slot.primary"), new ValueContext(FakeCombatWorld.Instance, default, Random)));
-
-            var pipeline = new SystemPipeline(world);
-            pipeline.Add(cast, 0);
-
-            int weaponSlotId = index.WeaponSlotOf("weapon_pistol");
-            bool enqueued = queue.Enqueue(new CastRequest(
-                source: caster,
-                origin: NVector3.Zero,
-                aimDirection: NVector3.UnitX,
-                team: TeamId.Player,
-                weaponSlotId: weaponSlotId,
-                manaAvailable: 1f));
-            Assert.IsTrue(enqueued, "队列必须接受请求");
-
-            pipeline.ExecuteGroup(UpdateGroup.PreUpdate, 0.016f);
-            world.Commands.Flush();
-
-            Assert.AreEqual(1, cast.CastsThisFrame);
-            Assert.AreEqual(0, cast.RejectedThisFrame);
-            Assert.AreEqual(1, cast.LastProjectiles.Count, "本帧产出的子弹数必须可观测");
-
-            Entity bullet = cast.LastProjectiles[0];
-            Assert.IsTrue(world.IsAlive(bullet), "工厂造出的实体必须真的存在");
-
-            // ★ 2026-11-11（ARCH §26.5）：ProjectileState 已废弃，字段分居三处：
-            //   ContentSlot（表里哪一行）/ SpawnTrace（谁打的、按什么能力造的）/ DamageProfile（伤害快照）
-            //   + ProjectileMotion（运动学）+ Lifespan（寿命）。
-            Assert.IsTrue(world.TryGet<ContentSlot>(bullet, out ContentSlot slot), "子弹必须记录内容槽位");
-            Assert.AreEqual(index.ProjectileSlotOf("bullet_pistol"), slot.ContractSlot, "组件只存槽位号（J2），不存契约引用");
-            Assert.AreEqual(Capability.ProjectileMotion, slot.ContractKind, "槽位指向子弹表");
-
-            Assert.IsTrue(world.TryGet<SpawnTrace>(bullet, out SpawnTrace trace), "子弹必须记录产出元数据");
-            Assert.AreEqual(caster, trace.Source, "链上要记得是谁射的（子弹变成怪物时怪物得认主）");
-            Assert.AreEqual(Capability.Bullet, trace.Capabilities, "产出记录必须写明能力组合");
-
-            Assert.IsTrue(world.TryGet<DamageProfile>(bullet, out DamageProfile damage));
-            Assert.AreEqual(5f, damage.Amount, 1e-5f, "伤害来自数据（规则4）");
-
-            Assert.IsTrue(world.TryGet<Lifespan>(bullet, out Lifespan lifespan));
-            Assert.AreEqual(1f, lifespan.RemainingSeconds, 1e-5f);
-
-            ref Team team = ref world.Get<Team>(bullet);
-            Assert.AreEqual(TeamId.Player, team.Value, "阵营从发射者继承");
-
-            ref Velocity velocity = ref world.Get<Velocity>(bullet);
-            Assert.AreEqual(20f, velocity.Linear.X, 1e-5f, "速度方向 = 瞄准方向 × 数据里的速度");
-        }
-
-        // ─────────────────────────────────────────────────────────────
         // ⑥ 武器射出怪物：同一个工厂，只因为 Delivery=SpawnActor 就走了"造人"分支
         // ─────────────────────────────────────────────────────────────
 
@@ -545,7 +484,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
         public void Factory_WeaponSpawnsActor_ProducesHurtboxEntity()
         {
             var index = BuildIndex(withMonster: true);
-            var (world, _, registry, factory, _) = BuildRig(index);
+            var (world, _, registry, factory) = BuildRig(index);
 
             var summonWeapon = new WeaponContract(
                 id: 103,
@@ -589,7 +528,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
         public void Factory_ProjectileExpirySpawnsSecondProjectile()
         {
             var index = BuildIndex(withExplosion: true);
-            var (world, _, registry, factory, _) = BuildRig(index);
+            var (world, _, registry, factory) = BuildRig(index);
 
             int bombSlot = index.ProjectileSlotOf("bullet_bomb");
             // ★ 2026-11-11（§26.5）：到期派生现在只看运动学（链深）+ 来源，不再看已废弃的 ProjectileState。
@@ -630,7 +569,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
         public void ProjectileMotion_IntegratesPosition_AndCountsExpiry()
         {
             var index = BuildIndex();
-            var (world, _, _, factory, _) = BuildRig(index);
+            var (world, _, _, factory) = BuildRig(index);
 
             int bulletSlot = index.ProjectileSlotOf("bullet_pistol");
             var projector = new ProjectileMotionSystem(index, factory);
@@ -706,37 +645,5 @@ namespace BiuBiuOrigin.Tests.Content.Factory
             return bullet;
         }
 
-        // ─────────────────────────────────────────────────────────────
-        // ⑨ 结构：铸造系统必须在 PreUpdate 组里被管线跑到（不是靠调用方手工调）
-        // ─────────────────────────────────────────────────────────────
-
-        [TestMethod]
-        public void CastSystem_IsDiscoveredByPipelineInPreUpdateGroup()
-        {
-            var index = BuildIndex();
-            var (world, _, registry, factory, queue) = BuildRig(index);
-
-            var cast = new CastSystem(index, registry, queue, factory, Random,
-                defaultWeaponSlotId: index.WeaponSlotOf("weapon_pistol"));
-            var pipeline = new SystemPipeline(world);
-            pipeline.Add(cast, 0);
-
-            queue.Enqueue(new CastRequest(
-                source: Entity.None,
-                origin: NVector3.Zero,
-                aimDirection: NVector3.UnitX,
-                team: TeamId.Player,
-                weaponSlotId: index.WeaponSlotOf("weapon_pistol"),
-                manaAvailable: 1f));
-
-            // 为什么只用 ExecuteGroup(PreUpdate) 就该吐子弹：宿主按"组"调管线，
-            // 铸造不是"谁想起来谁调"的工具函数 —— 它是一个系统，必须由组的执行顺序兜住（J3）。
-            pipeline.ExecuteGroup(UpdateGroup.PreUpdate, 0.016f);
-            world.Commands.Flush();
-
-            Assert.AreEqual(1, cast.TotalCasts);
-            Assert.AreEqual(0, queue.Pending, "队列必须在组执行时被抽干");
-            Assert.AreEqual(1, cast.LastProjectiles.Count);
         }
-    }
 }
