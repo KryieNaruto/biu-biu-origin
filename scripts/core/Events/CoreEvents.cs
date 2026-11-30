@@ -1,3 +1,4 @@
+using Game.Core;
 using Game.Core.Ecs;
 using Game.Core.Handles;
 
@@ -57,6 +58,17 @@ public readonly record struct HitEvent(
     float PositionY,
     float PositionZ,
     DamageType Type,
+    EventOrigin Origin,
+    long Sequence) : IEventPayload
+{
+    /// <inheritdoc />
+    public EventKind Kind => EventKind.Notify;
+}
+
+/// <summary>「一次攻击已施放」：技能门控确认成功之后发出，供表现层播攻击动作/音效。</summary>
+public readonly record struct ActorAttacked(
+    ActorHandle Source,
+    SkillSlot Slot,
     EventOrigin Origin,
     long Sequence) : IEventPayload
 {

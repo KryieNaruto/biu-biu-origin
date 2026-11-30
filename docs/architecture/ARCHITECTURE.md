@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v74  最后更新: 2026-11-30（**§42 视图插值语义修正 T43**：`ViewRegistry.SyncTransform` 每个渲染帧都把插值起点覆写成当前位置，59Hz 屏 / 60Hz 逻辑下出现「冻一帧再跳两格」的断续残影，把快速子弹的拖尾放大。改为只在**固定步真正执行过**的渲染帧推进 `From/To` 两个样本（`FixedFramePipeline` 把 `steps > 0` 透传给视图桥），首帧 `NeedsSnap` 语义保留。新增 headless `--smooth-probe`：修前 `minStep=0.0000 maxStep=0.8333 ratio=0.00 ok=False`，修后 `minStep=0.2083 maxStep=0.3472 ratio=0.60 ok=True`；build 0/0、test 635/635、守卫 errors=0、`--ghost-probe` 回归绿）
+> 状态: v75  最后更新: 2026-11-30（**§6.8 战斗事件契约收口 T36**：新增 `ActorAttacked` 事件（`SkillCastSystem` 成功施放时发出，含近战）与 `CombatFeedbackDirector` 订阅骨架（命中/伤害/击杀/攻击四类）；`CharacterSession` 注入 `AppEvents` 并在 `CommandFlush` 之后派发；订阅方用 `Commands.PendingCount == 0` 自检时序。headless `[Feedback] hit=1 damage=1 attacked=21 afterFlush=True`；build 0/0、test 635/635、守卫 errors=0）
+> 上一版: v74  最后更新: 2026-11-30（**§42 视图插值语义修正 T43**：`ViewRegistry.SyncTransform` 每个渲染帧都把插值起点覆写成当前位置，59Hz 屏 / 60Hz 逻辑下出现「冻一帧再跳两格」的断续残影，把快速子弹的拖尾放大。改为只在**固定步真正执行过**的渲染帧推进 `From/To` 两个样本（`FixedFramePipeline` 把 `steps > 0` 透传给视图桥），首帧 `NeedsSnap` 语义保留。新增 headless `--smooth-probe`：修前 `minStep=0.0000 maxStep=0.8333 ratio=0.00 ok=False`，修后 `minStep=0.2083 maxStep=0.3472 ratio=0.60 ok=True`；build 0/0、test 635/635、守卫 errors=0、`--ghost-probe` 回归绿）
 > 上一版: v73  最后更新: 2026-11-30（**§41 相机跟随探针接入可运行场景 T29**：`--camera-probe` 的宿主场景 `DungeonDebug.tscn` 早已删除，探针从任何 `.tscn` 都不可达。改为在基类 `TrainingRoomScene` 用 `EnableFollowCamera` 门禁装载 `CameraFollowSelfCheck`，`GreyboxArena.tscn` 继承即自动可用；`_Process` 里会话 Tick 后推进，跑完按失败条数 `Quit`。headless 实测 `[camera-probe] === 结果: 10 项检查, 0 失败 ===`，build 0/0、test 635/635、守卫 errors=0）
 > 上一版: v72  最后更新: 2026-11-30（**§40 预设行 T27**：一行数据 = 人物 + 武器 + 子弹。真表 `goblin/goblin_archer/ogre/chosen` 左键从 `Kind=data` 占位改成 `fire_projectile` + 武器 + 子弹，`player_kit` 补子弹外观 id；宿主补三处静默断点：`ContentSkillSet.BuildAll` 把**所有**技能包过工厂、`BindAssembledStats` 给所有新装配实体绑属性表（AI 感知参数）、内置镜像补 `player_kit/chosen_kit` 的 dash 行。灰盒 headless 实测怪物开火（`proj_arrow_goblin`/`proj_spit_slime`）。build 0/0、test 630/630、守卫 errors=0）
 > 上一版: v71  最后更新: 2026-11-30（**§39 开火视觉收口 T35**：死弹只置死从不销毁、视图池回收路径结构失效 → 弹道末端堆积箭头「残影」；新租视图首帧从世界原点插值 → 一帧怪位置。新增 `TransientReclaimSystem`（`DeathState + Lifespan` 判死后销毁）、`ViewRegistry` 槽位记实体号用 `World.IsAlive` 复核回收、`Rent` 首帧 `NeedsSnap` 吸附；新增 `--ghost-probe`。build 0/0、test 621/621、守卫 errors=0、`[GhostProbe] liveProjectiles=0 ghostViews=0 spawnFrameOffset=0.0000 ok=True`）
@@ -1069,6 +1070,28 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 2. 落 `DamageContext` / `DamageResult` / `IDamageModifier` / `IDamageable`。
 3. 落 HitStop + 白闪 + 击退 三个反馈，参数全部走 `EffectDef`。
 4. 把「夺舍」作为第一个**复合技能**验证扩展性（见 `docs/rules/06-extensibility.md`）。
+
+### 6.8 事件契约：状态与事件两条通道（T36 落地）
+
+战斗层与表现层之间只允许两样东西通过：**组件状态**（每帧只读）与**帧末事件**（离散、只读）。
+
+| 事件 | 发出点 | 载荷 | 表现层用途 |
+|---|---|---|---|
+| `ActorAttacked` | `SkillCastSystem` 成功施放（含近战） | `Source` / `Slot` | 攻击动作、挥击音效 |
+| `HitEvent` | `ImpactEventSystem`（几何命中） | `Source` / `Target` / 位置 / `DamageType` | 命中特效 |
+| `DamageApplied` | `DamageResolutionSystem`（结算后） | `Amount` / `IsCrit` / `Type` | 飘字、震屏、顿帧 |
+| `ActorKilled` | `DamageResolutionSystem`（置死） | `Victim` / `Killer` | 死亡演出、掉落 |
+
+时序由宿主保证：系统通过 `HostEventSink` 只入队，`FixedFramePipeline` 在 `CommandFlush` 之后调用 `Dispatch` 一次。
+`CombatFeedbackDirector`（`scripts/host/view/`）订阅四类事件，并用 `Commands.PendingCount == 0` 自检派发时序
+（headless 探针输出 `afterFlush=True`）。
+
+**纪律**：
+- 表现层只读事件，不回写组件、不建删实体；唯一例外是视图号回写（见 ECS.md §7.3）。
+- 事件载荷只带实体 id / 数值 / 枚举，不带 Node 或托管引用。
+- 新增事件必须走 `HostEventSink` + `HostEventQueue` 同一条路；禁止系统直接 `EventBus.Publish`。
+
+> 设计全貌见 `docs/superpowers/specs/2026-11-30-combat-framework-design.md`（分层契约与 F1~F7 任务切分）。
 
 ---
 
@@ -2544,6 +2567,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v75 | **T36 战斗事件契约收口：`ActorAttacked` + `CombatFeedbackDirector`** | 战斗层与表现层之间的第二条通道（帧末事件）接通。① `CoreEvents` 新增 `ActorAttacked(Source, Slot)`；`HostEventSink`/`AppEvents`/`HostEventQueue` 端到端补齐，`Dispatch` 在既有事件相对顺序不变的前提下追加派发；② `SkillCastSystem` 增加可选 `HostEventSink`，**成功施放（含 `SkillCastResult.Melee`）**时发一次攻击事件；③ 新增 `CombatFeedbackDirector`（`scripts/host/view/`，纯 C#）：订阅命中/伤害/击杀/攻击四类事件并计数，用 `() => world.Commands.PendingCount` 判定派发是否发生在 Flush 之后；④ `CharacterSession` 构造器新增可选 `appEvents`，注入后 `DispatchEvents()` 真正派发，并在 Dispose 退订；三处场景构造点（正式场景/训练房/地牢调试）接入。**验证**：build 0/0、test **635/635**、守卫 errors=0；headless 训练房 `[Feedback] hit=1 damage=1 killed=0 attacked=21 afterFlush=True`。**如实登记**：同次运行里训练房 `--walk` 自身 `FAIL shots=0`，在基线 `e3e9278` 上完全相同（A/B 复现），属既有环境/探针问题，与本任务无关。 | `scripts/core/Events/CoreEvents.cs`、`scripts/actor/HostEventSink.cs`、`scripts/host/AppEvents.cs`、`scripts/host/HostEventQueue.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/host/view/CombatFeedbackDirector.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Combat/CombatChainRig.cs`、`tests/Combat/MonsterHurtChainTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v70 | **人物选择面板：2D 场景 + debug 面板按钮实例化（§38，T34）** | 用户：「新增人物选择面板。作为一个2D场景。加入debug面板按钮中实例化。」① `DebugOverlayPanel` 新增「人物选择」按钮与 `CharacterSelectRequested` 事件（折叠时一并隐藏）；② 新增 2D 场景 `scenes/debug/CharacterSelectPanel.tscn`（CanvasLayer 120 + 脚本）与 `CharacterSelectPanel.cs`：`Create()` / `ToggleOn(owner)` / `TrySelect(id, reload)`，全屏遮罩 + 居中列表面板，UI 按数据行循环生成；③ 新增纯数据层 `scripts/data/CharacterSelectCatalog.cs`（只收 `ActorKind.Player`，`Playable = Assemblies.Find(id) != null`，HP/移速走 `StatPacks.Compose`，武器走 `WeaponOfActor`，按 Id 序数排序）与 `CharacterSelectionState`（跨 `ReloadCurrentScene` 传递选择）；④ 宿主接线：`DungeonGameScene` / `TrainingRoomScene` 订阅按钮事件、变体优先级 `选择状态 > 参数/Inspector`，并在 `_Process` 自检后支持 `--character-panel-probe`。当前 7 个 Player 行中 5 个可玩，`player_hero`/`chosen_hero` 缺 `VariantAssembly` 行置灰并显示原因。实测 build 0/0、test **620/620**（新增 4 条）、守卫 errors=0、headless `charPanel entries=7 playable=5 selected=test_hero ok=True`。 | `scenes/debug/CharacterSelectPanel.tscn`、`scripts/host/debug/CharacterSelectPanel.cs`、`scripts/host/debug/CharacterSelectionState.cs`、`scripts/host/debug/DebugOverlayPanel.cs`、`scripts/data/CharacterSelectCatalog.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Characters/CharacterSelectCatalogTests.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v69 | **射击可见性：子弹带视图 + 武器占位箭头（§37，T33）** | 用户：「为什么鼠标按下没有子弹射出？？」＋「武器模型预设先使用一个细长箭头代表方向即可」。**根因**：左键一直能开火、ECS 里也确实生成了子弹（`casts=1 子弹=1`），但 `FireProjectileSkill.SpawnProjectile` 手工拼的 9 个组件里没有 `View`，而画面节点只由 `VisualBridge.RentMissing`（查 `<View>`）租出 —— 子弹在飞、场景里一个节点都没有，且计数/冷却/命中全部正常，属于静默失效。**修法**：① core 新增 `VisualSlotIds.ProjectilePlaceholder = 4095`（代码约定的保留外观槽位）；② 子弹组件补 `View` + `ViewAppearance`（槽位 = 占位上表）；③ 宿主 `RegisterProjectilePlaceholderStyle()` 把该槽位注册成 Arrow 白模，尺寸/颜色走 `GameViewOptions` 三个新 `[Export]`；④ `ActorViewDirector` 给「带 `WeaponState` 且 `ContractSlot != NoContractSlot`」的实体在视图根部挂一支 +Z 细长箭头当武器（长 2.4×身体半径），`hasWeapon` 混进外观缓存键；⑤ `--click-probe` 增 `bulletViews`（`View.Slot>0` 的子弹数），`ok` 要求 `bullets>0 && bulletViews>0`；⑥ 灰盒自检 `actors`/`arrowViews` 期望值改为 `ExpectedActors + 场上子弹数`（不开火时不变）。实测 build 0/0、test **616/616**（新增 `ProjectileVisibilityTests`）、守卫 `errors=0`（50 条既有 GS005）、`[ClickProbe] done bullets=1 bulletViews=1 casts=1 ok=True`、`fireProbe bullets=2 casts=2 ok=True`。 | `scripts/core/ecs/components/OfficialComponents.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`tests/Combat/ProjectileVisibilityTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v68 | **去掉相机准星，只保留系统鼠标指针（§33.12 追加，T31）** | 用户：「原来准星是摄像机的，去掉这个准星，只保留鼠标位置」。HUD 在**屏幕中心**画十字准星（`CharacterHudDrawer.ShowCrosshair` 默认 true），同时 `GameViewOptions.HideOsCursor` 默认 true 把系统指针藏了 —— 结果瞄准位置由一个「属于相机、不跟鼠标走」的图形表示。改为：`CharacterSession` 构造 HUD 时显式 `ShowCrosshair = false`，`HideOsCursor` 默认改 `false`，瞄准位置只由系统指针表示；§33.12 的朝向箭头随准星一起默认不绘制（换算与用例保留）。实测 build 0/0、test **615/615**、守卫 errors=0、`fireProbe ok=True`。 | `scripts/host/CharacterSession.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/view/HeroHudPanel.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |

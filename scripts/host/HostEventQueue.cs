@@ -36,6 +36,7 @@ public sealed class HostEventQueue
 
     private readonly List<DamageApplied> _damageApplied = new(32);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
     private readonly List<HitEvent> _hits = new(32);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
+    private readonly List<ActorAttacked> _attacked = new(32);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
     private readonly List<ActorKilled> _killed = new(8);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
     private readonly List<EntityDestroyed> _destroyed = new(16);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
     private readonly List<LifetimeExpired> _lifetimeExpired = new(16);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
@@ -62,7 +63,7 @@ public sealed class HostEventQueue
 
     /// <summary>当前待派发的事件总数。</summary>
     public int PendingCount =>
-        _damageApplied.Count + _hits.Count + _killed.Count + _destroyed.Count + _lifetimeExpired.Count + _statChanged.Count;
+        _damageApplied.Count + _hits.Count + _attacked.Count + _killed.Count + _destroyed.Count + _lifetimeExpired.Count + _statChanged.Count;
 
     /// <summary>入队：伤害已结算。</summary>
     public void Enqueue(in DamageApplied e)
@@ -76,6 +77,14 @@ public sealed class HostEventQueue
     public void Enqueue(in HitEvent e)
     {
         _hits.Add(e);
+        _enqueued++;
+        _lastEnqueued++;
+    }
+
+    /// <summary>入队：一次攻击已施放。</summary>
+    public void Enqueue(in ActorAttacked e)
+    {
+        _attacked.Add(e);
         _enqueued++;
         _lastEnqueued++;
     }
@@ -168,6 +177,14 @@ public sealed class HostEventQueue
             _dispatched++;
         }
         _statChanged.Clear();
+
+        for (int i = 0; i < _attacked.Count; i++)
+        {
+            ActorAttacked e = _attacked[i];
+            _bus.Publish(in e);
+            _dispatched++;
+        }
+        _attacked.Clear();
 
         _lastEnqueued = 0;
     }

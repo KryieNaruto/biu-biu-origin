@@ -47,6 +47,10 @@ public sealed class AppEvents : HostEventSink, IDisposable
         => Queue.Enqueue(new HitEvent(source, target, x, y, z, type, default, 0L));
 
     /// <inheritdoc />
+    public void RaiseActorAttacked(ActorHandle source, SkillSlot slot)
+        => Queue.Enqueue(new ActorAttacked(source, slot, default, 0L));
+
+    /// <inheritdoc />
     public void RaiseActorKilled(ActorHandle victim, ActorHandle killer, DamageType type)
         => Queue.Enqueue(new ActorKilled(victim, killer, type, default, 0L));
 

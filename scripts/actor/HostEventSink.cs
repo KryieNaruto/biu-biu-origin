@@ -35,6 +35,9 @@ public interface HostEventSink
     /// <summary>几何命中（在伤害结算之前调用）。</summary>
     void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type);
 
+    /// <summary>一次攻击已成功施放（伤害结算之前；近战与远程都会发）。</summary>
+    void RaiseActorAttacked(ActorHandle source, SkillSlot slot);
+
     /// <summary>实体被击杀（同一实体只发一次）。</summary>
     void RaiseActorKilled(ActorHandle victim, ActorHandle killer, DamageType type);
 

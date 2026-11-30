@@ -89,6 +89,9 @@ public sealed class MonsterHurtChainTests
         /// <summary>每条击杀事件的 (死者, 凶手)。</summary>
         public readonly List<(Entity Victim, Entity Killer)> KillEvents = new();
 
+        /// <summary>每条攻击事件的 (来源, 槽位)。</summary>
+        public readonly List<(Entity Source, SkillSlot Slot)> AttackEvents = new();
+
         public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type) =>
             DamageEvents.Add((target.Id, amount));
 
@@ -97,6 +100,9 @@ public sealed class MonsterHurtChainTests
 
         public void RaiseActorKilled(ActorHandle victim, ActorHandle killer, DamageType type) =>
             KillEvents.Add((victim.Id, killer.Id));
+
+        public void RaiseActorAttacked(ActorHandle source, SkillSlot slot) =>
+            AttackEvents.Add((source.Id, slot));
 
         public void RaiseLifetimeExpired(ActorHandle entity)
         {
@@ -112,6 +118,7 @@ public sealed class MonsterHurtChainTests
             DamageEvents.Clear();
             HitEvents.Clear();
             KillEvents.Clear();
+            AttackEvents.Clear();
         }
     }
 
