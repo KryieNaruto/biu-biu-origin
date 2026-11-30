@@ -33,11 +33,6 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
     /// <summary>接口视图（自身）：避免 `in this` 把 class 装箱成只读副本。</summary>
     private readonly ISpanAction<ActorIdentity, SkillState, Mana, ActorIntent> _action;
 
-    /// <summary>当前 chunk 的位置列（4 元接口拿不到第 5 列，故用 4 元查询 + 逐实体取位置）。</summary>
-    private float _originX;
-    private float _originY;
-    private float _originZ;
-
     /// <summary>本帧成功施放次数（调试/性能面板）。</summary>
     public int CastCount { get; private set; }
 
@@ -79,20 +74,6 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
         }
     }
 
-    /// <summary>
-    /// 逐实体位置读取（4 元接口只拿得到 4 列）。
-    /// <para>为什么不在循环里 <c>World.Get&lt;Transform3&gt;</c>：那条路径每次都要查实体索引，
-    /// 而位置对技能上下文只是"起点的近似值"；这里改为在 chunk 之外统一取一次（见 <see cref="OnExecute"/>）。
-    /// </para>
-    /// </summary>
-    private void RefreshChunkOrigin(int entityIndex)
-    {
-        _ = entityIndex;
-        _originX = 0f;
-        _originY = 0f;
-        _originZ = 0f;
-    }
-
     /// <inheritdoc />
     public void Execute(
         Span<ActorIdentity> identity,
@@ -130,7 +111,12 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
 
             Entity owner = identity[i].Owner;
             var aim = IntentRules.AimOrFallback(intent[i].AimX, intent[i].AimY, intent[i].AimZ);
-            var origin = new Vector3(_originX, _originY, _originZ);
+            // 施放原点 = 施放者当前 Transform3.Position。
+            // 以前这里恒为 (0,0,0)，所有子弹/特效都从世界原点出膛 —— 在原点附近看不出来，
+            // 576m 大地图上是静默错误（T16）。
+            var origin = World.TryGet(owner, out Transform3 casterTransform)
+                ? casterTransform.Position
+                : Vector3.Zero;
             var ctx = new SkillContext(
                 owner.Index,
                 owner,

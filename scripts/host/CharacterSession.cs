@@ -732,6 +732,18 @@ public sealed class CharacterSession : IDisposable
             _cursorAim.SetPlayerContext(PlayerPositionGodot());
         }
 
+        // ②a 瞄准接缝：宿主把「光标世界点」写进 AimTarget（组件文档指定宿主是唯一写入方；
+        //     AimAtCursorSystem 只做距离夹取与转向平滑）。不写这一步，AimTarget.Point 永远是初值，
+        //     FireProjectileSkill 会一直朝装配时的 +Z 开枪 —— 鼠标怎么动都没用。
+        if (_cursorAim is not null && _cursorAim.HasWorldPoint
+            && !_player.Equals(Entity.None) && _world.Has<AimTarget>(_player))
+        {
+            AimTarget aim = _world.Get<AimTarget>(_player);
+            aim.Point = ToNumerics(_cursorAim.WorldPoint);
+            aim.HasTarget = true;
+            _world.Set(_player, aim);
+        }
+
         // ②b 移动驱动：把 ActorIntent 里本会话该管的屏幕基方向按相机旋成世界向量，写回 MoveIntent。
         //     必须是意图源（PreUpdate）写完之后、管线读之前；本帧才出生的实体用出生帧意图（装配系统已补过一次）。
         DriveMoves();
@@ -1369,6 +1381,8 @@ public sealed class CharacterSession : IDisposable
     }
 
     private static Godot.Vector3 ToGodot(System.Numerics.Vector3 v) => new Godot.Vector3(v.X, v.Y, v.Z);
+
+    private static System.Numerics.Vector3 ToNumerics(Godot.Vector3 v) => new(v.X, v.Y, v.Z);
 
     // ─────────────────────────────────────────────────────────────
     // 宿主侧数据源实现（Game.Actor 不认识 Game.Data，所以适配放在这里）
