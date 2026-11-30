@@ -42,11 +42,17 @@ public sealed class ViewRegistry : IDisposable
         /// <summary>该槽位当前是否被租用。</summary>
         public bool InUse;
 
-        /// <summary>上一步的逻辑位置（插值用；归还时清零）。</summary>
-        public Vector3 PreviousPosition;
+        /// <summary>插值起点位置（== 上一个固定步的权威值）。只在固定步推进时更新。</summary>
+        public Vector3 FromPosition;
 
-        /// <summary>上一步的逻辑旋转（插值用）。</summary>
-        public Quaternion PreviousRotation;
+        /// <summary>插值起点旋转（== 上一个固定步的权威值）。</summary>
+        public Quaternion FromRotation;
+
+        /// <summary>插值终点位置（== 最近一个固定步的权威值）。</summary>
+        public Vector3 ToPosition;
+
+        /// <summary>插值终点旋转（== 最近一个固定步的权威值）。</summary>
+        public Quaternion ToRotation;
 
         /// <summary>当前是否由宿主设为可见（与 <see cref="InUse"/> 分开：租出 ≠ 可见，剔除会隐藏但仍在租）。</summary>
         public bool Wanted;
@@ -150,8 +156,10 @@ public sealed class ViewRegistry : IDisposable
         Node3D? node = slot.Node;
         slot.InUse = true;
         slot.Wanted = true;
-        slot.PreviousPosition = position;
-        slot.PreviousRotation = rotation;
+        slot.FromPosition = position;
+        slot.FromRotation = rotation;
+        slot.ToPosition = position;
+        slot.ToRotation = rotation;
         slot.Owner = owner;
         slot.NeedsSnap = true;
         _slots[id] = slot;
@@ -209,14 +217,15 @@ public sealed class ViewRegistry : IDisposable
     /// <summary>
     /// 写一个视图的渲染变换（插值后）。宿主层最热的跨语言调用，所以：
     /// ① 只写 <c>Transform</c> 一个属性；② 不判空则直接用空传播；
-    /// ③ 上帧位置在这里摊平，供下一帧插值。
+    /// ③ 插值样本只在固定步真正执行时推进（From ← 上一 To，To ← 新权威值），没有固定步的渲染帧只改变 alpha。
     /// </summary>
     /// <param name="viewId">视图号。</param>
     /// <param name="currentPos">本帧逻辑位置（权威值）。</param>
     /// <param name="currentRot">本帧逻辑旋转（权威值）。</param>
     /// <param name="alpha">插值系数，∈[0,1)；小于 0 表示不做插值。</param>
     /// <param name="interpolate">是否启用插值。</param>
-    public void SyncTransform(int viewId, in Vector3 currentPos, in Quaternion currentRot, float alpha, bool interpolate)
+    /// <param name="stepAdvanced">本渲染帧是否至少执行过一个固定步：只有 true 时才推进插值样本。</param>
+    public void SyncTransform(int viewId, in Vector3 currentPos, in Quaternion currentRot, float alpha, bool interpolate, bool stepAdvanced)
     {
         if (viewId < 0 || viewId >= _slotCount)
         {
@@ -230,31 +239,46 @@ public sealed class ViewRegistry : IDisposable
 
         Vector3 shown;
         Quaternion shownRotation;
+
         if (slot.NeedsSnap)
         {
-            // ★ 刚租出的第一帧：直接采用权威位置。
-            //   旧实现把 PreviousPosition 初始化成 (0,0,0)，首帧会从世界原点插值过来 ——
-            //   表现就是"奇怪位置会有一帧的子弹"。吸附一次之后才允许插值。
+            // ★ 刚租出的第一帧：直接采用权威位置，并把两个插值样本都对齐到它。
+            //   旧实现把插值起点初始化成 (0,0,0)，首帧会从世界原点插值过来 ——
+            //   表现就是"奇怪位置会有一帧的子弹"。
+            slot.FromPosition = currentPos;
+            slot.FromRotation = currentRot;
+            slot.ToPosition = currentPos;
+            slot.ToRotation = currentRot;
+            slot.NeedsSnap = false;
             shown = currentPos;
             shownRotation = currentRot;
-            slot.NeedsSnap = false;
-        }
-        else if (interpolate)
-        {
-            shown = slot.PreviousPosition.Lerp(currentPos, alpha);
-            shownRotation = slot.PreviousRotation.Slerp(currentRot, alpha);
         }
         else
         {
-            shown = currentPos;
-            shownRotation = currentRot;
+            // ★ 只有固定步执行过才推进样本：From ← 上一个 To，To ← 新的权威值。
+            //   没有固定步的渲染帧只改变 alpha —— 之前把起点每帧覆写成当前位置，
+            //   会让子弹「冻一帧再跳两格」，正是高刷/59Hz 下拖尾被放大的原因。
+            if (stepAdvanced)
+            {
+                slot.FromPosition = slot.ToPosition;
+                slot.FromRotation = slot.ToRotation;
+            }
+            slot.ToPosition = currentPos;
+            slot.ToRotation = currentRot;
+
+            if (interpolate)
+            {
+                shown = slot.FromPosition.Lerp(slot.ToPosition, alpha);
+                shownRotation = slot.FromRotation.Slerp(slot.ToRotation, alpha);
+            }
+            else
+            {
+                shown = slot.ToPosition;
+                shownRotation = slot.ToRotation;
+            }
         }
 
         slot.Node.Transform = new Transform3D(new Basis(shownRotation), shown);
-
-        // 摊平：本帧的权威值成为下一帧的插值起点。
-        slot.PreviousPosition = currentPos;
-        slot.PreviousRotation = currentRot;
         _slots[viewId] = slot;
     }
 

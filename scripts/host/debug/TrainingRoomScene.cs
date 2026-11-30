@@ -160,8 +160,18 @@ public partial class TrainingRoomScene : Node3D
     /// <summary>--ghost-probe：验证「死弹回收 + 首帧位置正确」（弹道残影回归探针）。</summary>
     private bool _ghostProbeRequested;
     private int _ghostProbeFrames;
-    private int _ghostViewsBefore;
     private float _ghostSpawnOffset = -1f;
+
+    /// <summary>--smooth-probe：以 144Hz 假渲染步长验证插值平滑度（不许出现"冻一帧再跳两格"）。</summary>
+    private bool _smoothProbeRequested;
+    private int _smoothProbeFrames;
+    private Game.Core.Ecs.Entity _smoothProbeEntity = Game.Core.Ecs.Entity.None;
+    private Godot.Vector3 _smoothProbeLastPos;
+    private bool _smoothProbeHasLast;
+    private float _smoothProbeMinStep = float.MaxValue;
+    private float _smoothProbeMaxStep;
+    private float _smoothProbeSumStep;
+    private int _smoothProbeStrides;
 
     /// <summary>自检倒计时（&gt; 0 表示还在等出生落地；0 = 还没排期；&lt; 0 = 已出过报告）。</summary>
     private int _selfCheckFrames = -1;
@@ -231,6 +241,7 @@ public partial class TrainingRoomScene : Node3D
         _walkActive = WalkThroughWanted();
         _clickProbeRequested = HasCommandLineFlag("--click-probe");
         _ghostProbeRequested = HasCommandLineFlag("--ghost-probe");
+        _smoothProbeRequested = HasCommandLineFlag("--smooth-probe");
 
         // 人物：整块交给 CharacterSession（组合根），本场景只负责"造一个会话、每帧推一下"。
         // 出生点放在房间靠后一侧，给前面的假人留出射线空间。
@@ -725,7 +736,6 @@ public partial class TrainingRoomScene : Node3D
 
         if (f == 0)
         {
-            _ghostViewsBefore = _character.ViewInUseCount;
             _character.PressPrimaryForSmoke();
         }
 
@@ -742,8 +752,8 @@ public partial class TrainingRoomScene : Node3D
 
         if (f >= 240)
         {
-            int live = CountProjectileEntities();
-            int ghostViews = _character.ViewInUseCount - _ghostViewsBefore;
+            int live = CountProjectileEntitiesOf(_character.Player);
+            int ghostViews = CountProjectileViewsOf(_character.Player);
             bool ok = live == 0 && ghostViews == 0 && _ghostSpawnOffset >= 0f && _ghostSpawnOffset < 0.01f;
             GD.Print("[GhostProbe] liveProjectiles=", live, " ghostViews=", ghostViews,
                 " spawnFrameOffset=", _ghostSpawnOffset.ToString("F4", System.Globalization.CultureInfo.InvariantCulture),
@@ -788,6 +798,110 @@ public partial class TrainingRoomScene : Node3D
         return offset;
     }
 
+    /// <summary>
+    /// 插值平滑度探针：144Hz 假渲染 + 60Hz 逻辑，逐渲染帧记录子弹视图的位移。
+    /// 正确的固定步插值下，每个渲染帧都有稳定位移；旧实现会在没有固定步的帧原地不动、
+    /// 下一帧一次跳两格（minStep≈0）—— 这正是高刷/59Hz 下被放大的断续残影。
+    /// </summary>
+    private void TickSmoothProbe()
+    {
+        if (_character is null || _world is null)
+        {
+            _smoothProbeRequested = false;
+            return;
+        }
+
+        int f = _smoothProbeFrames++;
+
+        if (f == 0)
+        {
+            _character.PressPrimaryForSmoke();
+        }
+
+        if (f == 10)
+        {
+            _character.StopSmokeFire();
+        }
+
+        SampleSmoothProbeStride();
+
+        if (f >= 220)
+        {
+            float average = _smoothProbeStrides > 0 ? _smoothProbeSumStep / _smoothProbeStrides : 0f;
+            float ratio = average > 0f ? _smoothProbeMinStep / average : 0f;
+            bool ok = _smoothProbeStrides >= 60 && average > 0f && ratio > 0.4f;
+            GD.Print("[SmoothProbe] strides=", _smoothProbeStrides,
+                " minStep=", _smoothProbeMinStep.ToString("F4", System.Globalization.CultureInfo.InvariantCulture),
+                " maxStep=", _smoothProbeMaxStep.ToString("F4", System.Globalization.CultureInfo.InvariantCulture),
+                " avgStep=", average.ToString("F4", System.Globalization.CultureInfo.InvariantCulture),
+                " ratio=", ratio.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+                " ok=", ok);
+            _smoothProbeRequested = false;
+            GetTree().Quit();
+        }
+    }
+
+    /// <summary>记录「第一个带视图的子弹」这一渲染帧相对上一渲染帧的位移。</summary>
+    private void SampleSmoothProbeStride()
+    {
+        if (_world is null || _character is null)
+        {
+            return;
+        }
+
+        Game.Core.Ecs.Entity found = Game.Core.Ecs.Entity.None;
+        Godot.Vector3 position = Godot.Vector3.Zero;
+
+        Game.Core.Ecs.Entity shooter = _character.Player;
+        _world.Query<Game.Combat.ProjectileMotion, Game.Combat.SpawnTrace, Game.Core.Ecs.View>()
+            .ForEach<Game.Combat.ProjectileMotion, Game.Combat.SpawnTrace, Game.Core.Ecs.View>(
+                (System.Span<Game.Combat.ProjectileMotion> _, System.Span<Game.Combat.SpawnTrace> traces, System.Span<Game.Core.Ecs.View> views) =>
+                {
+                    for (int i = 0; i < views.Length; i++)
+                    {
+                        if (views[i].Slot <= 0 || !traces[i].Source.Equals(shooter))
+                        {
+                            continue;
+                        }
+                        Node3D? node = _character.ViewNodeOf(views[i].Owner);
+                        if (node is null)
+                        {
+                            continue;
+                        }
+                        found = views[i].Owner;
+                        position = node.Position;
+                        return;
+                    }
+                });
+
+        if (found.IsNone)
+        {
+            // 子弹还没出生或已经回收：重置追踪，不把空档算成位移。
+            _smoothProbeHasLast = false;
+            _smoothProbeEntity = Game.Core.Ecs.Entity.None;
+            return;
+        }
+
+        if (_smoothProbeHasLast && !found.Equals(_smoothProbeEntity))
+        {
+            // 换了一颗子弹：重新起算，避免把"上一颗消失/下一颗出现"算成一次跳变。
+            _smoothProbeHasLast = false;
+        }
+
+        if (_smoothProbeHasLast)
+        {
+            float step = position.DistanceTo(_smoothProbeLastPos);
+            if (step < _smoothProbeMinStep) { _smoothProbeMinStep = step; }
+            if (step > _smoothProbeMaxStep) { _smoothProbeMaxStep = step; }
+            _smoothProbeSumStep += step;
+            _smoothProbeStrides++;
+        }
+
+        _smoothProbeEntity = found;
+        _smoothProbeLastPos = position;
+        _smoothProbeHasLast = true;
+    }
+
     /// <summary>场上带 ProjectileMotion 的实体数（诊断用）。</summary>
     private int CountProjectileEntities()
     {
@@ -820,6 +934,52 @@ public partial class TrainingRoomScene : Node3D
                     for (int i = 0; i < views.Length; i++)
                     {
                         if (views[i].Slot > 0)
+                        {
+                            count++;
+                        }
+                    }
+                });
+        return count;
+    }
+
+    /// <summary>某个射手发射的、仍活着的子弹实体数（探针用：排除假人/怪物持续开火的干扰）。</summary>
+    private int CountProjectileEntitiesOf(Game.Core.Ecs.Entity shooter)
+    {
+        if (_world is null)
+        {
+            return 0;
+        }
+        int count = 0;
+        _world.Query<Game.Combat.ProjectileMotion, Game.Combat.SpawnTrace>()
+            .ForEach<Game.Combat.ProjectileMotion, Game.Combat.SpawnTrace>(
+                (System.Span<Game.Combat.ProjectileMotion> _, System.Span<Game.Combat.SpawnTrace> traces) =>
+                {
+                    for (int i = 0; i < traces.Length; i++)
+                    {
+                        if (traces[i].Source.Equals(shooter))
+                        {
+                            count++;
+                        }
+                    }
+                });
+        return count;
+    }
+
+    /// <summary>某个射手发射的、且已经租到视图节点的子弹数。</summary>
+    private int CountProjectileViewsOf(Game.Core.Ecs.Entity shooter)
+    {
+        if (_world is null)
+        {
+            return 0;
+        }
+        int count = 0;
+        _world.Query<Game.Combat.ProjectileMotion, Game.Combat.SpawnTrace, Game.Core.Ecs.View>()
+            .ForEach<Game.Combat.ProjectileMotion, Game.Combat.SpawnTrace, Game.Core.Ecs.View>(
+                (System.Span<Game.Combat.ProjectileMotion> _, System.Span<Game.Combat.SpawnTrace> traces, System.Span<Game.Core.Ecs.View> views) =>
+                {
+                    for (int i = 0; i < views.Length; i++)
+                    {
+                        if (views[i].Slot > 0 && traces[i].Source.Equals(shooter))
                         {
                             count++;
                         }
@@ -890,7 +1050,9 @@ public partial class TrainingRoomScene : Node3D
         {
             // ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
             // 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
-            float tickDelta = _ghostProbeRequested ? 1f / 60f : (float)delta;
+            float tickDelta = _smoothProbeRequested ? 1f / 144f
+                : _ghostProbeRequested ? 1f / 60f
+                : (float)delta;
             _character.Tick(tickDelta);
         }
 
@@ -912,6 +1074,11 @@ public partial class TrainingRoomScene : Node3D
         if (_ghostProbeRequested && _character is not null && !_character.Player.IsNone)
         {
             TickGhostProbe();
+        }
+
+        if (_smoothProbeRequested && _character is not null && !_character.Player.IsNone)
+        {
+            TickSmoothProbe();
         }
 
         RefreshDebugPanel();

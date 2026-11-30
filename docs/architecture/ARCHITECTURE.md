@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v73  最后更新: 2026-11-30（**§41 相机跟随探针接入可运行场景 T29**：`--camera-probe` 的宿主场景 `DungeonDebug.tscn` 早已删除，探针从任何 `.tscn` 都不可达。改为在基类 `TrainingRoomScene` 用 `EnableFollowCamera` 门禁装载 `CameraFollowSelfCheck`，`GreyboxArena.tscn` 继承即自动可用；`_Process` 里会话 Tick 后推进，跑完按失败条数 `Quit`。headless 实测 `[camera-probe] === 结果: 10 项检查, 0 失败 ===`，build 0/0、test 635/635、守卫 errors=0）
+> 状态: v74  最后更新: 2026-11-30（**§42 视图插值语义修正 T43**：`ViewRegistry.SyncTransform` 每个渲染帧都把插值起点覆写成当前位置，59Hz 屏 / 60Hz 逻辑下出现「冻一帧再跳两格」的断续残影，把快速子弹的拖尾放大。改为只在**固定步真正执行过**的渲染帧推进 `From/To` 两个样本（`FixedFramePipeline` 把 `steps > 0` 透传给视图桥），首帧 `NeedsSnap` 语义保留。新增 headless `--smooth-probe`：修前 `minStep=0.0000 maxStep=0.8333 ratio=0.00 ok=False`，修后 `minStep=0.2083 maxStep=0.3472 ratio=0.60 ok=True`；build 0/0、test 635/635、守卫 errors=0、`--ghost-probe` 回归绿）
+> 上一版: v73  最后更新: 2026-11-30（**§41 相机跟随探针接入可运行场景 T29**：`--camera-probe` 的宿主场景 `DungeonDebug.tscn` 早已删除，探针从任何 `.tscn` 都不可达。改为在基类 `TrainingRoomScene` 用 `EnableFollowCamera` 门禁装载 `CameraFollowSelfCheck`，`GreyboxArena.tscn` 继承即自动可用；`_Process` 里会话 Tick 后推进，跑完按失败条数 `Quit`。headless 实测 `[camera-probe] === 结果: 10 项检查, 0 失败 ===`，build 0/0、test 635/635、守卫 errors=0）
 > 上一版: v72  最后更新: 2026-11-30（**§40 预设行 T27**：一行数据 = 人物 + 武器 + 子弹。真表 `goblin/goblin_archer/ogre/chosen` 左键从 `Kind=data` 占位改成 `fire_projectile` + 武器 + 子弹，`player_kit` 补子弹外观 id；宿主补三处静默断点：`ContentSkillSet.BuildAll` 把**所有**技能包过工厂、`BindAssembledStats` 给所有新装配实体绑属性表（AI 感知参数）、内置镜像补 `player_kit/chosen_kit` 的 dash 行。灰盒 headless 实测怪物开火（`proj_arrow_goblin`/`proj_spit_slime`）。build 0/0、test 630/630、守卫 errors=0）
 > 上一版: v71  最后更新: 2026-11-30（**§39 开火视觉收口 T35**：死弹只置死从不销毁、视图池回收路径结构失效 → 弹道末端堆积箭头「残影」；新租视图首帧从世界原点插值 → 一帧怪位置。新增 `TransientReclaimSystem`（`DeathState + Lifespan` 判死后销毁）、`ViewRegistry` 槽位记实体号用 `World.IsAlive` 复核回收、`Rent` 首帧 `NeedsSnap` 吸附；新增 `--ghost-probe`。build 0/0、test 621/621、守卫 errors=0、`[GhostProbe] liveProjectiles=0 ghostViews=0 spawnFrameOffset=0.0000 ok=True`）
 > 上一版: v70  最后更新: 2026-11-30（**§38 人物选择面板 T34**：debug 面板新增「人物选择」按钮，点击实例化 2D 场景 `scenes/debug/CharacterSelectPanel.tscn`；清单来自 `CharacterSelectCatalog`（只收 Player，可玩 = 有 VariantAssembly 行），选中后写 `CharacterSelectionState` 并重启当前场景，`DungeonGameScene` / `TrainingRoomScene` 以该变体重建会话；build 0/0、test 620/620、守卫 errors=0、headless `charPanel entries=7 playable=5 selected=test_hero ok=True`）
@@ -7511,3 +7512,44 @@ T28 的 10/10 是临时恢复场景跑出来的。
 
 - 探针只在**启用跟随相机**的场景装载；训练房（固定机位）不跑它 —— 那里没有 `TopDownCameraRig` 可供断言。
 - 探针自带阶段机（每阶段 60 帧 ≈ 1s），headless 下按真实帧长推进；需要约 5 个阶段的运行时间才会退出。
+
+## 42. 视图插值语义修正：固定步边界推进样本（2026-11-30 落地，T43）
+
+### 42.1 一句话
+
+`ViewRegistry.SyncTransform` 原来**每个渲染帧**都把插值起点覆写成当前位置，于是「没有固定步的渲染帧」渲染位置原地不动、下一个有固定步的帧一次跳两格。显示器 59Hz / 逻辑 60Hz 时这种帧必然出现；快速子弹的断续残影因此被放大。改为：插值样本只在固定步真正执行过时推进（`From ← 上一 To`，`To ← 新权威值`），没有固定步的渲染帧只改变 `alpha`。
+
+### 42.2 根因与测量
+
+- 旧实现：`shown = PreviousPosition.Lerp(current, alpha)` 之后无条件 `PreviousPosition = current`。渲染帧没有固定步时 `current` 与 `PreviousPosition` 相等 → 位移 0；下一帧 `To` 前进一整步 → 一次大跳。
+- 59Hz 显示 / 60Hz 逻辑、或任何「渲染帧多于逻辑步」的组合都会周期性触发；快速子弹每步位移大，跳跃在屏幕上非常显眼。
+- 新增 `--smooth-probe`（144Hz 假渲染步长驱动、只统计**玩家自己**的子弹）实测对照：
+
+| 版本 | 输出 |
+|---|---|
+| 修正前（临时 stash 掉 5 个文件的改动重编译） | `strides=105 minStep=0.0000 maxStep=0.8333 avgStep=0.3492 ratio=0.00 ok=False` |
+| 修正后 | `strides=105 minStep=0.2083 maxStep=0.3472 avgStep=0.3459 ratio=0.60 ok=True` |
+
+`minStep=0` 就是「冻结帧」；`maxStep` 从一整步（0.8333）降到接近平均（0.3472）说明样本不再跳格。
+
+### 42.3 修法
+
+| 层 | 文件 | 改动 |
+|---|---|---|
+| host | `scripts/host/ViewRegistry.cs` | `Slot.PreviousPosition/PreviousRotation` → `FromPosition/FromRotation + ToPosition/ToRotation`；`SyncTransform(..., bool stepAdvanced)`：只有 `stepAdvanced` 时 `From ← To`；`To` 每帧写权威值；`NeedsSnap` 首帧把两个样本都对齐到权威位置 |
+| host | `scripts/host/bridge/TransformBridge.cs` | `Push(float alpha, bool stepAdvanced)`，透传给 `SyncTransform` |
+| host | `scripts/host/FixedFramePipeline.cs` | 视图桥回调 `Action<float>` → `Action<float, bool>`，传 `steps > 0` |
+| host | `scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs` | `SyncViews` / lambda 加 `stepAdvanced` 参数 |
+| 诊断 | `scripts/host/debug/TrainingRoomScene.cs` | 新增 `--smooth-probe`（144Hz 假渲染，逐渲染帧量视图位移，`minStep > 0.4×avgStep` 判绿）；`--ghost-probe` 与 `--smooth-probe` 的计数改成**只认玩家自己发射的子弹**（`SpawnTrace.Source == Player`）——T27 之后假人/怪物会持续开火，全局计数会误报 |
+
+### 42.4 验证
+
+- `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **635/635**；架构守卫 `errors=0`（50 条既有 GS005 warning）。
+- `--smooth-probe` 修前红 / 修后绿（见 42.2 表）。
+- `--ghost-probe` 回归：`[GhostProbe] liveProjectiles=0 ghostViews=0 spawnFrameOffset=0.0000 ok=True`。
+- 干净 worktree 首次跑测试前需要 `python3 -B tools/data_pipeline/gen_content_json.py` 生成 `data/generated/`（已 gitignore）。
+
+### 42.5 已知边界（如实登记）
+
+- 本次只消除「冻一帧跳两格」这个**放大器**。60Hz 显示 + 25~50 m/s 弹速下，每个显示帧本来就要推进 0.4~0.8m（正交视野 14m、900px 时约 27~52px），拖尾的**主因是时间采样率**，不会因此消失；要彻底消除只能做曳光拉伸或降低弹速（未做，用户本轮只要修插值）。
+- `stepAdvanced` 是整条管线的帧级事实：一帧内跑多个固定步时，样本跨多步推进、插值把这段位移摊到下一渲染帧（比逐帧冻结更平滑，但不是逐固定步精确回放）。
