@@ -207,11 +207,10 @@ public sealed class CharacterContentSet
     /// <item><b>已接</b>：<c>Characters</c> / <c>StatPacks</c> / <c>SkillLoads</c> / <c>Weapons</c> /
     /// <c>Assemblies</c> / <c>VariantAssembly</c> / <c>VisualPacks</c> / <c>CameraPacks</c> / <c>InputPacks</c>
     /// 九张表 —— 也就是「角色定义 + 数值包 + 技能包 + 武器行 + 变体与装配 + 三张表现包」这条运行期链路。</item>
-    /// <item><b>词汇映射的裁定</b>：<c>Assemblies.Modules</c> 是 7 个能力位词
-    /// （<c>Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput</c>），运行期 <c>CharacterModuleSet</c> 是 6 个模块词
-    /// （<c>move_standard</c> …）。两者**不做字的映射**：模块集合以变体行 + 装配行的并集原样带进
-    /// <see cref="CharacterVariantSpec.Modules"/>，由宿主按模块名装配管线；不认识的名字在那里报错，
-    /// 而不是在这里被静默翻译成另一个词。</item>
+    /// <item><b>模块名的裁定</b>：<c>Assemblies.Modules</c> 直接写运行期 <c>CharacterModuleSet</c> 的模块 id
+    /// （<c>move_standard</c> …）。这里**不做字的映射**：模块集合以变体行 + 装配行的并集原样带进
+    /// <see cref="CharacterVariantSpec.Modules"/>，由宿主按模块名挂系统族；不认识的名字由
+    /// <c>CharacterSession</c> 在装配期报错，而不是在这里被静默翻译成另一个词。</item>
     /// </list>
     /// </summary>
     /// <param name="generated">已加载并通过版本校验的生成物。</param>

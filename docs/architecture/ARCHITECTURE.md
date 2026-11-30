@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v50  最后更新: 2026-11-30（**§7.5.2 ⑥ 房型图例 5 种 · 门格一致性自检**：`RoomCategory.Special` 的显示名改为「奖励房」，五种房型标签收敛到 `RoomLegendEntries` 单一来源；自检新增 `roomLegend=` / `doors=` / `doorMismatch=`（每扇布局门必须在图上有 Door 格且 DoorSlot 指回同一扇）。实测 `roomLegend=起始房/战斗房/奖励房/隐藏房/Boss房 doors=10 doorMismatch=0`，`--props` 奖励 10.79/图、压门 0、压非地面 0）
+> 状态: v51  最后更新: 2026-11-30（**§14.10.4 走查回归 T9 根治**：`--walk` 恒 `walked=False moved=0.00m` 的根因是`characters.xlsx` 的 `Assemblies.Modules` 写的是能力位词（`Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput`），而运行期按模块 id 比对（`move_standard` / `aim_cursor` / `fire_primary`），于是移动/瞄准/射击系统族整族没进管线；数据改写成模块 id + `CharacterSession` 对「清单写了但没人注册」的模块在装配期报错。实测 `TrainingRoom` / `GreyboxArena` 两个场景 `--walk` 均 `PASS walked=True moved>12m`）
+> 上一版: v50  最后更新: 2026-11-30（**§7.5.2 ⑥ 房型图例 5 种 · 门格一致性自检**：`RoomCategory.Special` 的显示名改为「奖励房」，五种房型标签收敛到 `RoomLegendEntries` 单一来源；自检新增 `roomLegend=` / `doors=` / `doorMismatch=`（每扇布局门必须在图上有 Door 格且 DoorSlot 指回同一扇）。实测 `roomLegend=起始房/战斗房/奖励房/隐藏房/Boss房 doors=10 doorMismatch=0`，`--props` 奖励 10.79/图、压门 0、压非地面 0）
 > 上一版: v49  最后更新: 2026-11-30（**§33 正式游戏场景 `DungeonGame.tscn`**：人物/战斗整块 `CharacterSession` 与地图 `MapTileSpawnSystem` 跑在**同一个 `World`、同一条管线**上——人物出生在离地图中心最近的 `Floor` 格、跟随相机与 HUD 由会话自建、每帧先 `Tick` 后 `_view.Sync`；`MapTileSpawnSystem` 新增按格坐标查格子的稠密索引。顺带结清三个既有缺陷（W/S 动作名不匹配 / 人物白模全透明隐身 / 视图剔除原点固定在原点）。自检 `hero=True cellKind=Floor cells=11110 viewCells=11110`）> 上一版: v48  最后更新: 2026-11-30（**§7.5.2 ⑤ 墙圈只画一圈**：人验发现「整片背景都成了墙色」——生成器整张画布先填墙，上一版把全部墙格都画了出来。改为只画八邻域贴着房间地面的那一圈墙（`IsWallRing`），深处填充不画、露出纯黑；自检新增 `wallRing=`。实测 `walls=4839 wallRing=835 wallContrast=4.13`，build 0/0、test 580/580）
 > 上一版: v47  最后更新: 2026-11-30（**§7.5.2 ⑤ 2D 地图墙圈可见性**：墙圈几何本就正确（`dungeon_check --map` 20 种子漏墙 0/20、占地圈非墙 0/264），但 `WallColor` 默认 `#21242B` 直接画在视口灰底上，肉眼几乎不可见。改为「先铺地图底色 + 墙格整格填满 + 内嵌亮边」；自检新增 `walls=` / `wallContrast=`（WCAG），实测 `walls=4839 wallContrast=3.86`，build 0 错 0 警，test 580/580）
 > 上一版: v46  最后更新: 2026-11-30（**§14.12.3 灰盒升级为游戏世界入口**：`EnableFollowCamera` 门控让 `CharacterSession` 的 `TopDownCameraRig` 接管机位；4 个测试假人换成真怪物（`goblin_grunt` / `goblin_archer` / `slime_401` / `ogre_brute`），走同一条 `ActorSpawnRequest` 造人路径并吃会话内置的 `AiIntentSource`；自检 `monsters=4/4 camera=follow actors=5/5`）
@@ -2494,6 +2495,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v51 | **T9 走查回归根治：装配模块词表错配（§14.10.4）** | `--walk` 恒 `walked=False moved=0.00m`。三段探针一次定位：意图/`MoveIntent` 都有值而 `Velocity=0`，同行的 `pipeline=[...]` 显示只有输入采集与冲刺 —— `move_standard`/`aim_cursor`/`fire_primary` 整族没进管线。根因是 `Assemblies.Modules` 写能力位词（`Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput`）而运行期按模块 id 比对，全程不报错；子弹也因此只生成不推进（`hitsNearDummy=0`）。修法：生成器改写模块 id 并重新生成 xlsx/json；`CharacterSession` 把 `camera_ortho_topdown`/`hud_character` 按约定登记为空模块，并对「清单有、管线无」的模块装配期 `PushError`；新增 `WalkRequiresDummyChecks`（灰盒的靶是会跑的怪物，不判「原地不动/挨打」）；顺带修掉走查报告每 1.5 s 重复输出的门闩缺失。实测 `TrainingRoom` `PASS moved=13.25m hitsNearDummy=1`、`GreyboxArena` `PASS moved=12.61m`（怪物移动属预期）；校验器 6102 项 exit 0；build 0 错 0 警；测试全绿；守卫 errors=0。 | `tools/data_pipeline/gen_characters_xlsx.py`、`data/excel/characters.xlsx`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`scripts/data/CharacterContentSet.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v50 | **房型图例 5 种 · 门格一致性自检（§7.5.2 ⑥）** | 用户点名五种房型并把「奖励房」定为特殊房的显示名。① `RoomLegendEntries` 成为五种标签的唯一来源：图例、列宽测量、自检打印都从这里取，`Special` 显示为「奖励房」（底层枚举不动，存档/回放不受影响）；② 「门」复用现有 `DungeonCellKind.Door` + `RoomDoor`，「可以吃」复用 `DungeonPropKind.Reward`，不新增第二套概念；③ 自检新增 `roomLegend=` / `doors=` / `doorMismatch=`，逐门反查 `DoorCell` 的 `KindAt`/`DoorAt`。实测 `roomLegend=起始房/战斗房/奖励房/隐藏房/Boss房 doors=10 doorMismatch=0`；`dungeon_check --props --seeds 20` 奖励 10.79/图、压门 0、压非地面 0；build 0/0、test 580/580、守卫 errors=0。 | `scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs`、`docs/tasks/BOARD.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-30 | v48 | **墙圈只画一圈（§7.5.2 ⑤）** | 人验失败：「只看到背景从灰黑变成灰蓝了，空的地方全被填充成墙了……空的地方直接填纯黑」。根因：`DungeonMapBuilder` 先把整张画布填 `Wall` 再只挖房间本体，上一版把所有 `Wall` 格都画成墙色，于是房间外的一切都成了墙。① 新增 `IsWallRing(x,z)`：墙格八邻域里至少一格是房间地面（`Floor && RoomAt>=0`）才算墙圈；② `DrawCells` 对非墙圈墙格直接 `continue`，露出的 `MapBackgroundColor` 改为纯黑；③ 自检新增 `wallRing=`（墙圈格数）与「没有任何墙圈格」警告。实测 `walls=4839 wallRing=835 wallContrast=4.13`；`dotnet build` 0/0、`dotnet test` 580/580、守卫 `errors=0`。 | `scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs`、`docs/tasks/BOARD.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-30 | v47 | **2D 地图墙圈可见性（§7.5.2 ⑤）** | 用户问「每个房间最外圈是墙壁 —— 我没看到啊？什么颜色的？」。**墙圈几何本就正确**（`dungeon_check --map --seeds 20`：漏墙样本 0/20、漏墙格 0、占地圈非墙 0/264、连通性 0/20），真缺陷是**可见性**：`DungeonMap2DView.WallColor` 默认 `#21242B`，贴在视口默认灰底上近乎不可辨。① 先按地图尺寸铺 `MapBackgroundColor`（0.04/0.045/0.06），让墙色有稳定对照面；② 墙格**整格填满**（不再留 `cell-1` 缝隙），一圈墙成为连续实心带；③ 墙格内嵌 `WallEdgeColor`（0.55/0.60/0.72）亮边。自检新增 `walls=` 与 `wallContrast=`（WCAG `(L1+0.05)/(L2+0.05)`，<3.0 报警），实测 `walls=4839 wallContrast=3.86`；`dotnet build` 0 错 0 警、`dotnet test` **580/580**、架构守卫 `errors=0`（50 条 warning 全在既有的 `DebugUiStyle.cs`）。 | `scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs`、`docs/tasks/BOARD.md`、`docs/architecture/ARCHITECTURE.md` |
@@ -3214,6 +3216,62 @@ shell.Free();               // ← 模板用完即弃；池节点由 Instantiate
 必须做撤销对照。
 **扩展点**：① 房间大小/格数/墙高/配色全部是 `[Export]`，Inspector 改；② 再加假人 → 多投递几条
 `ActorSpawnRequest`（改一处调用，不碰系统）；③ 走查步序 → 改 `WalkTimeline` 关键帧。
+
+### 14.10.4 T9 走查回归：装配清单的模块词与运行期模块 id 不是同一套（2026-11-30 根治）
+
+**现象**：`--walk` 在 `TrainingRoom` 与 `GreyboxArena` 上都恒报
+`FAIL walked=False moved=0.00m ... shots=18` —— 人物能开火、能出生、HUD 有数，就是一步不走。
+v17 的八条静默失效（§14.10.2）都已修好，所以这不是旧病复发，而是**新一轮的同一类病**。
+
+**定位（三段探针，不猜）**：在 `EmitWalkReport` 里把「意图 → `MoveIntent` → `Velocity` → `Transform3`」四段
+各自打印出来，一次跑就分出哪一段是 0：
+
+```text
+drive=(1.000,0.000) world=(1.000,0.000,0.000) ai=(65536.000,0.000)
+moveIntentVel=(1.000,0.000,0.000) moveMag=1.000 vel=(0.000,0.000,0.000) hasAim=true moveSpeed=5.200
+pipeline=[input_cursor[ActorIntentSystem] input_keyboard[ActorIntentSystem] input_gamepad[ActorIntentSystem] dash_impulse[Dash] ]
+```
+
+意图写进去了、`DriveMove` 把屏幕基旋成世界向量了、`MoveIntent` 也有值，**但 `Velocity` 是 0**；
+更关键的证据在同一行的 `pipeline=`：**管线里只有输入采集和冲刺，根本没有 `move_standard` / `aim_cursor` / `fire_primary`**。
+人物能开火是因为技能施放（`SkillCastSystem`）挂在 rail 上、不走模块；子弹生成了但 `ProjectileMotion` 缺席，
+所以 `hitsNearDummy=0` —— 一个根因，两个症状。
+
+**根因**：`Assemblies.Modules` 列写的是**能力位词**
+（`Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput`），而 `CharacterSession.Install` 用
+**运行期模块 id** 比对（`CharacterModules.Move = "move_standard"` 等）。两边词表不同 →
+`modules.Contains(...)` 全 false → 三族系统一个都没挂上，而且**全程不报错**。
+这个错配不是本次引入的：`CharacterContentSet` 的注释一度把「两者不做字的映射」写成了裁定，
+`CharacterXlsxParityTests` 也把「词汇表根本不同」登记成已知缺口 —— 文档如实地记下了一个不能工作的状态。
+
+**修法（三件事，都不改玩法逻辑）**：
+
+1. **数据改词**：`tools/data_pipeline/gen_characters_xlsx.py` 的 hero 装配行改成运行期模块 id
+   `move_standard,aim_cursor,fire_primary,input_cursor,camera_ortho_topdown,hud_character`
+   （与内置副本 `BuildBuiltinV1` 的 `heroModules` 逐字一致），重新生成 `characters.xlsx` 与 `data/generated/*.json`。
+   列定义本来就是「逗号分隔的 CharacterModuleSet 成员」，错的从来是值，不是列。
+2. **让错配在装配期喊出来**：`camera_ortho_topdown` / `hud_character` 这两类表现层模块按管线约定以**空模块**登记
+   （`AddModule(id, Array.Empty<SystemBase>())`，管线文档本来就是这么设计的），随后遍历 `modules.Ids`，
+   任何「清单里有、管线里没有」的模块立刻 `GD.PushError`。下一次再有人写错词，启动日志第一屏就能看见，
+   而不是等到走查发现人物不走。
+3. **灰盒的靶不是固定靶**：`WalkRequiresDummyChecks` 默认 `true`（训练房固定假人：必须原地不动 + 子弹打到附近）；
+   `GreyboxArenaScene` 覆写为 `false` —— 它的「靶」是 4 只会跑的怪物，AI 接管后本来就该移动、也该躲子弹，
+   对它们判「不动 / 挨打」等于把正确行为记成失败。`dummyInPlace` / `dummyDrift` / `hitsNearDummy` 仍然打印成观测值。
+
+**顺手修掉的两个副作用**：
+
+- 走查报告曾每 ~1.5 s 重复输出一份（`_walkEndFrames` 结算后置 -1，`SampleWalk` 下一帧又满足收口条件）；
+  加 `_walkReported` 一次性门闩。
+- 诊断字段（`drive` / `ai` / `moveIntentVel` / `vel` / `pipeline` / `moveSpeed` / `accelTime`）保留在报告行里，
+  下次再出「不动」只需跑一次走查，不必再补探针。
+
+**验证**（同一台 Windows + Godot 4.7.2 headless，`--walk --render-loop --quit-on-walk`）：
+
+```text
+[训练房 走查] PASS walked=True moved=13.25m shots=24 hitsNearDummy=1 dummyInPlace=True
+  pipeline=[... move_standard[MoveAim,Movement] aim_cursor[AimAtCursor] fire_primary[IncomingDamage,HitDetection,DamageResolution,ImpactEvent,ProjectileMotion] ...]
+[训练房 走查] PASS walked=True moved=12.61m shots=22 dummyInPlace=False dummyDrift=8.48m   （GreyboxArena：怪物在跑，符合预期）
+```
 
 ### 14.11 3D 铺砖层（2026-11-10 落地）：2D 网格 → 批量实例，表驱动换风格
 

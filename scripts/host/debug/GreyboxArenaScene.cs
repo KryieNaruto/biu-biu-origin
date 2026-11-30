@@ -34,6 +34,9 @@ public partial class GreyboxArenaScene : TrainingRoomScene
     /// <inheritdoc />
     protected override bool EnableFollowCamera => true;
 
+    /// <summary>灰盒场的靶是会跑的怪物（AI 接管），不判「原地不动 / 挨打」——见基类注释。</summary>
+    protected override bool WalkRequiresDummyChecks => false;
+
     /// <summary>特效挂点根节点名。</summary>
     private const string FxAnchorRoot = "FxAnchors";
 

@@ -114,6 +114,15 @@ public partial class TrainingRoomScene : Node3D
     /// </summary>
     protected virtual bool EnableFollowCamera => false;
 
+    /// <summary>
+    /// 走查是否要求「靶子原地不动 + 子弹打到靶子附近」。
+    /// <para>
+    /// 训练房的靶是固定假人，这两条可判定；灰盒场的靶是会跑的怪物（AI 接管），
+    /// 它们本来就该动、也该躲开子弹 —— 对它们判「不动 / 挨打」等于把正确行为记成失败。
+    /// </para>
+    /// </summary>
+    protected virtual bool WalkRequiresDummyChecks => true;
+
     /// <summary>是否自检并打印报告（无头环境下唯一的验收证据）。</summary>
     [Export]
     public bool ReportSelfCheck { get; set; } = true;
@@ -312,6 +321,9 @@ public partial class TrainingRoomScene : Node3D
     private TrainingRoomDrive? _drive;
     private System.Numerics.Vector3 _walkStartPos;
     private int _walkEndFrames = -1;
+
+    /// <summary>走查报告是否已出过（一次性：防止结算后每帧重复出报告）。</summary>
+    private bool _walkReported;
     private int _shotsSeen;
     private int _shotsHitDummy;
 
@@ -584,6 +596,11 @@ public partial class TrainingRoomScene : Node3D
     /// </summary>
     private void SampleWalk(float deltaSeconds)
     {
+        if (_walkReported)
+        {
+            return;
+        }
+
         if (_character is null || _world is null)
         {
             return;
@@ -648,6 +665,7 @@ public partial class TrainingRoomScene : Node3D
     private void EmitWalkReport()
     {
         _walkEndFrames = -1;
+        _walkReported = true;
         if (_character is null || _world is null)
         {
             return;
@@ -678,10 +696,53 @@ public partial class TrainingRoomScene : Node3D
             walked, moved,
             _walkStartPos.X, _walkStartPos.Z, end.X, end.Z,
             _shotsSeen, _shotsHitDummy, dummyStill, dummyDrift, _maxFrameSeconds);
-        bool ok = walked && fired && hit && dummyStill;
+        bool ok = walked && fired && (!WalkRequiresDummyChecks || (hit && dummyStill));
         // 三态：测不了 ≠ 不通过。输入被抽帧抽掉时判 FAIL，会把环境问题记成功能坏了。
         string verdict = _walkInconclusive ? "INCONCLUSIVE" : (ok ? "PASS" : "FAIL");
-        string text = summary + " skippedKeys=" + (_drive?.SkippedCount ?? 0);
+
+        // 诊断（定位「意图 → MoveIntent → Velocity → Transform3」哪一段是 0）：
+        //   drive    = 宿主补位写进 MoveIntent 之前的原始意图 / 算出的世界方向；
+        //   ai       = 玩家实体上 ActorIntent 组件的原始值；
+        //   moveIntentVel/moveMag = MoveAimSystem 之前的输入速度；
+        //   vel      = MoveAimSystem 之后由移动系统写出的速度；
+        //   hasAim   = 没有 AimTarget 时 MoveAimSystem 整只跳过（速度都不写）。
+        Entity player = _character.Player;
+        string driveText = string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "({0:F3},{1:F3}) world=({2:F3},{3:F3},{4:F3})",
+            _character.LastDriveX, _character.LastDriveY,
+            _character.LastMoveWorld.X, _character.LastMoveWorld.Y, _character.LastMoveWorld.Z);
+
+        string aiText = _world.TryGet(player, out ActorIntent intent)
+            ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "({0:F3},{1:F3})", intent.MoveX, intent.MoveY)
+            : "n/a";
+
+        bool hasMoveIntent = _world.TryGet(player, out MoveIntent mi);
+        string moveIntentVelText = hasMoveIntent
+            ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "({0:F3},{1:F3},{2:F3})", mi.Velocity.X, mi.Velocity.Y, mi.Velocity.Z)
+            : "n/a";
+        string moveMagText = hasMoveIntent
+            ? mi.Magnitude.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+            : "n/a";
+
+        string velText = _world.TryGet(player, out Velocity v)
+            ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "({0:F3},{1:F3},{2:F3})", v.Linear.X, v.Linear.Y, v.Linear.Z)
+            : "n/a";
+
+        bool hasAim = _world.Has<AimTarget>(player);
+
+        string text = summary
+            + " drive=" + driveText
+            + " ai=" + aiText
+            + " moveIntentVel=" + moveIntentVelText
+            + " moveMag=" + moveMagText
+            + " vel=" + velText
+            + " hasAim=" + (hasAim ? "true" : "false")
+            + " playerIdx=" + player.Index
+            + " pipeline=[" + _character.PipelineDiagnostics + "]"
+            + " moveSpeed=" + _character.PlayerStat(StatId.MoveSpeed).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+            + " accelTime=" + _character.PlayerStat(StatId.MoveAccelTime).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+            + " skippedKeys=" + (_drive?.SkippedCount ?? 0);
         GD.Print("[训练房 走查] " + verdict + " " + text);
 
         using FileAccess file = FileAccess.Open(WalkResultPath, FileAccess.ModeFlags.Write);

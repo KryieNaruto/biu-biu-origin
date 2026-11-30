@@ -508,13 +508,12 @@ namespace BiuBiuOrigin.Tests.Characters
         /// <item><b>镜像侧的载体也不来自这几张表</b>：<c>CharacterContentSet</c> 用 C# 常量
         ///   （<c>HeroRow</c> 数组、<c>HeroAssemblyId</c>、硬编码模块名）直接写字面量，
         ///   与表行没有解析关系 —— 即使补一个读取器，比对的也是「两份手抄」谁更像。</item>
-        /// <item><b>词汇表根本不同</b>（最硬的一条）：<c>Assemblies.Modules</c> 表里是
-        ///   <c>Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput</c>（7 个"能力位"词），
-        ///   镜像 <c>CharacterModuleSet</c> 用的是
-        ///   <c>move_standard, aim_cursor, fire_primary, input_cursor, camera_ortho_topdown, hud_character</c>
-        ///   （6 个"模块"词）。数量不同、词汇不同、语义不同 —— **不存在可映射的一一对应**。
-        ///   同理 <c>InputPacks</c> 表列是摇杆手感参数（LookSensitivity/StickDeadZone/AimAssistStrength），
-        ///   镜像 <c>CharacterInputPack</c> 里全是 InputMap 动作名，**零交集**。</item>
+        /// <item><b>词表不再天然不同，但也没有读取器</b>（最硬的一条）：<c>Assemblies.Modules</c>
+        ///   现在直接写运行期 <c>CharacterModuleSet</c> 的模块 id
+        ///   （<c>move_standard, aim_cursor, fire_primary, input_cursor, camera_ortho_topdown, hud_character</c>），
+        ///   与镜像**同一套词**；但镜像侧仍是 C# 字面量、不来自这张表，没有读取器就谈不上逐格比对。
+        ///   而 <c>InputPacks</c> 表列仍是摇杆手感参数（LookSensitivity/StickDeadZone/AimAssistStrength），
+        ///   镜像 <c>CharacterInputPack</c> 里全是 InputMap 动作名，**零交集** —— 这张表的词表确实不同。</item>
         /// </list>
         /// </para>
         /// <para>
