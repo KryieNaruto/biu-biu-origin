@@ -390,6 +390,9 @@ public sealed class CharacterSession : IDisposable
     /// <param name="spawn">生成请求（定义槽位 + 位置 + 可选阵营覆盖）。</param>
     public void EnqueueSpawn(in ActorSpawnRequest spawn) => _spawnQueue.Enqueue(spawn);
 
+    /// <summary>当前套用了箭头占位白模的视图数（自检用：灰盒里应等于怪物数）。</summary>
+    public int ArrowBodyViewCount => _viewDirector?.CountAppliedShape(ActorBodyShape.Arrow) ?? 0;
+
     /// <summary>
     /// 一个实体当前的视图号（<c>View.Slot</c>；还没租到视图时为 0 / <c>View</c> 组件不存在）。
     /// <para>诊断与自检用：宿主世界里的「没分到视图的活实体」正是「看不见」的机器可读证据。</para>
@@ -569,6 +572,9 @@ public sealed class CharacterSession : IDisposable
             cullingOriginProvider: () => _cameraProvider.GetCamera()?.GlobalPosition ?? Godot.Vector3.Zero);
         _viewDirector = new ActorViewDirector(views, _viewOptions);
         _viewDirector.Register(_assembly.Visual.VisualSlot, BuildViewStyle(_assembly.Visual));
+        // 怪物/精英的占位白模用箭头（朝向一眼可辨）；人物仍走自己的外观包注册、不受影响。
+        // 注册键 = 定义槽位号，与装配系统写入 ViewAppearance.VisualSlotIndex 的值同源。
+        RegisterEnemyPlaceholderStyles();
 
         _viewQuery = world.Query<Transform3, View>();
         _appearanceQuery = world.Query<View, ViewAppearance>();
@@ -1293,6 +1299,34 @@ public sealed class CharacterSession : IDisposable
             color,
             hasColor,
             1f); // arch-ok: 体型缩放单位值，非玩法数值
+    }
+
+    /// <summary>
+    /// 给「怪物 / 精英」注册箭头占位白模（人物不受影响，仍走自己的外观包注册）。
+    /// <para>
+    /// 注册键 = <see cref="ActorDefinitionRegistry"/> 的槽位号，与装配系统写入
+    /// <c>ViewAppearance.VisualSlotIndex</c> 的值同源；没有注册的外观槽位会回退到默认形状，
+    /// 这里把敌方角色提前占好位，使灰盒里所有怪物一眼可辨朝向。
+    /// </para>
+    /// </summary>
+    private void RegisterEnemyPlaceholderStyles()
+    {
+        if (_viewDirector is null)
+        {
+            return;
+        }
+        for (int slot = 0; slot < _content.Definitions.Count; slot++)
+        {
+            ActorDefinition? definition = _content.Definitions.Get(slot);
+            if (definition is null)
+            {
+                continue;
+            }
+            if (definition.Kind == ActorKind.Monster || definition.Kind == ActorKind.Elite)
+            {
+                _viewDirector.Register(slot, ActorViewStyle.Default(ActorBodyShape.Arrow));
+            }
+        }
     }
 
     /// <summary>
