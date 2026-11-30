@@ -1184,7 +1184,7 @@ public sealed partial class DungeonDebugScene : Node3D
 			pipeline,
 			flush,
 			dispatchEvents: DispatchEvents,
-			syncViews: alpha =>
+			syncViews: (alpha, stepAdvanced) =>
 			{
 				// VisualBridge.RentMissing 目前用 ForEach<Entity, View>（同 LifetimeSystem 的 bug，已上报）。
 				// 关掉它时仍然推变换，保证「数据 → 节点」这条路是通的、且能出截图。
@@ -1195,7 +1195,7 @@ public sealed partial class DungeonDebugScene : Node3D
 					visualBridge.ReapDead(_world!);
 				}
 				visualBridge?.RentMissing(_actorQuery);
-				transformBridge.Push(alpha);
+				transformBridge.Push(alpha, stepAdvanced);
 			},
 			worldOptions.FixedHz,
 			worldOptions.MaxFixedStepsPerFrame);

@@ -69,7 +69,7 @@ public sealed class FixedFramePipeline
     private readonly SystemPipeline _systems;
     private readonly CommandFlushSystem _flush;
     private readonly Action _dispatchEvents;
-    private readonly Action<float> _syncViews;
+    private readonly Action<float, bool> _syncViews;
 
     private readonly double _fixedDt;
     private readonly int _maxStepsPerFrame;
@@ -87,7 +87,7 @@ public sealed class FixedFramePipeline
     /// <param name="systems">已 <c>Build</c> 过的系统管线（本类不再排序）。</param>
     /// <param name="flush">唯一结构化提交点。</param>
     /// <param name="dispatchEvents">帧末事件派发（由宿主注入，避免本类依赖事件总线实现）。</param>
-    /// <param name="syncViews">视图桥（参数是插值 alpha）。</param>
+    /// <param name="syncViews">视图桥（参数：插值 alpha、本帧是否至少执行过一个固定步）。</param>
     /// <param name="fixedHz">固定步长频率。</param>
     /// <param name="maxStepsPerFrame">单帧最大补步数。</param>
     public FixedFramePipeline(
@@ -95,7 +95,7 @@ public sealed class FixedFramePipeline
         SystemPipeline systems,
         CommandFlushSystem flush,
         Action dispatchEvents,
-        Action<float> syncViews,
+        Action<float, bool> syncViews,
         int fixedHz,
         int maxStepsPerFrame)
     {
@@ -234,7 +234,7 @@ public sealed class FixedFramePipeline
         dispatchMs = ElapsedMs(t5, t6);
 
         // ⑦ 视图桥：写引擎节点（Transform / 生命周期）。
-        _syncViews(_alpha);
+        _syncViews(_alpha, steps > 0);
         long t7 = System.Diagnostics.Stopwatch.GetTimestamp();
         viewMs = ElapsedMs(t6, t7);
 

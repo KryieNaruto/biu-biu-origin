@@ -112,7 +112,8 @@ public sealed class TransformBridge : ISpanAction<Transform3, View>
     /// 它保证将来即使视图脚本回调了什么东西，也不会在遍历中触发结构化变更。
     /// </para>
     /// </summary>
-    public void Push(float alpha)
+    /// <param name="stepAdvanced">本渲染帧是否至少执行过一个固定步（透传给视图池的插值样本推进）。</param>
+    public void Push(float alpha, bool stepAdvanced)
     {
         _count = 0;
 
@@ -152,7 +153,7 @@ public sealed class TransformBridge : ISpanAction<Transform3, View>
             Quaternion gq = new Quaternion(r.X, r.Y, r.Z, r.W);
 
             // 缩放只在租借时写一次（它不随每帧变化），这里只写位置与旋转。
-            _views.SyncTransform(viewId, in gv, in gq, alpha, interpolate);
+            _views.SyncTransform(viewId, in gv, in gq, alpha, interpolate, stepAdvanced);
             _views.SetVisible(viewId, true);
             synced++;
         }
