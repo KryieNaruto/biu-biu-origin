@@ -132,7 +132,7 @@ public partial class DungeonMap2DView : Node2D
     // 所以不走配色表；同时登记为资源默认值，可被场景覆盖。
     /// <summary>地图区域底色（画在格子之前，让墙色/地面色有稳定的对照背景）。</summary>
     [Export]
-    public Color MapBackgroundColor { get; set; } = new Color(0.04f, 0.045f, 0.06f); // arch-ok: 调试视图默认底色
+    public Color MapBackgroundColor { get; set; } = new Color(0f, 0f, 0f); // arch-ok: 调试视图默认底色
 
     /// <summary>墙体颜色（整格填满，让一圈墙看起来是连续的实心带）。</summary>
     [Export]
@@ -209,6 +209,34 @@ public partial class DungeonMap2DView : Node2D
                 for (int x = 0; x < _map.Width; x++)
                 {
                     if (_map.KindAt(x, z) == DungeonCellKind.Wall)
+                    {
+                        count++;
+                    }
+                }
+            }
+            return count;
+        }
+    }
+
+    /// <summary>
+    /// 地图里「贴着房间的一圈墙」的格数；没有地图时为 0。
+    /// <para>只统计八邻域里至少有一格是房间地面的墙格（口径同 <see cref="IsWallRing"/>），
+    /// 画布深处的填充墙不计入。</para>
+    /// </summary>
+    public int WallRingCellCount
+    {
+        get
+        {
+            if (!_hasMap)
+            {
+                return 0;
+            }
+            int count = 0;
+            for (int z = 0; z < _map.Height; z++)
+            {
+                for (int x = 0; x < _map.Width; x++)
+                {
+                    if (_map.KindAt(x, z) == DungeonCellKind.Wall && IsWallRing(x, z))
                     {
                         count++;
                     }
@@ -527,6 +555,11 @@ public partial class DungeonMap2DView : Node2D
                 Color color = ColorFor(kind, x, z);
                 if (kind == DungeonCellKind.Wall)
                 {
+                    if (!IsWallRing(x, z))
+                    {
+                        // 画布深填充：不是贴着房间的那一圈墙，不画，露出纯黑底色。
+                        continue;
+                    }
                     // 墙格填满整格（不留 cell-1 缝隙），一圈墙才是连续的实心带；再内嵌一圈亮边描出墙沿。
                     var wallRect = new Rect2(x * cell, z * cell, cell, cell);
                     DrawRect(wallRect, WallColor);
@@ -565,6 +598,31 @@ public partial class DungeonMap2DView : Node2D
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// 该墙格是否属于「贴着房间的一圈墙」：八邻域里至少有一格是房间地面
+    /// （DungeonCellKind.Floor 且 RoomAt >= 0）。画布深处的填充墙不算。
+    /// </summary>
+    private bool IsWallRing(int x, int z)
+    {
+        for (int dz = -1; dz <= 1; dz++)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dz == 0)
+                {
+                    continue;
+                }
+                int nx = x + dx;
+                int nz = z + dz;
+                if (_map.KindAt(nx, nz) == DungeonCellKind.Floor && _map.RoomAt(nx, nz) >= 0)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void DrawRoute()
