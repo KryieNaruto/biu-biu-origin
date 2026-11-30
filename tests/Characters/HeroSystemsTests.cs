@@ -1033,5 +1033,57 @@ namespace BiuBiuOrigin.Tests.Characters
                 Assert.AreEqual(1, cast.RejectCount, "被拒绝的次数必须被计数（宿主日志用）");
             }
         }
+
+        /// <summary>故意无视冷却的桩技能：用来证明冷却门控在系统层，而不是靠技能自觉。</summary>
+        private sealed class AlwaysCastableSkill : ISkill
+        {
+            public int Casts { get; private set; }
+            public int Id => 7777;
+            public string DefId => "always_castable";
+            public SkillSlot DefaultSlot => SkillSlot.Signature;
+            public float CooldownSeconds => 2f;
+            public float ManaCost => 0f;
+            public bool CanCast(in SkillContext ctx) => true;
+            public SkillCastResult Cast(in SkillContext ctx) { Casts++; return SkillCastResult.Ok(); }
+            public void Tick(float deltaTime, in SkillContext ctx) { _ = deltaTime; _ = ctx; }
+        }
+
+        [TestMethod]
+        public void Fire_PlaceholderSkill_OnCooldown_IsRejectedBySystem()
+        {
+            // 技能自己 CanCast 恒 true 也不能绕过槽位冷却 —— 这正是 R 在冷却中能再放一次、
+            // StartCooldown 把倒计时重置的根因（T47）。门控必须在 SkillCastSystem 里。
+            using (HeroSandbox box = new HeroSandbox())
+            {
+                Entity hero = box.SpawnHero(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
+
+                var sink = new RecordingCommandSink();
+                var skillContext = new TestSkillContext(sink, new Game.Core.Randomness.DeterministicRandom(23)) { World = box.World };
+
+                var skill = new AlwaysCastableSkill();
+                SkillLoadout kit = SkillLoadout.FromSkills("probe_kit_always", new ISkill[] { skill });
+                box.Content.Loadouts.Register(kit);
+                box.World.Set(hero, new SkillState
+                {
+                    LoadoutSlot = box.Content.Loadouts.SlotOf("probe_kit_always"),
+                    RequestedSlot = SkillSlot.None,
+                });
+
+                var hold = new HoldPrimaryButtonSystem { PressedMask = InputIntent.MaskOf(SkillSlot.Signature) };
+                var cast = new SkillCastSystem(box.Content.Loadouts, skillContext);
+                box.Pipeline.Add(hold, 0);
+                box.Pipeline.Add(cast, 1);
+                box.Pipeline.Build();
+
+                box.Pipeline.Execute(Dt);   // 第一帧：技能自己说能放 → 真的放一次
+                Assert.AreEqual(1, skill.Casts, "第一帧必须真的放出一次");
+
+                box.Pipeline.Execute(Dt);   // 第二帧：槽位在冷却中，即使 CanCast 恒 true 也必须被拒
+                Assert.AreEqual(1, skill.Casts, "冷却中技能不得再放一次（否则倒计时被重置）");
+                Assert.AreEqual(SkillCastFailure.Cooldown, box.World.Get<SkillState>(hero).LastFailure,
+                    "被系统拒绝时失败原因必须写回组件");
+                Assert.AreEqual(1, cast.RejectCount, "系统层的冷却门控必须计一次拒绝");
+            }
+        }
     }
 }

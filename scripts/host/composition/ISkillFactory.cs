@@ -104,7 +104,9 @@ public sealed class NullSkill : ISkill
     public SkillSlot DefaultSlot { get; }
 
     /// <inheritdoc />
-    public bool CanCast(in SkillContext context) => true;
+    // 占位技能也受槽位冷却约束：CanCast 必须如实反映上下文里的冷却状态，
+    // 否则「冷却中」会被 SkillCastSystem 之外的调用方当成可施放。
+    public bool CanCast(in SkillContext context) => context.IsOffCooldown;
 
     /// <inheritdoc />
     public SkillCastResult Cast(in SkillContext context) => SkillCastResult.Ok();

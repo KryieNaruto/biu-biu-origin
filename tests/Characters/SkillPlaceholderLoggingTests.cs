@@ -115,6 +115,22 @@ namespace BiuBiuOrigin.Tests.Characters
                 "Build 的 skipped 现在只表示「行没能进技能包」；占位行进了包，不应出现在这里。");
         }
 
+        [TestMethod]
+        public void NullSkill_OnCooldown_IsRejected()
+        {
+            var skill = new NullSkill(1201, string.Empty, 2f, 0f, SkillSlot.WeaponSwap);
+
+            var ready = new SkillContext(1, TeamId.Player, ActorKind.Player, SkillSlot.WeaponSwap,
+                System.Numerics.Vector3.UnitZ, System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero,
+                0f, 100f, null!);
+            Assert.IsTrue(skill.CanCast(in ready), "冷却就绪时占位技能应可施放（用于 HUD 倒计时）");
+
+            var cooling = new SkillContext(1, TeamId.Player, ActorKind.Player, SkillSlot.WeaponSwap,
+                System.Numerics.Vector3.UnitZ, System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero,
+                1.5f, 100f, null!);
+            Assert.IsFalse(skill.CanCast(in cooling), "冷却中占位技能必须被拦住（否则 R 会重置倒计时）");
+        }
+
         private static CharacterSkillSpec Row(int skillId, string kind, int slot) =>
             new(skillId, kind, WeaponId: string.Empty, ProjectileId: string.Empty,
                 CooldownSeconds: 0f, ManaCost: 0f, Slot: slot);

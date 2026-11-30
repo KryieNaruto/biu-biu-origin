@@ -76,6 +76,13 @@ public interface IWeaponStatsSource
 {
     /// <summary>取某个角色定义槽位对应的初始武器数值；没配武器返回 <c>false</c>。</summary>
     bool TryResolve(int definitionSlot, out WeaponStats stats);
+
+    /// <summary>
+    /// 取该角色定义当前武器的 combat 契约槽位（写进 <see cref="WeaponState.ContractSlot"/>）。
+    /// <para>默认返回 <see cref="WeaponState.NoContractSlot"/>：测试桩/无内容源不需要编址；
+    /// 生产实现必须给出真实槽位，否则武器触发门控查不到契约（按住左键不连发）。</para>
+    /// </summary>
+    int ContractSlotOf(int definitionSlot) => WeaponState.NoContractSlot;
 }
 
 /// <summary>
@@ -484,10 +491,15 @@ public sealed class ActorAssemblySystem : SystemBase
 
         if (hasWeapon)
         {
+            // ★ ContractSlot 是 WeaponTriggerSystem 查武器契约的唯一地址；这里必须写真实槽位，
+            //   否则门控永远拿不到契约 → 只认按下边沿，按住不连发（T47）。
+            int contractSlot = _weapons is not null
+                ? _weapons.ContractSlotOf(request.DefinitionSlot)
+                : WeaponState.NoContractSlot;
             // 武器的运行时状态（冷却/弹药）与枪口参数（偏移/散布）各归其组件。
             init.Weapon = new WeaponState
             {
-                ContractSlot = WeaponState.NoContractSlot,
+                ContractSlot = contractSlot,
                 AmmoCurrent = 0,
                 AmmoMax = WeaponState.AmmoUnlimited,
                 CooldownRemaining = 0f,

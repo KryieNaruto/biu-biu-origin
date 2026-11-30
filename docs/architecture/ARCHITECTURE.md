@@ -1,7 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v78  最后更新: 2026-11-30（**§45 技能属性表按实体号查（Shift 冲刺真正可放）+ 灰盒技能链探针 T46**：`SessionSkillContext` 原来用 `new Entity(id, 0)` 查完整句柄字典，generation=0 永远 miss → `DashSkill` 读不到 `DashDuration`、`CanCast` 恒假，按 Shift 永不冲刺（这就是上一轮修好顺序后灰盒仍「无反应」的原因）。`StatSnapshotTable` 新增按 `Entity.Index` 的旁路表与 `ViewOfActorId`，技能上下文改用它。新增 headless `--skill-probe`（真实 `InputEventKey` Shift/R/Q → HUD 快照）：`dashMoved=1.72 dashStateSeen=True slot1[remain=0.22 LSHIFT] slot4[remain=11.35 R] ok=True`（剩余秒数直接来自 Excel 1.2s / 12s）。build 0/0、test 637/637、守卫 errors=0）
-> 上一版: v77  最后更新: 2026-11-30（**§44 Shift 冲刺在真实管线里位移恒 0 T45**：`DashSystem` 在真实装配里注册在 `MovementSystem` 之后，冲刺速度写晚一步、下一步又被 `MoveAimSystem` 覆盖 → 按 Shift 纹丝不动；单测因手工按「Dash 先于 Movement」建管线而一直绿。改为类上声明 `[UpdateAfter(MoveAimSystem)]` + `[UpdateBefore(MovementSystem)]` 由特性保证顺序；回归测试改成真实顺序（MoveAim → Movement → Dash），撤掉特性时该用例红（`moved=0`），加回即绿。build 0/0、test 637/637、守卫 errors=0）
+> 状态: v79  最后更新: 2026-11-30（**§46 输入/技能链路四缺陷 T47**：`WeaponState.ContractSlot` 全仓无赋值 → 武器门控查不到契约，按住左键只发一发；`ManaRegenPerSec` 无读取方 → 冲刺约 10 次后法力耗尽、永久放不出；`NullSkill.CanCast` 恒 true 且系统不校验槽位冷却 → R 冷却中可再放并把 12s 倒计时重置；Q/F 占位行冷却为 0 → 按下无倒计时。修：装配期写真实契约槽位、新增 `ManaRegenSystem`、`SkillCastSystem` 通用冷却门控、Q/F 数据冷却改 1s。`--click-probe` `maxPlayerBullets=1→2 fireRequestedSeen=False→True`；`--skill-probe` `slot3/5 remain 0.00→0.35/0.68`、`rRemain2 11.85→11.52`、`manaRegen 0.00→1.20`；build 0/0、test 649/649、守卫 errors=0）
+> 上一版: v78  最后更新: 2026-11-30（**§45 技能属性表按实体号查（Shift 冲刺真正可放）+ 灰盒技能链探针 T46**：`SessionSkillContext` 原来用 `new Entity(id, 0)` 查完整句柄字典，generation=0 永远 miss → `DashSkill` 读不到 `DashDuration`、`CanCast` 恒假，按 Shift 永不冲刺（这就是上一轮修好顺序后灰盒仍「无反应」的原因）。`StatSnapshotTable` 新增按 `Entity.Index` 的旁路表与 `ViewOfActorId`，技能上下文改用它。新增 headless `--skill-probe`（真实 `InputEventKey` Shift/R/Q → HUD 快照）：`dashMoved=1.72 dashStateSeen=True slot1[remain=0.22 LSHIFT] slot4[remain=11.35 R] ok=True`（剩余秒数直接来自 Excel 1.2s / 12s）。build 0/0、test 637/637、守卫 errors=0）
 > 上一版: v76  最后更新: 2026-11-30（**§43 按住按武器类型连续触发 T44**：玩家按住左键时按武器的 `Trigger` 持续触发 —— `Semi` 按住按 FireInterval 重复开火（不再要求点按）、`Auto` 不变、`Charge` 蓄满自动释放且继续按住自动重新蓄力；`Trigger` 仍保留为武器类型标签。数据表保持原样（`pistol_101`/`revolver_103` 回到 `Semi`）。build 0/0、test 637/637、守卫 errors=0、`--click-probe` / `--ghost-probe` 绿）
 > 上一版: v75  最后更新: 2026-11-30（**§6.8 战斗事件契约收口 T36**：新增 `ActorAttacked` 事件（`SkillCastSystem` 成功施放时发出，含近战）与 `CombatFeedbackDirector` 订阅骨架（命中/伤害/击杀/攻击四类）；`CharacterSession` 注入 `AppEvents` 并在 `CommandFlush` 之后派发；订阅方用 `Commands.PendingCount == 0` 自检时序。headless `[Feedback] hit=1 damage=1 attacked=21 afterFlush=True`；build 0/0、test 635/635、守卫 errors=0）
 > 上一版: v74  最后更新: 2026-11-30（**§42 视图插值语义修正 T43**：`ViewRegistry.SyncTransform` 每个渲染帧都把插值起点覆写成当前位置，59Hz 屏 / 60Hz 逻辑下出现「冻一帧再跳两格」的断续残影，把快速子弹的拖尾放大。改为只在**固定步真正执行过**的渲染帧推进 `From/To` 两个样本（`FixedFramePipeline` 把 `steps > 0` 透传给视图桥），首帧 `NeedsSnap` 语义保留。新增 headless `--smooth-probe`：修前 `minStep=0.0000 maxStep=0.8333 ratio=0.00 ok=False`，修后 `minStep=0.2083 maxStep=0.3472 ratio=0.60 ok=True`；build 0/0、test 635/635、守卫 errors=0、`--ghost-probe` 回归绿）
@@ -2622,6 +2622,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v79 | **T47 输入/技能链路四缺陷：长按左键不连发、Shift 只生效一次、Q/F 无倒计时、R 冷却可重置** | ① `WeaponState.ContractSlot` 初始化后全仓无任何赋值点，`WeaponTriggerSystem` 查不到契约 → 只认按下边沿；`IWeaponStatsSource.ContractSlotOf`（默认 -1，生产实现按 `CombatWeaponId` 查 `ContentIndex`）+ 装配期写入。② `ManaRegenPerSec` 无人读取（死数据列），法力只扣不回 → 新增 `ManaRegenSystem`（FixedUpdate，夹 Mana.Max，无条件注册并登记 `AlwaysOnSystems`）。③ Q/F 的 Excel 冷却为 0 → HUD 无倒计时；xlsx + `CharacterContentSet` 镜像 + `fill_core_roster.py` 三处同步改 1.0s。④ `NullSkill.CanCast` 恒 true + `SkillCastSystem` 不校验槽位冷却 → 通用冷却门控 + `NullSkill` 预检。**A/B 证据**：`--click-probe` 修复前 `maxPlayerBullets=1 fireRequestedSeen=False ok=False` → 后 `2/True/ok=True`；`--skill-probe` 修复前 `slot3/slot5 remain=0.00`、`rRejected=False rRemain2=11.85`、`manaRegen=0.00 ok=False` → 后 `0.35/0.68`、`True/11.52`、`1.20 ok=True`。build 0/0、test **649/649**（新增 3 例）、守卫 errors=0。 | `scripts/actor/ActorAssemblySystem.cs`、`scripts/actor/ManaRegenSystem.cs`（新建）、`scripts/host/CharacterSession.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/host/composition/ISkillFactory.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/data/CharacterContentSet.cs`、`data/excel/characters.xlsx`、`tools/data_pipeline/fill_core_roster.py`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Characters/HeroSystemsTests.cs`、`tests/Characters/SkillPlaceholderLoggingTests.cs`、`tests/Characters/ManaRegenSystemTests.cs`（新建）、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v77 | **T38 AI 移动：目标落成组件，移动只读（§6.10）** | AI 被拆成感知/目标/移动三层，决策与执行不同系统。① 新增 `AiTarget` 组件（`Target` + `MemoryRemaining`，`Entity.None` = 无目标），随 `Capability.IntentDriven` 装配；唯一写入口是 `ActorIntentSystem`（意图采集出口），数据来自 `AiIntentSource.TryGetTargetState`；目标丢失写 `Entity.None` 而不是移除组件（值写，零迁移）。② 新增 `AiLocomotionSystem`（`scripts/actor/`，`move_standard` 模块，`[UpdateBefore(MoveAimSystem)]`）：远则接近、近则后退（径向强度 `clamp((dist-preferred)/dist,-1,1)`，无新增数值常量）、`SeparationRadius` 内群体分离（每帧预收集一次 AI 位置表，非 O(n²) 世界重扫）；与玩家共用 `MoveIntent → MoveAim → Movement → TileCollision` 同一条链，区别只在写入口。③ `StatId` 追加 `PreferredRange`（0 = 贴脸）/`SeparationRadius`（0 = 关闭）；`CharacterSession` 在 `Move` 模块注册；`CombatPipelinePlan.NonCombatSystems` 登记（反向断言）。**验证**：build 0/0、test **646/646**（新增 3 例：AiTarget 由意图采集写入并过期清零 / 15 秒追击到 `PreferredRange±10%` 且全程不进墙格 / 分离把重叠 AI 推开）、守卫 `errors=0`。**数据现状**：数值包尚未配置 `PreferredRange`/`SeparationRadius`，默认 0，内容任务补值即生效。**v1 上限**：直线追击 + 撞墙滑行，寻路等实测贴墙卡死再上。 | `scripts/actor/AiLocomotionSystem.cs`（新建）、`scripts/actor/ActorComponents.cs`、`scripts/actor/AiIntentSource.cs`、`scripts/actor/ActorIntentSystem.cs`、`scripts/combat/Factory/CapabilitySets.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/core/StatId.cs`、`scripts/host/CharacterSession.cs`、`tests/Actor/AiLocomotionTests.cs`（新建）、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v76 | **T37 伤害管线：暴击快照 + 类型抗性 + 护甲（§6.9）** | ① 新增 `scripts/combat/DamageModifiers.cs`：`DamageContext` + `IDamageModifier` + 三个默认修正（`CritSnapshotModifier` 100 / `ResistanceModifier` 200 / `ArmorModifier` 300），`DamageResolutionSystem` 构造期按 `Order` 排序、结算期零分配遍历。② **修正一处与设计文档不符的现状**：`finalDamage` 并非死变量——开火时已经把暴击倍率乘进 `DamageProfile.Amount`；本轮把「相乘」移到命中结算（开火只掷骰 + 快照 `Critical/CriticalMultiplier`，`HitRecord` 增带倍率字段），否则与新管线叠加就是双算。③ 子弹 `DamageType` 继承收口：`FireProjectileSkill` 读 `contract.DamageType`；`ContentSpawner.TrySpawnProjectile` 新增必填 `damageType`；`EcsObjectFactory.TrySpawnDeath` 把链上一段 `DamageProfile.Type` 透传给派生子弹（分裂不改类型）。`SpawnDirectorSystem` 的 0 伤害冒烟子弹保持 Kinetic（不参与结算）。④ `StatId` 追加 `ResistKinetic/ResistEnergy/ResistFire`（三档都生效、含 Kinetic；0 = 无抗性、负值 = 易伤、>=1 免疫）与 `CorpseDelay`（>0 才在致死时写 `Lifespan`，复用 T35 唯一回收链；0/未配置 = 不自动回收，行为与旧版一致）。⑤ `TransientReclaimSystem` 只对「伤害致死且寿命未走完」的尸体跳过，子弹/特效死亡仍当帧回收。**数据现状**：数值包尚未配置 `Resist*`/`CorpseDelay`，默认 0（无抗性/不自动回收），内容任务补表值即生效。 | `scripts/combat/DamageModifiers.cs`（新建）、`scripts/combat/DamageResolutionSystem.cs`、`scripts/combat/CombatComponents.cs`、`scripts/combat/Components/DamageComponents.cs`、`scripts/combat/HitDetectionSystem.cs`、`scripts/combat/TransientReclaimSystem.cs`、`scripts/combat/Factory/{ContentSpawner,EcsObjectFactory}.cs`、`scripts/combat/ProjectileMotionSystem.cs`、`scripts/core/StatId.cs`、`scripts/skill/FireProjectileSkill.cs`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v75 | **T36 战斗事件契约收口：`ActorAttacked` + `CombatFeedbackDirector`** | 战斗层与表现层之间的第二条通道（帧末事件）接通。① `CoreEvents` 新增 `ActorAttacked(Source, Slot)`；`HostEventSink`/`AppEvents`/`HostEventQueue` 端到端补齐，`Dispatch` 在既有事件相对顺序不变的前提下追加派发；② `SkillCastSystem` 增加可选 `HostEventSink`，**成功施放（含 `SkillCastResult.Melee`）**时发一次攻击事件；③ 新增 `CombatFeedbackDirector`（`scripts/host/view/`，纯 C#）：订阅命中/伤害/击杀/攻击四类事件并计数，用 `() => world.Commands.PendingCount` 判定派发是否发生在 Flush 之后；④ `CharacterSession` 构造器新增可选 `appEvents`，注入后 `DispatchEvents()` 真正派发，并在 Dispose 退订；三处场景构造点（正式场景/训练房/地牢调试）接入。**验证**：build 0/0、test **635/635**、守卫 errors=0；headless 训练房 `[Feedback] hit=1 damage=1 killed=0 attacked=21 afterFlush=True`。**如实登记**：同次运行里训练房 `--walk` 自身 `FAIL shots=0`，在基线 `e3e9278` 上完全相同（A/B 复现），属既有环境/探针问题，与本任务无关。 | `scripts/core/Events/CoreEvents.cs`、`scripts/actor/HostEventSink.cs`、`scripts/host/AppEvents.cs`、`scripts/host/HostEventQueue.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/host/view/CombatFeedbackDirector.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Combat/CombatChainRig.cs`、`tests/Combat/MonsterHurtChainTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -7714,3 +7715,45 @@ T28 的 10/10 是临时恢复场景跑出来的。
 
 - Q / R / F 仍由 `NullSkill` 占槽：按 R 会起 Excel 配的 12s 冷却但无效果。若希望它们显示为「空槽」，只需在 `RefreshHud` 的 `hasSkill` 里排除 `NullSkill`（本轮未做，等口径确认）。
 - `--skill-probe` 与其它探针一样以日志 `ok=True/False` 判定，不改进程退出码。
+
+
+## 46. 输入/技能链路四缺陷：长按不连发、Shift 只生效一次、Q/F 无倒计时、R 冷却可重置（2026-11-30 落地，T47）
+
+### 46.1 一句话
+
+灰盒人验报的四条现象是四个独立断点：① `WeaponState.ContractSlot` 初始化后**全仓没有任何赋值点**（恒为 `NoContractSlot`），`WeaponTriggerSystem` 查不到武器契约 → 只认按下边沿，按住左键不连发；② 数值列 `ManaRegenPerSec` **没有任何读取方**，法力只扣不回 → 冲刺约 10 次（80/8）后永久放不出；③ Q/F 是 `Kind=data` 占位且 Excel 冷却为 0 → 按下虽成功但无任何可见倒计时；④ `NullSkill.CanCast` 恒 `true`，且 `SkillCastSystem` 自己不校验槽位冷却 → R 冷却中再按会再施放一次并把 12s 倒计时重置。
+
+### 46.2 修法
+
+| 文件 | 改动 |
+|---|---|
+| `scripts/actor/ActorAssemblySystem.cs` | `IWeaponStatsSource` 新增默认方法 `ContractSlotOf(definitionSlot)`；`BuildInit` 把返回值写进 `WeaponState.ContractSlot`（默认 `NoContractSlot`，生产实现给真实槽位） |
+| `scripts/host/CharacterSession.cs` | `ContentWeaponStatsSource` 接收 `ContentIndex`，按 `CharacterWeaponSpec.CombatWeaponId → ContentIndex.WeaponSlotOf` 解析槽位；无条件注册 `ManaRegenSystem` |
+| `scripts/actor/ManaRegenSystem.cs`（新建） | `FixedUpdate`，`Query<Mana>`，按 `StatId.ManaRegenPerSec` 每步回复并夹到 `Mana.Max`；不挂模块（regen=0 时纯空转） |
+| `scripts/skill/SkillCastSystem.cs` | 构造 `SkillContext` 前加**通用冷却门控**：`loadout.CooldownRemaining(requested) > 0` → `LastFailure=Cooldown` + `RejectCount++` |
+| `scripts/host/composition/ISkillFactory.cs` | `NullSkill.CanCast` 由恒 `true` 改为 `context.IsOffCooldown` |
+| `scripts/combat/CombatPipelinePlan.cs` | `AlwaysOnSystems` 登记 `ManaRegenSystem`（反向断言要求） |
+| `data/excel/characters.xlsx` + `CharacterContentSet.cs` + `fill_core_roster.py` | Q/F 占位行冷却 `0 → 1.0s`（数据真源 + C# 镜像 + 生成器三处同步；HUD 才有可见倒计时） |
+| `scripts/host/debug/TrainingRoomScene.cs` | `--click-probe` 改固定 1/60 并断言 `maxPlayerBullets>=2 && fireRequestedSeen`；`--skill-probe` 扩到 150 帧：第二次冲刺、R 冷却中再按（`rRejected` + 剩余秒数递减）、Q/F 倒计时、法力回复窗口 |
+
+### 46.3 验证（A/B）
+
+`--click-probe`（GreyboxArena，headless）：
+- 修复前：`done bullets=2 bulletViews=2 casts=4 maxPlayerBullets=1 fireRequestedSeen=False ok=False`
+- 修复后：`done bullets=3 bulletViews=3 casts=5 maxPlayerBullets=2 fireRequestedSeen=True ok=True`
+
+（`casts` 是全局计数、含怪物，所以判据用**玩家子弹峰值**与门控位 `FireRequested`；修复前按住 0.5s 只出 1 发。）
+
+`--skill-probe`：
+- 修复前：`dashMoved=1.72 dashMoved2=1.91 slot3[remain=0.00] slot5[remain=0.00] rRejected=False rRemain1=11.85 rRemain2=11.85 manaRegen=0.00 ok=False`
+- 修复后：`dashMoved=1.72 dashMoved2=1.91 slot3[remain=0.35] slot5[remain=0.68] rRejected=True rRemain1=11.85 rRemain2=11.52 manaRegen=1.20 ok=True`
+
+（`rRemain2 == rRemain1` 是「R 被重置到 12s 后再走 10 帧」的指纹；修复后按 1/60 递减为 11.52。Q/F 的 0.35/0.68 秒来自 Excel 新写的 1.0s。）
+
+`dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **649/649**（新增 3 例：系统层冷却门控 / `NullSkill` 冷却预检 / 法力回复封顶）；架构守卫 `errors=0`（50 条既有 GS005 warning）。
+
+### 46.4 已知边界
+
+- `--skill-probe` 只冲两次；「冲刺放十次后失效」的根因证据是 `manaRegen=0.00 → 1.20`（修复前该列无人读取），不是靠跑十次去复现。
+- Q/F 的 1.0s 是占位值，位于 Excel；以后做成真技能时按设计改表即可，代码 0 行。
+- `NullSkill` 仍占槽（HUD 显示图标与倒计时）；是否显示成空槽仍是 §45.4 那条单独口径。
