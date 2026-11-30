@@ -80,6 +80,12 @@ public sealed partial class DungeonGameScene : Node3D
     private Label? _info;
     private DebugOverlayPanel? _debugPanel;
 
+    /// <summary>自由漫游相机开关控制器（相机或会话缺失时为 null）。</summary>
+    private DebugFreeCameraController? _freeCameraController;
+
+    /// <summary>启动时的相机设置（0 键重置目标）。</summary>
+    private CameraRigSettings _initialCameraSettings;
+
     /// <summary>当前检出的 git 短提交号（创建面板时解析一次，供面板对照版本）。</summary>
     private string _gitCommit = "unknown";
 
@@ -205,6 +211,12 @@ public sealed partial class DungeonGameScene : Node3D
             enableCamera: true,
             combatContent: combat.Set);
 
+        // 记下启动时的相机设置：debug 调参键「0」要能一键回到这里。
+        if (_session.CameraSettings is CameraRigSettings initialCamera)
+        {
+            _initialCameraSettings = initialCamera;
+        }
+
         _view = new TileBatchView(_world, _tilesRoot, DungeonOptions.TileSizeMetersDefault);
 
         _info = new Label { Name = "MapInfo" };
@@ -224,11 +236,35 @@ public sealed partial class DungeonGameScene : Node3D
         _debugPanel = new DebugOverlayPanel { Name = "DebugOverlay" };
         AddChild(_debugPanel);
         GD.Print("[DebugPanel] attached git=", _gitCommit);
+
+        if (_camera is not null && _session is not null)
+        {
+            _freeCameraController = new DebugFreeCameraController(_camera, _session, new DebugCameraOptions());
+            _debugPanel.FreeCameraToggled += () =>
+            {
+                _freeCameraController?.Toggle();
+                _debugPanel?.SetFreeCameraActive(_freeCameraController?.IsActive ?? false);
+            };
+        }
     }
 
     /// <inheritdoc />
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (@event is InputEventMouseMotion motion && _freeCameraController is { IsActive: true })
+        {
+            _freeCameraController.ReceiveMouseLook(motion.Relative);
+            GetViewport().SetInputAsHandled();
+        }
+
+        if (@event is InputEventKey { Pressed: true, Echo: false } debugKey
+            && _session is not null
+            && DebugCameraKeys.TryHandle(debugKey, _session, _initialCameraSettings, _debugPanel))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         if (@event is InputEventKey { Pressed: true, Echo: false } key)
         {
             if (key.Keycode == Key.R)
@@ -253,6 +289,9 @@ public sealed partial class DungeonGameScene : Node3D
 
         // ① 一帧 ECS：CharacterSession 内部跑完整七阶段管线（含命令提交、视图桥、相机、准星、HUD）。
         _session.Tick((float)delta);
+
+        // ①b 自由相机（启用时接管相机；未启用空操作）。
+        _freeCameraController?.Tick((float)delta);
 
         // ② 地图视图**必须在 Tick 之后**同步：地图实体是在 Tick 内的帧末命令提交里才落地的。
         _view.Sync(_spawn.Version);
@@ -420,7 +459,13 @@ public sealed partial class DungeonGameScene : Node3D
             + " viewCells=" + _view.LastCellCount
             + " buckets=" + _view.LastBucketCount
             + " blocked=" + _collision.BlockedCount
-            + " " + _view.Describe());
+            + " " + _view.Describe()
+            + " ortho=" + (_session.CameraSettings?.OrthoHeight.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) ?? "n/a")
+            + " pitch=" + (_session.CameraSettings?.PitchDegrees.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) ?? "n/a")
+            + " yaw=" + (_session.CameraSettings?.YawDegrees.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) ?? "n/a")
+            + " distance=" + (_session.CameraSettings?.Distance.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) ?? "n/a")
+            + " freeCam=" + (_freeCameraController?.IsActive == true ? "on" : "off")
+            + " state=" + (_freeCameraController?.State.ToString() ?? "Inactive"));
 
         if (_view.LastCellCount != _spawn.SpawnedCount)
         {
@@ -461,7 +506,9 @@ public sealed partial class DungeonGameScene : Node3D
         Godot.Vector3 rot = _camera.GlobalRotationDegrees;
         _debugPanel?.Refresh(
             (float)Engine.GetFramesPerSecond(), rot.X, rot.Y,
-            _session?.CastCount ?? 0, CountProjectileEntities(), _gitCommit);
+            _session?.CastCount ?? 0, CountProjectileEntities(), _gitCommit,
+            _session?.CameraSettings?.OrthoHeight ?? 0f,
+            _session?.CameraSettings?.Distance ?? 0f);
     }
 
     /// <summary>场上带 ProjectileMotion 的实体数（debug 面板/探针用）。</summary>

@@ -296,6 +296,15 @@ public sealed class CharacterSession : IDisposable
     /// <summary>已装配的模块名（日志用：证明"系统是按模块拼上去的"）。</summary>
     public IReadOnlyList<string> ModuleNames => _pipeline?.ModuleNames ?? (IReadOnlyList<string>)Array.Empty<string>();
 
+    /// <summary>当前俯视跟随相机的机身设置（没有跟随相机时为 null）。</summary>
+    public CameraRigSettings? CameraSettings => _cameraRig?.Settings;
+
+    /// <summary>热替换相机机身设置（debug 调参用；没有跟随相机时是空操作）。</summary>
+    public void ApplyCameraSettings(in CameraRigSettings settings)
+    {
+        _cameraRig?.ApplySettings(settings);
+    }
+
     /// <summary>
     /// 把本帧的相机基写进 <see cref="CameraFrame"/> 实体（屏幕基 → 世界方向的唯一数据来源）。
     /// <para>
