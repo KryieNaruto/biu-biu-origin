@@ -176,7 +176,8 @@ public sealed partial class HeroHudPanel : CanvasLayer
     /// <inheritdoc />
     public override void _Ready()
     {
-        // 隐藏系统光标：准星（world-space 环）替代它。headless 下 DisplayServer 会忽略该调用。
+        // 默认不隐藏系统光标（GameViewOptions.HideOsCursor = false）：瞄准位置只由系统指针表示。
+        // 只有显式打开 HideOsCursor（用准星替代指针）时才隐藏。headless 下 DisplayServer 会忽略该调用。
         if (_hideOsCursor && !IsHeadless())
         {
             Input.MouseMode = Input.MouseModeEnum.Hidden;
