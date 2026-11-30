@@ -122,6 +122,7 @@ public sealed class CharacterSession : IDisposable
 
     private DashSystem? _dashSystem;
     private MoveAimSystem? _moveAim;
+    private ScreenMoveIntentSystem? _screenMove;
     private AimAtCursorSystem? _aimAtCursor;
     private FixedFramePipeline? _fixed;
     private TransformBridge? _transformBridge;
@@ -150,6 +151,8 @@ public sealed class CharacterSession : IDisposable
     private CursorAimInputSource? _cursorAim;
 
     private Entity _player = Entity.None;
+    /// <summary>屏幕基 → 世界方向的载体：宿主每帧写一次 <see cref="CameraFrame"/>，<see cref="ScreenMoveIntentSystem"/> 只读。</summary>
+    private readonly Entity _cameraFrame;
     private bool _spawnRequested;
     private HudSnapshot _hud;
     private bool _disposed;
@@ -199,6 +202,8 @@ public sealed class CharacterSession : IDisposable
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _world = world ?? throw new ArgumentNullException(nameof(world));
+        // 屏幕基 → 世界方向的载体：宿主每帧写一次，ScreenMoveIntentSystem 只读。
+        _cameraFrame = _world.Create(new CameraFrame { Valid = 0 });
         _content = content ?? throw new ArgumentNullException(nameof(content));
         _viewOptions = viewOptions ?? new GameViewOptions();
         _assembly = _content.Assemblies.Get(variantId);
@@ -292,68 +297,50 @@ public sealed class CharacterSession : IDisposable
     public IReadOnlyList<string> ModuleNames => _pipeline?.ModuleNames ?? (IReadOnlyList<string>)Array.Empty<string>();
 
     /// <summary>
-    /// 给某个实体接上「WASD / 方向键 → 移动」：意图源读移动轴，这里把屏幕基方向按<b>当前相机</b>旋成世界方向，
-    /// 写进它的 <see cref="MoveIntent"/>。
+    /// 把本帧的相机基写进 <see cref="CameraFrame"/> 实体（屏幕基 → 世界方向的唯一数据来源）。
     /// <para>
-    /// <b>为什么在宿主</b>：输入语义（右/前）→ 世界向量要相机基，相机在宿主层（J4）。系统层只认得世界向量。
+    /// <b>为什么在宿主</b>：相机是引擎对象（J4），只有宿主能读 <c>GlobalBasis</c>；系统层只消费两个世界向量。
     /// </para>
     /// <para>
-    /// <b>为什么每帧覆盖而不是只在有输入时写</b>：没输入时必须写零，否则会「松手后一直往原方向滑到底」。
-    /// 没调过本方法的实体完全不受影响（它的 <c>MoveIntent</c> 由别的来源负责）。
-    /// </para>
-    /// <para>
-    /// <b>与 <see cref="PlayerInputIntentSource"/> 的分工</b>：玩家实体的移动由它自己按 WASD 拼出屏幕基方向，
-    /// 再走 <c>ActorIntentSystem → MoveAimSystem</c>；本方法是「同一个实体的意图已经在 <c>ActorIntent</c> 里，
-    /// 只差世界方向」的补位，供小范围脚本驱动（训练房）使用。
+    /// <b>为什么每帧都写</b>：相机移动/俯角变化都会改变屏幕方向；不写就会「相机转到别处，WASD 还按旧方向走」。
+    /// 没有可用相机（headless 早期）时写 <c>Valid = 0</c>，系统据此本帧不驱动任何实体。
     /// </para>
     /// </summary>
-    /// <param name="entity">要驱动的角色实体（不在世界里 = 空操作）。</param>
-    public void DriveMove(Entity entity)
+    private void WriteCameraFrame()
     {
-        if (entity.Equals(Entity.None) || !_world.Has<ActorIntent>(entity))
+        Camera3D? cam = _cameraProvider.GetCamera();
+        if (cam is null)
         {
+            _world.Set(_cameraFrame, new CameraFrame { Valid = 0 });
             return;
         }
 
-        ActorIntent intent = _world.Get<ActorIntent>(entity);
-        // Q16 → float。1/65536 是定点表示的还原系数（不是玩法数值）。
-        const float FixedToFloat = 1f / 65536f; // arch-ok: Q16 定点还原系数
-        float x = intent.MoveX * FixedToFloat;
-        float y = intent.MoveY * FixedToFloat;
+        // 屏幕右 = 相机右轴；屏幕上 = 相机上方在地面的投影。两者都要去掉 Y，只保留水平分量。
+        // 注意：不能用相机的 -Z（前向）当「屏幕上」—— 俯视时它指向地面，投影会退化成零向量。
+        Godot.Vector3 right = cam.GlobalBasis.X;
+        Godot.Vector3 up = cam.GlobalBasis.Y;
+        right.Y = 0f;
+        up.Y = 0f;
 
-        System.Numerics.Vector3 world = System.Numerics.Vector3.Zero;
-        if (x * x + y * y > 0f)
-        {
-            // 屏幕基：右 = 相机右向量，前 = 相机「前」在地面上的投影（俯视下就是屏幕上方）。
-            Godot.Vector3 right = _cameraProvider.GetCamera()?.GlobalBasis.X ?? Godot.Vector3.Right;
-            Godot.Vector3 forward = _cameraProvider.GetCamera()?.GlobalBasis.Z ?? Godot.Vector3.Back;
-            forward.Y = 0f;
-            right.Y = 0f;
-            forward = forward.Normalized();
-            right = right.Normalized();
-            Godot.Vector3 dir = (right * x) + (forward * y);
-            System.Numerics.Vector3 d = new(dir.X, 0f, dir.Z);
-            float len = d.Length();
-            world = len > 0f ? d / len : System.Numerics.Vector3.Zero;
-        }
-
-        MoveIntent move = _world.Get<MoveIntent>(entity);
-        move.Velocity = world;
-        move.Magnitude = world.Length();
-        _world.Set(entity, move);
-
-        LastDriveX = x;
-        LastDriveY = y;
-        LastMoveWorld = world;
+        bool ok = right.LengthSquared() > 0f && up.LengthSquared() > 0f;
+        CameraFrame frame = ok
+            ? new CameraFrame
+            {
+                Right = ToNumerics(right.Normalized()),
+                Forward = ToNumerics(up.Normalized()),
+                Valid = 1,
+            }
+            : new CameraFrame { Valid = 0 };
+        _world.Set(_cameraFrame, frame);
     }
 
-    /// <summary>最近一次 <see cref="DriveMove"/> 读到的意图 X（诊断用：恒 0 = 意图没进组件）。</summary>
+    /// <summary>最近一次由输入意图驱动的 X（诊断用：恒 0 = 意图没进组件）。</summary>
     public float LastDriveX { get; private set; }
 
-    /// <summary>最近一次 <see cref="DriveMove"/> 读到的意图 Y（诊断用）。</summary>
+    /// <summary>最近一次由输入意图驱动的 Y（诊断用）。</summary>
     public float LastDriveY { get; private set; }
 
-    /// <summary>最近一次 <see cref="DriveMove"/> 算出的世界方向（诊断用）。</summary>
+    /// <summary>最近一次算出的世界方向（诊断用）。</summary>
     public System.Numerics.Vector3 LastMoveWorld { get; private set; }
 
     /// <summary>本变体的模块集合（日志/验收用）。</summary>
@@ -460,10 +447,13 @@ public sealed class CharacterSession : IDisposable
         if (modules.Contains(CharacterModules.Move))
         {
             _moveAim = new MoveAimSystem(_statReader, _statReader);
+            // ★ 屏幕基意图必须先旋成世界方向，再交给 MoveAimSystem 解析成速度：
+            //   ScreenMoveIntentSystem 上的 [UpdateBefore(MoveAimSystem)] 负责这个顺序。
+            _screenMove = new ScreenMoveIntentSystem(_cameraFrame);
             // ★ 速度 → 位置的积分必须一起上：MoveAimSystem 只写 Velocity，没人积分就"速度有值、人不动"。
             //   症状极具迷惑性（意图对、速度对、位置恒等出生点），所以两者绑在同一个模块里注册。
             _movement = new MovementSystem();
-            pipeline.AddModule(CharacterModules.Move, _moveAim, _movement);
+            pipeline.AddModule(CharacterModules.Move, _screenMove, _moveAim, _movement);
         }
 
         if (modules.Contains(CharacterModules.Aim))
@@ -648,26 +638,6 @@ public sealed class CharacterSession : IDisposable
     /// <summary>速度积分系统（与 <c>MoveAimSystem</c> 一起注册，见安装阶段的 ④）。</summary>
     private MovementSystem? _movement;
 
-    /// <summary>移动驱动对象（见 <see cref="DriveMove"/>；空 = 没人要求本会话补世界方向）。</summary>
-    private readonly System.Collections.Generic.List<Entity> _moveDriven = new(4); // arch-ok: 容量提示，不是玩法数值
-
-    /// <summary>要求本会话每帧把某实体的移动输入旋成世界向量（训练房驱动玩家用；见 <see cref="DriveMove"/>）。</summary>
-    public void EnableMoveDriving(Entity entity)
-    {
-        if (!entity.Equals(Entity.None) && !_moveDriven.Contains(entity))
-        {
-            _moveDriven.Add(entity);
-        }
-    }
-
-    private void DriveMoves()
-    {
-        for (int i = 0; i < _moveDriven.Count; i++)
-        {
-            DriveMove(_moveDriven[i]);
-        }
-    }
-
     /// <summary>帧末派发：把本帧攒下的玩法事件交给订阅方（v1 只清队列，表现层按需扩展）。</summary>
     private void DispatchEvents()
     {
@@ -759,15 +729,31 @@ public sealed class CharacterSession : IDisposable
             _world.Set(_player, aim);
         }
 
-        // ②b 移动驱动：把 ActorIntent 里本会话该管的屏幕基方向按相机旋成世界向量，写回 MoveIntent。
-        //     必须是意图源（PreUpdate）写完之后、管线读之前；本帧才出生的实体用出生帧意图（装配系统已补过一次）。
-        DriveMoves();
+        // ②b 相机基：把本帧的屏幕基写进 CameraFrame 实体，ScreenMoveIntentSystem 在固定步里读它。
+        //     必须发生在意图源（PreUpdate）写完之后、固定步读取之前。
+        WriteCameraFrame();
 
         // ③ ECS 一帧（PreUpdate → FixedUpdate×N → Update → LateUpdate → 命令提交 → 事件派发 → 视图桥）。
         _fixed.Tick(deltaSeconds, timeScale);
 
         // ④ 实体可能本帧才出生：出生后才有位置、才有属性。
         ResolvePlayer();
+
+        // ④a 诊断读数：意图（Q16 → float）与世界方向都从组件读，宿主不再自己缓存计算过程。
+        if (!_player.IsNone)
+        {
+            if (_world.TryGet<ActorIntent>(_player, out ActorIntent intent))
+            {
+                // Q16 → float。1/65536 是定点表示的还原系数（不是玩法数值）。
+                const float FixedToFloat = 1f / 65536f; // arch-ok: Q16 定点还原系数
+                LastDriveX = intent.MoveX * FixedToFloat;
+                LastDriveY = intent.MoveY * FixedToFloat;
+            }
+            if (_world.TryGet<MoveIntent>(_player, out MoveIntent move))
+            {
+                LastMoveWorld = move.Velocity;
+            }
+        }
 
         Godot.Vector3 playerPos = ToGodot(PlayerPosition());
 

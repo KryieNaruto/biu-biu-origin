@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v59  最后更新: 2026-11-30（**§35 死路清理 T20**：删除 `WeaponFireSystem` / `CastSystem` / `CastQueue` / `PrimaryAttackModule` / `CastState` 与对应测试；`CastRequest` 与 `ForgeValueWorld` 迁出为独立文件；运行期开火只剩 §34 一条链路。build 0/0、test 593/593、守卫 errors=0、`fireProbe ok=True`）
+> 状态: v60  最后更新: 2026-11-30（**§33.11 操作接入 ECS**：宿主只写一帧的 `CameraFrame`（屏幕右 / 屏幕上方，世界水平单位向量），新增 `ScreenMoveIntentSystem`（`[Module("move_standard")]`、FixedUpdate、排在 `MoveAimSystem` 之前）把「玩家输入」实体的屏幕基意图旋成世界方向；删除宿主里的 `DriveMove/DriveMoves/EnableMoveDriving/_moveDriven`。同时修三处方向缺陷：W/S 反了（`Axis` 参数次序）、「屏幕上方」误用相机 `GlobalBasis.Z`（正俯视时退化为零向量）、占位箭头/鼻子的前方是 +X 而逻辑约定是 +Z。实测 D→`(1,0,0)`、W→`(0,0,-1)`，各走 3.7m；build 0/0，test 600/600）
+> 上一版: v59  最后更新: 2026-11-30（**§35 死路清理 T20**：删除 `WeaponFireSystem` / `CastSystem` / `CastQueue` / `PrimaryAttackModule` / `CastState` 与对应测试；`CastRequest` 与 `ForgeValueWorld` 迁出为独立文件；运行期开火只剩 §34 一条链路。build 0/0、test 593/593、守卫 errors=0、`fireProbe ok=True`）
 > 上一版: v58  最后更新: 2026-11-30（**§34 开火链路收敛**：新增 `WeaponTriggerSystem`，把 `Trigger/FireDelay/ChargeTime` 从仅测试路径接回正式管线——写 `WeaponState.FireRequested`，由 `SkillCastSystem` 翻译成主槽施放；Auto 按住连发 / Semi 边沿单发 / Charge 松手发射生效；build 0/0、test 602/602、守卫 errors=0、`fireProbe ok=True`）
 > 上一版: v57  最后更新: 2026-11-30（**§14.12.4 占位白模 = 箭头（第二轮）**：人验反馈「人物还是椭圆的」→ 玩家样式的注册键改为 `_assembly.DefinitionSlot`（与 `ViewAppearance.VisualSlotIndex` 同源，修掉潜在匹配缺陷），`BuildViewStyle` 的玩家形状改为 `Arrow`；默认形状仍 `Capsule`（子弹/特效不变）；灰盒自检口径 `arrowViews == ExpectedActors`（玩家 + 4 怪 = 5））
 > 上一版: v56  最后更新: 2026-11-30（**§33.9 正式入口 T17**：`project.godot` 设 `run/main_scene=res://scenes/main/DungeonGame.tscn`，F5 直接进正式场景；不带场景参数 headless 仍出 `[DungeonGame] hero=True cells=11110 viewCells=11110`。§33.10 登记剩余债务：Props 未实体化 / 碰撞不看半径 / 子弹不撞墙 / 换图保留运行期状态）
@@ -2527,6 +2528,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v60 | **操作接入 ECS + 三处方向缺陷（§33.11）** | 用户：「人物无法移动，朝向无法跟随鼠标」＋「操作需要 ECS 思想」。① **取证**：临时 `--input-probe` 注入真实 `InputEventKey` 并读回 `ActorIntent → MoveIntent → Transform3`，证明链路通（D 键 2s 走 3.75m），缺陷在方向映射。② **ECS 化**：新增 `CameraFrame` 组件（宿主每帧写屏幕右/屏幕上方的世界水平单位向量，`Valid=0` 表示无相机）与 `ScreenMoveIntentSystem`（`[Module("move_standard")]`、FixedUpdate、排在 `MoveAimSystem` 之前；只驱动 `ControlScheme.PlayerInput`），删除宿主 `DriveMove/DriveMoves/EnableMoveDriving/_moveDriven`；「哪些实体受键鼠控制」由组件表达，宿主不再维护清单。③ **修三处方向缺陷**：W/S 反了（`Axis(negative, positive)` 参数次序）；「屏幕上方」误用相机 `GlobalBasis.Z`（正俯视时投影退化为零，之前靠 1e-8 浮点残差才没坏），改为 `GlobalBasis.Y`；占位箭头箭尖与「鼻子」由 +X 改为 +Z（对齐 `MoveAimSystem.LookTowards` 的 +Z 前向约定）。④ 新增 `ScreenMoveIntentTests` 3 例并登记 `NonCombatSystems`。实测 D→`(1,0,0)`、W→`(0,0,-1)` 各 3.7m；build 0/0，test 600/600。**边界**：怪物仍无系统写 `MoveIntent`（只会转向不会移动）。 | `scripts/core/ecs/components/OfficialComponents.cs`、`scripts/actor/ScreenMoveIntentSystem.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/control/PlayerInputIntentSource.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/combat/CombatPipelinePlan.cs`、`tests/Characters/ScreenMoveIntentTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-30 | v57 | **占位白模 = 箭头：玩家也改（§14.12.4 第二轮，T18 跟进）** | 人验反馈「当前的人物还是椭圆的！」。根因：`CharacterSession` 用外观包 `VisualSlot`（xlsx 无此列，恒 0）注册样式，而装配系统写进 `ViewAppearance.VisualSlotIndex` 的是 `DefinitionSlot`——**注册键与外观索引不同源**，玩家因此落到「未注册 → `DefaultBodyShape.Capsule`」分支；第一轮只给敌方定义槽位显式注册了箭头。修法：玩家样式的注册键改为 `_assembly.DefinitionSlot`（顺带修掉潜在匹配缺陷），`BuildViewStyle` 的玩家形状改为 `ActorBodyShape.Arrow`；`DefaultBodyShape` 保持 `Capsule`，子弹/特效等非角色外观不受影响。灰盒自检 `monsterArrows==4` 改为 `arrowViews==ExpectedActors`（玩家 + 4 怪 = 5）。 | `scripts/host/CharacterSession.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v54 | **怪物占位白模 = 箭头（§14.12.4，T18）** | 用户：「将当前的任务怪物占位模型改成箭头，我好辨别方向。」① `ActorBodyShape` 新增 `Arrow = 2`，`BuildArrowMesh` 生成三角棱柱（箭尖 +X、原点在几何中心，Z 半宽 = 半径；顶/底面绕序修正为法线朝外）；② `CharacterSession.RegisterEnemyPlaceholderStyles()` 按 `ActorDefinition.Kind`（Monster/Elite）给**定义槽位号**注册 `ActorViewStyle.Default(Arrow)`——装配系统把 `ViewAppearance.VisualSlotIndex` 写成 `DefinitionSlot`，此前敌方全部落到「未注册 → 默认胶囊」；人物不受影响；③ 箭头自带朝向，`BuildPrimitive` 对 Arrow 跳过「鼻子」；占位材质 `CullMode=Disabled` 双面渲染，避免手写绕序导致某侧不可见；④ 自检链路 `CountAppliedShape(Arrow)` → `ArrowBodyViewCount` → 灰盒 `monsterArrows=`，`ok` 要求 `monsterArrows == 4`。实测 `[灰盒 自检] pieces=78/78 materialSpheres=9 lights=4 hero=True view=59 dummy=True dummyView=60 actors=5/5 monsters=4/4 camera=follow fxAnchors=4 hud=True monsterArrows=4`；`dotnet build` 0 错 0 警、`dotnet test` **589/589**、守卫 `errors=0`（50 条既有 GS005 warning）。边界：训练房 `test_dummy` 同为 `ActorKind.Monster`，也显示为箭头。 | `scripts/host/GameViewOptions.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v52 | **第五类摆件：陷阱（§7.5.2 ⑦）** | 用户点名的摆件里只有「陷阱」是新增项（可破坏/不可破坏/可以吃/门都已有概念）。① `DungeonPropKind.Trap` 走同一条 `DungeonPropPlanner` 管线，独立随机流 `TrapSalt`，`requireConnectivity:false`（踩上去触发、不挡路），沿 `ShouldDecorate` 不进起点房；② `DungeonPropConfig` / `DungeonOptions` / `DungeonGenerationPreset` 全部加 `Traps*` 参数（随机 0~2/房）；③ 2D 画红色叉号 + 图例「陷阱」，3D 用素材库既有 `Bear Trap.glb`（高度 0.18），`DungeonCellSet` 把陷阱与奖励同列为可通行；④ `PropCheck` 新增陷阱计数与「陷阱在起点房」断言；⑤ **顺带修静默缺陷**：字符画 `B` 同时表示建筑和 Boss 地板，自检把 1215 个 Boss 地板数成建筑 —— 建筑改用 `D`。实测 `--props --seeds 20` 陷阱 20.21/图、堵路 0、压门 0、压非地面 0、陷阱在起点房 0；`dotnet test` 589/589、build 0/0、守卫 errors=0。 | `scripts/spawn/rooms/DungeonProp.cs`、`DungeonPropConfig.cs`、`DungeonPropPlanner.cs`、`DungeonMap.cs`、`DungeonGenerationPreset.cs`、`scripts/host/DungeonCellSet.cs`、`DungeonTilePieces.cs`、`DungeonTileView.cs`、`DungeonOptions.cs`、`scripts/host/debug/DungeonMap2DView.cs`、`DungeonMap2DDebugScene.cs`、`tools/dungeon_check/PropCheck.cs`、`docs/tasks/BOARD.md`、`docs/architecture/ARCHITECTURE.md` |
@@ -6985,6 +6987,51 @@ run/main_scene="res://scenes/main/DungeonGame.tscn"
 - **子弹不撞墙**：`TileCollisionSystem` 只处理带 `IncomingDamage` 的实体（子弹必须能飞出房间）；墙面对子弹的阻挡是后续玩法。
 - **换图不重生成人物**：按 R 换图只把人物挪到最近可走格，血量/冷却等运行期状态保留（调试场景口径）。
 
+### 33.11 操作接入 ECS：相机基组件 + 屏幕基移动系统（2026-11-30 落地）
+
+**用户报告**：「人物无法移动，朝向无法跟随鼠标」＋「操作需要 ECS 思想」。
+
+**取证方式（只读探针，判据读数值不看画面）**：临时 `--input-probe` 用 `Input.ParseInputEvent` 注入真实
+`InputEventKey`（与 OS 按键走同一条 InputMap 匹配路径，不是 `Input.ActionPress` 的捷径），再读回
+`ActorIntent → MoveIntent → Transform3` 与鼠标世界点。结论：**链路本身是通的**（D 键 2 s 走 3.75 m），
+但方向与朝向有三处确定缺陷：
+
+| 缺陷 | 现象 | 根因 | 修法 |
+|---|---|---|---|
+| W/S 相反 | 按 W 得到 `y = -1`，往屏幕下方走 | `ReadMove()` 把「前」传给了 `Axis(negative, positive)` 的 negative 参数 | 改为 `Axis(Back, Forward)` |
+| 「屏幕上方」取错轴 | 正俯视时该向量靠 1e-8 浮点残差才没退化成零 | 用相机 `GlobalBasis.Z`（**相机背面**）当地面前向；俯角 90° 时它竖直向上，地面投影为零 | 改用 `GlobalBasis.Y`（相机上方）的水平投影——任何俯角都指向屏幕上方 |
+| 朝向偏 90° | 箭头/鼻子指的方向与准星差 90° | 视图层把前方建在 **+X**，而 `MoveAimSystem.LookTowards` 的约定是 **+Z 为前** | `BuildArrowMesh` 箭尖改 +Z；「鼻子」挪到 +Z |
+
+**ECS 化（用户第 2 条要求的落点）**：删除宿主里「逐实体补 `MoveIntent`」的
+`DriveMove / DriveMoves / EnableMoveDriving / _moveDriven`，改成组件 + 系统：
+
+```text
+宿主（唯一碰相机的地方）                系统（零引擎依赖）
+GlobalBasis.X / .Y ──► CameraFrame 实体 ──► ScreenMoveIntentSystem
+                       (Right/Forward/Valid)   │ 只驱动 Control == PlayerInput
+                                               ▼
+                                         MoveIntent.Velocity/Magnitude
+                                               ▼
+                                    MoveAimSystem → Velocity → MovementSystem
+```
+
+- **`CameraFrame`**（`scripts/core/ecs/components/OfficialComponents.cs`）：屏幕右 / 屏幕上方（世界水平单位向量）
+  + `Valid`。宿主每帧在 `_fixed.Tick` 之前写一次；没有相机时写 `Valid = 0`，系统据此整帧不驱动。
+- **`ScreenMoveIntentSystem`**（`scripts/actor/`，`[Module("move_standard")]`、FixedUpdate、
+  `[UpdateBefore(typeof(MoveAimSystem))]`）：读 `CameraFrame` + `ActorIntent`（Q16），写 `MoveIntent`。
+  **只驱动 `ControlScheme.PlayerInput`**；AI / 脚本的 `MoveIntent` 由它们自己的来源负责，原样保留。
+- 「哪些实体受键鼠控制」从此由组件（`ActorIdentity.Control`）表达，宿主不再维护实体清单；
+  **新增一个受控实体，宿主 0 行改动**。
+- 判据：`tests/Characters/ScreenMoveIntentTests.cs` 3 例（旋成世界方向 / AI 不被覆盖 / `Valid=0` 不驱动）；
+  `CombatPipelinePlan.NonCombatSystems` 登记 `ScreenMoveIntentSystem`（反向断言「每个 `new XxxSystem()`
+  都必须登记」会当场红）。
+
+**实测**（`DungeonGame` headless + 真实 `InputEventKey`）：D → `moveWorld=(1,0,0)`（屏幕右）；
+W → `drive=(0,1)`、`moveWorld=(0,0,-1)`（= 相机上方），两次各走 3.7 m。
+`dotnet build` 0 错 0 警；`dotnet test` **600/600**。
+
+**边界（如实登记）**：怪物目前没有任何系统写 `MoveIntent`（`AiIntentSource` 只写 `ActorIntent`），
+所以它们会转向、不会移动；本系统刻意不碰 AI 实体，等 AI 移动系统落地时再补。
 
 ## 34. 开火链路收敛：武器触发节奏接回技能路径（2026-11-30 落地）
 

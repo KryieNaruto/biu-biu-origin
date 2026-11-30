@@ -259,10 +259,17 @@ public partial class TrainingRoomScene : Node3D
         }
     }
 
-    /// <summary>假人站在玩家出生点正前方多远（米）：走查「向前走 + 朝它开枪」，两条轴一致。</summary>
+    /// <summary>
+    /// 假人站在玩家出生点<b>屏幕前方</b>多远（米）：走查「向前走 + 朝它开枪」，两条轴一致。
+    /// <para>
+    /// 「屏幕前方」指屏幕上方（远离相机），不是相机背面 <c>GlobalBasis.Z</c>。
+    /// 本场景相机在 +Z 侧朝 -Z 看，所以屏幕上方 = 世界 <b>-Z</b>，
+    /// 假人放在 <c>PlayerSpawnZ - DummyAheadMeters</c>。
+    /// </para>
+    /// </summary>
     private const float DummyAheadMeters = 3f; // arch-ok: 场景布局参数（站位靠前），非玩法数值
 
-    /// <summary>玩家出生点的 Z（米）。假人放在它正前方，子弹与视线同向。</summary>
+    /// <summary>玩家出生点的 Z（米）。假人放在它屏幕前方（-Z），子弹与视线同向。</summary>
     private const float PlayerSpawnZ = 2f; // arch-ok: 场景布局参数（出生点），非玩法数值
 
     /// <summary>渲染回路的目标帧率（走查用；玩法本身不依赖帧率，这里只为让时间轴按秒回放）。</summary>
@@ -290,7 +297,7 @@ public partial class TrainingRoomScene : Node3D
     private static readonly TrainingRoomDrive.Keyframe[] WalkTimeline =
     {
         new(0.0f, 0f, 0f, false),
-        new(0.2f, 0f, 1f, false),   // 向前走（屏幕上方）
+        new(0.2f, 0f, 1f, false),   // 向前走（屏幕上方；相机在 +Z 侧，屏幕上方 = 世界 -Z）
         new(0.9f, 0f, 0f, false),   // 停
         new(1.0f, 0f, 0f, true),    // 按住左键开火
         new(1.6f, 0f, 0f, false),   // 松手
@@ -367,17 +374,17 @@ public partial class TrainingRoomScene : Node3D
     }
 
     /// <summary>
-    /// 玩家出生那一刻：玩家自己永远没有输入源（键鼠由 <see cref="PlayerInputIntentSource"/> 驱动，
-    /// 而无头环境里没有手），所以这里把「屏幕基方向 → 世界方向」的补位交给会话，并（可选）挂上时间轴。
+    /// 玩家出生那一刻：挂上走查时间轴（可选）。
+    /// <para>「屏幕基方向 → 世界方向」的换算已由会话里的 <see cref="ScreenMoveIntentSystem"/> 统一处理，
+    /// 这里不再需要逐实体接线。</para>
     /// </summary>
     private void OnPlayerBorn(Entity player, int selfCheckDelayFrames)
     {
+        _ = player;
         if (_character is null)
         {
             return;
         }
-
-        _character.EnableMoveDriving(player);
 
         if (_walkActive)
         {
@@ -487,7 +494,7 @@ public partial class TrainingRoomScene : Node3D
 
         var spawn = new ActorSpawnRequest(
             definitionSlot,
-            new System.Numerics.Vector3(0f, 0f, PlayerSpawnZ + DummyAheadMeters),
+            new System.Numerics.Vector3(0f, 0f, PlayerSpawnZ - DummyAheadMeters),
             teamOverride: TeamId.Enemy);
         _character.EnqueueSpawn(spawn);
         return Entity.None;
@@ -687,7 +694,7 @@ public partial class TrainingRoomScene : Node3D
             ? float.MaxValue
             : System.Numerics.Vector2.Distance(
                 new System.Numerics.Vector2(dummyPos.X, dummyPos.Z),
-                new System.Numerics.Vector2(0f, PlayerSpawnZ + DummyAheadMeters));
+                new System.Numerics.Vector2(0f, PlayerSpawnZ - DummyAheadMeters));
         bool dummyStill = dummyDrift < WalkMinimumMeters;
 
         string summary = string.Format(
