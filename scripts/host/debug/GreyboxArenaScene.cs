@@ -465,6 +465,8 @@ public partial class GreyboxArenaScene : TrainingRoomScene
             pieces, built, materialSpheres, lights, heroOk, heroView, dummyOk, dummyView, actors, ExpectedActors, fxAnchors, hudOk, monsters, camera, arrowViews);
         GD.Print("[灰盒 自检] " + summary);
 
+        PrintDebugPanelSelfCheck();
+
         if (!ok)
         {
             GD.PushWarning("[灰盒 自检] 场景不完整：" + summary);

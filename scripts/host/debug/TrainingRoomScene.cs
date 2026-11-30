@@ -108,6 +108,10 @@ public partial class TrainingRoomScene : Node3D
     [Export]
     public bool EnableHud { get; set; } = true;
 
+    /// <summary>是否显示常驻 debug 面板（FPS / 摄像机角度）。release 构建自动关闭。</summary>
+    [Export]
+    public bool ShowDebugPanel { get; set; } = true;
+
     /// <summary>
     /// 是否启用会话自带的俯视跟随相机（游戏机位）。默认 false：训练房这类「相机由场景自己摆」的场景
     /// 保持原行为；子类要接轨游戏时覆写成 true，<see cref="CharacterSession"/> 的 TopDownCameraRig 接管相机。
@@ -134,6 +138,7 @@ public partial class TrainingRoomScene : Node3D
     private World? _world;
     private CharacterSession? _character;
     private Camera3D? _camera;
+    private DebugOverlayPanel? _debugPanel;
     private Entity _dummy = Entity.None;
 
     /// <summary>自检倒计时（&gt; 0 表示还在等出生落地；0 = 还没排期；&lt; 0 = 已出过报告）。</summary>
@@ -240,6 +245,12 @@ public partial class TrainingRoomScene : Node3D
         _dummy = SpawnDummy(content);
 
         FrameCameraToRoom();
+
+        if (ShowDebugPanel && OS.IsDebugBuild())
+        {
+            _debugPanel = new DebugOverlayPanel { Name = "DebugOverlay" };
+            AddChild(_debugPanel);
+        }
 
         if (ReportSelfCheck || _walkActive)
         {
@@ -526,6 +537,32 @@ public partial class TrainingRoomScene : Node3D
         _camera.Current = true;
     }
 
+    /// <summary>每帧刷新右上角 debug 面板（FPS + 摄像机 pitch/yaw）；没有面板或相机时直接返回。</summary>
+    private void RefreshDebugPanel()
+    {
+        if (_camera is null)
+        {
+            return;
+        }
+
+        Godot.Vector3 rot = _camera.GlobalRotationDegrees;
+        _debugPanel?.Refresh((float)Engine.GetFramesPerSecond(), rot.X, rot.Y);
+    }
+
+    /// <summary>自检用：打印 debug 面板的当前数值（子类覆写自检输出时也要调它）。</summary>
+    protected void PrintDebugPanelSelfCheck()
+    {
+        if (_debugPanel is null)
+        {
+            return;
+        }
+
+        GD.Print("[DebugPanel] fps=", Engine.GetFramesPerSecond().ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+            " camPitch=", _camera is null ? "n/a" : _camera.GlobalRotationDegrees.X.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+            " camYaw=", _camera is null ? "n/a" : _camera.GlobalRotationDegrees.Y.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+            " text=", _debugPanel.LastText.Replace('\n', '|'));
+    }
+
     /// <inheritdoc />
     public override void _Process(double delta)
     {
@@ -540,6 +577,8 @@ public partial class TrainingRoomScene : Node3D
         {
             _character.Tick((float)delta);
         }
+
+        RefreshDebugPanel();
 
         // 走查采样：每帧记一下子弹（新出现 = 射了一发；落地时离假人够近 = 打中了附近）。
         if (_drive is not null)
@@ -947,6 +986,8 @@ public partial class TrainingRoomScene : Node3D
             hudOk,
             _character?.HudSubmitCount ?? 0);
         GD.Print("[训练房 自检] " + summary);
+
+        PrintDebugPanelSelfCheck();
 
         if (!ok)
         {
