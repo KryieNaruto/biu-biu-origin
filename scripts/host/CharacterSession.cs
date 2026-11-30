@@ -547,7 +547,8 @@ public sealed class CharacterSession : IDisposable
             views,
             _cameraProvider.GetCamera()?.GlobalPosition ?? Godot.Vector3.Zero,
             worldOptions.CullingDistance,
-            worldOptions.EnableInterpolation);
+            worldOptions.EnableInterpolation,
+            cullingOriginProvider: () => _cameraProvider.GetCamera()?.GlobalPosition ?? Godot.Vector3.Zero);
         _viewDirector = new ActorViewDirector(views, _viewOptions);
         _viewDirector.Register(_assembly.Visual.VisualSlot, BuildViewStyle(_assembly.Visual));
 
@@ -1252,14 +1253,21 @@ public sealed class CharacterSession : IDisposable
     /// </summary>
     public static ActorViewStyle BuildViewStyle(in CharacterVisualPack visual)
     {
-        // 没配颜色文本时用配色档位兜底（TryParseColor 失败 → HasColor=false）。
-        ActorViewStyle.TryParseColor(visual.ColorHex, out Color color);
-        return ActorViewStyle.Colored(
+        // ★ 必须把 TryParseColor 的结果（hasColor）真正传下去。
+        //   以前走 ActorViewStyle.Colored(...)，它硬编码 hasColor: true；而 ColorHex 为空时
+        //   TryParseColor 返回 false、color = default(Color) = 全透明 (0,0,0,0) → 白模材质透明 →
+        //   人物隐身（所有场景都中招，只是没人量过像素）。
+        bool hasColor = ActorViewStyle.TryParseColor(visual.ColorHex, out Color color);
+        return new ActorViewStyle(
             visual.VisualSlot,
-            color,
-            ActorBodyShape.Capsule,
             string.IsNullOrEmpty(visual.ModelPath) ? null : visual.ModelPath,
-            visual.ModelScale);
+            visual.ModelScale,
+            ActorBodyShape.Capsule,
+            0f, // arch-ok: 体型半径覆盖哨兵（0 = 不覆盖），非玩法数值
+            0f, // arch-ok: 体型高度覆盖哨兵（0 = 不覆盖），非玩法数值
+            color,
+            hasColor,
+            1f); // arch-ok: 体型缩放单位值，非玩法数值
     }
 
     /// <summary>

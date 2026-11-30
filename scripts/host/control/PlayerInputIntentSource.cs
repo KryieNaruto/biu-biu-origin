@@ -147,7 +147,7 @@ public sealed class PlayerInputIntentSource : IIntentSource
     /// 读移动输入（x = 右, y = 前，长度 ≤ 1）。
     /// <para>
     /// 有 <see cref="_moveAxisAction"/> 时用它（<c>actor_move</c> 的左右/上下四个轴动作），
-    /// 否则逐个查 <c>actor_move_left/right/forward/back</c> —— 后者是 WASD 的原生映射。
+    /// 否则逐个查 <c>actor_move_left/right/up/down</c> —— 后者是 WASD 的原生映射（上 = 前进）。
     /// </para>
     /// </summary>
     private Vector2 ReadMove()
@@ -178,14 +178,21 @@ public sealed class PlayerInputIntentSource : IIntentSource
         return v;
     }
 
-    /// <summary>WASD 的四个方向动作名（<c>project.godot</c> 的输入映射）。</summary>
+    /// <summary>
+    /// WASD 的四个方向动作名（<c>project.godot</c> 的输入映射）。
+    /// <para>
+    /// <b>动作名必须与 <c>project.godot</c> 完全一致</b>，否则 <c>InputMap.HasAction</c> 恒假、
+    /// <c>IsActionHeld</c> 恒 false —— 输入静默失效（按键没反应，且不报任何错）。
+    /// 本工程的上下映射是 <c>actor_move_up</c>(W) / <c>actor_move_down</c>(S)：上 = 前进、下 = 后退。
+    /// </para>
+    /// </summary>
     private const string ActorMoveLeftAction = "actor_move_left";
 
     private const string ActorMoveRightAction = "actor_move_right";
 
-    private const string ActorMoveForwardAction = "actor_move_forward";
+    private const string ActorMoveForwardAction = "actor_move_up";
 
-    private const string ActorMoveBackAction = "actor_move_back";
+    private const string ActorMoveBackAction = "actor_move_down";
 
     /// <summary>方向分量 → Q16 定点。</summary>
     private static int ToFixed(float value) => (int)MathF.Round(value * FixedOne);

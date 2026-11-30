@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v45  最后更新: 2026-11-30（**§14.12.2 多靶位 + 特效挂点**：高台顶 / 掩体后 / 场地东侧各一个假人（共 4 靶），4 个 `Marker3D` 挂点进 `fx_anchor` 组并开放 `FxAnchor(name)` 查询；自检 `actors=5/5 fxAnchors=4`。**如实登记**：`--walk` 走查在基类 `TrainingRoom` 上同样 `walked=False moved=0.00m`，属 main 上既有回归，另立 T9）
+> 状态: v46  最后更新: 2026-11-30（**§33 正式游戏场景 `DungeonGame.tscn`**：人物/战斗整块 `CharacterSession` 与地图 `MapTileSpawnSystem` 跑在**同一个 `World`、同一条管线**上——人物出生在离地图中心最近的 `Floor` 格、跟随相机与 HUD 由会话自建、每帧先 `Tick` 后 `_view.Sync`；`MapTileSpawnSystem` 新增按格坐标查格子的稠密索引。顺带结清三个既有缺陷（W/S 动作名不匹配 / 人物白模全透明隐身 / 视图剔除原点固定在原点）。自检 `hero=True cellKind=Floor cells=11110 viewCells=11110`）
+> 上一版: v45  最后更新: 2026-11-30（**§14.12.2 多靶位 + 特效挂点**：高台顶 / 掩体后 / 场地东侧各一个假人（共 4 靶），4 个 `Marker3D` 挂点进 `fx_anchor` 组并开放 `FxAnchor(name)` 查询；自检 `actors=5/5 fxAnchors=4`。**如实登记**：`--walk` 走查在基类 `TrainingRoom` 上同样 `walked=False moved=0.00m`，属 main 上既有回归，另立 T9）
 > 上一版: v44  最后更新: 2026-11-30（**§14.12.1 材质 / 光照基准区**：北侧 3×3 材质球（列=金属度 0/0.5/1 × 行=粗糙度 0.1/0.5/0.9，每球独立材质）+ 9 底座 + 3 块粗糙度对照板 + 补光/轮廓光/材质区聚光三盏灯；自检 `materialSpheres=9 lights=4`，`pieces=78/78`）
 > 上一版: v43  最后更新: 2026-11-30（**§32 ECS 3D 地图场景**：2D 地牢网格逐格变成 ECS 实体（`MapCell` + `Transform3`），`MapTileSpawnSystem` 换图、`TileBatchView` 按格类型分桶画彩色方块，正式场景 `scenes/main/DungeonWorld.tscn`；地牢生成参数抽成 `DungeonGenerationPreset` 供 2D 面板与 3D 场景共用。实测 seed 1/2/7 均 `viewCells == cells`，截图见 §32.6）
 > 上一版: v42  最后更新: 2026-11-30（**§14.12 灰盒试验场 `GreyboxArena.tscn`**：训练房只换场地——24m blockout（网格地面 / 高台 / 斜坡 / 台阶 / 立柱 / 掩体箱 / 人高标尺）+ 近 3/4 机位与掠射光；人物 / 假人 / HUD / 走查全部沿用 `TrainingRoomScene`，自检 `pieces=56/56 hero=True actors=2/2 hud=True`）
@@ -2521,6 +2522,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 | 2026-11-12 | v30 | **无光照模式：只保留模型/材质本身颜色（§25.8）** | 用户要求「去掉当前场景的所有光照，只保留原始模型颜色」。落地为**开关** `DungeonOptions.LightingDisabled`（默认 true）而非把强度调 0：`ApplyEnvironment` 关灯分支把环境光/反射源设为 `Disabled`、**太阳节点从场景树移除**（留在树里即使能量为 0 仍参与阴影收集）；所有材质改走 `ShadingModeEnum.Unshaded`（像素 = `AlbedoColor` 原值）。同一开关下发到 `GameViewOptions`，角色白模/准星/冒烟子弹一起关，避免「地牢平色、人物带光」的自相矛盾；`Unshaded` 下忽略自发光（否则颜色算两遍）且不叠棋盘暗格（否则同一地面两种颜色）。**验证读像素不看画面**：同一棋盘同相机，开灯 2035 种颜色 / 亮度 26.7~177.7，关灯 **3 种颜色** / 110.3~167.3 —— 颜色数回不到个位数就说明还有光。**已知阻塞（非本改动引入）**：`BuildFromGenerated` 未接 `Assemblies`/`VariantAssembly`，`DungeonDebug` 用生成物启动报「找不到变体 test_hero」，main 上同样存在。测试 540/540，守卫 errors=0 |
 | 2026-11-13 | v36 | **点房间地牢 v3 重写：宏格 + 块级 MST，道路不交叉 / 每面墙一门（§29）** | 用户拿测试图打回 v2：「1. 道路交叉 2. 每面墙有多个门」，要求「1. 道路不交叉 2. 每面墙只有一个门 3. 参考关键词，MST 房间最小生成树，正交嵌入平面图，平面图正交布局问题」。**换模型不是调参**——v2 的自由撒点 + 每条链路独立 Dijkstra，交叉是必然结果；同一侧墙长出两个门也是模型定义使然。① 新增 RectMacroGrid：地图切宏格，每格 = 方屋 + 自己一格墙 + 共享车道（StrideWidthCells = 4+1+1 = 6），相邻两房恒定隔「墙/共享车道/墙」3 格。② 边只取宏格相邻边、在**块级**邻接图上跑 Kruskal（平局按格序号）：网格图子图天然平面 ⇒ 走廊不交叉；度数 ≤ 4 ⇒ 每面墙至多一扇门。两条都是**结构性结论**，不靠后验检测。③ 融合改为「相邻宏格按融合率并块」（严格保留用户「只要相交就融合」的语义，并块形状就是任意形状）；❗ 每边概率必须是 p/2 而不是 p/(1-p)（p=0.5 时 = 1.0 → 整层并成一条，200 种子全败）。④ ❗ 并块必须用 AppendBridgeCells 补中间 3 格，否则一间 2×2 融合房是**四块互不相连的地板**，实测 200 种子 53 个抛异常 → 0。⑤ 门：一条链路两扇门在**两面不同的墙**上、各取共享墙中点；CarveLinkDoorHoles 两头各拉一条单宽轴对齐走廊打通（不需 BFS，几何已保证在同一条车道）。⑥ 校验器两处「按包围盒思考」改回按 RoomPlan.Cells 集合判（Overlaps / LinkDirectionWithGap + 新增 SpanOf）—— L 形房**包围盒相交、格子一格不碰**，旧判法会报假的「房间重叠」（12/200）。⑦ 	ools/dungeon_check 新增 CheckMapInvariants，**只读成品 DungeonMap**断言「走廊基格都在巷子带内」与「同房同朝向门格 ≤ 1」，不复用规划器内部逻辑（避免自己验自己）。**收尾清理**：删 DumpDbg 调试脚手架、无引用的 RoomMacroGraph.cs、.scratch/ 与各类 .zz* 临时产物。**验收**：200 种子 **200/200**、抛异常 0、不同布局 **200**、链路总数 1800 = 房间数 2000 − 200（每种子恰好 n−1，MST 成立）、门 3600 = 2×链路、走廊跑出巷子带 0、同墙多门 0；dotnet test **560/560**；dotnet build 0/0；守卫 errors=0 | scripts/spawn/rooms/RectMacroGrid.cs、scripts/spawn/rooms/PointRoomDungeonPlanner.cs、scripts/spawn/rooms/DungeonMapBuilder.cs、scripts/spawn/rooms/DungeonValidation.cs、	ools/dungeon_check/Program.cs、docs/architecture/ARCHITECTURE.md |
 | 2026-11-13 | v37 | **自由尺寸房间 + 融合率驱动靠拢（v4，取代 §29 宏格）** | 用户打回 v3：「我一开始说的，如果房间是6x6的，那么生成需要占用7x7，应为外围一圈是墙壁。而却怎么都是方方正正的正方形，没有那种随机性。我想要的是自由大小，这样才有概率触发融合房间机制。」机制口径：「房间大小随机，融合率随机，如果融合率抽到了融合，则房间大小随机往可以融合的大小上靠近。这个融合率后期也将作为角色等词条属性影响地图的。」① **去掉宏格**：新增 `FreeSizeRoomDungeonPlanner`，每间房独立抽宽/抽高（不要求 w==d），正交相邻直接判定，MST 连边——「道路不交叉 / 每面墙一个门」的真正来源是正交相邻 + 度数约束，宏格只是实现它的过硬手段。② **融合改为掷骰驱动**：所有房间对按中心距离排序，逐对掷 `FuseChance`；抽中就把 B 平移贴到 A 边（4 方向取位移最小且另一轴有重叠者），`MergeFrom` 取格子并集（L 形自然长出来）。融合率是一等配置，将来由角色词条驱动；实测单调：0→1199 房/0 融合，0.25→776/276，0.5→553/338，0.75→449/296，1.0→407/269。③ **挖出四个真缺陷**：(a) `tools/dungeon_check` 的 `BuildConfig()` 从没写 `RoomSideMin/Max`，`EffectiveRoomSideMin == Max == RoomSide == 4` ⇒ 每间房恒为 4×4 正方形；同一处还漏了 `FuseChance`（默认 0）⇒ **融合机制在整条工具链上一次都没触发过，而报告里没有任何一列在数融合，所以看起来是「通过」**。教训落成指标：报告新增「不同边长种数 / 宽≠高房间数 / 融合房数」三行。(b) `DungeonOptions.RoomSideMin/Max` 声明了却忘绑 `= *Default`，3D 实机同样退化成单一尺寸。(c) **MST 度数 ≤ 4 不足以保证「每面墙一个门」**：L 形/十字形房间在同一个罗盘方向上可能有两个凹口邻居，度数只有 2 也会让同一面墙开两扇门（seed 5 / fuse=1）⇒ Kruskal 增加 `wallTaken[room*4+direction]` 方向去重约束。(d) 贴边平移会把 B 扫过旁边的房间 ⇒ 50 种子里 45 种报「房间重叠 / 主出生图断连」⇒ 加并集包围盒冲突检查（碰撞即回滚）+ `LinkCount < RoomCount-1` 连通性门限 + 重试最后 1/4 次逐步收窄融合率（seed 27 / fuse=0.75 曾连续 32 次撞同一堵墙）。④ **删除 v3 死代码**：`PointRoomDungeonPlanner.cs`、`RectMacroGrid.cs`（红线 3）；`DefaultCategories()` 迁到共享部件 `RoomPlannerParts`，对外经新门面 `RoomTopologyDefaults.Categories()`（类保持 internal，否则 CS0051）。⑤ 计划器接入生产：`DungeonDebugScene` / `TileDebugScene` / `DungeonMap2DPanel` 三处全部换成 `FreeSizeRoomDungeonPlanner`。**验收**：200 种子 **200/200**、抛异常 0、不同布局 200、不同边长 **34 种**、宽≠高 **1018/1124**、融合房 **669**；`dotnet test` **560/560**；`dotnet build` 0 警 0 错；守卫 `errors=0 warnings=50`（全部来自另一会话的 `DebugUiStyle.cs`）。详见 `ARCHITECTURE.md` §30 |
+| 2026-11-30 | v46 | **正式游戏场景 `DungeonGame.tscn`：人物/战斗接进 ECS 3D 地牢（§33，T10）** | 用户：「开始将游戏系统和地图系统结合，给出一个正式的场景」。① **装配**：`World` + `SystemPipeline` 先 `Add(MapTileSpawnSystem)`（**不 Build**），生成地图并取出生格后再 `new CharacterSession(同一 World、同一 pipeline…)`——会话构造时把角色系统族加进来并统一 `Build`；一个世界一帧一条管线，地图实体与角色实体共享同一次命令提交与帧序。② **出生**：`MapCells.TryFindSpawnCell` 取离地图中心最近的 `Floor`（无 Floor 退 Door/Corridor，距离并列取 index 最小）；`R` 换图时新墙可能压在玩家身上，索引要等下一帧 Tick 才重建，故置 `_relocatePending`、Tick 后用 `TryFindNearestWalkable` 挪人。③ **按格查地图**：`MapTileSpawnSystem` 新增稠密索引 `_cellEntities[z*width+x]`（存 `Commands.Create` 的预留句柄，查询前一律 `IsAlive`），开放 `TryGetCellKind` / `IsWalkable` / `TryFindNearestWalkable`，为 T11 碰撞提供**同一批 `<MapCell, Transform3>` 实体**的读口，不建第二套格子真源。④ **三个既有缺陷（都不是本场景引入）**：(a) **W/S 恒失效**——`PlayerInputIntentSource` 找 `actor_move_forward/back`，`project.godot` 只有 `actor_move_up/down`，改为 up/down；(b) **人物在任何场景里都看不见**——`BuildViewStyle` 在 `ColorHex` 为空时仍用 `Colored(...)`，而 `Colored` 硬写 `HasColor=true`，白模拿到 `(0,0,0,0)` 全透明材质（截图中心 94.7% 是地板色才暴露），改为把 `TryParseColor` 的结果真正传下去；(c) **距原点 >200m 的实体被永久剔除**——`TransformBridge` 的剔除原点固定在构造时的相机位置（当时在原点），576m 大地图上必然踩到，改为 `cullingOriginProvider` 每帧读相机位置。⑤ **为什么 `EnableMoveDriving` 必须显式接**：`DriveMoves()` 只驱动登记过的实体，全仓此前只有训练房走查探针调过，所以「按键只进 `ActorIntent`、`MoveIntent` 恒零、人不动」是常态（T9 的同一根因）。⑥ **截图时序**：视图桥首帧 `alpha=0`，人物位置第二帧才写对，而 `GetViewport().GetTexture().GetImage()` 读的是上一帧纹理——`--shot` 等 2 帧会拍到空画面，定到 10 帧。**验证**：`dotnet build` 0 错 0 警；`dotnet test` **589/589**；headless `[DungeonGame] hero=True variant=test_hero cell=(50,55) cellKind=Floor cells=11110 viewCells=11110 buckets=4`；`--shot` 截图可见红色胶囊人物站在地板格上；守卫 `errors=0`（worktree 无 baseline，50 条 warning 全为本工作树外既有项）。**未做**：墙体碰撞（T11）、鼠标瞄准/子弹原点（T12）、`run/main_scene`（T13） | `scripts/host/DungeonGameScene.cs`、`scenes/main/DungeonGame.tscn`、`scripts/spawn/rooms/MapCell.cs`、`scripts/spawn/rooms/MapTileSpawnSystem.cs`、`scripts/host/control/PlayerInputIntentSource.cs`、`scripts/host/bridge/TransformBridge.cs`、`scripts/host/CharacterSession.cs`、`tests/Rooms/MapCellWalkabilityTests.cs`、`docs/tasks/BOARD.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-30 | v38 | **ECS 3D 地图场景：2D 网格逐格变成实体，视图按类型画彩色方块（§32）** | 用户：「现在的地图 2D 版本已经完成。使用 ECS 的模式，基于这个 2D 数据，生成 3D 场景。场景暂时使用方块作为数据，颜色代表不同数据类型」，随后定调「这是正式场景的底座，后续所有地图都以这套系统运转」。① **组件** `MapCell`（Identity Owner / X / Z / Kind / RoomSlot / DoorSlot）+ `MapCells.Collect`（行优先、跳过 OutOfGrid）+ `TileGridSpace.Center`（格→世界坐标唯一换算点），零 Godot、测试工程直接编译。② **系统** `MapTileSpawnSystem`：`Load` 只记快照 + `Version++`，下一帧 OnExecute 一次性「收集旧 Owner → Commands.Destroy → Create + Set<Transform3>」，全部走帧末命令缓冲（J5）；没有新 Load 的帧不重复生成。③ **视图** `TileBatchView`：按 `DungeonCellKind` 分桶建 MultiMesh，版本没变不重建；材质 **Unshaded**（颜色即类型，受光会让同类型出现多种颜色）；几何比例地面 0.06 / 门 0.12 / 墙 0.55。④ **正式场景** `scenes/main/DungeonWorld.tscn`（`--seed` / `--shot` / HUD / R 换图），删除已无引用的 `TileDebugScene` / `TileSceneRenderer`。⑤ **关键修复**：`DungeonOptions` 默认值（24×24 / 4~8 格房）对 v4 规划器已失效，所有种子都抛「32 次尝试都没能生出合法地牢」；把 2D 面板的「种子 → 随机参数 → 三份 Config」抽成 `DungeonGenerationPreset`（零 Godot），2D 面板与 3D 场景共用，改规则只改一处。⑥ **两个口径坑**：`World.EntityCount` 是槽位高水位不是活实体数（换图后可能是旧+新，判断剩余格子必须查 `Query<MapCell>`）；`Entity.None` 的 index 是 -1，`default(Entity)=(0,0)` 的 `IsNone` 为 false 但已死，有效实体还要看 `Generation>0`。**验证**：seed 1/2/7 均 `viewCells == cells`（11110 / 12625 / 10500），seed 2 截图确认按类型上色；`dotnet build` 0 错 0 警；新增单测 7（MapCell）+ 6（SpawnSystem）+ 4（GenerationPreset）全绿；全量 577/580（3 个 `GeneratedPath_*` 因 `data/generated` 未生成，干净 main 上同样红）；守卫 `errors=0`。**未做**：Props 未实体化；旧 `tile_catalog.json` 路径仍存在但无场景使用；R 键无头下未实按 |
 ## 12. 待办与下一步（按优先级）
 
@@ -6647,3 +6649,82 @@ DungeonGenerationPlan plan = DungeonGenerationPreset.For(seed, sceneSize, fusePe
   仍被 `tests/Rooms/TileLayoutTests.cs` 覆盖，但**没有任何场景使用它**；模型化铺砖是后续选项。
 - `R` 键换图在无头运行下未实按（无法注入输入）；换种子走的是同一个 `Generate()` 路径，
   已用 `--seed=1/2/7` 覆盖。
+
+## 33. 正式游戏场景 `DungeonGame.tscn`：人物 / 战斗接进 ECS 3D 地牢（2026-11-30 落地）
+
+### 33.1 一句话
+
+`DungeonWorld` 只有地图，`CharacterSession` 只有人物。正式场景 = **同一个 `World` + 同一条 `SystemPipeline`**
+上同时装 `MapTileSpawnSystem` 与按变体模块装配的角色系统族；地图与角色共享同一次命令提交与同一条帧序。
+屏幕上的每块方块、每个人物的每一步，都还是 `<MapCell, Transform3>` / `<Transform3, Velocity>` 那两个真源。
+
+### 33.2 装配顺序（顺序即契约）
+
+```text
+_Ready
+ ├─ World + SystemPipeline；Add(MapTileSpawnSystem)          ← 只加、不 Build
+ ├─ Generate()：DungeonGenerationPreset → Planner → DungeonMapBuilder → Load
+ ├─ 出生格 = MapCells.TryFindSpawnCell(map, 地图中心)
+ ├─ CharacterContentSet.BuildFromGeneratedFiles() + CombatContentTable.Build()
+ ├─ Camera3D（MakeCurrent）                                   ← 构图交给会话的俯视跟随 rig
+ ├─ new CharacterSession(同一 world、同一 pipeline, …)         ← 它 Add 角色系统并 Build
+ │     └─ PlayerBorn += e => EnableMoveDriving(e)             ← 缺这一步 WASD 不动
+ ├─ TileBatchView(world, Tiles, cellMeters)
+ └─ 左下角地图信息 Label（人物 HUD 由会话自己建，两者不叠）
+
+_Process(delta)
+ ├─ _session.Tick(delta)         ← 七阶段管线 + 命令提交 + 视图桥 + 相机/准星/HUD
+ └─ _view.Sync(_spawn.Version)   ← 必须在 Tick 之后：地图实体在帧末命令提交里才落地
+```
+
+命令行：`--seed=N`（默认 1）、`--variant=<id>`（默认 `test_hero`）、`--shot=<绝对路径>`（存图后退出）。
+交互：`R` 换一张、`Esc` 退出。
+
+### 33.3 出生点与换图挪人
+
+- `MapCells.TryFindSpawnCell(in DungeonMap, preferredX, preferredZ, out x, out z)`：
+  优先 `Floor`（真房间地面），整张图没有 Floor 才退到 `Door`/`Corridor`；
+  欧氏**平方**距离最近，并列取 `z*Width+x` 最小 —— 同一张图 + 同一个偏好点永远同一格。
+- `R` 换图：新图的墙可能正好压在玩家身上。格子索引要等**下一帧 Tick** 里才按新图重建，
+  所以 `Generate()` 只置 `_relocatePending`，Tick 之后再用 `TryFindNearestWalkable` 把人挪到最近可走格。
+
+### 33.4 按格坐标查地图：`MapTileSpawnSystem` 的稠密索引
+
+索引 `_cellEntities[z*Width+x]` 存的是 `World.Commands.Create` 返回的**预留句柄**（帧末才落地），
+每次换图整体重建；查询一律先 `IsAlive` 再读 `MapCell`，所以「预留未落地」「已销毁」「OutOfGrid」都会正确判为查不到。
+
+| API | 语义 |
+|---|---|
+| `TryGetCellKind(x, z, out kind)` | 越界 / 无实体 / 实体已死 → false |
+| `IsWalkable(x, z)` | 查到活格子且 `MapCells.IsWalkable(kind)`；越界一律 false |
+| `TryFindNearestWalkable(x, z, maxRadius, …)` | 切比雪夫逐环、每环 z→x 升序，确定性 |
+
+**为什么不另建一份格子真源**：`MapCell` 实体就是真源，索引只存实体句柄；碰撞/寻路以后查同一批实体（§32.8-4）。
+
+### 33.5 本轮结清的三个既有缺陷（都不是本场景引入）
+
+| # | 症状 | 根因 | 判据（怎么发现的） |
+|---|---|---|---|
+| 1 | 任何场景按 W/S 都没反应 | `PlayerInputIntentSource` 找 `actor_move_forward/back`，`project.godot` 只有 `actor_move_up/down` | `InputMap` 里根本没有那两个动作，`IsActionHeld` 恒 false 且不报错 |
+| 2 | 所有场景里人物都**看不见**（HUD 正常） | `BuildViewStyle` 在 `ColorHex` 为空时仍用 `Colored(...)`，而 `Colored` 硬写 `HasColor=true` → 白模材质 `(0,0,0,0)` 全透明 | 截图中心区域 94.7% 是地板色；修正后红色胶囊可见 |
+| 3 | 距世界原点 >200m 的实体永久隐藏 | `TransformBridge` 的剔除原点固定在**构造时**的相机位置（此时相机在原点），576m 大地图上必然踩到 | 出生在 `(303,0,333)`：`synced=1 culled=0`，节点却停在原点；改为 `cullingOriginProvider` 每帧读相机 |
+
+> **方法记**：这三条都不是「本场景写错了」，而是**既有场景里一直存在、只是没人量过像素/动作名**的静默失效。
+> 第 2 条尤其典型：实体数、视图号、`hasView=True` 全部正确，唯独画面上什么都没有 —— 只能靠读像素定案。
+
+### 33.6 自检与验证
+
+```text
+[Hero] 出生 entity=0:1 hasView=True rentedViews=1 pos=303.00,0.00,333.00 血量上限=130
+[DungeonGame] hero=True variant=test_hero cell=(50,55) cellKind=Floor cells=11110 viewCells=11110 buckets=4 kinds=Corridor:2,Door:7,Floor:6871,Wall:4230
+```
+
+`--shot` 截图：人物（红色胶囊）站在地板格中心，左上角人物 HUD、左下角地图信息、右下角技能槽、屏幕中心准星。
+**截图必须等 10 帧**：视图桥首帧 `alpha=0`，人物位置第二帧才写对，而 `GetViewport().GetTexture().GetImage()`
+读到的是**上一帧**纹理 —— 等 2 帧会拍到人物还在原点的空画面（实测）。
+
+### 33.7 本轮未做（后续任务）
+
+- **墙体碰撞（T11）**：人物目前会穿墙；计划新增一个 `FixedUpdate`、`[UpdateAfter(MovementSystem)]` 的系统读 §33.4 的索引。
+- **鼠标瞄准 / 子弹原点（T12）**：`SkillCastSystem` 的 `ctx.Origin` 恒为 `(0,0,0)`、宿主从未把光标世界点写进 `AimTarget`，子弹会从世界原点朝默认 +Z 飞。
+- **主场景入口（T13）**：`project.godot` 暂无 `run/main_scene`。

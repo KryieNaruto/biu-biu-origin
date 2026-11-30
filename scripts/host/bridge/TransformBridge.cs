@@ -45,6 +45,16 @@ public sealed class TransformBridge : ISpanAction<Transform3, View>
     private int _count;
 
     private readonly Vector3 _cullingOrigin;
+    /// <summary>
+    /// 剔除原点的**动态**来源；非 null 时每帧以它为准，<see cref="_cullingOrigin"/> 仅作兜底。
+    /// <para>
+    /// <b>为什么需要一个 provider</b>：正交跟随相机会移动，若把「建桥那一刻的相机位置」钉死成剔除原点，
+    /// 角色一旦离开出生点、相机随之推走，远处的实体就会**永久**被判为不可见
+    /// （<c>DungeonGame</c> 大地图实锤：人物出生在 ~450m 外，相机在原点，剔除距离 200m → 每帧 SetVisible(false)）。
+    /// 剔除的语义是「离相机太远才不画」，所以原点必须每帧跟着相机走。
+    /// </para>
+    /// </summary>
+    private readonly Func<Vector3>? _cullingOriginProvider;
     private readonly float _cullingDistance;
     private readonly bool _interpolate;
 
@@ -59,23 +69,29 @@ public sealed class TransformBridge : ISpanAction<Transform3, View>
     /// </summary>
     /// <param name="world">世界。</param>
     /// <param name="views">视图注册表。</param>
-    /// <param name="cullingOrigin">剔除原点（通常是相机位置）。</param>
+    /// <param name="cullingOrigin">剔除原点（通常是相机位置）；仅在没有 <paramref name="cullingOriginProvider"/> 时使用。</param>
     /// <param name="cullingDistance">剔除距离（米）；&lt;= 0 表示不剔除。</param>
     /// <param name="interpolate">是否做渲染插值。</param>
     /// <param name="initialCapacity">收集缓冲初始容量。</param>
+    /// <param name="cullingOriginProvider">
+    /// 可选的剔除原点提供者：非 null 时<b>每帧</b>调用一次并以其返回值作为剔除原点，
+    /// 让跟随相机的移动被正确反映（见 <see cref="_cullingOriginProvider"/> 的说明）。
+    /// </param>
     public TransformBridge(
         World world,
         ViewRegistry views,
         Vector3 cullingOrigin,
         float cullingDistance,
         bool interpolate,
-        int initialCapacity = 128)  // arch-ok: 变换批处理缓冲初始容量（内存预分配，不是玩法数值）
+        int initialCapacity = 128,  // arch-ok: 变换批处理缓冲初始容量（内存预分配，不是玩法数值）
+        Func<Vector3>? cullingOriginProvider = null)
     {
         _world = world ?? throw new ArgumentNullException(nameof(world));
         _views = views ?? throw new ArgumentNullException(nameof(views));
         _query = world.Query<Transform3, View>();
 
         _cullingOrigin = cullingOrigin;
+        _cullingOriginProvider = cullingOriginProvider;
         _cullingDistance = cullingDistance;
         _interpolate = interpolate;
         _action = this;
@@ -109,6 +125,8 @@ public sealed class TransformBridge : ISpanAction<Transform3, View>
         bool doCull = _cullingDistance > 0f;
         float cullSq = _cullingDistance * _cullingDistance;
         bool interpolate = _interpolate;
+        // 剔除原点每帧取一次：跟随相机会移动，固定原点会把远处实体永久判为不可见。
+        Vector3 origin = _cullingOriginProvider is not null ? _cullingOriginProvider() : _cullingOrigin;
 
         for (int i = 0; i < _count; i++)
         {
@@ -117,9 +135,9 @@ public sealed class TransformBridge : ISpanAction<Transform3, View>
 
             if (doCull)
             {
-                float dx = p.X - _cullingOrigin.X;
-                float dy = p.Y - _cullingOrigin.Y;
-                float dz = p.Z - _cullingOrigin.Z;
+                float dx = p.X - origin.X;
+                float dy = p.Y - origin.Y;
+                float dz = p.Z - origin.Z;
                 if (dx * dx + dy * dy + dz * dz > cullSq)
                 {
                     _views.SetVisible(viewId, false);

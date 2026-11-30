@@ -33,6 +33,21 @@ public sealed class MapTileSpawnSystem : SystemBase
     private readonly List<MapCell> _buffer = new();
     private readonly List<Entity> _entities = new();
 
+    /// <summary>
+    /// 「格坐标 → 实体句柄」的稠密索引（下标 = <c>z * _width + x</c>；没有实体的格子存 <see cref="Entity.None"/>）。
+    /// <para>
+    /// 换图时整体重建；句柄是 <see cref="World.Commands.Create"/> 返回的**预留句柄**，帧末落地后才 <c>IsAlive</c>。
+    /// 查询方法一律先 <c>IsAlive</c> 再读组件，所以「预留但还没落地」和「已销毁」都会被正确判为查不到。
+    /// </para>
+    /// </summary>
+    private Entity[] _cellEntities = Array.Empty<Entity>();
+
+    /// <summary>索引的宽（= 最近一次装载地图的 <see cref="DungeonMap.Width"/>）。</summary>
+    private int _width;
+
+    /// <summary>索引的高（= 最近一次装载地图的 <see cref="DungeonMap.Height"/>）。</summary>
+    private int _height;
+
     private Query _query = null!;
     private ISpanAction<MapCell> _collector = null!;
 
@@ -107,10 +122,16 @@ public sealed class MapTileSpawnSystem : SystemBase
 
         MapCells.Collect(in _map, _buffer);
         SpawnedCount = _buffer.Count;
+
+        // 换图 = 整张索引一起换：尺寸按新图重建，先全部填 None，再由下面创建循环填真实句柄。
+        RebuildIndex();
+
         for (int i = 0; i < _buffer.Count; i++)
         {
             MapCell cell = _buffer[i];
             Entity entity = World.Commands.Create(in cell);
+            // 句柄是预留的（帧末才落地），但「哪个格对应哪个实体」此刻已经确定，直接写索引是对的。
+            _cellEntities[(cell.Z * _width) + cell.X] = entity;
             var transform = new Transform3
             {
                 Position = TileGridSpace.Center(cell.X, cell.Z, _cellMeters),
@@ -120,6 +141,116 @@ public sealed class MapTileSpawnSystem : SystemBase
             // Create 命令写在 Set 之前，帧末按写入顺序执行：Set 落地时实体已活。
             World.Commands.Set(entity, in transform);
         }
+    }
+
+    /// <summary>按当前 <see cref="_map"/> 的尺寸重建 <see cref="_cellEntities"/> 并全部置为 <see cref="Entity.None"/>。</summary>
+    private void RebuildIndex()
+    {
+        _width = _map.Width;
+        _height = _map.Height;
+        int count = _width * _height;
+        if (count < 0)
+        {
+            // 宽度/高度为负在合法图里不可能出现（IsValid 拦过）；防御一下避免 new 抛奇怪的异常。
+            count = 0;
+        }
+
+        if (_cellEntities.Length != count)
+        {
+            _cellEntities = new Entity[count];
+        }
+
+        for (int i = 0; i < _cellEntities.Length; i++)
+        {
+            _cellEntities[i] = Entity.None;
+        }
+    }
+
+    /// <summary>
+    /// 按格坐标取该格的类型。
+    /// <para>越界、该格没有实体、或实体已死（换图后旧句柄失效）都返回 false，<paramref name="kind"/> 为 default。</para>
+    /// </summary>
+    /// <param name="x">地图列。</param>
+    /// <param name="z">地图行。</param>
+    /// <param name="kind">命中的格类型；查不到为 default（<see cref="DungeonCellKind.OutOfGrid"/>）。</param>
+    /// <returns>是否查到一格活着的格子。</returns>
+    public bool TryGetCellKind(int x, int z, out DungeonCellKind kind)
+    {
+        kind = default;
+        if (x < 0 || z < 0 || x >= _width || z >= _height)
+        {
+            return false;
+        }
+
+        Entity entity = _cellEntities[(z * _width) + x];
+        if (entity.IsNone || !World.IsAlive(entity))
+        {
+            return false;
+        }
+
+        if (!World.TryGet(entity, out MapCell cell))
+        {
+            return false;
+        }
+
+        kind = cell.Kind;
+        return true;
+    }
+
+    /// <summary>该格是否可通行（先查到活格子，再按 <see cref="MapCells.IsWalkable"/> 判定）。越界一律 false。</summary>
+    /// <param name="x">地图列。</param>
+    /// <param name="z">地图行。</param>
+    /// <returns>可通行返回 true；否则 false。</returns>
+    public bool IsWalkable(int x, int z)
+        => TryGetCellKind(x, z, out DungeonCellKind kind) && MapCells.IsWalkable(kind);
+
+    /// <summary>
+    /// 从 <paramref name="x"/>/<paramref name="z"/> 出发，按<b>切比雪夫半径</b>逐环找第一个可走格。
+    /// <para>
+    /// 半径 0 先查自身；每环按 <c>z</c> 再 <c>x</c> 升序扫描，第一个命中的就是结果 —— 因此同一张图 + 同一个起点
+    /// 永远返回同一格（确定性）。找不到或半径非法时返回 false 且 <paramref name="outX"/>/<paramref name="outZ"/> 置 -1。
+    /// </para>
+    /// </summary>
+    /// <param name="x">起点列。</param>
+    /// <param name="z">起点行。</param>
+    /// <param name="maxRadius">最大搜索半径（切比雪夫，格）。为负返回 false。</param>
+    /// <param name="outX">命中的列；找不到为 -1。</param>
+    /// <param name="outZ">命中的行；找不到为 -1。</param>
+    /// <returns>是否找到可走格。</returns>
+    public bool TryFindNearestWalkable(int x, int z, int maxRadius, out int outX, out int outZ)
+    {
+        outX = -1;
+        outZ = -1;
+        if (maxRadius < 0)
+        {
+            return false;
+        }
+
+        for (int radius = 0; radius <= maxRadius; radius++)
+        {
+            for (int dz = -radius; dz <= radius; dz++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    // 只扫「恰好在这个环上」的格子，环内已被更小半径扫过。
+                    if (Math.Max(Math.Abs(dx), Math.Abs(dz)) != radius)
+                    {
+                        continue;
+                    }
+
+                    int cx = x + dx;
+                    int cz = z + dz;
+                    if (IsWalkable(cx, cz))
+                    {
+                        outX = cx;
+                        outZ = cz;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>把 <see cref="MapCell.Owner"/> 批量抄进外部列表的零分配收集器。</summary>

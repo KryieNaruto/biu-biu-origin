@@ -114,6 +114,108 @@ public static class MapCells
 
         return output.Count;
     }
+
+    /// <summary>
+    /// 格类型是否可通行（把角色/寻路方与地图生成口径对齐的**唯一**判据）。
+    /// <para>
+    /// 直接转发 <see cref="DungeonCellKinds.IsWalkable"/>，不在这里另写一份「哪些能走」：
+    /// 那份口径已经存在（墙/障碍/图外不可走，其余可走）。复制一份到这里就等于造了第二个真源，
+    /// 以后枚举加成员时两处必然漂移（规则5 §3.4-A 的「平行契约」）。
+    /// </para>
+    /// </summary>
+    /// <param name="kind">格类型。</param>
+    /// <returns>可通行返回 true；墙 / 障碍 / 图外返回 false。</returns>
+    public static bool IsWalkable(DungeonCellKind kind) => kind.IsWalkable();
+
+    /// <summary>
+    /// 在整张图上找离 <paramref name="preferredX"/>/<paramref name="preferredZ"/> 最近的**出生格**。
+    /// <para>
+    /// 优先只在 <see cref="DungeonCellKind.Floor"/> 里找（真房间地面）；整张图没有 Floor 时，
+    /// 退而在 <see cref="DungeonCellKind.Door"/> / <see cref="DungeonCellKind.Corridor"/> 里找
+    /// （门与通道也是可站立的地面）。两者的区别在「优先」而不是「能不能」——走廊与门格同样是可走格。
+    /// </para>
+    /// <para>
+    /// <b>距离怎么判</b>：用<b>欧氏平方距离</b>（不开方，避免浮点；排序等价）。
+    /// 距离相同时取 <c>z * Width + x</c> 更小者，保证同一张图 + 同一个偏好点永远返回同一格（确定性）。
+    /// </para>
+    /// <para>
+    /// 纯函数、零 Godot、不分配（除局部变量）；非法图返回 false 且 <paramref name="x"/>/<paramref name="z"/> 置 -1，不抛异常。
+    /// </para>
+    /// </summary>
+    /// <param name="map">源地图。</param>
+    /// <param name="preferredX">偏好列（通常是地图中心）。</param>
+    /// <param name="preferredZ">偏好行。</param>
+    /// <param name="x">命中的列；找不到为 -1。</param>
+    /// <param name="z">命中的行；找不到为 -1。</param>
+    /// <returns>是否找到可用出生格。</returns>
+    public static bool TryFindSpawnCell(
+        in DungeonMap map, int preferredX, int preferredZ, out int x, out int z)
+    {
+        x = -1;
+        z = -1;
+        if (!map.IsValid)
+        {
+            return false;
+        }
+
+        // 先找真房间地面……
+        if (TryFindNearestCell(in map, preferredX, preferredZ, doorsAndCorridors: false, out x, out z))
+        {
+            return true;
+        }
+
+        // ……整张图没有 Floor 时才退而求其次：门与通道也是可站立的地面。
+        if (TryFindNearestCell(in map, preferredX, preferredZ, doorsAndCorridors: true, out x, out z))
+        {
+            return true;
+        }
+
+        x = -1;
+        z = -1;
+        return false;
+    }
+
+    /// <summary>
+    /// 单轮最近格扫描。<paramref name="doorsAndCorridors"/> 为 false 时匹配 Floor，
+    /// 为 true 时匹配 Door/Corridor。命中条件与并列时的确定性规则见 <see cref="TryFindSpawnCell"/>。
+    /// </summary>
+    private static bool TryFindNearestCell(
+        in DungeonMap map, int preferredX, int preferredZ, bool doorsAndCorridors, out int x, out int z)
+    {
+        x = -1;
+        z = -1;
+        long bestDistance = long.MaxValue;
+        int bestIndex = int.MaxValue;
+
+        for (int cz = 0; cz < map.Height; cz++)
+        {
+            for (int cx = 0; cx < map.Width; cx++)
+            {
+                DungeonCellKind kind = map.Kind[map.Index(cx, cz)];
+                bool match = doorsAndCorridors
+                    ? kind == DungeonCellKind.Door || kind == DungeonCellKind.Corridor
+                    : kind == DungeonCellKind.Floor;
+                if (!match)
+                {
+                    continue;
+                }
+
+                long dx = cx - preferredX;
+                long dz = cz - preferredZ;
+                long distance = (dx * dx) + (dz * dz);
+                int index = (cz * map.Width) + cx;
+                if (distance < bestDistance || (distance == bestDistance && index < bestIndex))
+                {
+                    bestDistance = distance;
+                    bestIndex = index;
+                    x = cx;
+                    z = cz;
+                }
+            }
+        }
+
+        return x >= 0;
+    }
 }
 
 /// <summary>
