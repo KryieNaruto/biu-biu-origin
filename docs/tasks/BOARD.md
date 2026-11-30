@@ -21,4 +21,8 @@
 
 | ID | 标题 | 验收标准 | 来源 | 依赖 | 状态 | 会话 / 所有者 | 备注 |
 |---|---|---|---|---|---|---|---|
-| — | — | — | — | — | — | — | — |
+| T1 | `MapCell` 组件 + 格→世界坐标换算 | 单测：给定一张图，逐格收集的坐标/类型/房间号/门槽位与源数据一致，OutOfGrid 不产出实体数据 | 用户：ECS 3D 场景底座；ECS.md §4.2 | — | done | dungeon-ecs-tiles / Claude | 单测 7/7 |
+| T2 | `MapTileSpawnSystem` 把 `DungeonMap` 变成 ECS 实体 | 单测：实体数 = 非 OutOfGrid 格数；换图后旧实体清零、新实体数正确 | ECS.md J5 | T1 | todo | | |
+| T3 | `TileBatchView` 按类型批量渲染彩色方块 | 自检日志：各类型实例数之和 = T2 实体数，每类一个 MultiMesh | ARCHITECTURE §25 | T2 | todo | | |
+| T4 | 正式场景 `DungeonWorld.tscn`（相机/光照/HUD/换图） | 运行截图非空；日志计数与 T3 一致；按 R 换种子后计数随新图变化 | ARCHITECTURE §25.3 | T3 | todo | | |
+| T5 | 架构文档（ARCHITECTURE 新章节 + ECS 组件表） | 新章节描述组件/系统/视图三层；ECS 组件表有新行 | 规则7 | T1–T4 | todo | | |
