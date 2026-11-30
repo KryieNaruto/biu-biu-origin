@@ -90,6 +90,7 @@ git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin 
 **硬约束**：
 
 - 人验的对象必须是 **main 上的提交**。禁止让人去验 worktree / `session/*` 分支。
+- 推送前确认 push URL 也是代理（见「常见坑」的 `Operation too slow` 一行）；fetch 走代理、push 走直连是默认坑。
 - 从 WSL 访问 `/mnt/e` 的仓库必须带 `-c safe.directory='*'`，否则 git 报 `dubious ownership`。
 - 推送或拉取失败（网络 / 认证 / Windows 工作区有本地改动 / 分叉）：**停下如实上报**，
   禁止 `push --force`、禁止在 Windows 侧 `reset --hard` 或 `checkout -- .` 覆盖别人的改动。
@@ -133,6 +134,8 @@ git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin 
 | `start` 报会话已存在 | 用 `status` / `list` 查看，复用或 `stop` 后再建，不要换名 |
 | 共享文件被别的会话改过 | 逐文件 `git add` + `git diff --cached` 复核；不确定归属的改动留在工作区并上报 |
 | 推送被拒 | 先 `git fetch origin && git rebase origin/main`，再推；**禁止强推 main** |
+| `push` 报 `Operation too slow` / `GnuTLS recv error (-110)` | 本网络**直连 github.com 不可用**（fetch 已走代理，push 若还是直连就会失败）。把 push URL 也指向代理：`git remote set-url --push origin https://gh-proxy.com/https://github.com/KryieNaruto/biu-biu-origin`，再 push。仍失败就停下如实上报 |
 | Windows 侧 `pull` 报 `dubious ownership` | 从 WSL 访问 `/mnt/e` 的仓库必须带 `git -c safe.directory='*' -C <path>` |
+| Windows 侧 `pull` 报 `index.lock: File exists` | 先确认没有 git 进程在跑（可能只是瞬时占用），再重试；不要随手删锁 |
 | Windows 侧 `pull` 报本地改动/分叉 | 停下如实上报，让用户先处理 Windows 工作区；**禁止** `reset --hard` / `checkout -- .` 覆盖 |
 | 有「人工检验点」却只合了 main 没推 | 违规。必须 push，并让 Windows 检出拉取到同一提交后再交人验 |
