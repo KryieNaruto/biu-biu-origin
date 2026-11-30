@@ -361,6 +361,14 @@ public partial class DungeonOptions : Resource
     [Export(PropertyHint.Range, "0,8,1")]
     public int PropSolidsPerRoom { get; set; } = 1; // arch-ok: 关卡手感默认值，由 .tres 覆盖
 
+    /// <summary>是否摆陷阱（踩上去触发，可通行；不进起点房）。</summary>
+    [Export]
+    public bool PropTrapsEnabled { get; set; } = true;
+
+    /// <summary>每间房陷阱数量。</summary>
+    [Export(PropertyHint.Range, "0,8,1")]
+    public int PropTrapsPerRoom { get; set; } = 2; // arch-ok: 关卡手感默认值，由 .tres 覆盖
+
     /// <summary>2D 障碍密度默认值（沿用 <see cref="Game.Spawn.Rooms.DungeonMapConfig"/> 的口径）。</summary>
     public const float MapObstacleDensityDefault = 0.08f; // arch-ok: 表现/关卡手感默认值，由 .tres 覆盖
 
@@ -811,6 +819,8 @@ public partial class DungeonOptions : Resource
             BreakablesPerRoom = PropBreakablesPerRoom,
             SolidsEnabled = PropSolidsEnabled,
             SolidsPerRoom = PropSolidsPerRoom,
+            TrapsEnabled = PropTrapsEnabled,
+            TrapsPerRoom = PropTrapsPerRoom,
         };
 
     /// <summary>

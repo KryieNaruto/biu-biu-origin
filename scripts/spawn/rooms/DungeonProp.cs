@@ -8,6 +8,7 @@ namespace Game.Spawn.Rooms;
 /// <item><see cref="Reward"/>：**奖励**，1 格，可拾取，绝不阻断通路（保证一定拿得到）。</item>
 /// <item><see cref="Breakable"/>：**可破坏物体**，1 格，挡路但打得掉（木箱、陶罐、路障）。</item>
 /// <item><see cref="Solid"/>：**不可破坏物体**，1 格，挡路且打不掉（石像、铁砧、图腾）。</item>
+/// <item><see cref="Trap"/>：**陷阱**，1 格，踩上去触发，可通行（与 <see cref="Reward"/> 一样不挡路）；不进起点房。</item>
 /// </list>
 /// <para>
 /// <b>为什么用「分类」而不是给每种物件写一个枚举</b>（规则7）：这四类**各自对应一条摆放规则**，
@@ -31,6 +32,9 @@ public enum DungeonPropKind : byte
 
     /// <summary>不可破坏物体：挡路且打不掉。</summary>
     Solid = 4, // arch-ok: 枚举序号（协议值），非玩法数值
+
+    /// <summary>陷阱：踩上去触发，可通行（与 Reward 一样不挡路）；不进起点房。</summary>
+    Trap = 5, // arch-ok: 枚举序号（协议值），非玩法数值
 }
 
 /// <summary>

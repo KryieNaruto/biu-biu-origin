@@ -184,8 +184,8 @@ public sealed class DungeonCellSet
                     PropAnchor = true,
                     DoorSlot = tile.DoorSlot,
                 };
-                // 物件占地格：挡住通行（奖励除外——奖励是踩上去捡的，路面仍然是地面）。
-                if (prop.Kind != DungeonPropKind.Reward)
+                // 物件占地格：挡住通行（奖励与陷阱除外——奖励是踩上去捡的、陷阱是踩上去触发的，路面仍然是地面）。
+                if (prop.Kind != DungeonPropKind.Reward && prop.Kind != DungeonPropKind.Trap)
                 {
                     for (int dz = 0; dz < prop.Depth; dz++)
                     {
@@ -219,10 +219,11 @@ public sealed class DungeonCellSet
         }
 
         // ③ 物件让这一格**变成障碍**：连通性口径已经在 2D 侧算过，这里只影响 3D 画法。
+        //    陷阱与奖励一样可通行，不变成障碍。
         for (int i = 0; i < n; i++)
         {
             DungeonTile tile = tiles[i];
-            if (tile.PropKind == DungeonPropKind.None || tile.PropKind == DungeonPropKind.Reward)
+            if (tile.PropKind == DungeonPropKind.None || tile.PropKind == DungeonPropKind.Reward || tile.PropKind == DungeonPropKind.Trap)
             {
                 continue;
             }

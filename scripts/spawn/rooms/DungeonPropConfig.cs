@@ -57,6 +57,12 @@ public sealed class DungeonPropConfig
     /// <summary>每间房不可破坏物体个数上限。</summary>
     public int SolidsPerRoom { get; init; } = SolidsPerRoomDefault;
 
+    /// <summary>是否摆放陷阱（踩上去触发，可通行；不进起点房）。</summary>
+    public bool TrapsEnabled { get; init; } = TrapsEnabledDefault;
+
+    /// <summary>每间房陷阱个数上限（实际受房间大小限制）。</summary>
+    public int TrapsPerRoom { get; init; } = TrapsPerRoomDefault;
+
     /// <summary>物件离房间墙壁至少要隔几格（0 = 可以贴墙）。</summary>
     public int WallClearance { get; init; } = WallClearanceDefault;
 
@@ -99,6 +105,12 @@ public sealed class DungeonPropConfig
     /// <summary>每间房不可破坏物体默认上限。</summary>
     public const int SolidsPerRoomDefault = 1; // arch-ok: 关卡手感默认值，由 .tres 覆盖
 
+    /// <summary>陷阱默认开关。</summary>
+    public const bool TrapsEnabledDefault = true;
+
+    /// <summary>每间房陷阱默认上限。</summary>
+    public const int TrapsPerRoomDefault = 2; // arch-ok: 关卡手感默认值，由 .tres 覆盖
+
     /// <summary>离墙间距默认值（格）。</summary>
     public const int WallClearanceDefault = 1; // arch-ok: 走道宽度默认值，由 .tres 覆盖
 
@@ -117,6 +129,7 @@ public sealed class DungeonPropConfig
         Require(RewardsPerHiddenRoom >= 0, nameof(RewardsPerHiddenRoom));
         Require(BreakablesPerRoom >= 0, nameof(BreakablesPerRoom));
         Require(SolidsPerRoom >= 0, nameof(SolidsPerRoom));
+        Require(TrapsPerRoom >= 0, nameof(TrapsPerRoom));
         Require(WallClearance >= 0, nameof(WallClearance));
         Require(DoorClearance >= 0, nameof(DoorClearance));
         Require(BuildingMinRoomSide >= 0, nameof(BuildingMinRoomSide));

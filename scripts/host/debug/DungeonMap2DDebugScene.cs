@@ -120,11 +120,12 @@ public partial class DungeonMap2DDebugScene : Godot.Control
         int rewards = 0;
         int breakables = 0;
         int solids = 0;
+        int traps = 0;
         for (int i = 0; i < art.Length; i++)
         {
             switch (art[i])
             {
-                case 'B':
+                case 'D':
                     buildings++;
                     break;
                 case 'R':
@@ -135,6 +136,9 @@ public partial class DungeonMap2DDebugScene : Godot.Control
                     break;
                 case 'o':
                     solids++;
+                    break;
+                case 't':
+                    traps++;
                     break;
                 default:
                     break;
@@ -156,7 +160,7 @@ public partial class DungeonMap2DDebugScene : Godot.Control
 
         string summary = string.Format(
             System.Globalization.CultureInfo.InvariantCulture,
-            "hasMap={0} size={1}x{2} artLength={3} props(B={4} R={5} b={6} o={7}) sliders={8} spinBoxes={9} cell={10:0.00}px legend[rightOfMap={11} inside={12} x={13:0}-{14:0} of {15:0}] legendFont={16} walls={17} wallContrast={18:0.00} wallRing={19} roomLegend={20} doors={21} doorMismatch={22}",
+            "hasMap={0} size={1}x{2} artLength={3} props(D={4} R={5} b={6} o={7} t={8}) sliders={9} spinBoxes={10} cell={11:0.00}px legend[rightOfMap={12} inside={13} x={14:0}-{15:0} of {16:0}] legendFont={17} walls={18} wallContrast={19:0.00} wallRing={20} roomLegend={21} doors={22} doorMismatch={23}",
             _view.HasMap,
             _view.MapWidth,
             _view.MapHeight,
@@ -165,6 +169,7 @@ public partial class DungeonMap2DDebugScene : Godot.Control
             rewards,
             breakables,
             solids,
+            traps,
             sliders,
             spinBoxes,
             _view.CellPixels,

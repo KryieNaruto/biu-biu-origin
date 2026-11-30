@@ -6,7 +6,7 @@ using Game.Core.Randomness;
 namespace Game.Spawn.Rooms;
 
 /// <summary>
-/// 把**建筑 / 奖励 / 可破坏物体 / 不可破坏物体**摆进一张已栅格化的 <see cref="DungeonMap"/>。
+/// 把**建筑 / 奖励 / 可破坏物体 / 不可破坏物体 / 陷阱**摆进一张已栅格化的 <see cref="DungeonMap"/>。
 /// <para>
 /// <b>一条铁律：绝不堵死通路。</b>每摆下一个阻挡物之前，先试占，然后从「起始房中心」
 /// 和「Boss 房中心」各做一次泛洪；只要有任何一间房的中心变得不可达，这个物件就撤掉重掷。
@@ -18,7 +18,7 @@ namespace Game.Spawn.Rooms;
 /// 把「打得掉」当免死金牌是设计上的想当然 —— 所以它跟石像一样接受连通性检查。
 /// </para>
 /// <para>
-/// <b>奖励不参与连通性检查</b>：它不阻挡通行，而且我们的规则保证它摆在地上任何一个可达格，
+/// <b>奖励与陷阱不参与连通性检查</b>：它们不阻挡通行，而且我们的规则保证它摆在地上任何一个可达格，
 /// 所以「一定拿得到」是调用顺序（先泛洪确定可达区）保证的，不是靠事后检查。
 /// </para>
 /// </summary>
@@ -29,6 +29,9 @@ public static class DungeonPropPlanner
 
     /// <summary>随机子流盐：奖励单独一条流。</summary>
     public const int RewardSalt = 0x52657764; // arch-ok: 随机子流盐（结构性常量）
+
+    /// <summary>随机子流盐：陷阱单独一条流。</summary>
+    public const int TrapSalt = 0x54726170; // arch-ok: 随机子流盐（结构性常量）
 
     /// <summary>四向邻居（泛洪用）。</summary>
     private static readonly (int X, int Z)[] Steps = { (1, 0), (-1, 0), (0, 1), (0, -1) };
@@ -57,16 +60,17 @@ public static class DungeonPropPlanner
         DeterministicRandom root = new(seed);
         IRandomProvider buildingRandom = root.Fork(PropSalt);
         IRandomProvider rewardRandom = root.Fork(RewardSalt);
+        IRandomProvider trapRandom = root.Fork(TrapSalt);
 
         // 先把「地面格」按房间归堆：物件只能摆在房间地面上，走廊跟墙一律不碰。
         List<int>[] roomCells = GroupFloorByRoom(in map);
 
-        // ★ 一张掩码贯穿全部四个阶段。
+        // ★ 一张掩码贯穿全部五个阶段。
         // 每个阶段各建一张是曾经的 bug：建筑占的格子在摆奖励时"看不见"，
         // 结果奖励可以叠在建筑上、且连通性检查拿的是残缺掩码 —— 摆出来的图与检查结论不一致。
         bool[] blocked = BuildBlockedMask(in map);
 
-        // 顺序很重要：先建筑（占地大、最难摆），再不可破坏，再可破坏，最后奖励。
+        // 顺序很重要：先建筑（占地大、最难摆），再不可破坏，再可破坏，再奖励，最后陷阱。
         // 反过来先摆奖励，建筑就会因为「格子被小东西占了」而摆不下 —— 大件优先是小件优先的反面，
         // 而玩家的观感里「大建筑缺席」比「少一个木箱」明显得多。
         if (cfg.BuildingsEnabled)
@@ -84,6 +88,11 @@ public static class DungeonPropPlanner
         if (cfg.RewardsEnabled)
         {
             PlaceRewards(in map, cfg, rewardRandom, roomCells, props, blocked);
+        }
+        if (cfg.TrapsEnabled)
+        {
+            // 陷阱不挡路，所以不需要连通性检查（同奖励）。
+            PlaceSingles(in map, cfg, trapRandom, roomCells, props, blocked, DungeonPropKind.Trap, cfg.TrapsPerRoom, requireConnectivity: false);
         }
 
         return new DungeonMap
@@ -148,7 +157,7 @@ public static class DungeonPropPlanner
     }
 
     // ─────────────────────────────────────────────────────────────
-    // 单格物件（可破坏 / 不可破坏）
+    // 单格物件（可破坏 / 不可破坏 / 陷阱）
     // ─────────────────────────────────────────────────────────────
 
     private static void PlaceSingles(
@@ -159,7 +168,8 @@ public static class DungeonPropPlanner
         List<DungeonProp> props,
         bool[] blocked,
         DungeonPropKind kind,
-        int perRoom)
+        int perRoom,
+        bool requireConnectivity = true)
     {
         for (int slot = 0; slot < roomCells.Length; slot++)
         {
@@ -169,7 +179,7 @@ public static class DungeonPropPlanner
             }
             for (int attempt = 0; attempt < perRoom; attempt++)
             {
-                if (!TryPlaceBlock(in map, cfg, random, slot, 1, 1, kind, blocked, props))
+                if (!TryPlaceBlock(in map, cfg, random, slot, 1, 1, kind, blocked, props, requireConnectivity))
                 {
                     break;
                 }

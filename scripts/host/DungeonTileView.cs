@@ -84,7 +84,7 @@ public sealed class DungeonTileView
         // ── 3. 门：一小块地面砖 + 两侧门框 ──
         BuildDoors(root, cells, random, useModels, ref stats);
 
-        // ── 4. 物件：奖励/可破坏/不可破坏 ──
+        // ── 4. 物件：奖励/可破坏/不可破坏/陷阱 ──
         BuildProps(root, cells, random, useModels, ref stats);
 
         // ── 5. 房间中央地标（建筑） ──
@@ -322,6 +322,7 @@ public sealed class DungeonTileView
                     DungeonPropKind.Reward => DungeonTilePieces.RewardPieceName,
                     DungeonPropKind.Breakable => DungeonTilePieces.BreakablePieceName,
                     DungeonPropKind.Solid => DungeonTilePieces.SolidPieceName,
+                    DungeonPropKind.Trap => DungeonTilePieces.TrapPieceName,
                     _ => DungeonTilePieces.BuildingPieceName,
                 };
                 float targetHeight = data.PropKind switch
@@ -329,6 +330,7 @@ public sealed class DungeonTileView
                     DungeonPropKind.Reward => _board.WallHeight * PropRewardHeightRatio,
                     DungeonPropKind.Breakable => _board.WallHeight * PropBreakableHeightRatio,
                     DungeonPropKind.Solid => _board.WallHeight * PropSolidHeightRatio,
+                    DungeonPropKind.Trap => _board.WallHeight * PropTrapHeightRatio,
                     _ => _board.WallHeight * PropBuildingHeightRatio,
                 };
                 Node3D? model = null;
@@ -545,6 +547,7 @@ public sealed class DungeonTileView
             DungeonPropKind.Reward => RewardColor,
             DungeonPropKind.Breakable => BreakableColor,
             DungeonPropKind.Solid => SolidColor,
+            DungeonPropKind.Trap => TrapColor,
             _ => BuildingColor,
         };
         return DungeonMaterialSet.CreateSurface(color, _materials.Emissive, _materials.Unshaded);
@@ -572,6 +575,7 @@ public sealed class DungeonTileView
     private const float PropRewardHeightRatio = 0.35f; // arch-ok: 几何比例（奖励高度相对墙高），非玩法数值
     private const float PropBreakableHeightRatio = 0.55f; // arch-ok: 几何比例（可破坏物高度相对墙高），非玩法数值
     private const float PropSolidHeightRatio = 0.85f; // arch-ok: 几何比例（不可破坏物高度相对墙高），非玩法数值
+    private const float PropTrapHeightRatio = 0.18f; // arch-ok: 几何比例（陷阱高度相对墙高），非玩法数值
     private const float PropBuildingHeightRatio = 1.15f; // arch-ok: 几何比例（建筑高度相对墙高），非玩法数值
     private const float LandmarkScaleFloorCells = 0.1f; // arch-ok: 数值安全阈值（防零保护），非玩法数值
     private const float LandmarkFallbackBoxRatio = 0.7f; // arch-ok: 几何比例（降级方块相对地标），非玩法数值
@@ -585,6 +589,7 @@ public sealed class DungeonTileView
     private static readonly Color RewardColor = new(0.95f, 0.78f, 0.24f); // arch-ok: 资源默认值，可被 .tres 覆盖，不是硬编码玩法数值
     private static readonly Color BreakableColor = new(0.62f, 0.44f, 0.24f); // arch-ok: 资源默认值，可被 .tres 覆盖
     private static readonly Color SolidColor = new(0.42f, 0.44f, 0.5f); // arch-ok: 资源默认值，可被 .tres 覆盖
+    private static readonly Color TrapColor = new(0.86f, 0.28f, 0.20f); // arch-ok: 资源默认值，可被 .tres 覆盖
     private static readonly Color BuildingColor = new(0.55f, 0.5f, 0.42f); // arch-ok: 资源默认值，可被 .tres 覆盖
 }
 
