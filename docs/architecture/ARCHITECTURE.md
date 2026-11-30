@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v76  最后更新: 2026-11-30（**§43 按住按武器类型连续触发 T44**：玩家按住左键时按武器的 `Trigger` 持续触发 —— `Semi` 按住按 FireInterval 重复开火（不再要求点按）、`Auto` 不变、`Charge` 蓄满自动释放且继续按住自动重新蓄力；`Trigger` 仍保留为武器类型标签。数据表保持原样（`pistol_101`/`revolver_103` 回到 `Semi`）。build 0/0、test 637/637、守卫 errors=0、`--click-probe` / `--ghost-probe` 绿）
+> 状态: v77  最后更新: 2026-11-30（**§44 Shift 冲刺在真实管线里位移恒 0 T45**：`DashSystem` 在真实装配里注册在 `MovementSystem` 之后，冲刺速度写晚一步、下一步又被 `MoveAimSystem` 覆盖 → 按 Shift 纹丝不动；单测因手工按「Dash 先于 Movement」建管线而一直绿。改为类上声明 `[UpdateAfter(MoveAimSystem)]` + `[UpdateBefore(MovementSystem)]` 由特性保证顺序；回归测试改成真实顺序（MoveAim → Movement → Dash），撤掉特性时该用例红（`moved=0`），加回即绿。build 0/0、test 637/637、守卫 errors=0）
+> 上一版: v76  最后更新: 2026-11-30（**§43 按住按武器类型连续触发 T44**：玩家按住左键时按武器的 `Trigger` 持续触发 —— `Semi` 按住按 FireInterval 重复开火（不再要求点按）、`Auto` 不变、`Charge` 蓄满自动释放且继续按住自动重新蓄力；`Trigger` 仍保留为武器类型标签。数据表保持原样（`pistol_101`/`revolver_103` 回到 `Semi`）。build 0/0、test 637/637、守卫 errors=0、`--click-probe` / `--ghost-probe` 绿）
 > 上一版: v75  最后更新: 2026-11-30（**§6.8 战斗事件契约收口 T36**：新增 `ActorAttacked` 事件（`SkillCastSystem` 成功施放时发出，含近战）与 `CombatFeedbackDirector` 订阅骨架（命中/伤害/击杀/攻击四类）；`CharacterSession` 注入 `AppEvents` 并在 `CommandFlush` 之后派发；订阅方用 `Commands.PendingCount == 0` 自检时序。headless `[Feedback] hit=1 damage=1 attacked=21 afterFlush=True`；build 0/0、test 635/635、守卫 errors=0）
 > 上一版: v74  最后更新: 2026-11-30（**§42 视图插值语义修正 T43**：`ViewRegistry.SyncTransform` 每个渲染帧都把插值起点覆写成当前位置，59Hz 屏 / 60Hz 逻辑下出现「冻一帧再跳两格」的断续残影，把快速子弹的拖尾放大。改为只在**固定步真正执行过**的渲染帧推进 `From/To` 两个样本（`FixedFramePipeline` 把 `steps > 0` 透传给视图桥），首帧 `NeedsSnap` 语义保留。新增 headless `--smooth-probe`：修前 `minStep=0.0000 maxStep=0.8333 ratio=0.00 ok=False`，修后 `minStep=0.2083 maxStep=0.3472 ratio=0.60 ok=True`；build 0/0、test 635/635、守卫 errors=0、`--ghost-probe` 回归绿）
 > 上一版: v73  最后更新: 2026-11-30（**§41 相机跟随探针接入可运行场景 T29**：`--camera-probe` 的宿主场景 `DungeonDebug.tscn` 早已删除，探针从任何 `.tscn` 都不可达。改为在基类 `TrainingRoomScene` 用 `EnableFollowCamera` 门禁装载 `CameraFollowSelfCheck`，`GreyboxArena.tscn` 继承即自动可用；`_Process` 里会话 Tick 后推进，跑完按失败条数 `Quit`。headless 实测 `[camera-probe] === 结果: 10 项检查, 0 失败 ===`，build 0/0、test 635/635、守卫 errors=0）
@@ -7605,3 +7606,30 @@ T28 的 10/10 是临时恢复场景跑出来的。
 
 - `Semi` 与 `Auto` 在玩家按住时的行为已一致，区别只剩数据标签（AI 侧仍按各自 Trigger 解释）。
 - 蓄力自动释放发生在「蓄满后的下一帧」（`Evaluate` 只看已累计时长，增量由系统在 Charging 分支累加），最多晚一帧。
+
+## 44. Shift 冲刺在真实管线里位移恒 0（2026-11-30 落地，T45）
+
+### 44.1 一句话
+
+`DashSystem` 靠「每固定步把 `Velocity` 顶成冲刺速度」实现位移，但它在真实装配里注册在 `MovementSystem` **之后**：同一步里 `MoveAimSystem` 写速度 → `MovementSystem` 先用普通速度积分了位置 → `DashSystem` 才写冲刺速度；下一步 `MoveAimSystem` 又把它覆盖。净效果：**冲刺速度从未被积分，按 Shift 位移恒为 0**。
+
+### 44.2 为什么单测一直是绿的
+
+`DashLoadoutRegressionTests` 手工建管线时按「Dash 先、Movement 后」注册（注释也写着"顺序要紧"），于是测试里 Dash 的速度能被下一步 Movement 积分 —— 它验证的是**一个手工搭出来的理想顺序**，而不是宿主真实装配顺序。真实 `CharacterSession` 的注册顺序是 `ScreenMoveIntent → MoveAim → Movement → … → Dash`。
+
+### 44.3 修法
+
+| 文件 | 改动 |
+|---|---|
+| `scripts/actor/DashSystem.cs` | 类上新增 `[UpdateAfter(typeof(MoveAimSystem))]` + `[UpdateBefore(typeof(MovementSystem))]`：三者同在 `FixedUpdate` 组，拓扑排序把 Dash 排到 MoveAim 之后、Movement 之前，与注册顺序无关 |
+| `tests/Characters/DashLoadoutRegressionTests.cs` | 位移层管线改为真实顺序：`MoveAimSystem(box.Stats, box.Stats)` → `MovementSystem` → `DashSystem`（Dash 最后注册，最差顺序） |
+
+### 44.4 验证（撤掉特性必须变红）
+
+- 加特性：`DashLoadoutRegressionTests` **2/2 通过**（全部 `Kind=dash` 角色都真的产生位移，量级 ≈ `MoveSpeed × DashSpeedMul × DashDuration`）。
+- 临时 `git stash` 掉 `DashSystem.cs` 的特性再跑：`EveryDashCharacter_ReallyDashes_AndMoves` **失败**，消息为「冲刺期间的位移是 0 —— 整个链路…有一环没接上」；恢复后转绿。
+- `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **637/637**；架构守卫 `errors=0`。
+
+### 44.5 已知边界
+
+- 冲刺本身没有特效/音效/相机反馈，位移只有约 0.18s × 2.2 倍速 ≈ 2m；手感的「爽度」属于表现层任务，本轮只保证它真的发生。

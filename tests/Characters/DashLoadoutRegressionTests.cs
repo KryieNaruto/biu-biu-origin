@@ -150,11 +150,15 @@ namespace BiuBiuOrigin.Tests.Characters
             // ── ④ 位移层：系统跑满冲刺窗口，角色必须真的移动了。
             Vector3 start = box.World.Get<Transform3>(hero).Position;
 
-            // 顺序要紧：DashSystem 写 Velocity，MovementSystem 用 Velocity 积分位置。
-            var dash = new DashSystem();
+            // 真实装配顺序：MoveAim 写 Velocity（无输入时写 0）→ Movement 积分位置 → Dash 最后注册。
+            // 没有 [UpdateBefore(MovementSystem)] 时，Dash 写的冲刺速度永远晚一步被积分，
+            // 且下一帧被 MoveAim 覆盖 —— 位移恒为 0。修复后由特性把它排到 MoveAim 之后、Movement 之前。
+            var moveAim = new MoveAimSystem(box.Stats, box.Stats);
             var move = new MovementSystem();
-            box.Pipeline.Add(dash, 0);
+            var dash = new DashSystem();
+            box.Pipeline.Add(moveAim, 0);
             box.Pipeline.Add(move, 1);
+            box.Pipeline.Add(dash, 2);
             box.Pipeline.Build();
 
             int frames = (int)MathF.Ceiling(state.Duration / Dt) + 4;
