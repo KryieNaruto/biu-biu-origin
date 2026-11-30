@@ -36,30 +36,9 @@ public partial class DungeonMap2DPanel : PanelContainer
 
     private const string PanelTitle = "地牢生成（拖动滑块实时重画）";
 
-    /// <summary>起始房 / Boss 房比普通房多出的边长（格）。</summary>
-    private const int SpecialRoomExtraSide = 2; // arch-ok: 面板派生「大房间」边长的结构性常量
-
-    /// <summary>默认每步扩展房间数。</summary>
-    private const int DefaultRoomsPerStep = 6; // arch-ok: 与 DungeonOptions 默认值对齐的结构性常量
-
-    /// <summary>关键路径上出特殊房的默认概率。</summary>
-    private const float DefaultSpecialOnCriticalPathChance = 0.2f; // arch-ok: 与 DungeonOptions 默认值对齐
-
-    /// <summary>隐藏房默认可出现的最小深度。</summary>
-    private const int DefaultMinHiddenDepth = 2; // arch-ok: 与 DungeonOptions 默认值对齐的结构性常量
-
-    /// <summary>一格换算成米的默认值。</summary>
-    private const float DefaultCellSizeMeters = 2f; // arch-ok: 与 DungeonOptions 默认值对齐
-
-    /// <summary>百分比换算分母。</summary>
-    private const float PercentScale = 100f; // arch-ok: 百分比换算，不是玩法数值
-
     private const float LabelColumnWidth = DebugUiStyle.LabelColumnWidth;
     private const float ValueColumnWidth = DebugUiStyle.ValueColumnWidth;
     private const int RowSeparation = DebugUiStyle.RowSeparation;
-
-    /// <summary>隐藏房奖励是普通房的几倍。</summary>
-    private const int HiddenRewardMultiplier = 2; // arch-ok: 面板派生值，正式数值走 .tres/Excel
 
     /// <summary>一根滑条的取值范围（UI 控件边界，不是玩法数值）。</summary>
     /// <param name="Min">最小值。</param>
@@ -102,35 +81,6 @@ public partial class DungeonMap2DPanel : PanelContainer
     /// </para>
     /// </summary>
     private int _reroll;
-
-    // ── 每次生成抽一次的随机参数 ────────────────────────────────────────────
-    // 用**生成种子**派生，所以「同种子」永远出同一张图（可复现）；
-    // 而种子本身由「滑条值 ⊕ 重掷计数」决定（见 MakeSeed），
-    // 因此「点重新生成」连点每次都不一样 —— 这正是用户要的「全部随机」。
-
-    /// <summary>随机抽出来的一整套参数（抽一次用一次，抽到了什么会显示在状态行里）。</summary>
-    private readonly struct RolledParams
-    {
-        public int RoomCountTarget { get; init; }
-        public int RoomCountTolerance { get; init; }
-        public int HiddenRooms { get; init; }
-        public int MinSpecials { get; init; }
-        public int MaxSpecials { get; init; }
-        public int MinBossDepth { get; init; }
-        public int LoopDistance { get; init; }
-        public int MinGap { get; init; }
-        public int MaxGap { get; init; }
-        public float ObstacleDensity { get; init; }
-        public int ObstacleClearance { get; init; }
-        public int BuildingsPerRoom { get; init; }
-        public int BuildingMaxSide { get; init; }
-        public int RewardsPerRoom { get; init; }
-        public int BreakablesPerRoom { get; init; }
-        public int SolidsPerRoom { get; init; }
-        public int PropClearance { get; init; }
-        public int RoomSideMin { get; init; }
-        public int RoomSideMax { get; init; }
-    }
 
     /// <summary>面板挂上视图后由场景调用。</summary>
     /// <param name="view">要驱动的 2D 地图视图。</param>
@@ -292,129 +242,6 @@ public partial class DungeonMap2DPanel : PanelContainer
         _view.FitToViewport(available);
     }
 
-    /// <summary>
-    /// 用<b>当前滑条值</b>派生一颗种子，再从这个种子抽出一整套随机参数。
-    /// <para>
-    /// 种子本身不再单独暴露成滑条（用户：「全部改成随机」），而是由两根滑条的值
-    /// <b>再加一个重掷计数</b>派生（见 <see cref="MakeSeed"/>）——
-    /// 所以「拖融合率」会连房间数、间隙、物件一起换，观感上就是「整张图重掷一次」；
-    /// 而「按重新生成」只动计数，滑条不动也换整套。
-    /// 同滑条值同计数一定出同一张图，截图/回归仍可比对。
-    /// </para>
-    /// </summary>
-    private static RolledParams RollParams(int seed)
-    {
-        IRandomProvider rng = new DeterministicRandom(seed).Fork(SaltRolled);
-        int lo = rng.NextInt(6, 11);            // arch-ok: 随机房间数区间（每次生成随机抽，非拖拽可控）
-        int tol = rng.NextInt(1, 3);            // arch-ok: 同上
-        return new RolledParams
-        {
-            RoomCountTarget = lo,
-            RoomCountTolerance = tol,
-            HiddenRooms = rng.NextInt(0, 3),    // arch-ok: 随机值
-            MinSpecials = 0,
-            MaxSpecials = rng.NextInt(1, 4),    // arch-ok: 随机值
-            MinBossDepth = rng.NextInt(2, 5),   // arch-ok: 随机值
-            LoopDistance = rng.NextInt(0, 4),   // arch-ok: 随机值
-            MinGap = 1,
-            MaxGap = rng.NextInt(1, 3),         // arch-ok: 随机值
-            ObstacleDensity = rng.NextInt(0, 21) / PercentScale,  // arch-ok: 随机值
-            ObstacleClearance = rng.NextInt(0, 3),   // arch-ok: 随机值
-            BuildingsPerRoom = rng.NextInt(0, 3),    // arch-ok: 随机值
-            BuildingMaxSide = rng.NextInt(2, 4),     // arch-ok: 随机值
-            RewardsPerRoom = rng.NextInt(0, 3),      // arch-ok: 随机值
-            BreakablesPerRoom = rng.NextInt(0, 4),   // arch-ok: 随机值
-            SolidsPerRoom = rng.NextInt(0, 3),       // arch-ok: 随机值
-            PropClearance = rng.NextInt(0, 2),       // arch-ok: 随机值
-            // 尺寸区间在面板层再抖一下：融合率已经给出「10 起步、越高越大」的基调，
-            // 这里让区间上界也随机（同一融合率每次生成的房间大小分布不同）。
-            RoomSideMin = DungeonConfig.RoomSideFloor,
-            RoomSideMax = DungeonConfig.RoomSideFloor + rng.NextInt(4, 11), // arch-ok: 随机上界
-        };
-    }
-
-    /// <summary>面板随机子流的盐，避免与生成器的随机流相关。</summary>
-    private const int SaltRolled = 0x7A11; // arch-ok: 随机子流盐（名字即契约），非玩法数值
-
-    private DungeonConfig BuildConfig(in RolledParams roll, int sceneSize)
-    {
-        float fuse = (float)_fuseChance.Value / PercentScale;
-        // 起始房 / Boss 房沿用「比普通房大一点」的口径，尺寸下限同样受 10 格约束。
-        int special = DungeonConfig.RoomSideFloor + SpecialRoomExtraSide
-            + (int)(fuse * DungeonConfig.FuseSizeGrowthCells);
-        return new DungeonConfig
-        {
-            GridWidth = sceneSize,
-            GridHeight = sceneSize,
-            RoomSide = roll.RoomSideMin,
-            RoomSideMin = roll.RoomSideMin,
-            RoomSideMax = roll.RoomSideMax,
-            FuseChance = fuse,
-            StartRoomSide = special,
-            BossRoomSide = special,
-            TargetRoomCount = roll.RoomCountTarget,
-            RoomCountTolerance = roll.RoomCountTolerance,
-            HiddenRoomCount = roll.HiddenRooms,
-            MinSpecialRooms = roll.MinSpecials,
-            MaxSpecialRooms = roll.MaxSpecials,
-            MinBossDepth = roll.MinBossDepth,
-            RoomsPerStep = DefaultRoomsPerStep,
-            SpecialOnCriticalPathChance = DefaultSpecialOnCriticalPathChance,
-            MinHiddenDepth = DefaultMinHiddenDepth,
-            LoopDistance = roll.LoopDistance,
-            MinRoomGap = roll.MinGap,
-            MaxRoomGap = roll.MaxGap,
-            CellSizeMeters = DefaultCellSizeMeters,
-        };
-    }
-
-    private static DungeonMapConfig BuildMapConfig(in RolledParams roll)
-    {
-        return new DungeonMapConfig
-        {
-            ObstaclesEnabled = roll.ObstacleDensity > 0f,
-            ObstacleDensity = roll.ObstacleDensity,
-            ObstacleWallClearance = roll.ObstacleClearance,
-        };
-    }
-
-    private static DungeonPropConfig BuildPropConfig(in RolledParams roll)
-    {
-        return new DungeonPropConfig
-        {
-            BuildingsEnabled = roll.BuildingsPerRoom > 0,
-            BuildingsPerRoom = roll.BuildingsPerRoom,
-            BuildingMaxSide = roll.BuildingMaxSide,
-            RewardsEnabled = roll.RewardsPerRoom > 0,
-            RewardsPerCombatRoom = roll.RewardsPerRoom,
-            RewardsPerHiddenRoom = roll.RewardsPerRoom * HiddenRewardMultiplier,
-            BreakablesEnabled = roll.BreakablesPerRoom > 0,
-            BreakablesPerRoom = roll.BreakablesPerRoom,
-            SolidsEnabled = roll.SolidsPerRoom > 0,
-            SolidsPerRoom = roll.SolidsPerRoom,
-            WallClearance = roll.PropClearance,
-        };
-    }
-
-    /// <summary>
-    /// 本次生成的种子 = 两根滑条的值 ⊕ 重掷计数。
-    /// <para>
-    /// 把「滑条」与「按几次重新生成」都算进去，是这里唯一的口径：
-    /// 只算滑条 → 按钮按了等于没按；只算计数 → 拖滑条反而可能出一模一样的图。
-    /// </para>
-    /// </summary>
-    /// <param name="sceneSize">场景边长（格）。</param>
-    /// <param name="fusePercent">融合率百分比。</param>
-    /// <param name="reroll">重掷计数（每次按「重新生成」+1）。</param>
-    private static int MakeSeed(int sceneSize, int fusePercent, int reroll)
-    {
-        // unchecked：乘法按 32 位回绕是**特性**（哈希），显式写出来以免将来打开溢出检查后编译失败。
-        // arch-ok: 哈希乘法（决定种子分布），不是玩法数值
-        int seed = unchecked((sceneSize * 73856093) ^ (fusePercent * 19349663));
-        // arch-ok: 同上，把重掷计数混进不同位段，避免与滑条哈希碰撞
-        return unchecked(seed ^ (reroll * 83492791));
-    }
-
     /// <summary>按当前滑条值重新抽参数 + 规划 + 栅格化 + 重画，并把结果写进状态行。</summary>
     private void RebuildNow()
     {
@@ -446,10 +273,10 @@ public partial class DungeonMap2DPanel : PanelContainer
             // 按钮语义：换一整套随机。滑条没动也要换，否则按下去等于原地重算。
             _reroll++;
         }
-        int seed = MakeSeed(sceneSize, fusePercent, _reroll);
-        RolledParams roll = RollParams(seed);
-        DungeonConfig dungeonConfig = BuildConfig(in roll, sceneSize);
-        DungeonMapConfig mapConfig = BuildMapConfig(in roll);
+        int seed = DungeonGenerationPreset.MakeSeed(sceneSize, fusePercent, _reroll);
+        DungeonGenerationPlan plan = DungeonGenerationPreset.For(seed, sceneSize, fusePercent);
+        DungeonConfig dungeonConfig = plan.Dungeon;
+        DungeonMapConfig mapConfig = plan.Map;
         DungeonLayout layout;
         try
         {
@@ -468,7 +295,7 @@ public partial class DungeonMap2DPanel : PanelContainer
         DungeonMap map = DungeonMapBuilder.Build(in layout, seed, mapConfig);
         try
         {
-            map = DungeonPropPlanner.Populate(in map, seed, BuildPropConfig(in roll));
+            map = DungeonPropPlanner.Populate(in map, seed, plan.Props);
         }
         catch (InvalidOperationException ex)
         {
@@ -481,19 +308,7 @@ public partial class DungeonMap2DPanel : PanelContainer
             / System.Diagnostics.Stopwatch.Frequency;
         string timing = string.Format(CultureInfo.InvariantCulture, " · {0:F1} ms", elapsedMs);
         // 抽到的随机值写出来：用户改不了它们，但必须看得见 —— 「随机」不等于「藏起来」。
-        _rolled.Text = string.Format(
-            CultureInfo.InvariantCulture,
-            "种子 {0} · 本次随机：房间数 {1}±{2} · 隐藏房 {3} · 特殊房 ≤{4} · 间隙 {5}~{6} · 障碍 {7}% · 尺寸区间 {8}~{9} 格（融合率抬升后生效）",
-            seed,
-            roll.RoomCountTarget,
-            roll.RoomCountTolerance,
-            roll.HiddenRooms,
-            roll.MaxSpecials,
-            roll.MinGap,
-            roll.MaxGap,
-            (int)(roll.ObstacleDensity * PercentScale),
-            dungeonConfig.EffectiveRoomSideMin,
-            dungeonConfig.EffectiveRoomSideMax);
+        _rolled.Text = plan.Describe;
         _status.Text = (report.IsConnected
             ? string.Format(
                 CultureInfo.InvariantCulture,

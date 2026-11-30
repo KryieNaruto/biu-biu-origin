@@ -23,9 +23,8 @@
 |---|---|---|---|---|---|---|---|
 | T1 | `MapCell` 组件 + 格→世界坐标换算 | 单测：给定一张图，逐格收集的坐标/类型/房间号/门槽位与源数据一致，OutOfGrid 不产出实体数据 | 用户：ECS 3D 场景底座；ECS.md §4.2 | — | done | dungeon-ecs-tiles / Claude | 单测 7/7 |
 | T2 | `MapTileSpawnSystem` 把 `DungeonMap` 变成 ECS 实体 | 单测：实体数 = 非 OutOfGrid 格数；换图后旧实体清零、新实体数正确 | ECS.md J5 | T1 | done | dungeon-ecs-spawn / Claude | 6/6；EntityCount 是槽位高水位，测试改查 MapCell 实体数 |
-| T3 | `TileBatchView` 按类型批量渲染彩色方块 | 自检日志：各类型实例数之和 = T2 实体数，每类一个 MultiMesh | ARCHITECTURE §25 | T2 | todo | | |
-| T4 | 正式场景 `DungeonWorld.tscn`（相机/光照/HUD/换图） | 运行截图非空；日志计数与 T3 一致；按 R 换种子后计数随新图变化 | ARCHITECTURE §25.3 | T3 | todo | | |
-| T5 | 架构文档（ARCHITECTURE 新章节 + ECS 组件表） | 新章节描述组件/系统/视图三层；ECS 组件表有新行 | 规则7 | T1–T4 | todo | | |
+| T3 | `TileBatchView` + 正式场景 `DungeonWorld.tscn`（ECS 格子 → 彩色方块；相机/HUD/换图） | 运行日志：`cells` = `MapCell` 实体数、各类方块实例数之和 = `cells`；按 R 换种子后计数随新图变化；截图非空 | ARCHITECTURE §25.3 | T2 | done | dungeon-ecs-view / Claude | 原 T3+T4 合并；seed 1/2/7 均 viewCells==cells；R 未在无头下实按，换种子走同一 Generate |
+| T4 | 架构文档（ARCHITECTURE 新章节 + ECS 组件表） | 新章节描述组件/系统/视图三层；ECS 组件表有新行 | 规则7 | T1–T3 | todo | | |
 | T6 | 灰盒试验场场地骨架（模块化 blockout，`GreyboxArena.tscn`） | `Godot --headless --path <repo> res://scenes/debug/GreyboxArena.tscn --quit-after 240` 日志出现 `[灰盒 自检]` 且 `pieces≥40 hero=True hud=True`；`dotnet build` 0 错 0 警 | 用户：「模块化 blockout 试验场」；ARCHITECTURE §14.10 | — | done | greybox-t1-blockout / Claude | `[灰盒 自检] pieces=56/56 hero=True view=62 dummy=True dummyView=63 actors=2/2 hud=True`；build 0/0；截图 `out/greybox_t6.png` |
 | T7 | 材质 / 光照基准区（金属度×粗糙度球列 + 灯光对标） | 同一条 headless 命令日志 `materialSpheres=9 lights≥3`；场景截图中 3×3 材质球的金属/粗糙差异肉眼可分辨 | 用户：「类似于 TA 求职作品中的场景」 | T6 | todo | | |
 | T8 | 多靶位 + 特效挂点（人物 / 特效测试可用） | `--walk` 走查 PASS 且日志 `actors≥4/4 fxAnchors≥3`；靶子分布在不同高度（截图可见） | 用户：「用于我的人物，特效等测试」 | T7 | todo | | |
