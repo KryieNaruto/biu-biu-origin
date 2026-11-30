@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v57  最后更新: 2026-11-30（**§14.12.4 占位白模 = 箭头（第二轮）**：人验反馈「人物还是椭圆的」→ 玩家样式的注册键改为 `_assembly.DefinitionSlot`（与 `ViewAppearance.VisualSlotIndex` 同源，修掉潜在匹配缺陷），`BuildViewStyle` 的玩家形状改为 `Arrow`；默认形状仍 `Capsule`（子弹/特效不变）；灰盒自检口径 `arrowViews == ExpectedActors`（玩家 + 4 怪 = 5））
+> 状态: v58  最后更新: 2026-11-30（**§34 开火链路收敛**：新增 `WeaponTriggerSystem`，把 `Trigger/FireDelay/ChargeTime` 从仅测试路径接回正式管线——写 `WeaponState.FireRequested`，由 `SkillCastSystem` 翻译成主槽施放；Auto 按住连发 / Semi 边沿单发 / Charge 松手发射生效；build 0/0、test 602/602、守卫 errors=0、`fireProbe ok=True`）
+> 上一版: v57  最后更新: 2026-11-30（**§14.12.4 占位白模 = 箭头（第二轮）**：人验反馈「人物还是椭圆的」→ 玩家样式的注册键改为 `_assembly.DefinitionSlot`（与 `ViewAppearance.VisualSlotIndex` 同源，修掉潜在匹配缺陷），`BuildViewStyle` 的玩家形状改为 `Arrow`；默认形状仍 `Capsule`（子弹/特效不变）；灰盒自检口径 `arrowViews == ExpectedActors`（玩家 + 4 怪 = 5））
 > 上一版: v56  最后更新: 2026-11-30（**§33.9 正式入口 T17**：`project.godot` 设 `run/main_scene=res://scenes/main/DungeonGame.tscn`，F5 直接进正式场景；不带场景参数 headless 仍出 `[DungeonGame] hero=True cells=11110 viewCells=11110`。§33.10 登记剩余债务：Props 未实体化 / 碰撞不看半径 / 子弹不撞墙 / 换图保留运行期状态）
 > 上一版: v55  最后更新: 2026-11-30（**§33.8 战斗接缝 T16**：`SkillCastSystem` 的施放原点由恒 `(0,0,0)` 改为施放者 `Transform3.Position`；宿主每帧把光标世界点写进 `AimTarget`。`--fire-probe` 实测 `bullets=2 maxY=0.000 minOriginDist=440.232 ok=True`；新增 2 例原点单测，全量 597/597）
 > 上一版: v54  最后更新: 2026-11-30（**§14.12.4 怪物占位白模 = 箭头**：新增 `ActorBodyShape.Arrow`（三角棱柱，箭尖朝 +X，原点同 Box/Capsule）+ `CharacterSession.RegisterEnemyPlaceholderStyles()` 按 `ActorDefinition.Kind`（Monster/Elite）给定义槽位注册箭头样式；箭头自带朝向、跳过「鼻子」，占位材质双面渲染。灰盒自检 `monsterArrows=4`；build 0/0、test 589/589、守卫 errors=0）
@@ -67,6 +68,7 @@
 
 | 项目 | 内容 |
 |---|---|
+| 2026-11-30 | v58 | **开火链路收敛：Trigger/FireDelay/ChargeTime 接回技能路径（§34，T19）** | 用户问「开火是人物动作，触发 weapon 的开火实现，现在是这个流程嘛？」——查证：正式场景只走技能路径，武器三列只有仅测试使用的 `WeaponFireSystem` 在读。① 新增 `WeaponTriggerSystem`（Update、`[UpdateBefore(SkillCastSystem)]`、模块 `fire_primary`）：读 `WeaponContract` + `WeaponState`/`ActorIntent`，经 `WeaponFireRules.Evaluate` 写 `WeaponState.FireRequested`，并成为冷却/蓄力/弹药的唯一写入方；② `SkillCastSystem` 在授权时把主槽并入本帧 pressed；③ `CombatPipelinePlan.FireModuleSystems` 登记新系统（六个缺一不可），无内容源时与 `ProjectileMotionSystem` 同列缺件；④ 明确不做：Burst 仍单发（表无列）、Hold 无持续结算。实测 build 0/0、test **602/602**（新增 5 例）、守卫 errors=0、`fireProbe ok=True casts=2`。 | `scripts/skill/WeaponTriggerSystem.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/combat/CombatComponents.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/host/CharacterSession.cs`、`tests/Combat/WeaponTriggerSystemTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 工程名 | BiuBiuOrigin（`config/name="BiuBiuOrigin"`，C# 程序集 `BiuBiuOrigin`） |
 | 引擎 | Godot **4.7.2-stable mono**，.NET SDK **10**，`net10.0` |
 | 渲染 | `Forward Plus`（Forward+），Windows 驱动 `d3d12` |
@@ -6974,3 +6976,61 @@ run/main_scene="res://scenes/main/DungeonGame.tscn"
 - **碰撞只看格、不看半径**：人物位置留在格内即算合法，胶囊可以贴进墙面半格；6m 格下可接受，细分格宽前要补。
 - **子弹不撞墙**：`TileCollisionSystem` 只处理带 `IncomingDamage` 的实体（子弹必须能飞出房间）；墙面对子弹的阻挡是后续玩法。
 - **换图不重生成人物**：按 R 换图只把人物挪到最近可走格，血量/冷却等运行期状态保留（调试场景口径）。
+
+
+## 34. 开火链路收敛：武器触发节奏接回技能路径（2026-11-30 落地）
+
+### 34.1 一句话
+
+仓库里曾经并存两套开火实现：正式场景走「技能路径」，但完全不读武器的 `Trigger / FireDelay / ChargeTime`；而读这三列的 `WeaponFireSystem` 只有测试构造过。本轮把三列接进正式管线，让「改表 → 手感变化」重新成立。
+
+### 34.2 现在的链路（顺序即契约）
+
+```text
+ActorIntent(PressedMask/HeldMask)
+  │
+  ├─ WeaponTriggerSystem   Update，[UpdateBefore(SkillCastSystem)]，模块 fire_primary
+  │    Query<WeaponState, ActorIntent>
+  │    WeaponContract.Trigger/FireDelay/ChargeTime + WeaponState(冷却/蓄力/弹药)
+  │    → WeaponFireRules.Evaluate
+  │    → WeaponState.FireRequested（只在本帧为 true）
+  │    → 推进冷却、累加蓄力、扣弹药
+  │
+  └─ SkillCastSystem   Update
+       pressedMask |= 1 << (PrimaryAttack-1)   （当 FireRequested）
+       → 槽位冷却 / 法力门控（通用，与武器无关）
+       → FireProjectileSkill.Cast → Commands.CreateDeferred 子弹实体
+```
+
+- `WeaponState` 的冷却 / 蓄力 / 弹药 / `FireRequested` 只有一个运行期写入方：`WeaponTriggerSystem`（J1）。
+- `SkillCastSystem` 只读一个布尔位，不知道 Auto / Semi / Charge 的区别；技能冷却与法力仍是通用门控。
+- `FireProjectileSkill` 不感知 Trigger：它只管伤害 / 弹速 / 射程 / 穿透 / 散布与子弹铸造。
+
+### 34.3 为什么不是「子弹是 weapon 的组件」「weapon 子类开火」
+
+- **子弹是独立实体**（`DamageProfile / ProjectileMotion / Transform3 / Velocity / Lifespan / Hurtbox / Team / SpawnTrace / ContentSlot`），不是武器组件里的字段。组件是非托管定长值，不能持有实体（J2）；「射出子弹」= 生成新实体。
+- **武器不是实体，也没有代码类**：它就是 `combat.xlsx` 的一行 `WeaponContract`；射手身上挂 `WeaponState`（契约槽位 + 节奏状态）与 `MuzzleLaunch`（枪口/散布/弹数）。
+- **「开火是人物动作」保留**：输入 → `ActorIntent` → 技能槽；Trigger 只决定「这一帧允不允许」，不另起一条执行路径。
+
+### 34.4 已生效 / 未生效（如实登记）
+
+已生效：`Auto` 按住按 FireInterval 连发；`Semi` 边沿单发；`Charge` 按住蓄力、松开当帧发射；冷却与有限弹药阻挡。
+
+未实现（不臆造）：
+- `Burst` 仍是一次点击一发 —— `combat.xlsx/Weapons` 没有 BurstCount / BurstInterval 列，代码里不凭空造节奏；
+- `Hold` 每 FireInterval 授权一次，没有「持续结算」；
+- `Triggered / Manual` 仍不响应输入（由事件/脚本驱动，目前没有调用方）。
+
+数据口径：技能行 `CooldownSeconds` 与武器 `FireInterval` 同时门控，有效射速 = 两者较大者；两处数值由策划保持一致（当前 `test_hero`：0.15 vs 0.12）。
+
+### 34.5 验证
+
+- 新增 `tests/Combat/WeaponTriggerSystemTests.cs` 5 例：Auto 按住 1 秒恰好 5 发（0.2s 间隔）、Semi 按住只 1 发、Charge 按住 0 发 / 松开 1 发、冷却内不授权、1 发弹夹打空后不再授权。
+- `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **602/602**；架构守卫 `errors=0`（50 条既有 GS005 warning）。
+- Godot headless `-- --fire-probe`：`[DungeonGame] fireProbe bullets=2 maxY=0.000 minOriginDist=441.060 casts=2 ok=True`，退出码 0。
+- 计划守卫：`WeaponTriggerSystem` 已登记进 `CombatPipelinePlan.FireModuleSystems`；缺 combat 内容源时与 `ProjectileMotionSystem` 一起出现在缺件清单。
+
+### 34.6 剩余
+
+- **T20**：删除 `WeaponFireSystem`（职责已被本系统取代）与 `PrimaryAttackModule`（未注入必需内容源，一调用就抛）；`CastSystem/CastQueue` 目前只被用例使用，需收敛为「工厂等价性 API」或改用例直调 `EcsObjectFactory`。
+- **数据双源**：`FireInterval`（combat.xlsx）与 `SkillLoads.CooldownSeconds`（characters.xlsx）都在门控射速，长期应收敛到一处。
