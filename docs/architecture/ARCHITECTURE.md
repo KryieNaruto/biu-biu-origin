@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v60  最后更新: 2026-11-30（**§33.11 操作接入 ECS**：宿主只写一帧的 `CameraFrame`（屏幕右 / 屏幕上方，世界水平单位向量），新增 `ScreenMoveIntentSystem`（`[Module("move_standard")]`、FixedUpdate、排在 `MoveAimSystem` 之前）把「玩家输入」实体的屏幕基意图旋成世界方向；删除宿主里的 `DriveMove/DriveMoves/EnableMoveDriving/_moveDriven`。同时修三处方向缺陷：W/S 反了（`Axis` 参数次序）、「屏幕上方」误用相机 `GlobalBasis.Z`（正俯视时退化为零向量）、占位箭头/鼻子的前方是 +X 而逻辑约定是 +Z。实测 D→`(1,0,0)`、W→`(0,0,-1)`，各走 3.7m；build 0/0，test 600/600）
+> 状态: v61  最后更新: 2026-11-30（**§36 预设组合测试组 T22**：抽出共享整链测试台 `CombatChainRig`（两份各约 220 行的私有 `Rig` 合一，净减 222 行），新增 `PresetCombatChainTests` —— 遍历 `CharacterContentSet` 全部 12 个角色行跑「装配→扳机→子弹→飞行→命中→掉血」；远程逐项断言弹速/射程/穿透/判定半径来自数据链，近战断言 `WeaponIsMelee` 且零子弹。build 0/0、test 605/605、守卫 errors=0）
+> 上一版: v60  最后更新: 2026-11-30（**§33.11 操作接入 ECS**：宿主只写一帧的 `CameraFrame`（屏幕右 / 屏幕上方，世界水平单位向量），新增 `ScreenMoveIntentSystem`（`[Module("move_standard")]`、FixedUpdate、排在 `MoveAimSystem` 之前）把「玩家输入」实体的屏幕基意图旋成世界方向；删除宿主里的 `DriveMove/DriveMoves/EnableMoveDriving/_moveDriven`。同时修三处方向缺陷：W/S 反了（`Axis` 参数次序）、「屏幕上方」误用相机 `GlobalBasis.Z`（正俯视时退化为零向量）、占位箭头/鼻子的前方是 +X 而逻辑约定是 +Z。实测 D→`(1,0,0)`、W→`(0,0,-1)`，各走 3.7m；build 0/0，test 600/600）
 > 上一版: v59  最后更新: 2026-11-30（**§35 死路清理 T20**：删除 `WeaponFireSystem` / `CastSystem` / `CastQueue` / `PrimaryAttackModule` / `CastState` 与对应测试；`CastRequest` 与 `ForgeValueWorld` 迁出为独立文件；运行期开火只剩 §34 一条链路。build 0/0、test 593/593、守卫 errors=0、`fireProbe ok=True`）
 > 上一版: v58  最后更新: 2026-11-30（**§34 开火链路收敛**：新增 `WeaponTriggerSystem`，把 `Trigger/FireDelay/ChargeTime` 从仅测试路径接回正式管线——写 `WeaponState.FireRequested`，由 `SkillCastSystem` 翻译成主槽施放；Auto 按住连发 / Semi 边沿单发 / Charge 松手发射生效；build 0/0、test 602/602、守卫 errors=0、`fireProbe ok=True`）
 > 上一版: v57  最后更新: 2026-11-30（**§14.12.4 占位白模 = 箭头（第二轮）**：人验反馈「人物还是椭圆的」→ 玩家样式的注册键改为 `_assembly.DefinitionSlot`（与 `ViewAppearance.VisualSlotIndex` 同源，修掉潜在匹配缺陷），`BuildViewStyle` 的玩家形状改为 `Arrow`；默认形状仍 `Capsule`（子弹/特效不变）；灰盒自检口径 `arrowViews == ExpectedActors`（玩家 + 4 怪 = 5））
@@ -2528,6 +2529,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v61 | **预设组合测试组：人物A × 武器B × 子弹C 整链矩阵（§36，T22）** | 用户问「人物/枪械/子弹/怪物是否都有测试组」。核查结论：有整链用例，但**没有统一预设测试组**——两份 `Rig` 各 ~220 行重复，12 个角色行只有 2 个跑到命中掉血。① 抽出 `tests/Combat/CombatChainRig.cs`（怪物版超集 + 玩家版 `Aim`/`PullTrigger`，期望值统一走 `CombatChainReadings.ReadWeapon`），两个原文件只剩 `class Rig : CombatChainRig {}` 空壳，净减 222 行；② 新增 `tests/Combat/PresetCombatChainTests.cs`：`[DynamicData]` 枚举 `CharacterContentSet.BuildBuiltinV1().Definitions` 全部角色行（当前 12），远程断言 `ProjectileCount` 颗子弹 + 弹速/射程/穿透/判定半径逐项等于契约 + 飞出命中 + 掉血等于伤害快照，近战断言 `WeaponIsMelee` 且零子弹；新增角色只加数据行即自动覆盖。**已知边界**：`flags:` 伤害在本路径解析为 0（`ForgeValueWorld.Flags()` 恒 0），`orb_501` 驱动的 3 个角色绿着记录 0 伤害。实测 build 0/0、test **605/605**（+12）、守卫 errors=0。 | `tests/Combat/CombatChainRig.cs`、`tests/Combat/PresetCombatChainTests.cs`、`tests/Combat/PlayerArmedFireChainTests.cs`、`tests/Combat/MonsterArmedFireChainTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v60 | **操作接入 ECS + 三处方向缺陷（§33.11）** | 用户：「人物无法移动，朝向无法跟随鼠标」＋「操作需要 ECS 思想」。① **取证**：临时 `--input-probe` 注入真实 `InputEventKey` 并读回 `ActorIntent → MoveIntent → Transform3`，证明链路通（D 键 2s 走 3.75m），缺陷在方向映射。② **ECS 化**：新增 `CameraFrame` 组件（宿主每帧写屏幕右/屏幕上方的世界水平单位向量，`Valid=0` 表示无相机）与 `ScreenMoveIntentSystem`（`[Module("move_standard")]`、FixedUpdate、排在 `MoveAimSystem` 之前；只驱动 `ControlScheme.PlayerInput`），删除宿主 `DriveMove/DriveMoves/EnableMoveDriving/_moveDriven`；「哪些实体受键鼠控制」由组件表达，宿主不再维护清单。③ **修三处方向缺陷**：W/S 反了（`Axis(negative, positive)` 参数次序）；「屏幕上方」误用相机 `GlobalBasis.Z`（正俯视时投影退化为零，之前靠 1e-8 浮点残差才没坏），改为 `GlobalBasis.Y`；占位箭头箭尖与「鼻子」由 +X 改为 +Z（对齐 `MoveAimSystem.LookTowards` 的 +Z 前向约定）。④ 新增 `ScreenMoveIntentTests` 3 例并登记 `NonCombatSystems`。实测 D→`(1,0,0)`、W→`(0,0,-1)` 各 3.7m；build 0/0，test 600/600。**边界**：怪物仍无系统写 `MoveIntent`（只会转向不会移动）。 | `scripts/core/ecs/components/OfficialComponents.cs`、`scripts/actor/ScreenMoveIntentSystem.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/control/PlayerInputIntentSource.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/combat/CombatPipelinePlan.cs`、`tests/Characters/ScreenMoveIntentTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-30 | v57 | **占位白模 = 箭头：玩家也改（§14.12.4 第二轮，T18 跟进）** | 人验反馈「当前的人物还是椭圆的！」。根因：`CharacterSession` 用外观包 `VisualSlot`（xlsx 无此列，恒 0）注册样式，而装配系统写进 `ViewAppearance.VisualSlotIndex` 的是 `DefinitionSlot`——**注册键与外观索引不同源**，玩家因此落到「未注册 → `DefaultBodyShape.Capsule`」分支；第一轮只给敌方定义槽位显式注册了箭头。修法：玩家样式的注册键改为 `_assembly.DefinitionSlot`（顺带修掉潜在匹配缺陷），`BuildViewStyle` 的玩家形状改为 `ActorBodyShape.Arrow`；`DefaultBodyShape` 保持 `Capsule`，子弹/特效等非角色外观不受影响。灰盒自检 `monsterArrows==4` 改为 `arrowViews==ExpectedActors`（玩家 + 4 怪 = 5）。 | `scripts/host/CharacterSession.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v54 | **怪物占位白模 = 箭头（§14.12.4，T18）** | 用户：「将当前的任务怪物占位模型改成箭头，我好辨别方向。」① `ActorBodyShape` 新增 `Arrow = 2`，`BuildArrowMesh` 生成三角棱柱（箭尖 +X、原点在几何中心，Z 半宽 = 半径；顶/底面绕序修正为法线朝外）；② `CharacterSession.RegisterEnemyPlaceholderStyles()` 按 `ActorDefinition.Kind`（Monster/Elite）给**定义槽位号**注册 `ActorViewStyle.Default(Arrow)`——装配系统把 `ViewAppearance.VisualSlotIndex` 写成 `DefinitionSlot`，此前敌方全部落到「未注册 → 默认胶囊」；人物不受影响；③ 箭头自带朝向，`BuildPrimitive` 对 Arrow 跳过「鼻子」；占位材质 `CullMode=Disabled` 双面渲染，避免手写绕序导致某侧不可见；④ 自检链路 `CountAppliedShape(Arrow)` → `ArrowBodyViewCount` → 灰盒 `monsterArrows=`，`ok` 要求 `monsterArrows == 4`。实测 `[灰盒 自检] pieces=78/78 materialSpheres=9 lights=4 hero=True view=59 dummy=True dummyView=60 actors=5/5 monsters=4/4 camera=follow fxAnchors=4 hud=True monsterArrows=4`；`dotnet build` 0 错 0 警、`dotnet test` **589/589**、守卫 `errors=0`（50 条既有 GS005 warning）。边界：训练房 `test_dummy` 同为 `ActorKind.Monster`，也显示为箭头。 | `scripts/host/GameViewOptions.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -7123,3 +7125,43 @@ ActorIntent(PressedMask/HeldMask)
 
 - `CastRequest` 仍保留 `RecipeTagIndex` 等熔炉字段；当前运行期开火路径（`FireProjectileSkill`）不填它们，只有工厂用例与到期派生使用。这是内容层能力，不属于死路。
 - 历史设计段（§17.4 / §17.5 / §26.4 / §26.5）保留原文并加注「T20 更新」，不把历史记录改写成今天的样子。
+
+## 36. 预设组合测试组：人物A × 武器B × 子弹C 的整链矩阵（2026-11-30 落地，T22）
+
+### 36.1 改动前的事实
+
+「人物拿武器射子弹」的整链用例已有，但**没有统一的预设测试组**：
+
+- 每个组合各写一条用例；`PlayerArmedFireChainTests`（919 行）与 `MonsterArmedFireChainTests`（869 行）**各自手搓一份约 220 行的 `Rig`**，加第三种组合就要复制第三份。
+- 12 个角色行里只有 `test_hero` 与 `goblin_archer` 真正跑到「命中并掉血」；`test_hero_elemental` / `test_hero_lucky` / `test_hero_tank` / `player_hero` / `chosen_hero` / `slime_401` / `slime_403` 只到「出弹 + 数值比对」或仅数据层检查。
+
+### 36.2 共享整链测试台 `tests/Combat/CombatChainRig.cs`
+
+- `CombatChainRig`：以怪物版 `Rig` 为超集（含 `Ai` / `Intents` / `CastJob` / `Frames` / `TotalCasts` / `FirstCastFailure` / 带 `team/weapon/package` 覆写的 `SpawnActor`），并入玩家版独有的 `Aim` / `PullTrigger`。管线：`Intents(0) → Assembly(10) → CastJob(20) → Motion(100) → Detection(200) → Damage(300)`。
+- `RunUntilFirstHit` 统一为「返回用掉的帧数，跑满未命中返回 -1」。
+- 期望值的唯一来源：顶层 `WeaponReading`（9 字段超集）+ `CombatChainReadings.ReadWeapon(...)` —— 从「角色定义 → 武器行 → CombatWeaponId → combat 武器契约」读运行期会用的那组数；用例不写死任何数值。
+- 两个原测试文件各自只保留 `private sealed class Rig : CombatChainRig { }` 空壳。净减 222 行（-761 / +29 / +510）。
+
+### 36.3 矩阵用例 `tests/Combat/PresetCombatChainTests.cs`
+
+`[DynamicData]` 在类型加载时枚举 `CharacterContentSet.BuildBuiltinV1().Definitions` 的**全部角色行**（当前 12 个），每个 id 跑一次 `EveryPresetActor_RunsTheFullCombatChain_FromItsOwnDataRow`：
+
+| 分支 | 判据 | 断言 |
+|---|---|---|
+| 近战 | 左键技能行 `ProjectileId` 为空（`WeaponReading.IsMelee`） | `Success=true`、`Failure=WeaponIsMelee`、场上零子弹 |
+| 远程 | `ProjectileId` 非空 | 产出 `MuzzleLaunch.ProjectileCount` 颗子弹；每颗的 `BaseSpeed/RangeMeters/PierceLeft/Hurtbox.Radius` 逐项等于契约读数；子弹飞出去命中靶子；单发时靶子掉血等于该发 `DamageProfile.Amount` |
+
+**AI 隔离**：矩阵用例在扣扳机前把 `ActorIdentity.Control` 临时改成 `PlayerInput`，避免 `AiIntentSource` 在同一帧重复扣扳机、干扰单发计量；「AI 自己发现目标开火」仍由 `MonsterArmedFireChainTests` 覆盖。
+
+**扩展方式**：新增一个角色 = `characters.xlsx/Characters` 加一行（含技能包/武器行），矩阵自动多一条；**不改测试代码**。
+
+### 36.4 已知边界（如实登记）
+
+- `flags:` 类伤害在本路径解析为 0：`FireProjectileSkill` 的 `ForgeValueWorld.Flags()` 目前恒返回 0，所以 `orb_501`（`Damage = flags:tag.split`）驱动的 `chosen_hero` / `slime_403` / `test_hero_elemental` 能出弹、能命中，但伤害快照为 0。矩阵断言的是「掉血 == 快照」，因此这三条会绿着记录「0 伤害」；「flags 伤害接进开火路径」是独立任务，不在本轮。
+- 开火路径读的是 **combat.xlsx/Weapons 行**（契约），不是 `combat.xlsx/Projectiles` 行；后者仍服务于 `EcsObjectFactory.TryCast` 的工厂等价性路径（§17）。
+- 干净 worktree 首次跑测试前需要 `python3 -B tools/data_pipeline/gen_content_json.py` 生成 `data/generated/`（被 `.gitignore` 排除），否则 `CharacterGeneratedPathTests` 三条会红——这是环境前置，不是源码缺陷。
+
+### 36.5 验证
+
+- `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **605/605**（原 593 + 矩阵 12 条）；架构守卫 `errors=0`。
+- 矩阵 12 条动态数据逐条通过：`player_hero` / `goblin_grunt` / `goblin_archer` / `ogre_brute` / `chosen_hero` / `slime_401` / `slime_403` / `test_hero` / `test_hero_tank` / `test_hero_agile` / `test_hero_lucky` / `test_hero_elemental`。

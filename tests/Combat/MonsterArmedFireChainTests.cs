@@ -59,29 +59,7 @@ public sealed class MonsterArmedFireChainTests
     // ① 接缝替身（只做记录/转发，不含任何玩法判断）
     // ─────────────────────────────────────────────────────────────
 
-    private sealed class NullEventSink : HostEventSink
-    {
-        public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type)
-        {
-        }
-
-        public void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type)
-        {
-        }
-
-        public void RaiseActorKilled(ActorHandle victim, ActorHandle killer, DamageType type)
-        {
-        }
-
-        public void RaiseLifetimeExpired(ActorHandle entity)
-        {
-        }
-
-        public void RaiseEntityDestroyed(ActorHandle entity)
-        {
-        }
-    }
-
+    
     private sealed class MapStatReader : IActorStatReader
     {
         private readonly Dictionary<Entity, IReadOnlyStatView> _views;
@@ -113,397 +91,29 @@ public sealed class MonsterArmedFireChainTests
         public IReadOnlyStatView? StatsOf(int actorId) => null;
     }
 
-    /// <summary>命令门面替身：只记"有没有人请求抛射物"，不真的生成实体。</summary>
-    private sealed class NullCommandSink : ICommandSink
-    {
-        public int ProjectileRequests { get; private set; }
-
-        public void SpawnProjectile(string projectileId, in SpawnPoint at, in LaunchVector launch, TeamId team) =>
-            ProjectileRequests++;
-
-        public void SpawnActor(string definitionId, in SpawnPoint at, TeamId team)
-        {
-        }
-
-        public void SpawnEffect(string effectId, in SpawnPoint at)
-        {
-        }
-
-        public void Destroy(int actorId, int generation)
-        {
-        }
-    }
-
+    
     // ─────────────────────────────────────────────────────────────
     // ② 共用台架：玩家与怪物**同一套**系统、同一条装配路径
     // ─────────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// 一套真管线：<c>ActorIntentSystem</c>(0) → <c>ActorAssemblySystem</c>(10) → <c>SkillCastSystem</c>(20)
-    /// → 子弹推进(100) → 命中检测(200) → 伤害结算(300)。
-    /// <para>
-    /// <b>意图源接的是真的 <see cref="AiIntentSource"/></b>：怪物侧的扳机由它写进 <c>ActorIntent</c>，
-    /// 而不是用例伸手去调 <c>Cast</c>。玩家侧由用例写同一组意图位（等价于宿主里的鼠标键位源）——
-    /// 两边最终落到同一个组件、被同一个系统消费，这正是"同源"要证明的东西。
-    /// </para>
-    /// </summary>
-    private sealed class Rig : IDisposable
+    /// <summary>整链测试台的空壳：共享实现在 <see cref="CombatChainRig"/>。</summary>
+    private sealed class Rig : CombatChainRig
     {
-        public readonly World World = new World();
-        public readonly CharacterContentSet Content = new CharacterContentSet().BuildBuiltinV1();
-        public readonly Dictionary<Entity, IReadOnlyStatView> Views = new();
-        public readonly ActorSpawnQueue Queue = new();
-        public readonly ActorAssemblySystem Assembly;
-        public readonly HitBuffer Hits = new();
-        public readonly SystemBase Motion;
-        public readonly HitDetectionSystem Detection;
-        public readonly DamageResolutionSystem Damage;
-        public readonly SystemPipeline Pipeline;
-        public readonly NullCommandSink Commands = new NullCommandSink();
-        public readonly SkillLoadoutRegistry Registry;
-        public readonly IWeaponContractSource Contracts;
-        public readonly AiIntentSource Ai;
-        public readonly ActorIntentSystem Intents;
-        public readonly SkillCastSystem CastJob;
-
-        public Rig()
-        {
-            // 两表零重叠：技能行写 characters.xlsx 的武器行 id，运行期数值的唯一真源是 combat.xlsx。
-            Contracts = StubWeaponContracts.WithRealContentAndCharacterLinks(Content.BuildCombatWeaponIdMap());
-            Registry = RealLoadouts(Content, Contracts);
-
-            Ai = new AiIntentSource(World, new MapStatReader(Views));
-            Intents = new ActorIntentSystem(NullIntentSource.Instance, Ai, NullIntentSource.Instance);
-
-            Assembly = new ActorAssemblySystem(
-                Content.Definitions,
-                Registry,
-                Content.StatPacks,
-                new RepositoryPackageSlotResolver(Content.StatPacks),
-                Queue,
-                intentSource: Intents,
-                weapons: new RigWeaponStatsSource(Content),
-                decor: null);
-
-            CastJob = new SkillCastSystem(Registry, new TestSkillContext(World, Commands));
-            Motion = CapabilityTestKit.NewMotionSystem(World);
-            Detection = new HitDetectionSystem(Hits);
-            Damage = new DamageResolutionSystem(Hits, new NullEventSink(), new MapStatReader(Views));
-
-            Pipeline = new SystemPipeline(World);
-            Pipeline.Add(Intents, 0);
-            Pipeline.Add(Assembly, 10);
-            Pipeline.Add(CastJob, 20);
-            Pipeline.Add(Motion, 100);
-            Pipeline.Add(Detection, 200);
-            Pipeline.Add(Damage, 300);
-            Pipeline.Build();
-        }
-
-        /// <summary>本台架已经推进过的帧数（管线执行次数 = 唯一计时真源）。</summary>
-        public int Frames { get; private set; }
-
-        /// <summary>
-        /// 累计施放次数（<see cref="SkillCastSystem.CastCount"/> 是**本帧**计数，每帧清零）。
-        /// <para>为什么要自己累计：用例只能在管线跑完之后读状态，
-        /// 直接读 <c>CastCount</c> 永远只看到最后一帧（通常是 0）——
-        /// 那条断言会一直红，且红得看不出原因。</para>
-        /// </summary>
-        public int TotalCasts { get; private set; }
-
-        /// <summary>
-        /// 第一次施放那一帧的 <see cref="SkillState.LastFailure"/>（<see cref="SkillCastFailure.None"/> = 还没施放过）。
-        /// <para>
-        /// 为什么不能"跑完之后再读 <c>LastFailure</c>"：它是**逐帧覆盖**的。
-        /// 第一次开火成功并起了冷却之后，后续每一帧 AI 仍在扣扳机（输入是状态不是事件），
-        /// 于是下一帧就被写成 <see cref="SkillCastFailure.Cooldown"/> —— 读到的永远是"最后一次尝试"，
-        /// 而不是"那一次攻击为什么没有弹道"。要断言原因，必须在发生的那一帧抓住它。
-        /// </para>
-        /// </summary>
-        public SkillCastFailure FirstCastFailure { get; private set; } = SkillCastFailure.None;
-
-        /// <summary>
-        /// 装配一个角色定义（走真实装配路径），返回它的实体。
-        /// <para><b>玩家与怪物调的是同一个方法</b>：参数差异只有一个数据行 id（必要时加阵营/武器覆写）。</para>
-        /// <para>
-        /// <b>为什么这里不能 <c>Pipeline.Execute</c></b>：<c>ActorAssemblySystem.Assembled</c> 是
-        /// <u>本次执行</u>的计数，每跑一次管线就清零重算。若把整个管线跑一遍来"把生成请求推出去"，
-        /// 而队列里只有<u>本帧新加的</u>那一个请求，那么上一帧出生、仍在世界里的角色不会被重装，
-        /// 这次读到的 <c>Assembled</c> 就是 0 —— 看上去像"第二个角色装配失败"，
-        /// 实际是拿"本帧装配数"当"累计装配数"在用（第一版就栽在这里）。
-        /// 正确做法是只跑装配这一个系统：它才是消费出生队列的唯一入口。
-        /// </para>
-        /// </summary>
-        public Entity SpawnActor(
-            string definitionId,
-            Vector3 at,
-            TeamId? teamOverride = null,
-            WeaponStats? weaponOverride = null,
-            StatPackageIds? packageOverride = null)
-        {
-            int slot = Content.Definitions.SlotOf(definitionId);
-            Assert.IsGreaterThanOrEqualTo(0, slot, $"内容集里必须存在角色定义 '{definitionId}'");
-
-            int pendingBefore = Queue.Pending;
-            int skippedBefore = Assembly.Skipped;
-            Queue.Enqueue(new ActorSpawnRequest(slot, at, teamOverride, weaponOverride: weaponOverride));
-            Assert.AreEqual(pendingBefore + 1, Queue.Pending, "出生请求必须入队");
-
-            Assembly.Tick(0f);
-            World.Commands.Flush();
-
-            int skippedDelta = Assembly.Skipped - skippedBefore;
-            Assert.AreEqual(1, Assembly.Assembled,
-                $"'{definitionId}' 必须被装配出一个实体（SkippedDelta={skippedDelta}, "
-                + $"WeaponSourceMissing={Assembly.WeaponSourceMissingCount}, 队列剩余={Queue.Pending}, "
-                + $"能力组合已声明={new CapabilityAssembler(World).Supports(Capability.Actor | Capability.Firers | Capability.MuzzleLaunch)}）");
-            Entity actor = Assembly.LastAssembled[Assembly.LastAssembled.Count - 1];
-
-            // 数值视图：与宿主一致（按变体行折叠）。packageOverride 让"同一份数值发给不同角色"可测。
-            ActorDefinition definition = Content.Definitions.Get(slot)!;
-            Views[actor] = Content.StatPacks.Compose(packageOverride ?? definition.StatPackageIds);
-            return actor;
-        }
-
-        /// <summary>在 <paramref name="at"/> 造一个「能被命中、能被结算扣血」的靶子（<c>Capability.Actor</c> 组合位）。</summary>
-        public Entity SpawnDummy(Vector3 at, TeamId team, float radius, float height, float hp)
-        {
-            var capabilities = new CapabilityAssembler(World);
-            SpawnInit init = SpawnInit.At(at, team);
-            init.Hurtbox = new Hurtbox { Radius = radius, Height = height };
-            init.Health = new Health { Current = hp, Max = hp };
-            init.Death = DeathResolution.Alive(Entity.None);
-            // 靶子：击退抵抗 0 = 完整承受（本用例只想测命中/伤害，不让"推不动"掩盖别的问题；
-            // 搬迁前这里写的是 1f，在旧语义（承受系数）下也等于"完整承受"，语义修正后必须跟着改）。
-            init.Incoming = new IncomingDamage { KnockbackResistance = 0f, LastAttacker = Entity.None };
-
-            Assert.IsTrue(capabilities.TrySpawn(Capability.Actor, in init, SpawnReason.Placed, out Entity dummy),
-                "靶子必须由同一个能力装配器造出来：" + capabilities.LastRejectReason);
-            World.Commands.Flush();
-            return dummy;
-        }
-
-        /// <summary>
-        /// 玩家侧写意图（等价于宿主里的 <c>CursorAimInputSource</c>）：瞄准 + 扣住左键。
-        /// <para>
-        /// <b>为什么不直接 Cast</b>：玩家与怪物都必须经过 <c>ActorIntent → SkillCastSystem</c>。
-        /// 用例若给玩家走 Cast、给怪物走意图，证明的是"两条路都能开火"，而不是"同一条路"。
-        /// </para>
-        /// </summary>
-        public void HoldTriggerAsPlayer(Entity actor, Vector3 direction)
-        {
-            Assert.IsTrue(World.TryGet(actor, out ActorIntent intent), "角色必须有 ActorIntent 组件");
-            uint bit = InputIntent.MaskOf(SkillSlot.PrimaryAttack);
-            intent.PressedMask = bit;
-            intent.HeldMask = bit;
-            intent.AimX = direction.X;
-            intent.AimY = direction.Y;
-            intent.AimZ = direction.Z;
-            intent.Sequence++;
-            World.Set(actor, intent);
-        }
-
-        /// <summary>跑 <paramref name="frames"/> 帧真实管线，返回累计几何命中数。</summary>
-        public int Run(int frames)
-        {
-            int before = Detection.TotalHits;
-            for (int f = 0; f < frames; f++)
-            {
-                Step();
-            }
-            return Detection.TotalHits - before;
-        }
-
-        /// <summary>推进一帧（含施放计数的累计）。</summary>
-        private void Step()
-        {
-            Pipeline.Execute(Dt);
-            World.Commands.Flush();
-            if (CastJob.CastCount > 0 && TotalCasts == 0)
-            {
-                FirstCastFailure = FindFirstActorFailure();
-            }
-            TotalCasts += CastJob.CastCount;
-            Frames++;
-        }
-
-        /// <summary>本帧刚施放过的那个角色的 <c>LastFailure</c>（施放发生的那一帧才读得准，见该属性的说明）。</summary>
-        private SkillCastFailure FindFirstActorFailure()
-        {
-            SkillCastFailure found = SkillCastFailure.None;
-            World.Query<ActorIdentity, SkillState>().ForEach((Span<ActorIdentity> ids, Span<SkillState> states) =>
-            {
-                for (int i = 0; i < ids.Length; i++)
-                {
-                    if (states[i].CastThisFrame)
-                    {
-                        found = states[i].LastFailure;
-                    }
-                }
-            });
-            return found;
-        }
-
-        /// <summary>
-        /// 跑到第一次出现命中为止，返回用掉的帧数（-1 = 跑满预算都没打中）。
-        /// <para>
-        /// <b>为什么停在第一帧命中</b>：靶子血量有上限，跑满预算会把它扣到 0 再 clamp，
-        /// 于是"掉了多少血"不再等于"这一发多少伤害"（t3 踩过：拿到 1000 而不是 10）。
-        /// </para>
-        /// </summary>
-        public int RunUntilFirstHit(int frames)
-        {
-            for (int f = 0; f < frames; f++)
-            {
-                Hits.Clear();
-                Step();
-                if (Hits.Count > 0)
-                {
-                    return f + 1;
-                }
-            }
-            return -1;
-        }
-
-        /// <summary>世界里现存的子弹（按 <see cref="DamageProfile"/> 存在性识别：那是开火路径独有的一套组件）。</summary>
-        public List<Entity> Projectiles()
-        {
-            var found = new List<Entity>();
-            World.Query<ProjectileMotion, DamageProfile>().ForEach((Span<ProjectileMotion> motions, Span<DamageProfile> damages) =>
-            {
-                for (int i = 0; i < motions.Length; i++)
-                {
-                    found.Add(damages[i].Owner);
-                }
-            });
-            return found;
-        }
-
-        public void Dispose() => World.Dispose();
-
-        /// <summary>
-        /// 用宿主的 <see cref="ContentSkillSet"/> 把技能行实例化成真技能，发布进一份克隆仓库
-        /// （不动 <c>Content.Loadouts</c>，避免污染其他用例）。槽位号必须与注册顺序一致。
-        /// </summary>
-        private static SkillLoadoutRegistry RealLoadouts(CharacterContentSet content, IWeaponContractSource contracts)
-        {
-            var registry = new SkillLoadoutRegistry();
-            for (int i = 0; i < content.Loadouts.Count; i++)
-            {
-                registry.Register(content.Loadouts.Get(i)!);
-            }
-
-            var set = new ContentSkillSet(new ContentSkillFactory(contracts));
-            for (int i = 0; i < content.Loadouts.Count; i++)
-            {
-                SkillLoadout placeholder = content.Loadouts.Get(i)!;
-                var rows = new List<CharacterSkillSpec>(CharacterSkillSpecs.SlotCount);
-                for (int slotNumber = CharacterSkillSpecs.MinSlotNumber;
-                     slotNumber <= CharacterSkillSpecs.MaxSlotNumber;
-                     slotNumber++)
-                {
-                    CharacterSkillSpec? row = content.SkillRowOf(placeholder.Id, slotNumber);
-                    if (row is not null)
-                    {
-                        rows.Add(row.Value);
-                    }
-                }
-                SkillLoadout? real = set.Build(placeholder.Id, rows, out _);
-                if (real is not null)
-                {
-                    registry.Replace(placeholder.Id, real);
-                }
-            }
-            return registry;
-        }
     }
 
-    /// <summary>
-    /// 装配系统的武器来源：逐字段抄数据行（定义槽位 → 武器行 → <c>WeaponStats</c>）。
-    /// 断言侧的期望值另走 <see cref="ReadWeapon"/>（直接读契约，不经过本类），两条独立路径互为校验。
-    /// </summary>
-    private sealed class RigWeaponStatsSource : IWeaponStatsSource
-    {
-        private readonly CharacterContentSet _content;
-
-        public RigWeaponStatsSource(CharacterContentSet content) => _content = content;
-
-        public bool TryResolve(int definitionSlot, out WeaponStats stats)
-        {
-            stats = default;
-            ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
-            if (definition is null)
-            {
-                return false;
-            }
-            CharacterWeaponSpec? weapon = _content.WeaponOfActor(definition.Id);
-            if (weapon is null)
-            {
-                return false;
-            }
-            stats = new WeaponStats
-            {
-                Damage = weapon.Damage,
-                BulletSpeed = weapon.BulletSpeed,
-                RangeMeters = weapon.RangeMeters,
-                SpreadDegrees = weapon.SpreadDegrees,
-                CriticalChance = weapon.CriticalChance,
-                CriticalMultiplier = weapon.CriticalMultiplier,
-                ProjectileRadius = weapon.ProjectileRadius,
-                ShotIntervalSeconds = weapon.ShotCooldown,
-                PelletsPerShot = weapon.PelletsPerShot,
-                WeaponId = weapon.WeaponId,
-            };
-            return true;
-        }
-    }
-
+        
+        
+        
+    
     // ─────────────────────────────────────────────────────────────
     // ③ 读数助手（断言的期望值全部从数据行推出来）
     // ─────────────────────────────────────────────────────────────
 
-    /// <summary>一条武器行 + 技能行的可比较读数（与开火路径同一个求值器算出来）。</summary>
-    private readonly record struct WeaponReading(
-        float Damage,
-        float Speed,
-        float Range,
-        float HitRadius,
-        int Pierce,
-        float ShotCooldown,
-        float CooldownSeconds,
-        bool IsMelee,
-        string ProjectileId);
-
+    
     /// <summary>左键槽的槽位号（五固定槽：1=Dash 2=PrimaryAttack）。</summary>
     private const int PrimarySlotNumber = 2; // arch-ok: 五固定槽的架构约定（SkillSlot 枚举项号），非玩法数值
 
-    /// <summary>从「角色定义 → 技能包 → 技能行 → 武器行 → combat 契约」读出运行期会用的那组数。</summary>
-    private static WeaponReading ReadWeapon(CharacterContentSet content, IWeaponContractSource contracts, string definitionId)
-    {
-        CharacterWeaponSpec? weapon = content.WeaponOfActor(definitionId);
-        Assert.IsNotNull(weapon, $"角色 '{definitionId}' 必须配了武器行（否则它不该带 Firers 能力位）");
-        Assert.IsTrue(contracts.TryResolveByDefId(weapon!.Id, out WeaponContract? contract),
-            $"武器行 '{weapon.Id}' 必须能经 CombatWeaponId 查到 combat 契约");
-        Assert.IsNotNull(contract, $"武器行 '{weapon.Id}' 查到的契约不能为空");
-
-        // 左键技能行：它决定 ProjectileId（近战 = 留空，显式取值，红线 15）与技能冷却。
-        ActorDefinition definition = content.Definitions.Find(definitionId)!;
-        CharacterSkillSpec? row = content.SkillRowOf(definition.SkillLoadoutId, PrimarySlotNumber);
-        Assert.IsNotNull(row, $"角色 '{definitionId}' 的技能包 '{definition.SkillLoadoutId}' 必须配左键行");
-
-        var ctx = new ValueContext();
-        return new WeaponReading(
-            ValueResolver.Resolve(contract!.Damage, in ctx),
-            ValueResolver.Resolve(contract.Speed, in ctx),
-            ValueResolver.Resolve(contract.Range, in ctx),
-            ValueResolver.Resolve(contract.HitRadius, in ctx),
-            (int)ValueResolver.Resolve(contract.Pierce, in ctx),
-            weapon.ShotCooldown,
-            row?.CooldownSeconds ?? 0f,
-            row is null || string.IsNullOrEmpty(row.Value.ProjectileId),
-            row?.ProjectileId ?? string.Empty);
-    }
-
+    
     /// <summary>「实体是否有某个 <see cref="ComponentType"/>」—— 内核只提供泛型 <c>Has&lt;T&gt;</c>。</summary>
     private static bool HasType(World world, Entity entity, ComponentType type)
     {
@@ -597,7 +207,7 @@ public sealed class MonsterArmedFireChainTests
 
         // ② 玩家：**同一份数据** —— 数值包换成怪物的 Base 包，武器换成怪物那条武器行。
         ActorDefinition monsterDef = rig.Content.Definitions.Find("goblin_archer")!;
-        WeaponReading monsterWeapon = ReadWeapon(rig.Content, rig.Contracts, "goblin_archer");
+        WeaponReading monsterWeapon = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, "goblin_archer");
         var handedOver = new WeaponStats
         {
             Damage = monsterWeapon.Damage,
@@ -687,7 +297,7 @@ public sealed class MonsterArmedFireChainTests
             + "落到 NullSkill/DataSkill 占位就是「近战怪没有武器」");
 
         // ② 数据行确实是近战。
-        WeaponReading reading = ReadWeapon(rig.Content, rig.Contracts, "goblin_grunt");
+        WeaponReading reading = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, "goblin_grunt");
         Assert.IsTrue(reading.IsMelee,
             "goblin_grunt 的技能行必须把 ProjectileId 留空（近战 = 显式取值，不是弹速填 0）");
 

@@ -52,30 +52,7 @@ public sealed class PlayerArmedFireChainTests
     // ① 测试装备：真实内容集 + 真实装配器 + 真实管线（不手搓组件）
     // ─────────────────────────────────────────────────────────────
 
-    /// <summary>事件出口的空实现：本文件关心结算后的血量，不关心事件派发。</summary>
-    private sealed class NullEventSink : HostEventSink
-    {
-        public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type)
-        {
-        }
-
-        public void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type)
-        {
-        }
-
-        public void RaiseActorKilled(ActorHandle victim, ActorHandle killer, DamageType type)
-        {
-        }
-
-        public void RaiseLifetimeExpired(ActorHandle entity)
-        {
-        }
-
-        public void RaiseEntityDestroyed(ActorHandle entity)
-        {
-        }
-    }
-
+    
     /// <summary>「实体 → 折叠数值视图」的接缝（骨架用；数值内容由 <see cref="Rig.Views"/> 决定）。</summary>
     private sealed class MapStatReader : IActorStatReader
     {
@@ -109,336 +86,16 @@ public sealed class PlayerArmedFireChainTests
         public IReadOnlyStatView? StatsOf(int actorId) => null;
     }
 
-    /// <summary>命令门面的空实现：技能真正生成子弹走的是 <c>ctx.Ecs.Commands</c>，门面只做外观请求计数。</summary>
-    private sealed class NullCommandSink : ICommandSink
+    
+    /// <summary>整链测试台的空壳：共享实现在 <see cref="CombatChainRig"/>。</summary>
+    private sealed class Rig : CombatChainRig
     {
-        public int ProjectileRequests { get; private set; }
-
-        public void SpawnProjectile(string projectileId, in SpawnPoint at, in LaunchVector launch, TeamId team) =>
-            ProjectileRequests++;
-
-        public void SpawnActor(string definitionId, in SpawnPoint at, TeamId team)
-        {
-        }
-
-        public void SpawnEffect(string effectId, in SpawnPoint at)
-        {
-        }
-
-        public void Destroy(int actorId, int generation)
-        {
-        }
     }
 
-    /// <summary>
-    /// 一套"和宿主同构"的最小装备：真实内容集 + 真实装配器 + 真实管线（推进 → 命中 → 结算）。
-    /// <para>
-    /// <b>为什么连管线顺序都要照抄宿主</b>：命中检测只做几何判定，位置推进靠 <c>ProjectileMotionSystem</c>；
-    /// 少了它子弹原地不动，命中恒为 0（<c>PierceExhaustionTests</c> 的第一版就栽在这，
-    /// 那次是"用例自己写错了"，而不是被测代码错）。
-    /// </para>
-    /// </summary>
-    private sealed class Rig : IDisposable
-    {
-        public readonly World World = new World();
-        public readonly CharacterContentSet Content = new CharacterContentSet().BuildBuiltinV1();
-        public readonly Dictionary<Entity, IReadOnlyStatView> Views = new();
-        public readonly ActorSpawnQueue Queue = new();
-        public readonly ActorAssemblySystem Assembly;
-        public readonly HitBuffer Hits = new();
-        public readonly SystemBase Motion;
-        public readonly HitDetectionSystem Detection;
-        public readonly DamageResolutionSystem Damage;
-        public readonly SystemPipeline Pipeline;
-        public readonly NullCommandSink Commands = new NullCommandSink();
-        public readonly SkillLoadoutRegistry Registry;
-        public readonly IWeaponContractSource Contracts;
-
-        public Rig()
-        {
-            // 两表零重叠：技能行写的是 characters.xlsx 的武器行 id，运行期数值的唯一真源是 combat.xlsx。
-            // 这条两级查找与宿主 CharacterSession 走的是同一条路径。
-            Contracts = StubWeaponContracts.WithRealContentAndCharacterLinks(Content.BuildCombatWeaponIdMap());
-            Registry = RealLoadouts(Content, Contracts);
-
-            Assembly = new ActorAssemblySystem(
-                Content.Definitions,
-                Registry,
-                Content.StatPacks,
-                new RepositoryPackageSlotResolver(Content.StatPacks),
-                Queue,
-                intentSource: null,
-                weapons: new RigWeaponStatsSource(Content),
-                decor: null);
-
-            Motion = CapabilityTestKit.NewMotionSystem(World);
-            Detection = new HitDetectionSystem(Hits);
-            Damage = new DamageResolutionSystem(Hits, new NullEventSink(), new MapStatReader(Views));
-
-            Pipeline = new SystemPipeline(World);
-            Pipeline.Add(Assembly, 0);
-            Pipeline.Add(Motion, 100);
-            Pipeline.Add(Detection, 200);
-            Pipeline.Add(Damage, 300);
-            Pipeline.Build();
-
-        }
-
-        /// <summary>装配一个角色定义（走真实装配路径），返回它的实体。</summary>
-        public Entity SpawnActor(string definitionId, Vector3 at)
-        {
-            int slot = Content.Definitions.SlotOf(definitionId);
-            Assert.IsGreaterThanOrEqualTo(0, slot, $"内容集里必须存在角色定义 '{definitionId}'");
-
-            Queue.Enqueue(new ActorSpawnRequest(slot, at));
-            Pipeline.Execute(0f);
-            World.Commands.Flush();
-
-            Assert.AreEqual(1, Assembly.Assembled, $"'{definitionId}' 必须被装配出一个实体（Skipped={Assembly.Skipped}）");
-            Entity actor = Assembly.LastAssembled[0];
-
-            // 数值视图：与宿主一致（按变体行折叠）；怪物没有变体行时退到它的 Base 包。
-            ActorDefinition definition = Content.Definitions.Get(slot)!;
-            Views[actor] = Content.StatPacks.Compose(definition.StatPackageIds);
-            return actor;
-        }
-
-        /// <summary>在 <paramref name="at"/> 造一个「能被命中、能被结算扣血」的靶子（<c>Capability.Actor</c> 组合位）。</summary>
-        public Entity SpawnDummy(Vector3 at, TeamId team, float radius, float height, float hp)
-        {
-            var capabilities = new CapabilityAssembler(World);
-            SpawnInit init = SpawnInit.At(at, team);
-            init.Hurtbox = new Hurtbox { Radius = radius, Height = height };
-            init.Health = new Health { Current = hp, Max = hp };
-            init.Death = DeathResolution.Alive(Entity.None);
-            // 击退抵抗 1 = 完全免疫：靶子必须待在原地，开火链用例不做击退（那属于 t5 受击构型）。
-            // （搬迁前这里写 1f 被当成"完整承受"，语义修正后同一个值含义变了，注释在此写明意图。）
-            init.Incoming = new IncomingDamage { KnockbackResistance = 1f, LastAttacker = Entity.None };
-
-            Assert.IsTrue(capabilities.TrySpawn(Capability.Actor, in init, SpawnReason.Placed, out Entity dummy),
-                "靶子必须由同一个能力装配器造出来：" + capabilities.LastRejectReason);
-            World.Commands.Flush();
-            return dummy;
-        }
-
-        /// <summary>让某个角色的瞄准方向指向 <paramref name="direction"/>（模拟"鼠标在那边"）。</summary>
-        public void Aim(Entity actor, Vector3 direction)
-        {
-            Assert.IsTrue(World.TryGet(actor, out AimTarget aim), "角色必须有 AimTarget（否则开火方向无处可取）");
-            aim.Direction = Vector3.Normalize(direction);
-            aim.Point = World.Get<Transform3>(actor).Position + aim.Direction;
-            aim.HasTarget = true;
-            World.Set(actor, aim);
-        }
-
-        /// <summary>扣一次扳机：直接对左键技能调 <c>Cast</c>（走真实技能实例，不另写一条开火路径）。</summary>
-        public SkillCastResult PullTrigger(Entity actor)
-        {
-            Assert.IsTrue(World.TryGet(actor, out ActorIdentity identity), "角色必须有 ActorIdentity");
-            SkillLoadout? loadout = Registry.Find(Content.Definitions.Get(identity.DefinitionSlot)!.SkillLoadoutId);
-            Assert.IsNotNull(loadout, "角色的技能包必须能按 id 找到");
-            ISkill? primary = loadout!.Get(SkillSlot.PrimaryAttack);
-            Assert.IsInstanceOfType<FireProjectileSkill>(primary,
-                "左键槽必须是真的 FireProjectileSkill（不是 DataSkill 占位）");
-
-            Vector3 direction = World.TryGet(actor, out AimTarget aim) ? aim.Direction : Vector3.UnitZ;
-            Vector3 origin = World.Get<Transform3>(actor).Position;
-            // 冷却传 0（"就绪"）：本用例要把**开火本身**跑通，冷却门控不在它的范围内。
-            var ctx = new SkillContext(
-                actor.Index, actor, World.Get<Team>(actor).Value, ActorKind.Player,
-                SkillSlot.PrimaryAttack, direction, origin + direction, origin,
-                0f, 1000f, new TestSkillContext(World, Commands));
-
-            SkillCastResult result = primary!.Cast(in ctx);
-            World.Commands.Flush();
-            return result;
-        }
-
-        /// <summary>跑 <paramref name="frames"/> 帧真实管线（推进 → 命中 → 结算），返回累计几何命中数。</summary>
-        public int Run(int frames)
-        {
-            int before = Detection.TotalHits;
-            for (int f = 0; f < frames; f++)
-            {
-                Pipeline.Execute(Dt);
-                World.Commands.Flush();
-            }
-            return Detection.TotalHits - before;
-        }
-
-        /// <summary>
-        /// 世界里现存的子弹（按 <see cref="DamageProfile"/> 存在性识别：那是开火路径独有的一套组件）。
-        /// </summary>
-        public List<Entity> Projectiles()
-        {
-            var found = new List<Entity>();
-            World.Query<ProjectileMotion, DamageProfile>().ForEach((Span<ProjectileMotion> motions, Span<DamageProfile> damages) =>
-            {
-                for (int i = 0; i < motions.Length; i++)
-                {
-                    found.Add(damages[i].Owner);
-                }
-            });
-            return found;
-        }
-
-        /// <summary>
-        /// 跑到**第一帧出现命中**为止，返回那一帧的命中记录条数（0 = 跑满预算都没打中）。
-        /// <para>
-        /// <b>为什么必须停在第一帧命中</b>：靶子的血量是有上限的，跑满预算会把血扣到 0 再 clamp，
-        /// 于是"掉了多少血"就不再等于"这一发多少伤害"——第一版用例正是这样拿到 <c>lost=1000</c>
-        /// （整条血条）而不是 10（单发伤害）。断言必须落在**一个可归因的帧**上。
-        /// </para>
-        /// </summary>
-        public int RunUntilFirstHit(int frames)
-        {
-            for (int f = 0; f < frames; f++)
-            {
-                Hits.Clear();
-                Pipeline.Execute(Dt);
-                World.Commands.Flush();
-                if (Hits.Count > 0)
-                {
-                    return Hits.Count;
-                }
-            }
-            return 0;
-        }
-
-        public void Dispose() => World.Dispose();
-
-        /// <summary>
-        /// 用宿主的 <see cref="ContentSkillSet"/> 把技能行实例化成真技能，并发布进一份克隆仓库
-        /// （不动 <c>Content.Loadouts</c>，避免污染其他用例）。
-        /// <para>
-        /// <b>槽位号必须与 <c>ActorAssemblySystem</c> 查到的一致</b>：装配系统按
-        /// <c>SkillLoadoutRegistry.SlotOf(loadoutId)</c> 写 <c>SkillState.LoadoutSlot</c>，
-        /// 而槽位号来自注册顺序 —— 所以这里也要把内容集的全部技能包按同样顺序注册一遍。
-        /// 只注册自己那一包会让槽位号错位（曾经的真实事故）。
-        /// </para>
-        /// </summary>
-        private static SkillLoadoutRegistry RealLoadouts(CharacterContentSet content, IWeaponContractSource contracts)
-        {
-            var registry = new SkillLoadoutRegistry();
-            for (int i = 0; i < content.Loadouts.Count; i++)
-            {
-                registry.Register(content.Loadouts.Get(i)!);
-            }
-
-            var set = new ContentSkillSet(new ContentSkillFactory(contracts));
-            for (int i = 0; i < content.Loadouts.Count; i++)
-            {
-                SkillLoadout placeholder = content.Loadouts.Get(i)!;
-                var rows = new List<CharacterSkillSpec>(CharacterSkillSpecs.SlotCount);
-                for (int slotNumber = CharacterSkillSpecs.MinSlotNumber;
-                     slotNumber <= CharacterSkillSpecs.MaxSlotNumber;
-                     slotNumber++)
-                {
-                    CharacterSkillSpec? row = content.SkillRowOf(placeholder.Id, slotNumber);
-                    if (row is not null)
-                    {
-                        rows.Add(row.Value);
-                    }
-                }
-                SkillLoadout? real = set.Build(placeholder.Id, rows, out _);
-                if (real is not null)
-                {
-                    registry.Replace(placeholder.Id, real);
-                }
-            }
-            return registry;
-        }
-    }
-
-    /// <summary>
-    /// 装配系统的武器来源：**逐字段抄数据行**（定义槽位 → 武器行 → <c>WeaponStats</c>）。
-    /// <para>
-    /// <b>为什么不复用 HeroIntegrationTests 里那份</b>：本文件要证明"装配期写进
-    /// <see cref="MuzzleLaunch"/> 的数字来自数据行"，用一个自己就抄错字段的替身会掩盖被测缺陷；
-    /// 但两份各写一遍又会漂移。这里的做法是把它**收在这一处**，只抄装配真正读的那几个字段，
-    /// 而断言侧的期望值另走 <see cref="ReadWeapon"/>（直接读契约，不经过本类）——
-    /// 两条独立路径互为校验，本类抄错就会当场变红。
-    /// </para>
-    /// </summary>
-    private sealed class RigWeaponStatsSource : IWeaponStatsSource
-    {
-        private readonly CharacterContentSet _content;
-
-        public RigWeaponStatsSource(CharacterContentSet content) => _content = content;
-
-        public bool TryResolve(int definitionSlot, out WeaponStats stats)
-        {
-            stats = default;
-            ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
-            if (definition is null)
-            {
-                return false;
-            }
-            CharacterWeaponSpec? weapon = _content.WeaponOfActor(definition.Id);
-            if (weapon is null)
-            {
-                return false;
-            }
-            stats = new WeaponStats
-            {
-                Damage = weapon.Damage,
-                BulletSpeed = weapon.BulletSpeed,
-                RangeMeters = weapon.RangeMeters,
-                SpreadDegrees = weapon.SpreadDegrees,
-                CriticalChance = weapon.CriticalChance,
-                CriticalMultiplier = weapon.CriticalMultiplier,
-                ProjectileRadius = weapon.ProjectileRadius,
-                ShotIntervalSeconds = weapon.ShotCooldown,
-                PelletsPerShot = weapon.PelletsPerShot,
-                WeaponId = weapon.WeaponId,
-            };
-            return true;
-        }
-    }
-
-    // ─────────────────────────────────────────────────────────────
-    // ② 数据行的读数（断言的"期望值"全部从这里来）
-    // ─────────────────────────────────────────────────────────────
-
-    /// <summary>一条武器行的可比较读数：由契约求值得到（与开火路径同一个求值器）。</summary>
-    private readonly record struct WeaponReading(
-        float Damage,
-        float Speed,
-        float Range,
-        float HitRadius,
-        int Pierce,
-        float ShotCooldown);
-
-    /// <summary>
-    /// 从「角色定义 → 武器行 → CombatWeaponId → combat 武器契约」读出运行期会用的那组数。
-    /// <para>
-    /// <b>为什么不写死期望值</b>：写死就等于在用例里另存一份数据行的副本，
-    /// 表改了、代码没改，用例仍然是绿的 —— 那是"测自己"而不是"测接线"。
-    /// </para>
-    /// </summary>
-    private static WeaponReading ReadWeapon(CharacterContentSet content, IWeaponContractSource contracts, string definitionId)
-    {
-        CharacterWeaponSpec? weapon = content.WeaponOfActor(definitionId);
-        Assert.IsNotNull(weapon, $"角色 '{definitionId}' 必须配了武器行（否则它不该带 Firers 能力位）");
-        Assert.IsTrue(contracts.TryResolveByDefId(weapon!.Id, out WeaponContract? contract),
-            $"武器行 '{weapon.Id}' 必须能经 CombatWeaponId 查到 combat 契约");
-
-        // 与 FireProjectileSkill.Cast 用的是同一个求值器与同一个上下文（全中性求值世界：无属性引用）。
-        var ctx = new ValueContext(
-            new ForgeValueWorld(contracts.Index, registry: null!, chainDepth: 0, chainCount: 0, viableCount: 1,
-                random: CapabilityTestKit.FixedRandom.Instance),
-            default,
-            CapabilityTestKit.FixedRandom.Instance);
-
-        return new WeaponReading(
-            ValueResolver.Resolve(contract!.Damage, in ctx),
-            ValueResolver.Resolve(contract.Speed, in ctx),
-            ValueResolver.Resolve(contract.Range, in ctx),
-            ValueResolver.Resolve(contract.HitRadius, in ctx),
-            (int)ValueResolver.Resolve(contract.Pierce, in ctx),
-            weapon.ShotCooldown);
-    }
-
+        
+        
+    
+    
     /// <summary>
     /// 「实体是否有某个 <see cref="ComponentType"/>」—— 内核只提供泛型 <c>Has&lt;T&gt;</c>，
     /// 而声明表给的是 <c>Type</c> 对象。这里用一次泛型反射把两者接上。
@@ -547,7 +204,7 @@ public sealed class PlayerArmedFireChainTests
         const string heroId = CharacterContentSet.HeroDefaultVariantId;
 
         Entity hero = rig.SpawnActor(heroId, Vector3.Zero);
-        WeaponReading weapon = ReadWeapon(rig.Content, rig.Contracts, heroId);
+        WeaponReading weapon = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, heroId);
         Assert.IsGreaterThan(0f, weapon.Damage, "前提：测试英雄的武器伤害必须 > 0");
         Assert.IsGreaterThan(0f, weapon.Speed, "前提：测试英雄的武器弹速必须 > 0");
 
@@ -633,8 +290,8 @@ public sealed class PlayerArmedFireChainTests
     {
         using var rig = new Rig();
 
-        WeaponReading readingA = ReadWeapon(rig.Content, rig.Contracts, heroA);
-        WeaponReading readingB = ReadWeapon(rig.Content, rig.Contracts, heroB);
+        WeaponReading readingA = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, heroA);
+        WeaponReading readingB = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, heroB);
 
         // 前提：两行数据确实不同（否则这个实验什么也没证明）。
         Assert.AreNotEqual(readingA.Damage, readingB.Damage,
@@ -704,7 +361,7 @@ public sealed class PlayerArmedFireChainTests
         const string heroId = CharacterContentSet.HeroDefaultVariantId;
 
         Entity hero = rig.SpawnActor(heroId, Vector3.Zero);
-        WeaponReading weapon = ReadWeapon(rig.Content, rig.Contracts, heroId);
+        WeaponReading weapon = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, heroId);
 
         // 靶子放在射程内；血量给足，避免"打死了导致链提前结束"。
         rig.SpawnDummy(new Vector3(0f, 0f, MathF.Min(weapon.Range * 0.5f, weapon.Range)),
@@ -774,7 +431,7 @@ public sealed class PlayerArmedFireChainTests
         const string heroId = CharacterContentSet.HeroDefaultVariantId;
 
         Entity hero = rig.SpawnActor(heroId, Vector3.Zero);
-        WeaponReading weapon = ReadWeapon(rig.Content, rig.Contracts, heroId);
+        WeaponReading weapon = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, heroId);
         rig.SpawnDummy(new Vector3(0f, 0f, MathF.Min(weapon.Range * 0.5f, weapon.Range)),
             TeamId.Enemy, radius: 0.5f, height: 1f, hp: 1e6f);
         rig.Aim(hero, Vector3.UnitZ);
@@ -845,8 +502,8 @@ public sealed class PlayerArmedFireChainTests
         using var rig = new Rig();
 
         // 真表里两把左键武器：口径完全不同（单发手枪 vs 连发冲锋枪）。
-        WeaponReading pistol = ReadWeapon(rig.Content, rig.Contracts, CharacterContentSet.HeroDefaultVariantId);
-        WeaponReading smg = ReadWeapon(rig.Content, rig.Contracts, "test_hero_agile");
+        WeaponReading pistol = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, CharacterContentSet.HeroDefaultVariantId);
+        WeaponReading smg = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, "test_hero_agile");
 
         Assert.AreNotEqual(pistol.Damage, smg.Damage, "两把枪的伤害必须不同（否则无法证明差异由数据承载）");
         Assert.AreNotEqual(pistol.ShotCooldown, smg.ShotCooldown, "两把枪的射击间隔必须不同");
@@ -908,7 +565,7 @@ public sealed class PlayerArmedFireChainTests
 
         // 怪物也必须真的能扣扳机、真的产出子弹。
         rig.Aim(monster, Vector3.UnitZ);
-        WeaponReading reading = ReadWeapon(rig.Content, rig.Contracts, monsterId);
+        WeaponReading reading = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, monsterId);
         Assert.IsTrue(rig.PullTrigger(monster).Success, "怪物扣扳机必须成功（它是「能射击的怪物」）");
 
         List<Entity> bullets = rig.Projectiles();
