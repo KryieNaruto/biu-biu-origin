@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v72  最后更新: 2026-11-30（**§40 预设行 T27**：一行数据 = 人物 + 武器 + 子弹。真表 `goblin/goblin_archer/ogre/chosen` 左键从 `Kind=data` 占位改成 `fire_projectile` + 武器 + 子弹，`player_kit` 补子弹外观 id；宿主补三处静默断点：`ContentSkillSet.BuildAll` 把**所有**技能包过工厂、`BindAssembledStats` 给所有新装配实体绑属性表（AI 感知参数）、内置镜像补 `player_kit/chosen_kit` 的 dash 行。灰盒 headless 实测怪物开火（`proj_arrow_goblin`/`proj_spit_slime`）。build 0/0、test 630/630、守卫 errors=0）
+> 状态: v73  最后更新: 2026-11-30（**§41 相机跟随探针接入可运行场景 T29**：`--camera-probe` 的宿主场景 `DungeonDebug.tscn` 早已删除，探针从任何 `.tscn` 都不可达。改为在基类 `TrainingRoomScene` 用 `EnableFollowCamera` 门禁装载 `CameraFollowSelfCheck`，`GreyboxArena.tscn` 继承即自动可用；`_Process` 里会话 Tick 后推进，跑完按失败条数 `Quit`。headless 实测 `[camera-probe] === 结果: 10 项检查, 0 失败 ===`，build 0/0、test 635/635、守卫 errors=0）
+> 上一版: v72  最后更新: 2026-11-30（**§40 预设行 T27**：一行数据 = 人物 + 武器 + 子弹。真表 `goblin/goblin_archer/ogre/chosen` 左键从 `Kind=data` 占位改成 `fire_projectile` + 武器 + 子弹，`player_kit` 补子弹外观 id；宿主补三处静默断点：`ContentSkillSet.BuildAll` 把**所有**技能包过工厂、`BindAssembledStats` 给所有新装配实体绑属性表（AI 感知参数）、内置镜像补 `player_kit/chosen_kit` 的 dash 行。灰盒 headless 实测怪物开火（`proj_arrow_goblin`/`proj_spit_slime`）。build 0/0、test 630/630、守卫 errors=0）
 > 上一版: v71  最后更新: 2026-11-30（**§39 开火视觉收口 T35**：死弹只置死从不销毁、视图池回收路径结构失效 → 弹道末端堆积箭头「残影」；新租视图首帧从世界原点插值 → 一帧怪位置。新增 `TransientReclaimSystem`（`DeathState + Lifespan` 判死后销毁）、`ViewRegistry` 槽位记实体号用 `World.IsAlive` 复核回收、`Rent` 首帧 `NeedsSnap` 吸附；新增 `--ghost-probe`。build 0/0、test 621/621、守卫 errors=0、`[GhostProbe] liveProjectiles=0 ghostViews=0 spawnFrameOffset=0.0000 ok=True`）
 > 上一版: v70  最后更新: 2026-11-30（**§38 人物选择面板 T34**：debug 面板新增「人物选择」按钮，点击实例化 2D 场景 `scenes/debug/CharacterSelectPanel.tscn`；清单来自 `CharacterSelectCatalog`（只收 Player，可玩 = 有 VariantAssembly 行），选中后写 `CharacterSelectionState` 并重启当前场景，`DungeonGameScene` / `TrainingRoomScene` 以该变体重建会话；build 0/0、test 620/620、守卫 errors=0、headless `charPanel entries=7 playable=5 selected=test_hero ok=True`）
 > 上一版: v69  最后更新: 2026-11-30（**§37 射击可见性 T33**：`FireProjectileSkill` 造的子弹补 `View` + `ViewAppearance`（保留槽位 `VisualSlotIds.ProjectilePlaceholder`），宿主注册细长箭头占位外观；角色身上按 `WeaponState` 挂武器箭头。根因是子弹只有 ECS 实体、没有任何视图节点，所以"开火了但看不见"。build 0/0、test 616/616、`--click-probe bulletViews=1 ok=True`、`fireProbe ok=True`）
@@ -7474,3 +7475,39 @@ ActorIntent(PressedMask/HeldMask)
 - `ogre_kit` 的 Signature 1302 仍是 `kind=data`（冲锋技能未实现），不影响左键预设行。
 - `ProjectileId` 是「子弹长什么样」的外观 id，**不是** `combat.xlsx/Projectiles` 的外键（校验器有意不查）；运行期数值一律来自武器契约（§36.4 同款口径）。
 - 怪物没有 `VariantAssembly` 行：它挂哪套模块由会话的装配决定，武器关联走 `FillCharacters` 的「左键 `WeaponId` → `_actorWeapons`」唯一入口。
+
+## 41. 相机跟随探针接入可运行场景（2026-11-30 落地，T29）
+
+### 41.1 问题
+
+`CameraFollowSelfCheck`（`--camera-probe`）证明的是「`CharacterSession.Tick` 真的把人物位置与光标方向喂给了相机」——
+这条链路断掉时画面照跑、日志干净（漏调一次 = 相机冻住；focus 传错 = 跟到别处；方向恒零 = 前瞻永失效）。
+但它的宿主 `DungeonDebugScene` 的场景 `DungeonDebug.tscn` 在 `25e6b68` 被删除后，探针本体还在、却**从任何 `.tscn` 都不可达**，
+T28 的 10/10 是临时恢复场景跑出来的。
+
+### 41.2 修法
+
+只改 `scripts/host/debug/TrainingRoomScene.cs`（`TrainingRoom.tscn` 与 `GreyboxArena.tscn` 的共同基类）：
+
+| 位置 | 改动 |
+|---|---|
+| 字段 | `_cameraProbe`（`CameraFollowSelfCheck?`） |
+| `_Ready` | `EnableFollowCamera && _character != null && _camera != null && HasCommandLineFlag(CameraFollowSelfCheck.ArgName)` → 装载探针 |
+| `_Process` | 会话 `Tick` 之后推进；`Tick()` 返回 true（跑完）→ `GetTree().Quit(Failures == 0 ? 0 : 1)` |
+
+`EnableFollowCamera` 门禁是必须的：训练房不建 `TopDownCameraRig`（`CharacterSession` 的 `enableCamera=false`），
+挂上去只会立刻 FAIL 并退出；灰盒 override 为 `true`，因此同一处接线两个场景都正确。
+
+### 41.3 验证
+
+- headless：`godot --headless --path . res://scenes/debug/GreyboxArena.tscn -- --camera-probe`
+  → `[camera-probe] 已装载相机跟随自检（场景=GreyboxArena）`，随后
+  `PASS 相机为正交投影` / `PASS 相机聚焦点贴近人物` / `PASS 相机跟随人物位移` /
+  `PASS 瞄准偏移随鼠标方向变号` / `PASS 光标贴近角色时相机不偏移` 等 10 项，
+  末行 `[camera-probe] === 结果: 10 项检查, 0 失败 ===`，退出码 0。
+- `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **635/635**；架构守卫 `errors=0`（GS005 基线 50 不变）。
+
+### 41.4 已知边界
+
+- 探针只在**启用跟随相机**的场景装载；训练房（固定机位）不跑它 —— 那里没有 `TopDownCameraRig` 可供断言。
+- 探针自带阶段机（每阶段 60 帧 ≈ 1s），headless 下按真实帧长推进；需要约 5 个阶段的运行时间才会退出。

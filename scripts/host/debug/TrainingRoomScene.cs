@@ -140,6 +140,9 @@ public partial class TrainingRoomScene : Node3D
     private Camera3D? _camera;
     private DebugOverlayPanel? _debugPanel;
 
+    /// <summary>相机跟随自检（--camera-probe；仅启用跟随相机的场景装载）。</summary>
+    private CameraFollowSelfCheck? _cameraProbe;
+
     /// <summary>自由漫游相机开关控制器（相机或会话缺失时为 null）。</summary>
     private DebugFreeCameraController? _freeCameraController;
 
@@ -271,6 +274,15 @@ public partial class TrainingRoomScene : Node3D
         if (_character.CameraSettings is CameraRigSettings initialCamera)
         {
             _initialCameraSettings = initialCamera;
+        }
+
+        // 相机跟随自检（--camera-probe）：探针要读 TopDownCameraRig，只有启用跟随相机的场景
+        // （GreyboxArena）才建 rig；训练房没有 rig，挂上去只会立刻 FAIL，所以用同一个开关门禁。
+        if (EnableFollowCamera && _character is not null && _camera is not null
+            && HasCommandLineFlag(CameraFollowSelfCheck.ArgName))
+        {
+            _cameraProbe = new CameraFollowSelfCheck(_character, _camera);
+            GD.Print("[camera-probe] 已装载相机跟随自检（场景=", Name, "）");
         }
 
         // 假人：往**同一个世界**的装配队列里塞一行，下一次 Tick 由同一个装配系统生下它。
@@ -883,6 +895,14 @@ public partial class TrainingRoomScene : Node3D
         }
 
         _freeCameraController?.Tick((float)delta);
+
+        // 相机自检：会话 Tick 之后读相机节点；探针自己会打印
+        // 「[camera-probe] === 结果: N 项检查, M 失败 ===」，跑完以失败条数决定退出码。
+        if (_cameraProbe is not null && !_cameraProbe.Finished && _cameraProbe.Tick())
+        {
+            GetTree().Quit(_cameraProbe.Failures == 0 ? 0 : 1);
+            return;
+        }
 
         if (_clickProbeRequested && _character is not null && !_character.Player.IsNone)
         {
