@@ -571,7 +571,8 @@ public sealed class CharacterSession : IDisposable
             worldOptions.EnableInterpolation,
             cullingOriginProvider: () => _cameraProvider.GetCamera()?.GlobalPosition ?? Godot.Vector3.Zero);
         _viewDirector = new ActorViewDirector(views, _viewOptions);
-        _viewDirector.Register(_assembly.Visual.VisualSlot, BuildViewStyle(_assembly.Visual));
+        // 装配系统写进 ViewAppearance.VisualSlotIndex 的是定义槽位号，注册键必须同源，否则样式永远匹配不上。
+        _viewDirector.Register(_assembly.DefinitionSlot, BuildViewStyle(_assembly.Visual));
         // 怪物/精英的占位白模用箭头（朝向一眼可辨）；人物仍走自己的外观包注册、不受影响。
         // 注册键 = 定义槽位号，与装配系统写入 ViewAppearance.VisualSlotIndex 的值同源。
         RegisterEnemyPlaceholderStyles();
@@ -1305,7 +1306,7 @@ public sealed class CharacterSession : IDisposable
             visual.VisualSlot,
             string.IsNullOrEmpty(visual.ModelPath) ? null : visual.ModelPath,
             visual.ModelScale,
-            ActorBodyShape.Capsule,
+            ActorBodyShape.Arrow,
             0f, // arch-ok: 体型半径覆盖哨兵（0 = 不覆盖），非玩法数值
             0f, // arch-ok: 体型高度覆盖哨兵（0 = 不覆盖），非玩法数值
             color,
