@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v46  最后更新: 2026-11-30（**§14.12.3 灰盒升级为游戏世界入口**：`EnableFollowCamera` 门控让 `CharacterSession` 的 `TopDownCameraRig` 接管机位；4 个测试假人换成真怪物（`goblin_grunt` / `goblin_archer` / `slime_401` / `ogre_brute`），走同一条 `ActorSpawnRequest` 造人路径并吃会话内置的 `AiIntentSource`；自检 `monsters=4/4 camera=follow actors=5/5`）
+> 状态: v47  最后更新: 2026-11-30（**§7.5.2 ⑤ 2D 地图墙圈可见性**：墙圈几何本就正确（`dungeon_check --map` 20 种子漏墙 0/20、占地圈非墙 0/264），但 `WallColor` 默认 `#21242B` 直接画在视口灰底上，肉眼几乎不可见。改为「先铺地图底色 + 墙格整格填满 + 内嵌亮边」；自检新增 `walls=` / `wallContrast=`（WCAG），实测 `walls=4839 wallContrast=3.86`，build 0 错 0 警，test 580/580）
+> 上一版: v46  最后更新: 2026-11-30（**§14.12.3 灰盒升级为游戏世界入口**：`EnableFollowCamera` 门控让 `CharacterSession` 的 `TopDownCameraRig` 接管机位；4 个测试假人换成真怪物（`goblin_grunt` / `goblin_archer` / `slime_401` / `ogre_brute`），走同一条 `ActorSpawnRequest` 造人路径并吃会话内置的 `AiIntentSource`；自检 `monsters=4/4 camera=follow actors=5/5`）
 > 上一版: v45  最后更新: 2026-11-30（**§14.12.2 多靶位 + 特效挂点**：高台顶 / 掩体后 / 场地东侧各一个假人（共 4 靶），4 个 `Marker3D` 挂点进 `fx_anchor` 组并开放 `FxAnchor(name)` 查询；自检 `actors=5/5 fxAnchors=4`。**如实登记**：`--walk` 走查在基类 `TrainingRoom` 上同样 `walked=False moved=0.00m`，属 main 上既有回归，另立 T9）
 > 上一版: v44  最后更新: 2026-11-30（**§14.12.1 材质 / 光照基准区**：北侧 3×3 材质球（列=金属度 0/0.5/1 × 行=粗糙度 0.1/0.5/0.9，每球独立材质）+ 9 底座 + 3 块粗糙度对照板 + 补光/轮廓光/材质区聚光三盏灯；自检 `materialSpheres=9 lights=4`，`pieces=78/78`）
 > 上一版: v43  最后更新: 2026-11-30（**§32 ECS 3D 地图场景**：2D 地牢网格逐格变成 ECS 实体（`MapCell` + `Transform3`），`MapTileSpawnSystem` 换图、`TileBatchView` 按格类型分桶画彩色方块，正式场景 `scenes/main/DungeonWorld.tscn`；地牢生成参数抽成 `DungeonGenerationPreset` 供 2D 面板与 3D 场景共用。实测 seed 1/2/7 均 `viewCells == cells`，截图见 §32.6）
@@ -1225,6 +1226,21 @@ FitToViewport(host.Size);   // clamp(min(可用宽/格数, 可用高/格数), �
 四个尺寸全部「装得下」，且**大窗口格子必大于小窗口**（探针把这条写成断言）。
 对照实验：撤掉改动后格子恒为 `16.00px`、图恒为 `192×448`，探针报 2 个失败——
 说明它测的是真行为，不是自我确认。
+
+**⑤ 墙圈可见性（2026-11-30）**：墙圈几何一直是正确的 —— `DungeonMapBuilder` 先整张画布填墙、再只挖房间本体，
+`tools/dungeon_check --map` 实测 20 种子 **漏墙样本 0/20、占地圈不是墙 0/264**。但 2D 视图里
+`WallColor` 默认是 `#21242B`，直接画在视口默认灰底上，用户反馈「我没看到啊？什么颜色的？」——
+**规则实现了 ≠ 规则看得见**。修法不改生成器，只给墙一个稳定的对照面：
+
+| 改动 | 值 | 为什么 |
+|---|---|---|
+| 先铺地图底色 `MapBackgroundColor` | `0.04 / 0.045 / 0.06` | 墙色与「视口默认灰」（随主题变）解耦，对比度可被算出来 |
+| 墙格整格填满 | `cell`（不再留 `cell-1` 缝隙） | 一圈墙成为**连续实心带**；留缝时每格都是孤岛，环读不出来 |
+| 墙格内嵌亮边 `WallEdgeColor` | `0.55 / 0.60 / 0.72` | 墙沿与地板交界一眼可辨，且不改变墙体主色 |
+
+自检新增两项（无图形环境也能判定）：`walls=`（地图里墙格总数，为 0 即报错）与
+`wallContrast=`（WCAG 相对亮度对比度 `(L1+0.05)/(L2+0.05)`，低于 3.0 直接 `PushWarning`）。
+实测 `walls=4839 wallContrast=3.86`。**图例「墙」色块取自同一个 `WallColor`**，改色不会出现「图例与地图不同色」。
 
 ### 7.6 下一步
 
@@ -2461,6 +2477,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v47 | **2D 地图墙圈可见性（§7.5.2 ⑤）** | 用户问「每个房间最外圈是墙壁 —— 我没看到啊？什么颜色的？」。**墙圈几何本就正确**（`dungeon_check --map --seeds 20`：漏墙样本 0/20、漏墙格 0、占地圈非墙 0/264、连通性 0/20），真缺陷是**可见性**：`DungeonMap2DView.WallColor` 默认 `#21242B`，贴在视口默认灰底上近乎不可辨。① 先按地图尺寸铺 `MapBackgroundColor`（0.04/0.045/0.06），让墙色有稳定对照面；② 墙格**整格填满**（不再留 `cell-1` 缝隙），一圈墙成为连续实心带；③ 墙格内嵌 `WallEdgeColor`（0.55/0.60/0.72）亮边。自检新增 `walls=` 与 `wallContrast=`（WCAG `(L1+0.05)/(L2+0.05)`，<3.0 报警），实测 `walls=4839 wallContrast=3.86`；`dotnet build` 0 错 0 警、`dotnet test` **580/580**、架构守卫 `errors=0`（50 条 warning 全在既有的 `DebugUiStyle.cs`）。 | `scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/DungeonMap2DDebugScene.cs`、`docs/tasks/BOARD.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-30 | v46 | **灰盒升级为游戏世界入口（§14.12.3）** | 用户：「灰盒不应该空落落，应该接轨游戏的世界系统；这个系统现在还有没有嘛？」查证：世界装配代码仍在（`CharacterSession` 内含 `TopDownCameraRig` + `AiIntentSource`），但旧入口 `scenes/main/DungeonDebug.tscn` 已在 `25e6b68` 被删、`project.godot` 无 `run/main_scene`，所以没有任何可运行入口。做法：`TrainingRoomScene` 新增 `protected virtual bool EnableFollowCamera`（默认 false，传给 `CharacterSession(enableCamera:)`），灰盒覆写为 true；固定 3/4 机位仅在未启用时执行。`SpawnDummy` 重写为 4 只真怪（goblin_grunt / goblin_archer / slime_401 / ogre_brute），落点中心/高台顶/掩体后/东侧，走同一条 `ActorSpawnRequest`，吃会话内置 AI。自检 `monsters=4/4 camera=follow actors=5/5`；build 0/0；test 580/580；守卫 errors=0。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v45 | **灰盒试验场：多靶位 + 特效挂点（§14.12.2）** | `SpawnDummy` 改 `protected virtual`，灰盒场保留中心靶并追加高台顶 `(-6,2,-6)` / 掩体后 `(8,0,7.8)` / 场地东侧 `(6,0,3)` 三个靶（共 4 靶，同一 `ActorSpawnRequest` 造人路径）。`_Ready` 建 `FxAnchors` + 4 个 `Marker3D`（Muzzle / Impact_Center / Impact_Platform / Impact_Cover）进 `fx_anchor` 组，开放 `FxAnchor(name)` 查询；本轮不写任何 VFX。自检 `pieces=78/78 materialSpheres=9 lights=4 actors=5/5 fxAnchors=4`。**如实登记**：`--walk` 走查 `walked=False moved=0.00m`，基类 `TrainingRoom.tscn` 同样复现（非本次引入），另立 T9。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v44 | **灰盒试验场：材质 / 光照基准区（§14.12.1）** | 北侧加 3×3 材质球（列=金属度 0/0.5/1 × 行=粗糙度 0.1/0.5/0.9，每球独立材质）+ 9 个底座 + 3 块粗糙度对照板 + 深色背景板；`.tscn` 加补光（冷）/轮廓光（暖）/材质区聚光三盏灯。自检新增 `materialSpheres=9 lights=4`，`pieces=78/78`。**踩坑**：`.tscn` 的 `Transform3D` 12 个数字是 basis 的**行**，`LabSpot` 按列理解导致光柱朝天——编译/自检全绿、只有截图能发现，已按 `Sun` 反推修正。`tools/probes/scene_shot.gd` 增加可选机位/注视点参数（向后兼容）用于近距验收。 | `scripts/host/debug/GreyboxArenaScene.cs`、`scenes/debug/GreyboxArena.tscn`、`tools/probes/scene_shot.gd`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |

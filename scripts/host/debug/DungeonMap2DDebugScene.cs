@@ -156,7 +156,7 @@ public partial class DungeonMap2DDebugScene : Godot.Control
 
         string summary = string.Format(
             System.Globalization.CultureInfo.InvariantCulture,
-            "hasMap={0} size={1}x{2} artLength={3} props(B={4} R={5} b={6} o={7}) sliders={8} spinBoxes={9} cell={10:0.00}px legend[rightOfMap={11} inside={12} x={13:0}-{14:0} of {15:0}] legendFont={16}",
+            "hasMap={0} size={1}x{2} artLength={3} props(B={4} R={5} b={6} o={7}) sliders={8} spinBoxes={9} cell={10:0.00}px legend[rightOfMap={11} inside={12} x={13:0}-{14:0} of {15:0}] legendFont={16} walls={17} wallContrast={18:0.00}",
             _view.HasMap,
             _view.MapWidth,
             _view.MapHeight,
@@ -173,7 +173,9 @@ public partial class DungeonMap2DDebugScene : Godot.Control
             legendLeft,
             legendRight,
             scroll is null ? 0f : scroll.Size.X,
-            DebugUiStyle.FontLegend);
+            DebugUiStyle.FontLegend,
+            _view.WallCellCount,
+            _view.WallContrastRatio);
         GD.Print("[DungeonMap2D 自检] " + summary);
         if (!ok)
         {
@@ -188,6 +190,14 @@ public partial class DungeonMap2DDebugScene : Godot.Control
         {
             // SpinBox 只能点箭头，用户明确要的是左右拖动；残留任何一个都说明改造漏了。
             GD.PushWarning("[DungeonMap2D 自检] 面板里还有 " + spinBoxes + " 个 SpinBox，没换成滑块");
+        }
+        if (_view.WallCellCount == 0)
+        {
+            GD.PushWarning("[DungeonMap2D 自检] 地图里没有墙格");
+        }
+        if (_view.WallContrastRatio < 3.0f)
+        {
+            GD.PushWarning("[DungeonMap2D 自检] 墙色与地图底色对比度不足（<3）");
         }
         using FileAccess file = FileAccess.Open("user://dungeon_map2d_selfcheck.txt", FileAccess.ModeFlags.Write);
         if (file is not null)

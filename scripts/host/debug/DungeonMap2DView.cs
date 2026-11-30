@@ -130,9 +130,17 @@ public partial class DungeonMap2DView : Node2D
 
     // 非房间格的表现色（墙/门/通道/障碍）—— 这些是「格子类型」而不是「房型」，
     // 所以不走配色表；同时登记为资源默认值，可被场景覆盖。
-    /// <summary>墙体颜色。</summary>
+    /// <summary>地图区域底色（画在格子之前，让墙色/地面色有稳定的对照背景）。</summary>
     [Export]
-    public Color WallColor { get; set; } = new Color(0.13f, 0.14f, 0.17f); // arch-ok: 调试视图默认底色
+    public Color MapBackgroundColor { get; set; } = new Color(0.04f, 0.045f, 0.06f); // arch-ok: 调试视图默认底色
+
+    /// <summary>墙体颜色（整格填满，让一圈墙看起来是连续的实心带）。</summary>
+    [Export]
+    public Color WallColor { get; set; } = new Color(0.40f, 0.43f, 0.53f); // arch-ok: 调试视图默认底色
+
+    /// <summary>墙体亮边颜色（内嵌一圈描边，让墙格外沿一眼可见）。</summary>
+    [Export]
+    public Color WallEdgeColor { get; set; } = new Color(0.55f, 0.60f, 0.72f); // arch-ok: 调试视图默认底色
 
     /// <summary>门格颜色。</summary>
     [Export]
@@ -185,6 +193,59 @@ public partial class DungeonMap2DView : Node2D
 
     /// <summary>当前地图的高（格）。</summary>
     public int MapHeight => _hasMap ? _map.Height : 0;
+
+    /// <summary>地图里墙格（<see cref="DungeonCellKind.Wall"/>）的总数；没有地图时为 0。</summary>
+    public int WallCellCount
+    {
+        get
+        {
+            if (!_hasMap)
+            {
+                return 0;
+            }
+            int count = 0;
+            for (int z = 0; z < _map.Height; z++)
+            {
+                for (int x = 0; x < _map.Width; x++)
+                {
+                    if (_map.KindAt(x, z) == DungeonCellKind.Wall)
+                    {
+                        count++;
+                    }
+                }
+            }
+            return count;
+        }
+    }
+
+    /// <summary>
+    /// 墙色与地图底色的 WCAG 对比度 (L1+0.05)/(L2+0.05)，用于自检判定「墙一眼可见」。
+    /// <para>先按相对亮度公式算两者亮度（每通道 &lt;=0.03928 用 c/12.92，否则 ((c+0.055)/1.055)^2.4），
+    /// 再取 0.2126R+0.7152G+0.0722B 加权。</para>
+    /// </summary>
+    public float WallContrastRatio
+    {
+        get
+        {
+            float lw = RelativeLuminance(WallColor);
+            float lb = RelativeLuminance(MapBackgroundColor);
+            float hi = Math.Max(lw, lb);
+            float lo = Math.Min(lw, lb);
+            return (hi + 0.05f) / (lo + 0.05f);
+        }
+    }
+
+    /// <summary>WCAG 相对亮度：每通道去伽马后按 0.2126R+0.7152G+0.0722B 加权。</summary>
+    private static float RelativeLuminance(Color c)
+    {
+        return (0.2126f * LinearChannel(c.R)) + (0.7152f * LinearChannel(c.G)) + (0.0722f * LinearChannel(c.B));
+    }
+
+    /// <summary>单通道去伽马（相对亮度公式的分段函数）。</summary>
+    private static float LinearChannel(float c)
+    {
+        return c <= 0.03928f ? c / 12.92f : (float)System.Math.Pow((c + 0.055) / 1.055, 2.4);
+    }
 
     /// <summary>绑定一张新地图并重画（面板每次改参数都调这个）。</summary>
     /// <param name="map">要显示的栅格地图。</param>
@@ -380,6 +441,8 @@ public partial class DungeonMap2DView : Node2D
             return;
         }
 
+        // 整张地图先铺一层底色：墙圈要与底色有对比才「一眼可见」，否则墙色贴着视口默认灰直接糊成一片。
+        DrawRect(new Rect2(0f, 0f, _map.Width * CellPixels, _map.Height * CellPixels), MapBackgroundColor);
         DrawCells();
         DrawProps();
         if (_route.Length > 0)
@@ -462,7 +525,17 @@ public partial class DungeonMap2DView : Node2D
                     continue;
                 }
                 Color color = ColorFor(kind, x, z);
-                DrawRect(new Rect2(x * cell, z * cell, cell - 1f, cell - 1f), color);
+                if (kind == DungeonCellKind.Wall)
+                {
+                    // 墙格填满整格（不留 cell-1 缝隙），一圈墙才是连续的实心带；再内嵌一圈亮边描出墙沿。
+                    var wallRect = new Rect2(x * cell, z * cell, cell, cell);
+                    DrawRect(wallRect, WallColor);
+                    DrawRect(new Rect2(wallRect.Position.X + 0.5f, wallRect.Position.Y + 0.5f, cell - 1f, cell - 1f), WallEdgeColor, false, 1f);
+                }
+                else
+                {
+                    DrawRect(new Rect2(x * cell, z * cell, cell - 1f, cell - 1f), color);
+                }
                 if (kind == DungeonCellKind.Obstacle)
                 {
                     // 障碍画成更小的实心块，一眼能和地板区分开。
