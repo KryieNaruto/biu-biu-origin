@@ -93,8 +93,22 @@ public partial class DungeonMap2DView : Node2D
     /// </summary>
     private static readonly string[] LegendTexts =
     {
-        "起始房", "战斗房", "特殊房", "隐藏房", "Boss房", "墙", "门", "秘密通道",
+        "起始房", "战斗房", "奖励房", "隐藏房", "Boss房", "墙", "门", "秘密通道",
         "建筑", "奖励", "可破坏", "不可破坏", "障碍", RoomLegendTitle, PropLegendTitle, "网格 99×99",
+    };
+
+    /// <summary>
+    /// 五种房型的图例标签与对应类别的**唯一来源**：绘制图例、量列宽、无头自检打印的标签名
+    /// 都从这里取，避免「图例写一套、自检比另一套」两处各写一份字符串而分叉。
+    /// <para>底层枚举 <see cref="RoomCategory.Special"/> 不变，这里只做显示名映射（特殊房 → 奖励房）。</para>
+    /// </summary>
+    private static readonly (string Label, RoomCategory Category)[] RoomLegendEntries =
+    {
+        ("起始房", RoomCategory.Start),
+        ("战斗房", RoomCategory.Combat),
+        ("奖励房", RoomCategory.Special),
+        ("隐藏房", RoomCategory.Hidden),
+        ("Boss房", RoomCategory.Boss),
     };
 
     /// <summary>
@@ -193,6 +207,68 @@ public partial class DungeonMap2DView : Node2D
 
     /// <summary>当前地图的高（格）。</summary>
     public int MapHeight => _hasMap ? _map.Height : 0;
+
+    /// <summary>五种房型的图例标签（与图例同源，供无头自检打印）。</summary>
+    public string RoomLegendLabels
+    {
+        get
+        {
+            var labels = new string[RoomLegendEntries.Length];
+            for (int i = 0; i < RoomLegendEntries.Length; i++)
+            {
+                labels[i] = RoomLegendEntries[i].Label;
+            }
+            return System.String.Join("/", labels);
+        }
+    }
+
+    /// <summary>地图里门格（<see cref="DungeonCellKind.Door"/>）的总数；没有地图时为 0。</summary>
+    public int DoorCellCount
+    {
+        get
+        {
+            if (!_hasMap)
+            {
+                return 0;
+            }
+            int count = 0;
+            for (int z = 0; z < _map.Height; z++)
+            {
+                for (int x = 0; x < _map.Width; x++)
+                {
+                    if (_map.KindAt(x, z) == DungeonCellKind.Door)
+                    {
+                        count++;
+                    }
+                }
+            }
+            return count;
+        }
+    }
+
+    /// <summary>
+    /// 布局里每一扇门在图上都应有对应的 Door 格且 DoorSlot 指回同一扇门；
+    /// 返回不一致的门数（0 = 一一对应）。无地图返回 0。
+    /// </summary>
+    public int CountDoorCellMismatches()
+    {
+        if (!_hasMap)
+        {
+            return 0;
+        }
+        DungeonLayout layout = _map.Layout;
+        int bad = 0;
+        for (int d = 0; d < layout.DoorCount; d++)
+        {
+            RoomDoor door = layout.Doors[d];
+            (int x, int z) = _map.DoorCell(in layout, in door);
+            if (_map.KindAt(x, z) != DungeonCellKind.Door || _map.DoorAt(x, z) != d)
+            {
+                bad++;
+            }
+        }
+        return bad;
+    }
 
     /// <summary>地图里墙格（<see cref="DungeonCellKind.Wall"/>）的总数；没有地图时为 0。</summary>
     public int WallCellCount
@@ -695,17 +771,19 @@ public partial class DungeonMap2DView : Node2D
     /// <summary>房型与格子类型图例（颜色来自配色表，与地图完全同源）。</summary>
     private (string Label, Color Color)[] RoomLegendItems()
     {
-        return new (string, Color)[]
+        // 前 5 项从 RoomLegendEntries 生成（标签名唯一来源），颜色按类别取配色表；
+        // 后 3 项是格子类型而非房型，仍走各自的导出色。
+        var items = new (string Label, Color Color)[RoomLegendEntries.Length + 3];
+        for (int i = 0; i < RoomLegendEntries.Length; i++)
         {
-            ("起始房", _stylesResolved.Get(RoomCategory.Start).FloorColor),
-            ("战斗房", _stylesResolved.Get(RoomCategory.Combat).FloorColor),
-            ("特殊房", _stylesResolved.Get(RoomCategory.Special).FloorColor),
-            ("隐藏房", _stylesResolved.Get(RoomCategory.Hidden).FloorColor),
-            ("Boss房", _stylesResolved.Get(RoomCategory.Boss).FloorColor),
-            ("墙", WallColor),
-            ("门", DoorColor),
-            ("秘密通道", SecretColor),
-        };
+            (string label, RoomCategory category) = RoomLegendEntries[i];
+            items[i] = (label, _stylesResolved.Get(category).FloorColor);
+        }
+        int tail = RoomLegendEntries.Length;
+        items[tail] = ("墙", WallColor);
+        items[tail + 1] = ("门", DoorColor);
+        items[tail + 2] = ("秘密通道", SecretColor);
+        return items;
     }
 
     /// <summary>四类物件 + 障碍的图例。</summary>
