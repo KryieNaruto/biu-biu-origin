@@ -1,7 +1,12 @@
 # 3D 房间铺砖（Tile）设计
 
-> 状态：**设计定稿，白盒实现中** ｜ 建立 2026-11-10 ｜ 分支 `session/room3d-tiles`
+> 状态：**设计定稿；运行期已改走 ECS（2026-11-30）** ｜ 建立 2026-11-10
 > 上游：`ARCHITECTURE.md` §14（房间/地牢）｜ 本文是它的下游「表现层」章节
+>
+> **2026-11-30 订正**：运行期 3D 铺砖已改为 **ECS 驱动**——`DungeonMap` 逐格变成
+> `<MapCell, Transform3>` 实体，`TileBatchView` 只读实体画彩色方块，见 `ARCHITECTURE.md` §32。
+> 本文的 `TileLayout` / `TileCatalog` / `config/tile_catalog.json` 路径**仍存在、仍有单测**，
+> 但**没有场景使用它**；它保留为「以后要用真模型铺砖」的候选实现。新功能不要再接这条线。
 
 ---
 
