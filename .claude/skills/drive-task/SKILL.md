@@ -26,6 +26,9 @@ description: 输入需求后自动拆解为 3~7 个可独立验收的任务、�
    禁止写类名、函数名、文件路径、命令、提交号；需要懂实现才能判断的项，改写成自动项或删掉。
 7. **需要人给结论的改动，先合入 main 再交人验**：人验的结论必须对应 main 上一个提交，
    不许让人去验只存在于 worktree / `session/*` 分支上的东西。
+8. **每次触发 `/drive-task`，先拉取最新代码**：第一条命令是
+   `git fetch origin && git pull --rebase origin main`（WSL 等价）。拉取失败（离线 / 冲突）就**停下如实上报**，
+   禁止在过期的 main 上开工；worktree 必须从**刚拉过的** main 建出。
 
 ## 步骤
 
@@ -63,9 +66,10 @@ description: 输入需求后自动拆解为 3~7 个可独立验收的任务、�
 把拆解结果原样贴给用户（ID / 标题 / 验收 / 依赖），然后按
 **依赖顺序 → 优先级 → ID 字典序**选第一个，状态改 `doing`。
 
-### 5. 开工
+### 5. 开工（先拉最新代码，再开 worktree）
 
 ```powershell
+git pull --rebase origin main      # ← 每次 /drive-task 必做；拉不到就停下上报
 .\tools\session.ps1 start -Name <会话名>
 cd ..\.worktrees\<会话名>
 ```
