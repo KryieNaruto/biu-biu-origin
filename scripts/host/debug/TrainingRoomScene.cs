@@ -130,6 +130,18 @@ public partial class TrainingRoomScene : Node3D
     /// <summary>人物会话（诊断用）。</summary>
     public CharacterSession? Character => _character;
 
+    /// <summary>子类自检用：ECS 世界（场景未完成 _Ready 时为 null）。</summary>
+    protected World? EcsWorld => _world;
+
+    /// <summary>子类自检用：人物会话。</summary>
+    protected CharacterSession? Session => _character;
+
+    /// <summary>子类自检用：世界里第一个敌方角色实体。</summary>
+    protected Entity FindFirstEnemyForSelfCheck() => FirstEnemyActor();
+
+    /// <summary>子类自检用：视图池下可见的角色视图节点数。</summary>
+    protected int CountActorGuestsForSelfCheck() => CountActorGuests();
+
     /// <inheritdoc />
     public override void _Ready()
     {
@@ -686,7 +698,7 @@ public partial class TrainingRoomScene : Node3D
     /// 用<b>逐格</b>而不是一张贴图：格数一变贴图就要重画，逐格只改循环次数，且格线天然对齐。
     /// </para>
     /// </summary>
-    private void BuildGround()
+    protected virtual void BuildGround()
     {
         Node3D root = new() { Name = GroundRootName };
         AddChild(root);
@@ -735,7 +747,7 @@ public partial class TrainingRoomScene : Node3D
             new Vector3(half + (WallThickness * 0.5f), wallY, 0f), wallMat);
     }
 
-    private static void BuildWall(Node3D root, string name, Vector3 size, Vector3 position,
+    protected static void BuildWall(Node3D root, string name, Vector3 size, Vector3 position,
         StandardMaterial3D material)
     {
         MeshInstance3D wall = new()
@@ -749,14 +761,14 @@ public partial class TrainingRoomScene : Node3D
     }
 
     /// <summary>灰阶材质：<paramref name="lightness"/> 越小越黑，1 = 白。</summary>
-    private static StandardMaterial3D MakeGrayMaterial(float lightness)
+    protected static StandardMaterial3D MakeGrayMaterial(float lightness)
     {
         float v = Math.Clamp(lightness, 0f, 1f);
         return MakeSolidMaterial(new Color(v, v, v));
     }
 
     /// <summary>纯色材质（房间统一走哑光，避免高光把灰阶打出斑点）。</summary>
-    private static StandardMaterial3D MakeSolidMaterial(Color albedo)
+    protected static StandardMaterial3D MakeSolidMaterial(Color albedo)
     {
         return new StandardMaterial3D
         {
@@ -781,7 +793,7 @@ public partial class TrainingRoomScene : Node3D
     /// 角色「有实体但没视图节点」正是历史上「人物隐形、屏幕上只剩 HUD」的形态，所以视图号也要数。
     /// </para>
     /// </summary>
-    private void EmitSelfCheck()
+    protected virtual void EmitSelfCheck()
     {
         Node3D? ground = GetNodeOrNull<Node3D>(GroundRootName);
         int floors = 0;

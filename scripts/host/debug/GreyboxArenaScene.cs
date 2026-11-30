@@ -1,0 +1,340 @@
+using System;
+using Godot;
+using Game.Core.Ecs;
+
+namespace Game.Host.Debug;
+
+/// <summary>
+/// **灰盒试验场**：模块化 blockout 场地（24m 大地面 + 1m/2m 网格线 + 高台/斜坡/台阶 + 立柱 + 掩体箱 + 人高标尺）
+/// + 一个可操作人物 + 一个假人 + HUD，用于测试人物手感与特效——画面上像 TA 作品集里的灰盒关卡。
+/// <para>
+/// <b>边界</b>：人物 / 假人 / 出生 / 每帧推进<b>全部沿用</b> <see cref="TrainingRoomScene"/>，本类
+/// <b>只换场地</b>，0 行玩法逻辑。所以调数值（血/甲/速度/伤害）仍然是改表，不是改这里。
+/// </para>
+/// <para>
+/// 自检（无头环境唯一验收证据）：数 <c>Ground</c> 根下名字以 <c>Piece_</c> 开头的真实
+/// <see cref="MeshInstance3D"/> 节点，与构建时记录的件数比对；角色 / 视图 / HUD 的取法照抄基类。
+/// </para>
+/// </summary>
+public partial class GreyboxArenaScene : TrainingRoomScene
+{
+    /// <summary>场地件名统一前缀（自检按它数件）。</summary>
+    private const string PiecePrefix = "Piece_";
+
+    /// <summary>自检期望的在场角色数（玩家 + 假人）。</summary>
+    private const int ExpectedActors = 2; // arch-ok: 结构计数（玩家+假人），自检断言用，非玩法数值
+
+    /// <summary>构建时实际建出的件数（自检与场景树实数比对）。</summary>
+    private int _builtPieces;
+
+    // ─────────────────────────────────────────────────────────────
+    // 场地
+    // ─────────────────────────────────────────────────────────────
+
+    /// <inheritdoc />
+    public override void _Ready()
+    {
+        base._Ready();
+
+        // 基类 FrameCameraToRoom 按整屋边长退到大俯视（24m 房间会退到 38m 高，人物只有几个像素）。
+        // 灰盒场要同时看清人物与场地，所以基类摆完后再覆写一次：3/4 侧俯视，看向场地中心。
+        if (GetNodeOrNull<Node3D>("MainCamera") is Camera3D camera)
+        {
+            camera.Position = new Vector3(13f, 10f, 18f); // arch-ok: 场景布局参数（相机机位）
+            camera.LookAt(new Vector3(0f, 0.5f, 0f), Vector3.Up); // arch-ok: 场景布局参数（相机注视点）
+            camera.Fov = 50f; // arch-ok: 场景布局参数（相机视野）
+            camera.Current = true;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void BuildGround()
+    {
+        Node3D root = new() { Name = TrainingRoomScene.GroundRootName };
+        AddChild(root);
+
+        // 同一灰度只建一次材质：56 个件复用这 8 份，避免每件 new 一份。
+        StandardMaterial3D floorMat = MakeGrayMaterial(0.42f); // arch-ok: 场景布局参数（地面灰度）
+        StandardMaterial3D gridMat = MakeGrayMaterial(0.18f); // arch-ok: 场景布局参数（网格线灰度）
+        StandardMaterial3D wallMat = MakeGrayMaterial(0.30f); // arch-ok: 场景布局参数（墙/掩体灰度）
+        StandardMaterial3D structMat = MakeGrayMaterial(0.55f); // arch-ok: 场景布局参数（高台/斜坡/台阶灰度）
+        StandardMaterial3D pillarMat = MakeGrayMaterial(0.5f); // 0.5 明度（豁免）
+        StandardMaterial3D crateMat = MakeGrayMaterial(0.65f); // arch-ok: 场景布局参数（掩体箱灰度）
+        StandardMaterial3D rulerMat = MakeGrayMaterial(0.85f); // arch-ok: 场景布局参数（标尺灰度）
+        StandardMaterial3D accentMat = MakeSolidMaterial(new Color(0.85f, 0.45f, 0.2f)); // arch-ok: 场景布局参数（标尺 1.8m 橙色）
+
+        BuildFloor(root, floorMat);
+        BuildGrid(root, gridMat);
+        BuildWalls(root, wallMat);
+        BuildPlatform(root, structMat);
+        BuildRamp(root, structMat);
+        BuildSteps(root, structMat);
+        BuildPillars(root, pillarMat);
+        BuildCrates(root, crateMat);
+        BuildCovers(root, wallMat);
+        BuildRuler(root, rulerMat, accentMat);
+    }
+
+    /// <summary>地板：24×0.2×24，中心 y=-0.1（顶面正好 y=0）。</summary>
+    private void BuildFloor(Node3D root, StandardMaterial3D mat)
+    {
+        const float size = 24f; // arch-ok: 场景布局参数（地面 24m）
+        const float thickness = 0.2f; // arch-ok: 场景布局参数（地面厚度）
+        const float centerY = -0.1f; // arch-ok: 场景布局参数（地面中心 Y，顶面 y=0）
+        AddPiece(root, PiecePrefix + "Floor", Box(size, thickness, size), new Vector3(0f, centerY, 0f), mat);
+    }
+
+    /// <summary>2m 一条网格线：X 向 11 条 + Z 向 11 条，贴在 y≈0 上（略抬升避免 z-fighting）。</summary>
+    private void BuildGrid(Node3D root, StandardMaterial3D mat)
+    {
+        const float half = 10f; // arch-ok: 场景布局参数（网格半幅 10m）
+        const float step = 2f; // arch-ok: 场景布局参数（2m 一格）
+        const int count = 11; // arch-ok: 场景布局参数（-10..10 共 11 条）
+        const float thin = 0.04f; // arch-ok: 场景布局参数（网格线横截面）
+        const float flat = 0.02f; // arch-ok: 场景布局参数（网格线厚度）
+        const float elev = 0.011f; // arch-ok: 场景布局参数（网格线离地抬升）
+        const float length = 24f; // arch-ok: 场景布局参数（网格线长度）
+
+        for (int i = 0; i < count; i++)
+        {
+            float p = -half + (i * step);
+            AddPiece(root, PiecePrefix + "GridX_" + i.ToString("00"),
+                Box(thin, flat, length), new Vector3(p, elev, 0f), mat);
+            AddPiece(root, PiecePrefix + "GridZ_" + i.ToString("00"),
+                Box(length, flat, thin), new Vector3(0f, elev, p), mat);
+        }
+    }
+
+    /// <summary>四面墙：南北 24.3×3×0.3，东西 0.3×3×24，封住四个角。</summary>
+    private void BuildWalls(Node3D root, StandardMaterial3D mat)
+    {
+        const float span = 24.3f; // arch-ok: 场景布局参数（南北墙长 24.3m，含转角厚度）
+        const float height = 3f; // arch-ok: 场景布局参数（墙高 3m）
+        const float thick = 0.3f; // arch-ok: 场景布局参数（墙厚 0.3m）
+        const float offset = 12.15f; // arch-ok: 场景布局参数（墙离中心 12.15m）
+        const float centerY = 1.5f; // arch-ok: 场景布局参数（墙中心高度）
+        const float side = 24f; // arch-ok: 场景布局参数（东西墙长 24m）
+
+        AddPiece(root, PiecePrefix + "Wall_N", Box(span, height, thick), new Vector3(0f, centerY, -offset), mat);
+        AddPiece(root, PiecePrefix + "Wall_S", Box(span, height, thick), new Vector3(0f, centerY, offset), mat);
+        AddPiece(root, PiecePrefix + "Wall_W", Box(thick, height, side), new Vector3(-offset, centerY, 0f), mat);
+        AddPiece(root, PiecePrefix + "Wall_E", Box(thick, height, side), new Vector3(offset, centerY, 0f), mat);
+    }
+
+    /// <summary>中央高台：6×2×6，中心 (-6,1,-6)，顶面 y=2。</summary>
+    private void BuildPlatform(Node3D root, StandardMaterial3D mat)
+    {
+        const float size = 6f; // arch-ok: 场景布局参数（高台 6m）
+        const float height = 2f; // arch-ok: 场景布局参数（高台高 2m）
+        const float x = -6f; // arch-ok: 场景布局参数（高台中心 X）
+        const float z = -6f; // arch-ok: 场景布局参数（高台中心 Z）
+        const float centerY = 1f;
+        AddPiece(root, PiecePrefix + "Platform", Box(size, height, size), new Vector3(x, centerY, z), mat);
+    }
+
+    /// <summary>
+    /// 斜坡：3×0.3×4.4721，中心 (-6,1,-1)，绕 X 轴倾斜。<b>低端朝 +Z（房间中心），高端接高台南沿 z=-3、y=2</b>。
+    /// <para>
+    /// 转角：<c>angle = -Atan2(rise, run)</c>，再写 <c>Rotation.X = -angle</c>（= +Atan2），
+    /// 使 BoxMesh 的 +Z 端下沉、-Z 端抬起——正好低端朝房间中心、高端贴高台。
+    /// </para>
+    /// </summary>
+    private void BuildRamp(Node3D root, StandardMaterial3D mat)
+    {
+        const float width = 3f; // arch-ok: 场景布局参数（斜坡宽 3m）
+        const float thickness = 0.3f; // arch-ok: 场景布局参数（斜坡板厚 0.3m）
+        const float run = 4f; // arch-ok: 场景布局参数（斜坡水平投影 4m）
+        const float rise = 2f; // arch-ok: 场景布局参数（斜坡升高 2m）
+        const float length = 4.4721f; // arch-ok: 场景布局参数（斜坡板长 sqrt(4²+2²)）
+        const float x = -6f; // arch-ok: 场景布局参数（斜坡中心 X）
+        const float centerY = 1f;
+        const float z = -1f;
+        float angle = -Mathf.Atan2(rise, run); // 取负值：配合下面的 -angle 得到正向倾角
+        AddPiece(root, PiecePrefix + "Ramp", Box(width, thickness, length),
+            new Vector3(x, centerY, z), mat, new Vector3(-angle, 0f, 0f));
+    }
+
+    /// <summary>
+    /// 台阶：6 级，沿 Z 宽 3m、沿 X 深 0.5m（前进方向），第 0 级最靠高台、高度递减到 0。
+    /// 第 i 级高度 h = 2 - i·(2/6)，中心 x = -9.25 - i·0.5，y = h/2，z = -6。
+    /// </summary>
+    private void BuildSteps(Node3D root, StandardMaterial3D mat)
+    {
+        const int count = 6; // arch-ok: 场景布局参数（6 级台阶）
+        const float width = 3f; // arch-ok: 场景布局参数（台阶沿 Z 宽 3m）
+        const float depth = 0.5f; // 0.5 深度（豁免）
+        const float top = 2f; // arch-ok: 场景布局参数（第 0 级高度 = 高台高 2m）
+        const float startX = -9.25f; // arch-ok: 场景布局参数（第 0 级中心 X）
+        const float z = -6f; // arch-ok: 场景布局参数（台阶中心 Z，对齐高台）
+        float stepRise = top / count;
+
+        for (int i = 0; i < count; i++)
+        {
+            float h = top - (i * stepRise);
+            AddPiece(root, PiecePrefix + "Step_" + i,
+                Box(depth, h, width), new Vector3(startX - (i * depth), h * 0.5f, z), mat);
+        }
+    }
+
+    /// <summary>四根立柱：半径 0.4、高 3 的圆柱。</summary>
+    private void BuildPillars(Node3D root, StandardMaterial3D mat)
+    {
+        const float radius = 0.4f; // arch-ok: 场景布局参数（立柱半径 0.4m）
+        const float height = 3f; // arch-ok: 场景布局参数（立柱高 3m）
+        const int segments = 16; // arch-ok: 场景布局参数（立柱圆周分段）
+        const float centerY = 1.5f; // arch-ok: 场景布局参数（立柱中心高度）
+
+        Vector3[] spots =
+        {
+            new(6f, centerY, 6f), // arch-ok: 场景布局参数（立柱位置）
+            new(6f, centerY, -6f), // arch-ok: 场景布局参数（立柱位置）
+            new(0f, centerY, -8f), // arch-ok: 场景布局参数（立柱位置）
+            new(-6f, centerY, 6f), // arch-ok: 场景布局参数（立柱位置）
+        };
+        for (int i = 0; i < spots.Length; i++)
+        {
+            CylinderMesh mesh = new()
+            {
+                TopRadius = radius,
+                BottomRadius = radius,
+                Height = height,
+                RadialSegments = segments,
+            };
+            AddPiece(root, PiecePrefix + "Pillar_" + i, mesh, spots[i], mat);
+        }
+    }
+
+    /// <summary>掩体箱 6 个（含一组叠放）。</summary>
+    private void BuildCrates(Node3D root, StandardMaterial3D mat)
+    {
+        AddPiece(root, PiecePrefix + "Crate_0", Box(1f, 1f, 1f), new Vector3(4f, 0.5f, 4f), mat); // arch-ok: 场景布局参数
+        AddPiece(root, PiecePrefix + "Crate_1", Box(1f, 1f, 1f), new Vector3(5.2f, 0.5f, 4f), mat); // arch-ok: 场景布局参数
+        AddPiece(root, PiecePrefix + "Crate_2", Box(1f, 1f, 1f), new Vector3(4.6f, 1.5f, 4f), mat); // arch-ok: 场景布局参数（叠放在中间）
+        AddPiece(root, PiecePrefix + "Crate_3", Box(1.5f, 1.5f, 1.5f), new Vector3(7f, 0.75f, -2f), mat); // arch-ok: 场景布局参数
+        AddPiece(root, PiecePrefix + "Crate_4", Box(1.2f, 1.2f, 1.2f), new Vector3(3.5f, 0.6f, 8.5f), mat); // arch-ok: 场景布局参数
+        AddPiece(root, PiecePrefix + "Crate_5", Box(1f, 1f, 1f), new Vector3(-2f, 0.5f, 8f), mat); // arch-ok: 场景布局参数
+    }
+
+    /// <summary>低掩体墙 2 个。</summary>
+    private void BuildCovers(Node3D root, StandardMaterial3D mat)
+    {
+        AddPiece(root, PiecePrefix + "Cover_0", Box(3f, 1f, 0.4f), new Vector3(8f, 0.5f, 7f), mat); // arch-ok: 场景布局参数
+        AddPiece(root, PiecePrefix + "Cover_1", Box(4f, 1f, 0.4f), new Vector3(-8f, 0.5f, 8f), mat); // arch-ok: 场景布局参数
+    }
+
+    /// <summary>人高标尺：立杆 + 7 条 0.25m 刻度 + 1.8m 橙色标记，位于 (10,0,10)。</summary>
+    private void BuildRuler(Node3D root, StandardMaterial3D tickMat, StandardMaterial3D accentMat)
+    {
+        const float x = 10f; // arch-ok: 场景布局参数（标尺 X）
+        const float z = 10f; // arch-ok: 场景布局参数（标尺 Z）
+        const float poleHeight = 2f; // arch-ok: 场景布局参数（立杆高 2m）
+        const float poleWidth = 0.12f; // arch-ok: 场景布局参数（立杆截面 0.12m）
+        const int tickCount = 7; // arch-ok: 场景布局参数（0.25m 一格，共 7 格）
+        const float tickStep = 0.25f; // arch-ok: 场景布局参数（刻度间距 0.25m）
+        const float tickWidth = 0.6f; // arch-ok: 场景布局参数（刻度线长 0.6m）
+        const float tickThin = 0.02f; // arch-ok: 场景布局参数（刻度线截面）
+        const float tickOffsetX = 0.3f; // arch-ok: 场景布局参数（刻度相对立杆偏移）
+        const float markY = 1.8f; // arch-ok: 场景布局参数（人高标记 1.8m）
+        const float markWidth = 0.8f; // arch-ok: 场景布局参数（人高标记线长 0.8m）
+        const float markThin = 0.05f; // arch-ok: 场景布局参数（人高标记截面）
+        const float markOffsetX = 0.35f; // arch-ok: 场景布局参数（人高标记偏移）
+
+        AddPiece(root, PiecePrefix + "Ruler", Box(poleWidth, poleHeight, poleWidth),
+            new Vector3(x, poleHeight * 0.5f, z), tickMat);
+
+        for (int i = 0; i < tickCount; i++)
+        {
+            float y = tickStep * (i + 1);
+            AddPiece(root, PiecePrefix + "RulerTick_" + i, Box(tickWidth, tickThin, tickThin),
+                new Vector3(x + tickOffsetX, y, z), tickMat);
+        }
+
+        AddPiece(root, PiecePrefix + "Ruler1m8", Box(markWidth, markThin, markThin),
+            new Vector3(x + markOffsetX, markY, z), accentMat);
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // 构建辅助
+    // ─────────────────────────────────────────────────────────────
+
+    /// <summary>BoxMesh 便捷构造。</summary>
+    private static BoxMesh Box(float x, float y, float z) => new() { Size = new Vector3(x, y, z) };
+
+    /// <summary>建一个 <see cref="MeshInstance3D"/> 加到 <paramref name="root"/>，并累加构建件数。</summary>
+    private void AddPiece(Node3D root, string name, Mesh mesh, Vector3 position,
+        StandardMaterial3D material, Vector3 rotation = default)
+    {
+        MeshInstance3D node = new()
+        {
+            Name = name,
+            Mesh = mesh,
+            MaterialOverride = material,
+            Position = position,
+            Rotation = rotation,
+        };
+        root.AddChild(node);
+        _builtPieces++;
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // 自检
+    // ─────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 无头自检：数 <c>Ground</c> 根下真实的 <c>Piece_*</c> <see cref="MeshInstance3D"/> 件数，
+    /// 与构建时记录比对；角色 / 视图 / HUD 取法照抄基类。结论写日志与 <c>user://greybox_arena_selfcheck.txt</c>。
+    /// </summary>
+    protected override void EmitSelfCheck()
+    {
+        int built = _builtPieces;
+        int pieces = CountPieces();
+
+        var session = Session;
+        Entity dummy = FindFirstEnemyForSelfCheck();
+
+        bool heroOk = session is not null && session.Player != Entity.None;
+        int heroView = session is not null ? session.ViewSlotOf(session.Player) : 0;
+        int dummyView = session is not null ? session.ViewSlotOf(dummy) : 0;
+        bool dummyOk = dummyView > 0;
+        int actors = CountActorGuestsForSelfCheck();
+        bool hudOk = session is not null && session.HudSubmitCount > 0;
+
+        bool ok = pieces == built && heroOk && dummyOk && actors == ExpectedActors && hudOk;
+
+        string summary = string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "pieces={0}/{1} hero={2} view={3} dummy={4} dummyView={5} actors={6}/{7} hud={8}",
+            pieces, built, heroOk, heroView, dummyOk, dummyView, actors, ExpectedActors, hudOk);
+        GD.Print("[灰盒 自检] " + summary);
+
+        if (!ok)
+        {
+            GD.PushWarning("[灰盒 自检] 场景不完整：" + summary);
+        }
+
+        using FileAccess file = FileAccess.Open("user://greybox_arena_selfcheck.txt", FileAccess.ModeFlags.Write);
+        if (file is not null)
+        {
+            file.StoreString(summary + "\n");
+        }
+    }
+
+    /// <summary>数 <c>Ground</c> 根下名字以 <c>Piece_</c> 开头的真实 <see cref="MeshInstance3D"/> 节点数。</summary>
+    private int CountPieces()
+    {
+        Node3D? ground = GetNodeOrNull<Node3D>(TrainingRoomScene.GroundRootName);
+        if (ground is null)
+        {
+            return 0;
+        }
+        int count = 0;
+        foreach (Node child in ground.GetChildren())
+        {
+            if (child is MeshInstance3D mesh && mesh.Name.ToString().StartsWith(PiecePrefix, StringComparison.Ordinal))
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+}
