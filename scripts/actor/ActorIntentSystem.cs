@@ -127,6 +127,20 @@ public sealed class ActorIntentSystem : SystemBase, ISpanAction<ActorIdentity, A
             intent[i].MoveY = polled.MoveY;
             intent[i].Sequence++;
             _ = transform; // 位置对采集无影响；保留 Span 是为了让查询形状覆盖"有位置的实体"
+
+            // ★ T38：AI 目标落成组件（唯一写入口在这里 —— 意图采集的出口）。
+            //   移动系统只读 AiTarget，绝不自己重新索敌（否则就是两个感知源）。
+            //   只在实体确实带 AiTarget 时用 World.Set（已存在组件 = 值写，不触发 chunk 迁移）；
+            //   手工拼的测试实体没有这个组件时跳过，结构变更一律留给装配期。
+            if (control == ControlScheme.Ai && _ai is AiIntentSource aiTargets && World.Has<AiTarget>(entity))
+            {
+                bool hasTarget = aiTargets.TryGetTargetState(entity, out Entity aiTarget, out float memoryRemaining);
+                World.Set(entity, new AiTarget
+                {
+                    Target = hasTarget ? aiTarget : Entity.None,
+                    MemoryRemaining = hasTarget ? memoryRemaining : 0f,
+                });
+            }
             PolledCount++;
         }
     }

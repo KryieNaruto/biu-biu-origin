@@ -128,6 +128,9 @@ public static class CapabilitySets
         [Capability.IntentDriven] = new[]
         {
             typeof(ActorIntent),
+            // AiTarget：AI 目标由意图采集写、移动系统读。跟着"意图驱动"位走 ——
+            // 没有意图的实体既不需要 AI 目标，也不该被 AiLocomotionSystem 查询到。
+            typeof(AiTarget),
         },
 
         // 五槽技能门控的槽位号（J2：组件只存 int，不存技能包引用）。

@@ -1120,7 +1120,33 @@ HitRecord（基础伤害 + 暴击快照 + 类型）
 
 **扩展点**：新增修正（易伤/斩杀/吸血）= 一个 `IDamageModifier` 实现 + 一个 `Order`，结算系统不改。
 **数据现状**：数值包尚未配置 `Resist*` / `CorpseDelay`，运行期默认 0（无抗性 / 不自动回收）；
-内容任务补表值即生效，无需改代码。
+内容表补值即生效，无需改代码。
+
+### 6.10 AI 移动：目标落成组件，移动只读（T38 落地）
+
+AI 被拆成**三层，决策与执行不同系统**：
+
+| 层 | 系统 / 组件 | 职责 | 输出 |
+|---|---|---|---|
+| 感知 | `AiIntentSource` | 最近敌意、目标记忆、反应延迟、瞄准、扳机 | `InputIntent`（与玩家同形） |
+| 目标 | `ActorIntentSystem` → `AiTarget` 组件 | 把「这一帧认谁」落成数据 | `AiTarget { Target, MemoryRemaining }` |
+| 移动 | `AiLocomotionSystem`（新） | 保持 `PreferredRange`：远则接近、近则后退；`SeparationRadius` 内群体分离 | 世界空间 `MoveIntent` |
+
+之后与玩家完全同路：`MoveIntent → MoveAimSystem → MovementSystem → TileCollisionSystem`。
+
+**硬规则**：
+- `AiTarget` 的**唯一写入口**是 `ActorIntentSystem`（意图采集出口）；`AiLocomotionSystem` 只读组件，
+  **绝不自己重新索敌**（否则就是两个感知源，反应延迟/记忆/视野会两边各算一遍）。
+- 目标丢失写 `Entity.None` 而不是移除组件（值写，不触发 chunk 迁移）。
+- 移动侧不引入新数值常量：径向强度 = `clamp((dist - PreferredRange) / dist, -1, 1)`，
+  分离权重 = `1 - d / SeparationRadius`，合并后整体限幅到 1。
+- 参数全部走数值包：`StatId.PreferredRange`（0 = 一路贴脸）、`StatId.SeparationRadius`（0 = 关闭分离）。
+
+**v1 上限**：直线追击 + 撞墙滑行（`TileCollisionSystem` 已有）。只有实测「贴墙卡死」才上网格 BFS/A*；
+届时新增纯函数 + `AiLocomotionSystem` 里一个分支，不改 `MoveIntent` 契约。分离用「每帧预收集一次 AI 位置表」，
+不是 O(n²) 的世界重扫。
+**数据现状**：数值包尚未配置 `PreferredRange` / `SeparationRadius`，默认 0（贴脸冲刺 / 无分离）；
+内容任务补表值即生效。
 
 ---
 
@@ -2596,6 +2622,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-11-30 | v77 | **T38 AI 移动：目标落成组件，移动只读（§6.10）** | AI 被拆成感知/目标/移动三层，决策与执行不同系统。① 新增 `AiTarget` 组件（`Target` + `MemoryRemaining`，`Entity.None` = 无目标），随 `Capability.IntentDriven` 装配；唯一写入口是 `ActorIntentSystem`（意图采集出口），数据来自 `AiIntentSource.TryGetTargetState`；目标丢失写 `Entity.None` 而不是移除组件（值写，零迁移）。② 新增 `AiLocomotionSystem`（`scripts/actor/`，`move_standard` 模块，`[UpdateBefore(MoveAimSystem)]`）：远则接近、近则后退（径向强度 `clamp((dist-preferred)/dist,-1,1)`，无新增数值常量）、`SeparationRadius` 内群体分离（每帧预收集一次 AI 位置表，非 O(n²) 世界重扫）；与玩家共用 `MoveIntent → MoveAim → Movement → TileCollision` 同一条链，区别只在写入口。③ `StatId` 追加 `PreferredRange`（0 = 贴脸）/`SeparationRadius`（0 = 关闭）；`CharacterSession` 在 `Move` 模块注册；`CombatPipelinePlan.NonCombatSystems` 登记（反向断言）。**验证**：build 0/0、test **646/646**（新增 3 例：AiTarget 由意图采集写入并过期清零 / 15 秒追击到 `PreferredRange±10%` 且全程不进墙格 / 分离把重叠 AI 推开）、守卫 `errors=0`。**数据现状**：数值包尚未配置 `PreferredRange`/`SeparationRadius`，默认 0，内容任务补值即生效。**v1 上限**：直线追击 + 撞墙滑行，寻路等实测贴墙卡死再上。 | `scripts/actor/AiLocomotionSystem.cs`（新建）、`scripts/actor/ActorComponents.cs`、`scripts/actor/AiIntentSource.cs`、`scripts/actor/ActorIntentSystem.cs`、`scripts/combat/Factory/CapabilitySets.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/core/StatId.cs`、`scripts/host/CharacterSession.cs`、`tests/Actor/AiLocomotionTests.cs`（新建）、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v76 | **T37 伤害管线：暴击快照 + 类型抗性 + 护甲（§6.9）** | ① 新增 `scripts/combat/DamageModifiers.cs`：`DamageContext` + `IDamageModifier` + 三个默认修正（`CritSnapshotModifier` 100 / `ResistanceModifier` 200 / `ArmorModifier` 300），`DamageResolutionSystem` 构造期按 `Order` 排序、结算期零分配遍历。② **修正一处与设计文档不符的现状**：`finalDamage` 并非死变量——开火时已经把暴击倍率乘进 `DamageProfile.Amount`；本轮把「相乘」移到命中结算（开火只掷骰 + 快照 `Critical/CriticalMultiplier`，`HitRecord` 增带倍率字段），否则与新管线叠加就是双算。③ 子弹 `DamageType` 继承收口：`FireProjectileSkill` 读 `contract.DamageType`；`ContentSpawner.TrySpawnProjectile` 新增必填 `damageType`；`EcsObjectFactory.TrySpawnDeath` 把链上一段 `DamageProfile.Type` 透传给派生子弹（分裂不改类型）。`SpawnDirectorSystem` 的 0 伤害冒烟子弹保持 Kinetic（不参与结算）。④ `StatId` 追加 `ResistKinetic/ResistEnergy/ResistFire`（三档都生效、含 Kinetic；0 = 无抗性、负值 = 易伤、>=1 免疫）与 `CorpseDelay`（>0 才在致死时写 `Lifespan`，复用 T35 唯一回收链；0/未配置 = 不自动回收，行为与旧版一致）。⑤ `TransientReclaimSystem` 只对「伤害致死且寿命未走完」的尸体跳过，子弹/特效死亡仍当帧回收。**数据现状**：数值包尚未配置 `Resist*`/`CorpseDelay`，默认 0（无抗性/不自动回收），内容任务补表值即生效。 | `scripts/combat/DamageModifiers.cs`（新建）、`scripts/combat/DamageResolutionSystem.cs`、`scripts/combat/CombatComponents.cs`、`scripts/combat/Components/DamageComponents.cs`、`scripts/combat/HitDetectionSystem.cs`、`scripts/combat/TransientReclaimSystem.cs`、`scripts/combat/Factory/{ContentSpawner,EcsObjectFactory}.cs`、`scripts/combat/ProjectileMotionSystem.cs`、`scripts/core/StatId.cs`、`scripts/skill/FireProjectileSkill.cs`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v75 | **T36 战斗事件契约收口：`ActorAttacked` + `CombatFeedbackDirector`** | 战斗层与表现层之间的第二条通道（帧末事件）接通。① `CoreEvents` 新增 `ActorAttacked(Source, Slot)`；`HostEventSink`/`AppEvents`/`HostEventQueue` 端到端补齐，`Dispatch` 在既有事件相对顺序不变的前提下追加派发；② `SkillCastSystem` 增加可选 `HostEventSink`，**成功施放（含 `SkillCastResult.Melee`）**时发一次攻击事件；③ 新增 `CombatFeedbackDirector`（`scripts/host/view/`，纯 C#）：订阅命中/伤害/击杀/攻击四类事件并计数，用 `() => world.Commands.PendingCount` 判定派发是否发生在 Flush 之后；④ `CharacterSession` 构造器新增可选 `appEvents`，注入后 `DispatchEvents()` 真正派发，并在 Dispose 退订；三处场景构造点（正式场景/训练房/地牢调试）接入。**验证**：build 0/0、test **635/635**、守卫 errors=0；headless 训练房 `[Feedback] hit=1 damage=1 killed=0 attacked=21 afterFlush=True`。**如实登记**：同次运行里训练房 `--walk` 自身 `FAIL shots=0`，在基线 `e3e9278` 上完全相同（A/B 复现），属既有环境/探针问题，与本任务无关。 | `scripts/core/Events/CoreEvents.cs`、`scripts/actor/HostEventSink.cs`、`scripts/host/AppEvents.cs`、`scripts/host/HostEventQueue.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/host/view/CombatFeedbackDirector.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/DungeonDebugScene.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Combat/CombatChainRig.cs`、`tests/Combat/MonsterHurtChainTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v70 | **人物选择面板：2D 场景 + debug 面板按钮实例化（§38，T34）** | 用户：「新增人物选择面板。作为一个2D场景。加入debug面板按钮中实例化。」① `DebugOverlayPanel` 新增「人物选择」按钮与 `CharacterSelectRequested` 事件（折叠时一并隐藏）；② 新增 2D 场景 `scenes/debug/CharacterSelectPanel.tscn`（CanvasLayer 120 + 脚本）与 `CharacterSelectPanel.cs`：`Create()` / `ToggleOn(owner)` / `TrySelect(id, reload)`，全屏遮罩 + 居中列表面板，UI 按数据行循环生成；③ 新增纯数据层 `scripts/data/CharacterSelectCatalog.cs`（只收 `ActorKind.Player`，`Playable = Assemblies.Find(id) != null`，HP/移速走 `StatPacks.Compose`，武器走 `WeaponOfActor`，按 Id 序数排序）与 `CharacterSelectionState`（跨 `ReloadCurrentScene` 传递选择）；④ 宿主接线：`DungeonGameScene` / `TrainingRoomScene` 订阅按钮事件、变体优先级 `选择状态 > 参数/Inspector`，并在 `_Process` 自检后支持 `--character-panel-probe`。当前 7 个 Player 行中 5 个可玩，`player_hero`/`chosen_hero` 缺 `VariantAssembly` 行置灰并显示原因。实测 build 0/0、test **620/620**（新增 4 条）、守卫 errors=0、headless `charPanel entries=7 playable=5 selected=test_hero ok=True`。 | `scenes/debug/CharacterSelectPanel.tscn`、`scripts/host/debug/CharacterSelectPanel.cs`、`scripts/host/debug/CharacterSelectionState.cs`、`scripts/host/debug/DebugOverlayPanel.cs`、`scripts/data/CharacterSelectCatalog.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Characters/CharacterSelectCatalogTests.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |

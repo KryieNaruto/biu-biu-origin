@@ -107,6 +107,8 @@ public static class CombatPipelinePlan
         // 移动与瞄准（FixedUpdate）
         typeof(Game.Actor.AimAtCursorSystem),
         typeof(Game.Actor.ScreenMoveIntentSystem),
+        // AI 移动：读 AiTarget 写 MoveIntent（与玩家共用 MoveAim/Movement 这条链）。
+        typeof(Game.Actor.AiLocomotionSystem),
         typeof(Game.Actor.MoveAimSystem),
         typeof(Game.Actor.MovementSystem),
         // 冲刺（数据决定谁有资格冲）

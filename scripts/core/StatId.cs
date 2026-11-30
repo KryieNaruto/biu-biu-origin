@@ -260,6 +260,15 @@ public enum StatId : ushort
     //   写入口唯一：DamageResolutionSystem 致死时写 Lifespan（复用 T35 唯一回收链）。
     /// <summary>尸体延迟（秒）：伤害致死时给尸体挂的回收倒计时；0 = 不自动回收。</summary>
     CorpseDelay = 1065,
+
+    // ★ 2026-11-30（T38 战斗框架）：AI 移动的两项参数。
+    //   为什么进数值包而不是 ActorDefinition 新列：这是"这只怪怎么走"的角色属性，
+    //   跟 MoveSpeed 同类，应当随包复用（同一套追击手感可以发给英雄召唤物/Boss）。
+    /// <summary>AI 保持距离（米）：大于它接近、小于它后退、等于它站住；0 = 一路贴脸。</summary>
+    PreferredRange = 1066,
+
+    /// <summary>AI 群体分离半径（米）：AI 之间在这个距离内互相排斥；0 = 关闭分离。</summary>
+    SeparationRadius = 1067,
 }
 
 /// <summary><see cref="StatId"/> 的号段查询：给数据生成器与单测做构建期校验用。</summary>

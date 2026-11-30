@@ -133,6 +133,30 @@ public struct ActorIntent
 }
 
 /// <summary>
+/// <b>AI 的当前目标</b>：意图采集（<c>ActorIntentSystem</c>）写，移动决策（<c>AiLocomotionSystem</c>）只读。
+/// <para>
+/// <b>为什么必须落成组件，而不是留在 AiIntentSource 的私有字典里</b>：移动系统若为了"往哪走"重新索敌，
+/// 就会出现两个感知源（同一概念两套实现）—— 反应延迟、目标记忆、视野在两边各算一遍，迟早漂移。
+/// 组件是**唯一**的移动侧读取口；<see cref="Game.Actor.AiIntentSource"/> 的字典只保留感知计时状态。
+/// </para>
+/// <para>
+/// <b>为什么目标没了要写 Entity.None 而不是移除组件</b>：移除组件是结构变更（chunk 迁移），
+/// 而"没有目标"是一个合法且高频的状态；用哨兵表达让每帧写入都是值写（零迁移）。
+/// </para>
+/// </summary>
+public struct AiTarget
+{
+    /// <summary>实体自引用。</summary>
+    [Identity] public Entity Owner;
+
+    /// <summary>当前目标（<see cref="Entity.None"/> = 没有目标：看不见且记忆已过期）。</summary>
+    public Entity Target;
+
+    /// <summary>目标记忆剩余秒数（0 = 当前看得见，或已经遗忘）。供移动/表现层判断"这是不是最后一个已知位置"。</summary>
+    public float MemoryRemaining;
+}
+
+/// <summary>
 /// 角色装配标签：这批实体是哪次「装配清单 × 变体」产出的（统计 / 回收 / 夺舍归组用）。
 /// <para>
 /// <b>为什么存槽位号而不是字符串</b>：J2 要求组件 unmanaged；变体 id → 槽位号的解析发生在装配期

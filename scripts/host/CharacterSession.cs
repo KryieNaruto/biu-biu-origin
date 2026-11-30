@@ -127,6 +127,8 @@ public sealed class CharacterSession : IDisposable
     private DashSystem? _dashSystem;
     private MoveAimSystem? _moveAim;
     private ScreenMoveIntentSystem? _screenMove;
+    /// <summary>AI 移动：读 <c>AiTarget</c> 写 <c>MoveIntent</c>（与玩家共用 MoveAim/Movement 这条链）。</summary>
+    private AiLocomotionSystem? _aiLocomotion;
     private AimAtCursorSystem? _aimAtCursor;
     private FixedFramePipeline? _fixed;
     private TransformBridge? _transformBridge;
@@ -482,10 +484,13 @@ public sealed class CharacterSession : IDisposable
             // ★ 屏幕基意图必须先旋成世界方向，再交给 MoveAimSystem 解析成速度：
             //   ScreenMoveIntentSystem 上的 [UpdateBefore(MoveAimSystem)] 负责这个顺序。
             _screenMove = new ScreenMoveIntentSystem(_cameraFrame);
+            // ★ AI 与玩家共用 MoveIntent → MoveAim → Movement 同一条链，区别只在"谁写意图"：
+            //   玩家由 ScreenMoveIntentSystem 写，AI 由 AiLocomotionSystem 读 AiTarget 写。
+            _aiLocomotion = new AiLocomotionSystem(_statReader);
             // ★ 速度 → 位置的积分必须一起上：MoveAimSystem 只写 Velocity，没人积分就"速度有值、人不动"。
             //   症状极具迷惑性（意图对、速度对、位置恒等出生点），所以两者绑在同一个模块里注册。
             _movement = new MovementSystem();
-            pipeline.AddModule(CharacterModules.Move, _screenMove, _moveAim, _movement);
+            pipeline.AddModule(CharacterModules.Move, _screenMove, _aiLocomotion, _moveAim, _movement);
         }
 
         if (modules.Contains(CharacterModules.Aim))

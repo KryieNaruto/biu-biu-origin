@@ -124,6 +124,8 @@ public sealed class AiIntentSource : IIntentSource
                 return default;
             }
             // 记忆期内继续朝"最后见到的那个点"扣扳机（预判射击），但不再更新锁定目标。
+            // 该分支已保证 ForgetElapsed < memorySeconds，且 memorySeconds > 0 ⇒ 剩余恒为正，无需 clamp。
+            lost.MemoryRemaining = memorySeconds - lost.ForgetElapsed;
             _memory[self] = lost;
             return Hold(lost.LastAim);
         }
@@ -148,6 +150,7 @@ public sealed class AiIntentSource : IIntentSource
             : new AiMemory(target, 0f, aimPoint);
         memory.LockedElapsed += FrameSeconds;
         memory.ForgetElapsed = 0f;
+        memory.MemoryRemaining = memorySeconds;
         memory.LastAim = aimPoint;
         _memory[self] = memory;
 
@@ -166,6 +169,23 @@ public sealed class AiIntentSource : IIntentSource
     /// 目标消失/换人时清掉记忆（刷怪、死亡、夺舍切换时由宿主调用；不调也只是多留几条不再被读的条目）。
     /// </summary>
     public void Forget(Entity actor) => _memory.Remove(actor);
+
+    /// <summary>
+    /// 取某个实体的当前目标状态（供 <c>ActorIntentSystem</c> 同步进 <see cref="AiTarget"/> 组件）。
+    /// <para>返回 <c>false</c> = 该实体当前没有目标（看不见且记忆已过期，或从未发现过）。</para>
+    /// </summary>
+    public bool TryGetTargetState(Entity self, out Entity target, out float memoryRemaining)
+    {
+        if (_memory.TryGetValue(self, out AiMemory memory))
+        {
+            target = memory.Target;
+            memoryRemaining = memory.MemoryRemaining;
+            return true;
+        }
+        target = Entity.None;
+        memoryRemaining = 0f;
+        return false;
+    }
 
     /// <summary>清空全部记忆（换关卡/重开用）。</summary>
     public void Reset()
@@ -278,6 +298,7 @@ public sealed class AiIntentSource : IIntentSource
             Target = target;
             LockedElapsed = lockedElapsed;
             ForgetElapsed = 0f;
+            MemoryRemaining = 0f;
             LastAim = lastAim;
         }
 
@@ -289,6 +310,9 @@ public sealed class AiIntentSource : IIntentSource
 
         /// <summary>看不见目标已多少秒（与 <see cref="StatId.AiTargetMemory"/> 比）。</summary>
         public float ForgetElapsed;
+
+        /// <summary>目标记忆剩余秒数（写进 AiTarget 组件）。</summary>
+        public float MemoryRemaining;
 
         /// <summary>最后一次看见的瞄准点（记忆期内朝它预判射击）。</summary>
         public Vector3 LastAim;
