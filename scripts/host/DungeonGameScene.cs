@@ -171,16 +171,8 @@ public sealed partial class DungeonGameScene : Node3D
     {
         RenderingServer.SetDefaultClearColor(ClearColor);
 
-        // 方块/角色白模都不依赖光源；只建一个纯色背景的 Environment。
-        var worldEnv = new WorldEnvironment
-        {
-            Environment = new Godot.Environment
-            {
-                BackgroundMode = Godot.Environment.BGMode.Color,
-                BackgroundColor = ClearColor,
-            },
-        };
-        AddChild(worldEnv);
+        // 方块/角色白模共用同一套最基础光照（见 TileSceneLighting）。
+        TileSceneLighting.Attach(this, ClearColor);
 
         // 地块样式预设：与 DungeonWorldScene 同源（config/tile_catalog.json）。
         // 装载必须在任何「格边长 → 世界坐标」换算之前完成：_cellMeters 优先取表里的 metersPerCell，
@@ -238,7 +230,7 @@ public sealed partial class DungeonGameScene : Node3D
             TileGridSpace.Center(_spawnX, _spawnZ, _cellMeters),
             _camera,
             null,
-            new GameViewOptions(),
+            new GameViewOptions { LightingDisabled = false },
             enableHud: true,
             enableCamera: true,
             combatContent: combat.Set,

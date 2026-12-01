@@ -75,16 +75,8 @@ public sealed partial class DungeonWorldScene : Node3D
     {
         RenderingServer.SetDefaultClearColor(ClearColor);
 
-        // 方块是 Unshaded 材质，不需要任何光源；只建一个纯色背景的 Environment。
-        var worldEnv = new WorldEnvironment
-        {
-            Environment = new Godot.Environment
-            {
-                BackgroundMode = Godot.Environment.BGMode.Color,
-                BackgroundColor = ClearColor,
-            },
-        };
-        AddChild(worldEnv);
+        // 方块与场景共用的最基础光照（见 TileSceneLighting）。
+        TileSceneLighting.Attach(this, ClearColor);
 
         // 预设表是格子样式的唯一真源；表缺失或非法时退回默认格边长，场景照常跑起来。
         TileCatalog catalog = TileCatalogLoader.Load("res://config/tile_catalog.json");
