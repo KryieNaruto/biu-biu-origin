@@ -159,6 +159,9 @@ public static class TileCatalogParser
                         Path = ReadString(m, "path", string.Empty),
                         Weight = ReadInt(m, "weight", 1),
                         Scale = ReadFloat(m, "scale", 1f),
+                        ColorRgba = ParseColor(m, kind, index, warnings),
+                        HeightRatio = ReadFloat(m, "height", TileStyleDefaults.HeightRatioFor(kind)),
+                        Sunken = ReadBool(m, "sunken", TileStyleDefaults.SunkenFor(kind)),
                     });
                 }
             }
@@ -243,6 +246,41 @@ public static class TileCatalogParser
         }
         return (1f, 1f);
     }
+
+    /// <summary>
+    /// 读一个模型条目的白盒颜色；没写或写坏都退回按类型的默认色，**绝不抛异常**。
+    /// <para>接受 <c>#RRGGBB</c> / <c>#RRGGBBAA</c> / 不带 <c>#</c> 三种写法；6 位时 alpha 补 FF。</para>
+    /// </summary>
+    private static uint ParseColor(JsonElement model, DungeonCellKind kind, int index, List<string> warnings)
+    {
+        uint fallback = TileStyleDefaults.RgbaFor(kind);
+        if (!model.TryGetProperty("color", out JsonElement element) || element.ValueKind == JsonValueKind.Null)
+        {
+            return fallback;
+        }
+
+        string raw = element.ValueKind == JsonValueKind.String ? element.GetString() ?? string.Empty : string.Empty;
+        string hex = raw.StartsWith("#", StringComparison.Ordinal) ? raw.Substring(1) : raw;
+        if (hex.Length == 6)
+        {
+            hex += "FF";
+        }
+        if (hex.Length == 8
+            && uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint rgba))
+        {
+            return rgba;
+        }
+
+        warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
+            + "]（" + kind + "）color=\"" + raw + "\" 不是合法十六进制颜色，已用按类型的默认色。");
+        return fallback;
+    }
+
+    private static bool ReadBool(JsonElement e, string name, bool fallback)
+        => e.TryGetProperty(name, out JsonElement v)
+            && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False)
+            ? v.GetBoolean()
+            : fallback;
 
     private static string ReadString(JsonElement e, string name, string fallback)
         => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String

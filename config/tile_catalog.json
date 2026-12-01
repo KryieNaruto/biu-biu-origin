@@ -3,8 +3,11 @@
 
   "_comment": "3D 铺砖表。策划改这个文件即可换风格，改完重启（或在游戏里等 1 帧热重载）。改法见 docs/architecture/ROOM_3D_TILES.md",
 
+  "_styleDoc": "每个 model 的 color/height/sunken 决定白盒立方体长什么样：color 为 0xRRGGBB 或 0xRRGGBBAA 十六进制色（# 可省）；height 是相对格边长的比例（0.06 面板 / 0.55 高墙）；sunken=true 表示方块顶面贴 y=0（地面/走廊压在地下），false 表示底面贴 y=0（墙/门立在地上）。缺省时按 cellKind 走 TileStyleDefaults 兜底。",
+
   "_scaleDoc": "尺度基数。归一化的是【人物模型】，场景是参照系：actorScale = humanHeightMeters / 模型原始高度。cellPerHuman = metersPerCell / humanHeightMeters，常用区间 2.0~3.5。",
-  "metersPerCell": 4.0,
+  "_scaleDocMeters": "metersPerCell 设为 6.0，与 3D 场景的 DungeonOptions.TileSizeMetersDefault=6f 对齐，避免运行时按两套格边长铺砖。",
+  "metersPerCell": 6.0,
   "humanHeightMeters": 1.8,
 
   "rules": [
@@ -14,9 +17,9 @@
       "roomCategories": [],
       "weight": 10,
       "models": [
-        { "path": "", "weight": 6, "scale": 1.0 },
-        { "path": "", "weight": 3, "scale": 1.0 },
-        { "path": "", "weight": 1, "scale": 1.0 }
+        { "path": "", "weight": 6, "scale": 1.0, "color": "#8C8C99", "height": 0.06, "sunken": true },
+        { "path": "", "weight": 3, "scale": 1.0, "color": "#86868F", "height": 0.06, "sunken": true },
+        { "path": "", "weight": 1, "scale": 1.0, "color": "#9494A0", "height": 0.06, "sunken": true }
       ],
       "scaleRange": [0.98, 1.02],
       "rotationY": "step90"
@@ -27,7 +30,7 @@
       "roomCategories": ["Boss"],
       "weight": 10,
       "models": [
-        { "path": "", "weight": 1, "scale": 1.0 }
+        { "path": "", "weight": 1, "scale": 1.0, "color": "#8A7A6A", "height": 0.10, "sunken": true }
       ],
       "scaleRange": [1.0, 1.0],
       "rotationY": "step90"
@@ -37,7 +40,7 @@
       "roomCategories": [],
       "weight": 10,
       "models": [
-        { "path": "", "weight": 1, "scale": 1.0 }
+        { "path": "", "weight": 1, "scale": 1.0, "color": "#737F73", "height": 0.06, "sunken": true }
       ],
       "scaleRange": [0.98, 1.02],
       "rotationY": "step90"
@@ -47,8 +50,8 @@
       "roomCategories": [],
       "weight": 10,
       "models": [
-        { "path": "", "weight": 4, "scale": 1.0 },
-        { "path": "", "weight": 1, "scale": 1.0 }
+        { "path": "", "weight": 4, "scale": 1.0, "color": "#595966", "height": 0.55, "sunken": false },
+        { "path": "", "weight": 1, "scale": 1.0, "color": "#62626E", "height": 0.55, "sunken": false }
       ],
       "scaleRange": [0.97, 1.03],
       "rotationY": "step90"
@@ -58,7 +61,7 @@
       "roomCategories": [],
       "weight": 10,
       "models": [
-        { "path": "", "weight": 1, "scale": 1.0 }
+        { "path": "", "weight": 1, "scale": 1.0, "color": "#8C6640", "height": 0.55, "sunken": false }
       ],
       "scaleRange": [0.9, 1.1],
       "rotationY": "free"
@@ -68,7 +71,7 @@
       "roomCategories": [],
       "weight": 10,
       "models": [
-        { "path": "", "weight": 1, "scale": 1.0 }
+        { "path": "", "weight": 1, "scale": 1.0, "color": "#F2BF33", "height": 0.12, "sunken": false }
       ],
       "scaleRange": [1.0, 1.0],
       "rotationY": "none"
@@ -78,7 +81,7 @@
       "roomCategories": [],
       "weight": 10,
       "models": [
-        { "path": "", "weight": 1, "scale": 1.0 }
+        { "path": "", "weight": 1, "scale": 1.0, "color": "#994D99", "height": 0.12, "sunken": false }
       ],
       "scaleRange": [1.0, 1.0],
       "rotationY": "step90"

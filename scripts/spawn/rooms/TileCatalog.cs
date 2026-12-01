@@ -37,6 +37,15 @@ public sealed class TileModelEntry
     /// <summary>资源是否真的存在（装载期探测）。false 仍保留在表里但不被挑中，退回白盒。</summary>
     public bool Available { get; init; } = true;
 
+    /// <summary>色块桩颜色（0xRRGGBBAA）。path 为空时视图用这个颜色画立方体。</summary>
+    public uint ColorRgba { get; init; }
+
+    /// <summary>色块桩高度，相对格边长的比例（0.06 = 很薄的面板，0.55 = 高墙）。</summary>
+    public float HeightRatio { get; init; } = 0.55f; // arch-ok: 白盒占位默认高度，由 tile_catalog.json 覆盖
+
+    /// <summary>true = 方块顶面贴 y=0（地面/走廊压在地下）；false = 方块底面贴 y=0（墙/门立在地上）。</summary>
+    public bool Sunken { get; init; }
+
     /// <summary>返回一个只改 <see cref="Available"/> 的副本（init-only 不能就地改）。</summary>
     /// <param name="available">新的可用性。</param>
     public TileModelEntry WithAvailable(bool available) => new()
@@ -45,6 +54,9 @@ public sealed class TileModelEntry
         Weight = Weight,
         Scale = Scale,
         Available = available,
+        ColorRgba = ColorRgba,
+        HeightRatio = HeightRatio,
+        Sunken = Sunken,
     };
 }
 
@@ -174,5 +186,79 @@ public sealed class TileCatalog
             }
         }
         return hits;
+    }
+}
+
+/// <summary>
+/// 地块样式（颜色 / 高度 / 下沉）在「表里没填」时的**唯一兜底口径**。
+/// <para>
+/// 视图层画白盒立方体时，若 <see cref="TileModelEntry.Path"/> 为空就用这里的颜色与尺寸。
+/// 具体取值与改造前 <c>TileBatchView.ColorFor</c> 的硬编码逐项一致，只是搬到这里成为单一真源；
+/// 策划在 <c>tile_catalog.json</c> 里写 <c>color</c>/<c>height</c>/<c>sunken</c> 即可覆盖。
+/// </para>
+/// </summary>
+public static class TileStyleDefaults
+{
+    /// <summary>该格子类型的白盒颜色（0xRRGGBBAA）。</summary>
+    /// <param name="kind">格子类型。</param>
+    /// <returns>颜色；未知类型退回通用灰。</returns>
+    public static uint RgbaFor(DungeonCellKind kind)
+    {
+        switch (kind)
+        {
+            case DungeonCellKind.Wall:
+                return 0x595966FFu; // arch-ok: 白盒占位配色（地块样式兜底），非玩法数值
+            case DungeonCellKind.Obstacle:
+                return 0x8C6640FFu; // arch-ok: 白盒占位配色（地块样式兜底），非玩法数值
+            case DungeonCellKind.Door:
+                return 0xF2BF33FFu; // arch-ok: 白盒占位配色（地块样式兜底），非玩法数值
+            case DungeonCellKind.Corridor:
+                return 0x737F73FFu; // arch-ok: 白盒占位配色（地块样式兜底），非玩法数值
+            case DungeonCellKind.SecretPassage:
+                return 0x994D99FFu; // arch-ok: 白盒占位配色（地块样式兜底），非玩法数值
+            case DungeonCellKind.Floor:
+                return 0x8C8C99FFu; // arch-ok: 白盒占位配色（地块样式兜底），非玩法数值
+            default:
+                return 0x8C8C99FFu; // arch-ok: 白盒占位配色（地块样式兜底），非玩法数值
+        }
+    }
+
+    /// <summary>该格子类型的白盒高度（相对格边长的比例）。</summary>
+    /// <param name="kind">格子类型。</param>
+    /// <returns>高度比例；未知类型退回最薄的地面板。</returns>
+    public static float HeightRatioFor(DungeonCellKind kind)
+    {
+        switch (kind)
+        {
+            case DungeonCellKind.Wall:
+                return 0.55f; // arch-ok: 白盒占位尺寸（地块样式兜底），非玩法数值
+            case DungeonCellKind.Obstacle:
+                return 0.55f; // arch-ok: 白盒占位尺寸（地块样式兜底），非玩法数值
+            case DungeonCellKind.Door:
+                return 0.12f; // arch-ok: 白盒占位尺寸（地块样式兜底），非玩法数值
+            case DungeonCellKind.Corridor:
+                return 0.06f; // arch-ok: 白盒占位尺寸（地块样式兜底），非玩法数值
+            case DungeonCellKind.SecretPassage:
+                return 0.12f; // arch-ok: 白盒占位尺寸（地块样式兜底），非玩法数值
+            case DungeonCellKind.Floor:
+                return 0.06f; // arch-ok: 白盒占位尺寸（地块样式兜底），非玩法数值
+            default:
+                return 0.06f; // arch-ok: 白盒占位尺寸（地块样式兜底），非玩法数值
+        }
+    }
+
+    /// <summary>该格子类型的白盒是否下沉（顶面贴地 vs 底面贴地）。</summary>
+    /// <param name="kind">格子类型。</param>
+    /// <returns>true = 压在地下；未知类型按地面处理。</returns>
+    public static bool SunkenFor(DungeonCellKind kind)
+    {
+        switch (kind)
+        {
+            case DungeonCellKind.Corridor:
+            case DungeonCellKind.Floor:
+                return true;
+            default:
+                return false;
+        }
     }
 }
