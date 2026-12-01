@@ -4,12 +4,14 @@ using Game.Actor;
 using Game.Combat;
 using Game.Core;
 using Game.Core.Actors;
+using Game.Core.Animation;
 using Game.Core.Skills;
 using Game.Core.Ecs;
 using Game.Core.Feedback;
 using Game.Data;
 using Game.Data.Content;
 using Game.Host;
+using Game.Host.Presentation;
 using Game.UI;
 
 namespace Game.Host.Debug;
@@ -183,6 +185,17 @@ public partial class TrainingRoomScene : Node3D
 	private int _feedbackProbeFlashViews;
 	private bool _feedbackProbeFireStopped;
 
+	/// <summary>--anim-probe：开枪后逐帧采样动画状态机的五个状态计数，验证「跑/攻击/受击」真的被驱动。</summary>
+	private bool _animProbeRequested;
+	private int _animProbeFrames;
+	private float _animProbeElapsed;
+	private int _animProbeMaxIdle;
+	private int _animProbeMaxRun;
+	private int _animProbeMaxAttack;
+	private int _animProbeMaxHit;
+	private int _animProbeMaxDeath;
+	private ActorAnimState _animProbePlayerState = ActorAnimState.Idle;
+
 	/// <summary>--ghost-probe：验证「死弹回收 + 首帧位置正确」（弹道残影回归探针）。</summary>
 	private bool _ghostProbeRequested;
 	private int _ghostProbeFrames;
@@ -304,6 +317,7 @@ public partial class TrainingRoomScene : Node3D
 		_clickProbeRequested = HasCommandLineFlag("--click-probe");
 		_hitFlashProbeRequested = HasCommandLineFlag("--hit-flash-probe");
 		_feedbackProbeRequested = HasCommandLineFlag("--feedback-probe");
+		_animProbeRequested = HasCommandLineFlag("--anim-probe");
 		_ghostProbeRequested = HasCommandLineFlag("--ghost-probe");
 		_smoothProbeRequested = HasCommandLineFlag("--smooth-probe");
 		_skillProbeRequested = HasCommandLineFlag("--skill-probe");
@@ -967,6 +981,90 @@ public partial class TrainingRoomScene : Node3D
 				" flashViews=", _feedbackProbeFlashViews,
 				" ok=", ok);
 			_feedbackProbeRequested = false;
+			GetTree().Quit(ok ? 0 : 1);
+		}
+	}
+
+	/// <summary>
+	/// 动画状态机探针：首帧取最近的敌方角色，强制瞄准并按住左键，之后逐帧采样
+	/// <see cref="ActorAnimationDirector.CountOf"/> 的五个状态计数，并对玩家取 <see cref="ActorAnimationDirector.StateOf"/>。
+	/// <para>
+	/// <b>为什么只判 run/attack/hit 而放过 death</b>：假人训练房里不一定在 2 秒内被打死（血量来自表），
+	/// 把死亡当硬门槛会让「功能正常但假人太肉」记成失败。死亡状态的正确性由单元测试钉住；
+	/// 探针负责证明「驱动接上了、状态真的在随战斗变化」。
+	/// </para>
+	/// <para>
+	/// <b>run 为什么会 &gt; 0</b>：玩家本人站着不动，但子弹实体同时带 <c>Velocity</c> 与 <c>View</c>，
+	/// 它们是「在跑」的实体 —— 只要枪在出弹，场上就有 Run 状态。这同时验证了「动画导演遍历的是所有有视图的实体」，
+	/// 而不是只盯玩家一个。
+	/// </para>
+	/// </summary>
+	private void TickAnimProbe()
+	{
+		if (_character is null || _world is null)
+		{
+			_animProbeRequested = false;
+			return;
+		}
+
+		int f = _animProbeFrames++;
+		Entity player = _character.Player;
+
+		if (f == 0)
+		{
+			Entity target = FirstEnemyActor();
+			if (target.IsNone
+				|| !_world.TryGet(player, out Transform3 playerTransform)
+				|| !_world.TryGet(target, out Transform3 targetTransform))
+			{
+				GD.Print("[AnimProbe] no target ok=False");
+				_animProbeRequested = false;
+				GetTree().Quit(1);
+				return;
+			}
+
+			System.Numerics.Vector3 aim = targetTransform.Position - playerTransform.Position;
+			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(aim.X, aim.Y, aim.Z));
+			GD.Print("[AnimProbe] target=", target.Index,
+				" distance=", aim.Length().ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+		}
+
+		// 固定 1/60 步长自己累加：headless 下 _Process 帧率不可信，用真实 delta 会算错探针时间轴。
+		_animProbeElapsed += 1f / 60f;
+
+		ActorAnimationDirector? animation = _character.Animation;
+		if (animation is not null)
+		{
+			int idle = animation.CountOf(ActorAnimState.Idle);
+			int run = animation.CountOf(ActorAnimState.Run);
+			int attack = animation.CountOf(ActorAnimState.Attack);
+			int hit = animation.CountOf(ActorAnimState.Hit);
+			int death = animation.CountOf(ActorAnimState.Death);
+			if (idle > _animProbeMaxIdle) { _animProbeMaxIdle = idle; }
+			if (run > _animProbeMaxRun) { _animProbeMaxRun = run; }
+			if (attack > _animProbeMaxAttack) { _animProbeMaxAttack = attack; }
+			if (hit > _animProbeMaxHit) { _animProbeMaxHit = hit; }
+			if (death > _animProbeMaxDeath) { _animProbeMaxDeath = death; }
+
+			ActorAnimState playerState = animation.StateOf(player);
+			if (playerState != ActorAnimState.Idle)
+			{
+				_animProbePlayerState = playerState;
+			}
+		}
+
+		if (_animProbeElapsed > 2.0f)
+		{
+			bool ok = _animProbeMaxRun > 0 && _animProbeMaxAttack > 0 && _animProbeMaxHit > 0;
+			_character.StopSmokeFire();
+			GD.Print("[AnimProbe] idle=", _animProbeMaxIdle,
+				" run=", _animProbeMaxRun,
+				" attack=", _animProbeMaxAttack,
+				" hit=", _animProbeMaxHit,
+				" death=", _animProbeMaxDeath,
+				" player=", _animProbePlayerState.ToString(),
+				" ok=", ok);
+			_animProbeRequested = false;
 			GetTree().Quit(ok ? 0 : 1);
 		}
 	}
@@ -1825,7 +1923,7 @@ public partial class TrainingRoomScene : Node3D
 			// ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
 			// 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
 			float tickDelta = _smoothProbeRequested ? 1f / 144f
-				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested ? 1f / 60f
+				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested ? 1f / 60f
 				: (float)delta;
 			_character.Tick(tickDelta);
 		}
@@ -1865,6 +1963,11 @@ public partial class TrainingRoomScene : Node3D
 		if (_feedbackProbeRequested && _character is not null && !_character.Player.IsNone)
 		{
 			TickFeedbackProbe();
+		}
+
+		if (_animProbeRequested && _character is not null && !_character.Player.IsNone)
+		{
+			TickAnimProbe();
 		}
 
 		if (_ghostProbeRequested && _character is not null && !_character.Player.IsNone)

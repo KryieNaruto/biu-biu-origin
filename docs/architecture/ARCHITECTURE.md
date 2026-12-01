@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v92  最后更新: 2026-12-01（**§54.6 预设数据接线 T73**：`combat.xlsx` 的 14 个外观包（6 actor + 8 武器）与 `characters.xlsx` 的 5 个英雄变体包全部填上 `res://assets/models/<key>.glb`；英雄变体仍用 `Scale` 1.0/1.12/0.94 表达体型差；5 个投射物包与 `vp_none` 保持白模。顺带把 `gen_characters_xlsx.py` 里 7 条 `Interact` 冷却从 0 补齐到 1.0s（T47 只改了真表、生成器漏同步，重跑会回退）。校验 6719 项通过，新增 3 条用例钉住「模型包路径/Scale」与「白模包必须为空」。）
+> 状态: v93  最后更新: 2026-12-01（**§55 动画状态机 T41（白模降级）**：核心是零 Godot 的 `ActorAnimationStateMachine`——按 `Velocity` / `WeaponState.Phase` / `IncomingDamage.FlashRemaining` / `DeathState.IsDead` 选出 Idle/Run/Attack/Hit/Death（优先级 Death>Hit>Attack>Run>Idle）；宿主 `ActorAnimationDirector` 每帧只对「有 `Health` 的活角色」求值（子弹/特效不再被误计为 Run/Attack），有 `AnimationPlayer` + 对应片段才播，无播放器一律静默降级。`--anim-probe` 实测 `idle=5 run=3 attack=3 hit=1 death=0 player=Attack ok=True`。build 0/0、test 710/710、守卫 errors=0）
+> 上一版: v92  最后更新: 2026-12-01（**§54.6 预设数据接线 T73**：`combat.xlsx` 的 14 个外观包（6 actor + 8 武器）与 `characters.xlsx` 的 5 个英雄变体包全部填上 `res://assets/models/<key>.glb`；英雄变体仍用 `Scale` 1.0/1.12/0.94 表达体型差；5 个投射物包与 `vp_none` 保持白模。顺带把 `gen_characters_xlsx.py` 里 7 条 `Interact` 冷却从 0 补齐到 1.0s（T47 只改了真表、生成器漏同步，重跑会回退）。校验 6719 项通过，新增 3 条用例钉住「模型包路径/Scale」与「白模包必须为空」。）
 > 上一版: v91  最后更新: 2026-12-01（**§53 表现反馈系统 T40：顿帧 / 震屏 / 闪白 / 命中特效实体**：核心是零 Godot 的 `CombatFeedbackState` 状态机——消费 `DamageApplied` 的 `HitStopMs/ShakeIntensity`，多段命中取最大不叠加、震屏线性衰减、顿帧冻结视图插值 alpha；表现层（相机偏移、插值）只是状态读取方，逻辑 Tick 完全不受影响。`--feedback-probe` 实测 `hitStopSeen=True shakeSeen=True minTimeScale=0.00 effectsMax=1 effectsLive=0 flashViews=1 ok=True`。build 0/0、test 703/703、守卫 errors=0）
 > 上一版: v90  最后更新: 2026-12-01（**§52 美术资产归一化流水线 T72**：`素材/` 原始 glb → Blender headless 归一化（actor 按身高、weapon 按最长边缩放到目标米数，底面贴地，剥离 Blender glTF 导入器生成的 `Icosphere` 骨骼显示辅助网格）→ `assets/models/<key>.glb`（构建产物，`assets/` 不入库）→ Excel `VisualPacks.ModelPath` 引用。13 个模型全部通过回读自检（尺寸误差 ≤1%、min Z ≤0.01）。缩放烘在导出 glb 的 `NormalizedRoot` 根节点上，视图层实例化后必须用 holder 承载 Scale，不能覆写实例根。）
 > 上一版: v89  最后更新: 2026-12-01（**§51 近战可见性与运行时探针 T71**：用户报「没有看到近战效果，连面片都没有」。① 新增 `MeleeSwingFx`：`WeaponState.Phase==Active` 且契约 `Delivery=Melee` 时，在攻击者前方画贴地半透明 `PlaneMesh`（长度=契约 `Range`、宽度由 `SpreadDegrees` 决定），离开 Active 即回收；② 新增 headless `--melee-probe`：Q 切到大棒 → 钉到最近敌人 1.5m 后方 → 强制瞄准（经 `CursorAimInputSource.ForceAimDirection`，因为鼠标瞄准源会覆盖内层 `ForceAimAndPrimary`）→ 按住左键，实测 `hpBefore=40 → hpAfter=13.8 damage=26.2 swingSeen=True ok=True`；③ 代码里不需要修近战伤害链——伤害一直是对的，红的是探针瞄准。build 0/0、test 697/697、守卫 errors=0）
@@ -2652,8 +2653,8 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
-| 2026-12-01 | v92 | **T73 预设数据接线：14 + 5 个外观包填真实模型** | 用户「预设-数据-模型 的技术路线」。① `gen_combat_xlsx.py` 的 `VISUAL_PACKS`：6 个 actor 包（hero/goblin/npc/ogre/slime_skull/slime_bomb）与 8 个武器包的 `ModelPath` 指向 `res://assets/models/<key>.glb`，`Scale` 统一 1.0（归一化已烘进模型）；`vp_none` 与 5 个投射物包保持白模。② `gen_characters_xlsx.py`：5 个英雄变体包指向同一个 `hero_humanoid.glb`，`Scale` 保留 1.0 / 1.12 / 0.94 的变体体型差。③ **修种子漂移**：生成器里 7 条 `Interact`（F）冷却仍是 0，而真表已是 1.0s（T47 只改 xlsx、漏同步生成器）；重跑生成器会把 F 的 1s 冷却退回 0，本轮补齐并注明。④ 新增 `VisualPackModelWiringTests`（3 例）：直接读两份真 xlsx，钉住「模型包路径前缀 `res://assets/models/` + 后缀 `.glb` + Scale>0」与「白模包必须为空」。**验证**：重新生成两份 xlsx（除 VisualPacks 外各 Sheet 内容多重集不变）+ `gen_content_json.py` + 校验器 **6719 项** exit 0（含 ModelPath 磁盘存在性，依赖 `assets/models/` 已由 T72 脚本生成）；build 0/0、test **700/700**。 | `tools/data_pipeline/{gen_combat_xlsx,gen_characters_xlsx}.py`、`data/excel/{combat,characters}.xlsx`、`tests/Content/Data/VisualPackModelWiringTests.cs`（新建）、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
-| 2026-12-01 | v91 | **T40 表现反馈系统：顿帧 / 震屏 / 闪白 / 命中特效实体（系统是核心，表现只是校验单元）** | 用户口径「两个层级核心是系统，某个表现只是校验的测试单元」。① 新增零 Godot 的 `Game.Core.Feedback.CombatFeedbackState`：`Feed(HitStopMs, ShakeIntensity)` 维护顿帧剩余与震屏幅度（多段取最大、不叠加；震屏窗口复用同一 Effects 行的 `HitStopMs`，不新增数据列），`Tick` 衰减，`FreezeVisualAlpha` / `ShouldAdvanceInterpolation` 冻结视图插值——**逻辑管线照常按真实时间推进**。② 接线：`CombatFeedbackDirector` 把伤害载荷喂给状态机；`CharacterSession` 每帧 Tick 它，`SyncViews` 用冻结 alpha 推变换；`TopDownCameraRig.SetShakeOffset` 只平移相机、不改朝向；换算系数与频率走 `GameViewOptions`（`.tres` 可覆盖）。③ 命中特效仍由 `ImpactEventSystem → SessionCommandSink.SpawnEffect → ContentSpawner.TrySpawnEffect` 生成 `View+Lifespan+ViewAppearance` 实体，`TransientReclaimSystem` 回收——不新增第二条回收路径。④ 新增 headless `--feedback-probe`：强制瞄准最近敌人连续开火，读回状态数值而非看画面；实测 `hitStopSeen=True shakeSeen=True minTimeScale=0.00 effectsMax=1 effectsLive=0 flashViews=1 ok=True`（exit 0）。**验证**：build 0/0、test **703/703**（新增 6 例）、守卫 errors=0（50 条既有 GS005 warning）。**如实登记**：`CountLiveEffects` 按 `<SpawnTrace,Lifespan>` + `Capability.Effect` 计数（`TrySpawnEffect` 不写 `ContentSlot`）；震屏没有独立时长列，复用 Effects 行的 `HitStopMs`。 | `scripts/core/Feedback/CombatFeedbackState.cs`、`scripts/host/view/{CombatFeedbackDirector,TopDownCameraRig}.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Combat/CombatFeedbackStateTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
+| 2026-12-01 | v93 | **T41 动画状态机（白模降级：状态机是核心，动画只是校验单元）** | ① 新增零 Godot 的 `Game.Core.Animation.ActorAnimationStateMachine`：`Evaluate(isMoving, isDead, hasHitFlash, isAttacking)` 按 **Death > Hit > Attack > Run > Idle** 选状态；攻击窗口直接读 `WeaponState.Phase != Idle`，时长由 T39 三段数据决定，不新增参数。② 新增 `ActorAnimationDirector`（`scripts/host/view/`）：每帧遍历带 `View` 的实体，**只对带 `Health` 的活角色**建状态机（子弹/命中特效也有 `View+Velocity`，不过滤会把飞行子弹误判成 Run，属「假通过」）；有 `AnimationPlayer` 且含对应片段才 `Play`，找不到播放器/片段一律静默降级（当前全白模，这是常态路径）。③ 新增 headless `--anim-probe`：强制瞄准最近敌人开火，读回各状态计数与玩家状态名，实测 `idle=5 run=3 attack=3 hit=1 death=0 player=Attack ok=True`（exit 0）。**验证**：build 0/0、test **710/710**（新增 7 例）、守卫 errors=0（50 条既有 GS005 warning）。**如实登记**：当前仓库没有任何 `AnimationPlayer`/`AnimClip` 数据，`ClipPlayCount` 恒为 0；接入模型后只需给视图挂播放器并命名片段（idle/run/attack/hit/death），代码不改。 | `scripts/core/Animation/ActorAnimationStateMachine.cs`、`scripts/host/view/ActorAnimationDirector.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Animation/ActorAnimationStateMachineTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
+| 2026-12-01 | v92 | **T73 预设数据接线：14 + 5 个外观包填真实模型** | 用户「预设-数据-模型 的技术路线」。① `gen_combat_xlsx.py` 的 `VISUAL_PACKS`：6 个 actor 包（hero/goblin/npc/ogre/slime_skull/slime_bomb）与 8 个武器包的 `ModelPath` 指向 `res://assets/models/<key>.glb`，`Scale` 统一 1.0（归一化已烘进模型）；`vp_none` 与 5 个投射物包保持白模。② `gen_characters_xlsx.py`：5 个英雄变体包指向同一个 `hero_humanoid.glb`，`Scale` 保留 1.0 / 1.12 / 0.94 的变体体型差。③ **修种子漂移**：生成器里 7 条 `Interact`（F）冷却仍是 0，而真表已是 1.0s（T47 只改 xlsx、漏同步生成器）；重跑生成器会把 F 的 1s 冷却退回 0，本轮补齐并注明。④ 新增 `VisualPackModelWiringTests`（3 例）：直接读两份真 xlsx，钉住「模型包路径前缀 `res://assets/models/` + 后缀 `.glb` + Scale>0」与「白模包必须为空」。**验证**：重新生成两份 xlsx（除 VisualPacks 外各 Sheet 内容多重集不变）+ `gen_content_json.py` + 校验器 **6719 项** exit 0（含 ModelPath 磁盘存在性，依赖 `assets/models/` 已由 T72 脚本生成）；build 0/0、test **700/700**。 | `tools/data_pipeline/{gen_combat_xlsx,gen_characters_xlsx}.py`、`data/excel/{combat,characters}.xlsx`、`tests/Content/Data/VisualPackModelWiringTests.cs`（新建）、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` || 2026-12-01 | v91 | **T40 表现反馈系统：顿帧 / 震屏 / 闪白 / 命中特效实体（系统是核心，表现只是校验单元）** | 用户口径「两个层级核心是系统，某个表现只是校验的测试单元」。① 新增零 Godot 的 `Game.Core.Feedback.CombatFeedbackState`：`Feed(HitStopMs, ShakeIntensity)` 维护顿帧剩余与震屏幅度（多段取最大、不叠加；震屏窗口复用同一 Effects 行的 `HitStopMs`，不新增数据列），`Tick` 衰减，`FreezeVisualAlpha` / `ShouldAdvanceInterpolation` 冻结视图插值——**逻辑管线照常按真实时间推进**。② 接线：`CombatFeedbackDirector` 把伤害载荷喂给状态机；`CharacterSession` 每帧 Tick 它，`SyncViews` 用冻结 alpha 推变换；`TopDownCameraRig.SetShakeOffset` 只平移相机、不改朝向；换算系数与频率走 `GameViewOptions`（`.tres` 可覆盖）。③ 命中特效仍由 `ImpactEventSystem → SessionCommandSink.SpawnEffect → ContentSpawner.TrySpawnEffect` 生成 `View+Lifespan+ViewAppearance` 实体，`TransientReclaimSystem` 回收——不新增第二条回收路径。④ 新增 headless `--feedback-probe`：强制瞄准最近敌人连续开火，读回状态数值而非看画面；实测 `hitStopSeen=True shakeSeen=True minTimeScale=0.00 effectsMax=1 effectsLive=0 flashViews=1 ok=True`（exit 0）。**验证**：build 0/0、test **703/703**（新增 6 例）、守卫 errors=0（50 条既有 GS005 warning）。**如实登记**：`CountLiveEffects` 按 `<SpawnTrace,Lifespan>` + `Capability.Effect` 计数（`TrySpawnEffect` 不写 `ContentSlot`）；震屏没有独立时长列，复用 Effects 行的 `HitStopMs`。 | `scripts/core/Feedback/CombatFeedbackState.cs`、`scripts/host/view/{CombatFeedbackDirector,TopDownCameraRig}.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Combat/CombatFeedbackStateTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v90 | **T72 美术资产归一化流水线：Blender 量尺寸 + 剥辅助网格 + 输出 `assets/models/`** | 用户要「使用 Blender 查看美术资产、归一美术大小」。新增 `tools/art/normalize_models.py`（Blender 5.2 headless）：按 `MANIFEST` 导入 `素材/` 源 glb，删掉 Blender glTF **导入器**自动生成的 `Icosphere` 骨骼显示辅助网格（它不在源 glb 里，Godot 看不到，但会把 Blender 侧包围盒量歪——本轮第一版回读自检因此把 1.8m 人物误判成 2.8m），actor 按世界 Z 缩放到目标身高、weapon 按最长边缩放到目标长度，底面 min Z 归零，缩放/抬升烘到 `NormalizedRoot` 空节点后导出 GLB；回读自检要求尺寸误差 ≤1%、贴地误差 ≤0.01。13 个输出全部通过（hero 1.8m / goblin 1.2 / ogre 2.6 / slime 0.7、0.8 / 8 把武器 0.25~1.40m）。`assets/` 入 `.gitignore`（构建产物，与 `data/generated/` 同性质，Godot 仍导入、不要 `.gdignore`）；源 `素材/` 未写。**边界**：本任务不碰 C#/Excel，运行期接线见 T73/T74。 | `tools/art/normalize_models.py`（新建）、`.gitignore`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v89 | **T71 近战可见性与运行时探针：挥击占位面片 + `--melee-probe`** | 用户人验「没有看到近战效果，连面片都没有」。① 表现：新增 `MeleeSwingFx`（Node3D）——每帧读 `CharacterSession.CollectMeleeSwingVisuals`（`WeaponState.Phase==Active` + 契约 `Delivery=Melee`），为每个攻击者画一块贴地半透明 `PlaneMesh`（长度=契约 `Range`、宽度=`2*range*tan(spread/2)`、朝向 `ActiveDirection`、`+0.06` 贴地抬升），离开 Active 即 `QueueFree`；`SwingCount` 供探针读。② 运行时验证：新增 headless `--melee-probe`——Q 轮换到 `club_401`（修复了“到达 club 时 Q 仍按住”的状态机 bug），把玩家钉到最近敌人后方 1.5m，**经 `CursorAimInputSource.ForceAimDirection` 强制瞄准**（诊断发现 `ForceAimAndPrimary` 只改内层源，真实意图源会用鼠标世界点覆盖它，导致探针一直挥向 `dot=-0.722` 的方向），按住左键 45 帧后读敌人 `Health.Current` 与 `MeleeSwingFx.SwingCount`。实测 `hpBefore=40.0 hpAfter=13.8 damage=26.2 meleeSwings=1 meleeHits=1 swingSeen=True ok=True`。③ 结论：**近战伤害链原本就是通的**（`meleeHits=1`、掉血 26.2），用户看不到的是表现；探针红是瞄准被覆盖，不是玩法 bug。**验证**：build 0/0、test **697/697**、守卫 errors=0。**如实登记**：`MeleeSwingFx.SwingCount` 在探针里报 20（多只近战 actor/重复出现计数），但只用于“出现过”判定；灰盒 `actors=6/5` 告警在基线同样存在。 | `scripts/host/{MeleeSwingInfo,CharacterSession}.cs`、`scripts/host/debug/{MeleeSwingFx,TrainingRoomScene}.cs`、`scripts/host/view/CursorAimInputSource.cs`、`scripts/combat/MeleeArcSystem.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v88 | **T64 Debug 可观测性：怪物名称/血条 + Q 武器切换 + 面板武器行** | 用户人验反馈「没有看到食人魔大棒怪」「不知道怎么切换武器，debug 窗口也没显示武器的 UI」。① 场景内 HUD：`CharacterSession.CollectMonsterDebugInfo` 查询 `ActorIdentity+Health+Transform3`、按 `Team=Enemy` 过滤（含 Elite/Boss），新增 `MobDebugHud`（Node3D）为每只怪建 `Label3D`（定义 id + 当前/最大血量）+ 背景/填充两条 `QuadMesh`（按 HP 比例左对齐缩放、Billboard），实体消失即回收；日志 `[MobHud] entries=N names=...`。② Q 切武器：`characters.xlsx/SkillLoads` 的 7 个英雄包 Q 行 `Kind=data→weapon_swap`（内置镜像/生成器/校验器同步），新增 `WeaponSwapSkill`（只接受 `Delivery=Projectile/Melee`，跳过 SpawnActor）；技能只把目标槽位写进 `WeaponState.HasPendingSwap/PendingContractSlot`（请求），`WeaponTriggerSystem` 下一帧落地并清阶段/冷却/蓄力（J1 单一写入方）。③ `FireProjectileSkill` 近战判据改为契约 `Delivery==Melee`，切到大棒后左键走近战弧。④ `DebugOverlayPanel` 增加「武器 <id> (<Delivery>)  Q 切武器」；`--skill-probe` 输出 `weaponBefore/weaponAfter`。**验证**：build 0/0、test **684/684**（新增 3 例切武器）、校验 6695 项、守卫 errors=0；headless `[MobHud] entries=4 names=...ogre_brute...`、`[SkillProbe] weaponBefore=pistol_101 weaponAfter=bow_201 ok=True`。**如实登记**：切武器是 debug 级循环（非正式背包）；`actors=6/5` 的灰盒告警在基线 c337db6 同样存在（T60 子弹销毁特效视图），与本轮无关。 | `scripts/host/{CharacterSession,MonsterDebugInfo}.cs`、`scripts/host/debug/{MobDebugHud,DebugOverlayPanel,TrainingRoomScene}.cs`、`scripts/skill/{WeaponSwapSkill,WeaponTriggerSystem,SkillCastSystem,FireProjectileSkill}.cs`、`scripts/combat/CombatComponents.cs`、`scripts/core/Skills/SkillContracts.cs`、`scripts/data/{CharacterAssemblySpec,CharacterContentSet}.cs`、`scripts/host/composition/ContentSkillFactory.cs`、`tools/data_pipeline/{gen_characters_xlsx,validate_content_xlsx}.py`、`data/excel/characters.xlsx`、`tests/Combat/WeaponSwapTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -8240,7 +8241,7 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
 > 用户口径：**「两个层级核心是系统，而不是某个表现；某个表现只是作为校验的测试单元。」**
 > 因此本节的交付物不是「白闪长什么样」，而是「反馈状态机 + 它的读取方 + 能读回数值的探针」。
 
-### 52.1 分层：状态机在 core，表现在 host
+### 53.1 分层：状态机在 core，表现在 host
 
 | 层 | 东西 | 纪律 |
 |---|---|---|
@@ -8251,7 +8252,7 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
 **逻辑 Tick 绝不读它**：顿帧只停「画面时间」，玩法管线照常按真实 `deltaSeconds` 推进。
 用 `Engine.TimeScale` 会连带改冷却/输入/AI —— 那是另一条红线。
 
-### 52.2 数据流（一条命中）
+### 53.2 数据流（一条命中）
 
 ```text
 命中 → HitBuffer → DamageResolutionSystem
@@ -8268,7 +8269,7 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
 - **换算在表现层**：Effects 只给无量纲强度；`GameViewOptions.CameraShakeMetersPerIntensity` 与
   `CameraShakeFrequencyHz` 负责换成米与画圆频率，调手感改 `.tres`，不改表。
 
-### 52.3 闪白与命中特效（已有链路，本轮不重造）
+### 53.3 闪白与命中特效（已有链路，本轮不重造）
 
 - 闪白：逻辑层唯一真源 `IncomingDamage.FlashRemaining`（`IncomingDamageSystem` 递减）；
   `ActorViewDirector.ApplyHitFlash` 每帧读它换材质（§50/T67）。
@@ -8276,7 +8277,7 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
   生成 `View + Lifespan + ViewAppearance` 实体，`TransientReclaimSystem` 按 `Lifespan` 回收。
   **不新增第二条特效回收路径**。
 
-### 52.4 `--feedback-probe`
+### 53.4 `--feedback-probe`
 
 灰盒场景（`GreyboxArena.tscn`）下强制瞄准最近敌人连续开火，逐帧采样状态机并读回：
 
@@ -8289,12 +8290,13 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
 - 1.5s 停火，3.0s 时断言：顿帧出现过、震屏出现过、时间缩放到过 0、特效存活过且已回落到 0、闪白视图出现过。
 - 任何一个环节静默失效 → `ok=False`，进程退出码 1 —— 不靠人眼看截图。
 
-### 52.5 已知边界（如实登记）
+### 53.5 已知边界（如实登记）
 
 - 震屏只有「强度」一列数据，窗口复用 `HitStopMs`；需要独立震屏时长时再开表列（生成器/校验器/读取方三处同步）。
 - `CountLiveEffects` 按 `<SpawnTrace, Lifespan>` + `Capability.Effect` 计数（`TrySpawnEffect` 不写 `ContentSlot`），
   只是探针用的诊断入口，不在热路径调用。
 - 命中闪白是纯色材质替换，不是着色器脉冲；要做渐变亮度属于表现打磨，不改变本节的状态机契约。
+
 ## 54. 预设 → 数据 → 模型：美术资产归一化与外观包接线（2026-12-01，T72/T73）
 
 ### 54.1 三层各是什么
@@ -8357,3 +8359,51 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
 - `assets/models/` 不入库：干净检出必须先跑一次 Blender 脚本，否则校验器报 ModelPath 不存在、运行期回退白模（与 `data/generated/` 的约定一致）。
 - 投射物/特效应仍需白模；动画播放器尚未接（人物 glb 自带 18 条 clip，但视图层没有 `AnimationPlayer`）。
 - 武器挂点/朝向由表现层常量决定（T74），尚未做成表列。
+
+## 55. 动画状态机：白模降级（2026-12-01 落地，T41）
+
+> 延续 T40 的口径：**状态机是核心，动画只是校验单元**。本节的交付物不是「播一个攻击动作」，
+> 而是「从运行期组件选出该演哪一段」这件事本身，以及能读回状态名的探针。
+
+### 55.1 状态选择（纯逻辑，零 Godot）
+
+`Game.Core.Animation.ActorAnimationStateMachine.Evaluate(bool isMoving, bool isDead, bool hasHitFlash, bool isAttacking)`：
+
+| 优先级 | 状态 | 输入来源（表现层只读） |
+|---|---|---|
+| 1 | `Death` | `DeathState.IsDead` |
+| 2 | `Hit` | `IncomingDamage.FlashRemaining > 0` |
+| 3 | `Attack` | `WeaponState.Phase != AttackPhase.Idle`（时长天然由 T39 三段数据决定） |
+| 4 | `Run` | `Velocity.Linear` 长度 > `GameViewOptions.AnimRunSpeedThreshold` |
+| 5 | `Idle` | 以上都不满足 |
+
+- 优先级理由：死亡必须被看见；受击打断攻击；攻击优先于跑动。
+- **没有计时器、没有数值常量**：攻击窗口来自武器阶段，移动阈值来自 `.tres`。
+
+### 55.2 表现层：`ActorAnimationDirector`
+
+- 每帧遍历带 `View` 的实体，**只对带 `Health` 的活角色**建状态机。
+  子弹/命中特效也带 `View + Velocity`，不过滤会被误判成 `Run`/`Attack` —— 探针会「假通过」
+  （本任务实测踩过：`run>0` 一度来自飞行中的子弹）。
+- 有 `AnimationPlayer` 且含片段（`idle/run/attack/hit/death`）才 `Play`；
+  找不到播放器或片段**静默返回**。T73 已接入归一化模型，但视图层尚未挂 `AnimationPlayer`；无播放器/无片段时这条降级路径就是常态。
+- 诊断量：`CountOf(state)` / `StateOf(entity)` / `LastEvaluatedCount` / `ClipPlayCount`。
+
+### 55.3 `--anim-probe`
+
+灰盒场景下强制瞄准最近敌人开火 2 秒，逐帧取各状态计数最大值与玩家当前状态名：
+
+```text
+[AnimProbe] target=1 distance=5.00
+[AnimProbe] idle=5 run=3 attack=3 hit=1 death=0 player=Attack ok=True
+```
+
+判据 `ok = run>0 && attack>0 && hit>0`：分别证明「怪物在追击」「有人处于攻击窗口」「命中闪白在生效」。
+`death` 只打印不设门槛（2 秒内未必击杀），死亡优先级由 7 个单测钉住。
+
+### 55.4 已知边界（如实登记）
+
+- 视图层没有挂 `AnimationPlayer`（人物 glb 自带 18 条 clip，但尚未接线），`ClipPlayCount` 恒为 0；
+  接线只需给视图节点挂播放器并命名片段（idle/run/attack/hit/death），C# 不改。
+- 状态机按实体键控，实体回收后每帧清理；它不是 ECS 系统，**不写任何组件**（J4 单向）。
+- 攻击状态读的是武器阶段，不区分「挥击/蓄力」；要做更细的演出需要数据提供动作分类。

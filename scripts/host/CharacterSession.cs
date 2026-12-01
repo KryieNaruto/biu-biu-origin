@@ -176,6 +176,12 @@ public sealed class CharacterSession : IDisposable
 	/// <summary>下一帧把相机硬贴到玩家身上（一次性；见 <see cref="SnapCameraToPlayer"/>）。</summary>
 	private bool _snapCameraOnce;
 	private ActorViewDirector? _viewDirector;
+	/// <summary>
+	/// 动画导演（表现层：状态机 + 有片段才播）。
+	/// <para>与 <see cref="_viewDirector"/> 共用同一个视图池与同一份表现参数；白模阶段它只维护状态，
+	/// 找不到 <c>AnimationPlayer</c> 时静默降级（见 <see cref="ActorAnimationDirector"/>）。</para>
+	/// </summary>
+	private ActorAnimationDirector? _animationDirector;
 	private HeroCrosshair? _crosshair;
 	private HeroHudPanel? _hudPanel;
 	private CursorAimInputSource? _cursorAim;
@@ -602,6 +608,13 @@ public sealed class CharacterSession : IDisposable
 	public int FlashingViewCount => _viewDirector?.FlashingViewCount ?? 0;
 
 	/// <summary>
+	/// 动画导演（探针/调试用；会话未初始化时为 <c>null</c>）。
+	/// <para>暴露它让「状态机每帧真的被求值」可被无头探针断言（读 <c>CountOf</c> / <c>StateOf</c>），
+	/// 而不是只能靠人看画面里有没有动。</para>
+	/// </summary>
+	public ActorAnimationDirector? Animation => _animationDirector;
+
+	/// <summary>
 	/// 场上仍然存活的「纯表现特效」实体数（探针用）。
 	/// <para>
 	/// <b>为什么按 <see cref="SpawnTrace.Capabilities"/> 数而不是 <c>ContentSlot</c></b>：
@@ -859,6 +872,9 @@ public sealed class CharacterSession : IDisposable
 			worldOptions.EnableInterpolation,
 			cullingOriginProvider: () => _cameraProvider.GetCamera()?.GlobalPosition ?? Godot.Vector3.Zero);
 		_viewDirector = new ActorViewDirector(views, _viewOptions);
+		// 动画导演与外观导演同源：同一个视图池、同一份表现参数。它只维护「状态」，
+		// 白模阶段没有任何 AnimationPlayer，片段播放是静默空操作（有片段才播，见 T41）。
+		_animationDirector = new ActorAnimationDirector(views, _viewOptions);
 		// 装配系统写进 ViewAppearance.VisualSlotIndex 的是定义槽位号，注册键必须同源，否则样式永远匹配不上。
 		_viewDirector.Register(_assembly.DefinitionSlot, BuildViewStyle(_assembly.Visual));
 		// 子弹占位外观：技能直接生成的抛射物用这个保留槽位，缺了它子弹会回退默认白模。
@@ -948,6 +964,9 @@ public sealed class CharacterSession : IDisposable
 		// 晚一帧才套外观的话，第一帧会看到一个空壳（没有网格 = 看不见）。
 		_viewDirector?.ApplyAll(_world, _appearanceQuery);
 		_viewDirector?.ApplyHitFlash(_world, _incomingViewQuery);
+		// 动画状态求值放在外观/闪白之后：本帧的外观与受击窗口已经落定，状态机读到的是最新事实。
+		// 它只读 ECS、只写 AnimationPlayer（没有播放器时静默），与视图桥的「先还后租再推变换」互不影响。
+		_animationDirector?.Refresh(_world, _viewQuery);
 		// 顿帧冻结插值 alpha、并停住插值推进：只影响视图，不影响逻辑固定步。
 		float visualAlpha = _feedbackState.FreezeVisualAlpha(alpha);
 		bool advance = _feedbackState.ShouldAdvanceInterpolation(stepAdvanced);
@@ -1174,6 +1193,7 @@ public sealed class CharacterSession : IDisposable
 		Feedback?.Dispose();
 		_viewDirector?.ClearStyles();
 		_viewDirector = null;
+		_animationDirector = null;
 		// 销毁特效池是本会话挂在 Views 根下的子节点；运行期换图/重建会话时它不会被视图池连带释放，
 		// 必须在这里显式摘掉（否则每换一次图就漏一整池 MeshInstance3D）。
 		_despawnFx?.QueueFree();
