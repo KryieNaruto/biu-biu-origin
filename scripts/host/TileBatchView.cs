@@ -8,18 +8,18 @@ using Game.Spawn.Rooms;
 namespace Game.Host;
 
 /// <summary>
-/// 把 ECS 里的「地图格实体」批量画成方块：读 <c>&lt;MapCell, Transform3&gt;</c>，按
-/// <see cref="DungeonCellKind"/> 分桶，每种类型一个 <see cref="MultiMeshInstance3D"/>。
+/// 把 ECS 里的「地图格实体」批量画成方块：读 <c>&lt;TileStyle, Transform3&gt;</c>，按
+/// <see cref="TileStyle"/> 的视觉三元组（颜色 + 高度 + 是否下沉）分桶，每种样式一个
+/// <see cref="MultiMeshInstance3D"/>。没有 <see cref="TileStyle"/> 的实体不画。
 /// <para>
-/// <b>为什么按类型分桶</b>：一张图动辄一两千格，逐格建 <c>Node3D</c> 会产生一两千个
-/// draw call 与节点遍历开销。MultiMesh 一个实例阵列 = 一次 draw call，而「同一类型的方块
-/// 几何与材质完全相同」正是分桶的依据——分桶键只能是 <see cref="DungeonCellKind"/>，
-/// 不能是实体号或坐标。
+/// <b>为什么按样式分桶</b>：一张图动辄一两千格，逐格建 <c>Node3D</c> 会产生一两千个
+/// draw call 与节点遍历开销。MultiMesh 一个实例阵列 = 一次 draw call，而「同一样式的方块
+/// 几何与材质完全相同」正是分桶的依据——同色同高同下沉 = 一个桶。
 /// </para>
 /// <para>
-/// <b>为什么材质必须 Unshaded</b>：本视图用「颜色代表格子类型」当判读手段。受光材质会让
-/// 同一种类型在明暗面呈现不同颜色，判读就失效；<see cref="BaseMaterial3D.ShadingModeEnum.Unshaded"/>
-/// 直接输出 Albedo，颜色与类型一一对应。
+/// <b>为什么材质必须 Unshaded</b>：本视图用「颜色」当判读手段。受光材质会让同一颜色在
+/// 明暗面呈现不同色调，判读就失效；<see cref="BaseMaterial3D.ShadingModeEnum.Unshaded"/>
+/// 直接输出 Albedo，颜色与数据一一对应。
 /// </para>
 /// <para>
 /// <b>为什么版本没变就不重建</b>：重建要清空并重新生成全部 MultiMesh，是 O(格数) 的昂贵操作。
@@ -29,18 +29,11 @@ namespace Game.Host;
 /// </summary>
 public sealed class TileBatchView : IDisposable
 {
-    // ── 白盒几何比例（相对格边长）──
-    private const float FloorThicknessRatio = 0.06f; // arch-ok: 几何比例常量（地面板厚相对格边长），非玩法数值
-    private const float RaisedHeightRatio = 0.12f;   // arch-ok: 几何比例常量（门/密道矮台高相对格边长），非玩法数值
-    private const float WallHeightRatio = 0.55f;     // arch-ok: 几何比例常量（墙/障碍高相对格边长），非玩法数值
-
-    private static readonly Color FallbackColor = new(0.55f, 0.55f, 0.60f); // arch-ok: 白盒占位配色（未知类型），非玩法数值
-
     private readonly World _world;
     private readonly Node3D _root;
     private readonly float _cellMeters;
     private readonly List<MultiMeshInstance3D> _owned = new();
-    private readonly Dictionary<DungeonCellKind, int> _lastKindCounts = new();
+    private readonly Dictionary<uint, int> _lastColorCounts = new();
 
     /// <summary>最近一次重建对应的地图版本；初值 -1 保证首次 <see cref="Sync"/> 一定重建。</summary>
     public int LastVersion { get; private set; } = -1;
@@ -48,7 +41,7 @@ public sealed class TileBatchView : IDisposable
     /// <summary>最近一次重建写入的方块总数（应等于 ECS 实体数）。</summary>
     public int LastCellCount { get; private set; }
 
-    /// <summary>最近一次重建建立的 MultiMesh 数（= 出现过的格子类型数）。</summary>
+    /// <summary>最近一次重建建立的 MultiMesh 数（= 出现过的不同样式数）。</summary>
     public int LastBucketCount { get; private set; }
 
     /// <summary>创建视图。</summary>
@@ -91,21 +84,22 @@ public sealed class TileBatchView : IDisposable
         Rebuild();
     }
 
-    /// <summary>形如 <c>cells=123 buckets=6 kinds=Wall:60,Floor:81,...</c>（类型名按枚举名排序）。</summary>
+    /// <summary>形如 <c>cells=123 buckets=6 styles=6 colors=#8C8C99:81,#595966:42,...</c>（颜色十六进制串排序）。</summary>
     public string Describe()
     {
-        var kinds = new List<DungeonCellKind>(_lastKindCounts.Keys);
-        kinds.Sort((a, b) => string.CompareOrdinal(a.ToString(), b.ToString()));
+        var colors = new List<uint>(_lastColorCounts.Keys);
+        colors.Sort((a, b) => string.CompareOrdinal(HexFor(a), HexFor(b)));
 
-        var parts = new List<string>(kinds.Count);
-        for (int i = 0; i < kinds.Count; i++)
+        var parts = new List<string>(colors.Count);
+        for (int i = 0; i < colors.Count; i++)
         {
-            parts.Add(kinds[i].ToString() + ":" + _lastKindCounts[kinds[i]].ToString(CultureInfo.InvariantCulture));
+            parts.Add(HexFor(colors[i]) + ":" + _lastColorCounts[colors[i]].ToString(CultureInfo.InvariantCulture));
         }
 
         return "cells=" + LastCellCount.ToString(CultureInfo.InvariantCulture)
             + " buckets=" + LastBucketCount.ToString(CultureInfo.InvariantCulture)
-            + " kinds=" + string.Join(",", parts);
+            + " styles=" + LastBucketCount.ToString(CultureInfo.InvariantCulture)
+            + " colors=" + string.Join(",", parts);
     }
 
     /// <summary>清空已建节点与统计，并把版本重置为 -1（下次 <see cref="Sync"/> 会重建）。</summary>
@@ -124,29 +118,36 @@ public sealed class TileBatchView : IDisposable
         RemoveNodes();
         ResetStats();
 
-        var byKind = new Dictionary<DungeonCellKind, List<Transform3D>>();
-        _world.Query<MapCell, Transform3>().ForEach(
-            (Span<MapCell> cells, Span<Transform3> transforms) =>
+        var byStyle = new Dictionary<(uint Rgba, float Height, bool Sunken), List<Vector3>>();
+        _world.Query<TileStyle, Transform3>().ForEach(
+            (Span<TileStyle> styles, Span<Transform3> transforms) =>
             {
-                for (int i = 0; i < cells.Length; i++)
+                for (int i = 0; i < styles.Length; i++)
                 {
-                    DungeonCellKind kind = cells[i].Kind;
-                    if (!byKind.TryGetValue(kind, out List<Transform3D>? list))
+                    TileStyle style = styles[i];
+
+                    // 高度来自数据；非正或 NaN 时退化为极薄板，保证方块仍然可见、不出现零厚面片。
+                    float height = style.HeightMeters;
+                    if (!(height > 0f) || float.IsNaN(height))
                     {
-                        list = new List<Transform3D>();
-                        byKind[kind] = list;
+                        height = _cellMeters * 0.01f; // arch-ok: 几何退化保护（非玩法数值）
                     }
 
-                    // 位置取 ECS 的 Transform3（格中心，Y=0），再按类型叠一个竖直偏移。
+                    var key = (style.ColorRgba, height, style.Sunken);
+                    if (!byStyle.TryGetValue(key, out List<Vector3>? list))
+                    {
+                        list = new List<Vector3>();
+                        byStyle[key] = list;
+                    }
+
+                    // 位置取 ECS 的 Transform3（格中心），再按「下沉」语义把方块贴到 y=0 的一侧。
                     // 旋转恒为单位、缩放恒为 1：方块是「格子」的白盒表现，不承载朝向。
-                    float y = transforms[i].Position.Y + HeightOffset(kind);
-                    list.Add(new Transform3D(
-                        Basis.Identity,
-                        new Vector3(transforms[i].Position.X, y, transforms[i].Position.Z)));
+                    float y = transforms[i].Position.Y + (style.Sunken ? -height * 0.5f : height * 0.5f);
+                    list.Add(new Vector3(transforms[i].Position.X, y, transforms[i].Position.Z));
                 }
             });
 
-        foreach (KeyValuePair<DungeonCellKind, List<Transform3D>> pair in byKind)
+        foreach (KeyValuePair<(uint Rgba, float Height, bool Sunken), List<Vector3>> pair in byStyle)
         {
             if (pair.Value.Count == 0)
             {
@@ -159,20 +160,22 @@ public sealed class TileBatchView : IDisposable
 
             LastCellCount += pair.Value.Count;
             LastBucketCount++;
-            _lastKindCounts[pair.Key] = pair.Value.Count;
+
+            uint rgba = pair.Key.Rgba;
+            _lastColorCounts[rgba] = (_lastColorCounts.TryGetValue(rgba, out int count) ? count : 0) + pair.Value.Count;
         }
     }
 
-    private MultiMeshInstance3D CreateBucket(DungeonCellKind kind, List<Transform3D> transforms)
+    private MultiMeshInstance3D CreateBucket((uint Rgba, float Height, bool Sunken) key, List<Vector3> positions)
     {
         var mesh = new BoxMesh
         {
-            Size = new Vector3(_cellMeters, _cellMeters * HeightRatio(kind), _cellMeters),
+            Size = new Vector3(_cellMeters, key.Height, _cellMeters),
         };
         mesh.Material = new StandardMaterial3D
         {
-            AlbedoColor = ColorFor(kind),
-            // 必须 Unshaded：见类注释「颜色代表格子类型」。
+            AlbedoColor = ToColor(key.Rgba),
+            // 必须 Unshaded：见类注释「颜色即数据」。
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
         };
 
@@ -180,54 +183,32 @@ public sealed class TileBatchView : IDisposable
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             Mesh = mesh,
-            InstanceCount = transforms.Count,
+            InstanceCount = positions.Count,
         };
 
-        for (int i = 0; i < transforms.Count; i++)
+        for (int i = 0; i < positions.Count; i++)
         {
-            multiMesh.SetInstanceTransform(i, transforms[i]);
+            multiMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, positions[i]));
         }
 
         return new MultiMeshInstance3D
         {
-            Name = "Tiles_" + kind,
+            Name = "Tiles_" + key.Rgba.ToString("X8", CultureInfo.InvariantCulture)
+                + "_h" + key.Height.ToString("0.###", CultureInfo.InvariantCulture),
             Multimesh = multiMesh,
         };
     }
 
-    /// <summary>方块竖直偏移：地面类压到 y=0 以下一半（避免与墙脚 z-fighting），其余立在 y=0 之上。</summary>
-    private float HeightOffset(DungeonCellKind kind)
-    {
-        float height = _cellMeters * HeightRatio(kind);
-        return IsFloorLike(kind) ? -height * 0.5f : height * 0.5f;
-    }
+    /// <summary>0xRRGGBBAA → Godot Color（0..1 浮点，sRGB 直出）。</summary>
+    private static Color ToColor(uint rgba) => new(
+        ((rgba >> 24) & 0xFF) / 255f,
+        ((rgba >> 16) & 0xFF) / 255f,
+        ((rgba >> 8) & 0xFF) / 255f,
+        (rgba & 0xFF) / 255f);
 
-    private static float HeightRatio(DungeonCellKind kind)
-    {
-        if (IsFloorLike(kind))
-        {
-            return FloorThicknessRatio;
-        }
-        return IsRaisedLike(kind) ? RaisedHeightRatio : WallHeightRatio;
-    }
-
-    private static bool IsFloorLike(DungeonCellKind kind)
-        => kind == DungeonCellKind.Floor || kind == DungeonCellKind.Corridor;
-
-    private static bool IsRaisedLike(DungeonCellKind kind)
-        => kind == DungeonCellKind.Door || kind == DungeonCellKind.SecretPassage;
-
-    /// <summary>白盒配色：颜色即类型（照抄旧的 TileSceneRenderer.ColorFor 口径）。</summary>
-    private static Color ColorFor(DungeonCellKind kind) => kind switch
-    {
-        DungeonCellKind.Wall => new Color(0.35f, 0.35f, 0.40f),
-        DungeonCellKind.Obstacle => new Color(0.55f, 0.40f, 0.25f),
-        DungeonCellKind.Door => new Color(0.95f, 0.75f, 0.20f),
-        DungeonCellKind.Corridor => new Color(0.45f, 0.50f, 0.45f),
-        DungeonCellKind.SecretPassage => new Color(0.60f, 0.30f, 0.60f),
-        DungeonCellKind.Floor => new Color(0.55f, 0.55f, 0.60f),
-        _ => FallbackColor,
-    };
+    /// <summary>统计展示用的颜色串（#RRGGBB，忽略 Alpha）。</summary>
+    private static string HexFor(uint rgba)
+        => "#" + ((rgba >> 8) & 0xFFFFFF).ToString("X6", CultureInfo.InvariantCulture);
 
     private void RemoveNodes()
     {
@@ -251,6 +232,6 @@ public sealed class TileBatchView : IDisposable
     {
         LastCellCount = 0;
         LastBucketCount = 0;
-        _lastKindCounts.Clear();
+        _lastColorCounts.Clear();
     }
 }

@@ -56,6 +56,12 @@ public sealed partial class DungeonWorldScene : Node3D
     private Camera3D? _camera;
     private Label? _hud;
 
+    /// <summary>每格边长（米）：优先取预设表，缺失时退回默认值；视图/系统/相机共用同一个数。</summary>
+    private float _cellMeters;
+
+    /// <summary>预设表规则条数（自检行用）。</summary>
+    private int _catalogRuleCount;
+
     private DungeonMap _map;
     private DungeonGeneration _generation;
     private string _planDescribe = string.Empty;
@@ -80,15 +86,26 @@ public sealed partial class DungeonWorldScene : Node3D
         };
         AddChild(worldEnv);
 
+        // 预设表是格子样式的唯一真源；表缺失或非法时退回默认格边长，场景照常跑起来。
+        TileCatalog catalog = TileCatalogLoader.Load("res://config/tile_catalog.json");
+        if (catalog.Warnings.Count > 0)
+        {
+            GD.PushWarning("[Tile3D] 预设告警：" + string.Join(" | ", catalog.Warnings));
+        }
+        _cellMeters = catalog.Rules.Count > 0 && catalog.MetersPerCell > 0f
+            ? catalog.MetersPerCell
+            : DungeonOptions.TileSizeMetersDefault;
+        _catalogRuleCount = catalog.Rules.Count;
+
         _world = new World();
-        _spawn = new MapTileSpawnSystem(DungeonOptions.TileSizeMetersDefault);
+        _spawn = new MapTileSpawnSystem(_cellMeters, catalog);
         _pipeline = new SystemPipeline(_world);
         _pipeline.Add(_spawn, 0);
         _pipeline.Build();
 
         _tilesRoot = new Node3D { Name = "Tiles" };
         AddChild(_tilesRoot);
-        _view = new TileBatchView(_world, _tilesRoot, DungeonOptions.TileSizeMetersDefault);
+        _view = new TileBatchView(_world, _tilesRoot, _cellMeters);
 
         _camera = new Camera3D { Name = "Camera" };
         AddChild(_camera);
@@ -145,6 +162,8 @@ public sealed partial class DungeonWorldScene : Node3D
             GD.Print("[Tile3D] cells=" + _spawn.SpawnedCount
                 + " buckets=" + _view.LastBucketCount
                 + " viewCells=" + _view.LastCellCount
+                + " styles=" + _view.LastBucketCount
+                + " catalogRules=" + _catalogRuleCount
                 + " " + _view.Describe());
             if (_view.LastCellCount != _spawn.SpawnedCount)
             {
@@ -194,7 +213,7 @@ public sealed partial class DungeonWorldScene : Node3D
             return;
         }
 
-        float cell = DungeonOptions.TileSizeMetersDefault;
+        float cell = _cellMeters;
 
         // 取景框的是**实际铺出来的方块范围**（地图 0..Width × 0..Height），
         // 而不是布局的原始格坐标：两者差一个画布原点偏移，用错会把镜头偏出半张图。
@@ -214,7 +233,7 @@ public sealed partial class DungeonWorldScene : Node3D
         {
             return;
         }
-        _hud.Text = "地牢 3D　ECS 铺砖　seed=" + _seed
+        _hud.Text = "地牢 3D　ECS 铺砖·预设样式　seed=" + _seed
             + "\n" + _planDescribe
             + "\n" + _view.Describe()
             + "\nECS 实体=" + _spawn.SpawnedCount
