@@ -624,13 +624,15 @@ public partial class TrainingRoomScene : Node3D
 	/// <summary>
 	/// 在内容集里登记「测试假人」这一行：角色定义 + 变体 + 灰度白模外观。
 	/// <para>
-	/// 假人<b>复用</b> <c>test_hero</c> 已有的数值包 / 技能包 / 武器行（<c>test_hero_base</c> /
-	/// <c>test_hero_kit</c> / <c>pistol_basic</c>）—— 它不是一套新角色，只是同一套东西换了一个阵营。
+	/// 假人<b>复用</b> <c>test_hero</c> 已有的数值包（<c>test_hero_base</c>）与受击盒尺寸 ——
+	/// 它不是一套新角色，只是同一套东西换了一个阵营。
 	/// 真正「假人该有多少血」要调的时候，换 <c>basePackageId</c> 指向一个专门的数值包即可（改数据，不改这里）。
 	/// </para>
 	/// <para>
 	/// <b>为什么不给武器行</b>：假人只站着被打，拿枪反而会在准星方向空射（它没有输入源）。
 	/// 空武器行 = <c>WeaponStats</c> 全零，装配路径本来就允许（"没有武器的角色也合法"）。
+	/// 现在假人有<b>专属空技能包</b> + <c>ControlScheme.Script</c>，所以既不会被反推出武器
+	/// （<c>pistol_basic</c>），也不会被 AI 驱动移动/开火 —— 只挨打闪白。
 	/// </para>
 	/// </summary>
 	/// <exception cref="InvalidOperationException">内置内容集没有 <c>test_hero</c>（说明装配表被改坏了）。</exception>
@@ -643,6 +645,12 @@ public partial class TrainingRoomScene : Node3D
 			throw new InvalidOperationException("内容集里找不到测试人物的角色定义，假人无法复用它的受击盒尺寸。");
 		}
 
+		// 假人不带任何技能/武器：专属空技能包。Resolve() 会校验 SkillLoadout 外键，所以不能直接留空 id。
+		if (content.Loadouts.SlotOf(DummyVariantId) == SkillLoadoutRegistry.NoneSlot)
+		{
+			content.Loadouts.Register(new SkillLoadout(DummyVariantId));
+		}
+
 		content.Assemblies.RegisterVisualPack(
 			new CharacterVisualPack(DummyVisualPackId, string.Empty, 1f, 100, 0, DummyColorHex, string.Empty));
 		// 假人跟玩家共用同一套受击盒尺寸（同一行变体度量，不在这里另写数）。
@@ -651,9 +659,9 @@ public partial class TrainingRoomScene : Node3D
 			string.Concat("actor.", DummyVariantId),
 			ActorKind.Monster,
 			TeamId.Enemy,
-			ControlScheme.Ai,
+			ControlScheme.Script,
 			new StatPackageIds(hero.Variant.BasePackageId, growth: hero.Variant.GrowthPackageId),
-			hero.Variant.LoadoutId,
+			DummyVariantId,
 			heroVariantDefinition.HitRadius,
 			heroVariantDefinition.HitHeight,
 			heroVariantDefinition.VisualSlot));
@@ -670,7 +678,7 @@ public partial class TrainingRoomScene : Node3D
 			basePackageId: hero.Variant.BasePackageId,
 			growthPackageId: hero.Variant.GrowthPackageId,
 			equipmentPackageId: string.Empty,
-			loadoutId: hero.Variant.LoadoutId,
+			loadoutId: DummyVariantId,
 			weaponRowId: string.Empty,
 			visualPackId: DummyVisualPackId,
 			cameraPackId: hero.Variant.CameraPackId,
@@ -902,7 +910,15 @@ public partial class TrainingRoomScene : Node3D
 			}
 
 			System.Numerics.Vector3 aim = targetTransform.Position - playerTransform.Position;
-			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(aim.X, aim.Y, aim.Z));
+			System.Numerics.Vector3 direction = aim;
+			if (direction.LengthSquared() > 1e-6f)
+			{
+				direction = System.Numerics.Vector3.Normalize(direction);
+			}
+			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(direction.X, direction.Y, direction.Z));
+			// 真实 ActorIntent 朝向由 CursorAimInputSource 用鼠标世界点覆盖内层源；headless 没有鼠标，
+			// 必须同时钉住外层瞄准源，否则子弹会朝默认方向飞空。
+			_character.ForceAimDirection(direction);
 			GD.Print("[HitFlashProbe] target=", target.Index,
 				" distance=", aim.Length().ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
 		}
@@ -919,6 +935,7 @@ public partial class TrainingRoomScene : Node3D
 			int damage = _character.Feedback?.DamageCount ?? 0;
 			bool ok = hits > 0 && damage > 0 && _hitFlashProbeMaxFlashViews > 0;
 			_character.StopSmokeFire();
+			_character.ForceAimDirection(null);
 			GD.Print("[HitFlashProbe] done hits=", hits, " damage=", damage,
 				" flashViews=", _hitFlashProbeMaxFlashViews, " ok=", ok);
 			_hitFlashProbeRequested = false;
@@ -2725,7 +2742,8 @@ public partial class TrainingRoomScene : Node3D
 		return found;
 	}
 
-	/// <summary>数本场景视图池（<c>Views</c> 根节点）下当前可见的角色视图节点数（幽灵节点 / 没分到视图都会让这个数不对）。</summary>
+	/// <summary>数本场景视图池（<c>Views</c> 根节点）下当前可见的角色视图节点数（幽灵节点 / 没分到视图都会让这个数不对）。
+	/// <c>Views</c> 根下除角色视图壳外还挂着纯表现节点（子弹销毁特效池），它不是角色，必须排除，否则计数恒多 1。</summary>
 	private int CountActorGuests()
 	{
 		Node3D? views = GetNodeOrNull<Node3D>("Views");
@@ -2736,7 +2754,7 @@ public partial class TrainingRoomScene : Node3D
 		int count = 0;
 		foreach (Node child in views.GetChildren())
 		{
-			if (child is Node3D node && node.Visible && node.GetChildCount() > 0)
+			if (child is Node3D node && node is not ProjectileDespawnFx && node.Visible && node.GetChildCount() > 0)
 			{
 				count++;
 			}

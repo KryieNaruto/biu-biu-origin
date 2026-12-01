@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v100  最后更新: 2026-12-01（**§56 伤害飘字（T81/T82）**：`DamageApplied` → 目标头顶 `Label3D` 飘字——黑描边；字号 = clamp(伤害/参考伤害, 50%, 1000%)；颜色按 `DamageType`（`None` 走留桩色）；暴击红色 ×1.5 + 程序化星芒图标；阻尼弹簧弹入 → 上飘 → 收缩淡出，带随机滚转与水平偏移。规则在零 Godot 的 `DamageNumberStyles.Resolve`，参数全在 `GameViewOptions`「伤害飘字」组；`--damage-number-probe` 实测 `spawned=6 fromDamage=2 crits=1 icons=1 outlined=6 maxScale=11.09 riseMax=1.20 shrank=True critStyle=True colors=4 live=0 ok=True`，A/B 摘订阅 → `fromDamage=0 ok=False`。build 0/0、test 735/735、守卫 errors=0）
+> 状态: v101  最后更新: 2026-12-01（**§14.12.5 灰盒回到「一人物一假人」（T88–T89）**：灰盒 `SpawnDummy` 不再刷 4 只怪，直接复用基类站桩假人；假人改为专属空技能包 + `ControlScheme.Script`，不再被反推武器、不被 AI 驱动移动/开火；自检 `actors=2/2 monsters=1/1`；顺带修 `CountActorGuests` 误数子弹销毁特效池与受击探针瞄准接缝（`ForceAimDirection` 合成世界点）。build 0/0、test 728/728、守卫 errors=0、两场景 `--hit-flash-probe` ok=True）
+> 上一版: v100  最后更新: 2026-12-01（**§56 伤害飘字（T81/T82）**：`DamageApplied` → 目标头顶 `Label3D` 飘字——黑描边；字号 = clamp(伤害/参考伤害, 50%, 1000%)；颜色按 `DamageType`（`None` 走留桩色）；暴击红色 ×1.5 + 程序化星芒图标；阻尼弹簧弹入 → 上飘 → 收缩淡出，带随机滚转与水平偏移。规则在零 Godot 的 `DamageNumberStyles.Resolve`，参数全在 `GameViewOptions`「伤害飘字」组；`--damage-number-probe` 实测 `spawned=6 fromDamage=2 crits=1 icons=1 outlined=6 maxScale=11.09 riseMax=1.20 shrank=True critStyle=True colors=4 live=0 ok=True`，A/B 摘订阅 → `fromDamage=0 ok=False`。build 0/0、test 735/735、守卫 errors=0）
 > 上一版: v99  最后更新: 2026-12-01（**§55.3 动画过渡（T85）**：状态切换改为交叉淡入 —— `AnimationPlayer.Play(clip, customBlend)`，时长 = `GameViewOptions.AnimBlendSeconds`（默认 0.12s，0 = 硬切，`.tres` 可覆盖）；`--anim-probe` 新增 `blend`/`blends` 断言，实测 `blend=0.12 blends=24 ok=True`，A/B 置 0 → `blend=0.00 blends=0 ok=False`。build 0/0、test 735/735、守卫 errors=0）
 > 上一版: v98  最后更新: 2026-12-01（**§55.5 动画端到端探针（T79）**：`--anim-probe` 现在同时断言「状态机在变」与「引擎片段真的被播」——移动阶段必须播到 `Run` 映射片段、开火阶段必须播到 `Attack` 映射片段；顺带修掉样式槽位取错（`View.Slot` 视图池租用号 ≠ `ViewAppearance.VisualSlotIndex` 外观包槽位），修前 `mapped=0`、修后 `players=1 clips=18 mapped=6 played=27 runClip=True attackClip=True ok=True`；A/B 清空 `AnimClips` → `mapped=0 played=0 ok=False`。build 0/0、test 728/728、守卫 errors=0）
 > 上一版: v97  最后更新: 2026-12-01（**§55 动画系统（T78）**：预设 `VisualPacks.AnimClips`（`state=clip`）→ 六状态机（`Idle/Walk/Run/Attack/Hurt/Dead`）→ `ActorAnimationDirector` 按外观包解析真实片段并播放；删除硬编码片段名，循环策略与走/跑阈值全部数据/资源化；构建期校验「映射片段必须存在于 glb」。build 0/0、test 729/729、校验 6733 项、守卫 errors=0）
@@ -2660,6 +2661,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-01 | v101 | **T88–T89 灰盒回到「一人物一假人」+ 假人受击效果** | 用户「改造当前灰盒。只保留一个人物，一个假人（带受击效果）」。① **场景**：`GreyboxArenaScene.SpawnDummy` 删掉 4 怪列表与落点，直接 `return base.SpawnDummy(content)`；`ExpectedActors` 5→2，自检 `monsters==4`→`==1`。② **假人真站桩**：`RegisterDummyVariant` 此前复用英雄技能包 + `ControlScheme.Ai`，`CharacterContentSet` 从技能包左键槽反推出 `pistol_basic`，AI 让它追玩家并开枪（实测 `dummyDrift=10.23m`、敌方子弹连发）；改为注册**专属空技能包** `SkillLoadout(DummyVariantId)`（`Resolve` 外键校验要求有行）+ `ControlScheme.Script`（`NullIntentSource`），定义与变体 loadout 同步，假人不再被推导出武器、不再受 AI 驱动，只保留受击闪白/击退。③ **两处假绿**：`CountActorGuests` 把 `Views` 根下的 `ProjectileDespawnFx` 池也当角色视图（恒多 1），按类型排除；`--hit-flash-probe` 只写 `ForceAimAndPrimary`，弹道优先读 `AimTarget.Point`（鼠标世界点）→ headless 永远打偏，`CursorAimInputSource.ForceAimDirection` 现在同时沿强制方向合成世界点并回调 `WorldPointChanged`，内外两层瞄准一致。**验证**：build 0/0、test **728/728**、守卫 errors=0；灰盒自检 `actors=2/2 monsters=1/1`；`GreyboxArena --hit-flash-probe` `hits=2 damage=2 flashViews=1 ok=True`、`TrainingRoom --hit-flash-probe` `hits=1 damage=1 flashViews=1 ok=True`。 | `scripts/host/debug/GreyboxArenaScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/view/CursorAimInputSource.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v100 | **T81/T82 伤害飘字：样式映射（纯逻辑）+ 弹性动画视图 + `--damage-number-probe`** | 用户「伤害飘字：黑描边 / 随伤害 50%~1000% / 随属性变色 / 暴击红色×1.5+图标 / 弹性上飘 / 随机旋转与偏移」。① **规则层**（零 Godot `Game.Core.Feedback.DamageNumberStyles`）：`clamp(伤害/参考伤害, 0.5, 10)`；`TypeColorsByDamageType[(int)Type]`，缺项或 `None` 走留桩色；暴击 = 档位×1.5（不二次夹）+ 暴击红 + `ShowCritIcon`。② **视图层** `DamageNumberLayer`：订阅 `DamageApplied`，锚点 = 目标 `Transform3 + Hurtbox.Height + 头顶偏移`；根 `Node3D` 负责朝向相机，子 `Label3D` 负责缩放——**刻意不用 `Label3D.Billboard`**（渲染期替换基向量会静默吃掉 `Scale`）。动画：0~55% 阻尼弹簧 `1-exp(-5u)cos(10u)`（过冲约 1.3），55%~70% 保持，70%~100% 收到 0.25 + alpha→0，全程 easeOutCubic 上飘；随机 ±8° 滚转与 ±0.18m 水平偏移。③ **参数** 全部进 `GameViewOptions`「伤害飘字」组（17 项）。④ **探针** `--damage-number-probe`：真实开火 + 4 条确定性预览（10 动能 / 20 能量 / 60 火焰 / 120 暴击），3s 读回 `spawned/fromDamage/crits/icons/outlined/maxScale/rollMax/offsetMax/riseMax/shrank/critStyle/colors/live`；实测 `ok=True`，A/B 临时摘订阅 → `fromDamage=0 ok=False`（exit 1）。build 0/0、test **735/735**、守卫 errors=0 |
 | 2026-12-01 | v99 | **T85 动画过渡：状态切换交叉淡入 + 探针断言** | 用户「尝试接入动画混合/过渡」。① `GameViewOptions.AnimBlendSeconds`（默认 0.12s，`Range 0..1`，`.tres` 可覆盖，0 = 硬切）；② `ActorAnimationDirector.PlayClip` 改为 `Play(clip, customBlend)`：首次播放不计入，从已有片段切到另一片段且 blend>0 时记一次 `BlendTransitionCount`，`LastBlendSeconds` 记录实际用量；③ `--anim-probe` 新增 `blend=` / `blends=` 字段并计入 `ok`。**验证**：`[AnimProbe] … played=26 blend=0.12 blends=24 runClip=True attackClip=True … ok=True`；**A/B**：`AnimBlendSecondsDefault` 置 0 → `blend=0.00 blends=0 ok=False`（片段仍播，只有混合消失）；build 0/0、test 735/735、守卫 errors=0。**如实登记**：只做交叉淡入；连续移动混合（AnimationTree BlendSpace1D）登记为 T86，未实现。 | `scripts/host/GameViewOptions.cs`、`scripts/host/view/ActorAnimationDirector.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v98 | **T79 动画端到端探针：`--anim-probe` 断言引擎片段真的被播 + 修样式槽位取错** | ① `ActorAnimationDirector` 新增 `HasPlayerOf/ClipCountOf/ResolvedClipOf`；② `--anim-probe` 分两阶段：前 0.75s 强制前进（期望 `Run` 映射片段）、之后强制开火（期望 `Attack` 映射片段），判据 `hasPlayer && clips>0 && mapped>=5 && played && statesOk && runClipSeen && attackClipSeen`；③ **修真实接线 bug**：片段映射原来用 `View.Slot`（视图池租用号）去 `TryGetStyle`，而外观注册表以 `ViewAppearance.VisualSlotIndex` 为键 → 永远 miss、`mapped=0`；改为读 `ViewAppearance.VisualSlotIndex` 并在外观变化时使缓存失效。**验证**：`[AnimProbe] players=1 clips=18 mapped=6 played=27 runClip=True attackClip=True clip=…|Idle_Atta idle=2 walk=2 run=2 attack=1 hurt=1 dead=0 player=Attack ok=True`（exit 0）；**A/B**：清空 `AnimClips` → `mapped=0 played=0 runClip=False ok=False` 而状态计数仍有值；build 0/0、test 728/728、守卫 errors=0。 | `scripts/host/view/ActorAnimationDirector.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -3688,6 +3690,43 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 所以箭头会跟着 AI 的瞄准方向转；不需要视图层再读一次瞄准方向。
 
 **边界**：训练房的 `test_dummy` 定义同样是 `ActorKind.Monster`，因此也显示为箭头（同为敌方占位，口径一致）。
+
+### 14.12.5 灰盒回到「一人物一假人」（2026-12-01 落地，T88–T89）
+
+**需求**（用户原话）：「改造当前灰盒。只保留一个人物，一个假人（带受击效果）」。
+
+**做法**：
+
+| 改动 | 位置 |
+|---|---|
+| `SpawnDummy` 不再刷怪：直接 `return base.SpawnDummy(content)`，删除 `MonsterVariantIds` / `MonsterSpots` | `GreyboxArenaScene` |
+| 自检结构计数随场景：`ExpectedActors=2`（玩家+假人）、`monsters==1`、日志模板 `monsters={n}/1` | `GreyboxArenaScene` |
+| 假人改为**专属空技能包** `SkillLoadout(DummyVariantId)` + `ControlScheme.Script`，定义与变体 loadout 同步 | `TrainingRoomScene.RegisterDummyVariant` |
+
+**假人此前并不站桩**：它复用英雄技能包（`test_hero_kit`）+ `ControlScheme.Ai`，`CharacterContentSet` 从技能包左键槽反推出
+`pistol_basic`，`AiIntentSource` 让它追玩家并开枪（实测 `dummyDrift=10.23m`、敌方子弹连发）。改后它不再被推导出武器、
+不再受 AI 驱动，只保留受击闪白/击退。空技能包是必须的：`CharacterAssemblySpec.Resolve` 会校验 `SkillLoadout` 外键。
+
+**两处「假绿」顺带修掉**：
+
+- `CountActorGuests` 把 `Views` 根下的子弹销毁特效池 `ProjectileDespawnFx` 也当角色视图（计数恒多 1）——
+  现在按类型排除；`Views` 根下的纯表现节点不是角色。
+- `--hit-flash-probe` 只写 `ForceAimAndPrimary`（`ActorIntent` 回退路径），而真实弹道优先读 `AimTarget.Point`（宿主每帧按鼠标世界点写入）；
+  headless 没有鼠标，子弹永远打偏。`CursorAimInputSource.ForceAimDirection` 现在同时沿强制方向合成世界点并回调 `WorldPointChanged`，
+  内外两层瞄准源一致（近战探针此前已踩过同一个坑）。
+
+**验证**：
+
+```
+[灰盒 自检] pieces=78/78 materialSpheres=9 lights=4 hero=True view=62 dummy=True dummyView=63 actors=2/2 monsters=1/1 camera=follow fxAnchors=4 hud=True arrowViews=2
+[HitFlashProbe] done hits=2 damage=2 flashViews=1 ok=True        # GreyboxArena
+[HitFlashProbe] done hits=1 damage=1 flashViews=1 ok=True        # TrainingRoom 回归
+```
+
+`dotnet build` 0 错 0 警；`dotnet test` 728/728；架构守卫 errors=0。
+
+**边界**：灰盒仍是 debug 场景（`--quit-after` 自检、探针判据以日志 `ok=True/False` 为准），不是正式关卡；怪物/AI 能力仍在，
+只是灰盒不再生成它们（新增关卡仍可复用 `ActorSpawnRequest`）。
 
 ## 15. 角色抽象（2026-11-05 落地）
 
