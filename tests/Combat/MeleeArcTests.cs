@@ -14,7 +14,7 @@ namespace BiuBiuOrigin.Tests.Combat;
 
 /// <summary>
 /// <b>近战扇形判定测试</b>：把 <see cref="MeleeArcSystem"/> 挂进真实 <see cref="World"/> + <see cref="SystemPipeline"/>，
-/// 从「武器契约 + <see cref="WeaponState"/> + <see cref="SkillState.MeleeCastPending"/>」一路量到
+/// 从「武器契约 + <see cref="WeaponState"/> 阶段窗口」一路量到
 /// <see cref="HitBuffer"/> 里真的出现了命中记录。
 /// <para>
 /// <b>为什么必须走完整管线而不是直接调私方法</b>：本任务修的就是「近战挥出去没有伤害」这条接线。
@@ -61,10 +61,9 @@ public sealed class MeleeArcTests
 		public bool HasStats(Entity entity) => true;
 	}
 
-	/// <summary>构造台架；阶段 / 待结算标志 / 死亡状态可配，用于覆盖各条跳过分支。</summary>
+	/// <summary>构造台架；阶段 / 死亡状态可配，用于覆盖各条跳过分支。</summary>
 	private static Rig BuildRig(
 		AttackPhase phase = AttackPhase.Active,
-		bool pending = true,
 		bool attackerDead = false,
 		bool frontDead = false)
 	{
@@ -107,7 +106,6 @@ public sealed class MeleeArcTests
 		{
 			LoadoutSlot = 0,
 			RequestedSlot = SkillSlot.PrimaryAttack,
-			MeleeCastPending = pending,
 		});
 		world.Set(attacker, new DeathState { IsDead = attackerDead });
 
@@ -187,26 +185,37 @@ public sealed class MeleeArcTests
 	}
 
 	[TestMethod]
-	public void PendingIsCleared_AfterSwing()
-	{
-		Rig rig = BuildRig();
-
-		rig.Step();
-
-		SkillState state = rig.World.Get<SkillState>(rig.Attacker);
-		Assert.IsFalse(state.MeleeCastPending, "挥击消费后必须清掉持久标志，否则下一次攻击会重复命中");
-	}
-
-	[TestMethod]
 	public void WindupPhase_ProducesNoHit()
 	{
-		Rig rig = BuildRig(phase: AttackPhase.Windup, pending: true);
+		Rig rig = BuildRig(phase: AttackPhase.Windup);
 
 		rig.Step();
 
 		Assert.AreEqual(0, rig.Hits.Count, "前摇阶段不应产生任何命中");
-		SkillState state = rig.World.Get<SkillState>(rig.Attacker);
-		Assert.IsFalse(state.MeleeCastPending, "判定窗口已过期的待结算标志必须被清理");
+	}
+
+	[TestMethod]
+	public void EnteringActiveWindow_AlwaysSwingsOnce_EvenWithoutAnyCastEvent()
+	{
+		// 复现「施放事件与判定窗口不同时发生」的真实时序：前摇未走完（Recovery）时窗口未开，
+		// 不依赖任何施放标志；进入 Active 的瞬间必须恰好结算一次。
+		Rig rig = BuildRig(phase: AttackPhase.Recovery);
+
+		rig.Step();
+		Assert.AreEqual(0, rig.Hits.Count, "判定窗口未打开（Recovery）不应命中");
+
+		WeaponState weapon = rig.World.Get<WeaponState>(rig.Attacker);
+		Assert.IsFalse(weapon.MeleeHitDone, "进入 Active 前 MeleeHitDone 应为 false");
+		weapon.Phase = AttackPhase.Active;
+		rig.World.Set(rig.Attacker, weapon);
+
+		rig.Step();
+		Assert.AreEqual(1, rig.Hits.Count, "进入 Active 窗口必须恰好结算一次（无需任何施放事件）");
+		WeaponState after = rig.World.Get<WeaponState>(rig.Attacker);
+		Assert.IsTrue(after.MeleeHitDone, "结算后 MeleeHitDone 必须置 true，防止同一窗口重复命中");
+
+		rig.Step();
+		Assert.AreEqual(1, rig.Hits.Count, "同一 Active 窗口内后续固定步不得重复命中");
 	}
 
 	[TestMethod]
@@ -229,13 +238,4 @@ public sealed class MeleeArcTests
 		Assert.AreEqual(0, rig.Hits.Count, "已死目标不应被近战再次命中");
 	}
 
-	[TestMethod]
-	public void NoPending_ProducesNoHit()
-	{
-		Rig rig = BuildRig(pending: false);
-
-		rig.Step();
-
-		Assert.AreEqual(0, rig.Hits.Count, "没有近战施放请求时不应出手");
-	}
 }
