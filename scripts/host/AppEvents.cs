@@ -20,57 +20,57 @@ namespace Game.Host;
 /// </summary>
 public sealed class AppEvents : HostEventSink, IDisposable
 {
-    private readonly Action? _dispatch;
+	private readonly Action? _dispatch;
 
-    /// <summary>构造。</summary>
-    /// <param name="bus">事件总线（派发目标；null → 自建）。</param>
-    /// <param name="dispatch">帧末派发回调（一般为空：由 <see cref="FixedFramePipeline"/> 的 dispatcher 统一驱动）。</param>
-    public AppEvents(EventBus? bus = null, Action? dispatch = null)
-    {
-        Bus = bus ?? new EventBus();
-        Queue = new HostEventQueue(Bus);
-        _dispatch = dispatch;
-    }
+	/// <summary>构造。</summary>
+	/// <param name="bus">事件总线（派发目标；null → 自建）。</param>
+	/// <param name="dispatch">帧末派发回调（一般为空：由 <see cref="FixedFramePipeline"/> 的 dispatcher 统一驱动）。</param>
+	public AppEvents(EventBus? bus = null, Action? dispatch = null)
+	{
+		Bus = bus ?? new EventBus();
+		Queue = new HostEventQueue(Bus);
+		_dispatch = dispatch;
+	}
 
-    /// <summary>事件总线。</summary>
-    public EventBus Bus { get; }
+	/// <summary>事件总线。</summary>
+	public EventBus Bus { get; }
 
-    /// <summary>帧末队列（宿主在派发阶段调用 <see cref="HostEventQueue.Dispatch"/>）。</summary>
-    public HostEventQueue Queue { get; }
+	/// <summary>帧末队列（宿主在派发阶段调用 <see cref="HostEventQueue.Dispatch"/>）。</summary>
+	public HostEventQueue Queue { get; }
 
-    /// <inheritdoc />
-    public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
-        int effectSlot, float hitStopMs, float shakeIntensity)
-        => Queue.Enqueue(new DamageApplied(source, target, amount, isCrit, type, default, 0L,
-            effectSlot, hitStopMs, shakeIntensity));
+	/// <inheritdoc />
+	public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
+		int effectSlot, float hitStopMs, float shakeIntensity)
+		=> Queue.Enqueue(new DamageApplied(source, target, amount, isCrit, type, default, 0L,
+			effectSlot, hitStopMs, shakeIntensity));
 
-    /// <inheritdoc />
-    public void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type)
-        => Queue.Enqueue(new HitEvent(source, target, x, y, z, type, default, 0L));
+	/// <inheritdoc />
+	public void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type)
+		=> Queue.Enqueue(new HitEvent(source, target, x, y, z, type, default, 0L));
 
-    /// <inheritdoc />
-    public void RaiseActorAttacked(ActorHandle source, SkillSlot slot)
-        => Queue.Enqueue(new ActorAttacked(source, slot, default, 0L));
+	/// <inheritdoc />
+	public void RaiseActorAttacked(ActorHandle source, SkillSlot slot)
+		=> Queue.Enqueue(new ActorAttacked(source, slot, default, 0L));
 
-    /// <inheritdoc />
-    public void RaiseActorKilled(ActorHandle victim, ActorHandle killer, DamageType type)
-        => Queue.Enqueue(new ActorKilled(victim, killer, type, default, 0L));
+	/// <inheritdoc />
+	public void RaiseActorKilled(ActorHandle victim, ActorHandle killer, DamageType type)
+		=> Queue.Enqueue(new ActorKilled(victim, killer, type, default, 0L));
 
-    /// <inheritdoc />
-    public void RaiseLifetimeExpired(ActorHandle entity)
-        => Queue.Enqueue(new LifetimeExpired(entity, default, 0L));
+	/// <inheritdoc />
+	public void RaiseLifetimeExpired(ActorHandle entity)
+		=> Queue.Enqueue(new LifetimeExpired(entity, default, 0L));
 
-    /// <inheritdoc />
-    public void RaiseEntityDestroyed(ActorHandle entity)
-        => Queue.Enqueue(new EntityDestroyed(entity, default, 0L));
+	/// <inheritdoc />
+	public void RaiseEntityDestroyed(ActorHandle entity)
+		=> Queue.Enqueue(new EntityDestroyed(entity, default, 0L));
 
-    /// <summary>代管传入的派发回调（宿主在派发阶段调用：<c>Queue.Dispatch(onDestroyed)</c>）。</summary>
-    public void Dispatch(Action<ActorHandle>? onDestroyed) => Queue.Dispatch(onDestroyed);
+	/// <summary>代管传入的派发回调（宿主在派发阶段调用：<c>Queue.Dispatch(onDestroyed)</c>）。</summary>
+	public void Dispatch(Action<ActorHandle>? onDestroyed) => Queue.Dispatch(onDestroyed);
 
-    /// <inheritdoc />
-    public void Dispose()
-    {
-        Bus.Clear();
-        _ = _dispatch;
-    }
+	/// <inheritdoc />
+	public void Dispose()
+	{
+		Bus.Clear();
+		_ = _dispatch;
+	}
 }

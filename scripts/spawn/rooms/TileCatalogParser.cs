@@ -17,285 +17,285 @@ namespace Game.Spawn.Rooms;
 /// <summary>把 <c>tile_catalog.json</c> 的文本解析成 <see cref="TileCatalog"/>。</summary>
 public static class TileCatalogParser
 {
-    /// <summary>解析 JSON 文本；永不抛异常（失败返回空表 + 告警）。</summary>
-    /// <param name="json">JSON 文本。</param>
-    /// <returns>解析产物；<see cref="TileCatalog.Rules"/> 可能为空。</returns>
-    public static TileCatalog Parse(string json)
-    {
-        var warnings = new List<string>();
+	/// <summary>解析 JSON 文本；永不抛异常（失败返回空表 + 告警）。</summary>
+	/// <param name="json">JSON 文本。</param>
+	/// <returns>解析产物；<see cref="TileCatalog.Rules"/> 可能为空。</returns>
+	public static TileCatalog Parse(string json)
+	{
+		var warnings = new List<string>();
 
-        if (string.IsNullOrWhiteSpace(json))
-        {
-            warnings.Add("tile_catalog 内容为空。");
-            return new TileCatalog { Warnings = warnings };
-        }
+		if (string.IsNullOrWhiteSpace(json))
+		{
+			warnings.Add("tile_catalog 内容为空。");
+			return new TileCatalog { Warnings = warnings };
+		}
 
-        JsonDocument doc;
-        try
-        {
-            doc = JsonDocument.Parse(json, new JsonDocumentOptions
-            {
-                AllowTrailingCommas = true,
-                CommentHandling = JsonCommentHandling.Skip,
-            });
-        }
-        catch (JsonException ex)
-        {
-            warnings.Add("tile_catalog JSON 语法错误：" + ex.Message);
-            return new TileCatalog { Warnings = warnings };
-        }
+		JsonDocument doc;
+		try
+		{
+			doc = JsonDocument.Parse(json, new JsonDocumentOptions
+			{
+				AllowTrailingCommas = true,
+				CommentHandling = JsonCommentHandling.Skip,
+			});
+		}
+		catch (JsonException ex)
+		{
+			warnings.Add("tile_catalog JSON 语法错误：" + ex.Message);
+			return new TileCatalog { Warnings = warnings };
+		}
 
-        using (doc)
-        {
-            JsonElement root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                warnings.Add("tile_catalog 根节点不是对象。");
-                return new TileCatalog { Warnings = warnings };
-            }
+		using (doc)
+		{
+			JsonElement root = doc.RootElement;
+			if (root.ValueKind != JsonValueKind.Object)
+			{
+				warnings.Add("tile_catalog 根节点不是对象。");
+				return new TileCatalog { Warnings = warnings };
+			}
 
-            int schemaVersion = ReadInt(root, "schemaVersion", 0);
-            if (schemaVersion != TileCatalog.SchemaVersionCurrent)
-            {
-                warnings.Add("tile_catalog schemaVersion="
-                    + schemaVersion.ToString(CultureInfo.InvariantCulture)
-                    + "，本程序支持 "
-                    + TileCatalog.SchemaVersionCurrent.ToString(CultureInfo.InvariantCulture) + "。");
-            }
+			int schemaVersion = ReadInt(root, "schemaVersion", 0);
+			if (schemaVersion != TileCatalog.SchemaVersionCurrent)
+			{
+				warnings.Add("tile_catalog schemaVersion="
+					+ schemaVersion.ToString(CultureInfo.InvariantCulture)
+					+ "，本程序支持 "
+					+ TileCatalog.SchemaVersionCurrent.ToString(CultureInfo.InvariantCulture) + "。");
+			}
 
-            var defaults = new TileCatalog();
-            float metersPerCell = ReadFloat(root, "metersPerCell", defaults.MetersPerCell);
-            float humanHeight = ReadFloat(root, "humanHeightMeters", defaults.HumanHeightMeters);
+			var defaults = new TileCatalog();
+			float metersPerCell = ReadFloat(root, "metersPerCell", defaults.MetersPerCell);
+			float humanHeight = ReadFloat(root, "humanHeightMeters", defaults.HumanHeightMeters);
 
-            ValidateScale(metersPerCell, humanHeight, warnings);
+			ValidateScale(metersPerCell, humanHeight, warnings);
 
-            var rules = new List<TileRule>();
-            if (root.TryGetProperty("rules", out JsonElement rulesElement) && rulesElement.ValueKind == JsonValueKind.Array)
-            {
-                int index = 0;
-                foreach (JsonElement item in rulesElement.EnumerateArray())
-                {
-                    TileRule? rule = ParseRule(item, index, warnings);
-                    if (rule is not null)
-                    {
-                        rules.Add(rule);
-                    }
-                    index++;
-                }
-            }
-            else
-            {
-                warnings.Add("tile_catalog 缺少 rules 数组。");
-            }
+			var rules = new List<TileRule>();
+			if (root.TryGetProperty("rules", out JsonElement rulesElement) && rulesElement.ValueKind == JsonValueKind.Array)
+			{
+				int index = 0;
+				foreach (JsonElement item in rulesElement.EnumerateArray())
+				{
+					TileRule? rule = ParseRule(item, index, warnings);
+					if (rule is not null)
+					{
+						rules.Add(rule);
+					}
+					index++;
+				}
+			}
+			else
+			{
+				warnings.Add("tile_catalog 缺少 rules 数组。");
+			}
 
-            return new TileCatalog
-            {
-                MetersPerCell = metersPerCell,
-                HumanHeightMeters = humanHeight,
-                Rules = rules,
-                Warnings = warnings,
-            };
-        }
-    }
+			return new TileCatalog
+			{
+				MetersPerCell = metersPerCell,
+				HumanHeightMeters = humanHeight,
+				Rules = rules,
+				Warnings = warnings,
+			};
+		}
+	}
 
-    private static void ValidateScale(float metersPerCell, float humanHeight, List<string> warnings)
-    {
-        if (!(metersPerCell > 0f))
-        {
-            warnings.Add("metersPerCell 必须 > 0，当前 "
-                + metersPerCell.ToString(CultureInfo.InvariantCulture) + "。");
-        }
-        if (!(humanHeight > 0f))
-        {
-            warnings.Add("humanHeightMeters 必须 > 0，当前 "
-                + humanHeight.ToString(CultureInfo.InvariantCulture) + "。");
-        }
-        if (!(metersPerCell > 0f) || !(humanHeight > 0f))
-        {
-            return;
-        }
+	private static void ValidateScale(float metersPerCell, float humanHeight, List<string> warnings)
+	{
+		if (!(metersPerCell > 0f))
+		{
+			warnings.Add("metersPerCell 必须 > 0，当前 "
+				+ metersPerCell.ToString(CultureInfo.InvariantCulture) + "。");
+		}
+		if (!(humanHeight > 0f))
+		{
+			warnings.Add("humanHeightMeters 必须 > 0，当前 "
+				+ humanHeight.ToString(CultureInfo.InvariantCulture) + "。");
+		}
+		if (!(metersPerCell > 0f) || !(humanHeight > 0f))
+		{
+			return;
+		}
 
-        // 无量纲指标落区间检查：这是「视觉是否和谐」的唯一可自动判定的口子。
-        float ratio = metersPerCell / humanHeight;
-        if (ratio < TileScaleBands.MinReasonable || ratio > TileScaleBands.MaxReasonable)
-        {
-            warnings.Add("一格 ≈ "
-                + ratio.ToString("0.0", CultureInfo.InvariantCulture)
-                + " 个人高，超出常用区间 ["
-                + TileScaleBands.MinReasonable.ToString("0.0", CultureInfo.InvariantCulture) + ", "
-                + TileScaleBands.MaxReasonable.ToString("0.0", CultureInfo.InvariantCulture)
-                + "]，地砖可能看不出是地砖。");
-        }
-    }
+		// 无量纲指标落区间检查：这是「视觉是否和谐」的唯一可自动判定的口子。
+		float ratio = metersPerCell / humanHeight;
+		if (ratio < TileScaleBands.MinReasonable || ratio > TileScaleBands.MaxReasonable)
+		{
+			warnings.Add("一格 ≈ "
+				+ ratio.ToString("0.0", CultureInfo.InvariantCulture)
+				+ " 个人高，超出常用区间 ["
+				+ TileScaleBands.MinReasonable.ToString("0.0", CultureInfo.InvariantCulture) + ", "
+				+ TileScaleBands.MaxReasonable.ToString("0.0", CultureInfo.InvariantCulture)
+				+ "]，地砖可能看不出是地砖。");
+		}
+	}
 
-    private static TileRule? ParseRule(JsonElement item, int index, List<string> warnings)
-    {
-        if (item.ValueKind != JsonValueKind.Object)
-        {
-            warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture) + "] 不是对象，已跳过。");
-            return null;
-        }
+	private static TileRule? ParseRule(JsonElement item, int index, List<string> warnings)
+	{
+		if (item.ValueKind != JsonValueKind.Object)
+		{
+			warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture) + "] 不是对象，已跳过。");
+			return null;
+		}
 
-        string kindName = ReadString(item, "cellKind", string.Empty);
-        if (!Enum.TryParse(kindName, ignoreCase: true, out DungeonCellKind kind))
-        {
-            warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
-                + "] 未知 cellKind=\"" + kindName + "\"（可用："
-                + string.Join("/", Enum.GetNames(typeof(DungeonCellKind))) + "），已跳过。");
-            return null;
-        }
+		string kindName = ReadString(item, "cellKind", string.Empty);
+		if (!Enum.TryParse(kindName, ignoreCase: true, out DungeonCellKind kind))
+		{
+			warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
+				+ "] 未知 cellKind=\"" + kindName + "\"（可用："
+				+ string.Join("/", Enum.GetNames(typeof(DungeonCellKind))) + "），已跳过。");
+			return null;
+		}
 
-        RoomCategory[] categories = ParseCategories(item, index, warnings);
+		RoomCategory[] categories = ParseCategories(item, index, warnings);
 
-        var models = new List<TileModelEntry>();
-        if (item.TryGetProperty("models", out JsonElement modelsElement) && modelsElement.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement m in modelsElement.EnumerateArray())
-            {
-                if (m.ValueKind == JsonValueKind.Object)
-                {
-                    models.Add(new TileModelEntry
-                    {
-                        Path = ReadString(m, "path", string.Empty),
-                        Weight = ReadInt(m, "weight", 1),
-                        Scale = ReadFloat(m, "scale", 1f),
-                        ColorRgba = ParseColor(m, kind, index, warnings),
-                        HeightRatio = ReadFloat(m, "height", TileStyleDefaults.HeightRatioFor(kind)),
-                        Sunken = ReadBool(m, "sunken", TileStyleDefaults.SunkenFor(kind)),
-                    });
-                }
-            }
-        }
-        if (models.Count == 0)
-        {
-            warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
-                + "]（" + kindName + "）没有 models，已跳过。");
-            return null;
-        }
+		var models = new List<TileModelEntry>();
+		if (item.TryGetProperty("models", out JsonElement modelsElement) && modelsElement.ValueKind == JsonValueKind.Array)
+		{
+			foreach (JsonElement m in modelsElement.EnumerateArray())
+			{
+				if (m.ValueKind == JsonValueKind.Object)
+				{
+					models.Add(new TileModelEntry
+					{
+						Path = ReadString(m, "path", string.Empty),
+						Weight = ReadInt(m, "weight", 1),
+						Scale = ReadFloat(m, "scale", 1f),
+						ColorRgba = ParseColor(m, kind, index, warnings),
+						HeightRatio = ReadFloat(m, "height", TileStyleDefaults.HeightRatioFor(kind)),
+						Sunken = ReadBool(m, "sunken", TileStyleDefaults.SunkenFor(kind)),
+					});
+				}
+			}
+		}
+		if (models.Count == 0)
+		{
+			warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
+				+ "]（" + kindName + "）没有 models，已跳过。");
+			return null;
+		}
 
-        (float scaleMin, float scaleMax) = ReadScaleRange(item);
-        if (scaleMin > scaleMax)
-        {
-            warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
-                + "] scaleRange 上下限颠倒，已交换。");
-            (scaleMin, scaleMax) = (scaleMax, scaleMin);
-        }
+		(float scaleMin, float scaleMax) = ReadScaleRange(item);
+		if (scaleMin > scaleMax)
+		{
+			warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
+				+ "] scaleRange 上下限颠倒，已交换。");
+			(scaleMin, scaleMax) = (scaleMax, scaleMin);
+		}
 
-        return new TileRule
-        {
-            CellKind = kind,
-            RoomCategories = categories,
-            Weight = ReadInt(item, "weight", 1),
-            Models = models.ToArray(),
-            ScaleMin = scaleMin,
-            ScaleMax = scaleMax,
-            Rotation = ParseRotation(ReadString(item, "rotationY", "free"), index, warnings),
-        };
-    }
+		return new TileRule
+		{
+			CellKind = kind,
+			RoomCategories = categories,
+			Weight = ReadInt(item, "weight", 1),
+			Models = models.ToArray(),
+			ScaleMin = scaleMin,
+			ScaleMax = scaleMax,
+			Rotation = ParseRotation(ReadString(item, "rotationY", "free"), index, warnings),
+		};
+	}
 
-    private static RoomCategory[] ParseCategories(JsonElement item, int index, List<string> warnings)
-    {
-        if (!item.TryGetProperty("roomCategories", out JsonElement arr) || arr.ValueKind != JsonValueKind.Array)
-        {
-            return Array.Empty<RoomCategory>();
-        }
+	private static RoomCategory[] ParseCategories(JsonElement item, int index, List<string> warnings)
+	{
+		if (!item.TryGetProperty("roomCategories", out JsonElement arr) || arr.ValueKind != JsonValueKind.Array)
+		{
+			return Array.Empty<RoomCategory>();
+		}
 
-        var list = new List<RoomCategory>();
-        foreach (JsonElement c in arr.EnumerateArray())
-        {
-            string name = c.GetString() ?? string.Empty;
-            if (Enum.TryParse(name, ignoreCase: true, out RoomCategory category))
-            {
-                list.Add(category);
-            }
-            else
-            {
-                warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
-                    + "] 未知房型 \"" + name + "\"，已忽略该项。");
-            }
-        }
-        return list.ToArray();
-    }
+		var list = new List<RoomCategory>();
+		foreach (JsonElement c in arr.EnumerateArray())
+		{
+			string name = c.GetString() ?? string.Empty;
+			if (Enum.TryParse(name, ignoreCase: true, out RoomCategory category))
+			{
+				list.Add(category);
+			}
+			else
+			{
+				warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
+					+ "] 未知房型 \"" + name + "\"，已忽略该项。");
+			}
+		}
+		return list.ToArray();
+	}
 
-    private static TileRotationMode ParseRotation(string text, int index, List<string> warnings)
-    {
-        if (string.IsNullOrEmpty(text) || string.Equals(text, "free", StringComparison.OrdinalIgnoreCase))
-        {
-            return TileRotationMode.Free;
-        }
-        if (string.Equals(text, "none", StringComparison.OrdinalIgnoreCase))
-        {
-            return TileRotationMode.None;
-        }
-        if (string.Equals(text, "step90", StringComparison.OrdinalIgnoreCase))
-        {
-            return TileRotationMode.Step90;
-        }
-        warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
-            + "] 未知 rotationY=\"" + text + "\"（可用 none/step90/free），已按 free 处理。");
-        return TileRotationMode.Free;
-    }
+	private static TileRotationMode ParseRotation(string text, int index, List<string> warnings)
+	{
+		if (string.IsNullOrEmpty(text) || string.Equals(text, "free", StringComparison.OrdinalIgnoreCase))
+		{
+			return TileRotationMode.Free;
+		}
+		if (string.Equals(text, "none", StringComparison.OrdinalIgnoreCase))
+		{
+			return TileRotationMode.None;
+		}
+		if (string.Equals(text, "step90", StringComparison.OrdinalIgnoreCase))
+		{
+			return TileRotationMode.Step90;
+		}
+		warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
+			+ "] 未知 rotationY=\"" + text + "\"（可用 none/step90/free），已按 free 处理。");
+		return TileRotationMode.Free;
+	}
 
-    private static (float Min, float Max) ReadScaleRange(JsonElement item)
-    {
-        if (item.TryGetProperty("scaleRange", out JsonElement arr)
-            && arr.ValueKind == JsonValueKind.Array
-            && arr.GetArrayLength() >= 2)
-        {
-            return (arr[0].GetSingle(), arr[1].GetSingle());
-        }
-        return (1f, 1f);
-    }
+	private static (float Min, float Max) ReadScaleRange(JsonElement item)
+	{
+		if (item.TryGetProperty("scaleRange", out JsonElement arr)
+			&& arr.ValueKind == JsonValueKind.Array
+			&& arr.GetArrayLength() >= 2)
+		{
+			return (arr[0].GetSingle(), arr[1].GetSingle());
+		}
+		return (1f, 1f);
+	}
 
-    /// <summary>
-    /// 读一个模型条目的白盒颜色；没写或写坏都退回按类型的默认色，**绝不抛异常**。
-    /// <para>接受 <c>#RRGGBB</c> / <c>#RRGGBBAA</c> / 不带 <c>#</c> 三种写法；6 位时 alpha 补 FF。</para>
-    /// </summary>
-    private static uint ParseColor(JsonElement model, DungeonCellKind kind, int index, List<string> warnings)
-    {
-        uint fallback = TileStyleDefaults.RgbaFor(kind);
-        if (!model.TryGetProperty("color", out JsonElement element) || element.ValueKind == JsonValueKind.Null)
-        {
-            return fallback;
-        }
+	/// <summary>
+	/// 读一个模型条目的白盒颜色；没写或写坏都退回按类型的默认色，**绝不抛异常**。
+	/// <para>接受 <c>#RRGGBB</c> / <c>#RRGGBBAA</c> / 不带 <c>#</c> 三种写法；6 位时 alpha 补 FF。</para>
+	/// </summary>
+	private static uint ParseColor(JsonElement model, DungeonCellKind kind, int index, List<string> warnings)
+	{
+		uint fallback = TileStyleDefaults.RgbaFor(kind);
+		if (!model.TryGetProperty("color", out JsonElement element) || element.ValueKind == JsonValueKind.Null)
+		{
+			return fallback;
+		}
 
-        string raw = element.ValueKind == JsonValueKind.String ? element.GetString() ?? string.Empty : string.Empty;
-        string hex = raw.StartsWith("#", StringComparison.Ordinal) ? raw.Substring(1) : raw;
-        if (hex.Length == 6)
-        {
-            hex += "FF";
-        }
-        if (hex.Length == 8
-            && uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint rgba))
-        {
-            return rgba;
-        }
+		string raw = element.ValueKind == JsonValueKind.String ? element.GetString() ?? string.Empty : string.Empty;
+		string hex = raw.StartsWith("#", StringComparison.Ordinal) ? raw.Substring(1) : raw;
+		if (hex.Length == 6)
+		{
+			hex += "FF";
+		}
+		if (hex.Length == 8
+			&& uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint rgba))
+		{
+			return rgba;
+		}
 
-        warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
-            + "]（" + kind + "）color=\"" + raw + "\" 不是合法十六进制颜色，已用按类型的默认色。");
-        return fallback;
-    }
+		warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
+			+ "]（" + kind + "）color=\"" + raw + "\" 不是合法十六进制颜色，已用按类型的默认色。");
+		return fallback;
+	}
 
-    private static bool ReadBool(JsonElement e, string name, bool fallback)
-        => e.TryGetProperty(name, out JsonElement v)
-            && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False)
-            ? v.GetBoolean()
-            : fallback;
+	private static bool ReadBool(JsonElement e, string name, bool fallback)
+		=> e.TryGetProperty(name, out JsonElement v)
+			&& (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False)
+			? v.GetBoolean()
+			: fallback;
 
-    private static string ReadString(JsonElement e, string name, string fallback)
-        => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString() ?? fallback
-            : fallback;
+	private static string ReadString(JsonElement e, string name, string fallback)
+		=> e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String
+			? v.GetString() ?? fallback
+			: fallback;
 
-    private static int ReadInt(JsonElement e, string name, int fallback)
-        => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int r)
-            ? r
-            : fallback;
+	private static int ReadInt(JsonElement e, string name, int fallback)
+		=> e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int r)
+			? r
+			: fallback;
 
-    private static float ReadFloat(JsonElement e, string name, float fallback)
-        => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.Number && v.TryGetSingle(out float r)
-            ? r
-            : fallback;
+	private static float ReadFloat(JsonElement e, string name, float fallback)
+		=> e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.Number && v.TryGetSingle(out float r)
+			? r
+			: fallback;
 }
 
 /// <summary>
@@ -308,9 +308,9 @@ public static class TileCatalogParser
 /// </summary>
 public static class TileScaleBands
 {
-    /// <summary>区间下限。</summary>
-    public const float MinReasonable = 2f; // arch-ok: 视觉区间判据（无量纲），非玩法数值
+	/// <summary>区间下限。</summary>
+	public const float MinReasonable = 2f; // arch-ok: 视觉区间判据（无量纲），非玩法数值
 
-    /// <summary>区间上限。</summary>
-    public const float MaxReasonable = 3.5f; // arch-ok: 视觉区间判据（无量纲），非玩法数值
+	/// <summary>区间上限。</summary>
+	public const float MaxReasonable = 3.5f; // arch-ok: 视觉区间判据（无量纲），非玩法数值
 }

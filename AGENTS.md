@@ -168,6 +168,7 @@ biu-biu-origin/
 | MSVC | Visual Studio 18 Community；`cl.exe` **不在 PATH**，构建前必须先调 `vcvars64.bat` |
 | Python | 系统版**无** openpyxl；请使用 DSH 自带 `python.exe`（自带 openpyxl 3.1.5 / XlsxWriter 3.2.9） |
 | Shell | PowerShell **5.1**（脚本禁用 PS7 专有语法：`??`、三元 `?:`、`-Parallel`） |
+| C# 缩进 | **Tab（宽 4）**，由根目录 `.editorconfig` 的 `[*.cs] indent_style = tab` 锁定；Godot 编辑器默认 `convert_indent_on_save=true` 会把 .cs 重排成 tab —— 与仓库标准一致，不要再把整文件改回空格 |
 
 > 引擎升级 = 改本表 + 改 `ARCHITECTURE.md` §9 + 变更日志一行。
 

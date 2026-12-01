@@ -12,22 +12,22 @@ namespace Game.Core;
 /// </summary>
 public enum StatLayer : byte
 {
-    /// <summary>基础层：来自 <c>CharacterDef.Base</c>。夺舍替换的就是这一层。</summary>
-    Base = 0,
+	/// <summary>基础层：来自 <c>CharacterDef.Base</c>。夺舍替换的就是这一层。</summary>
+	Base = 0,
 
-    /// <summary>成长层：等级、升级选择、永久词条。夺舍时**保留**（玩家的成长永远是玩家的）。</summary>
-    Growth = 1,
+	/// <summary>成长层：等级、升级选择、永久词条。夺舍时**保留**（玩家的成长永远是玩家的）。</summary>
+	Growth = 1,
 
-    /// <summary>装备层：武器/护甲/饰品/遗物合成后的一个包。夺舍时**保留**。</summary>
-    Equipment = 2,
+	/// <summary>装备层：武器/护甲/饰品/遗物合成后的一个包。夺舍时**保留**。</summary>
+	Equipment = 2,
 
-    /// <summary>增益层：可叠加的 buff 栈。夺舍时按 <c>BuffDef.KeepOnPossess</c> 决定。</summary>
-    Buff = 3,
+	/// <summary>增益层：可叠加的 buff 栈。夺舍时按 <c>BuffDef.KeepOnPossess</c> 决定。</summary>
+	Buff = 3,
 
-    /// <summary>临时层：限时技能修饰、场景效果。夺舍时**保留**。</summary>
-    Temporary = 4,
+	/// <summary>临时层：限时技能修饰、场景效果。夺舍时**保留**。</summary>
+	Temporary = 4,
 
-    // 新层只能追加在 Temporary 之后（5、6…），禁止插入中间 —— 会让既有公式与存档错位。
+	// 新层只能追加在 Temporary 之后（5、6…），禁止插入中间 —— 会让既有公式与存档错位。
 }
 
 /// <summary>
@@ -38,9 +38,9 @@ public enum StatLayer : byte
 /// </summary>
 public readonly record struct StatLayerId(StatLayer Layer, string SlotId = "")
 {
-    /// <summary>基础层的固定标识（无槽位）。</summary>
-    public static readonly StatLayerId BaseLayer = new(StatLayer.Base, "");
+	/// <summary>基础层的固定标识（无槽位）。</summary>
+	public static readonly StatLayerId BaseLayer = new(StatLayer.Base, "");
 
-    /// <summary>是否基础层。基础层恒为 1 个，槽位语义对它没有意义。</summary>
-    public bool IsBase => Layer == StatLayer.Base;
+	/// <summary>是否基础层。基础层恒为 1 个，槽位语义对它没有意义。</summary>
+	public bool IsBase => Layer == StatLayer.Base;
 }

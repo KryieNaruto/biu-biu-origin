@@ -29,26 +29,26 @@ namespace Game.Combat;
 /// </summary>
 public struct MuzzleLaunch
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>枪口在**朝向坐标系**里的偏移（米）：+Z 前 / +X 右 / +Y 上。零向量 = 枪口就是实体原点。</summary>
-    public NVector3 Offset;
+	/// <summary>枪口在**朝向坐标系**里的偏移（米）：+Z 前 / +X 右 / +Y 上。零向量 = 枪口就是实体原点。</summary>
+	public NVector3 Offset;
 
-    /// <summary>枪口朝向偏移（四元数；<see cref="NQuaternion.Identity"/> = 与实体朝向一致，斜置枪管用）。</summary>
-    public NQuaternion RotationOffset;
+	/// <summary>枪口朝向偏移（四元数；<see cref="NQuaternion.Identity"/> = 与实体朝向一致，斜置枪管用）。</summary>
+	public NQuaternion RotationOffset;
 
-    /// <summary>散布**全角**（度；0 = 完全精准；开火时在 ±一半 内均匀取样）。</summary>
-    public float SpreadDegrees;
+	/// <summary>散布**全角**（度；0 = 完全精准；开火时在 ±一半 内均匀取样）。</summary>
+	public float SpreadDegrees;
 
-    /// <summary>单次发射的弹数（1 = 单发，&gt;1 = 霰弹）。**不允许用 0 表示"不发射"**：不发射 = 没有 <c>Firers</c> 能力位。</summary>
-    public int ProjectileCount;
+	/// <summary>单次发射的弹数（1 = 单发，&gt;1 = 霰弹）。**不允许用 0 表示"不发射"**：不发射 = 没有 <c>Firers</c> 能力位。</summary>
+	public int ProjectileCount;
 
-    /// <summary>后坐力（米；施给发射者，具体位移由移动系统按质量换算；0 = 无）。</summary>
-    public float Recoil;
+	/// <summary>后坐力（米；施给发射者，具体位移由移动系统按质量换算；0 = 无）。</summary>
+	public float Recoil;
 
-    /// <summary>本次发射的随机种子（开火瞬间取一次；回放靠它复现散布）。</summary>
-    public uint SpreadSeed;
+	/// <summary>本次发射的随机种子（开火瞬间取一次；回放靠它复现散布）。</summary>
+	public uint SpreadSeed;
 }
 
 /// <summary>
@@ -67,81 +67,81 @@ public struct MuzzleLaunch
 /// </summary>
 public struct ProjectileMotion
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>运动模式（Straight / Homing / Falling / Wave / Boomerang / Orbit / Spiral / Anchor）。</summary>
-    public ProjectileMotionKind Mode;
+	/// <summary>运动模式（Straight / Homing / Falling / Wave / Boomerang / Orbit / Spiral / Anchor）。</summary>
+	public ProjectileMotionKind Mode;
 
-    /// <summary>发射瞬间的基准速率（米/秒）。所有模式围着它做加减。</summary>
-    public float BaseSpeed;
+	/// <summary>发射瞬间的基准速率（米/秒）。所有模式围着它做加减。</summary>
+	public float BaseSpeed;
 
-    /// <summary>射程上限（米；&lt;= 0 = 只看寿命、不看射程）。</summary>
-    public float RangeMeters;
+	/// <summary>射程上限（米；&lt;= 0 = 只看寿命、不看射程）。</summary>
+	public float RangeMeters;
 
-    /// <summary>已飞距离（米；由推进系统累加）。</summary>
-    public float Traveled;
+	/// <summary>已飞距离（米；由推进系统累加）。</summary>
+	public float Traveled;
 
-    /// <summary>重力加速度大小（米/秒²；仅 <see cref="ProjectileMotionKind.Falling"/> 使用，方向固定 -Y）。</summary>
-    public float Gravity;
+	/// <summary>重力加速度大小（米/秒²；仅 <see cref="ProjectileMotionKind.Falling"/> 使用，方向固定 -Y）。</summary>
+	public float Gravity;
 
-    /// <summary>追踪转向速率（度/秒；仅 <see cref="ProjectileMotionKind.Homing"/> 使用；0 = 不追踪）。</summary>
-    public float HomingTurnDegrees;
+	/// <summary>追踪转向速率（度/秒；仅 <see cref="ProjectileMotionKind.Homing"/> 使用；0 = 不追踪）。</summary>
+	public float HomingTurnDegrees;
 
-    /// <summary>发射瞬间的朝向（单位向量；Wave / Orbit / Spiral / Boomerang 的「原始轴」）。</summary>
-    public NVector3 LaunchDirection;
+	/// <summary>发射瞬间的朝向（单位向量；Wave / Orbit / Spiral / Boomerang 的「原始轴」）。</summary>
+	public NVector3 LaunchDirection;
 
-    /// <summary>已飞行时长（秒；Wave / Spiral 的相位、Anchor 的淡出用它）。</summary>
-    public float Age;
+	/// <summary>已飞行时长（秒；Wave / Spiral 的相位、Anchor 的淡出用它）。</summary>
+	public float Age;
 
-    /// <summary>剩余穿透次数（命中系统消费后递减；<see cref="Infinite"/> = 无限）。</summary>
-    public int PierceLeft;
+	/// <summary>剩余穿透次数（命中系统消费后递减；<see cref="Infinite"/> = 无限）。</summary>
+	public int PierceLeft;
 
-    /// <summary>
-    /// 最近一次命中的目标（槽位号 + 世代号）。
-    /// <para>
-    /// <b>为什么需要</b>：命中判定逐帧做几何求交，子弹打中目标后会与它重叠若干帧。
-    /// 没有去重时穿透子弹会把同一个目标反复打（实测 Pierce=3 累计 35 次），
-    /// 而「穿透」的正确语义是**打穿不同目标**。
-    /// </para>
-    /// <para>
-    /// 只记"最近一个"就够：子弹沿轨迹前进，同一目标的重叠一定发生在连续帧里；
-    /// 一旦打到别的目标，说明已经穿过去了，不再回头。这样布局固定、零分配，
-    /// 不必在组件里塞一张会撑爆 chunk 的表（ECS 组件必须非托管且定长）。
-    /// </para>
-    /// <para>
-    /// ★ <b>必须显式初始化</b>（<see cref="ContentSpawner"/> / <see cref="Game.Skill.FireProjectileSkill"/>
-    /// 两处铸造点都写 <c>LastHitTarget = Entity.None</c>）：ECS 组件的隐式默认值是
-    /// <c>default(Entity)</c>，其 <c>Index == 0</c> 与"真实实体 0 号槽"无法区分，
-    /// 会让"从没打过"被判成"打过 0 号目标"（红线 15 的同一形状）。
-    /// </para>
-    /// </summary>
-    public Entity LastHitTarget;
+	/// <summary>
+	/// 最近一次命中的目标（槽位号 + 世代号）。
+	/// <para>
+	/// <b>为什么需要</b>：命中判定逐帧做几何求交，子弹打中目标后会与它重叠若干帧。
+	/// 没有去重时穿透子弹会把同一个目标反复打（实测 Pierce=3 累计 35 次），
+	/// 而「穿透」的正确语义是**打穿不同目标**。
+	/// </para>
+	/// <para>
+	/// 只记"最近一个"就够：子弹沿轨迹前进，同一目标的重叠一定发生在连续帧里；
+	/// 一旦打到别的目标，说明已经穿过去了，不再回头。这样布局固定、零分配，
+	/// 不必在组件里塞一张会撑爆 chunk 的表（ECS 组件必须非托管且定长）。
+	/// </para>
+	/// <para>
+	/// ★ <b>必须显式初始化</b>（<see cref="ContentSpawner"/> / <see cref="Game.Skill.FireProjectileSkill"/>
+	/// 两处铸造点都写 <c>LastHitTarget = Entity.None</c>）：ECS 组件的隐式默认值是
+	/// <c>default(Entity)</c>，其 <c>Index == 0</c> 与"真实实体 0 号槽"无法区分，
+	/// 会让"从没打过"被判成"打过 0 号目标"（红线 15 的同一形状）。
+	/// </para>
+	/// </summary>
+	public Entity LastHitTarget;
 
-    /// <summary>
-    /// 穿透配额是否已经用完。
-    /// <para>
-    /// <b>为什么单独用一个 bool，而不是让 <see cref="PierceLeft"/> 取负数表示"用完了"</b>：
-    /// 这是红线 15 的正面解法。<c>PierceLeft == 0</c> 有**两种完全不同的含义**——
-    /// ① 配了 0 穿透（"命中即消耗"，这是合法且最常见的值，必须允许打一次）；
-    /// ② 配了 N&gt;0、已命中 N 次后减到 0（真正用完了，必须禁止再打）。
-    /// 让同一个整数同时承担两义，就是本轮判据连错三次的根源。
-    /// 现在"用完了"这件事由这个 bool 诚实、单独地表达，<see cref="PierceLeft"/> 只管计数。
-    /// </para>
-    /// </summary>
-    public bool PierceSpent;
+	/// <summary>
+	/// 穿透配额是否已经用完。
+	/// <para>
+	/// <b>为什么单独用一个 bool，而不是让 <see cref="PierceLeft"/> 取负数表示"用完了"</b>：
+	/// 这是红线 15 的正面解法。<c>PierceLeft == 0</c> 有**两种完全不同的含义**——
+	/// ① 配了 0 穿透（"命中即消耗"，这是合法且最常见的值，必须允许打一次）；
+	/// ② 配了 N&gt;0、已命中 N 次后减到 0（真正用完了，必须禁止再打）。
+	/// 让同一个整数同时承担两义，就是本轮判据连错三次的根源。
+	/// 现在"用完了"这件事由这个 bool 诚实、单独地表达，<see cref="PierceLeft"/> 只管计数。
+	/// </para>
+	/// </summary>
+	public bool PierceSpent;
 
-    /// <summary>剩余弹跳次数（<see cref="Infinite"/> = 无限）。</summary>
-    public int BounceLeft;
+	/// <summary>剩余弹跳次数（<see cref="Infinite"/> = 无限）。</summary>
+	public int BounceLeft;
 
-    /// <summary>熔炉链深度（顶层 0；子弹再射子弹 +1，防无限递归）。</summary>
-    public int ChainDepth;
+	/// <summary>熔炉链深度（顶层 0；子弹再射子弹 +1，防无限递归）。</summary>
+	public int ChainDepth;
 
-    /// <summary>
-    /// 「无限」哨兵（穿透 / 弹跳共用）。**不能用 0**：0 是合法且最常见的取值（命中即消耗）。
-    /// </summary>
-    public const int Infinite = -1;
+	/// <summary>
+	/// 「无限」哨兵（穿透 / 弹跳共用）。**不能用 0**：0 是合法且最常见的取值（命中即消耗）。
+	/// </summary>
+	public const int Infinite = -1;
 
-    /// <summary>「本算子的形态」是否已经到了必须销毁的程度（用于数据自检；运行期以推进系统的判据为准）。</summary>
-    public bool IsExhausted => RangeMeters > 0f && Traveled >= RangeMeters;
+	/// <summary>「本算子的形态」是否已经到了必须销毁的程度（用于数据自检；运行期以推进系统的判据为准）。</summary>
+	public bool IsExhausted => RangeMeters > 0f && Traveled >= RangeMeters;
 }

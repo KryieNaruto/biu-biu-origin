@@ -16,85 +16,85 @@ namespace BiuBiuOrigin.Tests.Combat;
 /// </summary>
 internal sealed class StubWeaponContracts : IWeaponContractSource
 {
-    private readonly ContentIndex _index;
+	private readonly ContentIndex _index;
 
-    private StubWeaponContracts(ContentIndex index) => _index = index;
+	private StubWeaponContracts(ContentIndex index) => _index = index;
 
-    /// <summary>真实的 combat 内容索引 + 真实的两表关联（用真契约、真关联跑端到端用例）。</summary>
-    public static StubWeaponContracts WithRealContent()
-    {
-        CombatContentTable table = CombatContentTable.Build();
-        return new StubWeaponContracts(table.Index);
-    }
+	/// <summary>真实的 combat 内容索引 + 真实的两表关联（用真契约、真关联跑端到端用例）。</summary>
+	public static StubWeaponContracts WithRealContent()
+	{
+		CombatContentTable table = CombatContentTable.Build();
+		return new StubWeaponContracts(table.Index);
+	}
 
-    /// <summary>
-    /// 带「characters 武器行 → combat 武器行」关联表的实现 —— 与宿主 <c>CharacterSession</c> 用的是同一条路径。
-    /// <para>
-    /// 两张武器表零重叠，所以端到端用例必须走这条两级查找，否则 <c>pistol_basic</c> 永远查不到。
-    /// </para>
-    /// </summary>
-    public static StubWeaponContracts WithRealContentAndCharacterLinks(
-        System.Collections.Generic.IReadOnlyDictionary<string, string> links)
-    {
-        CombatContentTable table = CombatContentTable.Build();
-        return new StubWeaponContracts(table.Index, links);
-    }
+	/// <summary>
+	/// 带「characters 武器行 → combat 武器行」关联表的实现 —— 与宿主 <c>CharacterSession</c> 用的是同一条路径。
+	/// <para>
+	/// 两张武器表零重叠，所以端到端用例必须走这条两级查找，否则 <c>pistol_basic</c> 永远查不到。
+	/// </para>
+	/// </summary>
+	public static StubWeaponContracts WithRealContentAndCharacterLinks(
+		System.Collections.Generic.IReadOnlyDictionary<string, string> links)
+	{
+		CombatContentTable table = CombatContentTable.Build();
+		return new StubWeaponContracts(table.Index, links);
+	}
 
-    private readonly System.Collections.Generic.IReadOnlyDictionary<string, string>? _links;
+	private readonly System.Collections.Generic.IReadOnlyDictionary<string, string>? _links;
 
-    private StubWeaponContracts(
-        ContentIndex index,
-        System.Collections.Generic.IReadOnlyDictionary<string, string>? links = null)
-    {
-        _index = index;
-        _links = links;
-    }
+	private StubWeaponContracts(
+		ContentIndex index,
+		System.Collections.Generic.IReadOnlyDictionary<string, string>? links = null)
+	{
+		_index = index;
+		_links = links;
+	}
 
-    /// <summary>刻意返回 null 的实现（用于验"没有契约 ⇒ 明确失败"）。</summary>
-    public static StubWeaponContracts Empty() => new StubWeaponContracts(new ContentIndex { Name = "empty" });
+	/// <summary>刻意返回 null 的实现（用于验"没有契约 ⇒ 明确失败"）。</summary>
+	public static StubWeaponContracts Empty() => new StubWeaponContracts(new ContentIndex { Name = "empty" });
 
-    /// <inheritdoc />
-    public ContentIndex Index => _index;
+	/// <inheritdoc />
+	public ContentIndex Index => _index;
 
-    /// <inheritdoc />
-    public bool TryResolve(int contractSlot, out WeaponContract? contract)
-    {
-        contract = contractSlot >= 0 ? _index.GetWeapon(contractSlot) : null;
-        return contract is not null;
-    }
+	/// <inheritdoc />
+	public bool TryResolve(int contractSlot, out WeaponContract? contract)
+	{
+		contract = contractSlot >= 0 ? _index.GetWeapon(contractSlot) : null;
+		return contract is not null;
+	}
 
-    /// <inheritdoc />
-    public bool TryResolveByDefId(string weaponDefId, out WeaponContract? contract)
-    {
-        contract = null;
-        if (string.IsNullOrEmpty(weaponDefId))
-        {
-            return false;
-        }
+	/// <inheritdoc />
+	public bool TryResolveByDefId(string weaponDefId, out WeaponContract? contract)
+	{
+		contract = null;
+		if (string.IsNullOrEmpty(weaponDefId))
+		{
+			return false;
+		}
 
-        // ① 直接按 combat 行 id 查；② 查不到再经 CombatWeaponId 关联跳一次（与宿主同一条逻辑）。
-        if (TryLookup(weaponDefId, out contract))
-        {
-            return true;
-        }
-        if (_links is not null
-            && _links.TryGetValue(weaponDefId, out string? combatId)
-            && TryLookup(combatId, out contract))
-        {
-            return true;
-        }
-        return false;
-    }
+		// ① 直接按 combat 行 id 查；② 查不到再经 CombatWeaponId 关联跳一次（与宿主同一条逻辑）。
+		if (TryLookup(weaponDefId, out contract))
+		{
+			return true;
+		}
+		if (_links is not null
+			&& _links.TryGetValue(weaponDefId, out string? combatId)
+			&& TryLookup(combatId, out contract))
+		{
+			return true;
+		}
+		return false;
+	}
 
-    private bool TryLookup(string combatWeaponId, out WeaponContract? contract)
-    {
-        contract = null;
-        int slot = _index.WeaponSlotOf(combatWeaponId);
-        if (slot == ContentIndex.NoneSlot)
-        {
-            return false;
-        }
-        contract = _index.GetWeapon(slot);
-        return contract is not null;
-    }
+	private bool TryLookup(string combatWeaponId, out WeaponContract? contract)
+	{
+		contract = null;
+		int slot = _index.WeaponSlotOf(combatWeaponId);
+		if (slot == ContentIndex.NoneSlot)
+		{
+			return false;
+		}
+		contract = _index.GetWeapon(slot);
+		return contract is not null;
+	}
 }

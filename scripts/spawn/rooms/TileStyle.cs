@@ -12,15 +12,15 @@ namespace Game.Spawn.Rooms;
 /// </summary>
 public struct TileStyle
 {
-    /// <summary>该格所属实体（内核创建实体时写入；生成数据时保持 default）。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>该格所属实体（内核创建实体时写入；生成数据时保持 default）。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>白盒颜色 0xRRGGBBAA。</summary>
-    public uint ColorRgba;
+	/// <summary>白盒颜色 0xRRGGBBAA。</summary>
+	public uint ColorRgba;
 
-    /// <summary>方块高度（米，已按格边长换算）。</summary>
-    public float HeightMeters;
+	/// <summary>方块高度（米，已按格边长换算）。</summary>
+	public float HeightMeters;
 
-    /// <summary>true = 顶面贴 y=0（地面类压在 y=0 下方）；false = 底面贴 y=0。</summary>
-    public bool Sunken;
+	/// <summary>true = 顶面贴 y=0（地面类压在 y=0 下方）；false = 底面贴 y=0。</summary>
+	public bool Sunken;
 }

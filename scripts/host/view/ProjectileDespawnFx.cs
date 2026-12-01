@@ -24,136 +24,136 @@ namespace Game.Host.Presentation;
 /// </summary>
 public sealed partial class ProjectileDespawnFx : Node3D
 {
-    private readonly MeshInstance3D[] _nodes;
-    private readonly float[] _ages;
-    private readonly float _radius;
-    private readonly float _duration;
+	private readonly MeshInstance3D[] _nodes;
+	private readonly float[] _ages;
+	private readonly float _radius;
+	private readonly float _duration;
 
-    /// <summary>round-robin 抢占游标：池全忙时按顺序覆盖，避免总是抢同一个把其余饿死。</summary>
-    private int _roundRobin;
+	/// <summary>round-robin 抢占游标：池全忙时按顺序覆盖，避免总是抢同一个把其余饿死。</summary>
+	private int _roundRobin;
 
-    /// <summary>累计播放次数（headless 探针断言用）。</summary>
-    public int TotalPlayed { get; private set; }
+	/// <summary>累计播放次数（headless 探针断言用）。</summary>
+	public int TotalPlayed { get; private set; }
 
-    /// <summary>当前正在播放的实例数（诊断 / 探针断言用）。</summary>
-    public int ActiveCount { get; private set; }
+	/// <summary>当前正在播放的实例数（诊断 / 探针断言用）。</summary>
+	public int ActiveCount { get; private set; }
 
-    /// <summary>
-    /// 构造销毁特效节点（**尚未**加入场景树，由调用方 <c>AddChild</c>）。
-    /// <para>所有表现数值（半径 / 时长 / 池大小 / 颜色）都来自 <see cref="GameViewOptions"/>，本类不写死。</para>
-    /// </summary>
-    /// <param name="options">表现层参数（子弹销毁表现段）。</param>
-    public ProjectileDespawnFx(GameViewOptions options)
-    {
-        Name = "ProjectileDespawnFx";
+	/// <summary>
+	/// 构造销毁特效节点（**尚未**加入场景树，由调用方 <c>AddChild</c>）。
+	/// <para>所有表现数值（半径 / 时长 / 池大小 / 颜色）都来自 <see cref="GameViewOptions"/>，本类不写死。</para>
+	/// </summary>
+	/// <param name="options">表现层参数（子弹销毁表现段）。</param>
+	public ProjectileDespawnFx(GameViewOptions options)
+	{
+		Name = "ProjectileDespawnFx";
 
-        _radius = options.ProjectileDespawnFxRadius;
-        _duration = options.ProjectileDespawnFxDurationSeconds;
-        int poolSize = Math.Max(1, options.ProjectileDespawnFxPoolSize);
+		_radius = options.ProjectileDespawnFxRadius;
+		_duration = options.ProjectileDespawnFxDurationSeconds;
+		int poolSize = Math.Max(1, options.ProjectileDespawnFxPoolSize);
 
-        _nodes = new MeshInstance3D[poolSize];
-        _ages = new float[poolSize];
+		_nodes = new MeshInstance3D[poolSize];
+		_ages = new float[poolSize];
 
-        // 单位球：半径 1 / 高度 2 是球体的几何定义（缩小靠节点 Scale），
-        // 分段数只是网格精细度。它们都不是玩法数值。
-        SphereMesh sphere = new SphereMesh
-        {
-            Radius = 1f,        // arch-ok: 单位球几何参数（非玩法数值）
-            Height = 2f,        // arch-ok: 单位球几何参数（非玩法数值）
-            RadialSegments = 8, // arch-ok: 单位球细分参数（非玩法数值）
-            Rings = 4,          // arch-ok: 单位球细分参数（非玩法数值）
-        };
-        StandardMaterial3D material = new StandardMaterial3D
-        {
-            AlbedoColor = options.ProjectileDespawnFxColor,
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-        };
+		// 单位球：半径 1 / 高度 2 是球体的几何定义（缩小靠节点 Scale），
+		// 分段数只是网格精细度。它们都不是玩法数值。
+		SphereMesh sphere = new SphereMesh
+		{
+			Radius = 1f,        // arch-ok: 单位球几何参数（非玩法数值）
+			Height = 2f,        // arch-ok: 单位球几何参数（非玩法数值）
+			RadialSegments = 8, // arch-ok: 单位球细分参数（非玩法数值）
+			Rings = 4,          // arch-ok: 单位球细分参数（非玩法数值）
+		};
+		StandardMaterial3D material = new StandardMaterial3D
+		{
+			AlbedoColor = options.ProjectileDespawnFxColor,
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+		};
 
-        for (int i = 0; i < poolSize; i++)
-        {
-            MeshInstance3D node = new MeshInstance3D
-            {
-                Name = "DespawnFx" + i,
-                Mesh = sphere,
-                MaterialOverride = material,
-                Visible = false,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            };
-            AddChild(node);
-            _nodes[i] = node;
-        }
-    }
+		for (int i = 0; i < poolSize; i++)
+		{
+			MeshInstance3D node = new MeshInstance3D
+			{
+				Name = "DespawnFx" + i,
+				Mesh = sphere,
+				MaterialOverride = material,
+				Visible = false,
+				CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+			};
+			AddChild(node);
+			_nodes[i] = node;
+		}
+	}
 
-    /// <summary>
-    /// 在指定位置播放一次销毁特效。
-    /// </summary>
-    /// <param name="position">子弹销毁的权威位置（世界米）。</param>
-    /// <param name="rotation">子弹朝；球体对称，当前忽略，保留签名以便以后换成朝向型特效。</param>
-    public void Play(Vector3 position, Quaternion rotation)
-    {
-        _ = rotation;
-        if (_nodes.Length == 0)
-        {
-            return;
-        }
+	/// <summary>
+	/// 在指定位置播放一次销毁特效。
+	/// </summary>
+	/// <param name="position">子弹销毁的权威位置（世界米）。</param>
+	/// <param name="rotation">子弹朝；球体对称，当前忽略，保留签名以便以后换成朝向型特效。</param>
+	public void Play(Vector3 position, Quaternion rotation)
+	{
+		_ = rotation;
+		if (_nodes.Length == 0)
+		{
+			return;
+		}
 
-        int index = -1;
-        for (int i = 0; i < _nodes.Length; i++)
-        {
-            if (!_nodes[i].Visible)
-            {
-                index = i;
-                break;
-            }
-        }
+		int index = -1;
+		for (int i = 0; i < _nodes.Length; i++)
+		{
+			if (!_nodes[i].Visible)
+			{
+				index = i;
+				break;
+			}
+		}
 
-        if (index < 0)
-        {
-            // 池全忙：round-robin 抢占一个。被抢的实例从活跃计数里扣掉，下面再重新计一次。
-            index = _roundRobin % _nodes.Length;
-            _roundRobin = (index + 1) % _nodes.Length;
-            ActiveCount--;
-        }
+		if (index < 0)
+		{
+			// 池全忙：round-robin 抢占一个。被抢的实例从活跃计数里扣掉，下面再重新计一次。
+			index = _roundRobin % _nodes.Length;
+			_roundRobin = (index + 1) % _nodes.Length;
+			ActiveCount--;
+		}
 
-        MeshInstance3D node = _nodes[index];
-        node.Visible = true;
-        node.Scale = new Vector3(_radius, _radius, _radius);
-        node.GlobalPosition = position;
-        _ages[index] = 0f;
+		MeshInstance3D node = _nodes[index];
+		node.Visible = true;
+		node.Scale = new Vector3(_radius, _radius, _radius);
+		node.GlobalPosition = position;
+		_ages[index] = 0f;
 
-        ActiveCount++;
-        TotalPlayed++;
-    }
+		ActiveCount++;
+		TotalPlayed++;
+	}
 
-    /// <inheritdoc />
-    public override void _Process(double delta)
-    {
-        if (_nodes.Length == 0 || _duration <= 0f)
-        {
-            return;
-        }
+	/// <inheritdoc />
+	public override void _Process(double delta)
+	{
+		if (_nodes.Length == 0 || _duration <= 0f)
+		{
+			return;
+		}
 
-        float dt = (float)delta;
-        for (int i = 0; i < _nodes.Length; i++)
-        {
-            MeshInstance3D node = _nodes[i];
-            if (!node.Visible)
-            {
-                continue;
-            }
+		float dt = (float)delta;
+		for (int i = 0; i < _nodes.Length; i++)
+		{
+			MeshInstance3D node = _nodes[i];
+			if (!node.Visible)
+			{
+				continue;
+			}
 
-            _ages[i] += dt;
-            float t = _ages[i] / _duration;
-            if (t >= 1f)
-            {
-                node.Visible = false;
-                ActiveCount--;
-            }
-            else
-            {
-                float scale = _radius * (1f - t);
-                node.Scale = new Vector3(scale, scale, scale);
-            }
-        }
-    }
+			_ages[i] += dt;
+			float t = _ages[i] / _duration;
+			if (t >= 1f)
+			{
+				node.Visible = false;
+				ActiveCount--;
+			}
+			else
+			{
+				float scale = _radius * (1f - t);
+				node.Scale = new Vector3(scale, scale, scale);
+			}
+		}
+	}
 }

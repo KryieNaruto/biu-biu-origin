@@ -35,150 +35,150 @@ namespace Game.Actor;
 [UpdateAfter(typeof(MovementSystem))]
 public sealed class TileCollisionSystem : SystemBase, ISpanAction<Transform3, Velocity, Hurtbox>
 {
-    /// <summary>
-    /// 卡在墙里时向外找可走格的最大切比雪夫半径（格）。
-    /// <para>这是<b>容错搜索半径</b>（人物被击退/瞬移进了墙），不是玩法数值：24 格足以覆盖任何图。
-    /// </para>
-    /// </summary>
-    private const int StuckSearchRadius = 24; // arch-ok: 容错搜索半径（不是玩法数值）
+	/// <summary>
+	/// 卡在墙里时向外找可走格的最大切比雪夫半径（格）。
+	/// <para>这是<b>容错搜索半径</b>（人物被击退/瞬移进了墙），不是玩法数值：24 格足以覆盖任何图。
+	/// </para>
+	/// </summary>
+	private const int StuckSearchRadius = 24; // arch-ok: 容错搜索半径（不是玩法数值）
 
-    private readonly MapTileSpawnSystem _grid;
-    private readonly float _cellMeters;
+	private readonly MapTileSpawnSystem _grid;
+	private readonly float _cellMeters;
 
-    private Query _query = null!;
-    private float _deltaTime;
+	private Query _query = null!;
+	private float _deltaTime;
 
-    /// <summary>接口视图（自身）：避免 <c>in this</c> 把 class 装箱成只读副本。</summary>
-    private readonly ISpanAction<Transform3, Velocity, Hurtbox> _action;
+	/// <summary>接口视图（自身）：避免 <c>in this</c> 把 class 装箱成只读副本。</summary>
+	private readonly ISpanAction<Transform3, Velocity, Hurtbox> _action;
 
-    /// <summary>本帧被判定为撞墙并回滚/挪动的实体数（诊断用）。</summary>
-    public int BlockedCount { get; private set; }
+	/// <summary>本帧被判定为撞墙并回滚/挪动的实体数（诊断用）。</summary>
+	public int BlockedCount { get; private set; }
 
-    /// <summary>
-    /// 构造。
-    /// </summary>
-    /// <param name="grid">地图网格索引（提供「是否可走」与「最近可走格」查询）。</param>
-    /// <param name="cellMeters">每格边长（米）；必须为正数（非正/NaN 会让格坐标退化且不报错，在入口硬拦）。</param>
-    /// <exception cref="ArgumentNullException"><paramref name="grid"/> 为 null。</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="cellMeters"/> 非正或为 NaN。</exception>
-    public TileCollisionSystem(MapTileSpawnSystem grid, float cellMeters)
-    {
-        _grid = grid ?? throw new ArgumentNullException(nameof(grid));
-        if (cellMeters <= 0f || float.IsNaN(cellMeters))
-        {
-            throw new ArgumentOutOfRangeException(nameof(cellMeters), cellMeters, "格边长必须为正数。");
-        }
-        _cellMeters = cellMeters;
-        _action = this;
-    }
+	/// <summary>
+	/// 构造。
+	/// </summary>
+	/// <param name="grid">地图网格索引（提供「是否可走」与「最近可走格」查询）。</param>
+	/// <param name="cellMeters">每格边长（米）；必须为正数（非正/NaN 会让格坐标退化且不报错，在入口硬拦）。</param>
+	/// <exception cref="ArgumentNullException"><paramref name="grid"/> 为 null。</exception>
+	/// <exception cref="ArgumentOutOfRangeException"><paramref name="cellMeters"/> 非正或为 NaN。</exception>
+	public TileCollisionSystem(MapTileSpawnSystem grid, float cellMeters)
+	{
+		_grid = grid ?? throw new ArgumentNullException(nameof(grid));
+		if (cellMeters <= 0f || float.IsNaN(cellMeters))
+		{
+			throw new ArgumentOutOfRangeException(nameof(cellMeters), cellMeters, "格边长必须为正数。");
+		}
+		_cellMeters = cellMeters;
+		_action = this;
+	}
 
-    /// <inheritdoc />
-    public override string Name => "TileCollision";
+	/// <inheritdoc />
+	public override string Name => "TileCollision";
 
-    /// <inheritdoc />
-    protected override void OnInitialize()
-    {
-        _query = World.Query<Transform3, Velocity, Hurtbox>();
-    }
+	/// <inheritdoc />
+	protected override void OnInitialize()
+	{
+		_query = World.Query<Transform3, Velocity, Hurtbox>();
+	}
 
-    /// <inheritdoc />
-    protected override void OnExecute(float deltaTime)
-    {
-        // dt 由内核经 OnExecute 给，回调签名不带它 —— 存进字段供 span 循环读取（同 MovementSystem）。
-        _deltaTime = deltaTime;
-        BlockedCount = 0;
-        if (deltaTime <= 0f)
-        {
-            return;
-        }
-        _query.ForEach<Transform3, Velocity, Hurtbox>(in _action);
-    }
+	/// <inheritdoc />
+	protected override void OnExecute(float deltaTime)
+	{
+		// dt 由内核经 OnExecute 给，回调签名不带它 —— 存进字段供 span 循环读取（同 MovementSystem）。
+		_deltaTime = deltaTime;
+		BlockedCount = 0;
+		if (deltaTime <= 0f)
+		{
+			return;
+		}
+		_query.ForEach<Transform3, Velocity, Hurtbox>(in _action);
+	}
 
-    void ISpanAction<Transform3, Velocity, Hurtbox>.Execute(
-        Span<Transform3> transforms, Span<Velocity> velocities, Span<Hurtbox> hurtboxes, int count)
-    {
-        float dt = _deltaTime;
-        float cell = _cellMeters;
+	void ISpanAction<Transform3, Velocity, Hurtbox>.Execute(
+		Span<Transform3> transforms, Span<Velocity> velocities, Span<Hurtbox> hurtboxes, int count)
+	{
+		float dt = _deltaTime;
+		float cell = _cellMeters;
 
-        for (int i = 0; i < count; i++)
-        {
-            // 只有「能挨打」的实体参与阻挡。子弹同样带 Hurtbox，但没有 IncomingDamage ——
-            // 它必须能飞出枪口、飞出房间，不能被钉在原地（那是静默失效）。
-            Entity entity = hurtboxes[i].Owner;
-            if (!World.Has<IncomingDamage>(entity))
-            {
-                continue;
-            }
+		for (int i = 0; i < count; i++)
+		{
+			// 只有「能挨打」的实体参与阻挡。子弹同样带 Hurtbox，但没有 IncomingDamage ——
+			// 它必须能飞出枪口、飞出房间，不能被钉在原地（那是静默失效）。
+			Entity entity = hurtboxes[i].Owner;
+			if (!World.Has<IncomingDamage>(entity))
+			{
+				continue;
+			}
 
-            NVector3 pos = transforms[i].Position;
-            NVector3 vel = velocities[i].Linear;
+			NVector3 pos = transforms[i].Position;
+			NVector3 vel = velocities[i].Linear;
 
-            int cx = (int)MathF.Floor(pos.X / cell);
-            int cz = (int)MathF.Floor(pos.Z / cell);
-            if (_grid.IsWalkable(cx, cz))
-            {
-                // 当前就在可走格：本系统无事可做。阻挡是在「走进不可走格之后」才介入的，
-                // 不做事前预测，避免与 MovementSystem 的积分规则各说一套。
-                continue;
-            }
+			int cx = (int)MathF.Floor(pos.X / cell);
+			int cz = (int)MathF.Floor(pos.Z / cell);
+			if (_grid.IsWalkable(cx, cz))
+			{
+				// 当前就在可走格：本系统无事可做。阻挡是在「走进不可走格之后」才介入的，
+				// 不做事前预测，避免与 MovementSystem 的积分规则各说一套。
+				continue;
+			}
 
-            // MovementSystem 已把位置积分过，用速度反推移动前的位置（与积分公式互逆，零额外状态）。
-            float oldX = pos.X - (vel.X * dt);
-            float oldZ = pos.Z - (vel.Z * dt);
-            int ox = (int)MathF.Floor(oldX / cell);
-            int oz = (int)MathF.Floor(oldZ / cell);
+			// MovementSystem 已把位置积分过，用速度反推移动前的位置（与积分公式互逆，零额外状态）。
+			float oldX = pos.X - (vel.X * dt);
+			float oldZ = pos.Z - (vel.Z * dt);
+			int ox = (int)MathF.Floor(oldX / cell);
+			int oz = (int)MathF.Floor(oldZ / cell);
 
-            bool xOk = _grid.IsWalkable(ox, cz);
-            bool zOk = _grid.IsWalkable(cx, oz);
+			bool xOk = _grid.IsWalkable(ox, cz);
+			bool zOk = _grid.IsWalkable(cx, oz);
 
-            if (xOk && zOk)
-            {
-                // 斜着撞墙角：两轴单独回滚都能落在可走格，按「速度分量更大」的那一轴回滚
-                // （回滚 = 该轴位置退回 + 该轴速度清零），另一轴保持前进。
-                if (MathF.Abs(vel.X) >= MathF.Abs(vel.Z))
-                {
-                    pos.X = oldX;
-                    vel.X = 0f;
-                }
-                else
-                {
-                    pos.Z = oldZ;
-                    vel.Z = 0f;
-                }
-            }
-            else if (xOk)
-            {
-                // 只有 X 轴能走：回滚 X（并清掉它的速度分量），沿 Z 继续。
-                pos.X = oldX;
-                vel.X = 0f;
-            }
-            else if (zOk)
-            {
-                pos.Z = oldZ;
-                vel.Z = 0f;
-            }
-            else
-            {
-                // 两轴都撞：整体回滚。
-                pos.X = oldX;
-                pos.Z = oldZ;
-                vel.X = 0f;
-                vel.Z = 0f;
-            }
+			if (xOk && zOk)
+			{
+				// 斜着撞墙角：两轴单独回滚都能落在可走格，按「速度分量更大」的那一轴回滚
+				// （回滚 = 该轴位置退回 + 该轴速度清零），另一轴保持前进。
+				if (MathF.Abs(vel.X) >= MathF.Abs(vel.Z))
+				{
+					pos.X = oldX;
+					vel.X = 0f;
+				}
+				else
+				{
+					pos.Z = oldZ;
+					vel.Z = 0f;
+				}
+			}
+			else if (xOk)
+			{
+				// 只有 X 轴能走：回滚 X（并清掉它的速度分量），沿 Z 继续。
+				pos.X = oldX;
+				vel.X = 0f;
+			}
+			else if (zOk)
+			{
+				pos.Z = oldZ;
+				vel.Z = 0f;
+			}
+			else
+			{
+				// 两轴都撞：整体回滚。
+				pos.X = oldX;
+				pos.Z = oldZ;
+				vel.X = 0f;
+				vel.Z = 0f;
+			}
 
-            // 回滚后仍不在可走格（例如被击退 / 瞬移直接落进墙里）：挪到最近的可走格，
-            // 否则它之后每一轴都撞墙，会永远锁死在原地。
-            int revertedX = (int)MathF.Floor(pos.X / cell);
-            int revertedZ = (int)MathF.Floor(pos.Z / cell);
-            if (!_grid.IsWalkable(revertedX, revertedZ)
-                && _grid.TryFindNearestWalkable(revertedX, revertedZ, StuckSearchRadius, out int nx, out int nz))
-            {
-                pos = TileGridSpace.Center(nx, nz, cell);
-            }
+			// 回滚后仍不在可走格（例如被击退 / 瞬移直接落进墙里）：挪到最近的可走格，
+			// 否则它之后每一轴都撞墙，会永远锁死在原地。
+			int revertedX = (int)MathF.Floor(pos.X / cell);
+			int revertedZ = (int)MathF.Floor(pos.Z / cell);
+			if (!_grid.IsWalkable(revertedX, revertedZ)
+				&& _grid.TryFindNearestWalkable(revertedX, revertedZ, StuckSearchRadius, out int nx, out int nz))
+			{
+				pos = TileGridSpace.Center(nx, nz, cell);
+			}
 
-            transforms[i].Position = pos;
-            velocities[i].Linear = vel;
-            BlockedCount++;
-        }
-    }
+			transforms[i].Position = pos;
+			velocities[i].Linear = vel;
+			BlockedCount++;
+		}
+	}
 }

@@ -15,11 +15,11 @@ namespace Game.Core.Events;
 /// </summary>
 public enum EventKind : byte
 {
-    /// <summary>通知：已发生的事实，订阅方只读（默认值 = 安全默认，漏标不会变成命令）。</summary>
-    Notify = 0,
+	/// <summary>通知：已发生的事实，订阅方只读（默认值 = 安全默认，漏标不会变成命令）。</summary>
+	Notify = 0,
 
-    /// <summary>命令：请求他方执行，接收方在下一阶段消费。</summary>
-    Command = 1,
+	/// <summary>命令：请求他方执行，接收方在下一阶段消费。</summary>
+	Command = 1,
 }
 
 /// <summary>
@@ -30,6 +30,6 @@ public enum EventKind : byte
 /// </summary>
 public readonly record struct EventOrigin(int Value)
 {
-    /// <summary>未指定来源。0 = 安全默认值。</summary>
-    public static readonly EventOrigin None = new(0);
+	/// <summary>未指定来源。0 = 安全默认值。</summary>
+	public static readonly EventOrigin None = new(0);
 }

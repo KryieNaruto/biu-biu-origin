@@ -16,12 +16,12 @@ namespace Game.Core.Handles;
 /// </summary>
 public interface IActorView
 {
-    /// <summary>是否指向一个真实存在的句柄（<see cref="ActorHandle.None"/> 返回 false）。</summary>
-    bool IsNone { get; }
+	/// <summary>是否指向一个真实存在的句柄（<see cref="ActorHandle.None"/> 返回 false）。</summary>
+	bool IsNone { get; }
 
-    /// <summary>槽位号。只用于日志与排序；SQL 之外不要拿它做身份判断（会被复用）。</summary>
-    int Index { get; }
+	/// <summary>槽位号。只用于日志与排序；SQL 之外不要拿它做身份判断（会被复用）。</summary>
+	int Index { get; }
 
-    /// <summary>世代号：槽位被复用后它会变，用于识别「旧句柄」。0 表示空。</summary>
-    int Generation { get; }
+	/// <summary>世代号：槽位被复用后它会变，用于识别「旧句柄」。0 表示空。</summary>
+	int Generation { get; }
 }

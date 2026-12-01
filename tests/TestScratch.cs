@@ -22,121 +22,121 @@ namespace BiuBiuOrigin.Tests;
 /// </summary>
 public static class TestScratch
 {
-    private static string? _root;
+	private static string? _root;
 
-    /// <summary>本次测试进程实际可写的临时根目录（首次调用时探测并缓存）。</summary>
-    public static string Root
-    {
-        get
-        {
-            if (_root is null)
-            {
-                _root = Probe();
-            }
-            return _root;
-        }
-    }
+	/// <summary>本次测试进程实际可写的临时根目录（首次调用时探测并缓存）。</summary>
+	public static string Root
+	{
+		get
+		{
+			if (_root is null)
+			{
+				_root = Probe();
+			}
+			return _root;
+		}
+	}
 
-    /// <summary>在临时根下建一个带前缀的唯一目录，已创建好。</summary>
-    /// <param name="prefix">目录名前缀（便于失败时辨认是谁建的）。</param>
-    /// <returns>新建目录的绝对路径。</returns>
-    public static string NewDirectory(string prefix)
-    {
-        string path = Path.Combine(Root, prefix + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(path);
-        return path;
-    }
+	/// <summary>在临时根下建一个带前缀的唯一目录，已创建好。</summary>
+	/// <param name="prefix">目录名前缀（便于失败时辨认是谁建的）。</param>
+	/// <returns>新建目录的绝对路径。</returns>
+	public static string NewDirectory(string prefix)
+	{
+		string path = Path.Combine(Root, prefix + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(path);
+		return path;
+	}
 
-    /// <summary>在临时根下算一个带前缀的唯一路径（<b>不</b>创建）。</summary>
-    /// <param name="prefix">路径名前缀。</param>
-    /// <returns>唯一的绝对路径，调用方自己决定要不要建。</returns>
-    public static string NewPath(string prefix) => Path.Combine(Root, prefix + Guid.NewGuid().ToString("N"));
+	/// <summary>在临时根下算一个带前缀的唯一路径（<b>不</b>创建）。</summary>
+	/// <param name="prefix">路径名前缀。</param>
+	/// <returns>唯一的绝对路径，调用方自己决定要不要建。</returns>
+	public static string NewPath(string prefix) => Path.Combine(Root, prefix + Guid.NewGuid().ToString("N"));
 
-    /// <summary>尽力删除（清理失败不影响用例结论）。</summary>
-    /// <param name="path">要删的目录或文件。</param>
-    public static void TryDelete(string? path)
-    {
-        if (string.IsNullOrEmpty(path))
-        {
-            return;
-        }
-        try
-        {
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, true);
-            }
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-    }
+	/// <summary>尽力删除（清理失败不影响用例结论）。</summary>
+	/// <param name="path">要删的目录或文件。</param>
+	public static void TryDelete(string? path)
+	{
+		if (string.IsNullOrEmpty(path))
+		{
+			return;
+		}
+		try
+		{
+			if (Directory.Exists(path))
+			{
+				Directory.Delete(path, true);
+			}
+		}
+		catch (IOException)
+		{
+		}
+		catch (UnauthorizedAccessException)
+		{
+		}
+	}
 
-    /// <summary>逐根探测「能不能真的写」，第一个成功的即选为根。</summary>
-    private static string Probe()
-    {
-        string? projectRoot = FindProjectRoot();
-        string[] candidates =
-        {
-            Environment.GetEnvironmentVariable("BIUBIU_TEST_TMP") ?? string.Empty,
-            Path.GetTempPath(),
-            projectRoot is null ? string.Empty : Path.Combine(projectRoot, ".testtmp"),
-        };
+	/// <summary>逐根探测「能不能真的写」，第一个成功的即选为根。</summary>
+	private static string Probe()
+	{
+		string? projectRoot = FindProjectRoot();
+		string[] candidates =
+		{
+			Environment.GetEnvironmentVariable("BIUBIU_TEST_TMP") ?? string.Empty,
+			Path.GetTempPath(),
+			projectRoot is null ? string.Empty : Path.Combine(projectRoot, ".testtmp"),
+		};
 
-        var failures = new System.Collections.Generic.List<string>();
-        foreach (string candidate in candidates)
-        {
-            if (string.IsNullOrWhiteSpace(candidate))
-            {
-                continue;
-            }
-            try
-            {
-                Directory.CreateDirectory(candidate);
-                string probe = Path.Combine(candidate, ".write-probe-" + Guid.NewGuid().ToString("N"));
-                File.WriteAllText(probe, "ok");
-                File.Delete(probe);
-                return candidate;
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                failures.Add("  " + candidate + " → " + exception.GetType().Name + " 0x"
-                    + exception.HResult.ToString("X8"));
-            }
-        }
+		var failures = new System.Collections.Generic.List<string>();
+		foreach (string candidate in candidates)
+		{
+			if (string.IsNullOrWhiteSpace(candidate))
+			{
+				continue;
+			}
+			try
+			{
+				Directory.CreateDirectory(candidate);
+				string probe = Path.Combine(candidate, ".write-probe-" + Guid.NewGuid().ToString("N"));
+				File.WriteAllText(probe, "ok");
+				File.Delete(probe);
+				return candidate;
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				failures.Add("  " + candidate + " → " + exception.GetType().Name + " 0x"
+					+ exception.HResult.ToString("X8"));
+			}
+		}
 
-        throw new InvalidOperationException(string.Concat(
-            "找不到任何可写的临时目录，测试无法现场生成 data/generated。\n",
-            "问题不在业务代码：某些加固环境下 .NET 进程令牌缺少完整性级别（S-1-16-*），",
-            "CLR 发起的文件写入一律 E_ACCESSDENIED，而同机的 cmd/PowerShell 子进程可写。\n",
-            "请设置环境变量 BIUBIU_TEST_TMP 指向一个 .NET 可写的目录，然后重跑。\n",
-            "已尝试：\n",
-            string.Join("\n", failures)));
-    }
+		throw new InvalidOperationException(string.Concat(
+			"找不到任何可写的临时目录，测试无法现场生成 data/generated。\n",
+			"问题不在业务代码：某些加固环境下 .NET 进程令牌缺少完整性级别（S-1-16-*），",
+			"CLR 发起的文件写入一律 E_ACCESSDENIED，而同机的 cmd/PowerShell 子进程可写。\n",
+			"请设置环境变量 BIUBIU_TEST_TMP 指向一个 .NET 可写的目录，然后重跑。\n",
+			"已尝试：\n",
+			string.Join("\n", failures)));
+	}
 
-    /// <summary>向上找工程根（以 <c>BiuBiuOrigin.csproj</c> 为标记），找不到返回 null。</summary>
-    private static string? FindProjectRoot()
-    {
-        DirectoryInfo? directory;
-        try
-        {
-            directory = new DirectoryInfo(AppContext.BaseDirectory);
-        }
-        catch (ArgumentException)
-        {
-            return null;
-        }
-        while (directory is not null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "BiuBiuOrigin.csproj")))
-            {
-                return directory.FullName;
-            }
-            directory = directory.Parent;
-        }
-        return null;
-    }
+	/// <summary>向上找工程根（以 <c>BiuBiuOrigin.csproj</c> 为标记），找不到返回 null。</summary>
+	private static string? FindProjectRoot()
+	{
+		DirectoryInfo? directory;
+		try
+		{
+			directory = new DirectoryInfo(AppContext.BaseDirectory);
+		}
+		catch (ArgumentException)
+		{
+			return null;
+		}
+		while (directory is not null)
+		{
+			if (File.Exists(Path.Combine(directory.FullName, "BiuBiuOrigin.csproj")))
+			{
+				return directory.FullName;
+			}
+			directory = directory.Parent;
+		}
+		return null;
+	}
 }

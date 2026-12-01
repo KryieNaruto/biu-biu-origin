@@ -29,71 +29,71 @@ namespace Game.Core.Ecs;
 /// </summary>
 public readonly struct Entity : IEquatable<Entity>
 {
-    private readonly int _index;
-    private readonly int _generation;
+	private readonly int _index;
+	private readonly int _generation;
 
-    /// <summary>创建一个实体键。业务侧不直接调用，只通过 World.Create / CommandBuffer 拿实体。</summary>
-    public Entity(int index, int generation)
-    {
-        _index = index;
-        _generation = generation;
-    }
+	/// <summary>创建一个实体键。业务侧不直接调用，只通过 World.Create / CommandBuffer 拿实体。</summary>
+	public Entity(int index, int generation)
+	{
+		_index = index;
+		_generation = generation;
+	}
 
-    /// <summary>
-    /// 「空实体」：<c>Index = -1</c>、<c>Generation = 0</c>。
-    /// <para>
-    /// <b>与 <c>default(Entity)</c> 的区别</b>：<c>default(Entity)</c> 是 <c>(0, 0)</c>，而槽位 0 是第一个
-    /// 真实实体，所以 <c>default</c> <u>不是</u> None。内核的约定是：<b>表示「无实体」只能用
-    /// <see cref="None"/>（或它的 <c>(index &lt; 0)</c> 判据），不要用 <c>default</c></b>。
-    /// <c>default</c> 的安全性由 <see cref="World.IsAlive"/> 的 <c>generation &lt;= 0</c> 拦截兜底。
-    /// </para>
-    /// </summary>
-    public static Entity None => new Entity(EntityIndex.NoneIndex, World.InitialGeneration);
+	/// <summary>
+	/// 「空实体」：<c>Index = -1</c>、<c>Generation = 0</c>。
+	/// <para>
+	/// <b>与 <c>default(Entity)</c> 的区别</b>：<c>default(Entity)</c> 是 <c>(0, 0)</c>，而槽位 0 是第一个
+	/// 真实实体，所以 <c>default</c> <u>不是</u> None。内核的约定是：<b>表示「无实体」只能用
+	/// <see cref="None"/>（或它的 <c>(index &lt; 0)</c> 判据），不要用 <c>default</c></b>。
+	/// <c>default</c> 的安全性由 <see cref="World.IsAlive"/> 的 <c>generation &lt;= 0</c> 拦截兜底。
+	/// </para>
+	/// </summary>
+	public static Entity None => new Entity(EntityIndex.NoneIndex, World.InitialGeneration);
 
-    /// <summary>槽位号（大于等于 0 才可能是活实体）。</summary>
-    public int Index => _index;
+	/// <summary>槽位号（大于等于 0 才可能是活实体）。</summary>
+	public int Index => _index;
 
-    /// <summary>世代号：同一槽位复用时它加一，用来识别旧句柄。</summary>
-    public int Generation => _generation;
+	/// <summary>世代号：同一槽位复用时它加一，用来识别旧句柄。</summary>
+	public int Generation => _generation;
 
-    /// <summary>
-    /// 是否是占位空值。
-    /// <para>
-    /// <b>为什么判据是 <c>_index &lt; 0</c></b>：<see cref="None"/> 的 index 是 -1；而 <c>default(Entity)</c>
-    /// 是 <c>(0, 0)</c>，<u>不能</u>并入 None——槽位 0 是合法实体，把 index 0 一律当空会让第一个实体永久不可用。
-    /// </para>
-    /// <para>
-    /// <b>那 <c>default(Entity)</c> 怎么办</b>：活实体的 generation 恒 ≥ 1（<see cref="World.InitialGeneration"/>
-    /// 是发号起点 0，第一个实体拿到 1），所以 <c>default</c> 的 <c>(0, 0)</c> 在
-    /// <see cref="World.IsAlive"/> 里天然判死；World 侧另有 <c>generation &lt;= 0</c> 的显式拦截作为兜底。
-    /// 结论：**表示「无实体」请用 <see cref="None"/>，不要用 <c>default</c>**（后台数组零初始化得到的就是 default）。
-    /// </para>
-    /// </summary>
-    public bool IsNone => _index < 0;
+	/// <summary>
+	/// 是否是占位空值。
+	/// <para>
+	/// <b>为什么判据是 <c>_index &lt; 0</c></b>：<see cref="None"/> 的 index 是 -1；而 <c>default(Entity)</c>
+	/// 是 <c>(0, 0)</c>，<u>不能</u>并入 None——槽位 0 是合法实体，把 index 0 一律当空会让第一个实体永久不可用。
+	/// </para>
+	/// <para>
+	/// <b>那 <c>default(Entity)</c> 怎么办</b>：活实体的 generation 恒 ≥ 1（<see cref="World.InitialGeneration"/>
+	/// 是发号起点 0，第一个实体拿到 1），所以 <c>default</c> 的 <c>(0, 0)</c> 在
+	/// <see cref="World.IsAlive"/> 里天然判死；World 侧另有 <c>generation &lt;= 0</c> 的显式拦截作为兜底。
+	/// 结论：**表示「无实体」请用 <see cref="None"/>，不要用 <c>default</c>**（后台数组零初始化得到的就是 default）。
+	/// </para>
+	/// </summary>
+	public bool IsNone => _index < 0;
 
-    /// <summary>值相等：index 与 generation 都相同。</summary>
-    public bool Equals(Entity other) => _index == other._index && _generation == other._generation;
+	/// <summary>值相等：index 与 generation 都相同。</summary>
+	public bool Equals(Entity other) => _index == other._index && _generation == other._generation;
 
-    /// <inheritdoc />
-    public override bool Equals(object? obj) => obj is Entity other && Equals(other);
+	/// <inheritdoc />
+	public override bool Equals(object? obj) => obj is Entity other && Equals(other);
 
-    /// <inheritdoc />
-    public override int GetHashCode() => unchecked((_index * EntityIndex.HashPrime) ^ _generation);
+	/// <inheritdoc />
+	public override int GetHashCode() => unchecked((_index * EntityIndex.HashPrime) ^ _generation);
 
-    public static bool operator ==(Entity left, Entity right) => left._index == right._index && left._generation == right._generation;
+	public static bool operator ==(Entity left, Entity right) => left._index == right._index && left._generation == right._generation;
 
-    public static bool operator !=(Entity left, Entity right) => !(left == right);
+	public static bool operator !=(Entity left, Entity right) => !(left == right);
 
-    /// <summary>调试用短串（E12:3）。只允许在日志/异常里调用：每次都会分配字符串。</summary>
-    public override string ToString()
-    {
-        return string.Concat("E", _index.ToString(), ":", _generation.ToString());
-    }
+	/// <summary>调试用短串（E12:3）。只允许在日志/异常里调用：每次都会分配字符串。</summary>
+	public override string ToString()
+	{
+		return string.Concat("E", _index.ToString(), ":", _generation.ToString());
+	}
 }
 
 /// <summary>Entity 的只读辅助：给「拿到 World 之后还要复核句柄」的场景提供一句话写法。</summary>
 public static class EntityEquality
 {
-    /// <summary>句柄复核：槽位存在且世代号一致，才认为这个实体键还指着当初那个对象。</summary>
-    public static bool Exists(Entity entity, World world) => world is not null && world.IsAlive(entity);
+	/// <summary>句柄复核：槽位存在且世代号一致，才认为这个实体键还指着当初那个对象。</summary>
+	public static bool Exists(Entity entity, World world) => world is not null && world.IsAlive(entity);
 }

@@ -25,46 +25,46 @@ namespace Game.Host.Control;
 /// </summary>
 public sealed class HostSkillContext : ISkillContext
 {
-    private readonly Node _owner;
-    private readonly World _world;
-    private readonly IRandomProvider _random;
+	private readonly Node _owner;
+	private readonly World _world;
+	private readonly IRandomProvider _random;
 
-    /// <summary>构造。</summary>
-    /// <param name="owner">宿主节点（v1 只用于日志与生命周期，不直接驱动玩法）。</param>
-    /// <param name="world">世界（只读查询属性用；不对外暴露写能力）。</param>
-    public HostSkillContext(Node owner, World world)
-    {
-        _owner = owner ?? throw new ArgumentNullException(nameof(owner));
-        _world = world ?? throw new ArgumentNullException(nameof(world));
-        // 技能的随机必须走注入，保证同 seed 同结果（可复现是肉鸽的硬需求）。
-        _random = new DeterministicRandom((int)(Time.GetTicksUsec() & 0x7FFFFFFF));
-        Commands = new HostCommandSink(owner, world);
-    }
+	/// <summary>构造。</summary>
+	/// <param name="owner">宿主节点（v1 只用于日志与生命周期，不直接驱动玩法）。</param>
+	/// <param name="world">世界（只读查询属性用；不对外暴露写能力）。</param>
+	public HostSkillContext(Node owner, World world)
+	{
+		_owner = owner ?? throw new ArgumentNullException(nameof(owner));
+		_world = world ?? throw new ArgumentNullException(nameof(world));
+		// 技能的随机必须走注入，保证同 seed 同结果（可复现是肉鸽的硬需求）。
+		_random = new DeterministicRandom((int)(Time.GetTicksUsec() & 0x7FFFFFFF));
+		Commands = new HostCommandSink(owner, world);
+	}
 
-    /// <inheritdoc />
-    public ICommandSink Commands { get; }
+	/// <inheritdoc />
+	public ICommandSink Commands { get; }
 
-    /// <inheritdoc />
-    /// <remarks>
-    /// <b>只读纪律</b>：这是世界本身，交给技能是为了让它们能 <c>TryGet</c> 施放者身上的组件（武器/瞄准）。
-    /// 技能实现禁止调用 <c>Create/Destroy/Set/Remove/Flush</c>；即使写了，内核的"遍历中禁止结构变更"
-    /// 守卫也会把它变成一条中文异常而不是静默的 chunk 损坏（见 <see cref="ISkillContext.Ecs"/> 的说明）。
-    /// </remarks>
-    public World Ecs => _world;
+	/// <inheritdoc />
+	/// <remarks>
+	/// <b>只读纪律</b>：这是世界本身，交给技能是为了让它们能 <c>TryGet</c> 施放者身上的组件（武器/瞄准）。
+	/// 技能实现禁止调用 <c>Create/Destroy/Set/Remove/Flush</c>；即使写了，内核的"遍历中禁止结构变更"
+	/// 守卫也会把它变成一条中文异常而不是静默的 chunk 损坏（见 <see cref="ISkillContext.Ecs"/> 的说明）。
+	/// </remarks>
+	public World Ecs => _world;
 
-    /// <inheritdoc />
-    public IRandomProvider Random => _random;
+	/// <inheritdoc />
+	public IRandomProvider Random => _random;
 
-    /// <inheritdoc />
-    public float DeltaTime { get; set; }
+	/// <inheritdoc />
+	public float DeltaTime { get; set; }
 
-    /// <inheritdoc />
-    /// <remarks>
-    /// v1 返回 <c>null</c>：角色的数值快照目前挂在装配系统里，尚未做成查询入口。
-    /// 需要时由 <see cref="Game.Actor.ActorAssemblySystem"/> 暴露"按实体取最终属性"即可，
-    /// 技能侧代码不用改（只依赖接口）。
-    /// </remarks>
-    public IReadOnlyStatView? StatsOf(int actorId) => null;
+	/// <inheritdoc />
+	/// <remarks>
+	/// v1 返回 <c>null</c>：角色的数值快照目前挂在装配系统里，尚未做成查询入口。
+	/// 需要时由 <see cref="Game.Actor.ActorAssemblySystem"/> 暴露"按实体取最终属性"即可，
+	/// 技能侧代码不用改（只依赖接口）。
+	/// </remarks>
+	public IReadOnlyStatView? StatsOf(int actorId) => null;
 }
 
 /// <summary>
@@ -77,64 +77,64 @@ public sealed class HostSkillContext : ISkillContext
 /// </summary>
 internal sealed class HostCommandSink : ICommandSink
 {
-    private readonly Node _owner;
-    private readonly World _world;
+	private readonly Node _owner;
+	private readonly World _world;
 
-    public HostCommandSink(Node owner, World world)
-    {
-        _owner = owner;
-        _world = world;
-    }
+	public HostCommandSink(Node owner, World world)
+	{
+		_owner = owner;
+		_world = world;
+	}
 
-    /// <summary>本帧累计的"生成子弹"请求数（调试用）。</summary>
-    public int PendingProjectiles { get; private set; }
+	/// <summary>本帧累计的"生成子弹"请求数（调试用）。</summary>
+	public int PendingProjectiles { get; private set; }
 
-    /// <summary>本帧累计的"生成单位"请求数（调试用）。</summary>
-    public int PendingActors { get; private set; }
+	/// <summary>本帧累计的"生成单位"请求数（调试用）。</summary>
+	public int PendingActors { get; private set; }
 
-    /// <inheritdoc />
-    public void SpawnActor(string definitionId, in SpawnPoint at, TeamId team)
-    {
-        PendingActors++;
-        GD.Print("[Skill] 请求生成单位 ", definitionId, " 阵营=", team, " 位置=", at);
-    }
+	/// <inheritdoc />
+	public void SpawnActor(string definitionId, in SpawnPoint at, TeamId team)
+	{
+		PendingActors++;
+		GD.Print("[Skill] 请求生成单位 ", definitionId, " 阵营=", team, " 位置=", at);
+	}
 
-    /// <inheritdoc />
-    public void SpawnProjectile(string projectileId, in SpawnPoint at, in LaunchVector launch, TeamId team)
-    {
-        PendingProjectiles++;
-        // 真正的子弹实体由技能自己通过 `ctx.World.Ecs.Commands.CreateDeferred + Set` 生成
-        // （玩法组件 Projectile/Transform3/Velocity/Lifetime/Team 属于战斗层，宿主不该重复组装一份）。
-        // 这里保留入口给"纯表现型子弹"（只有外观、没有判定）与统计使用；
-        // 首个请求打一行日志，便于确认"射击 → 子弹"这条链真的走通了。
-        if (PendingProjectiles == 1)
-        {
-            GD.Print("[Skill] 首个子弹请求 ", projectileId, " 阵营=", team,
-                " 位置=", at.Position.X.ToString("F2"), ",", at.Position.Y.ToString("F2"), ",", at.Position.Z.ToString("F2"),
-                " 弹速=", launch.Speed.ToString("F1"));
-        }
-    }
+	/// <inheritdoc />
+	public void SpawnProjectile(string projectileId, in SpawnPoint at, in LaunchVector launch, TeamId team)
+	{
+		PendingProjectiles++;
+		// 真正的子弹实体由技能自己通过 `ctx.World.Ecs.Commands.CreateDeferred + Set` 生成
+		// （玩法组件 Projectile/Transform3/Velocity/Lifetime/Team 属于战斗层，宿主不该重复组装一份）。
+		// 这里保留入口给"纯表现型子弹"（只有外观、没有判定）与统计使用；
+		// 首个请求打一行日志，便于确认"射击 → 子弹"这条链真的走通了。
+		if (PendingProjectiles == 1)
+		{
+			GD.Print("[Skill] 首个子弹请求 ", projectileId, " 阵营=", team,
+				" 位置=", at.Position.X.ToString("F2"), ",", at.Position.Y.ToString("F2"), ",", at.Position.Z.ToString("F2"),
+				" 弹速=", launch.Speed.ToString("F1"));
+		}
+	}
 
-    /// <inheritdoc />
-    public void SpawnEffect(string effectId, in SpawnPoint at)
-    {
-        // 特效系统未接入；保留入口，保证技能契约稳定。
-    }
+	/// <inheritdoc />
+	public void SpawnEffect(string effectId, in SpawnPoint at)
+	{
+		// 特效系统未接入；保留入口，保证技能契约稳定。
+	}
 
-    /// <inheritdoc />
-    public void Destroy(int actorId, int generation)
-    {
-        // 销毁走 CommandBuffer 的正式路径（scripts/core/ecs/CommandBuffer），不在这里裸调 World。
-        _world.Commands.Destroy(new Entity(actorId, generation));
-    }
+	/// <inheritdoc />
+	public void Destroy(int actorId, int generation)
+	{
+		// 销毁走 CommandBuffer 的正式路径（scripts/core/ecs/CommandBuffer），不在这里裸调 World。
+		_world.Commands.Destroy(new Entity(actorId, generation));
+	}
 
-    /// <inheritdoc />
-    /// <remarks>
-    /// 与 <see cref="Destroy"/> 同理走命令缓冲：施放发生在查询遍历里，
-    /// 直接 <c>_world.Set</c> 会在 <c>AssertStructuralAllowed</c> 处抛异常（J5 的正确行为）。
-    /// </remarks>
-    public void Add<T>(Entity entity, in T value) where T : unmanaged
-    {
-        _world.Commands.Add(entity, value);
-    }
+	/// <inheritdoc />
+	/// <remarks>
+	/// 与 <see cref="Destroy"/> 同理走命令缓冲：施放发生在查询遍历里，
+	/// 直接 <c>_world.Set</c> 会在 <c>AssertStructuralAllowed</c> 处抛异常（J5 的正确行为）。
+	/// </remarks>
+	public void Add<T>(Entity entity, in T value) where T : unmanaged
+	{
+		_world.Commands.Add(entity, value);
+	}
 }

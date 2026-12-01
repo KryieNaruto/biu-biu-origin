@@ -2,3 +2,12 @@ root = true
 
 [*]
 charset = utf-8
+
+# C# 缩进统一为 Tab（2026-12-01 T62）。
+# 起因：Godot 编辑器默认 `convert_indent_on_save = true` 且 indent 类型为 Tab，
+# 在 Godot 里保存任何 .cs 都会把整文件缩进改成 Tab，反复产生「纯空白 diff」。
+# 既然标准定为 Tab，就把它写进仓库，避免各编辑器各自为政。
+[*.cs]
+indent_style = tab
+indent_size = 4
+tab_width = 4

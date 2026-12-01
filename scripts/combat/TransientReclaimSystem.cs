@@ -27,79 +27,79 @@ namespace Game.Combat;
 [UpdateAfter(typeof(ProjectileMotionSystem))]
 public sealed class TransientReclaimSystem : SystemBase
 {
-    private Query _query = null!;
-    private Entity[] _dead;
-    private int _deadCount;
+	private Query _query = null!;
+	private Entity[] _dead;
+	private int _deadCount;
 
-    /// <summary>遍历执行器（构造期装箱一次，之后每帧复用同一个接口引用，稳态零分配）。</summary>
-    private readonly ISpanAction<DeathState, Lifespan> _pass;
+	/// <summary>遍历执行器（构造期装箱一次，之后每帧复用同一个接口引用，稳态零分配）。</summary>
+	private readonly ISpanAction<DeathState, Lifespan> _pass;
 
-    /// <summary>构造。</summary>
-    /// <param name="capacity">单帧最多回收多少实体（超出按 2 倍扩容）。</param>
-    public TransientReclaimSystem(int capacity = 64)  // arch-ok: 回收暂存缓冲初始容量（内存预分配，不是玩法数值）
-    {
-        _dead = new Entity[Math.Max(capacity, 1)];
-        _pass = new Pass(this);
-    }
+	/// <summary>构造。</summary>
+	/// <param name="capacity">单帧最多回收多少实体（超出按 2 倍扩容）。</param>
+	public TransientReclaimSystem(int capacity = 64)  // arch-ok: 回收暂存缓冲初始容量（内存预分配，不是玩法数值）
+	{
+		_dead = new Entity[Math.Max(capacity, 1)];
+		_pass = new Pass(this);
+	}
 
-    /// <inheritdoc />
-    public override string Name => "TransientReclaim";
+	/// <inheritdoc />
+	public override string Name => "TransientReclaim";
 
-    /// <summary>上一次执行里投递销毁的实体数。</summary>
-    public int ReclaimedLastFrame { get; private set; }
+	/// <summary>上一次执行里投递销毁的实体数。</summary>
+	public int ReclaimedLastFrame { get; private set; }
 
-    /// <summary>累计投递销毁的实体数（诊断）。</summary>
-    public int TotalReclaimed { get; private set; }
+	/// <summary>累计投递销毁的实体数（诊断）。</summary>
+	public int TotalReclaimed { get; private set; }
 
-    /// <inheritdoc />
-    protected override void OnInitialize()
-    {
-        _query = World.Query<DeathState, Lifespan>();
-    }
+	/// <inheritdoc />
+	protected override void OnInitialize()
+	{
+		_query = World.Query<DeathState, Lifespan>();
+	}
 
-    /// <inheritdoc />
-    protected override void OnExecute(float deltaTime)
-    {
-        _deadCount = 0;
-        _query.ForEach<DeathState, Lifespan>(_pass);
+	/// <inheritdoc />
+	protected override void OnExecute(float deltaTime)
+	{
+		_deadCount = 0;
+		_query.ForEach<DeathState, Lifespan>(_pass);
 
-        for (int i = 0; i < _deadCount; i++)
-        {
-            World.Commands.Destroy(_dead[i]);
-        }
+		for (int i = 0; i < _deadCount; i++)
+		{
+			World.Commands.Destroy(_dead[i]);
+		}
 
-        ReclaimedLastFrame = _deadCount;
-        TotalReclaimed += _deadCount;
-        _deadCount = 0;
-    }
+		ReclaimedLastFrame = _deadCount;
+		TotalReclaimed += _deadCount;
+		_deadCount = 0;
+	}
 
-    /// <summary>遍历执行器：收集已判死的临时物件（只读，不碰结构）。</summary>
-    private readonly struct Pass : ISpanAction<DeathState, Lifespan>
-    {
-        private readonly TransientReclaimSystem _owner;
+	/// <summary>遍历执行器：收集已判死的临时物件（只读，不碰结构）。</summary>
+	private readonly struct Pass : ISpanAction<DeathState, Lifespan>
+	{
+		private readonly TransientReclaimSystem _owner;
 
-        public Pass(TransientReclaimSystem owner) => _owner = owner;
+		public Pass(TransientReclaimSystem owner) => _owner = owner;
 
-        public void Execute(Span<DeathState> deaths, Span<Lifespan> lifespans, int count)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                if (!deaths[i].IsDead)
-                {
-                    continue;
-                }
-                // ★ T37：尸体（伤害致死）要等 CorpseDelay 走完才收；其余死亡（子弹到期/射程耗尽）
-                //   仍然当帧回收 —— 它们没有「尸体」语义，等着反而会让死弹挂在场上。
-                if (deaths[i].Cause == DeathCause.Damaged && lifespans[i].RemainingSeconds > 0f)
-                {
-                    continue;
-                }
-                if (_owner._deadCount >= _owner._dead.Length)
-                {
-                    Array.Resize(ref _owner._dead, _owner._dead.Length * 2);
-                }
-                _owner._dead[_owner._deadCount++] = deaths[i].Owner;
-            }
-        }
-    }
+		public void Execute(Span<DeathState> deaths, Span<Lifespan> lifespans, int count)
+		{
+			for (int i = 0; i < count; i++)
+			{
+				if (!deaths[i].IsDead)
+				{
+					continue;
+				}
+				// ★ T37：尸体（伤害致死）要等 CorpseDelay 走完才收；其余死亡（子弹到期/射程耗尽）
+				//   仍然当帧回收 —— 它们没有「尸体」语义，等着反而会让死弹挂在场上。
+				if (deaths[i].Cause == DeathCause.Damaged && lifespans[i].RemainingSeconds > 0f)
+				{
+					continue;
+				}
+				if (_owner._deadCount >= _owner._dead.Length)
+				{
+					Array.Resize(ref _owner._dead, _owner._dead.Length * 2);
+				}
+				_owner._dead[_owner._deadCount++] = deaths[i].Owner;
+			}
+		}
+	}
 }

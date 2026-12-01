@@ -29,25 +29,25 @@ namespace Game.Actor;
 /// </summary>
 public interface HostEventSink
 {
-    /// <summary>伤害已结算（在目标血量写入之后调用）。</summary>
-    /// <param name="effectSlot">命中特效槽位号（<c>ContentIndex.NoneSlot</c> = 不播特效）。</param>
-    /// <param name="hitStopMs">命中顿帧时长（毫秒；0 = 不顿帧）。</param>
-    /// <param name="shakeIntensity">命中震屏强度（0 = 不震屏）。</param>
-    void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
-        int effectSlot, float hitStopMs, float shakeIntensity);
+	/// <summary>伤害已结算（在目标血量写入之后调用）。</summary>
+	/// <param name="effectSlot">命中特效槽位号（<c>ContentIndex.NoneSlot</c> = 不播特效）。</param>
+	/// <param name="hitStopMs">命中顿帧时长（毫秒；0 = 不顿帧）。</param>
+	/// <param name="shakeIntensity">命中震屏强度（0 = 不震屏）。</param>
+	void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
+		int effectSlot, float hitStopMs, float shakeIntensity);
 
-    /// <summary>几何命中（在伤害结算之前调用）。</summary>
-    void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type);
+	/// <summary>几何命中（在伤害结算之前调用）。</summary>
+	void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type);
 
-    /// <summary>一次攻击已成功施放（伤害结算之前；近战与远程都会发）。</summary>
-    void RaiseActorAttacked(ActorHandle source, SkillSlot slot);
+	/// <summary>一次攻击已成功施放（伤害结算之前；近战与远程都会发）。</summary>
+	void RaiseActorAttacked(ActorHandle source, SkillSlot slot);
 
-    /// <summary>实体被击杀（同一实体只发一次）。</summary>
-    void RaiseActorKilled(ActorHandle victim, ActorHandle killer, DamageType type);
+	/// <summary>实体被击杀（同一实体只发一次）。</summary>
+	void RaiseActorKilled(ActorHandle victim, ActorHandle killer, DamageType type);
 
-    /// <summary>生命周期到期（实体即将被销毁）。</summary>
-    void RaiseLifetimeExpired(ActorHandle entity);
+	/// <summary>生命周期到期（实体即将被销毁）。</summary>
+	void RaiseLifetimeExpired(ActorHandle entity);
 
-    /// <summary>实体已销毁。</summary>
-    void RaiseEntityDestroyed(ActorHandle entity);
+	/// <summary>实体已销毁。</summary>
+	void RaiseEntityDestroyed(ActorHandle entity);
 }

@@ -24,37 +24,37 @@ namespace Game.Core.Content;
 /// </summary>
 public interface IWeaponContractSource
 {
-    /// <summary>
-    /// 内容索引（规则值求值要用它做位矩阵/簇查询）。
-    /// <para>
-    /// <b>为什么必须暴露它而不是让技能自己 new 一个</b>：契约里的数值是 <c>ValueSet</c>（规则值），
-    /// 求值需要 <c>ForgeValueWorld</c>，而它绕不开 <see cref="ContentIndex"/>。
-    /// 技能若拿不到索引就只能把规则值当字面量读 —— 那等于静默丢弃"<c>wstat:</c>/<c>rand:</c>"语义。
-    /// </para>
-    /// </summary>
-    ContentIndex Index { get; }
+	/// <summary>
+	/// 内容索引（规则值求值要用它做位矩阵/簇查询）。
+	/// <para>
+	/// <b>为什么必须暴露它而不是让技能自己 new 一个</b>：契约里的数值是 <c>ValueSet</c>（规则值），
+	/// 求值需要 <c>ForgeValueWorld</c>，而它绕不开 <see cref="ContentIndex"/>。
+	/// 技能若拿不到索引就只能把规则值当字面量读 —— 那等于静默丢弃"<c>wstat:</c>/<c>rand:</c>"语义。
+	/// </para>
+	/// </summary>
+	ContentIndex Index { get; }
 
-    /// <summary>
-    /// 取某个武器槽位对应的契约。
-    /// </summary>
-    /// <param name="contractSlot">
-    /// 武器在 <c>ContentIndex</c> 武器表里的槽位号（<c>WeaponState.ContractSlot</c>；
-    /// 小于 0 表示"没有装武器"的显式哨兵，实现方应立即返回 <c>null</c>）。
-    /// </param>
-    /// <param name="contract">查到的契约；没有则 <c>null</c>。</param>
-    /// <returns>找到契约时为 <c>true</c>。</returns>
-    bool TryResolve(int contractSlot, out WeaponContract? contract);
+	/// <summary>
+	/// 取某个武器槽位对应的契约。
+	/// </summary>
+	/// <param name="contractSlot">
+	/// 武器在 <c>ContentIndex</c> 武器表里的槽位号（<c>WeaponState.ContractSlot</c>；
+	/// 小于 0 表示"没有装武器"的显式哨兵，实现方应立即返回 <c>null</c>）。
+	/// </param>
+	/// <param name="contract">查到的契约；没有则 <c>null</c>。</param>
+	/// <returns>找到契约时为 <c>true</c>。</returns>
+	bool TryResolve(int contractSlot, out WeaponContract? contract);
 
-    /// <summary>
-    /// 按武器**定义 id**（字符串主键）取契约。
-    /// <para>
-    /// 为什么要两个入口：技能包里的 <c>WeaponId</c> 是数据行的**字符串 id**（如 <c>pistol_basic</c>），
-    /// 而实体身上的 <c>WeaponState.ContractSlot</c> 是**编址后的 int**。装配期还没把二者对齐时
-    /// （旧角色行），技能只能按字符串查。
-    /// </para>
-    /// </summary>
-    /// <param name="weaponDefId">武器定义 id（表主键）。</param>
-    /// <param name="contract">查到的契约；没有则 <c>null</c>。</param>
-    /// <returns>找到契约时为 <c>true</c>。</returns>
-    bool TryResolveByDefId(string weaponDefId, out WeaponContract? contract);
+	/// <summary>
+	/// 按武器**定义 id**（字符串主键）取契约。
+	/// <para>
+	/// 为什么要两个入口：技能包里的 <c>WeaponId</c> 是数据行的**字符串 id**（如 <c>pistol_basic</c>），
+	/// 而实体身上的 <c>WeaponState.ContractSlot</c> 是**编址后的 int**。装配期还没把二者对齐时
+	/// （旧角色行），技能只能按字符串查。
+	/// </para>
+	/// </summary>
+	/// <param name="weaponDefId">武器定义 id（表主键）。</param>
+	/// <param name="contract">查到的契约；没有则 <c>null</c>。</param>
+	/// <returns>找到契约时为 <c>true</c>。</returns>
+	bool TryResolveByDefId(string weaponDefId, out WeaponContract? contract);
 }

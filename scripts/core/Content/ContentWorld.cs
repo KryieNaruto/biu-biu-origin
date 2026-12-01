@@ -20,35 +20,35 @@ namespace Game.Core.Content;
 /// </summary>
 public interface IContentWorld
 {
-    /// <summary>已注册的物件原型数。</summary>
-    int Count { get; }
+	/// <summary>已注册的物件原型数。</summary>
+	int Count { get; }
 
-    /// <summary>位矩阵列头（tag 名 ↔ tag id）；tag 总数必须与各矩阵的 <see cref="ObjectBitMatrix.TagCount"/> 一致。</summary>
-    ContentRules Rules { get; }
+	/// <summary>位矩阵列头（tag 名 ↔ tag id）；tag 总数必须与各矩阵的 <see cref="ObjectBitMatrix.TagCount"/> 一致。</summary>
+	ContentRules Rules { get; }
 
-    /// <summary>按定义 id 的稳定哈希取物件（热路径入口；<see cref="ContentRef.DefId"/> 直接喂进来）。不存在返回 <c>null</c>。</summary>
-    ObjectArchetype? Find(int defId);
+	/// <summary>按定义 id 的稳定哈希取物件（热路径入口；<see cref="ContentRef.DefId"/> 直接喂进来）。不存在返回 <c>null</c>。</summary>
+	ObjectArchetype? Find(int defId);
 
-    /// <summary>按字符串主键取物件（加载 / 编辑器 / 报错用）。不存在返回 <c>null</c>。</summary>
-    ObjectArchetype? ById(string id);
+	/// <summary>按字符串主键取物件（加载 / 编辑器 / 报错用）。不存在返回 <c>null</c>。</summary>
+	ObjectArchetype? ById(string id);
 
-    /// <summary>
-    /// 按显示名 key 取物件（表里经常用「显示名」互相引用，便于策划阅读）。
-    /// 同名多条时返回第一条；找不到返回 <c>null</c>。
-    /// </summary>
-    ObjectArchetype? ByName(string displayKey);
+	/// <summary>
+	/// 按显示名 key 取物件（表里经常用「显示名」互相引用，便于策划阅读）。
+	/// 同名多条时返回第一条；找不到返回 <c>null</c>。
+	/// </summary>
+	ObjectArchetype? ByName(string displayKey);
 
-    /// <summary>取物件携带的武器契约；该物件没有 <see cref="ObjectCapability.Weapon"/> 位或契约缺失时返回 <c>null</c>。</summary>
-    WeaponContract? WeaponOf(in ObjectArchetype archetype);
+	/// <summary>取物件携带的武器契约；该物件没有 <see cref="ObjectCapability.Weapon"/> 位或契约缺失时返回 <c>null</c>。</summary>
+	WeaponContract? WeaponOf(in ObjectArchetype archetype);
 
-    /// <summary>取物件携带的投射物契约；缺失返回 <c>null</c>。</summary>
-    ProjectileContract? ProjectileOf(in ObjectArchetype archetype);
+	/// <summary>取物件携带的投射物契约；缺失返回 <c>null</c>。</summary>
+	ProjectileContract? ProjectileOf(in ObjectArchetype archetype);
 
-    /// <summary>
-    /// 枚举同一族（<see cref="ObjectArchetype.ClusterSlot"/>）的全部原型 —— 熔炉「可替换簇」的候选集。
-    /// 无此族时返回空序列（不返回 <c>null</c>，调用方不必写判空）。
-    /// </summary>
-    IReadOnlyList<ObjectArchetype> ClusterOf(int clusterSlot);
+	/// <summary>
+	/// 枚举同一族（<see cref="ObjectArchetype.ClusterSlot"/>）的全部原型 —— 熔炉「可替换簇」的候选集。
+	/// 无此族时返回空序列（不返回 <c>null</c>，调用方不必写判空）。
+	/// </summary>
+	IReadOnlyList<ObjectArchetype> ClusterOf(int clusterSlot);
 }
 
 /// <summary>
@@ -64,96 +64,96 @@ public interface IContentWorld
 /// </summary>
 public sealed class ReadOnlyContentWorld : IContentWorld
 {
-    private readonly List<ObjectArchetype> _archetypes = new List<ObjectArchetype>();
-    private readonly Dictionary<int, int> _slotByHash = new Dictionary<int, int>();
-    private readonly Dictionary<string, int> _slotById = new Dictionary<string, int>(System.StringComparer.Ordinal);
-    private readonly Dictionary<string, int> _slotByName = new Dictionary<string, int>(System.StringComparer.Ordinal);
-    private readonly Dictionary<int, List<ObjectArchetype>> _clusters = new Dictionary<int, List<ObjectArchetype>>();
+	private readonly List<ObjectArchetype> _archetypes = new List<ObjectArchetype>();
+	private readonly Dictionary<int, int> _slotByHash = new Dictionary<int, int>();
+	private readonly Dictionary<string, int> _slotById = new Dictionary<string, int>(System.StringComparer.Ordinal);
+	private readonly Dictionary<string, int> _slotByName = new Dictionary<string, int>(System.StringComparer.Ordinal);
+	private readonly Dictionary<int, List<ObjectArchetype>> _clusters = new Dictionary<int, List<ObjectArchetype>>();
 
-    /// <summary>构造一个空仓库（需要先给 tag 列头）。</summary>
-    public ReadOnlyContentWorld(ContentRules rules)
-    {
-        Rules = rules ?? ContentRules.FromTags(System.Array.Empty<string>());
-    }
+	/// <summary>构造一个空仓库（需要先给 tag 列头）。</summary>
+	public ReadOnlyContentWorld(ContentRules rules)
+	{
+		Rules = rules ?? ContentRules.FromTags(System.Array.Empty<string>());
+	}
 
-    /// <summary>已注册的物件原型数。</summary>
-    public int Count => _archetypes.Count;
+	/// <summary>已注册的物件原型数。</summary>
+	public int Count => _archetypes.Count;
 
-    /// <summary>位矩阵列头。</summary>
-    public ContentRules Rules { get; }
+	/// <summary>位矩阵列头。</summary>
+	public ContentRules Rules { get; }
 
-    /// <summary>注册一个物件原型，返回它的槽位号（同 id / 同哈希重复注册抛异常：数据错误必须当场炸）。</summary>
-    public int Register(ObjectArchetype archetype)
-    {
-        if (archetype is null)
-        {
-            throw new System.ArgumentNullException(nameof(archetype));
-        }
-        if (_slotById.TryGetValue(archetype.Id, out int existing))
-        {
-            throw new System.ArgumentException(
-                string.Concat("物件定义 id 重复注册：'", archetype.Id, "'（已存在槽位 ", existing.ToString(), "）。Excel 主键必须唯一。"),
-                nameof(archetype));
-        }
+	/// <summary>注册一个物件原型，返回它的槽位号（同 id / 同哈希重复注册抛异常：数据错误必须当场炸）。</summary>
+	public int Register(ObjectArchetype archetype)
+	{
+		if (archetype is null)
+		{
+			throw new System.ArgumentNullException(nameof(archetype));
+		}
+		if (_slotById.TryGetValue(archetype.Id, out int existing))
+		{
+			throw new System.ArgumentException(
+				string.Concat("物件定义 id 重复注册：'", archetype.Id, "'（已存在槽位 ", existing.ToString(), "）。Excel 主键必须唯一。"),
+				nameof(archetype));
+		}
 
-        int slot = _archetypes.Count;
-        _archetypes.Add(archetype);
-        _slotById.Add(archetype.Id, slot);
-        _slotByHash[archetype.IdHash] = slot;
-        if (archetype.DisplayKey.Length > 0 && !_slotByName.ContainsKey(archetype.DisplayKey))
-        {
-            _slotByName.Add(archetype.DisplayKey, slot);
-        }
-        if (archetype.ClusterSlot != ObjectArchetype.NoCluster)
-        {
-            if (!_clusters.TryGetValue(archetype.ClusterSlot, out List<ObjectArchetype>? members))
-            {
-                members = new List<ObjectArchetype>();
-                _clusters.Add(archetype.ClusterSlot, members);
-            }
-            members.Add(archetype);
-        }
-        return slot;
-    }
+		int slot = _archetypes.Count;
+		_archetypes.Add(archetype);
+		_slotById.Add(archetype.Id, slot);
+		_slotByHash[archetype.IdHash] = slot;
+		if (archetype.DisplayKey.Length > 0 && !_slotByName.ContainsKey(archetype.DisplayKey))
+		{
+			_slotByName.Add(archetype.DisplayKey, slot);
+		}
+		if (archetype.ClusterSlot != ObjectArchetype.NoCluster)
+		{
+			if (!_clusters.TryGetValue(archetype.ClusterSlot, out List<ObjectArchetype>? members))
+			{
+				members = new List<ObjectArchetype>();
+				_clusters.Add(archetype.ClusterSlot, members);
+			}
+			members.Add(archetype);
+		}
+		return slot;
+	}
 
-    /// <summary>批量注册。</summary>
-    public void RegisterAll(IEnumerable<ObjectArchetype> archetypes)
-    {
-        if (archetypes is null)
-        {
-            throw new System.ArgumentNullException(nameof(archetypes));
-        }
-        foreach (ObjectArchetype archetype in archetypes)
-        {
-            Register(archetype);
-        }
-    }
+	/// <summary>批量注册。</summary>
+	public void RegisterAll(IEnumerable<ObjectArchetype> archetypes)
+	{
+		if (archetypes is null)
+		{
+			throw new System.ArgumentNullException(nameof(archetypes));
+		}
+		foreach (ObjectArchetype archetype in archetypes)
+		{
+			Register(archetype);
+		}
+	}
 
-    /// <summary>按槽位号取物件（越界返回 <c>null</c>）。</summary>
-    public ObjectArchetype? At(int slot) => slot >= 0 && slot < _archetypes.Count ? _archetypes[slot] : null;
+	/// <summary>按槽位号取物件（越界返回 <c>null</c>）。</summary>
+	public ObjectArchetype? At(int slot) => slot >= 0 && slot < _archetypes.Count ? _archetypes[slot] : null;
 
-    /// <inheritdoc />
-    public ObjectArchetype? Find(int defId) => _slotByHash.TryGetValue(defId, out int slot) ? _archetypes[slot] : null;
+	/// <inheritdoc />
+	public ObjectArchetype? Find(int defId) => _slotByHash.TryGetValue(defId, out int slot) ? _archetypes[slot] : null;
 
-    /// <inheritdoc />
-    public ObjectArchetype? ById(string id) =>
-        !string.IsNullOrEmpty(id) && _slotById.TryGetValue(id, out int slot) ? _archetypes[slot] : null;
+	/// <inheritdoc />
+	public ObjectArchetype? ById(string id) =>
+		!string.IsNullOrEmpty(id) && _slotById.TryGetValue(id, out int slot) ? _archetypes[slot] : null;
 
-    /// <inheritdoc />
-    public ObjectArchetype? ByName(string displayKey) =>
-        !string.IsNullOrEmpty(displayKey) && _slotByName.TryGetValue(displayKey, out int slot) ? _archetypes[slot] : null;
+	/// <inheritdoc />
+	public ObjectArchetype? ByName(string displayKey) =>
+		!string.IsNullOrEmpty(displayKey) && _slotByName.TryGetValue(displayKey, out int slot) ? _archetypes[slot] : null;
 
-    /// <inheritdoc />
-    public WeaponContract? WeaponOf(in ObjectArchetype archetype) =>
-        archetype.HasCapability(ObjectCapability.Weapon) ? archetype.WeaponContract : null;
+	/// <inheritdoc />
+	public WeaponContract? WeaponOf(in ObjectArchetype archetype) =>
+		archetype.HasCapability(ObjectCapability.Weapon) ? archetype.WeaponContract : null;
 
-    /// <inheritdoc />
-    public ProjectileContract? ProjectileOf(in ObjectArchetype archetype) =>
-        archetype.HasCapability(ObjectCapability.Projectile) ? archetype.ProjectileContract : null;
+	/// <inheritdoc />
+	public ProjectileContract? ProjectileOf(in ObjectArchetype archetype) =>
+		archetype.HasCapability(ObjectCapability.Projectile) ? archetype.ProjectileContract : null;
 
-    /// <inheritdoc />
-    public IReadOnlyList<ObjectArchetype> ClusterOf(int clusterSlot) =>
-        _clusters.TryGetValue(clusterSlot, out List<ObjectArchetype>? members)
-            ? (IReadOnlyList<ObjectArchetype>)members
-            : System.Array.Empty<ObjectArchetype>();
+	/// <inheritdoc />
+	public IReadOnlyList<ObjectArchetype> ClusterOf(int clusterSlot) =>
+		_clusters.TryGetValue(clusterSlot, out List<ObjectArchetype>? members)
+			? (IReadOnlyList<ObjectArchetype>)members
+			: System.Array.Empty<ObjectArchetype>();
 }

@@ -20,20 +20,20 @@ namespace Game.Core.Ecs;
 /// </summary>
 public interface IComponentPool
 {
-    /// <summary>组件类型描述符（id / 大小 / 身份写入器）。</summary>
-    ComponentType ComponentTypeData { get; }
+	/// <summary>组件类型描述符（id / 大小 / 身份写入器）。</summary>
+	ComponentType ComponentTypeData { get; }
 
-    /// <summary>本列容量（= 所属 chunk 的容量）。</summary>
-    int Capacity { get; }
+	/// <summary>本列容量（= 所属 chunk 的容量）。</summary>
+	int Capacity { get; }
 
-    /// <summary>本列占用的字节数（chunk 内存统计用）。</summary>
-    long ByteSize { get; }
+	/// <summary>本列占用的字节数（chunk 内存统计用）。</summary>
+	long ByteSize { get; }
 
-    /// <summary>把 destination 格删除并用 last 格填充（swap-remove，O(1)）。</summary>
-    void SwapRemove(int destination, int last);
+	/// <summary>把 destination 格删除并用 last 格填充（swap-remove，O(1)）。</summary>
+	void SwapRemove(int destination, int last);
 
-    /// <summary>把实体号写进本列第 slot 格的 [Identity] 字段。</summary>
-    void WriteIdentityAt(int slot, Entity entity);
+	/// <summary>把实体号写进本列第 slot 格的 [Identity] 字段。</summary>
+	void WriteIdentityAt(int slot, Entity entity);
 }
 
 /// <summary>
@@ -44,8 +44,8 @@ public interface IComponentPool
 /// </summary>
 internal interface ICopySource
 {
-    /// <summary>把本列 <paramref name="sourceSlot"/> 的值拷进 <paramref name="target"/> 的 <paramref name="targetSlot"/>。</summary>
-    void CopyTo(int sourceSlot, IComponentPool target, int targetSlot);
+	/// <summary>把本列 <paramref name="sourceSlot"/> 的值拷进 <paramref name="target"/> 的 <paramref name="targetSlot"/>。</summary>
+	void CopyTo(int sourceSlot, IComponentPool target, int targetSlot);
 }
 
 /// <summary>
@@ -61,77 +61,77 @@ internal interface ICopySource
 /// </summary>
 public sealed class ComponentPool<T> : IComponentPool, ICopySource where T : unmanaged
 {
-    private readonly T[] _items;
+	private readonly T[] _items;
 
-    /// <summary>创建容量为 <paramref name="capacity"/> 的列（由 Archetype 建 chunk 时调用）。</summary>
-    public ComponentPool(int capacity)
-    {
-        if (capacity < 1)
-        {
-            throw new GameEcsException(string.Concat("组件列容量必须大于 0，实际为 ", capacity.ToString(), "。"));
-        }
-        _items = new T[capacity];
-    }
+	/// <summary>创建容量为 <paramref name="capacity"/> 的列（由 Archetype 建 chunk 时调用）。</summary>
+	public ComponentPool(int capacity)
+	{
+		if (capacity < 1)
+		{
+			throw new GameEcsException(string.Concat("组件列容量必须大于 0，实际为 ", capacity.ToString(), "。"));
+		}
+		_items = new T[capacity];
+	}
 
-    /// <inheritdoc />
-    public ComponentType ComponentTypeData => ComponentMeta<T>.Type
-        ?? throw new GameEcsException(
-            string.Concat("组件 ", typeof(T).Name, " 尚未在任何注册表里注册。请先调用 World.Register<T>() 或 World.Create<T>()。"));
+	/// <inheritdoc />
+	public ComponentType ComponentTypeData => ComponentMeta<T>.Type
+		?? throw new GameEcsException(
+			string.Concat("组件 ", typeof(T).Name, " 尚未在任何注册表里注册。请先调用 World.Register<T>() 或 World.Create<T>()。"));
 
-    /// <inheritdoc />
-    public int Capacity => _items.Length;
+	/// <inheritdoc />
+	public int Capacity => _items.Length;
 
-    /// <inheritdoc />
-    public long ByteSize => (long)_items.Length * SizeOf.Of<T>();
+	/// <inheritdoc />
+	public long ByteSize => (long)_items.Length * SizeOf.Of<T>();
 
-    /// <summary>整列的 Span 视图（长度 = Capacity；有效数据是前 count 格）。</summary>
-    public Span<T> Span => _items;
+	/// <summary>整列的 Span 视图（长度 = Capacity；有效数据是前 count 格）。</summary>
+	public Span<T> Span => _items;
 
-    /// <summary>取第 slot 格的引用（ref 直写组件字段的最快路径）。</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public ref T SlotRef(int slot) => ref _items[slot];
+	/// <summary>取第 slot 格的引用（ref 直写组件字段的最快路径）。</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public ref T SlotRef(int slot) => ref _items[slot];
 
-    /// <inheritdoc />
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void SwapRemove(int destination, int last)
-    {
-        if (destination != last)
-        {
-            _items[destination] = _items[last];
-        }
-    }
+	/// <inheritdoc />
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void SwapRemove(int destination, int last)
+	{
+		if (destination != last)
+		{
+			_items[destination] = _items[last];
+		}
+	}
 
-    /// <inheritdoc />
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void WriteIdentityAt(int slot, Entity entity)
-    {
-        ref T first = ref _items[slot];
-        // 安全前提：注册期已断言「[Identity] 字段偏移 = 0 且类型 = Entity」，
-        // 所以组件首格重解释为 Entity 就是那个字段。这是一次内存写，无反射、无装箱。
-        System.Runtime.InteropServices.MemoryMarshal.Cast<T, Entity>(
-            System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref first, 1))[0] = entity;
-    }
+	/// <inheritdoc />
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public void WriteIdentityAt(int slot, Entity entity)
+	{
+		ref T first = ref _items[slot];
+		// 安全前提：注册期已断言「[Identity] 字段偏移 = 0 且类型 = Entity」，
+		// 所以组件首格重解释为 Entity 就是那个字段。这是一次内存写，无反射、无装箱。
+		System.Runtime.InteropServices.MemoryMarshal.Cast<T, Entity>(
+			System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref first, 1))[0] = entity;
+	}
 
-    /// <summary>批量写入实体号（新 chunk 建立时调用一次）。</summary>
-    internal void FillIdentityRange(int count, Entity entity)
-    {
-        for (int i = 0; i < count; i++)
-        {
-            WriteIdentityAt(i, entity);
-        }
-    }
+	/// <summary>批量写入实体号（新 chunk 建立时调用一次）。</summary>
+	internal void FillIdentityRange(int count, Entity entity)
+	{
+		for (int i = 0; i < count; i++)
+		{
+			WriteIdentityAt(i, entity);
+		}
+	}
 
-    /// <inheritdoc />
-    public void CopyTo(int sourceSlot, IComponentPool target, int targetSlot)
-    {
-        if (target is ComponentPool<T> typed)
-        {
-            typed._items[targetSlot] = _items[sourceSlot];
-            return;
-        }
-        throw new GameEcsException(
-            string.Concat("组件列类型不匹配：期望 ComponentPool<", typeof(T).Name, ">，实际是 ", target.GetType().Name, "。"));
-    }
+	/// <inheritdoc />
+	public void CopyTo(int sourceSlot, IComponentPool target, int targetSlot)
+	{
+		if (target is ComponentPool<T> typed)
+		{
+			typed._items[targetSlot] = _items[sourceSlot];
+			return;
+		}
+		throw new GameEcsException(
+			string.Concat("组件列类型不匹配：期望 ComponentPool<", typeof(T).Name, ">，实际是 ", target.GetType().Name, "。"));
+	}
 }
 
 /// <summary>
@@ -151,14 +151,14 @@ public sealed class ComponentPool<T> : IComponentPool, ICopySource where T : unm
 /// </summary>
 internal static class ComponentMeta<T> where T : unmanaged
 {
-    /// <summary>缓存属于哪个注册表（null = 尚未填过）。</summary>
-    public static ComponentTypeRegistry? Owner = null;
+	/// <summary>缓存属于哪个注册表（null = 尚未填过）。</summary>
+	public static ComponentTypeRegistry? Owner = null;
 
-    /// <summary>
-    /// 注册时写入。<b>未注册（或属于另一个注册表）时为 null</b>，此时必须走
-    /// <see cref="ComponentTypeRegistry.Register{T}"/> 重新注册并覆写本缓存。
-    /// </summary>
-    public static ComponentType? Type = null;
+	/// <summary>
+	/// 注册时写入。<b>未注册（或属于另一个注册表）时为 null</b>，此时必须走
+	/// <see cref="ComponentTypeRegistry.Register{T}"/> 重新注册并覆写本缓存。
+	/// </summary>
+	public static ComponentType? Type = null;
 }
 
 /// <summary>
@@ -171,53 +171,53 @@ internal static class ComponentMeta<T> where T : unmanaged
 /// </summary>
 public abstract class ComponentTypeInfo
 {
-    /// <summary>未注册占位（任何使用都会抛异常，用于「先查后报错」而不是 NullReferenceException）。</summary>
-    public static readonly ComponentTypeInfo Unregistered = new UnregisteredInfo();
+	/// <summary>未注册占位（任何使用都会抛异常，用于「先查后报错」而不是 NullReferenceException）。</summary>
+	public static readonly ComponentTypeInfo Unregistered = new UnregisteredInfo();
 
-    /// <summary>组件类型描述符。</summary>
-    public abstract ComponentType Data { get; }
+	/// <summary>组件类型描述符。</summary>
+	public abstract ComponentType Data { get; }
 
-    /// <summary>创建一列（容量由 chunk 决定）。</summary>
-    internal abstract IComponentPool CreatePool(int capacity);
+	/// <summary>创建一列（容量由 chunk 决定）。</summary>
+	internal abstract IComponentPool CreatePool(int capacity);
 
-    /// <summary>把实体号写进列的第 slot 格。</summary>
-    internal abstract void WriteIdentity(IComponentPool pool, int slot, Entity entity);
+	/// <summary>把实体号写进列的第 slot 格。</summary>
+	internal abstract void WriteIdentity(IComponentPool pool, int slot, Entity entity);
 
-    private sealed class UnregisteredInfo : ComponentTypeInfo
-    {
-        public override ComponentType Data =>
-            throw new GameEcsException("组件尚未注册：请先调用 ComponentTypeRegistry.Register<T>() 或通过 World.Create<T>() 触发注册。");
+	private sealed class UnregisteredInfo : ComponentTypeInfo
+	{
+		public override ComponentType Data =>
+			throw new GameEcsException("组件尚未注册：请先调用 ComponentTypeRegistry.Register<T>() 或通过 World.Create<T>() 触发注册。");
 
-        internal override IComponentPool CreatePool(int capacity) =>
-            throw new GameEcsException("组件尚未注册：无法创建组件列。");
+		internal override IComponentPool CreatePool(int capacity) =>
+			throw new GameEcsException("组件尚未注册：无法创建组件列。");
 
-        internal override void WriteIdentity(IComponentPool pool, int slot, Entity entity) =>
-            throw new GameEcsException("组件尚未注册：无法写入 [Identity] 字段。");
-    }
+		internal override void WriteIdentity(IComponentPool pool, int slot, Entity entity) =>
+			throw new GameEcsException("组件尚未注册：无法写入 [Identity] 字段。");
+	}
 }
 
 /// <summary><typeparamref name="T"/> 的元数据包实现（由注册表在注册期 new 一次）。</summary>
 internal sealed class ComponentTypeInfo<T> : ComponentTypeInfo where T : unmanaged
 {
-    private readonly ComponentType _data;
+	private readonly ComponentType _data;
 
-    public ComponentTypeInfo(ComponentType data)
-    {
-        _data = data;
-    }
+	public ComponentTypeInfo(ComponentType data)
+	{
+		_data = data;
+	}
 
-    public override ComponentType Data => _data;
+	public override ComponentType Data => _data;
 
-    internal override IComponentPool CreatePool(int capacity) => new ComponentPool<T>(capacity);
+	internal override IComponentPool CreatePool(int capacity) => new ComponentPool<T>(capacity);
 
-    internal override void WriteIdentity(IComponentPool pool, int slot, Entity entity)
-    {
-        if (pool is ComponentPool<T> typed)
-        {
-            typed.WriteIdentityAt(slot, entity);
-            return;
-        }
-        throw new GameEcsException(
-            string.Concat("组件列类型不匹配：期望 ComponentPool<", typeof(T).Name, ">，实际是 ", pool.GetType().Name, "。"));
-    }
+	internal override void WriteIdentity(IComponentPool pool, int slot, Entity entity)
+	{
+		if (pool is ComponentPool<T> typed)
+		{
+			typed.WriteIdentityAt(slot, entity);
+			return;
+		}
+		throw new GameEcsException(
+			string.Concat("组件列类型不匹配：期望 ComponentPool<", typeof(T).Name, ">，实际是 ", pool.GetType().Name, "。"));
+	}
 }

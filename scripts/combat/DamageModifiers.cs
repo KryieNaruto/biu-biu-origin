@@ -17,26 +17,26 @@ namespace Game.Combat;
 /// </summary>
 public readonly struct DamageContext
 {
-    /// <summary>被命中的目标（抗性 / 护甲从这里的目标数值包里读）。</summary>
-    public readonly Entity Target;
+	/// <summary>被命中的目标（抗性 / 护甲从这里的目标数值包里读）。</summary>
+	public readonly Entity Target;
 
-    /// <summary>伤害类型（抗性查表用；来自开火瞬间的 <see cref="DamageProfile.Type"/> 快照）。</summary>
-    public readonly DamageType Type;
+	/// <summary>伤害类型（抗性查表用；来自开火瞬间的 <see cref="DamageProfile.Type"/> 快照）。</summary>
+	public readonly DamageType Type;
 
-    /// <summary>本发是否暴击（开火时已掷一次骰；这里只搬运结果，绝不重掷）。</summary>
-    public readonly bool Critical;
+	/// <summary>本发是否暴击（开火时已掷一次骰；这里只搬运结果，绝不重掷）。</summary>
+	public readonly bool Critical;
 
-    /// <summary>暴击倍率快照（1 = 不暴击 / 不额外加成）。</summary>
-    public readonly float CriticalMultiplier;
+	/// <summary>暴击倍率快照（1 = 不暴击 / 不额外加成）。</summary>
+	public readonly float CriticalMultiplier;
 
-    /// <summary>构造一份命中结算上下文。</summary>
-    public DamageContext(Entity target, DamageType type, bool critical, float criticalMultiplier)
-    {
-        Target = target;
-        Type = type;
-        Critical = critical;
-        CriticalMultiplier = criticalMultiplier;
-    }
+	/// <summary>构造一份命中结算上下文。</summary>
+	public DamageContext(Entity target, DamageType type, bool critical, float criticalMultiplier)
+	{
+		Target = target;
+		Type = type;
+		Critical = critical;
+		CriticalMultiplier = criticalMultiplier;
+	}
 }
 
 /// <summary>
@@ -50,14 +50,14 @@ public readonly struct DamageContext
 /// </summary>
 public interface IDamageModifier
 {
-    /// <summary>执行序号（升序；数值越大越靠后）。</summary>
-    int Order { get; }
+	/// <summary>执行序号（升序；数值越大越靠后）。</summary>
+	int Order { get; }
 
-    /// <summary>对当前伤害施加一次修正。只读 <paramref name="context"/> 与目标数值，不得有副作用。</summary>
-    /// <param name="context">命中快照 + 目标。</param>
-    /// <param name="amount">进入本环的伤害。</param>
-    /// <param name="stats">目标数值读取接缝（抗性 / 护甲从这里读，组件里不许缓存）。</param>
-    float Apply(in DamageContext context, float amount, IActorStatReader stats);
+	/// <summary>对当前伤害施加一次修正。只读 <paramref name="context"/> 与目标数值，不得有副作用。</summary>
+	/// <param name="context">命中快照 + 目标。</param>
+	/// <param name="amount">进入本环的伤害。</param>
+	/// <param name="stats">目标数值读取接缝（抗性 / 护甲从这里读，组件里不许缓存）。</param>
+	float Apply(in DamageContext context, float amount, IActorStatReader stats);
 }
 
 /// <summary>
@@ -71,27 +71,27 @@ public interface IDamageModifier
 /// </summary>
 public sealed class CritSnapshotModifier : IDamageModifier
 {
-    /// <summary>修正链里的执行序号（结构顺序，不是玩法数值）。</summary>
-    public const int PipelineOrder = 100; // arch-ok: 修正链执行序号（结构顺序，不是玩法数值）
+	/// <summary>修正链里的执行序号（结构顺序，不是玩法数值）。</summary>
+	public const int PipelineOrder = 100; // arch-ok: 修正链执行序号（结构顺序，不是玩法数值）
 
-    /// <inheritdoc />
-    public int Order => PipelineOrder;
+	/// <inheritdoc />
+	public int Order => PipelineOrder;
 
-    /// <inheritdoc />
-    public float Apply(in DamageContext context, float amount, IActorStatReader stats)
-    {
-        _ = stats;
-        if (!context.Critical)
-        {
-            return amount;
-        }
-        float multiplier = context.CriticalMultiplier;
-        if (multiplier <= 1f)
-        {
-            return amount;
-        }
-        return amount * multiplier;
-    }
+	/// <inheritdoc />
+	public float Apply(in DamageContext context, float amount, IActorStatReader stats)
+	{
+		_ = stats;
+		if (!context.Critical)
+		{
+			return amount;
+		}
+		float multiplier = context.CriticalMultiplier;
+		if (multiplier <= 1f)
+		{
+			return amount;
+		}
+		return amount * multiplier;
+	}
 }
 
 /// <summary>
@@ -109,42 +109,42 @@ public sealed class CritSnapshotModifier : IDamageModifier
 /// </summary>
 public sealed class ResistanceModifier : IDamageModifier
 {
-    /// <summary>修正链里的执行序号。</summary>
-    public const int PipelineOrder = 200; // arch-ok: 修正链执行序号
+	/// <summary>修正链里的执行序号。</summary>
+	public const int PipelineOrder = 200; // arch-ok: 修正链执行序号
 
-    /// <inheritdoc />
-    public int Order => PipelineOrder;
+	/// <inheritdoc />
+	public int Order => PipelineOrder;
 
-    /// <summary>
-    /// 伤害类型 → 抗性属性。每一种类型都必须在这里登记，未登记直接抛异常。
-    /// <para>用抛异常而不是返回 <see cref="StatId.None"/> 兜底：静默返回 None 会让"新类型忘了配抗性"
-    /// 变成"新类型永远不吃抗性"，而且查不出原因。</para>
-    /// </summary>
-    private static StatId StatOf(DamageType type) => type switch
-    {
-        DamageType.None => StatId.None,
-        DamageType.Kinetic => StatId.ResistKinetic,
-        DamageType.Energy => StatId.ResistEnergy,
-        DamageType.Fire => StatId.ResistFire,
-        _ => throw new ArgumentOutOfRangeException(nameof(type), type,
-            "新增伤害类型必须在 ResistanceModifier.StatOf 里登记抗性属性（规则5 §3.4-D：不允许静默 default）。"),
-    };
+	/// <summary>
+	/// 伤害类型 → 抗性属性。每一种类型都必须在这里登记，未登记直接抛异常。
+	/// <para>用抛异常而不是返回 <see cref="StatId.None"/> 兜底：静默返回 None 会让"新类型忘了配抗性"
+	/// 变成"新类型永远不吃抗性"，而且查不出原因。</para>
+	/// </summary>
+	private static StatId StatOf(DamageType type) => type switch
+	{
+		DamageType.None => StatId.None,
+		DamageType.Kinetic => StatId.ResistKinetic,
+		DamageType.Energy => StatId.ResistEnergy,
+		DamageType.Fire => StatId.ResistFire,
+		_ => throw new ArgumentOutOfRangeException(nameof(type), type,
+			"新增伤害类型必须在 ResistanceModifier.StatOf 里登记抗性属性（规则5 §3.4-D：不允许静默 default）。"),
+	};
 
-    /// <inheritdoc />
-    public float Apply(in DamageContext context, float amount, IActorStatReader stats)
-    {
-        StatId stat = StatOf(context.Type);
-        if (stat.IsNone())
-        {
-            return amount;
-        }
-        float resist = stats.Read(context.Target, stat, 0f);
-        if (resist >= 1f)
-        {
-            return 0f;
-        }
-        return amount * (1f - resist);
-    }
+	/// <inheritdoc />
+	public float Apply(in DamageContext context, float amount, IActorStatReader stats)
+	{
+		StatId stat = StatOf(context.Type);
+		if (stat.IsNone())
+		{
+			return amount;
+		}
+		float resist = stats.Read(context.Target, stat, 0f);
+		if (resist >= 1f)
+		{
+			return 0f;
+		}
+		return amount * (1f - resist);
+	}
 }
 
 /// <summary>
@@ -157,19 +157,19 @@ public sealed class ResistanceModifier : IDamageModifier
 /// </summary>
 public sealed class ArmorModifier : IDamageModifier
 {
-    /// <summary>修正链里的执行序号。</summary>
-    public const int PipelineOrder = 300; // arch-ok: 修正链执行序号
+	/// <summary>修正链里的执行序号。</summary>
+	public const int PipelineOrder = 300; // arch-ok: 修正链执行序号
 
-    /// <inheritdoc />
-    public int Order => PipelineOrder;
+	/// <inheritdoc />
+	public int Order => PipelineOrder;
 
-    /// <inheritdoc />
-    public float Apply(in DamageContext context, float amount, IActorStatReader stats)
-    {
-        float armor = stats.Read(context.Target, StatId.Armor, 0f);
-        float armorK = stats.Read(context.Target, StatId.ArmorK, 0f);
-        return ArmorFormula.Apply(amount, armor, armorK);
-    }
+	/// <inheritdoc />
+	public float Apply(in DamageContext context, float amount, IActorStatReader stats)
+	{
+		float armor = stats.Read(context.Target, StatId.Armor, 0f);
+		float armorK = stats.Read(context.Target, StatId.ArmorK, 0f);
+		return ArmorFormula.Apply(amount, armor, armorK);
+	}
 }
 
 /// <summary>
@@ -182,27 +182,27 @@ public sealed class ArmorModifier : IDamageModifier
 /// </summary>
 public static class DamageModifiers
 {
-    /// <summary>默认修正链（顺序即玩法契约：先应用暴击，再按类型扣抗性，最后过护甲）。</summary>
-    public static IReadOnlyList<IDamageModifier> Default { get; } = new IDamageModifier[]
-    {
-        new CritSnapshotModifier(),
-        new ResistanceModifier(),
-        new ArmorModifier(),
-    };
+	/// <summary>默认修正链（顺序即玩法契约：先应用暴击，再按类型扣抗性，最后过护甲）。</summary>
+	public static IReadOnlyList<IDamageModifier> Default { get; } = new IDamageModifier[]
+	{
+		new CritSnapshotModifier(),
+		new ResistanceModifier(),
+		new ArmorModifier(),
+	};
 
-    /// <summary>
-    /// 复制并排序一组 modifier（按 <see cref="IDamageModifier.Order"/> 升序）。
-    /// <para>返回新数组：调用方持有的集合之后被改动不会反向污染已构造的结算系统。</para>
-    /// </summary>
-    /// <param name="modifiers">要排序的 modifier 集合。</param>
-    public static IDamageModifier[] Sorted(IEnumerable<IDamageModifier> modifiers)
-    {
-        if (modifiers == null)
-        {
-            throw new ArgumentNullException(nameof(modifiers));
-        }
-        var list = new List<IDamageModifier>(modifiers);
-        list.Sort((a, b) => a.Order.CompareTo(b.Order));
-        return list.ToArray();
-    }
+	/// <summary>
+	/// 复制并排序一组 modifier（按 <see cref="IDamageModifier.Order"/> 升序）。
+	/// <para>返回新数组：调用方持有的集合之后被改动不会反向污染已构造的结算系统。</para>
+	/// </summary>
+	/// <param name="modifiers">要排序的 modifier 集合。</param>
+	public static IDamageModifier[] Sorted(IEnumerable<IDamageModifier> modifiers)
+	{
+		if (modifiers == null)
+		{
+			throw new ArgumentNullException(nameof(modifiers));
+		}
+		var list = new List<IDamageModifier>(modifiers);
+		list.Sort((a, b) => a.Order.CompareTo(b.Order));
+		return list.ToArray();
+	}
 }

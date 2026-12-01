@@ -22,16 +22,16 @@ namespace Game.Combat.Factory;
 /// </summary>
 public interface IObjectFactory
 {
-    /// <summary>
-    /// 按请求铸造一个实体。
-    /// <para>返回 false 表示<b>被拒绝</b>（契约缺失 / 数据越界 / 冷却未好 / 法力不足），
-    /// 这不是异常：拒绝是正常业务结果，由调用方计数并给 HUD 反馈。</para>
-    /// </summary>
-    bool TryCast(in CastRequest request, out Entity produced);
+	/// <summary>
+	/// 按请求铸造一个实体。
+	/// <para>返回 false 表示<b>被拒绝</b>（契约缺失 / 数据越界 / 冷却未好 / 法力不足），
+	/// 这不是异常：拒绝是正常业务结果，由调用方计数并给 HUD 反馈。</para>
+	/// </summary>
+	bool TryCast(in CastRequest request, out Entity produced);
 
-    /// <summary>累计铸造成功数（诊断）。</summary>
-    int CastCount { get; }
+	/// <summary>累计铸造成功数（诊断）。</summary>
+	int CastCount { get; }
 
-    /// <summary>累计拒绝数（诊断）。</summary>
-    int RejectCount { get; }
+	/// <summary>累计拒绝数（诊断）。</summary>
+	int RejectCount { get; }
 }

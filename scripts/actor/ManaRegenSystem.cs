@@ -15,39 +15,39 @@ namespace Game.Actor;
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
 public sealed class ManaRegenSystem : SystemBase, ISpanAction<Mana>
 {
-    private readonly IActorStatReader _stats;
-    private readonly ISpanAction<Mana> _action;
-    private Query _query = null!;
-    private float _deltaTime;
+	private readonly IActorStatReader _stats;
+	private readonly ISpanAction<Mana> _action;
+	private Query _query = null!;
+	private float _deltaTime;
 
-    public ManaRegenSystem(IActorStatReader stats)
-    {
-        _stats = stats ?? throw new ArgumentNullException(nameof(stats));
-        _action = this;
-    }
+	public ManaRegenSystem(IActorStatReader stats)
+	{
+		_stats = stats ?? throw new ArgumentNullException(nameof(stats));
+		_action = this;
+	}
 
-    public override string Name => "ManaRegen";
+	public override string Name => "ManaRegen";
 
-    protected override void OnInitialize() => _query = World.Query<Mana>();
+	protected override void OnInitialize() => _query = World.Query<Mana>();
 
-    protected override void OnExecute(float deltaTime)
-    {
-        _deltaTime = deltaTime;
-        _query.ForEach<Mana>(in _action);
-    }
+	protected override void OnExecute(float deltaTime)
+	{
+		_deltaTime = deltaTime;
+		_query.ForEach<Mana>(in _action);
+	}
 
-    void ISpanAction<Mana>.Execute(Span<Mana> mana, int count)
-    {
-        for (int i = 0; i < count; i++)
-        {
-            ref Mana value = ref mana[i];
-            float regen = _stats.Read(value.Owner, StatId.ManaRegenPerSec, 0f);
-            if (regen <= 0f)
-            {
-                continue;
-            }
-            float next = value.Current + regen * _deltaTime;
-            value.Current = next < value.Max ? next : value.Max;
-        }
-    }
+	void ISpanAction<Mana>.Execute(Span<Mana> mana, int count)
+	{
+		for (int i = 0; i < count; i++)
+		{
+			ref Mana value = ref mana[i];
+			float regen = _stats.Read(value.Owner, StatId.ManaRegenPerSec, 0f);
+			if (regen <= 0f)
+			{
+				continue;
+			}
+			float next = value.Current + regen * _deltaTime;
+			value.Current = next < value.Max ? next : value.Max;
+		}
+	}
 }

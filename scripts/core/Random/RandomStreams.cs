@@ -15,30 +15,30 @@ namespace Game.Core.Randomness;
 /// </summary>
 public static class RandomStreams
 {
-    /// <summary>
-    /// 系统级子流盐值：**只加不改**（改数值会让该系统的历史回放失效）。每个随机消费方一个值。
-    /// </summary>
-    public static class RandomSalt
-    {
-        /// <summary>暴击判定。</summary>
-        public const int Crit = 0x0100; // arch-ok: 子流盐值（名字即契约），非玩法数值
+	/// <summary>
+	/// 系统级子流盐值：**只加不改**（改数值会让该系统的历史回放失效）。每个随机消费方一个值。
+	/// </summary>
+	public static class RandomSalt
+	{
+		/// <summary>暴击判定。</summary>
+		public const int Crit = 0x0100; // arch-ok: 子流盐值（名字即契约），非玩法数值
 
-        /// <summary>掉落与词条选取。</summary>
-        public const int Loot = 0x0200; // arch-ok: 子流盐值（名字即契约），非玩法数值
+		/// <summary>掉落与词条选取。</summary>
+		public const int Loot = 0x0200; // arch-ok: 子流盐值（名字即契约），非玩法数值
 
-        /// <summary>刷怪点位与波次抽取。</summary>
-        public const int Spawn = 0x0300; // arch-ok: 子流盐值（名字即契约），非玩法数值
+		/// <summary>刷怪点位与波次抽取。</summary>
+		public const int Spawn = 0x0300; // arch-ok: 子流盐值（名字即契约），非玩法数值
 
-        /// <summary>AI 决策抖动。</summary>
-        public const int Ai = 0x0400; // arch-ok: 子流盐值（名字即契约），非玩法数值
+		/// <summary>AI 决策抖动。</summary>
+		public const int Ai = 0x0400; // arch-ok: 子流盐值（名字即契约），非玩法数值
 
-        /// <summary>子弹散布与后坐。</summary>
-        public const int Spread = 0x0500; // arch-ok: 子流盐值（名字即契约），非玩法数值
-    }
+		/// <summary>子弹散布与后坐。</summary>
+		public const int Spread = 0x0500; // arch-ok: 子流盐值（名字即契约），非玩法数值
+	}
 
-    /// <summary>
-    /// 从根随机源派生指定盐值的**稳定子流**（语义依据见 <see cref="IRandomProvider.Fork"/>：
-    /// 与根流推进到哪一步无关）。每次调用都得到同一条子流的独立实例（可重复、可分别推进）。
-    /// </summary>
-    public static IRandomProvider For(IRandomProvider root, int salt) => root.Fork(salt);
+	/// <summary>
+	/// 从根随机源派生指定盐值的**稳定子流**（语义依据见 <see cref="IRandomProvider.Fork"/>：
+	/// 与根流推进到哪一步无关）。每次调用都得到同一条子流的独立实例（可重复、可分别推进）。
+	/// </summary>
+	public static IRandomProvider For(IRandomProvider root, int salt) => root.Fork(salt);
 }

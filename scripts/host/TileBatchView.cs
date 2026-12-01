@@ -28,207 +28,207 @@ namespace Game.Host;
 /// </summary>
 public sealed class TileBatchView : IDisposable
 {
-    private readonly World _world;
-    private readonly Node3D _root;
-    private readonly float _cellMeters;
-    private readonly List<MultiMeshInstance3D> _owned = new();
-    private readonly Dictionary<uint, int> _lastColorCounts = new();
+	private readonly World _world;
+	private readonly Node3D _root;
+	private readonly float _cellMeters;
+	private readonly List<MultiMeshInstance3D> _owned = new();
+	private readonly Dictionary<uint, int> _lastColorCounts = new();
 
-    /// <summary>最近一次重建对应的地图版本；初值 -1 保证首次 <see cref="Sync"/> 一定重建。</summary>
-    public int LastVersion { get; private set; } = -1;
+	/// <summary>最近一次重建对应的地图版本；初值 -1 保证首次 <see cref="Sync"/> 一定重建。</summary>
+	public int LastVersion { get; private set; } = -1;
 
-    /// <summary>最近一次重建写入的方块总数（应等于 ECS 实体数）。</summary>
-    public int LastCellCount { get; private set; }
+	/// <summary>最近一次重建写入的方块总数（应等于 ECS 实体数）。</summary>
+	public int LastCellCount { get; private set; }
 
-    /// <summary>最近一次重建建立的 MultiMesh 数（= 出现过的不同样式数）。</summary>
-    public int LastBucketCount { get; private set; }
+	/// <summary>最近一次重建建立的 MultiMesh 数（= 出现过的不同样式数）。</summary>
+	public int LastBucketCount { get; private set; }
 
-    /// <summary>创建视图。</summary>
-    /// <param name="world">数据源世界。</param>
-    /// <param name="root">实例节点的父节点（生命周期由调用方负责）。</param>
-    /// <param name="cellMeters">每格边长（米），必须为正数。</param>
-    /// <exception cref="ArgumentNullException"><paramref name="world"/> 或 <paramref name="root"/> 为 null。</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="cellMeters"/> 非正或为 NaN。</exception>
-    public TileBatchView(World world, Node3D root, float cellMeters)
-    {
-        if (world is null)
-        {
-            throw new ArgumentNullException(nameof(world));
-        }
-        if (root is null)
-        {
-            throw new ArgumentNullException(nameof(root));
-        }
-        if (cellMeters <= 0f || float.IsNaN(cellMeters))
-        {
-            throw new ArgumentOutOfRangeException(nameof(cellMeters), cellMeters, "格边长必须为正数。");
-        }
+	/// <summary>创建视图。</summary>
+	/// <param name="world">数据源世界。</param>
+	/// <param name="root">实例节点的父节点（生命周期由调用方负责）。</param>
+	/// <param name="cellMeters">每格边长（米），必须为正数。</param>
+	/// <exception cref="ArgumentNullException"><paramref name="world"/> 或 <paramref name="root"/> 为 null。</exception>
+	/// <exception cref="ArgumentOutOfRangeException"><paramref name="cellMeters"/> 非正或为 NaN。</exception>
+	public TileBatchView(World world, Node3D root, float cellMeters)
+	{
+		if (world is null)
+		{
+			throw new ArgumentNullException(nameof(world));
+		}
+		if (root is null)
+		{
+			throw new ArgumentNullException(nameof(root));
+		}
+		if (cellMeters <= 0f || float.IsNaN(cellMeters))
+		{
+			throw new ArgumentOutOfRangeException(nameof(cellMeters), cellMeters, "格边长必须为正数。");
+		}
 
-        _world = world;
-        _root = root;
-        _cellMeters = cellMeters;
-    }
+		_world = world;
+		_root = root;
+		_cellMeters = cellMeters;
+	}
 
-    /// <summary>
-    /// 与地图版本同步：版本没变直接 return（见类注释），变了就清空并重建。
-    /// </summary>
-    /// <param name="mapVersion">当前地图版本（<see cref="MapTileSpawnSystem.Version"/>）。</param>
-    public void Sync(int mapVersion)
-    {
-        if (mapVersion == LastVersion)
-        {
-            return;
-        }
-        LastVersion = mapVersion;
-        Rebuild();
-    }
+	/// <summary>
+	/// 与地图版本同步：版本没变直接 return（见类注释），变了就清空并重建。
+	/// </summary>
+	/// <param name="mapVersion">当前地图版本（<see cref="MapTileSpawnSystem.Version"/>）。</param>
+	public void Sync(int mapVersion)
+	{
+		if (mapVersion == LastVersion)
+		{
+			return;
+		}
+		LastVersion = mapVersion;
+		Rebuild();
+	}
 
-    /// <summary>形如 <c>cells=123 buckets=6 styles=6 colors=#8C8C99:81,#595966:42,...</c>（颜色十六进制串排序）。</summary>
-    public string Describe()
-    {
-        var colors = new List<uint>(_lastColorCounts.Keys);
-        colors.Sort((a, b) => string.CompareOrdinal(HexFor(a), HexFor(b)));
+	/// <summary>形如 <c>cells=123 buckets=6 styles=6 colors=#8C8C99:81,#595966:42,...</c>（颜色十六进制串排序）。</summary>
+	public string Describe()
+	{
+		var colors = new List<uint>(_lastColorCounts.Keys);
+		colors.Sort((a, b) => string.CompareOrdinal(HexFor(a), HexFor(b)));
 
-        var parts = new List<string>(colors.Count);
-        for (int i = 0; i < colors.Count; i++)
-        {
-            parts.Add(HexFor(colors[i]) + ":" + _lastColorCounts[colors[i]].ToString(CultureInfo.InvariantCulture));
-        }
+		var parts = new List<string>(colors.Count);
+		for (int i = 0; i < colors.Count; i++)
+		{
+			parts.Add(HexFor(colors[i]) + ":" + _lastColorCounts[colors[i]].ToString(CultureInfo.InvariantCulture));
+		}
 
-        return "cells=" + LastCellCount.ToString(CultureInfo.InvariantCulture)
-            + " buckets=" + LastBucketCount.ToString(CultureInfo.InvariantCulture)
-            + " styles=" + LastBucketCount.ToString(CultureInfo.InvariantCulture)
-            + " colors=" + string.Join(",", parts);
-    }
+		return "cells=" + LastCellCount.ToString(CultureInfo.InvariantCulture)
+			+ " buckets=" + LastBucketCount.ToString(CultureInfo.InvariantCulture)
+			+ " styles=" + LastBucketCount.ToString(CultureInfo.InvariantCulture)
+			+ " colors=" + string.Join(",", parts);
+	}
 
-    /// <summary>清空已建节点与统计，并把版本重置为 -1（下次 <see cref="Sync"/> 会重建）。</summary>
-    public void Clear()
-    {
-        RemoveNodes();
-        ResetStats();
-        LastVersion = -1;
-    }
+	/// <summary>清空已建节点与统计，并把版本重置为 -1（下次 <see cref="Sync"/> 会重建）。</summary>
+	public void Clear()
+	{
+		RemoveNodes();
+		ResetStats();
+		LastVersion = -1;
+	}
 
-    /// <inheritdoc />
-    public void Dispose() => Clear();
+	/// <inheritdoc />
+	public void Dispose() => Clear();
 
-    private void Rebuild()
-    {
-        RemoveNodes();
-        ResetStats();
+	private void Rebuild()
+	{
+		RemoveNodes();
+		ResetStats();
 
-        var byStyle = new Dictionary<(uint Rgba, float Height, bool Sunken), List<Vector3>>();
-        _world.Query<TileStyle, Transform3>().ForEach(
-            (Span<TileStyle> styles, Span<Transform3> transforms) =>
-            {
-                for (int i = 0; i < styles.Length; i++)
-                {
-                    TileStyle style = styles[i];
+		var byStyle = new Dictionary<(uint Rgba, float Height, bool Sunken), List<Vector3>>();
+		_world.Query<TileStyle, Transform3>().ForEach(
+			(Span<TileStyle> styles, Span<Transform3> transforms) =>
+			{
+				for (int i = 0; i < styles.Length; i++)
+				{
+					TileStyle style = styles[i];
 
-                    // 高度来自数据；非正或 NaN 时退化为极薄板，保证方块仍然可见、不出现零厚面片。
-                    float height = style.HeightMeters;
-                    if (!(height > 0f) || float.IsNaN(height))
-                    {
-                        height = _cellMeters * 0.01f; // arch-ok: 几何退化保护（非玩法数值）
-                    }
+					// 高度来自数据；非正或 NaN 时退化为极薄板，保证方块仍然可见、不出现零厚面片。
+					float height = style.HeightMeters;
+					if (!(height > 0f) || float.IsNaN(height))
+					{
+						height = _cellMeters * 0.01f; // arch-ok: 几何退化保护（非玩法数值）
+					}
 
-                    var key = (style.ColorRgba, height, style.Sunken);
-                    if (!byStyle.TryGetValue(key, out List<Vector3>? list))
-                    {
-                        list = new List<Vector3>();
-                        byStyle[key] = list;
-                    }
+					var key = (style.ColorRgba, height, style.Sunken);
+					if (!byStyle.TryGetValue(key, out List<Vector3>? list))
+					{
+						list = new List<Vector3>();
+						byStyle[key] = list;
+					}
 
-                    // 位置取 ECS 的 Transform3（格中心），再按「下沉」语义把方块贴到 y=0 的一侧。
-                    // 旋转恒为单位、缩放恒为 1：方块是「格子」的白盒表现，不承载朝向。
-                    float y = transforms[i].Position.Y + (style.Sunken ? -height * 0.5f : height * 0.5f);
-                    list.Add(new Vector3(transforms[i].Position.X, y, transforms[i].Position.Z));
-                }
-            });
+					// 位置取 ECS 的 Transform3（格中心），再按「下沉」语义把方块贴到 y=0 的一侧。
+					// 旋转恒为单位、缩放恒为 1：方块是「格子」的白盒表现，不承载朝向。
+					float y = transforms[i].Position.Y + (style.Sunken ? -height * 0.5f : height * 0.5f);
+					list.Add(new Vector3(transforms[i].Position.X, y, transforms[i].Position.Z));
+				}
+			});
 
-        foreach (KeyValuePair<(uint Rgba, float Height, bool Sunken), List<Vector3>> pair in byStyle)
-        {
-            if (pair.Value.Count == 0)
-            {
-                continue;
-            }
+		foreach (KeyValuePair<(uint Rgba, float Height, bool Sunken), List<Vector3>> pair in byStyle)
+		{
+			if (pair.Value.Count == 0)
+			{
+				continue;
+			}
 
-            MultiMeshInstance3D instance = CreateBucket(pair.Key, pair.Value);
-            _root.AddChild(instance);
-            _owned.Add(instance);
+			MultiMeshInstance3D instance = CreateBucket(pair.Key, pair.Value);
+			_root.AddChild(instance);
+			_owned.Add(instance);
 
-            LastCellCount += pair.Value.Count;
-            LastBucketCount++;
+			LastCellCount += pair.Value.Count;
+			LastBucketCount++;
 
-            uint rgba = pair.Key.Rgba;
-            _lastColorCounts[rgba] = (_lastColorCounts.TryGetValue(rgba, out int count) ? count : 0) + pair.Value.Count;
-        }
-    }
+			uint rgba = pair.Key.Rgba;
+			_lastColorCounts[rgba] = (_lastColorCounts.TryGetValue(rgba, out int count) ? count : 0) + pair.Value.Count;
+		}
+	}
 
-    private MultiMeshInstance3D CreateBucket((uint Rgba, float Height, bool Sunken) key, List<Vector3> positions)
-    {
-        var mesh = new BoxMesh
-        {
-            Size = new Vector3(_cellMeters, key.Height, _cellMeters),
-        };
-        mesh.Material = new StandardMaterial3D
-        {
-            AlbedoColor = ToColor(key.Rgba),
-        };
+	private MultiMeshInstance3D CreateBucket((uint Rgba, float Height, bool Sunken) key, List<Vector3> positions)
+	{
+		var mesh = new BoxMesh
+		{
+			Size = new Vector3(_cellMeters, key.Height, _cellMeters),
+		};
+		mesh.Material = new StandardMaterial3D
+		{
+			AlbedoColor = ToColor(key.Rgba),
+		};
 
-        var multiMesh = new MultiMesh
-        {
-            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            Mesh = mesh,
-            InstanceCount = positions.Count,
-        };
+		var multiMesh = new MultiMesh
+		{
+			TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+			Mesh = mesh,
+			InstanceCount = positions.Count,
+		};
 
-        for (int i = 0; i < positions.Count; i++)
-        {
-            multiMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, positions[i]));
-        }
+		for (int i = 0; i < positions.Count; i++)
+		{
+			multiMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, positions[i]));
+		}
 
-        return new MultiMeshInstance3D
-        {
-            Name = "Tiles_" + key.Rgba.ToString("X8", CultureInfo.InvariantCulture)
-                + "_h" + key.Height.ToString("0.###", CultureInfo.InvariantCulture),
-            Multimesh = multiMesh,
-        };
-    }
+		return new MultiMeshInstance3D
+		{
+			Name = "Tiles_" + key.Rgba.ToString("X8", CultureInfo.InvariantCulture)
+				+ "_h" + key.Height.ToString("0.###", CultureInfo.InvariantCulture),
+			Multimesh = multiMesh,
+		};
+	}
 
-    /// <summary>0xRRGGBBAA → Godot Color（0..1 浮点，sRGB 直出）。</summary>
-    private static Color ToColor(uint rgba) => new(
-        ((rgba >> 24) & 0xFF) / 255f,
-        ((rgba >> 16) & 0xFF) / 255f,
-        ((rgba >> 8) & 0xFF) / 255f,
-        (rgba & 0xFF) / 255f);
+	/// <summary>0xRRGGBBAA → Godot Color（0..1 浮点，sRGB 直出）。</summary>
+	private static Color ToColor(uint rgba) => new(
+		((rgba >> 24) & 0xFF) / 255f,
+		((rgba >> 16) & 0xFF) / 255f,
+		((rgba >> 8) & 0xFF) / 255f,
+		(rgba & 0xFF) / 255f);
 
-    /// <summary>统计展示用的颜色串（#RRGGBB，忽略 Alpha）。</summary>
-    private static string HexFor(uint rgba)
-        => "#" + ((rgba >> 8) & 0xFFFFFF).ToString("X6", CultureInfo.InvariantCulture);
+	/// <summary>统计展示用的颜色串（#RRGGBB，忽略 Alpha）。</summary>
+	private static string HexFor(uint rgba)
+		=> "#" + ((rgba >> 8) & 0xFFFFFF).ToString("X6", CultureInfo.InvariantCulture);
 
-    private void RemoveNodes()
-    {
-        for (int i = 0; i < _owned.Count; i++)
-        {
-            MultiMeshInstance3D node = _owned[i];
-            if (!GodotObject.IsInstanceValid(node))
-            {
-                continue;
-            }
-            if (node.GetParent() == _root)
-            {
-                _root.RemoveChild(node);
-            }
-            node.Free();
-        }
-        _owned.Clear();
-    }
+	private void RemoveNodes()
+	{
+		for (int i = 0; i < _owned.Count; i++)
+		{
+			MultiMeshInstance3D node = _owned[i];
+			if (!GodotObject.IsInstanceValid(node))
+			{
+				continue;
+			}
+			if (node.GetParent() == _root)
+			{
+				_root.RemoveChild(node);
+			}
+			node.Free();
+		}
+		_owned.Clear();
+	}
 
-    private void ResetStats()
-    {
-        LastCellCount = 0;
-        LastBucketCount = 0;
-        _lastColorCounts.Clear();
-    }
+	private void ResetStats()
+	{
+		LastCellCount = 0;
+		LastBucketCount = 0;
+		_lastColorCounts.Clear();
+	}
 }

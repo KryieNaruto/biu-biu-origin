@@ -10,31 +10,31 @@ namespace Game.Core;
 /// </summary>
 public enum VisualSlot : byte
 {
-    /// <summary>无槽位（不挂特效 / 不换装）。0 = 安全默认值。</summary>
-    None = 0,
+	/// <summary>无槽位（不挂特效 / 不换装）。0 = 安全默认值。</summary>
+	None = 0,
 
-    /// <summary>身体：整只怪物的主外观。夺舍换的就是这个槽位。</summary>
-    Body = 1,
+	/// <summary>身体：整只怪物的主外观。夺舍换的就是这个槽位。</summary>
+	Body = 1,
 
-    /// <summary>头部/头盔。</summary>
-    Head = 2,
+	/// <summary>头部/头盔。</summary>
+	Head = 2,
 
-    /// <summary>枪口：枪口火焰、曳光的挂点。</summary>
-    Muzzle = 3,
+	/// <summary>枪口：枪口火焰、曳光的挂点。</summary>
+	Muzzle = 3,
 
-    /// <summary>命中点：命中特效挂点。</summary>
-    Hit = 4,
+	/// <summary>命中点：命中特效挂点。</summary>
+	Hit = 4,
 
-    /// <summary>脚部：落地/移动尘土特效挂点。</summary>
-    Feet = 5,
+	/// <summary>脚部：落地/移动尘土特效挂点。</summary>
+	Feet = 5,
 }
 
 /// <summary><see cref="VisualSlot"/> 的查询扩展：槽位数量是「结构性常量」，供数组预分配与校验使用。</summary>
 public static class VisualSlotExtensions
 {
-    /// <summary>真实槽位个数（不含 <see cref="VisualSlot.None"/>）：视图桥按它预分配槽位数组。</summary>
-    public const int Count = 5;
+	/// <summary>真实槽位个数（不含 <see cref="VisualSlot.None"/>）：视图桥按它预分配槽位数组。</summary>
+	public const int Count = 5;
 
-    /// <summary>是否手部挂点（枪口与命中点跟随武器的变换，身体/头部/脚跟随角色根变换）。</summary>
-    public static bool IsHandAttach(this VisualSlot slot) => slot == VisualSlot.Muzzle || slot == VisualSlot.Hit;
+	/// <summary>是否手部挂点（枪口与命中点跟随武器的变换，身体/头部/脚跟随角色根变换）。</summary>
+	public static bool IsHandAttach(this VisualSlot slot) => slot == VisualSlot.Muzzle || slot == VisualSlot.Hit;
 }

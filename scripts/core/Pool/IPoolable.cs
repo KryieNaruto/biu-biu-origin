@@ -15,12 +15,12 @@ namespace Game.Core;
 /// </summary>
 public interface IPoolable
 {
-    /// <summary>从池里取出后立刻调用：把对象从「休眠」切换到「在用」。可以挂特效、开计时器。</summary>
-    void OnRent();
+	/// <summary>从池里取出后立刻调用：把对象从「休眠」切换到「在用」。可以挂特效、开计时器。</summary>
+	void OnRent();
 
-    /// <summary>归还时立刻调用：停掉所有外部副作用。调用后对象不应再被任何人引用。</summary>
-    void OnReturn();
+	/// <summary>归还时立刻调用：停掉所有外部副作用。调用后对象不应再被任何人引用。</summary>
+	void OnReturn();
 
-    /// <summary>清洗为初始状态：字段清零、引用置空。保证下次 <c>Rent</c> 与「新建」等价。</summary>
-    void ResetState();
+	/// <summary>清洗为初始状态：字段清零、引用置空。保证下次 <c>Rent</c> 与「新建」等价。</summary>
+	void ResetState();
 }

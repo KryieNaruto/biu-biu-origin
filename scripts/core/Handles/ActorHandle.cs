@@ -18,25 +18,25 @@ namespace Game.Core.Handles;
 /// </summary>
 public readonly record struct ActorHandle(Entity Id) : IActorView
 {
-    /// <summary>
-    /// 空句柄：不指向任何实体。事件里表示「没有来源 / 没有击杀者」。
-    /// <para><b>为什么是 <c>new(Entity.None)</c> 而不是 <c>default</c>：</b><c>default(Entity)</c> 的
-    /// <c>Index</c> 是 <b>0</b>（CLR 零初始化），而 <see cref="Entity.IsNone"/> 的判据是 <c>Index &lt; 0</c>——
-    /// 于是 <c>default</c> 会被当成「槽位 0 的活实体」，这是本项目实测踩到过的真 bug。
-    /// <see cref="Entity.None"/> 才是内核约定的空值（<c>EntityIndex.NoneIndex == -1</c>）。
-    /// 别"优化"回 <c>default</c>。</para>
-    /// </summary>
-    public static ActorHandle None => new(Entity.None);
+	/// <summary>
+	/// 空句柄：不指向任何实体。事件里表示「没有来源 / 没有击杀者」。
+	/// <para><b>为什么是 <c>new(Entity.None)</c> 而不是 <c>default</c>：</b><c>default(Entity)</c> 的
+	/// <c>Index</c> 是 <b>0</b>（CLR 零初始化），而 <see cref="Entity.IsNone"/> 的判据是 <c>Index &lt; 0</c>——
+	/// 于是 <c>default</c> 会被当成「槽位 0 的活实体」，这是本项目实测踩到过的真 bug。
+	/// <see cref="Entity.None"/> 才是内核约定的空值（<c>EntityIndex.NoneIndex == -1</c>）。
+	/// 别"优化"回 <c>default</c>。</para>
+	/// </summary>
+	public static ActorHandle None => new(Entity.None);
 
-    /// <inheritdoc />
-    public bool IsNone => Id.IsNone;
+	/// <inheritdoc />
+	public bool IsNone => Id.IsNone;
 
-    /// <inheritdoc />
-    public int Index => Id.Index;
+	/// <inheritdoc />
+	public int Index => Id.Index;
 
-    /// <inheritdoc />
-    public int Generation => Id.Generation;
+	/// <inheritdoc />
+	public int Generation => Id.Generation;
 
-    /// <summary>调试用短串（沿用 <see cref="Entity"/> 的 E12:3 格式，方便与 ECS 日志对照）。</summary>
-    public override string ToString() => Id.ToString();
+	/// <summary>调试用短串（沿用 <see cref="Entity"/> 的 E12:3 格式，方便与 ECS 日志对照）。</summary>
+	public override string ToString() => Id.ToString();
 }

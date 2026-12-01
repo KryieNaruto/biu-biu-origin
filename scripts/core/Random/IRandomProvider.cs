@@ -18,21 +18,21 @@ namespace Game.Core;
 /// </summary>
 public interface IRandomProvider
 {
-    /// <summary>整数区间 <c>[minInc, maxExc)</c>：左闭右开，和 <c>Random.Next</c> 一致，避免两套约定造成的 off-by-one。</summary>
-    int NextInt(int minInc, int maxExc);
+	/// <summary>整数区间 <c>[minInc, maxExc)</c>：左闭右开，和 <c>Random.Next</c> 一致，避免两套约定造成的 off-by-one。</summary>
+	int NextInt(int minInc, int maxExc);
 
-    /// <summary>浮点数 <c>[0, 1)</c>：左闭右开保证 <c>min + NextFloat() * (max-min)</c> 不会越上界。</summary>
-    float NextFloat();
+	/// <summary>浮点数 <c>[0, 1)</c>：左闭右开保证 <c>min + NextFloat() * (max-min)</c> 不会越上界。</summary>
+	float NextFloat();
 
-    /// <summary>
-    /// 派生**稳定子流**：同一个 <paramref name="salt"/> 永远得到可复现的子流，
-    /// **与父流已取过多少个数无关**，且**不影响本流自身的后续序列**。
-    /// <para>用法：刷怪系统用 <c>Fork(RandomSalt.Spawn)</c>、掉落系统用 <c>Fork(RandomSalt.Loot)</c>，
-    /// 这样给任何一个系统加随机调用都不会打乱别的系统的结果。</para>
-    /// <para>接口契约的可判定形式（测试已覆盖）：
-    /// <c>p.Fork(s)</c> 与「先把 p 推进若干次、再 <c>p.Fork(s)</c>」必须给出**逐元素相同**的序列。
-    /// 实现若要提供「随父流进度变化」的变体，必须**另起方法名**（见 <c>DeterministicRandom.ForkFromCurrent</c>），
-    /// 不能悄悄改变本方法的语义 —— 否则每个调用方都无法判断自己拿到的流是否可复现。</para>
-    /// </summary>
-    IRandomProvider Fork(int salt);
+	/// <summary>
+	/// 派生**稳定子流**：同一个 <paramref name="salt"/> 永远得到可复现的子流，
+	/// **与父流已取过多少个数无关**，且**不影响本流自身的后续序列**。
+	/// <para>用法：刷怪系统用 <c>Fork(RandomSalt.Spawn)</c>、掉落系统用 <c>Fork(RandomSalt.Loot)</c>，
+	/// 这样给任何一个系统加随机调用都不会打乱别的系统的结果。</para>
+	/// <para>接口契约的可判定形式（测试已覆盖）：
+	/// <c>p.Fork(s)</c> 与「先把 p 推进若干次、再 <c>p.Fork(s)</c>」必须给出**逐元素相同**的序列。
+	/// 实现若要提供「随父流进度变化」的变体，必须**另起方法名**（见 <c>DeterministicRandom.ForkFromCurrent</c>），
+	/// 不能悄悄改变本方法的语义 —— 否则每个调用方都无法判断自己拿到的流是否可复现。</para>
+	/// </summary>
+	IRandomProvider Fork(int salt);
 }

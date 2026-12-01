@@ -36,272 +36,272 @@ namespace Game.Core.Content;
 /// </summary>
 public sealed class ContentIndex
 {
-    /// <summary>「未注册」哨兵。用 -1 而不是 0，因为 0 是合法的第一个槽位。</summary>
-    public const int NoneSlot = -1;
+	/// <summary>「未注册」哨兵。用 -1 而不是 0，因为 0 是合法的第一个槽位。</summary>
+	public const int NoneSlot = -1;
 
-    private readonly List<ObjectArchetype> _objects = new List<ObjectArchetype>();
-    private readonly List<WeaponContract> _weapons = new List<WeaponContract>();
-    private readonly List<ProjectileContract> _projectiles = new List<ProjectileContract>();
-    private readonly List<EffectContract> _effects = new List<EffectContract>();
+	private readonly List<ObjectArchetype> _objects = new List<ObjectArchetype>();
+	private readonly List<WeaponContract> _weapons = new List<WeaponContract>();
+	private readonly List<ProjectileContract> _projectiles = new List<ProjectileContract>();
+	private readonly List<EffectContract> _effects = new List<EffectContract>();
 
-    // string id → 槽位号（装配期用一次，运行期不用）
-    private readonly Dictionary<string, int> _objectBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
-    private readonly Dictionary<string, int> _weaponBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
-    private readonly Dictionary<string, int> _projectileBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
-    private readonly Dictionary<string, int> _effectBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
+	// string id → 槽位号（装配期用一次，运行期不用）
+	private readonly Dictionary<string, int> _objectBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
+	private readonly Dictionary<string, int> _weaponBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
+	private readonly Dictionary<string, int> _projectileBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
+	private readonly Dictionary<string, int> _effectBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
 
-    // ContentRef.DefId（FNV 哈希）→ 槽位号：表里的交叉引用在装配期就被翻译成下标。
-    private readonly Dictionary<int, int> _objectByDefId = new Dictionary<int, int>();
-    private readonly Dictionary<int, int> _weaponByDefId = new Dictionary<int, int>();
-    private readonly Dictionary<int, int> _projectileByDefId = new Dictionary<int, int>();
-    private readonly Dictionary<int, int> _effectByDefId = new Dictionary<int, int>();
+	// ContentRef.DefId（FNV 哈希）→ 槽位号：表里的交叉引用在装配期就被翻译成下标。
+	private readonly Dictionary<int, int> _objectByDefId = new Dictionary<int, int>();
+	private readonly Dictionary<int, int> _weaponByDefId = new Dictionary<int, int>();
+	private readonly Dictionary<int, int> _projectileByDefId = new Dictionary<int, int>();
+	private readonly Dictionary<int, int> _effectByDefId = new Dictionary<int, int>();
 
-    /// <summary>已注册物件数。</summary>
-    public int ObjectCount => _objects.Count;
+	/// <summary>已注册物件数。</summary>
+	public int ObjectCount => _objects.Count;
 
-    /// <summary>已注册武器数。</summary>
-    public int WeaponCount => _weapons.Count;
+	/// <summary>已注册武器数。</summary>
+	public int WeaponCount => _weapons.Count;
 
-    /// <summary>已注册子弹数。</summary>
-    public int ProjectileCount => _projectiles.Count;
+	/// <summary>已注册子弹数。</summary>
+	public int ProjectileCount => _projectiles.Count;
 
-    /// <summary>已注册命中特效数。</summary>
-    public int EffectCount => _effects.Count;
+	/// <summary>已注册命中特效数。</summary>
+	public int EffectCount => _effects.Count;
 
-    /// <summary>本索引的名字（诊断用）。</summary>
-    public string Name { get; set; } = "content";
+	/// <summary>本索引的名字（诊断用）。</summary>
+	public string Name { get; set; } = "content";
 
-    // ─────────────────────────────────────────────────────────────
-    // 注册（装配期）
-    // ─────────────────────────────────────────────────────────────
+	// ─────────────────────────────────────────────────────────────
+	// 注册（装配期）
+	// ─────────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// 注册一个物件原型，返回槽位号。同 id 重复抛中文异常。
-    /// <para>物件自带的武器 / 子弹契约会随物件一起登记（幂等）：策划只需维护物件表 + 两条子表，
-    /// 不需要再把契约手工注册一遍。契约 id 若已存在则复用原槽位，不报重复——
-    /// 因为「两个物件引用同一份契约」是合法且必要的（同一颗手枪子弹被两把枪共用）。</para>
-    /// </summary>
-    public int RegisterObject(ObjectArchetype archetype)
-    {
-        if (archetype is null)
-        {
-            throw new ArgumentNullException(nameof(archetype));
-        }
-        if (_objectBySlot.TryGetValue(archetype.Id, out int existing))
-        {
-            throw new ContentException(string.Concat(
-                "物件原型 id 重复注册：'", archetype.Id, "'（已存在于槽位 ", existing.ToString(),
-                "）。Excel 表的 id 列必须唯一。"));
-        }
-        int slot = _objects.Count;
-        _objects.Add(archetype);
-        _objectBySlot.Add(archetype.Id, slot);
-        _objectByDefId[archetype.IdHash] = slot;
+	/// <summary>
+	/// 注册一个物件原型，返回槽位号。同 id 重复抛中文异常。
+	/// <para>物件自带的武器 / 子弹契约会随物件一起登记（幂等）：策划只需维护物件表 + 两条子表，
+	/// 不需要再把契约手工注册一遍。契约 id 若已存在则复用原槽位，不报重复——
+	/// 因为「两个物件引用同一份契约」是合法且必要的（同一颗手枪子弹被两把枪共用）。</para>
+	/// </summary>
+	public int RegisterObject(ObjectArchetype archetype)
+	{
+		if (archetype is null)
+		{
+			throw new ArgumentNullException(nameof(archetype));
+		}
+		if (_objectBySlot.TryGetValue(archetype.Id, out int existing))
+		{
+			throw new ContentException(string.Concat(
+				"物件原型 id 重复注册：'", archetype.Id, "'（已存在于槽位 ", existing.ToString(),
+				"）。Excel 表的 id 列必须唯一。"));
+		}
+		int slot = _objects.Count;
+		_objects.Add(archetype);
+		_objectBySlot.Add(archetype.Id, slot);
+		_objectByDefId[archetype.IdHash] = slot;
 
-        if (archetype.WeaponContract is not null)
-        {
-            RegisterWeaponCore(archetype.WeaponContract);
-        }
-        if (archetype.ProjectileContract is not null)
-        {
-            RegisterProjectileCore(archetype.ProjectileContract);
-        }
-        return slot;
-    }
+		if (archetype.WeaponContract is not null)
+		{
+			RegisterWeaponCore(archetype.WeaponContract);
+		}
+		if (archetype.ProjectileContract is not null)
+		{
+			RegisterProjectileCore(archetype.ProjectileContract);
+		}
+		return slot;
+	}
 
-    /// <summary>注册一把武器，返回槽位号。同 id 重复抛中文异常。</summary>
-    public int RegisterWeapon(WeaponContract weapon)
-    {
-        if (weapon is null)
-        {
-            throw new ArgumentNullException(nameof(weapon));
-        }
-        if (_weaponBySlot.TryGetValue(weapon.DefId, out int existing))
-        {
-            throw new ContentException(string.Concat(
-                "武器契约 id 重复注册：'", weapon.DefId, "'（已存在于槽位 ", existing.ToString(), "）。Excel 表的 id 列必须唯一。"));
-        }
-        return RegisterWeaponCore(weapon);
-    }
+	/// <summary>注册一把武器，返回槽位号。同 id 重复抛中文异常。</summary>
+	public int RegisterWeapon(WeaponContract weapon)
+	{
+		if (weapon is null)
+		{
+			throw new ArgumentNullException(nameof(weapon));
+		}
+		if (_weaponBySlot.TryGetValue(weapon.DefId, out int existing))
+		{
+			throw new ContentException(string.Concat(
+				"武器契约 id 重复注册：'", weapon.DefId, "'（已存在于槽位 ", existing.ToString(), "）。Excel 表的 id 列必须唯一。"));
+		}
+		return RegisterWeaponCore(weapon);
+	}
 
-    /// <summary>注册一颗子弹，返回槽位号。同 id 重复抛中文异常。</summary>
-    public int RegisterProjectile(ProjectileContract projectile)
-    {
-        if (projectile is null)
-        {
-            throw new ArgumentNullException(nameof(projectile));
-        }
-        if (_projectileBySlot.TryGetValue(projectile.DefId, out int existing))
-        {
-            throw new ContentException(string.Concat(
-                "子弹契约 id 重复注册：'", projectile.DefId, "'（已存在于槽位 ", existing.ToString(), "）。Excel 表的 id 列必须唯一。"));
-        }
-        return RegisterProjectileCore(projectile);
-    }
+	/// <summary>注册一颗子弹，返回槽位号。同 id 重复抛中文异常。</summary>
+	public int RegisterProjectile(ProjectileContract projectile)
+	{
+		if (projectile is null)
+		{
+			throw new ArgumentNullException(nameof(projectile));
+		}
+		if (_projectileBySlot.TryGetValue(projectile.DefId, out int existing))
+		{
+			throw new ContentException(string.Concat(
+				"子弹契约 id 重复注册：'", projectile.DefId, "'（已存在于槽位 ", existing.ToString(), "）。Excel 表的 id 列必须唯一。"));
+		}
+		return RegisterProjectileCore(projectile);
+	}
 
-    /// <summary>注册一条命中特效契约，返回槽位号。同 id 重复抛中文异常。</summary>
-    public int RegisterEffect(EffectContract effect)
-    {
-        if (effect is null)
-        {
-            throw new ArgumentNullException(nameof(effect));
-        }
-        if (_effectBySlot.TryGetValue(effect.DefId, out int existing))
-        {
-            throw new ContentException(string.Concat(
-                "命中特效契约 id 重复注册：'", effect.DefId, "'（已存在于槽位 ", existing.ToString(),
-                "）。Excel 表的 id 列必须唯一。"));
-        }
-        int slot = _effects.Count;
-        _effects.Add(effect);
-        _effectBySlot.Add(effect.DefId, slot);
-        _effectByDefId[ContentHash.Fnv1a32(effect.DefId)] = slot;
-        return slot;
-    }
+	/// <summary>注册一条命中特效契约，返回槽位号。同 id 重复抛中文异常。</summary>
+	public int RegisterEffect(EffectContract effect)
+	{
+		if (effect is null)
+		{
+			throw new ArgumentNullException(nameof(effect));
+		}
+		if (_effectBySlot.TryGetValue(effect.DefId, out int existing))
+		{
+			throw new ContentException(string.Concat(
+				"命中特效契约 id 重复注册：'", effect.DefId, "'（已存在于槽位 ", existing.ToString(),
+				"）。Excel 表的 id 列必须唯一。"));
+		}
+		int slot = _effects.Count;
+		_effects.Add(effect);
+		_effectBySlot.Add(effect.DefId, slot);
+		_effectByDefId[ContentHash.Fnv1a32(effect.DefId)] = slot;
+		return slot;
+	}
 
-    private int RegisterWeaponCore(WeaponContract weapon)
-    {
-        if (_weaponBySlot.TryGetValue(weapon.DefId, out int existing))
-        {
-            return existing;
-        }
-        int slot = _weapons.Count;
-        _weapons.Add(weapon);
-        _weaponBySlot.Add(weapon.DefId, slot);
-        _weaponByDefId[ContentHash.Fnv1a32(weapon.DefId)] = slot;
-        return slot;
-    }
+	private int RegisterWeaponCore(WeaponContract weapon)
+	{
+		if (_weaponBySlot.TryGetValue(weapon.DefId, out int existing))
+		{
+			return existing;
+		}
+		int slot = _weapons.Count;
+		_weapons.Add(weapon);
+		_weaponBySlot.Add(weapon.DefId, slot);
+		_weaponByDefId[ContentHash.Fnv1a32(weapon.DefId)] = slot;
+		return slot;
+	}
 
-    private int RegisterProjectileCore(ProjectileContract projectile)
-    {
-        if (_projectileBySlot.TryGetValue(projectile.DefId, out int existing))
-        {
-            return existing;
-        }
-        int slot = _projectiles.Count;
-        _projectiles.Add(projectile);
-        _projectileBySlot.Add(projectile.DefId, slot);
-        _projectileByDefId[ContentHash.Fnv1a32(projectile.DefId)] = slot;
-        return slot;
-    }
+	private int RegisterProjectileCore(ProjectileContract projectile)
+	{
+		if (_projectileBySlot.TryGetValue(projectile.DefId, out int existing))
+		{
+			return existing;
+		}
+		int slot = _projectiles.Count;
+		_projectiles.Add(projectile);
+		_projectileBySlot.Add(projectile.DefId, slot);
+		_projectileByDefId[ContentHash.Fnv1a32(projectile.DefId)] = slot;
+		return slot;
+	}
 
-    // ─────────────────────────────────────────────────────────────
-    // 查表（越界返回 null，不抛）
-    // ─────────────────────────────────────────────────────────────
+	// ─────────────────────────────────────────────────────────────
+	// 查表（越界返回 null，不抛）
+	// ─────────────────────────────────────────────────────────────
 
-    /// <summary>按槽位号取物件原型；越界返回 <c>null</c>（内容缺失由生成方计成「拒绝」，不该炸掉一帧）。</summary>
-    public ObjectArchetype? GetObject(int defId) => defId >= 0 && defId < _objects.Count ? _objects[defId] : null;
+	/// <summary>按槽位号取物件原型；越界返回 <c>null</c>（内容缺失由生成方计成「拒绝」，不该炸掉一帧）。</summary>
+	public ObjectArchetype? GetObject(int defId) => defId >= 0 && defId < _objects.Count ? _objects[defId] : null;
 
-    /// <summary>按槽位号取武器；越界返回 <c>null</c>。</summary>
-    public WeaponContract? GetWeapon(int contractSlot) =>
-        contractSlot >= 0 && contractSlot < _weapons.Count ? _weapons[contractSlot] : null;
+	/// <summary>按槽位号取武器；越界返回 <c>null</c>。</summary>
+	public WeaponContract? GetWeapon(int contractSlot) =>
+		contractSlot >= 0 && contractSlot < _weapons.Count ? _weapons[contractSlot] : null;
 
-    /// <summary>按槽位号取子弹；越界返回 <c>null</c>。</summary>
-    public ProjectileContract? GetProjectile(int contractSlot) =>
-        contractSlot >= 0 && contractSlot < _projectiles.Count ? _projectiles[contractSlot] : null;
+	/// <summary>按槽位号取子弹；越界返回 <c>null</c>。</summary>
+	public ProjectileContract? GetProjectile(int contractSlot) =>
+		contractSlot >= 0 && contractSlot < _projectiles.Count ? _projectiles[contractSlot] : null;
 
-    /// <summary>按槽位号取命中特效；越界返回 <c>null</c>。</summary>
-    public EffectContract? GetEffect(int effectSlot) =>
-        effectSlot >= 0 && effectSlot < _effects.Count ? _effects[effectSlot] : null;
+	/// <summary>按槽位号取命中特效；越界返回 <c>null</c>。</summary>
+	public EffectContract? GetEffect(int effectSlot) =>
+		effectSlot >= 0 && effectSlot < _effects.Count ? _effects[effectSlot] : null;
 
-    // ─────────────────────────────────────────────────────────────
-    // 地址换算（装配期 / 测试用；热路径不调字典）
-    // ─────────────────────────────────────────────────────────────
+	// ─────────────────────────────────────────────────────────────
+	// 地址换算（装配期 / 测试用；热路径不调字典）
+	// ─────────────────────────────────────────────────────────────
 
-    /// <summary>物件槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
-    public int ObjectSlotOf(string id) => Lookup(_objectBySlot, id);
+	/// <summary>物件槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
+	public int ObjectSlotOf(string id) => Lookup(_objectBySlot, id);
 
-    /// <summary>武器槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
-    public int WeaponSlotOf(string id) => Lookup(_weaponBySlot, id);
+	/// <summary>武器槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
+	public int WeaponSlotOf(string id) => Lookup(_weaponBySlot, id);
 
-    /// <summary>子弹槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
-    public int ProjectileSlotOf(string id) => Lookup(_projectileBySlot, id);
+	/// <summary>子弹槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
+	public int ProjectileSlotOf(string id) => Lookup(_projectileBySlot, id);
 
-    /// <summary>命中特效槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
-    public int EffectSlotOf(string id) => Lookup(_effectBySlot, id);
+	/// <summary>命中特效槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
+	public int EffectSlotOf(string id) => Lookup(_effectBySlot, id);
 
-    /// <summary>取物件槽位（引用已注册的话按 id 回查）。</summary>
-    public int ObjectSlot(ObjectArchetype archetype) => archetype is null ? NoneSlot : ObjectSlotOf(archetype.Id);
+	/// <summary>取物件槽位（引用已注册的话按 id 回查）。</summary>
+	public int ObjectSlot(ObjectArchetype archetype) => archetype is null ? NoneSlot : ObjectSlotOf(archetype.Id);
 
-    /// <summary>取武器槽位。</summary>
-    public int WeaponSlot(WeaponContract weapon) => weapon is null ? NoneSlot : WeaponSlotOf(weapon.DefId);
+	/// <summary>取武器槽位。</summary>
+	public int WeaponSlot(WeaponContract weapon) => weapon is null ? NoneSlot : WeaponSlotOf(weapon.DefId);
 
-    /// <summary>取子弹槽位。</summary>
-    public int ProjectileSlot(ProjectileContract projectile) =>
-        projectile is null ? NoneSlot : ProjectileSlotOf(projectile.DefId);
+	/// <summary>取子弹槽位。</summary>
+	public int ProjectileSlot(ProjectileContract projectile) =>
+		projectile is null ? NoneSlot : ProjectileSlotOf(projectile.DefId);
 
-    /// <summary>取命中特效槽位。</summary>
-    public int EffectSlot(EffectContract effect) =>
-        effect is null ? NoneSlot : EffectSlotOf(effect.DefId);
+	/// <summary>取命中特效槽位。</summary>
+	public int EffectSlot(EffectContract effect) =>
+		effect is null ? NoneSlot : EffectSlotOf(effect.DefId);
 
-    private static int Lookup(Dictionary<string, int> map, string id) =>
-        !string.IsNullOrEmpty(id) && map.TryGetValue(id, out int slot) ? slot : NoneSlot;
+	private static int Lookup(Dictionary<string, int> map, string id) =>
+		!string.IsNullOrEmpty(id) && map.TryGetValue(id, out int slot) ? slot : NoneSlot;
 
-    /// <summary>
-    /// 把表里的 <see cref="ContentRef"/> 解析成<b>物件槽位号</b>：先按字符串主键，再按 FNV 哈希，都查不到返回 <see cref="NoneSlot"/>。
-    /// <para><b>为什么两种都试</b>：生成物里的引用通常带字符串（便于表校验），手写内容 / 运行时构造的引用只有哈希。
-    /// 两者指向同一个物件，查法不同而已。</para>
-    /// </summary>
-    public int ObjectSlotOf(in ContentRef reference) => ResolveRef(reference, _objectBySlot, _objectByDefId);
+	/// <summary>
+	/// 把表里的 <see cref="ContentRef"/> 解析成<b>物件槽位号</b>：先按字符串主键，再按 FNV 哈希，都查不到返回 <see cref="NoneSlot"/>。
+	/// <para><b>为什么两种都试</b>：生成物里的引用通常带字符串（便于表校验），手写内容 / 运行时构造的引用只有哈希。
+	/// 两者指向同一个物件，查法不同而已。</para>
+	/// </summary>
+	public int ObjectSlotOf(in ContentRef reference) => ResolveRef(reference, _objectBySlot, _objectByDefId);
 
-    /// <summary>把引用解析成武器槽位号。</summary>
-    public int WeaponSlotOf(in ContentRef reference) => ResolveRef(reference, _weaponBySlot, _weaponByDefId);
+	/// <summary>把引用解析成武器槽位号。</summary>
+	public int WeaponSlotOf(in ContentRef reference) => ResolveRef(reference, _weaponBySlot, _weaponByDefId);
 
-    /// <summary>把引用解析成子弹槽位号。</summary>
-    public int ProjectileSlotOf(in ContentRef reference) => ResolveRef(reference, _projectileBySlot, _projectileByDefId);
+	/// <summary>把引用解析成子弹槽位号。</summary>
+	public int ProjectileSlotOf(in ContentRef reference) => ResolveRef(reference, _projectileBySlot, _projectileByDefId);
 
-    /// <summary>把引用解析成命中特效槽位号。</summary>
-    public int EffectSlotOf(in ContentRef reference) => ResolveRef(reference, _effectBySlot, _effectByDefId);
+	/// <summary>把引用解析成命中特效槽位号。</summary>
+	public int EffectSlotOf(in ContentRef reference) => ResolveRef(reference, _effectBySlot, _effectByDefId);
 
-    private static int ResolveRef(in ContentRef reference, Dictionary<string, int> byId, Dictionary<int, int> byDefId)
-    {
-        // 只有真正的「空引用」才短路：ContentRef.None(-1) 且没有字符串主键。
-        // 不能用 `DefId < 0` 判断"未设置"——FNV-1a 32 位哈希有近一半落成负数，
-        // 那会把合法引用误判成空引用（物件悄悄丢掉簇 / 半径，且不报错）。
-        if (reference.DefId == ContentRef.None && string.IsNullOrEmpty(reference.Id))
-        {
-            return NoneSlot;
-        }
-        if (!string.IsNullOrEmpty(reference.Id) && byId.TryGetValue(reference.Id, out int slot))
-        {
-            return slot;
-        }
-        if (reference.DefId != ContentRef.None && byDefId.TryGetValue(reference.DefId, out slot))
-        {
-            return slot;
-        }
-        return NoneSlot;
-    }
+	private static int ResolveRef(in ContentRef reference, Dictionary<string, int> byId, Dictionary<int, int> byDefId)
+	{
+		// 只有真正的「空引用」才短路：ContentRef.None(-1) 且没有字符串主键。
+		// 不能用 `DefId < 0` 判断"未设置"——FNV-1a 32 位哈希有近一半落成负数，
+		// 那会把合法引用误判成空引用（物件悄悄丢掉簇 / 半径，且不报错）。
+		if (reference.DefId == ContentRef.None && string.IsNullOrEmpty(reference.Id))
+		{
+			return NoneSlot;
+		}
+		if (!string.IsNullOrEmpty(reference.Id) && byId.TryGetValue(reference.Id, out int slot))
+		{
+			return slot;
+		}
+		if (reference.DefId != ContentRef.None && byDefId.TryGetValue(reference.DefId, out slot))
+		{
+			return slot;
+		}
+		return NoneSlot;
+	}
 
-    /// <summary>
-    /// 按物件定义哈希取物件槽位号（热路径入口：<see cref="ContentRef.DefId"/> 直接喂进来）。
-    /// 不存在返回 <see cref="NoneSlot"/>。为什么单独开一个方法而不是让调用方自己凑 <see cref="ContentRef"/>：
-    /// 构造一个 <c>ContentRef</c> 会带上 string 引用，这里只需要一次字典查 int。
-    /// <para>
-    /// <b>注意不能按 <c>&gt;= 0</c> 过滤</b>：<see cref="ContentHash.Fnv1a32"/> 返回的是 true 32 位哈希，
-    /// 绝大多数取值落到负数区间。把"负数 = 未设置"当作约定会让差不多一半的合法哈希静默查不到物件
-    /// （簇、半径、渲染全部丢失，而且不报错）。所以这里只把 <see cref="NoneSlot"/> 留给"没传"，
-    /// 其余任何值都按真实哈希去查字典。
-    /// </para>
-    /// </summary>
-    public int ObjectSlotOfHash(int objectDefHash) =>
-        _objectByDefId.TryGetValue(objectDefHash, out int slot) ? slot : NoneSlot;
+	/// <summary>
+	/// 按物件定义哈希取物件槽位号（热路径入口：<see cref="ContentRef.DefId"/> 直接喂进来）。
+	/// 不存在返回 <see cref="NoneSlot"/>。为什么单独开一个方法而不是让调用方自己凑 <see cref="ContentRef"/>：
+	/// 构造一个 <c>ContentRef</c> 会带上 string 引用，这里只需要一次字典查 int。
+	/// <para>
+	/// <b>注意不能按 <c>&gt;= 0</c> 过滤</b>：<see cref="ContentHash.Fnv1a32"/> 返回的是 true 32 位哈希，
+	/// 绝大多数取值落到负数区间。把"负数 = 未设置"当作约定会让差不多一半的合法哈希静默查不到物件
+	/// （簇、半径、渲染全部丢失，而且不报错）。所以这里只把 <see cref="NoneSlot"/> 留给"没传"，
+	/// 其余任何值都按真实哈希去查字典。
+	/// </para>
+	/// </summary>
+	public int ObjectSlotOfHash(int objectDefHash) =>
+		_objectByDefId.TryGetValue(objectDefHash, out int slot) ? slot : NoneSlot;
 
-    /// <summary>把槽位号还原成字符串 id（诊断 / 调试面板用，不在热路径上）。</summary>
-    public string ObjectIdOf(int slot) => slot >= 0 && slot < _objects.Count ? _objects[slot].Id : string.Empty;
+	/// <summary>把槽位号还原成字符串 id（诊断 / 调试面板用，不在热路径上）。</summary>
+	public string ObjectIdOf(int slot) => slot >= 0 && slot < _objects.Count ? _objects[slot].Id : string.Empty;
 
-    /// <summary>武器槽位 → 字符串 id。</summary>
-    public string WeaponIdOf(int slot) => slot >= 0 && slot < _weapons.Count ? _weapons[slot].DefId : string.Empty;
+	/// <summary>武器槽位 → 字符串 id。</summary>
+	public string WeaponIdOf(int slot) => slot >= 0 && slot < _weapons.Count ? _weapons[slot].DefId : string.Empty;
 
-    /// <summary>子弹槽位 → 字符串 id。</summary>
-    public string ProjectileIdOf(int slot) => slot >= 0 && slot < _projectiles.Count ? _projectiles[slot].DefId : string.Empty;
+	/// <summary>子弹槽位 → 字符串 id。</summary>
+	public string ProjectileIdOf(int slot) => slot >= 0 && slot < _projectiles.Count ? _projectiles[slot].DefId : string.Empty;
 
-    /// <summary>
-    /// 取某个物件所属的「可替换簇」（<see cref="ObjectArchetype.ClusterSlot"/>）：
-    /// 同一簇的原型可以互换（手枪换步枪），熔炉就在簇内选接收者。
-    /// </summary>
-    public int ClusterOf(int objectSlot) =>
-        objectSlot >= 0 && objectSlot < _objects.Count ? _objects[objectSlot].ClusterSlot : ObjectArchetype.NoCluster;
+	/// <summary>
+	/// 取某个物件所属的「可替换簇」（<see cref="ObjectArchetype.ClusterSlot"/>）：
+	/// 同一簇的原型可以互换（手枪换步枪），熔炉就在簇内选接收者。
+	/// </summary>
+	public int ClusterOf(int objectSlot) =>
+		objectSlot >= 0 && objectSlot < _objects.Count ? _objects[objectSlot].ClusterSlot : ObjectArchetype.NoCluster;
 }
 
 /// <summary>
@@ -311,15 +311,15 @@ public sealed class ContentIndex
 /// </summary>
 public sealed class ContentException : Exception
 {
-    /// <summary>构造。</summary>
-    public ContentException(string message)
-        : base(message)
-    {
-    }
+	/// <summary>构造。</summary>
+	public ContentException(string message)
+		: base(message)
+	{
+	}
 
-    /// <summary>构造（带内部异常）。</summary>
-    public ContentException(string message, Exception inner)
-        : base(message, inner)
-    {
-    }
+	/// <summary>构造（带内部异常）。</summary>
+	public ContentException(string message, Exception inner)
+		: base(message, inner)
+	{
+	}
 }

@@ -13,23 +13,23 @@ namespace Game.Host;
 /// <summary>从 <c>res://</c> 读铺砖表并解析。</summary>
 public static class TileCatalogLoader
 {
-    /// <summary>
-    /// 装载表；文件不存在时返回默认空表（场景照常跑起来，用白盒兜底）。
-    /// </summary>
-    /// <param name="path">表路径。</param>
-    public static TileCatalog Load(string path)
-    {
-        if (string.IsNullOrEmpty(path) || !FileAccess.FileExists(path))
-        {
-            return TileCatalogParser.Parse(string.Empty);
-        }
+	/// <summary>
+	/// 装载表；文件不存在时返回默认空表（场景照常跑起来，用白盒兜底）。
+	/// </summary>
+	/// <param name="path">表路径。</param>
+	public static TileCatalog Load(string path)
+	{
+		if (string.IsNullOrEmpty(path) || !FileAccess.FileExists(path))
+		{
+			return TileCatalogParser.Parse(string.Empty);
+		}
 
-        using FileAccess? file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
-        if (file is null)
-        {
-            return TileCatalogParser.Parse(string.Empty);
-        }
+		using FileAccess? file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
+		if (file is null)
+		{
+			return TileCatalogParser.Parse(string.Empty);
+		}
 
-        return TileCatalogParser.Parse(file.GetAsText());
-    }
+		return TileCatalogParser.Parse(file.GetAsText());
+	}
 }

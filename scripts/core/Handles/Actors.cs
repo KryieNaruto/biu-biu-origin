@@ -15,26 +15,26 @@ namespace Game.Core.Handles;
 /// </summary>
 public static class Actors
 {
-    /// <summary>
-    /// 把句柄解析回实体键。返回 false 表示句柄已过期（实体被销毁 / 槽位被复用 / 句柄为空）。
-    /// </summary>
-    /// <param name="world">当前世界（唯一能回答「这个世代号还活着吗」的地方）。</param>
-    /// <param name="handle">要复核的句柄。</param>
-    /// <param name="entity">解析成功时的实体键。</param>
-    public static bool TryResolve(World world, ActorHandle handle, out Entity entity)
-    {
-        entity = handle.Id;
-        if (world is null || handle.IsNone)
-        {
-            return false;
-        }
+	/// <summary>
+	/// 把句柄解析回实体键。返回 false 表示句柄已过期（实体被销毁 / 槽位被复用 / 句柄为空）。
+	/// </summary>
+	/// <param name="world">当前世界（唯一能回答「这个世代号还活着吗」的地方）。</param>
+	/// <param name="handle">要复核的句柄。</param>
+	/// <param name="entity">解析成功时的实体键。</param>
+	public static bool TryResolve(World world, ActorHandle handle, out Entity entity)
+	{
+		entity = handle.Id;
+		if (world is null || handle.IsNone)
+		{
+			return false;
+		}
 
-        return world.IsAlive(entity);
-    }
+		return world.IsAlive(entity);
+	}
 
-    /// <summary>实体是否存活（不关心具体是谁）。与 <see cref="TryResolve"/> 二选一，别两套都写。</summary>
-    public static bool IsAlive(World world, ActorHandle handle) => TryResolve(world, handle, out _);
+	/// <summary>实体是否存活（不关心具体是谁）。与 <see cref="TryResolve"/> 二选一，别两套都写。</summary>
+	public static bool IsAlive(World world, ActorHandle handle) => TryResolve(world, handle, out _);
 
-    /// <summary>由实体键包装成句柄。总长度 0 行逻辑，但把「句柄怎么造」收口成唯一入口。</summary>
-    public static ActorHandle FromEntity(Entity entity) => new(entity);
+	/// <summary>由实体键包装成句柄。总长度 0 行逻辑，但把「句柄怎么造」收口成唯一入口。</summary>
+	public static ActorHandle FromEntity(Entity entity) => new(entity);
 }

@@ -45,195 +45,195 @@ namespace Game.Combat;
 [Module("fire_primary")]
 public sealed class DamageResolutionSystem : SystemBase
 {
-    private readonly HitBuffer _hits;
-    private readonly HostEventSink _events;
-    private readonly IActorStatReader _stats;
-    private readonly IDamageModifier[] _modifiers;
+	private readonly HitBuffer _hits;
+	private readonly HostEventSink _events;
+	private readonly IActorStatReader _stats;
+	private readonly IDamageModifier[] _modifiers;
 
-    private int _applied;
-    private int _killed;
-    private int _ignored;
+	private int _applied;
+	private int _killed;
+	private int _ignored;
 
-    /// <summary>构造。</summary>
-    /// <param name="hits">与 <see cref="HitDetectionSystem"/> 共享的命中缓冲。</param>
-    /// <param name="events">业务事件出口（只收不发；派发时机归宿主）。</param>
-    /// <param name="stats">数值读取接缝（抗性 / 软化常数从这里读，组件里不许缓存）。</param>
-    /// <param name="modifiers">伤害修正链（<c>null</c> = 用 <see cref="DamageModifiers.Default"/>）。</param>
-    public DamageResolutionSystem(HitBuffer hits, HostEventSink events, IActorStatReader stats,
-        IReadOnlyList<IDamageModifier>? modifiers = null)
-    {
-        _hits = hits ?? throw new ArgumentNullException(nameof(hits));
-        _events = events ?? throw new ArgumentNullException(nameof(events));
-        _stats = stats ?? throw new ArgumentNullException(nameof(stats));
-        // 排序只在构造期做一次（热路径不排序）；Default 用 LINQ 复制，避免外部改动污染默认链。
-        _modifiers = modifiers is null
-            ? System.Linq.Enumerable.ToArray(DamageModifiers.Default)
-            : DamageModifiers.Sorted(modifiers);
-    }
+	/// <summary>构造。</summary>
+	/// <param name="hits">与 <see cref="HitDetectionSystem"/> 共享的命中缓冲。</param>
+	/// <param name="events">业务事件出口（只收不发；派发时机归宿主）。</param>
+	/// <param name="stats">数值读取接缝（抗性 / 软化常数从这里读，组件里不许缓存）。</param>
+	/// <param name="modifiers">伤害修正链（<c>null</c> = 用 <see cref="DamageModifiers.Default"/>）。</param>
+	public DamageResolutionSystem(HitBuffer hits, HostEventSink events, IActorStatReader stats,
+		IReadOnlyList<IDamageModifier>? modifiers = null)
+	{
+		_hits = hits ?? throw new ArgumentNullException(nameof(hits));
+		_events = events ?? throw new ArgumentNullException(nameof(events));
+		_stats = stats ?? throw new ArgumentNullException(nameof(stats));
+		// 排序只在构造期做一次（热路径不排序）；Default 用 LINQ 复制，避免外部改动污染默认链。
+		_modifiers = modifiers is null
+			? System.Linq.Enumerable.ToArray(DamageModifiers.Default)
+			: DamageModifiers.Sorted(modifiers);
+	}
 
-    /// <summary>本系统实际使用的修正链（按 <see cref="IDamageModifier.Order"/> 升序；测试断言顺序用）。</summary>
-    public IReadOnlyList<IDamageModifier> Modifiers => _modifiers;
+	/// <summary>本系统实际使用的修正链（按 <see cref="IDamageModifier.Order"/> 升序；测试断言顺序用）。</summary>
+	public IReadOnlyList<IDamageModifier> Modifiers => _modifiers;
 
-    /// <inheritdoc />
-    public override string Name => "DamageResolution";
+	/// <inheritdoc />
+	public override string Name => "DamageResolution";
 
-    /// <summary>上一次执行实际结算的命中数（扣过血的）。</summary>
-    public int AppliedLastFrame { get; private set; }
+	/// <summary>上一次执行实际结算的命中数（扣过血的）。</summary>
+	public int AppliedLastFrame { get; private set; }
 
-    /// <summary>上一次执行判定死亡的数。</summary>
-    public int KilledLastFrame { get; private set; }
+	/// <summary>上一次执行判定死亡的数。</summary>
+	public int KilledLastFrame { get; private set; }
 
-    /// <summary>上一次执行被忽略的命中数（目标已死 / 无敌帧内 / 没有血量）。</summary>
-    public int IgnoredLastFrame { get; private set; }
+	/// <summary>上一次执行被忽略的命中数（目标已死 / 无敌帧内 / 没有血量）。</summary>
+	public int IgnoredLastFrame { get; private set; }
 
-    /// <summary>累计结算的命中数。</summary>
-    public int TotalApplied { get; private set; }
+	/// <summary>累计结算的命中数。</summary>
+	public int TotalApplied { get; private set; }
 
-    /// <summary>累计击杀数。</summary>
-    public int TotalKilled { get; private set; }
+	/// <summary>累计击杀数。</summary>
+	public int TotalKilled { get; private set; }
 
-    /// <summary>
-    /// 结算一帧的命中。
-    /// <para>
-    /// <b>为什么不清空 <see cref="HitBuffer"/></b>：清空归 <c>ImpactEventSystem</c>（表现的消费方）。
-    /// 两个消费者共享一个缓冲时，"谁清"必须只有一个 —— 否则先跑的那个把记录清掉，后跑的就永远看不到命中，
-    /// 而且不报错。
-    /// </para>
-    /// </summary>
-    protected override void OnExecute(float deltaTime)
-    {
-        _ = deltaTime;
-        _applied = 0;
-        _killed = 0;
-        _ignored = 0;
+	/// <summary>
+	/// 结算一帧的命中。
+	/// <para>
+	/// <b>为什么不清空 <see cref="HitBuffer"/></b>：清空归 <c>ImpactEventSystem</c>（表现的消费方）。
+	/// 两个消费者共享一个缓冲时，"谁清"必须只有一个 —— 否则先跑的那个把记录清掉，后跑的就永远看不到命中，
+	/// 而且不报错。
+	/// </para>
+	/// </summary>
+	protected override void OnExecute(float deltaTime)
+	{
+		_ = deltaTime;
+		_applied = 0;
+		_killed = 0;
+		_ignored = 0;
 
-        ReadOnlySpan<HitRecord> records = _hits.Records;
-        for (int i = 0; i < records.Length; i++)
-        {
-            Resolve(in records[i]);
-        }
+		ReadOnlySpan<HitRecord> records = _hits.Records;
+		for (int i = 0; i < records.Length; i++)
+		{
+			Resolve(in records[i]);
+		}
 
-        AppliedLastFrame = _applied;
-        KilledLastFrame = _killed;
-        IgnoredLastFrame = _ignored;
-        TotalApplied += _applied;
-        TotalKilled += _killed;
-    }
+		AppliedLastFrame = _applied;
+		KilledLastFrame = _killed;
+		IgnoredLastFrame = _ignored;
+		TotalApplied += _applied;
+		TotalKilled += _killed;
+	}
 
-    /// <summary>结算一条命中。任何一条"打不动"的路径都必须计数（否则表现层会以为它打中了）。</summary>
-    private void Resolve(in HitRecord record)
-    {
-        Entity target = record.Target;
+	/// <summary>结算一条命中。任何一条"打不动"的路径都必须计数（否则表现层会以为它打中了）。</summary>
+	private void Resolve(in HitRecord record)
+	{
+		Entity target = record.Target;
 
-        // ① 目标死了就别再打：同一帧多颗子弹落到一个目标时，只有第一发能结算死亡。
-        if (!World.TryGet(target, out Health health) || !World.TryGet(target, out DeathState death) || death.IsDead)
-        {
-            _ignored++;
-            return;
-        }
+		// ① 目标死了就别再打：同一帧多颗子弹落到一个目标时，只有第一发能结算死亡。
+		if (!World.TryGet(target, out Health health) || !World.TryGet(target, out DeathState death) || death.IsDead)
+		{
+			_ignored++;
+			return;
+		}
 
-        // ② 无敌帧：命中检测已经在候选集里排除了无敌目标，这里再判一次 ——
-        //    因为命中记录可能来自上一帧（系统顺序变化 / 外部注入），而"能不能被打"是结算侧的最终决定。
-        if (World.TryGet(target, out IncomingDamage incoming) && incoming.InvulnerableRemaining > 0f)
-        {
-            _ignored++;
-            return;
-        }
+		// ② 无敌帧：命中检测已经在候选集里排除了无敌目标，这里再判一次 ——
+		//    因为命中记录可能来自上一帧（系统顺序变化 / 外部注入），而"能不能被打"是结算侧的最终决定。
+		if (World.TryGet(target, out IncomingDamage incoming) && incoming.InvulnerableRemaining > 0f)
+		{
+			_ignored++;
+			return;
+		}
 
-        // ③ 修正链：暴击快照 → 类型抗性 → 护甲（顺序由各 modifier 的 Order 决定，构造期已排序）。
-        var context = new DamageContext(target, record.DamageType, record.Critical, record.CriticalMultiplier);
-        float final = record.Damage;
-        for (int m = 0; m < _modifiers.Length; m++)
-        {
-            final = _modifiers[m].Apply(in context, final, _stats);
-        }
+		// ③ 修正链：暴击快照 → 类型抗性 → 护甲（顺序由各 modifier 的 Order 决定，构造期已排序）。
+		var context = new DamageContext(target, record.DamageType, record.Critical, record.CriticalMultiplier);
+		float final = record.Damage;
+		for (int m = 0; m < _modifiers.Length; m++)
+		{
+			final = _modifiers[m].Apply(in context, final, _stats);
+		}
 
-        // ④ 扣血（Health 的唯一写入方就是本系统）。
-        health.Current -= final;
-        bool lethal = health.Current <= 0f;
-        if (lethal)
-        {
-            health.Current = 0f;
-        }
-        World.Set(target, health);
-        _applied++;
+		// ④ 扣血（Health 的唯一写入方就是本系统）。
+		health.Current -= final;
+		bool lethal = health.Current <= 0f;
+		if (lethal)
+		{
+			health.Current = 0f;
+		}
+		World.Set(target, health);
+		_applied++;
 
-        // ⑤ 受击状态：最近来源 / 伤害快照 / 步数 / 无敌帧 / 闪白（写入方是 IncomingDamageSystem，这里只在本帧写一次、
-        //    下一帧起由它递减 —— 共用同一个组件但**字段不同**，见 §26.6 的写入方表）。
-        WriteIncoming(target, in record, final);
+		// ⑤ 受击状态：最近来源 / 伤害快照 / 步数 / 无敌帧 / 闪白（写入方是 IncomingDamageSystem，这里只在本帧写一次、
+		//    下一帧起由它递减 —— 共用同一个组件但**字段不同**，见 §26.6 的写入方表）。
+		WriteIncoming(target, in record, final);
 
-        // ⑥ 事件：先发伤害，再发击杀（订阅方看到的顺序 = 因果顺序）。
-        ActorHandle source = new ActorHandle(new Entity(record.ShooterIndex, record.ShooterGeneration));
-        ActorHandle victim = Actors.FromEntity(target);
-        _events.RaiseDamageApplied(source, victim, final, record.Critical, record.DamageType,
-            record.EffectSlot, record.HitStopMs, record.ShakeIntensity);
+		// ⑥ 事件：先发伤害，再发击杀（订阅方看到的顺序 = 因果顺序）。
+		ActorHandle source = new ActorHandle(new Entity(record.ShooterIndex, record.ShooterGeneration));
+		ActorHandle victim = Actors.FromEntity(target);
+		_events.RaiseDamageApplied(source, victim, final, record.Critical, record.DamageType,
+			record.EffectSlot, record.HitStopMs, record.ShakeIntensity);
 
-        // ⑦ 致死：走唯一置死入口（不销毁实体）。
-        if (lethal && DeathResolution.Kill(World, target, DeathCause.Damaged, KillEntityOf(in record), World.Version))
-        {
-            _killed++;
-            // ★ T37：给尸体挂回收倒计时（复用 T35 唯一回收链，不另开生命周期）。
-            WriteCorpseLifespan(target);
-            _events.RaiseActorKilled(victim, source, record.DamageType);
-        }
-    }
+		// ⑦ 致死：走唯一置死入口（不销毁实体）。
+		if (lethal && DeathResolution.Kill(World, target, DeathCause.Damaged, KillEntityOf(in record), World.Version))
+		{
+			_killed++;
+			// ★ T37：给尸体挂回收倒计时（复用 T35 唯一回收链，不另开生命周期）。
+			WriteCorpseLifespan(target);
+			_events.RaiseActorKilled(victim, source, record.DamageType);
+		}
+	}
 
-    /// <summary>
-    /// 给尸体挂上回收倒计时。
-    /// <para>
-    /// <b>为什么是「写 Lifespan」而不是新开一个尸体组件</b>：T35 已经确立了唯一回收链
-    /// （Lifespan → DeathState → TransientReclaimSystem），尸体必须复用同一条链，
-    /// 否则就是第二条生命周期（红线 11 的同类产物两种生命周期）。
-    /// </para>
-    /// <para>
-    /// <b>为什么是命令而不是 World.Set</b>：这是在结算循环里给实体新增组件（结构变更），
-    /// 必须走帧末命令提交（J5）。
-    /// </para>
-    /// <para>
-    /// <b>0 / 未配置 = 不自动回收</b>：CorpseDelay 的合法值域是「&gt; 0 的秒数」；
-    /// 0 与「数值包里没这一项」都表示「不写 Lifespan、尸体留在场上」（两者语义相同，不是红线 15 的
-    /// 一个 0 两种含义）。这样没补数据时行为与以前一致，不会让怪物一死就凭空消失。
-    /// </para>
-    /// </summary>
-    private void WriteCorpseLifespan(Entity target)
-    {
-        float delay = _stats.Read(target, StatId.CorpseDelay, 0f);
-        if (delay <= 0f)
-        {
-            return;
-        }
-        World.Commands.Set(target, new Lifespan
-        {
-            RemainingSeconds = delay,
-            TotalSeconds = delay,
-            ExpireCause = DeathCause.Expired,
-        });
-    }
+	/// <summary>
+	/// 给尸体挂上回收倒计时。
+	/// <para>
+	/// <b>为什么是「写 Lifespan」而不是新开一个尸体组件</b>：T35 已经确立了唯一回收链
+	/// （Lifespan → DeathState → TransientReclaimSystem），尸体必须复用同一条链，
+	/// 否则就是第二条生命周期（红线 11 的同类产物两种生命周期）。
+	/// </para>
+	/// <para>
+	/// <b>为什么是命令而不是 World.Set</b>：这是在结算循环里给实体新增组件（结构变更），
+	/// 必须走帧末命令提交（J5）。
+	/// </para>
+	/// <para>
+	/// <b>0 / 未配置 = 不自动回收</b>：CorpseDelay 的合法值域是「&gt; 0 的秒数」；
+	/// 0 与「数值包里没这一项」都表示「不写 Lifespan、尸体留在场上」（两者语义相同，不是红线 15 的
+	/// 一个 0 两种含义）。这样没补数据时行为与以前一致，不会让怪物一死就凭空消失。
+	/// </para>
+	/// </summary>
+	private void WriteCorpseLifespan(Entity target)
+	{
+		float delay = _stats.Read(target, StatId.CorpseDelay, 0f);
+		if (delay <= 0f)
+		{
+			return;
+		}
+		World.Commands.Set(target, new Lifespan
+		{
+			RemainingSeconds = delay,
+			TotalSeconds = delay,
+			ExpireCause = DeathCause.Expired,
+		});
+	}
 
-    private void WriteIncoming(Entity target, in HitRecord record, float final)
-    {
-        if (!World.TryGet(target, out IncomingDamage incoming))
-        {
-            // 没有受击状态 = 这本数据没配无敌帧/闪白/击退。不报错，只是没这些表现（§3.4.2：
-            // "有没有"由组件存在性表达，而不是用 0 兼做两种含义）。
-            return;
-        }
+	private void WriteIncoming(Entity target, in HitRecord record, float final)
+	{
+		if (!World.TryGet(target, out IncomingDamage incoming))
+		{
+			// 没有受击状态 = 这本数据没配无敌帧/闪白/击退。不报错，只是没这些表现（§3.4.2：
+			// "有没有"由组件存在性表达，而不是用 0 兼做两种含义）。
+			return;
+		}
 
-        incoming.LastAttacker = record.Projectile;
-        incoming.LastDamageAmount = final;
-        incoming.LastHitStep = record.Step > 0 ? record.Step : 1;
+		incoming.LastAttacker = record.Projectile;
+		incoming.LastDamageAmount = final;
+		incoming.LastHitStep = record.Step > 0 ? record.Step : 1;
 
-        // 无敌帧与闪白：本系统的"受击"事件把它们重新拉满。
-        incoming.InvulnerableRemaining = incoming.InvulnerableDuration;
-        incoming.FlashRemaining = incoming.FlashDuration;
+		// 无敌帧与闪白：本系统的"受击"事件把它们重新拉满。
+		incoming.InvulnerableRemaining = incoming.InvulnerableDuration;
+		incoming.FlashRemaining = incoming.FlashDuration;
 
-        World.Set(target, incoming);
-    }
+		World.Set(target, incoming);
+	}
 
-    /// <summary>击杀者实体（由命中记录的 (index, generation) 还原；已销毁则视为无击杀者）。</summary>
-    private static Entity KillEntityOf(in HitRecord record)
-    {
-        Entity shooter = new Entity(record.ShooterIndex, record.ShooterGeneration);
-        return record.ShooterIndex < 0 ? Entity.None : shooter;
-    }
+	/// <summary>击杀者实体（由命中记录的 (index, generation) 还原；已销毁则视为无击杀者）。</summary>
+	private static Entity KillEntityOf(in HitRecord record)
+	{
+		Entity shooter = new Entity(record.ShooterIndex, record.ShooterGeneration);
+		return record.ShooterIndex < 0 ? Entity.None : shooter;
+	}
 }

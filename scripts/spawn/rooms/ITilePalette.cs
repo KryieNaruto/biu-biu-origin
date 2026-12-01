@@ -12,14 +12,14 @@ namespace Game.Spawn.Rooms;
 /// </summary>
 public interface ITilePalette
 {
-    /// <summary>
-    /// 取该格在 3D 里应显示的颜色。同一格反复调用必须返回同一值（视图每帧可能重读）。
-    /// </summary>
-    /// <param name="kind">格类型。</param>
-    /// <param name="inRoom">该格是否属于某个房间（<c>RoomSlot &gt;= 0</c>）。</param>
-    /// <param name="category">房型；不在房间时为 <see cref="RoomCategory.Undecided"/>。</param>
-    /// <param name="x">地图列（棋盘格明暗需要）。</param>
-    /// <param name="z">地图行。</param>
-    /// <returns>0xRRGGBBAA 形式的颜色。</returns>
-    uint RgbaFor(DungeonCellKind kind, bool inRoom, RoomCategory category, int x, int z);
+	/// <summary>
+	/// 取该格在 3D 里应显示的颜色。同一格反复调用必须返回同一值（视图每帧可能重读）。
+	/// </summary>
+	/// <param name="kind">格类型。</param>
+	/// <param name="inRoom">该格是否属于某个房间（<c>RoomSlot &gt;= 0</c>）。</param>
+	/// <param name="category">房型；不在房间时为 <see cref="RoomCategory.Undecided"/>。</param>
+	/// <param name="x">地图列（棋盘格明暗需要）。</param>
+	/// <param name="z">地图行。</param>
+	/// <returns>0xRRGGBBAA 形式的颜色。</returns>
+	uint RgbaFor(DungeonCellKind kind, bool inRoom, RoomCategory category, int x, int z);
 }

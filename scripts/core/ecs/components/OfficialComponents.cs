@@ -25,17 +25,17 @@ namespace Game.Core.Ecs;
 /// </summary>
 public struct Transform3
 {
-    /// <summary>实体自引用（内核在生成/迁移时自动写入，系统只读）。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用（内核在生成/迁移时自动写入，系统只读）。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>世界坐标（米）。</summary>
-    public System.Numerics.Vector3 Position;
+	/// <summary>世界坐标（米）。</summary>
+	public System.Numerics.Vector3 Position;
 
-    /// <summary>旋转（四元数，已归一化）。</summary>
-    public System.Numerics.Quaternion Rotation;
+	/// <summary>旋转（四元数，已归一化）。</summary>
+	public System.Numerics.Quaternion Rotation;
 
-    /// <summary>缩放（默认全 1 由系统在生成时设置，不能放 default 里——default 是 0 会「消失」）。</summary>
-    public System.Numerics.Vector3 Scale;
+	/// <summary>缩放（默认全 1 由系统在生成时设置，不能放 default 里——default 是 0 会「消失」）。</summary>
+	public System.Numerics.Vector3 Scale;
 }
 
 /// <summary>
@@ -45,14 +45,14 @@ public struct Transform3
 /// </summary>
 public struct Velocity
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>线速度（米/秒）。</summary>
-    public System.Numerics.Vector3 Linear;
+	/// <summary>线速度（米/秒）。</summary>
+	public System.Numerics.Vector3 Linear;
 
-    /// <summary>角速度（弧度/秒，绕世界 Y 轴为主；三维自由翻滚时用完整轴角由系统展开）。</summary>
-    public System.Numerics.Vector3 Angular;
+	/// <summary>角速度（弧度/秒，绕世界 Y 轴为主；三维自由翻滚时用完整轴角由系统展开）。</summary>
+	public System.Numerics.Vector3 Angular;
 }
 
 /// <summary>
@@ -64,11 +64,11 @@ public struct Velocity
 /// </summary>
 public struct Team
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>阵营；默认 <see cref="TeamId.Neutral"/>（忘填阵营的实体不会被误判成玩家）。</summary>
-    public Game.Core.TeamId Value;
+	/// <summary>阵营；默认 <see cref="TeamId.Neutral"/>（忘填阵营的实体不会被误判成玩家）。</summary>
+	public Game.Core.TeamId Value;
 }
 
 /// <summary>
@@ -80,14 +80,14 @@ public struct Team
 /// </summary>
 public struct Lifetime
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>剩余寿命（秒）。<= 0 时由 <c>LifetimeSystem</c> 投递销毁命令。</summary>
-    public float Remaining;
+	/// <summary>剩余寿命（秒）。<= 0 时由 <c>LifetimeSystem</c> 投递销毁命令。</summary>
+	public float Remaining;
 
-    /// <summary>初始寿命（秒）；粒子/特效重播时用它复位，避免再查一次 Def。</summary>
-    public float Duration;
+	/// <summary>初始寿命（秒）；粒子/特效重播时用它复位，避免再查一次 Def。</summary>
+	public float Duration;
 }
 
 /// <summary>
@@ -100,17 +100,17 @@ public struct Lifetime
 /// </summary>
 public struct Health
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>当前血量（<= 0 视为死亡）。</summary>
-    public float Current;
+	/// <summary>当前血量（<= 0 视为死亡）。</summary>
+	public float Current;
 
-    /// <summary>血量上限（来自 Def，生成时写入）。</summary>
-    public float Max;
+	/// <summary>血量上限（来自 Def，生成时写入）。</summary>
+	public float Max;
 
-    /// <summary>是否已被标记死亡（防止同一帧被多颗子弹重复结算死亡结果）。</summary>
-    public bool IsDead;
+	/// <summary>是否已被标记死亡（防止同一帧被多颗子弹重复结算死亡结果）。</summary>
+	public bool IsDead;
 }
 
 /// <summary>
@@ -127,23 +127,23 @@ public struct Health
 /// </summary>
 public struct StatLayerSlots
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>基础层（角色 Def 的固定数值）槽位 id。</summary>
-    public int BaseId;
+	/// <summary>基础层（角色 Def 的固定数值）槽位 id。</summary>
+	public int BaseId;
 
-    /// <summary>成长层（等级 / 品质成长）槽位 id。</summary>
-    public int GrowthId;
+	/// <summary>成长层（等级 / 品质成长）槽位 id。</summary>
+	public int GrowthId;
 
-    /// <summary>装备层槽位 id。</summary>
-    public int EquipmentId;
+	/// <summary>装备层槽位 id。</summary>
+	public int EquipmentId;
 
-    /// <summary>Buff 层槽位 id（词条、临时增益）。</summary>
-    public int BuffId;
+	/// <summary>Buff 层槽位 id（词条、临时增益）。</summary>
+	public int BuffId;
 
-    /// <summary>临时层槽位 id（本帧结算用的修饰，帧末清空）。</summary>
-    public int TemporaryId;
+	/// <summary>临时层槽位 id（本帧结算用的修饰，帧末清空）。</summary>
+	public int TemporaryId;
 }
 
 /// <summary>
@@ -156,20 +156,20 @@ public struct StatLayerSlots
 /// </summary>
 public struct Rigid
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>质量（千克）；0 表示「无穷大」（不可被击退）。</summary>
-    public float Mass;
+	/// <summary>质量（千克）；0 表示「无穷大」（不可被击退）。</summary>
+	public float Mass;
 
-    /// <summary>线性阻力系数（每秒衰减比例，由公式在系统里解释）。</summary>
-    public float LinearDamping;
+	/// <summary>线性阻力系数（每秒衰减比例，由公式在系统里解释）。</summary>
+	public float LinearDamping;
 
-    /// <summary>是否受重力影响。</summary>
-    public bool UseGravity;
+	/// <summary>是否受重力影响。</summary>
+	public bool UseGravity;
 
-    /// <summary>是否贴地（贴地实体不参与重力与坠落判定）。</summary>
-    public bool IsGrounded;
+	/// <summary>是否贴地（贴地实体不参与重力与坠落判定）。</summary>
+	public bool IsGrounded;
 }
 
 // 注意：本文件曾有一个示例组件 struct Projectile（Owner/Source/Damage/PierceLeft/BounceLeft/Speed/Traveled）。
@@ -186,20 +186,20 @@ public struct Rigid
 /// </summary>
 public struct TakeoverState
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>原属阵营（夺舍结束后恢复）。</summary>
-    public Game.Core.TeamId OriginalTeam;
+	/// <summary>原属阵营（夺舍结束后恢复）。</summary>
+	public Game.Core.TeamId OriginalTeam;
 
-    /// <summary>剩余夺舍时长（秒，<= 0 表示无限，由规则决定）。</summary>
-    public float RemainingSeconds;
+	/// <summary>剩余夺舍时长（秒，<= 0 表示无限，由规则决定）。</summary>
+	public float RemainingSeconds;
 
-    /// <summary>夺舍来源的实体（施放者）。</summary>
-    public Entity Source;
+	/// <summary>夺舍来源的实体（施放者）。</summary>
+	public Entity Source;
 
-    /// <summary>是否处于夺舍中（便于系统里做一次 bool 判定，而不是比对实体号）。</summary>
-    public bool Active;
+	/// <summary>是否处于夺舍中（便于系统里做一次 bool 判定，而不是比对实体号）。</summary>
+	public bool Active;
 }
 
 /// <summary>
@@ -212,17 +212,17 @@ public struct TakeoverState
 /// </summary>
 public struct View
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>表现槽位号（0 = 无视图）。由宿主层的 <c>ViewRegistry</c> 分配与解释。</summary>
-    public int Slot;
+	/// <summary>表现槽位号（0 = 无视图）。由宿主层的 <c>ViewRegistry</c> 分配与解释。</summary>
+	public int Slot;
 
-    /// <summary>视图种类（角色 / 抛射物 / 特效 / 场景物），宿主据此选池。</summary>
-    public int Kind;
+	/// <summary>视图种类（角色 / 抛射物 / 特效 / 场景物），宿主据此选池。</summary>
+	public int Kind;
 
-    /// <summary>是否需要在下一帧重建视图（换装、换模型）。</summary>
-    public bool Dirty;
+	/// <summary>是否需要在下一帧重建视图（换装、换模型）。</summary>
+	public bool Dirty;
 }
 
 /// <summary>
@@ -235,32 +235,32 @@ public struct View
 /// </summary>
 public struct Hurtbox
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>判定半径（米，球体近似；胶囊体由系统按 <see cref="Height"/> 展开）。</summary>
-    public float Radius;
+	/// <summary>判定半径（米，球体近似；胶囊体由系统按 <see cref="Height"/> 展开）。</summary>
+	public float Radius;
 
-    /// <summary>判定高度（米）；0 表示纯球体。</summary>
-    public float Height;
+	/// <summary>判定高度（米）；0 表示纯球体。</summary>
+	public float Height;
 
-    /// <summary>无敌帧剩余时长（秒，> 0 时忽略命中）。</summary>
-    public float InvulnerableRemaining;
+	/// <summary>无敌帧剩余时长（秒，> 0 时忽略命中）。</summary>
+	public float InvulnerableRemaining;
 
-    /// <summary>受击闪白剩余时长（秒，供表现层读，逻辑层不解释）。</summary>
-    public float FlashRemaining;
+	/// <summary>受击闪白剩余时长（秒，供表现层读，逻辑层不解释）。</summary>
+	public float FlashRemaining;
 
-    /// <summary>
-    /// 击退抵抗比例（<b>0 = 完整承受</b>，<b>1 = 完全免疫</b>）。
-    /// <para>
-    /// ★ 2026-11-11 订正：本行注释此前写的是「0 = 完全不受击退，1 = 完整承受」，与代码方向相反 ——
-    /// 而那时的代码把该字段当"承受系数"乘（0 就推不动），于是「注释错、代码也对不上名字、三者互不一致」。
-    /// 现在统一为<b>抵抗</b>语义：字段名 = 注释 = 公式 <c>push * (1 - res)</c> 三者对齐。
-    /// 业务域的对应组件是 <c>Game.Combat.IncomingDamage.KnockbackResistance</c>（同一口径）。
-    /// </para>
-    /// <para>此字段是 hero-1 时期的遗留副本，受击反馈已迁至 <c>Game.Combat.IncomingDamage</c>；保留以免破坏旧路径。</para>
-    /// </summary>
-    public float KnockbackResistance;
+	/// <summary>
+	/// 击退抵抗比例（<b>0 = 完整承受</b>，<b>1 = 完全免疫</b>）。
+	/// <para>
+	/// ★ 2026-11-11 订正：本行注释此前写的是「0 = 完全不受击退，1 = 完整承受」，与代码方向相反 ——
+	/// 而那时的代码把该字段当"承受系数"乘（0 就推不动），于是「注释错、代码也对不上名字、三者互不一致」。
+	/// 现在统一为<b>抵抗</b>语义：字段名 = 注释 = 公式 <c>push * (1 - res)</c> 三者对齐。
+	/// 业务域的对应组件是 <c>Game.Combat.IncomingDamage.KnockbackResistance</c>（同一口径）。
+	/// </para>
+	/// <para>此字段是 hero-1 时期的遗留副本，受击反馈已迁至 <c>Game.Combat.IncomingDamage</c>；保留以免破坏旧路径。</para>
+	/// </summary>
+	public float KnockbackResistance;
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -285,22 +285,22 @@ public struct Hurtbox
 /// </summary>
 public struct AimTarget
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>瞄准的世界坐标（米）。</summary>
-    public System.Numerics.Vector3 Point;
+	/// <summary>瞄准的世界坐标（米）。</summary>
+	public System.Numerics.Vector3 Point;
 
-    /// <summary>瞄准方向（单位向量；零向量表示"本帧没有有效瞄准"，系统会用上一帧 / 默认朝向兜底）。</summary>
-    public System.Numerics.Vector3 Direction;
+	/// <summary>瞄准方向（单位向量；零向量表示"本帧没有有效瞄准"，系统会用上一帧 / 默认朝向兜底）。</summary>
+	public System.Numerics.Vector3 Direction;
 
-    /// <summary>
-    /// 本帧是否有一个"新鲜"的瞄准目标（由写入方置 true，被消费后由系统清掉）。
-    /// <para>为什么需要它：<see cref="Direction"/> 为 0 与「宿主这一帧没给瞄准」是不同的语义
-    /// （前者是数据错误，后者是正常状态：鼠标离开窗口、手柄回中、AI 暂时没目标）。
-    /// 用组件存在性表达不了「这一帧有没有更新」，所以留一个 bool，而不是让系统去猜。</para>
-    /// </summary>
-    public bool HasTarget;
+	/// <summary>
+	/// 本帧是否有一个"新鲜"的瞄准目标（由写入方置 true，被消费后由系统清掉）。
+	/// <para>为什么需要它：<see cref="Direction"/> 为 0 与「宿主这一帧没给瞄准」是不同的语义
+	/// （前者是数据错误，后者是正常状态：鼠标离开窗口、手柄回中、AI 暂时没目标）。
+	/// 用组件存在性表达不了「这一帧有没有更新」，所以留一个 bool，而不是让系统去猜。</para>
+	/// </summary>
+	public bool HasTarget;
 }
 
 /// <summary>
@@ -319,14 +319,14 @@ public struct AimTarget
 /// </summary>
 public struct MoveIntent
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>期望速度（米/秒，世界空间；长度 &gt; 1 表示"加速"，由移动系统的数值上限决定是否封顶）。</summary>
-    public System.Numerics.Vector3 Velocity;
+	/// <summary>期望速度（米/秒，世界空间；长度 &gt; 1 表示"加速"，由移动系统的数值上限决定是否封顶）。</summary>
+	public System.Numerics.Vector3 Velocity;
 
-    /// <summary>强度 0..1：用于"摇杆推一半就走一半"，与 <see cref="Velocity"/> 的长度解耦（键盘 = 1）。</summary>
-    public float Magnitude;
+	/// <summary>强度 0..1：用于"摇杆推一半就走一半"，与 <see cref="Velocity"/> 的长度解耦（键盘 = 1）。</summary>
+	public float Magnitude;
 }
 
 /// <summary>
@@ -343,17 +343,17 @@ public struct MoveIntent
 /// </summary>
 public struct CameraFrame
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>屏幕右方向（世界空间、水平、单位向量）。</summary>
-    public System.Numerics.Vector3 Right;
+	/// <summary>屏幕右方向（世界空间、水平、单位向量）。</summary>
+	public System.Numerics.Vector3 Right;
 
-    /// <summary>屏幕上方在地面的投影（世界空间、水平、单位向量）。</summary>
-    public System.Numerics.Vector3 Forward;
+	/// <summary>屏幕上方在地面的投影（世界空间、水平、单位向量）。</summary>
+	public System.Numerics.Vector3 Forward;
 
-    /// <summary>1 = 本帧有效；0 = 没有可用相机。</summary>
-    public byte Valid;
+	/// <summary>1 = 本帧有效；0 = 没有可用相机。</summary>
+	public byte Valid;
 }
 
 /// <summary>
@@ -377,20 +377,20 @@ public struct CameraFrame
 /// </summary>
 public struct ViewAppearance
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>外观包 id 的稳定哈希（0 = 未指定，桥退回按 <see cref="VisualSlotIndex"/> 选外观）。</summary>
-    public int VisualKey;
+	/// <summary>外观包 id 的稳定哈希（0 = 未指定，桥退回按 <see cref="VisualSlotIndex"/> 选外观）。</summary>
+	public int VisualKey;
 
-    /// <summary>外观包在宿主外观注册表里的槽位号（-1 = 未解析）。</summary>
-    public int VisualSlotIndex;
+	/// <summary>外观包在宿主外观注册表里的槽位号（-1 = 未解析）。</summary>
+	public int VisualSlotIndex;
 
-    /// <summary>配色档位号（表现层取色用；-1 = 默认配色）。</summary>
-    public int PaletteSlot;
+	/// <summary>配色档位号（表现层取色用；-1 = 默认配色）。</summary>
+	public int PaletteSlot;
 
-    /// <summary>视图缩放（相对预制体原始尺寸；1 = 原尺寸）。表现层专用，不参与任何判定。</summary>
-    public float Scale;
+	/// <summary>视图缩放（相对预制体原始尺寸；1 = 原尺寸）。表现层专用，不参与任何判定。</summary>
+	public float Scale;
 }
 
 /// <summary>
@@ -403,6 +403,6 @@ public struct ViewAppearance
 /// </summary>
 public static class VisualSlotIds
 {
-    /// <summary>技能直接生成的抛射物占位外观（细长箭头）。</summary>
-    public const int ProjectilePlaceholder = 4095;
+	/// <summary>技能直接生成的抛射物占位外观（细长箭头）。</summary>
+	public const int ProjectilePlaceholder = 4095;
 }
