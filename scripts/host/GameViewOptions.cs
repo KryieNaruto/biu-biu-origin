@@ -119,6 +119,18 @@ public partial class GameViewOptions : Resource
 	public bool CameraFollowHeight { get; set; } = true;
 
 	/// <summary>
+	/// 震屏的「每单位强度对应多少米」换算系数。Effects 表给出的是无量纲强度，
+	/// 由这里换算成相机世界空间位移 —— 手感调节只改本值，不动表。
+	/// </summary>
+	[ExportGroup("相机 · 震屏")]
+	[Export(PropertyHint.Range, "0,4,0.01")]
+	public float CameraShakeMetersPerIntensity { get; set; } = CameraShakeMetersPerIntensityDefault;
+
+	/// <summary>震屏画圆频率（Hz）：越高越「嗡嗡」，越低越「晃」。</summary>
+	[Export(PropertyHint.Range, "1,60,0.5")]
+	public float CameraShakeFrequencyHz { get; set; } = CameraShakeFrequencyHzDefault;
+
+	/// <summary>
 	/// 跟随边界（关卡矩形，米）：相机聚焦点被夹在矩形内，防止跑到房间外的虚空。
 	/// 矩形由宿主（<c>CharacterSession</c>）按地牢包围盒设置；<see cref="CameraBoundsEnabled"/> 关掉则不限。
 	/// </summary>
@@ -553,6 +565,12 @@ public partial class GameViewOptions : Resource
 	public const float CameraLookAheadMaxMetersDefault = 1.6f; // arch-ok: 表现参数默认值，由 .tres 覆盖
 
 	public const float CameraLookAheadMaxSpeedDefault = 4.8f; // arch-ok: 表现参数默认值，由 .tres 覆盖
+
+	/// <summary>震屏幅度换算系数默认值（米 / 强度单位）。</summary>
+	public const float CameraShakeMetersPerIntensityDefault = 0.25f; // arch-ok: 表现参数默认值，由 .tres 覆盖
+
+	/// <summary>震屏画圆频率默认值（Hz）。</summary>
+	public const float CameraShakeFrequencyHzDefault = 18f; // arch-ok: 表现参数默认值，由 .tres 覆盖
 
 	/// <summary>近裁剪面默认值（米）。</summary>
 	public const float CameraNearPlaneMetersDefault = 0.1f; // arch-ok: 相机参数默认值，由 .tres 覆盖
