@@ -12,7 +12,7 @@ namespace Game.Spawn.Rooms;
 /// </summary>
 public static class RoomTopologyDefaults
 {
-    /// <summary>默认房型表（Start/Boss 各 1 间，其余按权重随机）。详见 <see cref="RoomPlannerParts.DefaultCategories"/>。</summary>
-    /// <returns>房型表。</returns>
-    public static RoomCategoryTable Categories() => RoomPlannerParts.DefaultCategories();
+	/// <summary>默认房型表（Start/Boss 各 1 间，其余按权重随机）。详见 <see cref="RoomPlannerParts.DefaultCategories"/>。</summary>
+	/// <returns>房型表。</returns>
+	public static RoomCategoryTable Categories() => RoomPlannerParts.DefaultCategories();
 }

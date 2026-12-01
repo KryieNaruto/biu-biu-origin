@@ -24,42 +24,42 @@ namespace BiuBiuOrigin.Tests.Combat;
 [TestClass]
 public sealed class ProjectileVisibilityTests
 {
-    /// <summary>
-    /// <b>扣一次左键扳机 → 场上恰好一颗子弹 → 它必须带 View 与占位 ViewAppearance。</b>
-    /// <para>
-    /// <b>为什么断言 <c>View.Slot == 0</c> 而不是 <c>&gt; 0</c></b>：槽位由宿主的视图桥在管线里分配，
-    /// 测试台架不跑视图桥（那是 <c>Game.Host</c> 的活）。技能阶段只负责把 <c>View</c> 组件的默认值挂上去
-    /// （<c>Slot = 0</c> = 还没租），租不租是桥的事。若在这里断言 <c>&gt; 0</c>，测的就不是技能、而是桥。
-    /// </para>
-    /// </summary>
-    [TestMethod]
-    public void FiredBullet_CarriesViewAndProjectilePlaceholderAppearance()
-    {
-        using var rig = new CombatChainRig();
+	/// <summary>
+	/// <b>扣一次左键扳机 → 场上恰好一颗子弹 → 它必须带 View 与占位 ViewAppearance。</b>
+	/// <para>
+	/// <b>为什么断言 <c>View.Slot == 0</c> 而不是 <c>&gt; 0</c></b>：槽位由宿主的视图桥在管线里分配，
+	/// 测试台架不跑视图桥（那是 <c>Game.Host</c> 的活）。技能阶段只负责把 <c>View</c> 组件的默认值挂上去
+	/// （<c>Slot = 0</c> = 还没租），租不租是桥的事。若在这里断言 <c>&gt; 0</c>，测的就不是技能、而是桥。
+	/// </para>
+	/// </summary>
+	[TestMethod]
+	public void FiredBullet_CarriesViewAndProjectilePlaceholderAppearance()
+	{
+		using var rig = new CombatChainRig();
 
-        // 1) 造一个持远程武器的角色（与既有整链用例同一条装配路径，不手搓组件）。
-        Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
+		// 1) 造一个持远程武器的角色（与既有整链用例同一条装配路径，不手搓组件）。
+		Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
 
-        // 2) 瞄准 + 扣扳机。方向沿用既有用例的约定：+Z 是角色/子弹前方。
-        rig.Aim(hero, Vector3.UnitZ);
-        var cast = rig.PullTrigger(hero);
-        Assert.IsTrue(cast.Success, "扳机必须能扣下去（失败原因：" + cast.Failure.ToString() + "）");
+		// 2) 瞄准 + 扣扳机。方向沿用既有用例的约定：+Z 是角色/子弹前方。
+		rig.Aim(hero, Vector3.UnitZ);
+		var cast = rig.PullTrigger(hero);
+		Assert.IsTrue(cast.Success, "扳机必须能扣下去（失败原因：" + cast.Failure.ToString() + "）");
 
-        // 3) 一次开火恰好产出一颗子弹。
-        List<Entity> bullets = rig.Projectiles();
-        Assert.AreEqual(1, bullets.Count, "一次开火必须恰好产出一颗子弹");
-        Entity bullet = bullets[0];
+		// 3) 一次开火恰好产出一颗子弹。
+		List<Entity> bullets = rig.Projectiles();
+		Assert.AreEqual(1, bullets.Count, "一次开火必须恰好产出一颗子弹");
+		Entity bullet = bullets[0];
 
-        // 4) 子弹必须带 View：没有它视图桥永远不租节点，子弹就是隐身的。
-        Assert.IsTrue(rig.World.TryGet<View>(bullet, out View view),
-            "子弹必须带 View —— 否则 VisualBridge 按 <View> 查询时永远轮不到它（T33 根因）");
-        Assert.AreEqual(0, view.Slot,
-            "技能阶段还没租视图，View.Slot 必须是 0（槽位由宿主视图桥分配，测试里不跑桥）");
+		// 4) 子弹必须带 View：没有它视图桥永远不租节点，子弹就是隐身的。
+		Assert.IsTrue(rig.World.TryGet<View>(bullet, out View view),
+			"子弹必须带 View —— 否则 VisualBridge 按 <View> 查询时永远轮不到它（T33 根因）");
+		Assert.AreEqual(0, view.Slot,
+			"技能阶段还没租视图，View.Slot 必须是 0（槽位由宿主视图桥分配，测试里不跑桥）");
 
-        // 5) 子弹必须带 ViewAppearance，且外观槽位是子弹占位外观。
-        Assert.IsTrue(rig.World.TryGet<ViewAppearance>(bullet, out ViewAppearance appearance),
-            "子弹必须带 ViewAppearance —— 只有 View 没有外观，节点租出来了也不知道画什么");
-        Assert.AreEqual(VisualSlotIds.ProjectilePlaceholder, appearance.VisualSlotIndex,
-            "子弹必须使用子弹占位外观槽位（VisualSlotIds.ProjectilePlaceholder）");
-    }
+		// 5) 子弹必须带 ViewAppearance，且外观槽位是子弹占位外观。
+		Assert.IsTrue(rig.World.TryGet<ViewAppearance>(bullet, out ViewAppearance appearance),
+			"子弹必须带 ViewAppearance —— 只有 View 没有外观，节点租出来了也不知道画什么");
+		Assert.AreEqual(VisualSlotIds.ProjectilePlaceholder, appearance.VisualSlotIndex,
+			"子弹必须使用子弹占位外观槽位（VisualSlotIds.ProjectilePlaceholder）");
+	}
 }

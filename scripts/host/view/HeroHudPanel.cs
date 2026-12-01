@@ -21,9 +21,9 @@ namespace Game.Host.Presentation;
 /// </summary>
 public interface IHeroHudTarget
 {
-    /// <summary>提交一帧快照（宿主每帧调用一次；失败不得抛异常把帧带崩）。</summary>
-    /// <param name="snapshot">本帧 HUD 数据（只读）。</param>
-    void Submit(in HudSnapshot snapshot);
+	/// <summary>提交一帧快照（宿主每帧调用一次；失败不得抛异常把帧带崩）。</summary>
+	/// <param name="snapshot">本帧 HUD 数据（只读）。</param>
+	void Submit(in HudSnapshot snapshot);
 }
 
 /// <summary>
@@ -36,83 +36,83 @@ public interface IHeroHudTarget
 /// </summary>
 public sealed class CharacterHudDrawerTarget : IHeroHudTarget
 {
-    private readonly ISubmitHudSnapshot _drawer;
+	private readonly ISubmitHudSnapshot _drawer;
 
-    /// <summary>包装一个 Drawer。</summary>
-    /// <param name="drawer">实现 <see cref="ISubmitHudSnapshot"/> 的节点。</param>
-    public CharacterHudDrawerTarget(ISubmitHudSnapshot drawer)
-    {
-        _drawer = drawer ?? throw new ArgumentNullException(nameof(drawer));
-    }
+	/// <summary>包装一个 Drawer。</summary>
+	/// <param name="drawer">实现 <see cref="ISubmitHudSnapshot"/> 的节点。</param>
+	public CharacterHudDrawerTarget(ISubmitHudSnapshot drawer)
+	{
+		_drawer = drawer ?? throw new ArgumentNullException(nameof(drawer));
+	}
 
-    /// <inheritdoc />
-    public void Submit(in HudSnapshot snapshot) => _drawer.Submit(snapshot);
+	/// <inheritdoc />
+	public void Submit(in HudSnapshot snapshot) => _drawer.Submit(snapshot);
 
-    /// <summary>
-    /// 适配现成的 <c>Game.UI.CharacterHudDrawer</c>（它的公开签名是 <c>Submit(in HudSnapshot)</c>）。
-    /// <para>
-    /// <b>为什么单独一个工厂</b>：Drawer 不实现本文件的 <see cref="ISubmitHudSnapshot"/>（它是 ui 会话的类，
-    /// 不该反向依赖宿主层的接口）。这里直接按它已有的签名接一个委托，Lead 接线只需一行：
-    /// <c>new CharacterHudDrawerTarget(drawer)</c>。若将来 Drawer 改了签名/名字，只改这一个方法。
-    /// </para>
-    /// </summary>
-    /// <param name="drawer">ui 会话的 HUD 绘制节点。</param>
-    public static IHeroHudTarget ForDrawer(Game.UI.CharacterHudDrawer drawer)
-    {
-        if (drawer is null)
-        {
-            throw new ArgumentNullException(nameof(drawer));
-        }
-        return new DrawerAdapter(drawer);
-    }
+	/// <summary>
+	/// 适配现成的 <c>Game.UI.CharacterHudDrawer</c>（它的公开签名是 <c>Submit(in HudSnapshot)</c>）。
+	/// <para>
+	/// <b>为什么单独一个工厂</b>：Drawer 不实现本文件的 <see cref="ISubmitHudSnapshot"/>（它是 ui 会话的类，
+	/// 不该反向依赖宿主层的接口）。这里直接按它已有的签名接一个委托，Lead 接线只需一行：
+	/// <c>new CharacterHudDrawerTarget(drawer)</c>。若将来 Drawer 改了签名/名字，只改这一个方法。
+	/// </para>
+	/// </summary>
+	/// <param name="drawer">ui 会话的 HUD 绘制节点。</param>
+	public static IHeroHudTarget ForDrawer(Game.UI.CharacterHudDrawer drawer)
+	{
+		if (drawer is null)
+		{
+			throw new ArgumentNullException(nameof(drawer));
+		}
+		return new DrawerAdapter(drawer);
+	}
 
-    /// <summary>
-    /// 用委托适配一个「签名不同」的 Drawer（例：<c>drawer.Submit(in snapshot)</c> 或 <c>drawer.Push(snapshot)</c>）。
-    /// <para>为什么需要它：Drawer 的公开签名由 ui 会话决定，宿主层不该为「参数是不是 <c>in</c>」写死。</para>
-    /// </summary>
-    /// <param name="submit">提交回调。</param>
-    public static IHeroHudTarget FromDelegate(Action<HudSnapshot> submit)
-    {
-        if (submit is null)
-        {
-            throw new ArgumentNullException(nameof(submit));
-        }
-        return new DelegateHudTarget(submit);
-    }
+	/// <summary>
+	/// 用委托适配一个「签名不同」的 Drawer（例：<c>drawer.Submit(in snapshot)</c> 或 <c>drawer.Push(snapshot)</c>）。
+	/// <para>为什么需要它：Drawer 的公开签名由 ui 会话决定，宿主层不该为「参数是不是 <c>in</c>」写死。</para>
+	/// </summary>
+	/// <param name="submit">提交回调。</param>
+	public static IHeroHudTarget FromDelegate(Action<HudSnapshot> submit)
+	{
+		if (submit is null)
+		{
+			throw new ArgumentNullException(nameof(submit));
+		}
+		return new DelegateHudTarget(submit);
+	}
 
-    /// <summary>委托适配器。</summary>
-    private sealed class DelegateHudTarget : IHeroHudTarget
-    {
-        private readonly Action<HudSnapshot> _submit;
+	/// <summary>委托适配器。</summary>
+	private sealed class DelegateHudTarget : IHeroHudTarget
+	{
+		private readonly Action<HudSnapshot> _submit;
 
-        /// <summary>构造委托适配器。</summary>
-        public DelegateHudTarget(Action<HudSnapshot> submit) => _submit = submit;
+		/// <summary>构造委托适配器。</summary>
+		public DelegateHudTarget(Action<HudSnapshot> submit) => _submit = submit;
 
-        /// <inheritdoc />
-        public void Submit(in HudSnapshot snapshot) => _submit(snapshot);
-    }
+		/// <inheritdoc />
+		public void Submit(in HudSnapshot snapshot) => _submit(snapshot);
+	}
 
-    /// <summary>
-    /// <c>Game.UI.CharacterHudDrawer</c> 的适配器：保留 <c>in HudSnapshot</c> 语义（不复制结构体）。
-    /// </summary>
-    private sealed class DrawerAdapter : IHeroHudTarget
-    {
-        private readonly Game.UI.CharacterHudDrawer _drawer;
+	/// <summary>
+	/// <c>Game.UI.CharacterHudDrawer</c> 的适配器：保留 <c>in HudSnapshot</c> 语义（不复制结构体）。
+	/// </summary>
+	private sealed class DrawerAdapter : IHeroHudTarget
+	{
+		private readonly Game.UI.CharacterHudDrawer _drawer;
 
-        /// <summary>包装一个 Drawer。</summary>
-        public DrawerAdapter(Game.UI.CharacterHudDrawer drawer) => _drawer = drawer;
+		/// <summary>包装一个 Drawer。</summary>
+		public DrawerAdapter(Game.UI.CharacterHudDrawer drawer) => _drawer = drawer;
 
-        /// <inheritdoc />
-        public void Submit(in HudSnapshot snapshot) => _drawer.Submit(snapshot);
-    }
+		/// <inheritdoc />
+		public void Submit(in HudSnapshot snapshot) => _drawer.Submit(snapshot);
+	}
 }
 
 /// <summary>「能接一份快照」的最小接口（供 ui 会话的 <c>CharacterHudDrawer</c> 可选实现）。</summary>
 public interface ISubmitHudSnapshot
 {
-    /// <summary>接一帧快照并重绘。</summary>
-    /// <param name="snapshot">HUD 数据（只读）。</param>
-    void Submit(in HudSnapshot snapshot);
+	/// <summary>接一帧快照并重绘。</summary>
+	/// <param name="snapshot">HUD 数据（只读）。</param>
+	void Submit(in HudSnapshot snapshot);
 }
 
 /// <summary>
@@ -134,91 +134,91 @@ public interface ISubmitHudSnapshot
 /// </summary>
 public sealed partial class HeroHudPanel : CanvasLayer
 {
-    private IHeroHudTarget? _target;
-    private bool _lastHadCharacter;
+	private IHeroHudTarget? _target;
+	private bool _lastHadCharacter;
 
-    /// <summary>
-    /// 构造 HUD 面板（**尚未**加入场景树，由调用方 <c>AddChild</c>）。
-    /// </summary>
-    /// <param name="options">表现层参数（图层号 / 是否隐藏系统光标）。</param>
-    /// <param name="target">绘制目标（可为 null：此时只记账不绘制，headless 冒烟用）。</param>
-    public HeroHudPanel(GameViewOptions options, IHeroHudTarget? target)
-    {
-        if (options is null)
-        {
-            throw new ArgumentNullException(nameof(options));
-        }
-        Name = "HeroHudPanel";
-        Layer = options.HudCanvasLayer;
-        _target = target;
-        _hideOsCursor = options.HideOsCursor;
-    }
+	/// <summary>
+	/// 构造 HUD 面板（**尚未**加入场景树，由调用方 <c>AddChild</c>）。
+	/// </summary>
+	/// <param name="options">表现层参数（图层号 / 是否隐藏系统光标）。</param>
+	/// <param name="target">绘制目标（可为 null：此时只记账不绘制，headless 冒烟用）。</param>
+	public HeroHudPanel(GameViewOptions options, IHeroHudTarget? target)
+	{
+		if (options is null)
+		{
+			throw new ArgumentNullException(nameof(options));
+		}
+		Name = "HeroHudPanel";
+		Layer = options.HudCanvasLayer;
+		_target = target;
+		_hideOsCursor = options.HideOsCursor;
+	}
 
-    /// <summary>是否隐藏操作系统光标（由 <see cref="GameViewOptions.HideOsCursor"/> 决定）。</summary>
-    private readonly bool _hideOsCursor;
+	/// <summary>是否隐藏操作系统光标（由 <see cref="GameViewOptions.HideOsCursor"/> 决定）。</summary>
+	private readonly bool _hideOsCursor;
 
-    /// <summary>当前绘制目标（切 HUD 皮肤/重建 Drawer 时热替换）。</summary>
-    public IHeroHudTarget? Target
-    {
-        get => _target;
-        set => _target = value;
-    }
+	/// <summary>当前绘制目标（切 HUD 皮肤/重建 Drawer 时热替换）。</summary>
+	public IHeroHudTarget? Target
+	{
+		get => _target;
+		set => _target = value;
+	}
 
-    /// <summary>累计提交次数（诊断：应约等于帧数）。</summary>
-    public int SubmitCount { get; private set; }
+	/// <summary>累计提交次数（诊断：应约等于帧数）。</summary>
+	public int SubmitCount { get; private set; }
 
-    /// <summary>最近一次提交的快照（只有宿主侧诊断读得到；Drawer 不持有它）。</summary>
-    public HudSnapshot LastSnapshot { get; private set; }
+	/// <summary>最近一次提交的快照（只有宿主侧诊断读得到；Drawer 不持有它）。</summary>
+	public HudSnapshot LastSnapshot { get; private set; }
 
-    /// <summary>最近一次提交是否包含可显示角色。</summary>
-    public bool LastHadCharacter => _lastHadCharacter;
+	/// <summary>最近一次提交是否包含可显示角色。</summary>
+	public bool LastHadCharacter => _lastHadCharacter;
 
-    /// <inheritdoc />
-    public override void _Ready()
-    {
-        // 默认不隐藏系统光标（GameViewOptions.HideOsCursor = false）：瞄准位置只由系统指针表示。
-        // 只有显式打开 HideOsCursor（用准星替代指针）时才隐藏。headless 下 DisplayServer 会忽略该调用。
-        if (_hideOsCursor && !IsHeadless())
-        {
-            Input.MouseMode = Input.MouseModeEnum.Hidden;
-        }
-    }
+	/// <inheritdoc />
+	public override void _Ready()
+	{
+		// 默认不隐藏系统光标（GameViewOptions.HideOsCursor = false）：瞄准位置只由系统指针表示。
+		// 只有显式打开 HideOsCursor（用准星替代指针）时才隐藏。headless 下 DisplayServer 会忽略该调用。
+		if (_hideOsCursor && !IsHeadless())
+		{
+			Input.MouseMode = Input.MouseModeEnum.Hidden;
+		}
+	}
 
-    /// <summary>
-    /// 提交一帧快照（宿主在视图层每帧调用一次）。
-    /// <para>
-    /// <b>为什么吞掉 Drawer 的异常</b>：HUD 是表现层，绘制出错不该让整局逻辑停摆（ECS 已经推进完了）。
-    /// 首次失败报一条错误，之后静默 —— 与 <c>ActorViewDirector</c> 的「只警告一次」同理。
-    /// </para>
-    /// </summary>
-    /// <param name="snapshot">本帧 HUD 数据。</param>
-    public void Submit(in HudSnapshot snapshot)
-    {
-        LastSnapshot = snapshot;
-        _lastHadCharacter = snapshot.HasCharacter;
-        SubmitCount++;
-        IHeroHudTarget? target = _target;
-        if (target is null)
-        {
-            return;
-        }
-        try
-        {
-            target.Submit(snapshot);
-        }
-        catch (Exception ex) when (!_submitFailed)
-        {
-            _submitFailed = true;
-            GD.PushError("[HeroHudPanel] HUD 绘制失败（后续同错静默）：" + ex.Message);
-        }
-    }
+	/// <summary>
+	/// 提交一帧快照（宿主在视图层每帧调用一次）。
+	/// <para>
+	/// <b>为什么吞掉 Drawer 的异常</b>：HUD 是表现层，绘制出错不该让整局逻辑停摆（ECS 已经推进完了）。
+	/// 首次失败报一条错误，之后静默 —— 与 <c>ActorViewDirector</c> 的「只警告一次」同理。
+	/// </para>
+	/// </summary>
+	/// <param name="snapshot">本帧 HUD 数据。</param>
+	public void Submit(in HudSnapshot snapshot)
+	{
+		LastSnapshot = snapshot;
+		_lastHadCharacter = snapshot.HasCharacter;
+		SubmitCount++;
+		IHeroHudTarget? target = _target;
+		if (target is null)
+		{
+			return;
+		}
+		try
+		{
+			target.Submit(snapshot);
+		}
+		catch (Exception ex) when (!_submitFailed)
+		{
+			_submitFailed = true;
+			GD.PushError("[HeroHudPanel] HUD 绘制失败（后续同错静默）：" + ex.Message);
+		}
+	}
 
-    /// <summary>是否已经报过绘制失败（保证只报一次）。</summary>
-    private bool _submitFailed;
+	/// <summary>是否已经报过绘制失败（保证只报一次）。</summary>
+	private bool _submitFailed;
 
-    /// <summary>是否处于无头模式（无 DisplayServer 时 <see cref="DisplayServer.GetName"/> 仍返回 "headless"）。</summary>
-    private static bool IsHeadless()
-    {
-        return DisplayServer.GetName().Contains("headless", StringComparison.OrdinalIgnoreCase);
-    }
+	/// <summary>是否处于无头模式（无 DisplayServer 时 <see cref="DisplayServer.GetName"/> 仍返回 "headless"）。</summary>
+	private static bool IsHeadless()
+	{
+		return DisplayServer.GetName().Contains("headless", StringComparison.OrdinalIgnoreCase);
+	}
 }

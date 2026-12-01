@@ -32,160 +32,160 @@ namespace Game.Host;
 /// </summary>
 public sealed class HostEventQueue
 {
-    private readonly EventBus _bus;
+	private readonly EventBus _bus;
 
-    private readonly List<DamageApplied> _damageApplied = new(32);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
-    private readonly List<HitEvent> _hits = new(32);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
-    private readonly List<ActorAttacked> _attacked = new(32);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
-    private readonly List<ActorKilled> _killed = new(8);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
-    private readonly List<EntityDestroyed> _destroyed = new(16);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
-    private readonly List<LifetimeExpired> _lifetimeExpired = new(16);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
-    private readonly List<StatChanged> _statChanged = new(8);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
+	private readonly List<DamageApplied> _damageApplied = new(32);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
+	private readonly List<HitEvent> _hits = new(32);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
+	private readonly List<ActorAttacked> _attacked = new(32);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
+	private readonly List<ActorKilled> _killed = new(8);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
+	private readonly List<EntityDestroyed> _destroyed = new(16);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
+	private readonly List<LifetimeExpired> _lifetimeExpired = new(16);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
+	private readonly List<StatChanged> _statChanged = new(8);  // arch-ok: 事件队列初始容量（内存预分配，不是玩法数值）
 
-    private long _enqueued;
-    private long _dispatched;
-    private int _lastEnqueued;
+	private long _enqueued;
+	private long _dispatched;
+	private int _lastEnqueued;
 
-    /// <summary>构造：绑定目标事件总线。</summary>
-    public HostEventQueue(EventBus bus)
-    {
-        _bus = bus ?? throw new ArgumentNullException(nameof(bus));
-    }
+	/// <summary>构造：绑定目标事件总线。</summary>
+	public HostEventQueue(EventBus bus)
+	{
+		_bus = bus ?? throw new ArgumentNullException(nameof(bus));
+	}
 
-    /// <summary>累计入队事件数。</summary>
-    public long TotalEnqueued => _enqueued;
+	/// <summary>累计入队事件数。</summary>
+	public long TotalEnqueued => _enqueued;
 
-    /// <summary>累计派发事件数。</summary>
-    public long TotalDispatched => _dispatched;
+	/// <summary>累计派发事件数。</summary>
+	public long TotalDispatched => _dispatched;
 
-    /// <summary>最近一帧入队的事件数。</summary>
-    public int LastEnqueued => _lastEnqueued;
+	/// <summary>最近一帧入队的事件数。</summary>
+	public int LastEnqueued => _lastEnqueued;
 
-    /// <summary>当前待派发的事件总数。</summary>
-    public int PendingCount =>
-        _damageApplied.Count + _hits.Count + _attacked.Count + _killed.Count + _destroyed.Count + _lifetimeExpired.Count + _statChanged.Count;
+	/// <summary>当前待派发的事件总数。</summary>
+	public int PendingCount =>
+		_damageApplied.Count + _hits.Count + _attacked.Count + _killed.Count + _destroyed.Count + _lifetimeExpired.Count + _statChanged.Count;
 
-    /// <summary>入队：伤害已结算。</summary>
-    public void Enqueue(in DamageApplied e)
-    {
-        _damageApplied.Add(e);
-        _enqueued++;
-        _lastEnqueued++;
-    }
+	/// <summary>入队：伤害已结算。</summary>
+	public void Enqueue(in DamageApplied e)
+	{
+		_damageApplied.Add(e);
+		_enqueued++;
+		_lastEnqueued++;
+	}
 
-    /// <summary>入队：几何命中。</summary>
-    public void Enqueue(in HitEvent e)
-    {
-        _hits.Add(e);
-        _enqueued++;
-        _lastEnqueued++;
-    }
+	/// <summary>入队：几何命中。</summary>
+	public void Enqueue(in HitEvent e)
+	{
+		_hits.Add(e);
+		_enqueued++;
+		_lastEnqueued++;
+	}
 
-    /// <summary>入队：一次攻击已施放。</summary>
-    public void Enqueue(in ActorAttacked e)
-    {
-        _attacked.Add(e);
-        _enqueued++;
-        _lastEnqueued++;
-    }
+	/// <summary>入队：一次攻击已施放。</summary>
+	public void Enqueue(in ActorAttacked e)
+	{
+		_attacked.Add(e);
+		_enqueued++;
+		_lastEnqueued++;
+	}
 
-    /// <summary>入队：实体被击杀。</summary>
-    public void Enqueue(in ActorKilled e)
-    {
-        _killed.Add(e);
-        _enqueued++;
-        _lastEnqueued++;
-    }
+	/// <summary>入队：实体被击杀。</summary>
+	public void Enqueue(in ActorKilled e)
+	{
+		_killed.Add(e);
+		_enqueued++;
+		_lastEnqueued++;
+	}
 
-    /// <summary>入队：实体已销毁。</summary>
-    public void Enqueue(in EntityDestroyed e)
-    {
-        _destroyed.Add(e);
-        _enqueued++;
-        _lastEnqueued++;
-    }
+	/// <summary>入队：实体已销毁。</summary>
+	public void Enqueue(in EntityDestroyed e)
+	{
+		_destroyed.Add(e);
+		_enqueued++;
+		_lastEnqueued++;
+	}
 
-    /// <summary>入队：生命周期到期。</summary>
-    public void Enqueue(in LifetimeExpired e)
-    {
-        _lifetimeExpired.Add(e);
-        _enqueued++;
-        _lastEnqueued++;
-    }
+	/// <summary>入队：生命周期到期。</summary>
+	public void Enqueue(in LifetimeExpired e)
+	{
+		_lifetimeExpired.Add(e);
+		_enqueued++;
+		_lastEnqueued++;
+	}
 
-    /// <summary>入队：数值变更。</summary>
-    public void Enqueue(in StatChanged e)
-    {
-        _statChanged.Add(e);
-        _enqueued++;
-        _lastEnqueued++;
-    }
+	/// <summary>入队：数值变更。</summary>
+	public void Enqueue(in StatChanged e)
+	{
+		_statChanged.Add(e);
+		_enqueued++;
+		_lastEnqueued++;
+	}
 
-    /// <summary>
-    /// 帧末统一派发。由 <see cref="FixedFramePipeline"/> 在命令提交之后调用**一次**。
-    /// <para>派发顺序固定为「实体销毁 → 击杀 → 伤害 → 命中 → 到期 → 数值」：
-    /// 先让订阅方清掉悬空句柄，再让它们处理因果事件，避免订阅方访问已销毁实体。</para>
-    /// </summary>
-    /// <param name="onDestroyed">每个销毁事件在派发前先回调一次（宿主用来回收视图池）。</param>
-    public void Dispatch(Action<ActorHandle>? onDestroyed)
-    {
-        for (int i = 0; i < _destroyed.Count; i++)
-        {
-            EntityDestroyed e = _destroyed[i];
-            onDestroyed?.Invoke(e.Entity);
-            _bus.Publish(in e);
-            _dispatched++;
-        }
-        _destroyed.Clear();
+	/// <summary>
+	/// 帧末统一派发。由 <see cref="FixedFramePipeline"/> 在命令提交之后调用**一次**。
+	/// <para>派发顺序固定为「实体销毁 → 击杀 → 伤害 → 命中 → 到期 → 数值」：
+	/// 先让订阅方清掉悬空句柄，再让它们处理因果事件，避免订阅方访问已销毁实体。</para>
+	/// </summary>
+	/// <param name="onDestroyed">每个销毁事件在派发前先回调一次（宿主用来回收视图池）。</param>
+	public void Dispatch(Action<ActorHandle>? onDestroyed)
+	{
+		for (int i = 0; i < _destroyed.Count; i++)
+		{
+			EntityDestroyed e = _destroyed[i];
+			onDestroyed?.Invoke(e.Entity);
+			_bus.Publish(in e);
+			_dispatched++;
+		}
+		_destroyed.Clear();
 
-        for (int i = 0; i < _killed.Count; i++)
-        {
-            ActorKilled e = _killed[i];
-            _bus.Publish(in e);
-            _dispatched++;
-        }
-        _killed.Clear();
+		for (int i = 0; i < _killed.Count; i++)
+		{
+			ActorKilled e = _killed[i];
+			_bus.Publish(in e);
+			_dispatched++;
+		}
+		_killed.Clear();
 
-        for (int i = 0; i < _damageApplied.Count; i++)
-        {
-            DamageApplied e = _damageApplied[i];
-            _bus.Publish(in e);
-            _dispatched++;
-        }
-        _damageApplied.Clear();
+		for (int i = 0; i < _damageApplied.Count; i++)
+		{
+			DamageApplied e = _damageApplied[i];
+			_bus.Publish(in e);
+			_dispatched++;
+		}
+		_damageApplied.Clear();
 
-        for (int i = 0; i < _hits.Count; i++)
-        {
-            HitEvent e = _hits[i];
-            _bus.Publish(in e);
-            _dispatched++;
-        }
-        _hits.Clear();
+		for (int i = 0; i < _hits.Count; i++)
+		{
+			HitEvent e = _hits[i];
+			_bus.Publish(in e);
+			_dispatched++;
+		}
+		_hits.Clear();
 
-        for (int i = 0; i < _lifetimeExpired.Count; i++)
-        {
-            LifetimeExpired e = _lifetimeExpired[i];
-            _bus.Publish(in e);
-            _dispatched++;
-        }
-        _lifetimeExpired.Clear();
+		for (int i = 0; i < _lifetimeExpired.Count; i++)
+		{
+			LifetimeExpired e = _lifetimeExpired[i];
+			_bus.Publish(in e);
+			_dispatched++;
+		}
+		_lifetimeExpired.Clear();
 
-        for (int i = 0; i < _statChanged.Count; i++)
-        {
-            StatChanged e = _statChanged[i];
-            _bus.Publish(in e);
-            _dispatched++;
-        }
-        _statChanged.Clear();
+		for (int i = 0; i < _statChanged.Count; i++)
+		{
+			StatChanged e = _statChanged[i];
+			_bus.Publish(in e);
+			_dispatched++;
+		}
+		_statChanged.Clear();
 
-        for (int i = 0; i < _attacked.Count; i++)
-        {
-            ActorAttacked e = _attacked[i];
-            _bus.Publish(in e);
-            _dispatched++;
-        }
-        _attacked.Clear();
+		for (int i = 0; i < _attacked.Count; i++)
+		{
+			ActorAttacked e = _attacked[i];
+			_bus.Publish(in e);
+			_dispatched++;
+		}
+		_attacked.Clear();
 
-        _lastEnqueued = 0;
-    }
+		_lastEnqueued = 0;
+	}
 }

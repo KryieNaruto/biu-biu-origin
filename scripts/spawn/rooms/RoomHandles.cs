@@ -15,85 +15,85 @@ namespace Game.Spawn.Rooms;
 /// </summary>
 public readonly struct RoomId : System.IEquatable<RoomId>
 {
-    /// <summary>无效句柄。</summary>
-    public static readonly RoomId None = new(DungeonGeneration.None, -1);
+	/// <summary>无效句柄。</summary>
+	public static readonly RoomId None = new(DungeonGeneration.None, -1);
 
-    /// <summary>所属地牢的世代。</summary>
-    public DungeonGeneration Generation { get; }
+	/// <summary>所属地牢的世代。</summary>
+	public DungeonGeneration Generation { get; }
 
-    /// <summary>在该世代图里的槽位号（0 起）。</summary>
-    public int Slot { get; }
+	/// <summary>在该世代图里的槽位号（0 起）。</summary>
+	public int Slot { get; }
 
-    /// <summary>构造。</summary>
-    public RoomId(DungeonGeneration generation, int slot)
-    {
-        Generation = generation;
-        Slot = slot;
-    }
+	/// <summary>构造。</summary>
+	public RoomId(DungeonGeneration generation, int slot)
+	{
+		Generation = generation;
+		Slot = slot;
+	}
 
-    /// <summary>是否有效。</summary>
-    public bool IsValid => Slot >= 0 && Generation.IsValid;
+	/// <summary>是否有效。</summary>
+	public bool IsValid => Slot >= 0 && Generation.IsValid;
 
-    /// <inheritdoc />
-    public bool Equals(RoomId other) => Slot == other.Slot && Generation == other.Generation;
+	/// <inheritdoc />
+	public bool Equals(RoomId other) => Slot == other.Slot && Generation == other.Generation;
 
-    /// <inheritdoc />
-    public override bool Equals(object? obj) => obj is RoomId other && Equals(other);
+	/// <inheritdoc />
+	public override bool Equals(object? obj) => obj is RoomId other && Equals(other);
 
-    /// <inheritdoc />
-    public override int GetHashCode() => (Generation.Value * 397) ^ Slot;
+	/// <inheritdoc />
+	public override int GetHashCode() => (Generation.Value * 397) ^ Slot;
 
-    /// <summary>相等运算符。</summary>
-    public static bool operator ==(RoomId a, RoomId b) => a.Equals(b);
+	/// <summary>相等运算符。</summary>
+	public static bool operator ==(RoomId a, RoomId b) => a.Equals(b);
 
-    /// <summary>不等运算符。</summary>
-    public static bool operator !=(RoomId a, RoomId b) => !a.Equals(b);
+	/// <summary>不等运算符。</summary>
+	public static bool operator !=(RoomId a, RoomId b) => !a.Equals(b);
 
-    /// <inheritdoc />
-    public override string ToString()
-        => IsValid ? Generation.ToString() + ":R" + Slot.ToString(System.Globalization.CultureInfo.InvariantCulture) : "R(none)";
+	/// <inheritdoc />
+	public override string ToString()
+		=> IsValid ? Generation.ToString() + ":R" + Slot.ToString(System.Globalization.CultureInfo.InvariantCulture) : "R(none)";
 }
 
 /// <summary>门句柄：<c>{世代, 槽位}</c>，与 <see cref="RoomId"/> 同一套失效语义。</summary>
 public readonly struct DoorId : System.IEquatable<DoorId>
 {
-    /// <summary>无效句柄。</summary>
-    public static readonly DoorId None = new(DungeonGeneration.None, -1);
+	/// <summary>无效句柄。</summary>
+	public static readonly DoorId None = new(DungeonGeneration.None, -1);
 
-    /// <summary>所属地牢的世代。</summary>
-    public DungeonGeneration Generation { get; }
+	/// <summary>所属地牢的世代。</summary>
+	public DungeonGeneration Generation { get; }
 
-    /// <summary>门槽位。</summary>
-    public int Slot { get; }
+	/// <summary>门槽位。</summary>
+	public int Slot { get; }
 
-    /// <summary>构造。</summary>
-    public DoorId(DungeonGeneration generation, int slot)
-    {
-        Generation = generation;
-        Slot = slot;
-    }
+	/// <summary>构造。</summary>
+	public DoorId(DungeonGeneration generation, int slot)
+	{
+		Generation = generation;
+		Slot = slot;
+	}
 
-    /// <summary>是否有效。</summary>
-    public bool IsValid => Slot >= 0 && Generation.IsValid;
+	/// <summary>是否有效。</summary>
+	public bool IsValid => Slot >= 0 && Generation.IsValid;
 
-    /// <inheritdoc />
-    public bool Equals(DoorId other) => Slot == other.Slot && Generation == other.Generation;
+	/// <inheritdoc />
+	public bool Equals(DoorId other) => Slot == other.Slot && Generation == other.Generation;
 
-    /// <inheritdoc />
-    public override bool Equals(object? obj) => obj is DoorId other && Equals(other);
+	/// <inheritdoc />
+	public override bool Equals(object? obj) => obj is DoorId other && Equals(other);
 
-    /// <inheritdoc />
-    public override int GetHashCode() => (Generation.Value * 31) ^ Slot;
+	/// <inheritdoc />
+	public override int GetHashCode() => (Generation.Value * 31) ^ Slot;
 
-    /// <summary>相等运算符。</summary>
-    public static bool operator ==(DoorId a, DoorId b) => a.Equals(b);
+	/// <summary>相等运算符。</summary>
+	public static bool operator ==(DoorId a, DoorId b) => a.Equals(b);
 
-    /// <summary>不等运算符。</summary>
-    public static bool operator !=(DoorId a, DoorId b) => !a.Equals(b);
+	/// <summary>不等运算符。</summary>
+	public static bool operator !=(DoorId a, DoorId b) => !a.Equals(b);
 
-    /// <inheritdoc />
-    public override string ToString()
-        => IsValid ? Generation.ToString() + ":D" + Slot.ToString(System.Globalization.CultureInfo.InvariantCulture) : "D(none)";
+	/// <inheritdoc />
+	public override string ToString()
+		=> IsValid ? Generation.ToString() + ":D" + Slot.ToString(System.Globalization.CultureInfo.InvariantCulture) : "D(none)";
 }
 
 /// <summary>
@@ -107,52 +107,52 @@ public readonly struct DoorId : System.IEquatable<DoorId>
 /// </summary>
 public readonly struct RoomDoor
 {
-    /// <summary>门自身句柄。</summary>
-    public DoorId Id { get; init; }
+	/// <summary>门自身句柄。</summary>
+	public DoorId Id { get; init; }
 
-    /// <summary>门所在的房间。</summary>
-    public RoomId Room { get; init; }
+	/// <summary>门所在的房间。</summary>
+	public RoomId Room { get; init; }
 
-    /// <summary>门在房间内的朝向（朝向哪个方向的那面墙）。</summary>
-    public RoomDirection Direction { get; init; }
+	/// <summary>门在房间内的朝向（朝向哪个方向的那面墙）。</summary>
+	public RoomDirection Direction { get; init; }
 
-    /// <summary>门通向的房间（<see cref="DoorKind.Secret"/> 的目标可能就是隐藏房）。</summary>
-    public RoomId Target { get; init; }
+	/// <summary>门通向的房间（<see cref="DoorKind.Secret"/> 的目标可能就是隐藏房）。</summary>
+	public RoomId Target { get; init; }
 
-    /// <summary>所属链路槽位（<see cref="DungeonLayout.Links"/> 的下标）。</summary>
-    public int LinkSlot { get; init; }
+	/// <summary>所属链路槽位（<see cref="DungeonLayout.Links"/> 的下标）。</summary>
+	public int LinkSlot { get; init; }
 
-    /// <summary>通道性质。</summary>
-    public DoorKind Kind { get; init; }
+	/// <summary>通道性质。</summary>
+	public DoorKind Kind { get; init; }
 
-    /// <summary>
-    /// 门在**房间边界上**的落格（绝对格坐标）。
-    /// <para>
-    /// <b>为什么把它写死在门上而不是每次重算</b>：房间形状是 SDF 并集，边界不是矩形，
-    /// 「哪一格是这面墙上的门」只能按真实形状算。算一次存在这里，规划器、建图、
-    /// 内容摆放、视图全部读同一个格 —— 一处算、处处一致（规则5「唯一入口」）。
-    /// </para>
-    /// <para>
-    /// 用户裁定（2026-11-12）：「以 SDF 边界实际位置为准：在房间边界上取距离目标房间最近的点」。
-    /// </para>
-    /// <para><c>X &lt; 0</c> 表示「未定位」（只有手工构造的旧数据才会出现），此时读取方自行推导。</para>
-    /// </summary>
-    public GridOffset Cell { get; init; }
+	/// <summary>
+	/// 门在**房间边界上**的落格（绝对格坐标）。
+	/// <para>
+	/// <b>为什么把它写死在门上而不是每次重算</b>：房间形状是 SDF 并集，边界不是矩形，
+	/// 「哪一格是这面墙上的门」只能按真实形状算。算一次存在这里，规划器、建图、
+	/// 内容摆放、视图全部读同一个格 —— 一处算、处处一致（规则5「唯一入口」）。
+	/// </para>
+	/// <para>
+	/// 用户裁定（2026-11-12）：「以 SDF 边界实际位置为准：在房间边界上取距离目标房间最近的点」。
+	/// </para>
+	/// <para><c>X &lt; 0</c> 表示「未定位」（只有手工构造的旧数据才会出现），此时读取方自行推导。</para>
+	/// </summary>
+	public GridOffset Cell { get; init; }
 
-    /// <summary>是否已经定位（<see cref="Cell"/> 有效）。</summary>
-    public bool HasCell => Cell.X >= 0 && Cell.Z >= 0;
+	/// <summary>是否已经定位（<see cref="Cell"/> 有效）。</summary>
+	public bool HasCell => Cell.X >= 0 && Cell.Z >= 0;
 
-    /// <summary>是否双向（<see cref="DoorKind.OneWay"/> 为 false）。</summary>
-    public bool IsTwoWay => Kind != DoorKind.OneWay;
+	/// <summary>是否双向（<see cref="DoorKind.OneWay"/> 为 false）。</summary>
+	public bool IsTwoWay => Kind != DoorKind.OneWay;
 
-    /// <summary>是否藏起来（不能在地图上直接看到）。</summary>
-    public bool IsSecret => Kind == DoorKind.Secret;
+	/// <summary>是否藏起来（不能在地图上直接看到）。</summary>
+	public bool IsSecret => Kind == DoorKind.Secret;
 
-    /// <summary>是否默认开放（安全房之间的门直接开放，避免「开局被自己房间锁住」）。</summary>
-    public bool IsOpenByDefault => Kind == DoorKind.Standard && !IsSecret;
+	/// <summary>是否默认开放（安全房之间的门直接开放，避免「开局被自己房间锁住」）。</summary>
+	public bool IsOpenByDefault => Kind == DoorKind.Standard && !IsSecret;
 
-    /// <inheritdoc />
-    public override string ToString() => "Door " + Id + " " + Room + "->" + Target + " " + Direction + "/" + Kind;
+	/// <inheritdoc />
+	public override string ToString() => "Door " + Id + " " + Room + "->" + Target + " " + Direction + "/" + Kind;
 }
 
 /// <summary>
@@ -166,34 +166,34 @@ public readonly struct RoomDoor
 /// </summary>
 public readonly struct RoomLink
 {
-    /// <summary>链路槽位（= 在 <see cref="DungeonLayout.Links"/> 中的下标）。</summary>
-    public int Slot { get; init; }
+	/// <summary>链路槽位（= 在 <see cref="DungeonLayout.Links"/> 中的下标）。</summary>
+	public int Slot { get; init; }
 
-    /// <summary>端点 A。</summary>
-    public RoomId A { get; init; }
+	/// <summary>端点 A。</summary>
+	public RoomId A { get; init; }
 
-    /// <summary>端点 B。</summary>
-    public RoomId B { get; init; }
+	/// <summary>端点 B。</summary>
+	public RoomId B { get; init; }
 
-    /// <summary>A → B 的朝向。</summary>
-    public RoomDirection DirectionAB { get; init; }
+	/// <summary>A → B 的朝向。</summary>
+	public RoomDirection DirectionAB { get; init; }
 
-    /// <summary>是否属于「主出生树」（不含隐藏房的秘密通道）。</summary>
-    public bool OnMainGraph { get; init; }
+	/// <summary>是否属于「主出生树」（不含隐藏房的秘密通道）。</summary>
+	public bool OnMainGraph { get; init; }
 
-    /// <summary>是否为关键路径的一部分（起点→Boss 的最短链）。</summary>
-    public bool OnCriticalPath { get; init; }
+	/// <summary>是否为关键路径的一部分（起点→Boss 的最短链）。</summary>
+	public bool OnCriticalPath { get; init; }
 
-    /// <summary>是否为隐藏房的秘密通道。</summary>
-    public bool IsSecret { get; init; }
+	/// <summary>是否为隐藏房的秘密通道。</summary>
+	public bool IsSecret { get; init; }
 
-    /// <summary>另一端的房间句柄。</summary>
-    /// <param name="from">已知的一端。</param>
-    public RoomId Other(RoomId from) => from == A ? B : A;
+	/// <summary>另一端的房间句柄。</summary>
+	/// <param name="from">已知的一端。</param>
+	public RoomId Other(RoomId from) => from == A ? B : A;
 
-    /// <inheritdoc />
-    public override string ToString()
-        => "Link" + Slot.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + A + "<->" + B;
+	/// <inheritdoc />
+	public override string ToString()
+		=> "Link" + Slot.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + A + "<->" + B;
 }
 
 /// <summary>
@@ -206,19 +206,19 @@ public readonly struct RoomLink
 /// </summary>
 public readonly struct RoomAnchor
 {
-    /// <summary>锚点名（来自房间模板数据：<c>SpawnL</c>/<c>SpawnR</c>/<c>Center</c>/<c>Exit</c>…）。</summary>
-    public string Name { get; init; }
+	/// <summary>锚点名（来自房间模板数据：<c>SpawnL</c>/<c>SpawnR</c>/<c>Center</c>/<c>Exit</c>…）。</summary>
+	public string Name { get; init; }
 
-    /// <summary>房间局部 X（0 = 西墙，1 = 东墙）。</summary>
-    public float LocalX { get; init; }
+	/// <summary>房间局部 X（0 = 西墙，1 = 东墙）。</summary>
+	public float LocalX { get; init; }
 
-    /// <summary>房间局部 Z（0 = 北墙，1 = 南墙）。</summary>
-    public float LocalZ { get; init; }
+	/// <summary>房间局部 Z（0 = 北墙，1 = 南墙）。</summary>
+	public float LocalZ { get; init; }
 
-    /// <summary>朝向（道具/敌人出生朝向）。</summary>
-    public RoomDirection Facing { get; init; }
+	/// <summary>朝向（道具/敌人出生朝向）。</summary>
+	public RoomDirection Facing { get; init; }
 
-    /// <inheritdoc />
-    public override string ToString() => "Anchor(" + Name + "," + LocalX.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
-        + "," + LocalZ.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ")";
+	/// <inheritdoc />
+	public override string ToString() => "Anchor(" + Name + "," + LocalX.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
+		+ "," + LocalZ.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ")";
 }

@@ -16,10 +16,10 @@ namespace Game.Core.Ecs;
 /// </summary>
 internal static class SizeOf
 {
-    /// <summary><typeparamref name="T"/> 的托管布局字节数（泛型特化）。</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static int Of<T>() where T : unmanaged => Unsafe.SizeOf<T>();
+	/// <summary><typeparamref name="T"/> 的托管布局字节数（泛型特化）。</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public static int Of<T>() where T : unmanaged => Unsafe.SizeOf<T>();
 
-    /// <summary><see cref="Entity"/> 的字节数（实体号列与组件内嵌的 Identity 字段都用它）。</summary>
-    public static int EntityBytes => Unsafe.SizeOf<Entity>();
+	/// <summary><see cref="Entity"/> 的字节数（实体号列与组件内嵌的 Identity 字段都用它）。</summary>
+	public static int EntityBytes => Unsafe.SizeOf<Entity>();
 }

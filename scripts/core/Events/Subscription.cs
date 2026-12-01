@@ -15,39 +15,39 @@ namespace Game.Core.Events;
 /// </summary>
 internal sealed class Subscription
 {
-    private readonly Delegate _handler;
+	private readonly Delegate _handler;
 
-    /// <summary>构造：代际 + 回调。回调的委托类型必须与发布时的事件类型 <c>T</c> 一致（由 <see cref="Invoke{T}"/> 校验）。</summary>
-    internal Subscription(int generation, Delegate handler)
-    {
-        Generation = generation;
-        _handler = handler;
-    }
+	/// <summary>构造：代际 + 回调。回调的委托类型必须与发布时的事件类型 <c>T</c> 一致（由 <see cref="Invoke{T}"/> 校验）。</summary>
+	internal Subscription(int generation, Delegate handler)
+	{
+		Generation = generation;
+		_handler = handler;
+	}
 
-    /// <summary>订阅时所在代际；低于总线当前代际即为失效。</summary>
-    internal int Generation { get; }
+	/// <summary>订阅时所在代际；低于总线当前代际即为失效。</summary>
+	internal int Generation { get; }
 
-    /// <summary>是否已被显式退订。</summary>
-    internal bool Dead { get; private set; }
+	/// <summary>是否已被显式退订。</summary>
+	internal bool Dead { get; private set; }
 
-    /// <summary>按事件类型派发：类型不匹配时**静默跳过**（订阅与发布类型由泛型约束保证一致，这里只做防御）。</summary>
-    internal void Invoke<T>(in T payload) where T : struct, IEventPayload
-    {
-        if (_handler is Action<T> typed)
-        {
-            typed(payload);
-        }
-    }
+	/// <summary>按事件类型派发：类型不匹配时**静默跳过**（订阅与发布类型由泛型约束保证一致，这里只做防御）。</summary>
+	internal void Invoke<T>(in T payload) where T : struct, IEventPayload
+	{
+		if (_handler is Action<T> typed)
+		{
+			typed(payload);
+		}
+	}
 
-    /// <summary>退订：返回是否真的从活跃状态转为失效状态（重复退订返回 false，幂等）。</summary>
-    internal bool TryCancel()
-    {
-        if (Dead)
-        {
-            return false;
-        }
+	/// <summary>退订：返回是否真的从活跃状态转为失效状态（重复退订返回 false，幂等）。</summary>
+	internal bool TryCancel()
+	{
+		if (Dead)
+		{
+			return false;
+		}
 
-        Dead = true;
-        return true;
-    }
+		Dead = true;
+		return true;
+	}
 }

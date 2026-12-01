@@ -24,26 +24,26 @@ namespace Game.Host.Composition;
 /// </summary>
 public interface ISkillFactory
 {
-    /// <summary>
-    /// 把一条技能描述实例化成技能。实现必须保证：同一描述行产出的 <see cref="ISkill.Id"/> 与
-    /// 数据行的技能 id 一致（HUD 与冷却表按 id 对齐），冷却/法力消耗**逐字段照抄数据**，不得改写。
-    /// </summary>
-    /// <param name="skillId">技能 id（= 数据行主键）。</param>
-    /// <param name="kind">实现种类（数据行 <c>Kind</c>，如 <c>fire_projectile</c>）。</param>
-    /// <param name="projectileId">抛射物定义 id（<u>不是</u>武器 id；命令门面据此选外观）。</param>
-    /// <param name="cooldownSeconds">冷却秒数（数据行原值，不许在这里换算）。</param>
-    /// <param name="manaCost">法力消耗（数据行原值）。</param>
-    /// <param name="slot">安装到技能包的哪个槽（与数据行槽位一致）。</param>
-    /// <returns>技能实例；种类未知时返回一个"空技能"（施放成功但不产生任何效果），并保证不抛异常 ——
-    /// 一个配错的技能行不该让整局起不来。</returns>
-    ISkill Create(
-        int skillId,
-        string kind,
-        string projectileId,
-        float cooldownSeconds,
-        float manaCost,
-        SkillSlot slot,
-        string weaponId = "");
+	/// <summary>
+	/// 把一条技能描述实例化成技能。实现必须保证：同一描述行产出的 <see cref="ISkill.Id"/> 与
+	/// 数据行的技能 id 一致（HUD 与冷却表按 id 对齐），冷却/法力消耗**逐字段照抄数据**，不得改写。
+	/// </summary>
+	/// <param name="skillId">技能 id（= 数据行主键）。</param>
+	/// <param name="kind">实现种类（数据行 <c>Kind</c>，如 <c>fire_projectile</c>）。</param>
+	/// <param name="projectileId">抛射物定义 id（<u>不是</u>武器 id；命令门面据此选外观）。</param>
+	/// <param name="cooldownSeconds">冷却秒数（数据行原值，不许在这里换算）。</param>
+	/// <param name="manaCost">法力消耗（数据行原值）。</param>
+	/// <param name="slot">安装到技能包的哪个槽（与数据行槽位一致）。</param>
+	/// <returns>技能实例；种类未知时返回一个"空技能"（施放成功但不产生任何效果），并保证不抛异常 ——
+	/// 一个配错的技能行不该让整局起不来。</returns>
+	ISkill Create(
+		int skillId,
+		string kind,
+		string projectileId,
+		float cooldownSeconds,
+		float manaCost,
+		SkillSlot slot,
+		string weaponId = "");
 }
 
 /// <summary>
@@ -52,19 +52,19 @@ public interface ISkillFactory
 /// </summary>
 public sealed class NullSkillFactory : ISkillFactory
 {
-    /// <summary>共享实例（无状态）。</summary>
-    public static readonly NullSkillFactory Instance = new NullSkillFactory();
+	/// <summary>共享实例（无状态）。</summary>
+	public static readonly NullSkillFactory Instance = new NullSkillFactory();
 
-    /// <inheritdoc />
-    public ISkill Create(
-        int skillId,
-        string kind,
-        string projectileId,
-        float cooldownSeconds,
-        float manaCost,
-        SkillSlot slot,
-        string weaponId = "") =>
-        new NullSkill(skillId, projectileId, cooldownSeconds, manaCost, slot);
+	/// <inheritdoc />
+	public ISkill Create(
+		int skillId,
+		string kind,
+		string projectileId,
+		float cooldownSeconds,
+		float manaCost,
+		SkillSlot slot,
+		string weaponId = "") =>
+		new NullSkill(skillId, projectileId, cooldownSeconds, manaCost, slot);
 }
 
 /// <summary>
@@ -73,47 +73,47 @@ public sealed class NullSkillFactory : ISkillFactory
 /// </summary>
 public sealed class NullSkill : ISkill
 {
-    /// <summary>构造。</summary>
-    /// <param name="id">技能 id。</param>
-    /// <param name="projectileId">数据行的定义 id（空串 = 无独立配置）。</param>
-    /// <param name="cooldownSeconds">冷却秒数。</param>
-    /// <param name="manaCost">法力消耗。</param>
-    /// <param name="slot">安装槽。</param>
-    public NullSkill(int id, string projectileId, float cooldownSeconds, float manaCost, SkillSlot slot)
-    {
-        Id = id;
-        DefId = projectileId ?? string.Empty;
-        CooldownSeconds = cooldownSeconds > 0f ? cooldownSeconds : 0f;
-        ManaCost = manaCost > 0f ? manaCost : 0f;
-        DefaultSlot = slot;
-    }
+	/// <summary>构造。</summary>
+	/// <param name="id">技能 id。</param>
+	/// <param name="projectileId">数据行的定义 id（空串 = 无独立配置）。</param>
+	/// <param name="cooldownSeconds">冷却秒数。</param>
+	/// <param name="manaCost">法力消耗。</param>
+	/// <param name="slot">安装槽。</param>
+	public NullSkill(int id, string projectileId, float cooldownSeconds, float manaCost, SkillSlot slot)
+	{
+		Id = id;
+		DefId = projectileId ?? string.Empty;
+		CooldownSeconds = cooldownSeconds > 0f ? cooldownSeconds : 0f;
+		ManaCost = manaCost > 0f ? manaCost : 0f;
+		DefaultSlot = slot;
+	}
 
-    /// <inheritdoc />
-    public int Id { get; }
+	/// <inheritdoc />
+	public int Id { get; }
 
-    /// <inheritdoc />
-    public string DefId { get; }
+	/// <inheritdoc />
+	public string DefId { get; }
 
-    /// <inheritdoc />
-    public float CooldownSeconds { get; }
+	/// <inheritdoc />
+	public float CooldownSeconds { get; }
 
-    /// <inheritdoc />
-    public float ManaCost { get; }
+	/// <inheritdoc />
+	public float ManaCost { get; }
 
-    /// <inheritdoc />
-    public SkillSlot DefaultSlot { get; }
+	/// <inheritdoc />
+	public SkillSlot DefaultSlot { get; }
 
-    /// <inheritdoc />
-    // 占位技能也受槽位冷却约束：CanCast 必须如实反映上下文里的冷却状态，
-    // 否则「冷却中」会被 SkillCastSystem 之外的调用方当成可施放。
-    public bool CanCast(in SkillContext context) => context.IsOffCooldown;
+	/// <inheritdoc />
+	// 占位技能也受槽位冷却约束：CanCast 必须如实反映上下文里的冷却状态，
+	// 否则「冷却中」会被 SkillCastSystem 之外的调用方当成可施放。
+	public bool CanCast(in SkillContext context) => context.IsOffCooldown;
 
-    /// <inheritdoc />
-    public SkillCastResult Cast(in SkillContext context) => SkillCastResult.Ok();
+	/// <inheritdoc />
+	public SkillCastResult Cast(in SkillContext context) => SkillCastResult.Ok();
 
-    /// <inheritdoc />
-    public void Tick(float deltaTime, in SkillContext context)
-    {
-        // 空技能没有持续效果：冷却推进由 SkillCastSystem 统一负责，这里什么都不做。
-    }
+	/// <inheritdoc />
+	public void Tick(float deltaTime, in SkillContext context)
+	{
+		// 空技能没有持续效果：冷却推进由 SkillCastSystem 统一负责，这里什么都不做。
+	}
 }

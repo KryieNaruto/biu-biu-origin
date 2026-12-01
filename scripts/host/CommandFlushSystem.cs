@@ -29,68 +29,68 @@ namespace Game.Host;
 /// </summary>
 public sealed class CommandFlushSystem
 {
-    private readonly World _world;
+	private readonly World _world;
 
-    private long _totalSubmitted;
-    private long _totalSkipped;
-    private int _lastSubmitted;
-    private int _lastSkipped;
-    private double _lastMs;
+	private long _totalSubmitted;
+	private long _totalSkipped;
+	private int _lastSubmitted;
+	private int _lastSkipped;
+	private double _lastMs;
 
-    /// <summary>构造：绑定世界。</summary>
-    public CommandFlushSystem(World world)
-    {
-        _world = world ?? throw new ArgumentNullException(nameof(world));
-    }
+	/// <summary>构造：绑定世界。</summary>
+	public CommandFlushSystem(World world)
+	{
+		_world = world ?? throw new ArgumentNullException(nameof(world));
+	}
 
-    /// <summary>累计提交的命令条数。</summary>
-    public long TotalSubmitted => _totalSubmitted;
+	/// <summary>累计提交的命令条数。</summary>
+	public long TotalSubmitted => _totalSubmitted;
 
-    /// <summary>累计因冲突被跳过的命令条数。</summary>
-    public long TotalSkipped => _totalSkipped;
+	/// <summary>累计因冲突被跳过的命令条数。</summary>
+	public long TotalSkipped => _totalSkipped;
 
-    /// <summary>最近一次提交的命令条数。</summary>
-    public int LastSubmitted => _lastSubmitted;
+	/// <summary>最近一次提交的命令条数。</summary>
+	public int LastSubmitted => _lastSubmitted;
 
-    /// <summary>最近一次提交被跳过的条数。</summary>
-    public int LastSkipped => _lastSkipped;
+	/// <summary>最近一次提交被跳过的条数。</summary>
+	public int LastSkipped => _lastSkipped;
 
-    /// <summary>最近一次提交耗时（毫秒）。</summary>
-    public double LastMs => _lastMs;
+	/// <summary>最近一次提交耗时（毫秒）。</summary>
+	public double LastMs => _lastMs;
 
-    /// <summary>当前待提交的命令数（诊断：若长期 > 0 说明有阶段跳过了 Flush）。</summary>
-    public int PendingCount => _world.Commands.PendingCount;
+	/// <summary>当前待提交的命令数（诊断：若长期 > 0 说明有阶段跳过了 Flush）。</summary>
+	public int PendingCount => _world.Commands.PendingCount;
 
-    /// <summary>
-    /// 提交本帧全部结构化命令。由 <see cref="FixedFramePipeline"/> 在 LateUpdate 之后调用**一次**。
-    /// </summary>
-    public void Submit()
-    {
-        CommandBuffer commands = _world.Commands;
-        int pending = commands.PendingCount;
-        if (pending == 0)
-        {
-            _lastSubmitted = 0;
-            _lastSkipped = 0;
-            _lastMs = 0.0;
-            return;
-        }
+	/// <summary>
+	/// 提交本帧全部结构化命令。由 <see cref="FixedFramePipeline"/> 在 LateUpdate 之后调用**一次**。
+	/// </summary>
+	public void Submit()
+	{
+		CommandBuffer commands = _world.Commands;
+		int pending = commands.PendingCount;
+		if (pending == 0)
+		{
+			_lastSubmitted = 0;
+			_lastSkipped = 0;
+			_lastMs = 0.0;
+			return;
+		}
 
-        int skippedBefore = commands.SkippedCommandCount;
-        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+		int skippedBefore = commands.SkippedCommandCount;
+		long start = System.Diagnostics.Stopwatch.GetTimestamp();
 
-        commands.Flush();
+		commands.Flush();
 
-        long end = System.Diagnostics.Stopwatch.GetTimestamp();
+		long end = System.Diagnostics.Stopwatch.GetTimestamp();
 
-        int executed = commands.LastExecutedCount;
-        int skipped = commands.SkippedCommandCount - skippedBefore;
+		int executed = commands.LastExecutedCount;
+		int skipped = commands.SkippedCommandCount - skippedBefore;
 
-        _lastSubmitted = executed;
-        _lastSkipped = skipped;
-        _lastMs = (double)(end - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;  // arch-ok: 毫秒/秒单位换算（物理量纲常数，不是玩法数值）
+		_lastSubmitted = executed;
+		_lastSkipped = skipped;
+		_lastMs = (double)(end - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;  // arch-ok: 毫秒/秒单位换算（物理量纲常数，不是玩法数值）
 
-        _totalSubmitted += executed;
-        _totalSkipped += skipped;
-    }
+		_totalSubmitted += executed;
+		_totalSkipped += skipped;
+	}
 }

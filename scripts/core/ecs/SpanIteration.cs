@@ -29,11 +29,11 @@ public delegate void SpanAction<T0, T1>(Span<T0> a, Span<T1> b) where T0 : unman
 
 /// <summary>三个组件的 chunk 回调（三个 Span 等长）。</summary>
 public delegate void SpanAction<T0, T1, T2>(Span<T0> a, Span<T1> b, Span<T2> c)
-    where T0 : unmanaged where T1 : unmanaged where T2 : unmanaged;
+	where T0 : unmanaged where T1 : unmanaged where T2 : unmanaged;
 
 /// <summary>四个组件的 chunk 回调（四个 Span 等长）。</summary>
 public delegate void SpanAction<T0, T1, T2, T3>(Span<T0> a, Span<T1> b, Span<T2> c, Span<T3> d)
-    where T0 : unmanaged where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged;
+	where T0 : unmanaged where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged;
 
 // ── 实例方法版本（零委托分配的正路） ──
 //
@@ -47,30 +47,30 @@ public delegate void SpanAction<T0, T1, T2, T3>(Span<T0> a, Span<T1> b, Span<T2>
 /// <summary>组件查询的 1 元回调（按 chunk 调用，零委托）。</summary>
 public interface ISpanAction<T0> where T0 : unmanaged
 {
-    /// <summary>处理一个 chunk：<paramref name="a"/> 长度 = chunk 容量，有效区是前 <paramref name="count"/> 格。</summary>
-    void Execute(Span<T0> a, int count);
+	/// <summary>处理一个 chunk：<paramref name="a"/> 长度 = chunk 容量，有效区是前 <paramref name="count"/> 格。</summary>
+	void Execute(Span<T0> a, int count);
 }
 
 /// <summary>组件查询的 2 元回调。</summary>
 public interface ISpanAction<T0, T1> where T0 : unmanaged where T1 : unmanaged
 {
-    /// <summary>处理一个 chunk（两个 Span 等长）。</summary>
-    void Execute(Span<T0> a, Span<T1> b, int count);
+	/// <summary>处理一个 chunk（两个 Span 等长）。</summary>
+	void Execute(Span<T0> a, Span<T1> b, int count);
 }
 
 /// <summary>组件查询的 3 元回调。</summary>
 public interface ISpanAction<T0, T1, T2> where T0 : unmanaged where T1 : unmanaged where T2 : unmanaged
 {
-    /// <summary>处理一个 chunk（三个 Span 等长）。</summary>
-    void Execute(Span<T0> a, Span<T1> b, Span<T2> c, int count);
+	/// <summary>处理一个 chunk（三个 Span 等长）。</summary>
+	void Execute(Span<T0> a, Span<T1> b, Span<T2> c, int count);
 }
 
 /// <summary>组件查询的 4 元回调。</summary>
 public interface ISpanAction<T0, T1, T2, T3>
-    where T0 : unmanaged where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged
+	where T0 : unmanaged where T1 : unmanaged where T2 : unmanaged where T3 : unmanaged
 {
-    /// <summary>处理一个 chunk（四个 Span 等长）。</summary>
-    void Execute(Span<T0> a, Span<T1> b, Span<T2> c, Span<T3> d, int count);
+	/// <summary>处理一个 chunk（四个 Span 等长）。</summary>
+	void Execute(Span<T0> a, Span<T1> b, Span<T2> c, Span<T3> d, int count);
 }
 
 
@@ -85,30 +85,30 @@ public interface ISpanAction<T0, T1, T2, T3>
 /// </summary>
 public readonly ref struct Chunk<T0, T1> where T0 : unmanaged where T1 : unmanaged
 {
-    /// <summary>构造一个 chunk 视图（由 Query 内部使用）。</summary>
-    public Chunk(Span<T0> a, Span<T1> b, ReadOnlySpan<Entity> entities, int count, int archetypeId)
-    {
-        A = a;
-        B = b;
-        Entities = entities;
-        Count = count;
-        ArchetypeId = archetypeId;
-    }
+	/// <summary>构造一个 chunk 视图（由 Query 内部使用）。</summary>
+	public Chunk(Span<T0> a, Span<T1> b, ReadOnlySpan<Entity> entities, int count, int archetypeId)
+	{
+		A = a;
+		B = b;
+		Entities = entities;
+		Count = count;
+		ArchetypeId = archetypeId;
+	}
 
-    /// <summary>第一个组件的列（长度 = Capacity，有效区是前 <see cref="Count"/> 格）。</summary>
-    public Span<T0> A { get; }
+	/// <summary>第一个组件的列（长度 = Capacity，有效区是前 <see cref="Count"/> 格）。</summary>
+	public Span<T0> A { get; }
 
-    /// <summary>第二个组件的列。</summary>
-    public Span<T1> B { get; }
+	/// <summary>第二个组件的列。</summary>
+	public Span<T1> B { get; }
 
-    /// <summary>本 chunk 的实体号数组（有效区前 <see cref="Count"/> 格）。</summary>
-    public ReadOnlySpan<Entity> Entities { get; }
+	/// <summary>本 chunk 的实体号数组（有效区前 <see cref="Count"/> 格）。</summary>
+	public ReadOnlySpan<Entity> Entities { get; }
 
-    /// <summary>本 chunk 有效实体数。</summary>
-    public int Count { get; }
+	/// <summary>本 chunk 有效实体数。</summary>
+	public int Count { get; }
 
-    /// <summary>所属原型 id（诊断/调试用）。</summary>
-    public int ArchetypeId { get; }
+	/// <summary>所属原型 id（诊断/调试用）。</summary>
+	public int ArchetypeId { get; }
 }
 
 /// <summary>
@@ -116,4 +116,4 @@ public readonly ref struct Chunk<T0, T1> where T0 : unmanaged where T1 : unmanag
 /// 同时保持 <see cref="Chunk{T0,T1}.A"/> 的长度 = Capacity（将来 C++ 侧要按固定 stride 读，ECS.md 第 9 节）。
 /// </summary>
 public delegate void ChunkAction<T0, T1>(Chunk<T0, T1> chunk, int count)
-    where T0 : unmanaged where T1 : unmanaged;
+	where T0 : unmanaged where T1 : unmanaged;

@@ -31,89 +31,89 @@ namespace Game.Actor;
 [Module("move_standard")]
 public sealed class ScreenMoveIntentSystem : SystemBase, ISpanAction<ActorIdentity, ActorIntent, MoveIntent>
 {
-    private readonly Entity _cameraFrameEntity;
-    private Query _query = null!;
-    private CameraFrame _frame;
+	private readonly Entity _cameraFrameEntity;
+	private Query _query = null!;
+	private CameraFrame _frame;
 
-    /// <summary>接口视图（自身）：避免 <c>in this</c> 把 class 装箱成只读副本。</summary>
-    private readonly ISpanAction<ActorIdentity, ActorIntent, MoveIntent> _action;
+	/// <summary>接口视图（自身）：避免 <c>in this</c> 把 class 装箱成只读副本。</summary>
+	private readonly ISpanAction<ActorIdentity, ActorIntent, MoveIntent> _action;
 
-    /// <summary>
-    /// 本帧实际写出<u>非零</u>移动意图的实体数（调试/性能面板用）。
-    /// <para>选择「非零才计数」而不是「被扫描的实体数」：后者对稳态恒等于玩家数量，看不出输入是否真的在动。</para>
-    /// </summary>
-    public int DrivenCount { get; private set; }
+	/// <summary>
+	/// 本帧实际写出<u>非零</u>移动意图的实体数（调试/性能面板用）。
+	/// <para>选择「非零才计数」而不是「被扫描的实体数」：后者对稳态恒等于玩家数量，看不出输入是否真的在动。</para>
+	/// </summary>
+	public int DrivenCount { get; private set; }
 
-    /// <summary>构造。</summary>
-    /// <param name="cameraFrameEntity">承载本帧相机基的实体（宿主每帧写一次）。</param>
-    public ScreenMoveIntentSystem(Entity cameraFrameEntity)
-    {
-        _cameraFrameEntity = cameraFrameEntity;
-        _action = this;
-    }
+	/// <summary>构造。</summary>
+	/// <param name="cameraFrameEntity">承载本帧相机基的实体（宿主每帧写一次）。</param>
+	public ScreenMoveIntentSystem(Entity cameraFrameEntity)
+	{
+		_cameraFrameEntity = cameraFrameEntity;
+		_action = this;
+	}
 
-    /// <inheritdoc />
-    public override string Name => "ScreenMoveIntent";
+	/// <inheritdoc />
+	public override string Name => "ScreenMoveIntent";
 
-    /// <inheritdoc />
-    protected override void OnInitialize()
-    {
-        _query = World.Query<ActorIdentity, ActorIntent, MoveIntent>();
-    }
+	/// <inheritdoc />
+	protected override void OnInitialize()
+	{
+		_query = World.Query<ActorIdentity, ActorIntent, MoveIntent>();
+	}
 
-    /// <inheritdoc />
-    protected override void OnExecute(float deltaTime)
-    {
-        if (_cameraFrameEntity.IsNone
-            || !World.TryGet<CameraFrame>(_cameraFrameEntity, out CameraFrame frame)
-            || frame.Valid == 0)
-        {
-            DrivenCount = 0;
-            return;
-        }
+	/// <inheritdoc />
+	protected override void OnExecute(float deltaTime)
+	{
+		if (_cameraFrameEntity.IsNone
+			|| !World.TryGet<CameraFrame>(_cameraFrameEntity, out CameraFrame frame)
+			|| frame.Valid == 0)
+		{
+			DrivenCount = 0;
+			return;
+		}
 
-        _frame = frame;
-        DrivenCount = 0;
-        _query.ForEach<ActorIdentity, ActorIntent, MoveIntent>(_action);
-    }
+		_frame = frame;
+		DrivenCount = 0;
+		_query.ForEach<ActorIdentity, ActorIntent, MoveIntent>(_action);
+	}
 
-    /// <inheritdoc />
-    void ISpanAction<ActorIdentity, ActorIntent, MoveIntent>.Execute(
-        Span<ActorIdentity> identities,
-        Span<ActorIntent> intents,
-        Span<MoveIntent> moves,
-        int count)
-    {
-        CameraFrame frame = _frame;
-        for (int i = 0; i < count; i++)
-        {
-            if (identities[i].Control != ControlScheme.PlayerInput)
-            {
-                continue;
-            }
+	/// <inheritdoc />
+	void ISpanAction<ActorIdentity, ActorIntent, MoveIntent>.Execute(
+		Span<ActorIdentity> identities,
+		Span<ActorIntent> intents,
+		Span<MoveIntent> moves,
+		int count)
+	{
+		CameraFrame frame = _frame;
+		for (int i = 0; i < count; i++)
+		{
+			if (identities[i].Control != ControlScheme.PlayerInput)
+			{
+				continue;
+			}
 
-            // Q16 → float。1/65536 是定点表示的还原系数（不是玩法数值）。
-            const float FixedToFloat = 1f / 65536f; // arch-ok: Q16 定点还原系数
-            float x = intents[i].MoveX * FixedToFloat;
-            float y = intents[i].MoveY * FixedToFloat;
+			// Q16 → float。1/65536 是定点表示的还原系数（不是玩法数值）。
+			const float FixedToFloat = 1f / 65536f; // arch-ok: Q16 定点还原系数
+			float x = intents[i].MoveX * FixedToFloat;
+			float y = intents[i].MoveY * FixedToFloat;
 
-            Vector3 world = (frame.Right * x) + (frame.Forward * y);
-            float worldLengthSquared = world.LengthSquared();
-            if ((x * x) + (y * y) <= 0f || worldLengthSquared <= 0f)
-            {
-                // 没输入（或相机基退化）必须显式写零，否则会「松手后一直往原方向滑到底」。
-                moves[i].Velocity = Vector3.Zero;
-                moves[i].Magnitude = 0f;
-                continue;
-            }
+			Vector3 world = (frame.Right * x) + (frame.Forward * y);
+			float worldLengthSquared = world.LengthSquared();
+			if ((x * x) + (y * y) <= 0f || worldLengthSquared <= 0f)
+			{
+				// 没输入（或相机基退化）必须显式写零，否则会「松手后一直往原方向滑到底」。
+				moves[i].Velocity = Vector3.Zero;
+				moves[i].Magnitude = 0f;
+				continue;
+			}
 
-            float worldLength = MathF.Sqrt(worldLengthSquared);
-            moves[i].Velocity = world / worldLength;
+			float worldLength = MathF.Sqrt(worldLengthSquared);
+			moves[i].Velocity = world / worldLength;
 
-            // 长度与方向解耦：摇杆半推 = 半速，键盘 = 满速（归一化后由 Magnitude 决定实际比例）。
-            float intentLength = MathF.Sqrt((x * x) + (y * y));
-            moves[i].Magnitude = intentLength > 1f ? 1f : intentLength;
-            DrivenCount++;
-        }
-    }
+			// 长度与方向解耦：摇杆半推 = 半速，键盘 = 满速（归一化后由 Magnitude 决定实际比例）。
+			float intentLength = MathF.Sqrt((x * x) + (y * y));
+			moves[i].Magnitude = intentLength > 1f ? 1f : intentLength;
+			DrivenCount++;
+		}
+	}
 }

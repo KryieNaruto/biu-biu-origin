@@ -32,11 +32,11 @@ namespace Game.Actor;
 /// </summary>
 public interface IActorStatReader
 {
-    /// <summary>读取实体某个属性的最终值；实体不存在或缺该属性返回 <paramref name="fallback"/>。</summary>
-    float Read(Entity entity, StatId stat, float fallback);
+	/// <summary>读取实体某个属性的最终值；实体不存在或缺该属性返回 <paramref name="fallback"/>。</summary>
+	float Read(Entity entity, StatId stat, float fallback);
 
-    /// <summary>实体是否有可读的数值快照（没有的话系统应跳过它，而不是拿 0 去动）。</summary>
-    bool HasStats(Entity entity);
+	/// <summary>实体是否有可读的数值快照（没有的话系统应跳过它，而不是拿 0 去动）。</summary>
+	bool HasStats(Entity entity);
 }
 
 /// <summary>
@@ -44,15 +44,15 @@ public interface IActorStatReader
 /// </summary>
 public interface IMoveStatReader
 {
-    /// <summary>移速（米/秒）；读不到时返回 <paramref name="fallback"/>。</summary>
-    float MoveSpeed(Entity entity, float fallback);
+	/// <summary>移速（米/秒）；读不到时返回 <paramref name="fallback"/>。</summary>
+	float MoveSpeed(Entity entity, float fallback);
 
-    /// <summary>
-    /// 从意图速度逼近目标速度的响应时间（秒）。&lt;= 0 表示"瞬间到位"。
-    /// <para>为什么不写死一个 lerp 系数：加速手感是纯玩法数值（重甲起步慢、敏捷起步快），
-    /// 必须来自数值包（规则4）。把它表达成"时间"而不是"系数"，是因为策划更容易说"0.08 秒内到位"。</para>
-    /// </summary>
-    float AccelerationSeconds(Entity entity, float fallback);
+	/// <summary>
+	/// 从意图速度逼近目标速度的响应时间（秒）。&lt;= 0 表示"瞬间到位"。
+	/// <para>为什么不写死一个 lerp 系数：加速手感是纯玩法数值（重甲起步慢、敏捷起步快），
+	/// 必须来自数值包（规则4）。把它表达成"时间"而不是"系数"，是因为策划更容易说"0.08 秒内到位"。</para>
+	/// </summary>
+	float AccelerationSeconds(Entity entity, float fallback);
 }
 
 /// <summary>
@@ -60,11 +60,11 @@ public interface IMoveStatReader
 /// </summary>
 public interface IAimStatReader
 {
-    /// <summary>转向平滑时间（秒）：角色朝向追上瞄准方向所需时间；&lt;= 0 = 瞬间对准。</summary>
-    float TurnResponseSeconds(Entity entity, float fallback);
+	/// <summary>转向平滑时间（秒）：角色朝向追上瞄准方向所需时间；&lt;= 0 = 瞬间对准。</summary>
+	float TurnResponseSeconds(Entity entity, float fallback);
 
-    /// <summary>瞄准距离上限（米）：光标点过远时夹取到该距离，避免"用手点远处 = 打直线"的怪手感。</summary>
-    float AimRangeMeters(Entity entity, float fallback);
+	/// <summary>瞄准距离上限（米）：光标点过远时夹取到该距离，避免"用手点远处 = 打直线"的怪手感。</summary>
+	float AimRangeMeters(Entity entity, float fallback);
 }
 
 /// <summary>
@@ -78,8 +78,8 @@ public interface IAimStatReader
 /// </summary>
 public interface IWeaponReader
 {
-    /// <summary>取实体的最终武器数值；实体没有武器返回 <c>false</c>。</summary>
-    bool TryRead(Entity entity, out WeaponStats stats);
+	/// <summary>取实体的最终武器数值；实体没有武器返回 <c>false</c>。</summary>
+	bool TryRead(Entity entity, out WeaponStats stats);
 }
 
 /// <summary>
@@ -90,38 +90,38 @@ public interface IWeaponReader
 /// </summary>
 public sealed class MoveAimTuning
 {
-    /// <summary>读不到移速时用的兜底移速（米/秒）。</summary>
-    public float FallbackMoveSpeed { get; }
+	/// <summary>读不到移速时用的兜底移速（米/秒）。</summary>
+	public float FallbackMoveSpeed { get; }
 
-    /// <summary>读不到加速响应时用的兜底值（秒）。</summary>
-    public float FallbackAccelerationSeconds { get; }
+	/// <summary>读不到加速响应时用的兜底值（秒）。</summary>
+	public float FallbackAccelerationSeconds { get; }
 
-    /// <summary>读不到转向响应时用的兜底值（秒）。</summary>
-    public float FallbackTurnResponseSeconds { get; }
+	/// <summary>读不到转向响应时用的兜底值（秒）。</summary>
+	public float FallbackTurnResponseSeconds { get; }
 
-    /// <summary>读不到瞄准距离上限时用的兜底值（米）。</summary>
-    public float FallbackAimRangeMeters { get; }
+	/// <summary>读不到瞄准距离上限时用的兜底值（米）。</summary>
+	public float FallbackAimRangeMeters { get; }
 
-    /// <summary>构造（全部来自注入；默认 0 表示"不做兜底"，读不到就按 0 处理 —— 会让实体不动，容易被发现）。</summary>
-    public MoveAimTuning(
-        float fallbackMoveSpeed = 0f,
-        float fallbackAccelerationSeconds = 0f,
-        float fallbackTurnResponseSeconds = 0f,
-        float fallbackAimRangeMeters = 0f)
-    {
-        FallbackMoveSpeed = fallbackMoveSpeed;
-        FallbackAccelerationSeconds = fallbackAccelerationSeconds;
-        FallbackTurnResponseSeconds = fallbackTurnResponseSeconds;
-        FallbackAimRangeMeters = fallbackAimRangeMeters;
-    }
+	/// <summary>构造（全部来自注入；默认 0 表示"不做兜底"，读不到就按 0 处理 —— 会让实体不动，容易被发现）。</summary>
+	public MoveAimTuning(
+		float fallbackMoveSpeed = 0f,
+		float fallbackAccelerationSeconds = 0f,
+		float fallbackTurnResponseSeconds = 0f,
+		float fallbackAimRangeMeters = 0f)
+	{
+		FallbackMoveSpeed = fallbackMoveSpeed;
+		FallbackAccelerationSeconds = fallbackAccelerationSeconds;
+		FallbackTurnResponseSeconds = fallbackTurnResponseSeconds;
+		FallbackAimRangeMeters = fallbackAimRangeMeters;
+	}
 
-    /// <summary>是否有任何一个兜底值被配置过（宿主据此打一行警告：兜底值=数据缺失）。</summary>
-    public bool HasFallbacks =>
-        FallbackMoveSpeed > 0f || FallbackAccelerationSeconds > 0f
-        || FallbackTurnResponseSeconds > 0f || FallbackAimRangeMeters > 0f;
+	/// <summary>是否有任何一个兜底值被配置过（宿主据此打一行警告：兜底值=数据缺失）。</summary>
+	public bool HasFallbacks =>
+		FallbackMoveSpeed > 0f || FallbackAccelerationSeconds > 0f
+		|| FallbackTurnResponseSeconds > 0f || FallbackAimRangeMeters > 0f;
 
-    /// <summary>不会用兜底值的实例（测试与"数据必须齐全"的构建用）。</summary>
-    public static MoveAimTuning None => new MoveAimTuning();
+	/// <summary>不会用兜底值的实例（测试与"数据必须齐全"的构建用）。</summary>
+	public static MoveAimTuning None => new MoveAimTuning();
 }
 
 /// <summary>
@@ -134,38 +134,38 @@ public sealed class MoveAimTuning
 /// </summary>
 public sealed class ActorStatReader : IActorStatReader, IMoveStatReader, IAimStatReader
 {
-    private readonly Func<Entity, IReadOnlyStatView?> _resolve;
+	private readonly Func<Entity, IReadOnlyStatView?> _resolve;
 
-    /// <summary>构造：给一个「实体 → 数值视图」的解析函数（返回 null = 该实体没有数值）。</summary>
-    public ActorStatReader(Func<Entity, IReadOnlyStatView?> resolve)
-    {
-        _resolve = resolve ?? throw new ArgumentNullException(nameof(resolve));
-    }
+	/// <summary>构造：给一个「实体 → 数值视图」的解析函数（返回 null = 该实体没有数值）。</summary>
+	public ActorStatReader(Func<Entity, IReadOnlyStatView?> resolve)
+	{
+		_resolve = resolve ?? throw new ArgumentNullException(nameof(resolve));
+	}
 
-    /// <inheritdoc />
-    public bool HasStats(Entity entity) => _resolve(entity) is not null;
+	/// <inheritdoc />
+	public bool HasStats(Entity entity) => _resolve(entity) is not null;
 
-    /// <inheritdoc />
-    public float Read(Entity entity, StatId stat, float fallback)
-    {
-        IReadOnlyStatView? view = _resolve(entity);
-        return view is null ? fallback : view.Get(stat);
-    }
+	/// <inheritdoc />
+	public float Read(Entity entity, StatId stat, float fallback)
+	{
+		IReadOnlyStatView? view = _resolve(entity);
+		return view is null ? fallback : view.Get(stat);
+	}
 
-    /// <inheritdoc />
-    public float MoveSpeed(Entity entity, float fallback) => Read(entity, StatId.MoveSpeed, fallback);
+	/// <inheritdoc />
+	public float MoveSpeed(Entity entity, float fallback) => Read(entity, StatId.MoveSpeed, fallback);
 
-    /// <inheritdoc />
-    /// <remarks>
-    /// 加速响应取 <see cref="StatId.MoveAccelTime"/>（追加区 id，见 StatId 的 1023）。
-    /// </remarks>
-    public float AccelerationSeconds(Entity entity, float fallback) => Read(entity, StatId.MoveAccelTime, fallback);
+	/// <inheritdoc />
+	/// <remarks>
+	/// 加速响应取 <see cref="StatId.MoveAccelTime"/>（追加区 id，见 StatId 的 1023）。
+	/// </remarks>
+	public float AccelerationSeconds(Entity entity, float fallback) => Read(entity, StatId.MoveAccelTime, fallback);
 
-    /// <inheritdoc />
-    public float TurnResponseSeconds(Entity entity, float fallback) => Read(entity, StatId.TurnResponseTime, fallback);
+	/// <inheritdoc />
+	public float TurnResponseSeconds(Entity entity, float fallback) => Read(entity, StatId.TurnResponseTime, fallback);
 
-    /// <inheritdoc />
-    public float AimRangeMeters(Entity entity, float fallback) => Read(entity, StatId.AimRange, fallback);
+	/// <inheritdoc />
+	public float AimRangeMeters(Entity entity, float fallback) => Read(entity, StatId.AimRange, fallback);
 }
 
 /// <summary>
@@ -183,14 +183,14 @@ public sealed class ActorStatReader : IActorStatReader, IMoveStatReader, IAimSta
 /// </summary>
 public sealed class ComponentWeaponReader : IWeaponReader
 {
-    private readonly Game.Core.Ecs.World _world;
+	private readonly Game.Core.Ecs.World _world;
 
-    /// <summary>构造：绑定到某个世界（武器组件就在这个世界里）。</summary>
-    public ComponentWeaponReader(Game.Core.Ecs.World world)
-    {
-        _world = world ?? throw new ArgumentNullException(nameof(world));
-    }
+	/// <summary>构造：绑定到某个世界（武器组件就在这个世界里）。</summary>
+	public ComponentWeaponReader(Game.Core.Ecs.World world)
+	{
+		_world = world ?? throw new ArgumentNullException(nameof(world));
+	}
 
-    /// <inheritdoc />
-    public bool TryRead(Entity entity, out WeaponStats stats) => _world.TryGet(entity, out stats);
+	/// <inheritdoc />
+	public bool TryRead(Entity entity, out WeaponStats stats) => _world.TryGet(entity, out stats);
 }

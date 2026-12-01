@@ -17,14 +17,14 @@ namespace Game.Data;
 /// </para>
 /// </summary>
 public readonly record struct CharacterSelectEntry(
-    string Id,              // 角色定义 id
-    bool Playable,          // 是否有 VariantAssembly 装配行（能真正生成）
-    float HpMax,
-    float MoveSpeed,
-    string WeaponId,        // 无武器行为空串
-    float WeaponDamage,
-    float WeaponCooldown,
-    string DisabledReason); // Playable=true 时为空串
+	string Id,              // 角色定义 id
+	bool Playable,          // 是否有 VariantAssembly 装配行（能真正生成）
+	float HpMax,
+	float MoveSpeed,
+	string WeaponId,        // 无武器行为空串
+	float WeaponDamage,
+	float WeaponCooldown,
+	string DisabledReason); // Playable=true 时为空串
 
 /// <summary>
 /// 「人物选择」面板的数据来源：从内容集里筛出**所有玩家可选的角色**，并补齐展示所需的数值。
@@ -44,55 +44,55 @@ public readonly record struct CharacterSelectEntry(
 /// </summary>
 public static class CharacterSelectCatalog
 {
-    /// <summary>可玩判定不满足时的说明文案（面板直接展示，避免 UI 自己编）。</summary>
-    public const string MissingAssemblyReason = "缺 VariantAssembly 装配行";
+	/// <summary>可玩判定不满足时的说明文案（面板直接展示，避免 UI 自己编）。</summary>
+	public const string MissingAssemblyReason = "缺 VariantAssembly 装配行";
 
-    /// <summary>构建一份人物选择清单（只收 <see cref="ActorKind.Player"/>，按 <c>Id</c> 序数排序）。</summary>
-    /// <param name="content">已构建的角色内容集。</param>
-    /// <returns>稳定顺序的清单；没有任何 Player 定义时返回空列表（不是 null）。</returns>
-    public static IReadOnlyList<CharacterSelectEntry> Build(CharacterContentSet content)
-    {
-        if (content is null)
-        {
-            throw new ArgumentNullException(nameof(content));
-        }
+	/// <summary>构建一份人物选择清单（只收 <see cref="ActorKind.Player"/>，按 <c>Id</c> 序数排序）。</summary>
+	/// <param name="content">已构建的角色内容集。</param>
+	/// <returns>稳定顺序的清单；没有任何 Player 定义时返回空列表（不是 null）。</returns>
+	public static IReadOnlyList<CharacterSelectEntry> Build(CharacterContentSet content)
+	{
+		if (content is null)
+		{
+			throw new ArgumentNullException(nameof(content));
+		}
 
-        var entries = new List<CharacterSelectEntry>(content.Definitions.Count);
-        for (int i = 0; i < content.Definitions.Count; i++)
-        {
-            ActorDefinition? def = content.Definitions.Get(i);
-            if (def is null || def.Kind != ActorKind.Player)
-            {
-                continue;
-            }
+		var entries = new List<CharacterSelectEntry>(content.Definitions.Count);
+		for (int i = 0; i < content.Definitions.Count; i++)
+		{
+			ActorDefinition? def = content.Definitions.Get(i);
+			if (def is null || def.Kind != ActorKind.Player)
+			{
+				continue;
+			}
 
-            // 有装配行 = 宿主能按 VariantAssembly 真正生成；没有 = 只能看不能选。
-            bool playable = content.Assemblies.Find(def.Id) is not null;
+			// 有装配行 = 宿主能按 VariantAssembly 真正生成；没有 = 只能看不能选。
+			bool playable = content.Assemblies.Find(def.Id) is not null;
 
-            // 数值走与运行期完全相同的折叠路径（Base + 各层差量），不另抄一份取数逻辑。
-            IReadOnlyStatView stats = content.StatPacks.Compose(def.StatPackageIds);
-            float hpMax = stats.Get(StatId.HpMax);
-            float moveSpeed = stats.Get(StatId.MoveSpeed);
+			// 数值走与运行期完全相同的折叠路径（Base + 各层差量），不另抄一份取数逻辑。
+			IReadOnlyStatView stats = content.StatPacks.Compose(def.StatPackageIds);
+			float hpMax = stats.Get(StatId.HpMax);
+			float moveSpeed = stats.Get(StatId.MoveSpeed);
 
-            // 武器可能为空（旧版定义没有武器行）：空串 / 0 表示"没有"，而不是"未配置"。
-            CharacterWeaponSpec? weapon = content.WeaponOfActor(def.Id);
-            string weaponId = weapon?.Id ?? string.Empty;
-            float weaponDamage = weapon?.Damage ?? 0f;
-            float weaponCooldown = weapon?.ShotCooldown ?? 0f;
+			// 武器可能为空（旧版定义没有武器行）：空串 / 0 表示"没有"，而不是"未配置"。
+			CharacterWeaponSpec? weapon = content.WeaponOfActor(def.Id);
+			string weaponId = weapon?.Id ?? string.Empty;
+			float weaponDamage = weapon?.Damage ?? 0f;
+			float weaponCooldown = weapon?.ShotCooldown ?? 0f;
 
-            entries.Add(new CharacterSelectEntry(
-                def.Id,
-                playable,
-                hpMax,
-                moveSpeed,
-                weaponId,
-                weaponDamage,
-                weaponCooldown,
-                playable ? string.Empty : MissingAssemblyReason));
-        }
+			entries.Add(new CharacterSelectEntry(
+				def.Id,
+				playable,
+				hpMax,
+				moveSpeed,
+				weaponId,
+				weaponDamage,
+				weaponCooldown,
+				playable ? string.Empty : MissingAssemblyReason));
+		}
 
-        // 序数排序：UI/测试拿到同一个顺序（不依赖定义注册顺序，后者会随数据增删漂移）。
-        entries.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.Id, b.Id));
-        return entries;
-    }
+		// 序数排序：UI/测试拿到同一个顺序（不依赖定义注册顺序，后者会随数据增删漂移）。
+		entries.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.Id, b.Id));
+		return entries;
+	}
 }

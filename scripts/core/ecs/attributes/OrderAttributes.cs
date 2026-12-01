@@ -8,17 +8,17 @@ namespace Game.Core.Ecs;
 /// </summary>
 public enum UpdateGroup
 {
-    /// <summary>输入采集、随机种子推进、命令缓冲准备。</summary>
-    PreUpdate = 0,
+	/// <summary>输入采集、随机种子推进、命令缓冲准备。</summary>
+	PreUpdate = 0,
 
-    /// <summary>固定步长逻辑：移动 / AI / 抛射物推进（可确定性回放）。</summary>
-    FixedUpdate = 1,
+	/// <summary>固定步长逻辑：移动 / AI / 抛射物推进（可确定性回放）。</summary>
+	FixedUpdate = 1,
 
-    /// <summary>每帧逻辑：技能冷却 / 生命周期 / 伤害结算 / 夺舍。</summary>
-    Update = 2,
+	/// <summary>每帧逻辑：技能冷却 / 生命周期 / 伤害结算 / 夺舍。</summary>
+	Update = 2,
 
-    /// <summary>表现只读数据采集、实体位置插值参数。</summary>
-    LateUpdate = 3,
+	/// <summary>表现只读数据采集、实体位置插值参数。</summary>
+	LateUpdate = 3,
 }
 
 /// <summary>
@@ -28,9 +28,9 @@ public enum UpdateGroup
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 public sealed class UpdateInGroupAttribute : Attribute
 {
-    public UpdateInGroupAttribute(UpdateGroup group) => Group = group;
+	public UpdateInGroupAttribute(UpdateGroup group) => Group = group;
 
-    public UpdateGroup Group { get; }
+	public UpdateGroup Group { get; }
 }
 
 /// <summary>
@@ -40,32 +40,32 @@ public sealed class UpdateInGroupAttribute : Attribute
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
 public sealed class UpdateAfterAttribute : Attribute
 {
-    public UpdateAfterAttribute(Type systemType)
-    {
-        if (systemType is null)
-        {
-            throw new GameEcsException("[UpdateAfter] 的目标类型不能为 null。");
-        }
-        Target = systemType;
-    }
+	public UpdateAfterAttribute(Type systemType)
+	{
+		if (systemType is null)
+		{
+			throw new GameEcsException("[UpdateAfter] 的目标类型不能为 null。");
+		}
+		Target = systemType;
+	}
 
-    public Type Target { get; }
+	public Type Target { get; }
 }
 
 /// <summary>「我必须在 systemType 之前执行」；忽略规则同 UpdateAfterAttribute。</summary>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
 public sealed class UpdateBeforeAttribute : Attribute
 {
-    public UpdateBeforeAttribute(Type systemType)
-    {
-        if (systemType is null)
-        {
-            throw new GameEcsException("[UpdateBefore] 的目标类型不能为 null。");
-        }
-        Target = systemType;
-    }
+	public UpdateBeforeAttribute(Type systemType)
+	{
+		if (systemType is null)
+		{
+			throw new GameEcsException("[UpdateBefore] 的目标类型不能为 null。");
+		}
+		Target = systemType;
+	}
 
-    public Type Target { get; }
+	public Type Target { get; }
 }
 
 /// <summary>

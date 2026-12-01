@@ -8,24 +8,24 @@ namespace Game.Core;
 /// </summary>
 public enum DamageType : byte
 {
-    /// <summary>无伤害类型（治疗、纯击退等不需要走抗性的结算）。0 必须是安全默认值。</summary>
-    None = 0,
+	/// <summary>无伤害类型（治疗、纯击退等不需要走抗性的结算）。0 必须是安全默认值。</summary>
+	None = 0,
 
-    /// <summary>动能：子弹、撞击。</summary>
-    Kinetic = 1,
+	/// <summary>动能：子弹、撞击。</summary>
+	Kinetic = 1,
 
-    /// <summary>能量：光束、爆能。</summary>
-    Energy = 2,
+	/// <summary>能量：光束、爆能。</summary>
+	Energy = 2,
 
-    /// <summary>火焰：灼烧、爆炸。</summary>
-    Fire = 3,
+	/// <summary>火焰：灼烧、爆炸。</summary>
+	Fire = 3,
 
-    // 新伤害类型只能追加在末尾；Excel 的 enum 列按名映射，数值变 = 存档里旧伤害标签错位。
+	// 新伤害类型只能追加在末尾；Excel 的 enum 列按名映射，数值变 = 存档里旧伤害标签错位。
 }
 
 /// <summary>伤害类型的语义查询：把「哪些类型吃元素抗性」这类判定收在一处，避免在结算里写 <c>switch</c>。</summary>
 public static class DamageTypeExtensions
 {
-    /// <summary>是否元素伤害（走元素抗性表）。判定改变时只改这里，结算管线与 UI 同时生效。</summary>
-    public static bool IsElemental(this DamageType type) => type == DamageType.Energy || type == DamageType.Fire;
+	/// <summary>是否元素伤害（走元素抗性表）。判定改变时只改这里，结算管线与 UI 同时生效。</summary>
+	public static bool IsElemental(this DamageType type) => type == DamageType.Energy || type == DamageType.Fire;
 }

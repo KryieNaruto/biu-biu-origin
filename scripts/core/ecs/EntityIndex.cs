@@ -15,17 +15,17 @@ namespace Game.Core.Ecs;
 /// </summary>
 internal struct EntityRecord
 {
-    /// <summary>槽位上当前实体属于哪个 Archetype；<see cref="EntityIndex.NoneArchetype"/> 表示空闲槽位。</summary>
-    public int ArchetypeIndex;
+	/// <summary>槽位上当前实体属于哪个 Archetype；<see cref="EntityIndex.NoneArchetype"/> 表示空闲槽位。</summary>
+	public int ArchetypeIndex;
 
-    /// <summary>在原型里的 chunk 序号。</summary>
-    public int ChunkIndex;
+	/// <summary>在原型里的 chunk 序号。</summary>
+	public int ChunkIndex;
 
-    /// <summary>在 chunk 里的位置（0 到 ChunkCapacity-1）。</summary>
-    public int SlotIndex;
+	/// <summary>在 chunk 里的位置（0 到 ChunkCapacity-1）。</summary>
+	public int SlotIndex;
 
-    /// <summary>当前世代的 tag（0 表示空闲；活实体恒为正）。</summary>
-    public int Generation;
+	/// <summary>当前世代的 tag（0 表示空闲；活实体恒为正）。</summary>
+	public int Generation;
 }
 
 /// <summary>
@@ -51,187 +51,187 @@ internal struct EntityRecord
 /// </summary>
 internal sealed class EntityIndex
 {
-    /// <summary>空闲槽位 / 「未找到」在 ArchetypeIndex 里的标记。</summary>
-    public const int NoneArchetype = -1;
+	/// <summary>空闲槽位 / 「未找到」在 ArchetypeIndex 里的标记。</summary>
+	public const int NoneArchetype = -1;
 
-    /// <summary>Entity 的「无槽位」值。</summary>
-    public const int NoneIndex = -1;
+	/// <summary>Entity 的「无槽位」值。</summary>
+	public const int NoneIndex = -1;
 
-    /// <summary>GetHashCode 用的乘法常量（任意质数；Entity 与索引共用同一个数）。</summary>
-    public const int HashPrime = 397;
+	/// <summary>GetHashCode 用的乘法常量（任意质数；Entity 与索引共用同一个数）。</summary>
+	public const int HashPrime = 397;
 
-    /// <summary>槽位记录数组初始容量。</summary>
-    public const int InitialSlotCapacity = 64;
+	/// <summary>槽位记录数组初始容量。</summary>
+	public const int InitialSlotCapacity = 64;
 
-    /// <summary>清空后记录数组超过这个长度才收缩，避免小世界反复分配。</summary>
-    private const int ShrinkThreshold = 1024;
+	/// <summary>清空后记录数组超过这个长度才收缩，避免小世界反复分配。</summary>
+	private const int ShrinkThreshold = 1024;
 
-    private EntityRecord[] _records;
-    private int _recordCount;
-    private readonly System.Collections.Generic.Dictionary<long, RecycleBucket> _buckets;
-    private readonly System.Collections.Generic.List<long> _bucketKeys;
+	private EntityRecord[] _records;
+	private int _recordCount;
+	private readonly System.Collections.Generic.Dictionary<long, RecycleBucket> _buckets;
+	private readonly System.Collections.Generic.List<long> _bucketKeys;
 
-    /// <summary>类型化回收命中次数（WorldStats 用：命中率高说明实体号复用在工作）。</summary>
-    public int TypedRecycledCount;
+	/// <summary>类型化回收命中次数（WorldStats 用：命中率高说明实体号复用在工作）。</summary>
+	public int TypedRecycledCount;
 
-    /// <summary>创建实体索引。</summary>
-    public EntityIndex(int initialCapacity)
-    {
-        if (initialCapacity < 1)
-        {
-            initialCapacity = 1;
-        }
-        _records = new EntityRecord[initialCapacity];
-        _recordCount = 0;
-        _buckets = new System.Collections.Generic.Dictionary<long, RecycleBucket>(InitialSlotCapacity);
-        _bucketKeys = new System.Collections.Generic.List<long>(InitialSlotCapacity);
-    }
+	/// <summary>创建实体索引。</summary>
+	public EntityIndex(int initialCapacity)
+	{
+		if (initialCapacity < 1)
+		{
+			initialCapacity = 1;
+		}
+		_records = new EntityRecord[initialCapacity];
+		_recordCount = 0;
+		_buckets = new System.Collections.Generic.Dictionary<long, RecycleBucket>(InitialSlotCapacity);
+		_bucketKeys = new System.Collections.Generic.List<long>(InitialSlotCapacity);
+	}
 
-    /// <summary>已分配槽位数（含尾部空闲）。</summary>
-    public int SlotCapacity => _records.Length;
+	/// <summary>已分配槽位数（含尾部空闲）。</summary>
+	public int SlotCapacity => _records.Length;
 
-    /// <summary>活实体数（= 有效槽位区长度）。</summary>
-    public int AliveCount => _recordCount;
+	/// <summary>活实体数（= 有效槽位区长度）。</summary>
+	public int AliveCount => _recordCount;
 
-    /// <summary>槽位记录数组占用的托管字节数（WorldStats 用）。</summary>
-    public long Bytes => (long)_records.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<EntityRecord>();
+	/// <summary>槽位记录数组占用的托管字节数（WorldStats 用）。</summary>
+	public long Bytes => (long)_records.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<EntityRecord>();
 
-    /// <summary>取槽位检索项的引用（调用方保证 index 在 0..AliveCount-1）。</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public ref EntityRecord Record(int index) => ref _records[index];
+	/// <summary>取槽位检索项的引用（调用方保证 index 在 0..AliveCount-1）。</summary>
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	public ref EntityRecord Record(int index) => ref _records[index];
 
-    /// <summary>World.IsAlive 的内部实现：槽位在范围内且世代号一致。</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public bool IsAlive(int index, int generation) =>
-        (uint)index < (uint)_recordCount && _records[index].Generation == generation;
+	/// <summary>World.IsAlive 的内部实现：槽位在范围内且世代号一致。</summary>
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	public bool IsAlive(int index, int generation) =>
+		(uint)index < (uint)_recordCount && _records[index].Generation == generation;
 
-    /// <summary>取某个物理槽位当前（或最后一次使用过）的世代号；槽位越界返回 0。</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public int GenerationAt(int index) => (uint)index < (uint)_recordCount ? _records[index].Generation : 0;
+	/// <summary>取某个物理槽位当前（或最后一次使用过）的世代号；槽位越界返回 0。</summary>
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	public int GenerationAt(int index) => (uint)index < (uint)_recordCount ? _records[index].Generation : 0;
 
-    /// <summary>
-    /// 分配一个新的槽位（追加在有效区尾部）并写入世代 tag。
-    /// <para>tag 由调用方从 <see cref="GenerationPool"/> 取——因为还要和 Archetype 里
-    /// 「上一批被销毁的世代号」比一比，这是 World 的裁决。</para>
-    /// </summary>
-    public int Allocate(int generationTag)
-    {
-        int index = _recordCount;
-        if (index >= _records.Length)
-        {
-            int newCapacity = _records.Length * 2;
-            if (newCapacity < InitialSlotCapacity)
-            {
-                newCapacity = InitialSlotCapacity;
-            }
-            Array.Resize(ref _records, newCapacity);
-        }
-        _recordCount = index + 1;
-        ref EntityRecord rec = ref _records[index];
-        rec.ArchetypeIndex = NoneArchetype;
-        rec.ChunkIndex = 0;
-        rec.SlotIndex = 0;
-        rec.Generation = generationTag;
-        return index;
-    }
+	/// <summary>
+	/// 分配一个新的槽位（追加在有效区尾部）并写入世代 tag。
+	/// <para>tag 由调用方从 <see cref="GenerationPool"/> 取——因为还要和 Archetype 里
+	/// 「上一批被销毁的世代号」比一比，这是 World 的裁决。</para>
+	/// </summary>
+	public int Allocate(int generationTag)
+	{
+		int index = _recordCount;
+		if (index >= _records.Length)
+		{
+			int newCapacity = _records.Length * 2;
+			if (newCapacity < InitialSlotCapacity)
+			{
+				newCapacity = InitialSlotCapacity;
+			}
+			Array.Resize(ref _records, newCapacity);
+		}
+		_recordCount = index + 1;
+		ref EntityRecord rec = ref _records[index];
+		rec.ArchetypeIndex = NoneArchetype;
+		rec.ChunkIndex = 0;
+		rec.SlotIndex = 0;
+		rec.Generation = generationTag;
+		return index;
+	}
 
-    /// <summary>把槽位还给空闲区（调用方已保证 Archetype 里的数据已腾空）。</summary>
-    public void Release(int index)
-    {
-        ref EntityRecord rec = ref _records[index];
-        rec.ArchetypeIndex = NoneArchetype;
-        rec.Generation = 0;
-        rec.ChunkIndex = 0;
-        rec.SlotIndex = 0;
+	/// <summary>把槽位还给空闲区（调用方已保证 Archetype 里的数据已腾空）。</summary>
+	public void Release(int index)
+	{
+		ref EntityRecord rec = ref _records[index];
+		rec.ArchetypeIndex = NoneArchetype;
+		rec.Generation = 0;
+		rec.ChunkIndex = 0;
+		rec.SlotIndex = 0;
 
-        // 只回收尾部：连续销毁（清屏）时整段退回去，避免记录数组无界增长。
-        while (_recordCount > 0 && _records[_recordCount - 1].Generation == 0)
-        {
-            _recordCount--;
-        }
-        if (_recordCount == 0 && _records.Length > ShrinkThreshold)
-        {
-            _records = new EntityRecord[InitialSlotCapacity];
-        }
-    }
+		// 只回收尾部：连续销毁（清屏）时整段退回去，避免记录数组无界增长。
+		while (_recordCount > 0 && _records[_recordCount - 1].Generation == 0)
+		{
+			_recordCount--;
+		}
+		if (_recordCount == 0 && _records.Length > ShrinkThreshold)
+		{
+			_records = new EntityRecord[InitialSlotCapacity];
+		}
+	}
 
-    /// <summary>登记一个可复用的实体号（按组件集合签名分桶）。</summary>
-    public void PushRecycled(Entity entity, long componentSignature)
-    {
-        if (!_buckets.TryGetValue(componentSignature, out RecycleBucket? bucket))
-        {
-            bucket = new RecycleBucket();
-            _buckets.Add(componentSignature, bucket);
-            _bucketKeys.Add(componentSignature);
-        }
-        bucket.Push(entity);
-    }
+	/// <summary>登记一个可复用的实体号（按组件集合签名分桶）。</summary>
+	public void PushRecycled(Entity entity, long componentSignature)
+	{
+		if (!_buckets.TryGetValue(componentSignature, out RecycleBucket? bucket))
+		{
+			bucket = new RecycleBucket();
+			_buckets.Add(componentSignature, bucket);
+			_bucketKeys.Add(componentSignature);
+		}
+		bucket.Push(entity);
+	}
 
-    /// <summary>按组件集合签名取一个可复用实体号；没有命中返回 false。</summary>
-    public bool TryPopRecycled(long componentSignature, out Entity entity)
-    {
-        if (_buckets.TryGetValue(componentSignature, out RecycleBucket? bucket) && bucket.TryPop(out entity))
-        {
-            TypedRecycledCount++;
-            return true;
-        }
-        entity = Entity.None;
-        return false;
-    }
+	/// <summary>按组件集合签名取一个可复用实体号；没有命中返回 false。</summary>
+	public bool TryPopRecycled(long componentSignature, out Entity entity)
+	{
+		if (_buckets.TryGetValue(componentSignature, out RecycleBucket? bucket) && bucket.TryPop(out entity))
+		{
+			TypedRecycledCount++;
+			return true;
+		}
+		entity = Entity.None;
+		return false;
+	}
 
-    /// <summary>清空所有回收队列（World.Dispose）。</summary>
-    public void ClearRecycled()
-    {
-        for (int i = 0; i < _bucketKeys.Count; i++)
-        {
-            _buckets[_bucketKeys[i]].Clear();
-        }
-        _buckets.Clear();
-        _bucketKeys.Clear();
-    }
+	/// <summary>清空所有回收队列（World.Dispose）。</summary>
+	public void ClearRecycled()
+	{
+		for (int i = 0; i < _bucketKeys.Count; i++)
+		{
+			_buckets[_bucketKeys[i]].Clear();
+		}
+		_buckets.Clear();
+		_bucketKeys.Clear();
+	}
 
-    /// <summary>单个组件签名下的回收队列：环形队列 + 容量倍增，稳定 O(1)。</summary>
-    private sealed class RecycleBucket
-    {
-        private Entity[] _items = new Entity[4];
-        private int _head;
-        private int _count;
+	/// <summary>单个组件签名下的回收队列：环形队列 + 容量倍增，稳定 O(1)。</summary>
+	private sealed class RecycleBucket
+	{
+		private Entity[] _items = new Entity[4];
+		private int _head;
+		private int _count;
 
-        public void Push(Entity entity)
-        {
-            if (_count == _items.Length)
-            {
-                Entity[] grown = new Entity[_items.Length * 2];
-                for (int i = 0; i < _count; i++)
-                {
-                    grown[i] = _items[(int)(((uint)(_head + i)) % (uint)_items.Length)];
-                }
-                _items = grown;
-                _head = 0;
-            }
-            _items[(int)(((uint)(_head + _count)) % (uint)_items.Length)] = entity;
-            _count++;
-        }
+		public void Push(Entity entity)
+		{
+			if (_count == _items.Length)
+			{
+				Entity[] grown = new Entity[_items.Length * 2];
+				for (int i = 0; i < _count; i++)
+				{
+					grown[i] = _items[(int)(((uint)(_head + i)) % (uint)_items.Length)];
+				}
+				_items = grown;
+				_head = 0;
+			}
+			_items[(int)(((uint)(_head + _count)) % (uint)_items.Length)] = entity;
+			_count++;
+		}
 
-        public bool TryPop(out Entity entity)
-        {
-            if (_count == 0)
-            {
-                entity = Entity.None;
-                return false;
-            }
-            entity = _items[_head];
-            _head = (int)(((uint)_head + 1u) % (uint)_items.Length);
-            _count--;
-            return true;
-        }
+		public bool TryPop(out Entity entity)
+		{
+			if (_count == 0)
+			{
+				entity = Entity.None;
+				return false;
+			}
+			entity = _items[_head];
+			_head = (int)(((uint)_head + 1u) % (uint)_items.Length);
+			_count--;
+			return true;
+		}
 
-        public void Clear()
-        {
-            _count = 0;
-            _head = 0;
-        }
-    }
+		public void Clear()
+		{
+			_count = 0;
+			_head = 0;
+		}
+	}
 }
 
 /// <summary>
@@ -243,44 +243,44 @@ internal sealed class EntityIndex
 /// </summary>
 internal sealed class GenerationPool
 {
-    private int _next;
+	private int _next;
 
-    /// <summary>从 <paramref name="start"/> 开始发号（第一个发出的值 = start + 1）。</summary>
-    public GenerationPool(int start)
-    {
-        _next = start;
-    }
+	/// <summary>从 <paramref name="start"/> 开始发号（第一个发出的值 = start + 1）。</summary>
+	public GenerationPool(int start)
+	{
+		_next = start;
+	}
 
-    /// <summary>取下一个世代号（严格单调递增且不等于 0）。</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public int Next()
-    {
-        _next++;
-        if (_next <= 0)
-        {
-            _next = 1;
-        }
-        return _next;
-    }
+	/// <summary>取下一个世代号（严格单调递增且不等于 0）。</summary>
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	public int Next()
+	{
+		_next++;
+		if (_next <= 0)
+		{
+			_next = 1;
+		}
+		return _next;
+	}
 
-    /// <summary>
-    /// 取一个<u>严格大于</u> <paramref name="floor"/> 的世代号（用于「槽位复用时避免旧 tag 复活」）。
-    /// <para>若发号池已经跑在 floor 前面就只前进一格，否则直接跳到 floor+1——两种情况下总代价都是一次加法。</para>
-    /// </summary>
-    public int AdvancePast(int floor)
-    {
-        int next = Next();
-        if (next > floor)
-        {
-            return next;
-        }
-        _next = floor + 1;
-        if (_next <= 0)
-        {
-            _next = 1;
-        }
-        return _next;
-    }
+	/// <summary>
+	/// 取一个<u>严格大于</u> <paramref name="floor"/> 的世代号（用于「槽位复用时避免旧 tag 复活」）。
+	/// <para>若发号池已经跑在 floor 前面就只前进一格，否则直接跳到 floor+1——两种情况下总代价都是一次加法。</para>
+	/// </summary>
+	public int AdvancePast(int floor)
+	{
+		int next = Next();
+		if (next > floor)
+		{
+			return next;
+		}
+		_next = floor + 1;
+		if (_next <= 0)
+		{
+			_next = 1;
+		}
+		return _next;
+	}
 }
 
 /// <summary>
@@ -296,18 +296,18 @@ internal sealed class GenerationPool
 /// </summary>
 internal static class VersionGuard
 {
-    /// <summary>读取版本号。</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public static int Read(ref int version) => System.Threading.Volatile.Read(ref version);
+	/// <summary>读取版本号。</summary>
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+	public static int Read(ref int version) => System.Threading.Volatile.Read(ref version);
 
-    /// <summary>前进版本号（主线程在结构化变更后调用）。</summary>
-    public static void Advance(ref int version)
-    {
-        int current = System.Threading.Volatile.Read(ref version) + 1;
-        if (current <= 0)
-        {
-            current = 1;
-        }
-        System.Threading.Volatile.Write(ref version, current);
-    }
+	/// <summary>前进版本号（主线程在结构化变更后调用）。</summary>
+	public static void Advance(ref int version)
+	{
+		int current = System.Threading.Volatile.Read(ref version) + 1;
+		if (current <= 0)
+		{
+			current = 1;
+		}
+		System.Threading.Volatile.Write(ref version, current);
+	}
 }

@@ -11,17 +11,17 @@ namespace Game.Spawn.Rooms;
 /// </summary>
 public interface IRoomContentPlanner
 {
-    /// <summary>规划器名。</summary>
-    string Name { get; }
+	/// <summary>规划器名。</summary>
+	string Name { get; }
 
-    /// <summary>
-    /// 为一层地牢规划全部房间的内容槽。
-    /// </summary>
-    /// <param name="layout">已生成的地牢图（只读）。</param>
-    /// <param name="seed">本层种子（内部必须 Fork 子流，禁止共享随机源）。</param>
-    /// <param name="capacity">输出缓冲容量（槽总数上限；超出时应抛异常而不是静默截断）。</param>
-    /// <returns>槽位列表（由调用方预分配缓冲，本方法不分配）。</returns>
-    ContentSlot[] Plan(DungeonLayout layout, int seed, int capacity);
+	/// <summary>
+	/// 为一层地牢规划全部房间的内容槽。
+	/// </summary>
+	/// <param name="layout">已生成的地牢图（只读）。</param>
+	/// <param name="seed">本层种子（内部必须 Fork 子流，禁止共享随机源）。</param>
+	/// <param name="capacity">输出缓冲容量（槽总数上限；超出时应抛异常而不是静默截断）。</param>
+	/// <returns>槽位列表（由调用方预分配缓冲，本方法不分配）。</returns>
+	ContentSlot[] Plan(DungeonLayout layout, int seed, int capacity);
 }
 
 /// <summary>
@@ -34,16 +34,16 @@ public interface IRoomContentPlanner
 /// </summary>
 public interface IRoomContentSpawner
 {
-    /// <summary>能否处理这类房间。</summary>
-    /// <param name="room">房间规划（只读）。</param>
-    bool CanHandle(in RoomPlan room);
+	/// <summary>能否处理这类房间。</summary>
+	/// <param name="room">房间规划（只读）。</param>
+	bool CanHandle(in RoomPlan room);
 
-    /// <summary>
-    /// 为房间生成内容。实现方必须通过 <see cref="IRoomBuildContext"/> 写生成命令（J5），
-    /// 不得直接改 <c>World</c> 结构、不得创建 Godot 节点（宿主负责表现）。
-    /// </summary>
-    /// <param name="room">房间规划。</param>
-    /// <param name="slots">属于该房间的槽位（只读，按 <see cref="ContentSlot.Kind"/> 过滤）。</param>
-    /// <param name="context">生成上下文（世界命令缓冲、随机源、布局换算）。</param>
-    void Spawn(in RoomPlan room, System.ReadOnlySpan<ContentSlot> slots, IRoomBuildContext context);
+	/// <summary>
+	/// 为房间生成内容。实现方必须通过 <see cref="IRoomBuildContext"/> 写生成命令（J5），
+	/// 不得直接改 <c>World</c> 结构、不得创建 Godot 节点（宿主负责表现）。
+	/// </summary>
+	/// <param name="room">房间规划。</param>
+	/// <param name="slots">属于该房间的槽位（只读，按 <see cref="ContentSlot.Kind"/> 过滤）。</param>
+	/// <param name="context">生成上下文（世界命令缓冲、随机源、布局换算）。</param>
+	void Spawn(in RoomPlan room, System.ReadOnlySpan<ContentSlot> slots, IRoomBuildContext context);
 }

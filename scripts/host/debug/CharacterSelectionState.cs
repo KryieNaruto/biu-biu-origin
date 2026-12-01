@@ -14,16 +14,16 @@ namespace Game.Host.Debug;
 /// </summary>
 public static class CharacterSelectionState
 {
-    /// <summary>已选中的变体 id；<c>null</c>/空 = 未选择（用调用方给的默认变体）。</summary>
-    public static string? SelectedVariantId { get; set; }
+	/// <summary>已选中的变体 id；<c>null</c>/空 = 未选择（用调用方给的默认变体）。</summary>
+	public static string? SelectedVariantId { get; set; }
 
-    /// <summary>
-    /// 返回最终要用的变体 id：选过就用选中的，否则回落到 <paramref name="fallback"/>。
-    /// </summary>
-    /// <param name="fallback">未选择时的默认变体 id。</param>
-    public static string Override(string fallback) =>
-        string.IsNullOrEmpty(SelectedVariantId) ? fallback : SelectedVariantId!;
+	/// <summary>
+	/// 返回最终要用的变体 id：选过就用选中的，否则回落到 <paramref name="fallback"/>。
+	/// </summary>
+	/// <param name="fallback">未选择时的默认变体 id。</param>
+	public static string Override(string fallback) =>
+		string.IsNullOrEmpty(SelectedVariantId) ? fallback : SelectedVariantId!;
 
-    /// <summary>清空选择（例如场景自己决定不再沿用上次选择时）。</summary>
-    public static void Clear() => SelectedVariantId = null;
+	/// <summary>清空选择（例如场景自己决定不再沿用上次选择时）。</summary>
+	public static void Clear() => SelectedVariantId = null;
 }

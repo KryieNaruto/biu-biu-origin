@@ -23,35 +23,35 @@ namespace Game.Actor;
 /// </summary>
 public struct ActorIdentity
 {
-    /// <summary>实体自引用（内核自动写入）。</summary>
-    [Identity] public Game.Core.Ecs.Entity Owner;
+	/// <summary>实体自引用（内核自动写入）。</summary>
+	[Identity] public Game.Core.Ecs.Entity Owner;
 
-    /// <summary>角色类型。</summary>
-    public ActorKind Kind;
+	/// <summary>角色类型。</summary>
+	public ActorKind Kind;
 
-    /// <summary>当前阵营（夺舍时被改写；初始值来自定义）。</summary>
-    public TeamId Team;
+	/// <summary>当前阵营（夺舍时被改写；初始值来自定义）。</summary>
+	public TeamId Team;
 
-    /// <summary>当前控制方案。</summary>
-    public ControlScheme Control;
+	/// <summary>当前控制方案。</summary>
+	public ControlScheme Control;
 
-    /// <summary>角色定义在仓库中的槽位号（&lt; 0 表示未装配，装配系统会跳过并计数）。</summary>
-    public int DefinitionSlot;
+	/// <summary>角色定义在仓库中的槽位号（&lt; 0 表示未装配，装配系统会跳过并计数）。</summary>
+	public int DefinitionSlot;
 
-    /// <summary>数值包基础层槽位号（=-1 表示缺 Base，属于数据错误）。</summary>
-    public int BasePackageSlot;
+	/// <summary>数值包基础层槽位号（=-1 表示缺 Base，属于数据错误）。</summary>
+	public int BasePackageSlot;
 
-    /// <summary>成长层槽位号（-1 = 无）。</summary>
-    public int GrowthPackageSlot;
+	/// <summary>成长层槽位号（-1 = 无）。</summary>
+	public int GrowthPackageSlot;
 
-    /// <summary>装备层槽位号（-1 = 无）。</summary>
-    public int EquipmentPackageSlot;
+	/// <summary>装备层槽位号（-1 = 无）。</summary>
+	public int EquipmentPackageSlot;
 
-    /// <summary>Buff 层槽位号（-1 = 无）。</summary>
-    public int BuffPackageSlot;
+	/// <summary>Buff 层槽位号（-1 = 无）。</summary>
+	public int BuffPackageSlot;
 
-    /// <summary>临时层槽位号（-1 = 无）。</summary>
-    public int TemporaryPackageSlot;
+	/// <summary>临时层槽位号（-1 = 无）。</summary>
+	public int TemporaryPackageSlot;
 }
 
 /// <summary>
@@ -60,14 +60,14 @@ public struct ActorIdentity
 /// </summary>
 public struct Mana
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Game.Core.Ecs.Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Game.Core.Ecs.Entity Owner;
 
-    /// <summary>当前法力。</summary>
-    public float Current;
+	/// <summary>当前法力。</summary>
+	public float Current;
 
-    /// <summary>法力上限（来自数值包 Hp 对应的 ManaMax）。</summary>
-    public float Max;
+	/// <summary>法力上限（来自数值包 Hp 对应的 ManaMax）。</summary>
+	public float Max;
 }
 
 /// <summary>
@@ -79,39 +79,39 @@ public struct Mana
 /// </summary>
 public struct SkillState
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Game.Core.Ecs.Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Game.Core.Ecs.Entity Owner;
 
-    /// <summary>技能包槽位号（&gt;= 0；-1 表示尚未装配）。</summary>
-    public int LoadoutSlot;
+	/// <summary>技能包槽位号（&gt;= 0；-1 表示尚未装配）。</summary>
+	public int LoadoutSlot;
 
-    /// <summary>最近一次施放结果（调试/HUD 用；0 = 成功）。</summary>
-    public SkillCastFailure LastFailure;
+	/// <summary>最近一次施放结果（调试/HUD 用；0 = 成功）。</summary>
+	public SkillCastFailure LastFailure;
 
-    /// <summary>本帧想施放的槽位（由意图系统写入，技能系统消费后清空）。</summary>
-    public SkillSlot RequestedSlot;
+	/// <summary>本帧想施放的槽位（由意图系统写入，技能系统消费后清空）。</summary>
+	public SkillSlot RequestedSlot;
 
-    /// <summary>本帧请求是否应以"保持"语义施放（冲刺需要按住，射击需要持续）。</summary>
-    public bool RequestedHold;
+	/// <summary>本帧请求是否应以"保持"语义施放（冲刺需要按住，射击需要持续）。</summary>
+	public bool RequestedHold;
 
-    /// <summary>本帧是否已成功施放过（防止同一帧多次触发）。</summary>
-    public bool CastThisFrame;
+	/// <summary>本帧是否已成功施放过（防止同一帧多次触发）。</summary>
+	public bool CastThisFrame;
 
-    /// <summary>
-    /// 近战挥击待结算标志（<b>跨帧持久</b>，与一帧即清的 <see cref="CastThisFrame"/> 不同）。
-    /// <para>
-    /// <b>为什么不能用 <see cref="CastThisFrame"/></b>：它每个渲染帧都会被 <c>SkillCastSystem</c> 重置；
-    /// 而近战判定跑在固定步（<c>MeleeArcSystem</c>，FixedUpdate）里。高刷新率下「施放的那一渲染帧」
-    /// 与「下一个固定步」可能不在同一渲染帧 —— 读 <see cref="CastThisFrame"/> 会把这次挥击静默丢掉
-    /// （怪挥了手、没有伤害，且不报错）。持久标志让「施放」与「结算」解耦，由消费方显式清除。
-    /// </para>
-    /// <para>
-    /// 生命周期：施放成功且本次是近战（<c>SkillCastFailure.WeaponIsMelee</c>）时置 true；
-    /// <c>MeleeArcSystem</c> 结算完一次挥击后置 false。若判定窗口已经关闭（阶段不再是 Active）
-    /// 标志还没被消费，<c>MeleeArcSystem</c> 会把它当作过期状态清掉，避免跨攻击残留。
-    /// </para>
-    /// </summary>
-    public bool MeleeCastPending;
+	/// <summary>
+	/// 近战挥击待结算标志（<b>跨帧持久</b>，与一帧即清的 <see cref="CastThisFrame"/> 不同）。
+	/// <para>
+	/// <b>为什么不能用 <see cref="CastThisFrame"/></b>：它每个渲染帧都会被 <c>SkillCastSystem</c> 重置；
+	/// 而近战判定跑在固定步（<c>MeleeArcSystem</c>，FixedUpdate）里。高刷新率下「施放的那一渲染帧」
+	/// 与「下一个固定步」可能不在同一渲染帧 —— 读 <see cref="CastThisFrame"/> 会把这次挥击静默丢掉
+	/// （怪挥了手、没有伤害，且不报错）。持久标志让「施放」与「结算」解耦，由消费方显式清除。
+	/// </para>
+	/// <para>
+	/// 生命周期：施放成功且本次是近战（<c>SkillCastFailure.WeaponIsMelee</c>）时置 true；
+	/// <c>MeleeArcSystem</c> 结算完一次挥击后置 false。若判定窗口已经关闭（阶段不再是 Active）
+	/// 标志还没被消费，<c>MeleeArcSystem</c> 会把它当作过期状态清掉，避免跨攻击残留。
+	/// </para>
+	/// </summary>
+	public bool MeleeCastPending;
 }
 
 /// <summary>
@@ -120,32 +120,32 @@ public struct SkillState
 /// </summary>
 public struct ActorIntent
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Game.Core.Ecs.Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Game.Core.Ecs.Entity Owner;
 
-    /// <summary>本帧按下掩码。</summary>
-    public uint PressedMask;
+	/// <summary>本帧按下掩码。</summary>
+	public uint PressedMask;
 
-    /// <summary>保持掩码。</summary>
-    public uint HeldMask;
+	/// <summary>保持掩码。</summary>
+	public uint HeldMask;
 
-    /// <summary>瞄准方向 X。</summary>
-    public float AimX;
+	/// <summary>瞄准方向 X。</summary>
+	public float AimX;
 
-    /// <summary>瞄准方向 Y。</summary>
-    public float AimY;
+	/// <summary>瞄准方向 Y。</summary>
+	public float AimY;
 
-    /// <summary>瞄准方向 Z。</summary>
-    public float AimZ;
+	/// <summary>瞄准方向 Z。</summary>
+	public float AimZ;
 
-    /// <summary>移动输入 X（屏幕基：右为正，Q16 定点；0 = 不左右）。</summary>
-    public int MoveX;
+	/// <summary>移动输入 X（屏幕基：右为正，Q16 定点；0 = 不左右）。</summary>
+	public int MoveX;
 
-    /// <summary>移动输入 Y（屏幕基：前为正，Q16 定点；0 = 不前后）。</summary>
-    public int MoveY;
+	/// <summary>移动输入 Y（屏幕基：前为正，Q16 定点；0 = 不前后）。</summary>
+	public int MoveY;
 
-    /// <summary>意图序列号：每采集一帧 +1（空意图帧也能被下游识别）。</summary>
-    public int Sequence;
+	/// <summary>意图序列号：每采集一帧 +1（空意图帧也能被下游识别）。</summary>
+	public int Sequence;
 }
 
 /// <summary>
@@ -162,14 +162,14 @@ public struct ActorIntent
 /// </summary>
 public struct AiTarget
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>当前目标（<see cref="Entity.None"/> = 没有目标：看不见且记忆已过期）。</summary>
-    public Entity Target;
+	/// <summary>当前目标（<see cref="Entity.None"/> = 没有目标：看不见且记忆已过期）。</summary>
+	public Entity Target;
 
-    /// <summary>目标记忆剩余秒数（0 = 当前看得见，或已经遗忘）。供移动/表现层判断"这是不是最后一个已知位置"。</summary>
-    public float MemoryRemaining;
+	/// <summary>目标记忆剩余秒数（0 = 当前看得见，或已经遗忘）。供移动/表现层判断"这是不是最后一个已知位置"。</summary>
+	public float MemoryRemaining;
 }
 
 /// <summary>
@@ -186,14 +186,14 @@ public struct AiTarget
 /// </summary>
 public struct ActorTag
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Game.Core.Ecs.Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Game.Core.Ecs.Entity Owner;
 
-    /// <summary>装配清单在宿主侧注册表的槽位号（-1 = 不是由装配清单生成的）。</summary>
-    public int AssemblySlot;
+	/// <summary>装配清单在宿主侧注册表的槽位号（-1 = 不是由装配清单生成的）。</summary>
+	public int AssemblySlot;
 
-    /// <summary>同一装配清单内的第 N 个变体（0 起；-1 = 未指定）。</summary>
-    public int VariantIndex;
+	/// <summary>同一装配清单内的第 N 个变体（0 起；-1 = 未指定）。</summary>
+	public int VariantIndex;
 }
 
 /// <summary>
@@ -216,42 +216,42 @@ public struct ActorTag
 /// </summary>
 public struct WeaponStats
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Game.Core.Ecs.Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Game.Core.Ecs.Entity Owner;
 
-    /// <summary>单发伤害（未计护甲与暴击；暴击倍率在这里单独给）。</summary>
-    public float Damage;
+	/// <summary>单发伤害（未计护甲与暴击；暴击倍率在这里单独给）。</summary>
+	public float Damage;
 
-    /// <summary>弹速（米/秒）。</summary>
-    public float BulletSpeed;
+	/// <summary>弹速（米/秒）。</summary>
+	public float BulletSpeed;
 
-    /// <summary>射程（米）= 速度 × 子弹寿命。</summary>
-    public float RangeMeters;
+	/// <summary>射程（米）= 速度 × 子弹寿命。</summary>
+	public float RangeMeters;
 
-    /// <summary>扩散角度（度，全角）；0 = 完全精准。开火时在 ±一半 内随机。</summary>
-    public float SpreadDegrees;
+	/// <summary>扩散角度（度，全角）；0 = 完全精准。开火时在 ±一半 内随机。</summary>
+	public float SpreadDegrees;
 
-    /// <summary>暴击率（0..1）。</summary>
-    public float CriticalChance;
+	/// <summary>暴击率（0..1）。</summary>
+	public float CriticalChance;
 
-    /// <summary>暴击倍率（暴击时伤害 = Damage × 本值）。</summary>
-    public float CriticalMultiplier;
+	/// <summary>暴击倍率（暴击时伤害 = Damage × 本值）。</summary>
+	public float CriticalMultiplier;
 
-    /// <summary>子弹判定半径（米）。</summary>
-    public float ProjectileRadius;
+	/// <summary>子弹判定半径（米）。</summary>
+	public float ProjectileRadius;
 
-    /// <summary>
-    /// 两发之间的最小间隔（秒）。技能包把它用作冷却时长；本字段同时供 HUD/日志展示"数据上的真实射速"。
-    /// <para>为什么不直接复用技能冷却：冷却由技能系统按槽位管理（并且会被"换武器"整体替换技能包），
-    /// 而武器行是角色身上的数 —— 两者一个是"什么时候能再按"，一个是"这把枪多快"。HUD 要的是后者。</para>
-    /// </summary>
-    public float ShotIntervalSeconds;
+	/// <summary>
+	/// 两发之间的最小间隔（秒）。技能包把它用作冷却时长；本字段同时供 HUD/日志展示"数据上的真实射速"。
+	/// <para>为什么不直接复用技能冷却：冷却由技能系统按槽位管理（并且会被"换武器"整体替换技能包），
+	/// 而武器行是角色身上的数 —— 两者一个是"什么时候能再按"，一个是"这把枪多快"。HUD 要的是后者。</para>
+	/// </summary>
+	public float ShotIntervalSeconds;
 
-    /// <summary>弹药一次消耗几发（散弹枪 &gt; 1；v1 单发 = 1）。</summary>
-    public int PelletsPerShot;
+	/// <summary>弹药一次消耗几发（散弹枪 &gt; 1；v1 单发 = 1）。</summary>
+	public int PelletsPerShot;
 
-    /// <summary>武器行 id 的稳定哈希（数据侧槽位号；0 = 未指定）。</summary>
-    public int WeaponId;
+	/// <summary>武器行 id 的稳定哈希（数据侧槽位号；0 = 未指定）。</summary>
+	public int WeaponId;
 }
 
 /// <summary>
@@ -270,18 +270,18 @@ public struct WeaponStats
 /// </summary>
 public struct DashState
 {
-    /// <summary>实体自引用。</summary>
-    [Identity] public Entity Owner;
+	/// <summary>实体自引用。</summary>
+	[Identity] public Entity Owner;
 
-    /// <summary>冲刺剩余时间（秒，&gt; 0 表示正在冲刺）。</summary>
-    public float Remaining;
+	/// <summary>冲刺剩余时间（秒，&gt; 0 表示正在冲刺）。</summary>
+	public float Remaining;
 
-    /// <summary>冲刺总时长（秒）：给表现层算"剩余比例"用（拖尾长度/残影密度）。</summary>
-    public float Duration;
+	/// <summary>冲刺总时长（秒）：给表现层算"剩余比例"用（拖尾长度/残影密度）。</summary>
+	public float Duration;
 
-    /// <summary>本次冲刺的世界方向（水平单位向量）：冲刺期间方向锁定，不吃转向意图。</summary>
-    public System.Numerics.Vector3 Direction;
+	/// <summary>本次冲刺的世界方向（水平单位向量）：冲刺期间方向锁定，不吃转向意图。</summary>
+	public System.Numerics.Vector3 Direction;
 
-    /// <summary>本次冲刺的速度（米/秒）：= MoveSpeed × DashSpeedMul，开冲那一刻定格。</summary>
-    public float Speed;
+	/// <summary>本次冲刺的速度（米/秒）：= MoveSpeed × DashSpeedMul，开冲那一刻定格。</summary>
+	public float Speed;
 }

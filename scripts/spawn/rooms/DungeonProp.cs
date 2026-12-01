@@ -18,23 +18,23 @@ namespace Game.Spawn.Rooms;
 /// </summary>
 public enum DungeonPropKind : byte
 {
-    /// <summary>未指定（占位，不会出现在成品地图里）。</summary>
-    None = 0,
+	/// <summary>未指定（占位，不会出现在成品地图里）。</summary>
+	None = 0,
 
-    /// <summary>建筑：多格占地、阻断通行。</summary>
-    Building = 1,
+	/// <summary>建筑：多格占地、阻断通行。</summary>
+	Building = 1,
 
-    /// <summary>奖励：可拾取，永不堵路。</summary>
-    Reward = 2, // arch-ok: 枚举序号（协议值），非玩法数值
+	/// <summary>奖励：可拾取，永不堵路。</summary>
+	Reward = 2, // arch-ok: 枚举序号（协议值），非玩法数值
 
-    /// <summary>可破坏物体：挡路但能被破坏。</summary>
-    Breakable = 3, // arch-ok: 枚举序号（协议值），非玩法数值
+	/// <summary>可破坏物体：挡路但能被破坏。</summary>
+	Breakable = 3, // arch-ok: 枚举序号（协议值），非玩法数值
 
-    /// <summary>不可破坏物体：挡路且打不掉。</summary>
-    Solid = 4, // arch-ok: 枚举序号（协议值），非玩法数值
+	/// <summary>不可破坏物体：挡路且打不掉。</summary>
+	Solid = 4, // arch-ok: 枚举序号（协议值），非玩法数值
 
-    /// <summary>陷阱：踩上去触发，可通行（与 Reward 一样不挡路）；不进起点房。</summary>
-    Trap = 5, // arch-ok: 枚举序号（协议值），非玩法数值
+	/// <summary>陷阱：踩上去触发，可通行（与 Reward 一样不挡路）；不进起点房。</summary>
+	Trap = 5, // arch-ok: 枚举序号（协议值），非玩法数值
 }
 
 /// <summary>
@@ -47,41 +47,41 @@ public enum DungeonPropKind : byte
 /// </summary>
 public readonly struct DungeonProp
 {
-    /// <summary>物件粗细分类。</summary>
-    public DungeonPropKind Kind { get; init; }
+	/// <summary>物件粗细分类。</summary>
+	public DungeonPropKind Kind { get; init; }
 
-    /// <summary>占地左上角的画布 X（格）。</summary>
-    public int X { get; init; }
+	/// <summary>占地左上角的画布 X（格）。</summary>
+	public int X { get; init; }
 
-    /// <summary>占地左上角的画布 Z（格）。</summary>
-    public int Z { get; init; }
+	/// <summary>占地左上角的画布 Z（格）。</summary>
+	public int Z { get; init; }
 
-    /// <summary>占地宽（格）。建筑可以 &gt; 1，其余恒为 1。</summary>
-    public int Width { get; init; }
+	/// <summary>占地宽（格）。建筑可以 &gt; 1，其余恒为 1。</summary>
+	public int Width { get; init; }
 
-    /// <summary>占地深（格）。</summary>
-    public int Depth { get; init; }
+	/// <summary>占地深（格）。</summary>
+	public int Depth { get; init; }
 
-    /// <summary>所属房间的槽位号（-1 = 走廊/不属于任何房间）。</summary>
-    public int RoomSlot { get; init; }
+	/// <summary>所属房间的槽位号（-1 = 走廊/不属于任何房间）。</summary>
+	public int RoomSlot { get; init; }
 
-    /// <summary>子类型编号（同一分类下的具体品种，由调用方解释；-1 = 未指定）。</summary>
-    public int Variant { get; init; }
+	/// <summary>子类型编号（同一分类下的具体品种，由调用方解释；-1 = 未指定）。</summary>
+	public int Variant { get; init; }
 
-    /// <summary>占地右边界（不含）。</summary>
-    public int Right => X + Width;
+	/// <summary>占地右边界（不含）。</summary>
+	public int Right => X + Width;
 
-    /// <summary>占地下边界（不含）。</summary>
-    public int Bottom => Z + Depth;
+	/// <summary>占地下边界（不含）。</summary>
+	public int Bottom => Z + Depth;
 
-    /// <summary>是否占多个格子（建筑的典型特征）。</summary>
-    public bool IsMultiCell => Width > 1 || Depth > 1;
+	/// <summary>是否占多个格子（建筑的典型特征）。</summary>
+	public bool IsMultiCell => Width > 1 || Depth > 1;
 
-    /// <inheritdoc />
-    public override string ToString() =>
-        "Prop " + Kind + "(" + X.ToString(System.Globalization.CultureInfo.InvariantCulture)
-        + "," + Z.ToString(System.Globalization.CultureInfo.InvariantCulture)
-        + ") " + Width.ToString(System.Globalization.CultureInfo.InvariantCulture)
-        + "x" + Depth.ToString(System.Globalization.CultureInfo.InvariantCulture)
-        + " v" + Variant.ToString(System.Globalization.CultureInfo.InvariantCulture);
+	/// <inheritdoc />
+	public override string ToString() =>
+		"Prop " + Kind + "(" + X.ToString(System.Globalization.CultureInfo.InvariantCulture)
+		+ "," + Z.ToString(System.Globalization.CultureInfo.InvariantCulture)
+		+ ") " + Width.ToString(System.Globalization.CultureInfo.InvariantCulture)
+		+ "x" + Depth.ToString(System.Globalization.CultureInfo.InvariantCulture)
+		+ " v" + Variant.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }

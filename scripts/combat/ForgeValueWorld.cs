@@ -21,82 +21,82 @@ namespace Game.Combat;
 /// </summary>
 public readonly struct ForgeValueWorld : IValueWorld
 {
-    /// <summary>「按数值包取属性」的宿主侧后端签名（返回 false 表示该属性未声明）。</summary>
-    public delegate bool StatQuery(in StatPackageIds ids, StatId id, out float value);
+	/// <summary>「按数值包取属性」的宿主侧后端签名（返回 false 表示该属性未声明）。</summary>
+	public delegate bool StatQuery(in StatPackageIds ids, StatId id, out float value);
 
-    private readonly ContentIndex _index;
-    private readonly ContentRegistry _registry;
-    private readonly IRandomProvider _random;
-    private readonly StatQuery? _statQuery;
-    private readonly int _chainDepth;
-    private readonly int _chainCount;
-    private readonly int _viableCount;
-    private readonly int _tagCount;
+	private readonly ContentIndex _index;
+	private readonly ContentRegistry _registry;
+	private readonly IRandomProvider _random;
+	private readonly StatQuery? _statQuery;
+	private readonly int _chainDepth;
+	private readonly int _chainCount;
+	private readonly int _viableCount;
+	private readonly int _tagCount;
 
-    /// <summary>构造。</summary>
-    public ForgeValueWorld(
-        ContentIndex index,
-        ContentRegistry registry,
-        int chainDepth,
-        int chainCount,
-        int viableCount,
-        IRandomProvider random,
-        StatQuery? statQuery = null,
-        int tagCount = ContentBitLimits.TagBits)
-    {
-        _index = index;
-        _registry = registry;
-        _chainDepth = chainDepth;
-        _chainCount = chainCount;
-        _viableCount = viableCount;
-        _random = random;
-        _statQuery = statQuery;
-        _tagCount = tagCount;
-    }
+	/// <summary>构造。</summary>
+	public ForgeValueWorld(
+		ContentIndex index,
+		ContentRegistry registry,
+		int chainDepth,
+		int chainCount,
+		int viableCount,
+		IRandomProvider random,
+		StatQuery? statQuery = null,
+		int tagCount = ContentBitLimits.TagBits)
+	{
+		_index = index;
+		_registry = registry;
+		_chainDepth = chainDepth;
+		_chainCount = chainCount;
+		_viableCount = viableCount;
+		_random = random;
+		_statQuery = statQuery;
+		_tagCount = tagCount;
+	}
 
-    /// <summary>内容表。</summary>
-    public ContentIndex Index => _index;
+	/// <summary>内容表。</summary>
+	public ContentIndex Index => _index;
 
-    /// <summary>寄存器。</summary>
-    public ContentRegistry Registry => _registry;
+	/// <summary>寄存器。</summary>
+	public ContentRegistry Registry => _registry;
 
-    /// <inheritdoc />
-    public int ChainDepth => _chainDepth;
+	/// <inheritdoc />
+	public int ChainDepth => _chainDepth;
 
-    /// <inheritdoc />
-    public int ChainCount => _chainCount;
+	/// <inheritdoc />
+	public int ChainCount => _chainCount;
 
-    /// <inheritdoc />
-    public int ViableCount => _viableCount;
+	/// <inheritdoc />
+	public int ViableCount => _viableCount;
 
-    /// <inheritdoc />
-    public float Perf => 1f;
+	/// <inheritdoc />
+	public float Perf => 1f;
 
-    /// <inheritdoc />
-    public IRandomProvider Random => _random;
+	/// <inheritdoc />
+	public IRandomProvider Random => _random;
 
-    /// <inheritdoc />
-    public int TagCount => _tagCount;
+	/// <inheritdoc />
+	public int TagCount => _tagCount;
 
-    /// <inheritdoc />
-    public bool TryStat(in StatPackageIds ids, StatId id, out float value)
-    {
-        if (_statQuery is null)
-        {
-            value = 0f;
-            return false;
-        }
-        return _statQuery(in ids, id, out value);
-    }
+	/// <inheritdoc />
+	public bool TryStat(in StatPackageIds ids, StatId id, out float value)
+	{
+		if (_statQuery is null)
+		{
+			value = 0f;
+			return false;
+		}
+		return _statQuery(in ids, id, out value);
+	}
 
-    /// <inheritdoc />
-    public bool TryWeaponStat(StatId id, out float value)
-    {
-        // 链上没有武器时返回 false，规则会回落到 ValueRef.A（契约里写死的武器默认值）。
-        value = 0f;
-        return false;
-    }
+	/// <inheritdoc />
+	public bool TryWeaponStat(StatId id, out float value)
+	{
+		// 链上没有武器时返回 false，规则会回落到 ValueRef.A（契约里写死的武器默认值）。
+		value = 0f;
+		return false;
+	}
 
-    /// <inheritdoc />
-    public int Flags(byte tag) => 0;
+	/// <inheritdoc />
+	public int Flags(byte tag) => 0;
 }

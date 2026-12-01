@@ -13,17 +13,17 @@ namespace Game.Core;
 /// </summary>
 public enum TeamId : int
 {
-    /// <summary>中立：环境伤害、无主抛射物。「默认值必须是安全值」在这里的体现 —— 忘填阵营的实体变成中立而不是玩家。</summary>
-    Neutral = 0,
+	/// <summary>中立：环境伤害、无主抛射物。「默认值必须是安全值」在这里的体现 —— 忘填阵营的实体变成中立而不是玩家。</summary>
+	Neutral = 0,
 
-    /// <summary>玩家阵营。</summary>
-    Player = 1,
+	/// <summary>玩家阵营。</summary>
+	Player = 1,
 
-    /// <summary>敌方阵营。</summary>
-    Enemy = 2,
+	/// <summary>敌方阵营。</summary>
+	Enemy = 2,
 
-    // 预留号段：3..15 留给「友军 / 召唤物 / 夺舍期间的特殊阵营」等后续扩展。
-    // 新成员只能从 16 往上追加，绝不允许插进上面的号里。
+	// 预留号段：3..15 留给「友军 / 召唤物 / 夺舍期间的特殊阵营」等后续扩展。
+	// 新成员只能从 16 往上追加，绝不允许插进上面的号里。
 }
 
 /// <summary>
@@ -34,31 +34,31 @@ public enum TeamId : int
 /// </summary>
 public static class TeamIdExtensions
 {
-    /// <summary>
-    /// 是否允许友军误伤。当前玩法是 PVE，同阵营互不伤害；将来做 PVP 只翻这个开关，
-    /// 不需要在伤害系统里加 <c>if</c>。
-    /// </summary>
-    public const bool AllowFriendlyFire = false;
+	/// <summary>
+	/// 是否允许友军误伤。当前玩法是 PVE，同阵营互不伤害；将来做 PVP 只翻这个开关，
+	/// 不需要在伤害系统里加 <c>if</c>。
+	/// </summary>
+	public const bool AllowFriendlyFire = false;
 
-    /// <summary>
-    /// 敌我判定唯一入口：来自 <paramref name="self"/> 的伤害是否应当落到 <paramref name="target"/> 上。
-    /// <para>中立不参与敌对：环境伤害走独立结算入口，不经过本判定，所以中立对任何人都是 false。</para>
-    /// </summary>
-    public static bool IsHostileTo(this TeamId self, TeamId target)
-    {
-        if (self == target)
-        {
-            return false;
-        }
+	/// <summary>
+	/// 敌我判定唯一入口：来自 <paramref name="self"/> 的伤害是否应当落到 <paramref name="target"/> 上。
+	/// <para>中立不参与敌对：环境伤害走独立结算入口，不经过本判定，所以中立对任何人都是 false。</para>
+	/// </summary>
+	public static bool IsHostileTo(this TeamId self, TeamId target)
+	{
+		if (self == target)
+		{
+			return false;
+		}
 
-        if (self == TeamId.Neutral || target == TeamId.Neutral)
-        {
-            return false;
-        }
+		if (self == TeamId.Neutral || target == TeamId.Neutral)
+		{
+			return false;
+		}
 
-        return true;
-    }
+		return true;
+	}
 
-    /// <summary>同阵营判定（治疗、增益、友军 AI 分组用）。中立对中立算同阵营。</summary>
-    public static bool IsAllyOf(this TeamId self, TeamId target) => self == target;
+	/// <summary>同阵营判定（治疗、增益、友军 AI 分组用）。中立对中立算同阵营。</summary>
+	public static bool IsAllyOf(this TeamId self, TeamId target) => self == target;
 }

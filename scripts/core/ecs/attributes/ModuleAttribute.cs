@@ -31,27 +31,27 @@ namespace Game.Core.Ecs;
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
 public sealed class ModuleAttribute : Attribute
 {
-    private readonly string[] _moduleIds;
+	private readonly string[] _moduleIds;
 
-    /// <summary>标记系统属于哪些模块（至少一个 id；空 id 会被立刻拒绝）。</summary>
-    public ModuleAttribute(params string[] moduleIds)
-    {
-        if (moduleIds is null || moduleIds.Length == 0)
-        {
-            throw new GameEcsException("[Module] 至少需要一个模块 id（否则这个系统无法被任何装配清单勾选）。");
-        }
-        _moduleIds = new string[moduleIds.Length];
-        for (int i = 0; i < moduleIds.Length; i++)
-        {
-            string id = moduleIds[i];
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                throw new GameEcsException("[Module] 的模块 id 不能为空串：空 id 会让「未声明模块」与「声明了空模块」无法区分。");
-            }
-            _moduleIds[i] = id;
-        }
-    }
+	/// <summary>标记系统属于哪些模块（至少一个 id；空 id 会被立刻拒绝）。</summary>
+	public ModuleAttribute(params string[] moduleIds)
+	{
+		if (moduleIds is null || moduleIds.Length == 0)
+		{
+			throw new GameEcsException("[Module] 至少需要一个模块 id（否则这个系统无法被任何装配清单勾选）。");
+		}
+		_moduleIds = new string[moduleIds.Length];
+		for (int i = 0; i < moduleIds.Length; i++)
+		{
+			string id = moduleIds[i];
+			if (string.IsNullOrWhiteSpace(id))
+			{
+				throw new GameEcsException("[Module] 的模块 id 不能为空串：空 id 会让「未声明模块」与「声明了空模块」无法区分。");
+			}
+			_moduleIds[i] = id;
+		}
+	}
 
-    /// <summary>本系统声明的模块 id（按声明顺序、只读）。</summary>
-    public IReadOnlyList<string> ModuleIds => _moduleIds;
+	/// <summary>本系统声明的模块 id（按声明顺序、只读）。</summary>
+	public IReadOnlyList<string> ModuleIds => _moduleIds;
 }

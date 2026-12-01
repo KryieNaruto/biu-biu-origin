@@ -38,49 +38,49 @@ namespace BiuBiuOrigin.Tests.Combat;
 [TestClass]
 public sealed class PresetCombatChainTests
 {
-    /// <summary>
-    /// 缓存的角色 id 列表：在类型加载时枚举一次内容集，<see cref="AllActors"/> 只做返回。
-    /// <para>动态数据在每条用例前都会被取一次，缓存避免每个用例都重建内容集。</para>
-    /// </summary>
-    private static readonly List<object[]> CachedActors = BuildActors();
+	/// <summary>
+	/// 缓存的角色 id 列表：在类型加载时枚举一次内容集，<see cref="AllActors"/> 只做返回。
+	/// <para>动态数据在每条用例前都会被取一次，缓存避免每个用例都重建内容集。</para>
+	/// </summary>
+	private static readonly List<object[]> CachedActors = BuildActors();
 
-    /// <summary>
-    /// <b>动态数据源</b>：从内容集里枚举全部角色定义 id。
-    /// <para>新增角色行（只加数据）时本列表自动变长，用例自动覆盖 —— 不写死任何 id 列表。</para>
-    /// </summary>
-    public static IEnumerable<object[]> AllActors => CachedActors;
+	/// <summary>
+	/// <b>动态数据源</b>：从内容集里枚举全部角色定义 id。
+	/// <para>新增角色行（只加数据）时本列表自动变长，用例自动覆盖 —— 不写死任何 id 列表。</para>
+	/// </summary>
+	public static IEnumerable<object[]> AllActors => CachedActors;
 
-    /// <summary>枚举一次 <see cref="CharacterContentSet.BuildBuiltinV1"/> 的全部角色定义 id。</summary>
-    private static List<object[]> BuildActors()
-    {
-        CharacterContentSet catalog = new CharacterContentSet().BuildBuiltinV1();
-        var rows = new List<object[]>(catalog.Definitions.Count);
-        for (int i = 0; i < catalog.Definitions.Count; i++)
-        {
-            ActorDefinition? definition = catalog.Definitions.Get(i);
-            Assert.IsNotNull(definition, "内容集里的角色定义按序号取不得为空");
-            rows.Add(new object[] { definition!.Id });
-        }
-        Assert.IsGreaterThan(0, rows.Count, "内容集必须至少有一个角色定义");
-        return rows;
-    }
+	/// <summary>枚举一次 <see cref="CharacterContentSet.BuildBuiltinV1"/> 的全部角色定义 id。</summary>
+	private static List<object[]> BuildActors()
+	{
+		CharacterContentSet catalog = new CharacterContentSet().BuildBuiltinV1();
+		var rows = new List<object[]>(catalog.Definitions.Count);
+		for (int i = 0; i < catalog.Definitions.Count; i++)
+		{
+			ActorDefinition? definition = catalog.Definitions.Get(i);
+			Assert.IsNotNull(definition, "内容集里的角色定义按序号取不得为空");
+			rows.Add(new object[] { definition!.Id });
+		}
+		Assert.IsGreaterThan(0, rows.Count, "内容集必须至少有一个角色定义");
+		return rows;
+	}
 
-    /// <summary>
-    /// <b>整链矩阵用例：每个角色行都按自己的数据链走完「装配 → 扳机 → 子弹 → 飞行 → 命中 → 掉血」。</b>
-    /// <para>
-    /// 远程角色逐项断言子弹读数等于数据行；近战角色断言成功施放、原因为近战、无子弹。
-    /// </para>
-    /// </summary>
-    [TestMethod]
-    [DynamicData(nameof(AllActors), DynamicDataSourceType.Property)]
-    public void EveryPresetActor_RunsTheFullCombatChain_FromItsOwnDataRow(string definitionId)
-    {
-        using var rig = new Rig();
-        PresetChainAssertions.AssertFullChain(rig, definitionId);
-    }
+	/// <summary>
+	/// <b>整链矩阵用例：每个角色行都按自己的数据链走完「装配 → 扳机 → 子弹 → 飞行 → 命中 → 掉血」。</b>
+	/// <para>
+	/// 远程角色逐项断言子弹读数等于数据行；近战角色断言成功施放、原因为近战、无子弹。
+	/// </para>
+	/// </summary>
+	[TestMethod]
+	[DynamicData(nameof(AllActors), DynamicDataSourceType.Property)]
+	public void EveryPresetActor_RunsTheFullCombatChain_FromItsOwnDataRow(string definitionId)
+	{
+		using var rig = new Rig();
+		PresetChainAssertions.AssertFullChain(rig, definitionId);
+	}
 
-    /// <summary>整链测试台的空壳：共享实现在 <see cref="CombatChainRig"/>。</summary>
-    private sealed class Rig : CombatChainRig
-    {
-    }
+	/// <summary>整链测试台的空壳：共享实现在 <see cref="CombatChainRig"/>。</summary>
+	private sealed class Rig : CombatChainRig
+	{
+	}
 }

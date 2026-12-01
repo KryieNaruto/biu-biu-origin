@@ -28,43 +28,43 @@ namespace Game.Actor;
 [Module("move_standard")]
 public sealed class MovementSystem : SystemBase, ISpanAction<Transform3, Velocity>
 {
-    private Query _query = null!;
-    private float _deltaTime;
+	private Query _query = null!;
+	private float _deltaTime;
 
-    /// <summary>接口视图（自身）：避免 <c>in this</c> 把 class 装箱成只读副本。</summary>
-    private readonly ISpanAction<Transform3, Velocity> _action;
+	/// <summary>接口视图（自身）：避免 <c>in this</c> 把 class 装箱成只读副本。</summary>
+	private readonly ISpanAction<Transform3, Velocity> _action;
 
-    /// <summary>构造。</summary>
-    public MovementSystem()
-    {
-        _action = this;
-    }
+	/// <summary>构造。</summary>
+	public MovementSystem()
+	{
+		_action = this;
+	}
 
-    /// <inheritdoc />
-    public override string Name => "Movement";
+	/// <inheritdoc />
+	public override string Name => "Movement";
 
-    /// <inheritdoc />
-    protected override void OnInitialize()
-    {
-        _query = World.Query<Transform3, Velocity>();
-    }
+	/// <inheritdoc />
+	protected override void OnInitialize()
+	{
+		_query = World.Query<Transform3, Velocity>();
+	}
 
-    /// <inheritdoc />
-    protected override void OnExecute(float deltaTime)
-    {
-        _deltaTime = deltaTime;
-        _query.ForEach<Transform3, Velocity>(in _action);
-    }
+	/// <inheritdoc />
+	protected override void OnExecute(float deltaTime)
+	{
+		_deltaTime = deltaTime;
+		_query.ForEach<Transform3, Velocity>(in _action);
+	}
 
-    /// <summary>积分本体：位置 += 速度 * dt。旋转交给需要转向的系统，这里只做线速度。</summary>
-    void ISpanAction<Transform3, Velocity>.Execute(Span<Transform3> transforms, Span<Velocity> velocities, int count)
-    {
-        float dt = _deltaTime;
-        for (int i = 0; i < count; i++)
-        {
-            NVector3 p = transforms[i].Position;
-            NVector3 v = velocities[i].Linear;
-            transforms[i].Position = new NVector3(p.X + v.X * dt, p.Y + v.Y * dt, p.Z + v.Z * dt);
-        }
-    }
+	/// <summary>积分本体：位置 += 速度 * dt。旋转交给需要转向的系统，这里只做线速度。</summary>
+	void ISpanAction<Transform3, Velocity>.Execute(Span<Transform3> transforms, Span<Velocity> velocities, int count)
+	{
+		float dt = _deltaTime;
+		for (int i = 0; i < count; i++)
+		{
+			NVector3 p = transforms[i].Position;
+			NVector3 v = velocities[i].Linear;
+			transforms[i].Position = new NVector3(p.X + v.X * dt, p.Y + v.Y * dt, p.Z + v.Z * dt);
+		}
+	}
 }

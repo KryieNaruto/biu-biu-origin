@@ -20,152 +20,152 @@ namespace Game.Core.Skills;
 /// </summary>
 public sealed class SkillLoadout
 {
-    private static readonly ISkill?[] EmptyTable = new ISkill?[SkillSlotExtensions.TableLength];
+	private static readonly ISkill?[] EmptyTable = new ISkill?[SkillSlotExtensions.TableLength];
 
-    private readonly ISkill?[] _slots;
-    private readonly float[] _cooldownRemaining;
+	private readonly ISkill?[] _slots;
+	private readonly float[] _cooldownRemaining;
 
-    /// <summary>包 id（Excel 主键，调试与存档用）。</summary>
-    public string Id { get; }
+	/// <summary>包 id（Excel 主键，调试与存档用）。</summary>
+	public string Id { get; }
 
-    /// <summary>该包含多少个非空技能。</summary>
-    public int SkillCount { get; }
+	/// <summary>该包含多少个非空技能。</summary>
+	public int SkillCount { get; }
 
-    /// <summary>构造一个空技能包。</summary>
-    public SkillLoadout(string id) : this(id, EmptyTable, Array.Empty<ISkill>())
-    {
-    }
+	/// <summary>构造一个空技能包。</summary>
+	public SkillLoadout(string id) : this(id, EmptyTable, Array.Empty<ISkill>())
+	{
+	}
 
-    private SkillLoadout(string id, ISkill?[] slots, IReadOnlyList<ISkill> entries)
-    {
-        Id = id ?? string.Empty;
-        _slots = slots;
-        _cooldownRemaining = new float[SkillSlotExtensions.TableLength];
-        SkillCount = entries.Count;
-        Entries = entries;
-    }
+	private SkillLoadout(string id, ISkill?[] slots, IReadOnlyList<ISkill> entries)
+	{
+		Id = id ?? string.Empty;
+		_slots = slots;
+		_cooldownRemaining = new float[SkillSlotExtensions.TableLength];
+		SkillCount = entries.Count;
+		Entries = entries;
+	}
 
-    /// <summary>包内全部技能（只读；HUD 与技能列表展示用）。</summary>
-    public IReadOnlyList<ISkill> Entries { get; }
+	/// <summary>包内全部技能（只读；HUD 与技能列表展示用）。</summary>
+	public IReadOnlyList<ISkill> Entries { get; }
 
-    /// <summary>按槽取技能；空槽返回 <c>null</c>。</summary>
-    public ISkill? Get(SkillSlot slot) => IsValidSlot(slot) ? _slots[(int)slot] : null;
+	/// <summary>按槽取技能；空槽返回 <c>null</c>。</summary>
+	public ISkill? Get(SkillSlot slot) => IsValidSlot(slot) ? _slots[(int)slot] : null;
 
-    /// <summary>按技能 id 找它所在的槽；找不到返回 <see cref="SkillSlot.None"/>。</summary>
-    public SkillSlot SlotOf(int skillId)
-    {
-        if (skillId == 0)
-        {
-            return SkillSlot.None;
-        }
-        for (int i = 1; i < _slots.Length; i++)
-        {
-            ISkill? skill = _slots[i];
-            if (skill is not null && skill.Id == skillId)
-            {
-                return (SkillSlot)i;
-            }
-        }
-        return SkillSlot.None;
-    }
+	/// <summary>按技能 id 找它所在的槽；找不到返回 <see cref="SkillSlot.None"/>。</summary>
+	public SkillSlot SlotOf(int skillId)
+	{
+		if (skillId == 0)
+		{
+			return SkillSlot.None;
+		}
+		for (int i = 1; i < _slots.Length; i++)
+		{
+			ISkill? skill = _slots[i];
+			if (skill is not null && skill.Id == skillId)
+			{
+				return (SkillSlot)i;
+			}
+		}
+		return SkillSlot.None;
+	}
 
-    /// <summary>冷却剩余（秒）；空槽返回 0。</summary>
-    public float CooldownRemaining(SkillSlot slot) => IsValidSlot(slot) ? _cooldownRemaining[(int)slot] : 0f;
+	/// <summary>冷却剩余（秒）；空槽返回 0。</summary>
+	public float CooldownRemaining(SkillSlot slot) => IsValidSlot(slot) ? _cooldownRemaining[(int)slot] : 0f;
 
-    /// <summary>冷却进度 0..1（1 = 按满），HUD 画扇形用。</summary>
-    public float CooldownProgress(SkillSlot slot)
-    {
-        ISkill? skill = Get(slot);
-        if (skill is null || skill.CooldownSeconds <= 0f)
-        {
-            return 0f;
-        }
-        float remaining = _cooldownRemaining[(int)slot];
-        if (remaining <= 0f)
-        {
-            return 0f;
-        }
-        float ratio = remaining / skill.CooldownSeconds;
-        return ratio > 1f ? 1f : ratio;
-    }
+	/// <summary>冷却进度 0..1（1 = 按满），HUD 画扇形用。</summary>
+	public float CooldownProgress(SkillSlot slot)
+	{
+		ISkill? skill = Get(slot);
+		if (skill is null || skill.CooldownSeconds <= 0f)
+		{
+			return 0f;
+		}
+		float remaining = _cooldownRemaining[(int)slot];
+		if (remaining <= 0f)
+		{
+			return 0f;
+		}
+		float ratio = remaining / skill.CooldownSeconds;
+		return ratio > 1f ? 1f : ratio;
+	}
 
-    /// <summary>该槽是否就绪（有技能且冷却为 0）。</summary>
-    public bool IsReady(SkillSlot slot) => Get(slot) is not null && _cooldownRemaining[(int)slot] <= 0f;
+	/// <summary>该槽是否就绪（有技能且冷却为 0）。</summary>
+	public bool IsReady(SkillSlot slot) => Get(slot) is not null && _cooldownRemaining[(int)slot] <= 0f;
 
-    /// <summary>每帧递减所有槽的冷却（由 <c>SkillCooldownSystem</c> 调用）。</summary>
-    public void TickCooldowns(float deltaTime)
-    {
-        if (deltaTime <= 0f)
-        {
-            return;
-        }
-        for (int i = 1; i < _cooldownRemaining.Length; i++)
-        {
-            float remaining = _cooldownRemaining[i];
-            if (remaining > 0f)
-            {
-                remaining -= deltaTime;
-                _cooldownRemaining[i] = remaining > 0f ? remaining : 0f;
-            }
-        }
-    }
+	/// <summary>每帧递减所有槽的冷却（由 <c>SkillCooldownSystem</c> 调用）。</summary>
+	public void TickCooldowns(float deltaTime)
+	{
+		if (deltaTime <= 0f)
+		{
+			return;
+		}
+		for (int i = 1; i < _cooldownRemaining.Length; i++)
+		{
+			float remaining = _cooldownRemaining[i];
+			if (remaining > 0f)
+			{
+				remaining -= deltaTime;
+				_cooldownRemaining[i] = remaining > 0f ? remaining : 0f;
+			}
+		}
+	}
 
-    /// <summary>让某槽进入冷却（施放成功后调用；时长来自技能数据，不在这里写死）。</summary>
-    public void StartCooldown(SkillSlot slot)
-    {
-        ISkill? skill = Get(slot);
-        if (skill is null)
-        {
-            return;
-        }
-        float cd = skill.CooldownSeconds;
-        _cooldownRemaining[(int)slot] = cd > 0f ? cd : 0f;
-    }
+	/// <summary>让某槽进入冷却（施放成功后调用；时长来自技能数据，不在这里写死）。</summary>
+	public void StartCooldown(SkillSlot slot)
+	{
+		ISkill? skill = Get(slot);
+		if (skill is null)
+		{
+			return;
+		}
+		float cd = skill.CooldownSeconds;
+		_cooldownRemaining[(int)slot] = cd > 0f ? cd : 0f;
+	}
 
-    /// <summary>清空所有冷却（重生、换包、调试用）。</summary>
-    public void ClearCooldowns() => Array.Clear(_cooldownRemaining, 0, _cooldownRemaining.Length);
+	/// <summary>清空所有冷却（重生、换包、调试用）。</summary>
+	public void ClearCooldowns() => Array.Clear(_cooldownRemaining, 0, _cooldownRemaining.Length);
 
-    private static bool IsValidSlot(SkillSlot slot) => (int)slot > 0 && (int)slot < SkillSlotExtensions.TableLength;
+	private static bool IsValidSlot(SkillSlot slot) => (int)slot > 0 && (int)slot < SkillSlotExtensions.TableLength;
 
-    /// <summary>
-    /// 由技能清单构造一个包：每个技能装进它的 <see cref="ISkill.DefaultSlot"/>；同槽冲突时后者覆盖并在开发期可断言。
-    /// <para>返回新实例（值语义：包一经构造便不再修改槽内容，只有冷却在变）。</para>
-    /// </summary>
-    public static SkillLoadout FromSkills(string id, IReadOnlyList<ISkill> skills)
-    {
-        if (skills is null)
-        {
-            throw new ArgumentNullException(nameof(skills));
-        }
-        var table = new ISkill?[SkillSlotExtensions.TableLength];
-        for (int i = 0; i < skills.Count; i++)
-        {
-            ISkill skill = skills[i];
-            int slotIndex = (int)skill.DefaultSlot;
-            if (slotIndex > 0 && slotIndex < table.Length)
-            {
-                table[slotIndex] = skill;
-            }
-        }
-        return new SkillLoadout(id, table, skills);
-    }
+	/// <summary>
+	/// 由技能清单构造一个包：每个技能装进它的 <see cref="ISkill.DefaultSlot"/>；同槽冲突时后者覆盖并在开发期可断言。
+	/// <para>返回新实例（值语义：包一经构造便不再修改槽内容，只有冷却在变）。</para>
+	/// </summary>
+	public static SkillLoadout FromSkills(string id, IReadOnlyList<ISkill> skills)
+	{
+		if (skills is null)
+		{
+			throw new ArgumentNullException(nameof(skills));
+		}
+		var table = new ISkill?[SkillSlotExtensions.TableLength];
+		for (int i = 0; i < skills.Count; i++)
+		{
+			ISkill skill = skills[i];
+			int slotIndex = (int)skill.DefaultSlot;
+			if (slotIndex > 0 && slotIndex < table.Length)
+			{
+				table[slotIndex] = skill;
+			}
+		}
+		return new SkillLoadout(id, table, skills);
+	}
 
-    /// <summary>把某个技能重定向到另一个槽（装备/天赋改键），返回新包并丢弃旧冷却。</summary>
-    public SkillLoadout WithSlotOverride(SkillSlot from, SkillSlot to)
-    {
-        ISkill? skill = Get(from);
-        if (skill is null || !IsValidSlot(to))
-        {
-            return this;
-        }
-        var table = (ISkill?[])_slots.Clone();
-        table[(int)from] = null;
-        table[(int)to] = skill;
-        return new SkillLoadout(Id, table, Entries);
-    }
+	/// <summary>把某个技能重定向到另一个槽（装备/天赋改键），返回新包并丢弃旧冷却。</summary>
+	public SkillLoadout WithSlotOverride(SkillSlot from, SkillSlot to)
+	{
+		ISkill? skill = Get(from);
+		if (skill is null || !IsValidSlot(to))
+		{
+			return this;
+		}
+		var table = (ISkill?[])_slots.Clone();
+		table[(int)from] = null;
+		table[(int)to] = skill;
+		return new SkillLoadout(Id, table, Entries);
+	}
 
-    /// <inheritdoc />
-    public override string ToString() => string.Concat("Loadout(", Id, ", skills=", SkillCount.ToString(), ")");
+	/// <inheritdoc />
+	public override string ToString() => string.Concat("Loadout(", Id, ", skills=", SkillCount.ToString(), ")");
 }
 
 /// <summary>
@@ -178,68 +178,68 @@ public sealed class SkillLoadout
 /// </summary>
 public readonly struct InputIntent : IEquatable<InputIntent>
 {
-    /// <summary>本次 input 帧号的位掩码：槽位 i 的"本帧按下"= bit (i-1)。</summary>
-    public readonly uint PressedMask;
+	/// <summary>本次 input 帧号的位掩码：槽位 i 的"本帧按下"= bit (i-1)。</summary>
+	public readonly uint PressedMask;
 
-    /// <summary>保持按住（冲刺/持续射击）的位掩码，语义同 <see cref="PressedMask"/>。</summary>
-    public readonly uint HeldMask;
+	/// <summary>保持按住（冲刺/持续射击）的位掩码，语义同 <see cref="PressedMask"/>。</summary>
+	public readonly uint HeldMask;
 
-    /// <summary>瞄准方向（单位向量，世界空间）。零向量表示"未瞄准"。</summary>
-    public readonly int AimDirectionX;
-    public readonly int AimDirectionY;
-    public readonly int AimDirectionZ;
+	/// <summary>瞄准方向（单位向量，世界空间）。零向量表示"未瞄准"。</summary>
+	public readonly int AimDirectionX;
+	public readonly int AimDirectionY;
+	public readonly int AimDirectionZ;
 
-    /// <summary>
-    /// 移动输入（屏幕基 2D：X = 右，Y = 前），Q16 定点；零向量 = 不想动。
-    /// <para>
-    /// 为什么只有两个分量：「前后左右」是<u>输入语义</u>，不是世界方向；屏幕 → 世界的换算要用相机，
-    /// 而相机在宿主层（Core 不碰引擎）。所以这里只表达「往右上」，由消费方（MoveAimSystem 的世界方向来源）
-    /// 用相机基把它转成世界向量。
-    /// </para>
-    /// </summary>
-    public readonly int MoveX;
-    public readonly int MoveY;
+	/// <summary>
+	/// 移动输入（屏幕基 2D：X = 右，Y = 前），Q16 定点；零向量 = 不想动。
+	/// <para>
+	/// 为什么只有两个分量：「前后左右」是<u>输入语义</u>，不是世界方向；屏幕 → 世界的换算要用相机，
+	/// 而相机在宿主层（Core 不碰引擎）。所以这里只表达「往右上」，由消费方（MoveAimSystem 的世界方向来源）
+	/// 用相机基把它转成世界向量。
+	/// </para>
+	/// </summary>
+	public readonly int MoveX;
+	public readonly int MoveY;
 
-    /// <summary>构造意图。</summary>
-    public InputIntent(uint pressedMask, uint heldMask, int aimX, int aimY, int aimZ)
-        : this(pressedMask, heldMask, aimX, aimY, aimZ, 0, 0)
-    {
-    }
+	/// <summary>构造意图。</summary>
+	public InputIntent(uint pressedMask, uint heldMask, int aimX, int aimY, int aimZ)
+		: this(pressedMask, heldMask, aimX, aimY, aimZ, 0, 0)
+	{
+	}
 
-    /// <summary>构造意图（含移动输入）。</summary>
-    public InputIntent(uint pressedMask, uint heldMask, int aimX, int aimY, int aimZ, int moveX, int moveY)
-    {
-        PressedMask = pressedMask;
-        HeldMask = heldMask;
-        AimDirectionX = aimX;
-        AimDirectionY = aimY;
-        AimDirectionZ = aimZ;
-        MoveX = moveX;
-        MoveY = moveY;
-    }
+	/// <summary>构造意图（含移动输入）。</summary>
+	public InputIntent(uint pressedMask, uint heldMask, int aimX, int aimY, int aimZ, int moveX, int moveY)
+	{
+		PressedMask = pressedMask;
+		HeldMask = heldMask;
+		AimDirectionX = aimX;
+		AimDirectionY = aimY;
+		AimDirectionZ = aimZ;
+		MoveX = moveX;
+		MoveY = moveY;
+	}
 
-    /// <summary>该槽本帧是否被按下（边沿触发）。</summary>
-    public bool WasPressed(SkillSlot slot) => slot != SkillSlot.None && (PressedMask & MaskOf(slot)) != 0;
+	/// <summary>该槽本帧是否被按下（边沿触发）。</summary>
+	public bool WasPressed(SkillSlot slot) => slot != SkillSlot.None && (PressedMask & MaskOf(slot)) != 0;
 
-    /// <summary>该槽当前是否被按住（电平触发）。</summary>
-    public bool IsHeld(SkillSlot slot) => slot != SkillSlot.None && (HeldMask & MaskOf(slot)) != 0;
+	/// <summary>该槽当前是否被按住（电平触发）。</summary>
+	public bool IsHeld(SkillSlot slot) => slot != SkillSlot.None && (HeldMask & MaskOf(slot)) != 0;
 
-    /// <summary>槽位 → 位掩码。</summary>
-    public static uint MaskOf(SkillSlot slot) => 1u << ((int)slot - 1);
+	/// <summary>槽位 → 位掩码。</summary>
+	public static uint MaskOf(SkillSlot slot) => 1u << ((int)slot - 1);
 
-    /// <inheritdoc />
-    public bool Equals(InputIntent other) =>
-        PressedMask == other.PressedMask && HeldMask == other.HeldMask
-        && AimDirectionX == other.AimDirectionX
-        && AimDirectionY == other.AimDirectionY
-        && AimDirectionZ == other.AimDirectionZ
-        && MoveX == other.MoveX && MoveY == other.MoveY;
+	/// <inheritdoc />
+	public bool Equals(InputIntent other) =>
+		PressedMask == other.PressedMask && HeldMask == other.HeldMask
+		&& AimDirectionX == other.AimDirectionX
+		&& AimDirectionY == other.AimDirectionY
+		&& AimDirectionZ == other.AimDirectionZ
+		&& MoveX == other.MoveX && MoveY == other.MoveY;
 
-    /// <inheritdoc />
-    public override bool Equals(object? obj) => obj is InputIntent other && Equals(other);
+	/// <inheritdoc />
+	public override bool Equals(object? obj) => obj is InputIntent other && Equals(other);
 
-    /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(PressedMask, HeldMask, AimDirectionX, AimDirectionY, AimDirectionZ, MoveX, MoveY);
+	/// <inheritdoc />
+	public override int GetHashCode() => HashCode.Combine(PressedMask, HeldMask, AimDirectionX, AimDirectionY, AimDirectionZ, MoveX, MoveY);
 }
 
 /// <summary>
@@ -252,6 +252,6 @@ public readonly struct InputIntent : IEquatable<InputIntent>
 /// </summary>
 public interface IIntentSource
 {
-    /// <summary>采集本帧意图。<paramref name="actorId"/> 是意图所属实体（同一实现可服务多个实体）。</summary>
-    InputIntent Poll(int actorId);
+	/// <summary>采集本帧意图。<paramref name="actorId"/> 是意图所属实体（同一实现可服务多个实体）。</summary>
+	InputIntent Poll(int actorId);
 }
