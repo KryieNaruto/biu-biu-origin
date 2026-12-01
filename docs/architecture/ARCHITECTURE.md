@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v102  最后更新: 2026-12-01（**T89 追加：训练假人钉死不退**：人验「击退这么夸张」——假人复用主角数值包 `KnockbackResist=0.35`，手枪每发 `5×0.65=3.25m/s` 冲量，站桩后一路滑走（`--walk` 14 发漂 6.12m）。改为假人专属 `Equipment` 层数值包把 `KnockbackResist` 补到 >1（完全免疫），`--hit-flash-probe` 新增 `drift<0.05m` 断言。实测 `drift=0.000`、`dummyDrift=0.00m`；build 0/0、test 735/735、守卫 errors=0）
+> 状态: v103  最后更新: 2026-12-01（**T91 正交相机下的天空盒伪地平线（§14.12.6）**：用户报「场景在世界坐标系是竖着的……天空盒地平线在屏幕正中间」。世界与相机都没错（地面在 XZ 平面、相机是正交俯视）；错的是灰盒/训练房的 `Environment` 用 `ProceduralSkyMaterial`（`background_mode = 2`）。正交投影的视线互相平行，Godot 按屏幕坐标反投影重建的天空方向落在「垂直于视线」的平面里，世界 y=0 那一圈恒映射到屏幕水平中线 → 画面正中多出一条假地平线，与俯角无关。两个 debug 场景改为纯色背景（`background_mode = 1` + `background_color`），`sky` 资源保留给 `ambient_light_source = 3` 取环境光，观感不变）
+> 上一版: v102  最后更新: 2026-12-01（**T89 追加：训练假人钉死不退**：人验「击退这么夸张」——假人复用主角数值包 `KnockbackResist=0.35`，手枪每发 `5×0.65=3.25m/s` 冲量，站桩后一路滑走（`--walk` 14 发漂 6.12m）。改为假人专属 `Equipment` 层数值包把 `KnockbackResist` 补到 >1（完全免疫），`--hit-flash-probe` 新增 `drift<0.05m` 断言。实测 `drift=0.000`、`dummyDrift=0.00m`；build 0/0、test 735/735、守卫 errors=0）
 > 上一版: v101  最后更新: 2026-12-01（**§14.12.5 灰盒回到「一人物一假人」（T88–T89）**：灰盒 `SpawnDummy` 不再刷 4 只怪，直接复用基类站桩假人；假人改为专属空技能包 + `ControlScheme.Script`，不再被反推武器、不被 AI 驱动移动/开火；自检 `actors=2/2 monsters=1/1`；顺带修 `CountActorGuests` 误数子弹销毁特效池与受击探针瞄准接缝（`ForceAimDirection` 合成世界点）。build 0/0、test 735/735、守卫 errors=0、两场景 `--hit-flash-probe` ok=True）
 > 上一版: v100  最后更新: 2026-12-01（**§56 伤害飘字（T81/T82）**：`DamageApplied` → 目标头顶 `Label3D` 飘字——黑描边；字号 = clamp(伤害/参考伤害, 50%, 1000%)；颜色按 `DamageType`（`None` 走留桩色）；暴击红色 ×1.5 + 程序化星芒图标；阻尼弹簧弹入 → 上飘 → 收缩淡出，带随机滚转与水平偏移。规则在零 Godot 的 `DamageNumberStyles.Resolve`，参数全在 `GameViewOptions`「伤害飘字」组；`--damage-number-probe` 实测 `spawned=6 fromDamage=2 crits=1 icons=1 outlined=6 maxScale=11.09 riseMax=1.20 shrank=True critStyle=True colors=4 live=0 ok=True`，A/B 摘订阅 → `fromDamage=0 ok=False`。build 0/0、test 735/735、守卫 errors=0）
 > 上一版: v99  最后更新: 2026-12-01（**§55.3 动画过渡（T85）**：状态切换改为交叉淡入 —— `AnimationPlayer.Play(clip, customBlend)`，时长 = `GameViewOptions.AnimBlendSeconds`（默认 0.12s，0 = 硬切，`.tres` 可覆盖）；`--anim-probe` 新增 `blend`/`blends` 断言，实测 `blend=0.12 blends=24 ok=True`，A/B 置 0 → `blend=0.00 blends=0 ok=False`。build 0/0、test 735/735、守卫 errors=0）
@@ -2662,6 +2663,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-01 | v103 | **T91 正交相机下的天空盒伪地平线（灰盒/训练房 → 纯色背景）** | 用户报「场景在世界坐标系是竖着的……天空盒地平线在屏幕正中间」。① **结论**：世界与相机都没错——地面在 XZ 平面、相机是正交俯视（headless DebugPanel `pitch=60 camPitch=-60 distance=12 ortho=14`）；错的是背景。② **根因**：灰盒/训练房 `Environment` 用 `ProceduralSkyMaterial`（`background_mode = 2`），正交投影的平行视线让天空方向反投影落在「垂直于视线」的平面里，世界 y=0 恒映射到屏幕水平中线 → 假地平线永远在屏幕正中，与俯角无关；透视图不会有。③ **修法**：两个场景 `background_mode = 1`（Color）+ `background_color = Color(0.3, 0.33, 0.38, 1)`，`sky` 资源保留给 `ambient_light_source = 3` 取环境光。④ **判据**：`rg "background_mode = 2" scenes/` 零命中；headless 自检 `actors=2/2 monsters=1/1`；人验屏幕中线无地平线。**验证**：build 0/0、test 735/735、守卫 errors=0（50 条既有 GS005 warning）。| `scenes/debug/GreyboxArena.tscn`、`scenes/debug/TrainingRoom.tscn`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v102 | **T89 追加：训练假人钉死不退（人验「击退这么夸张」）** | 根因不是击退算错：假人复用主角数值包 `KnockbackResist=0.35`，手枪 `Knockback=5` → 每发 `5×(1-0.35)=3.25 m/s` 冲量；原先 AI 会走回来掩蔽，站桩后位移累计（`--walk` 14 发 `dummyDrift=6.12m`）。修法：`RegisterDummyVariant` 注册假人专属 `Equipment` 层数值包 `test_dummy_equipment`（`KnockbackResist` 差量 1.0 → 折叠后 >1，`IncomingDamageSystem` 直接免疫；`HurtInvulnTime`/`HitFlashDuration` 差量 0 保持不变），`ActorDefinition` 与变体 `equipmentPackageId` 同步；`--hit-flash-probe` 新增 `drift` 断言（`<0.05m` 才 ok）。**验证**：`[HitFlashProbe] done hits=3 damage=3 flashViews=1 drift=0.000 ok=True`（灰盒与研究房）、`--walk` `dummyDrift=0.00m`；build 0/0、test 735/735、守卫 errors=0。 | `scripts/host/debug/TrainingRoomScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v101 | **T88–T89 灰盒回到「一人物一假人」+ 假人受击效果** | 用户「改造当前灰盒。只保留一个人物，一个假人（带受击效果）」。① **场景**：`GreyboxArenaScene.SpawnDummy` 删掉 4 怪列表与落点，直接 `return base.SpawnDummy(content)`；`ExpectedActors` 5→2，自检 `monsters==4`→`==1`。② **假人真站桩**：`RegisterDummyVariant` 此前复用英雄技能包 + `ControlScheme.Ai`，`CharacterContentSet` 从技能包左键槽反推出 `pistol_basic`，AI 让它追玩家并开枪（实测 `dummyDrift=10.23m`、敌方子弹连发）；改为注册**专属空技能包** `SkillLoadout(DummyVariantId)`（`Resolve` 外键校验要求有行）+ `ControlScheme.Script`（`NullIntentSource`），定义与变体 loadout 同步，假人不再被推导出武器、不再受 AI 驱动，只保留受击闪白/击退。③ **两处假绿**：`CountActorGuests` 把 `Views` 根下的 `ProjectileDespawnFx` 池也当角色视图（恒多 1），按类型排除；`--hit-flash-probe` 只写 `ForceAimAndPrimary`，弹道优先读 `AimTarget.Point`（鼠标世界点）→ headless 永远打偏，`CursorAimInputSource.ForceAimDirection` 现在同时沿强制方向合成世界点并回调 `WorldPointChanged`，内外两层瞄准一致。**验证**：build 0/0、test **735/735**、守卫 errors=0；灰盒自检 `actors=2/2 monsters=1/1`；`GreyboxArena --hit-flash-probe` `hits=2 damage=2 flashViews=1 ok=True`、`TrainingRoom --hit-flash-probe` `hits=1 damage=1 flashViews=1 ok=True`。 | `scripts/host/debug/GreyboxArenaScene.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/view/CursorAimInputSource.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v100 | **T81/T82 伤害飘字：样式映射（纯逻辑）+ 弹性动画视图 + `--damage-number-probe`** | 用户「伤害飘字：黑描边 / 随伤害 50%~1000% / 随属性变色 / 暴击红色×1.5+图标 / 弹性上飘 / 随机旋转与偏移」。① **规则层**（零 Godot `Game.Core.Feedback.DamageNumberStyles`）：`clamp(伤害/参考伤害, 0.5, 10)`；`TypeColorsByDamageType[(int)Type]`，缺项或 `None` 走留桩色；暴击 = 档位×1.5（不二次夹）+ 暴击红 + `ShowCritIcon`。② **视图层** `DamageNumberLayer`：订阅 `DamageApplied`，锚点 = 目标 `Transform3 + Hurtbox.Height + 头顶偏移`；根 `Node3D` 负责朝向相机，子 `Label3D` 负责缩放——**刻意不用 `Label3D.Billboard`**（渲染期替换基向量会静默吃掉 `Scale`）。动画：0~55% 阻尼弹簧 `1-exp(-5u)cos(10u)`（过冲约 1.3），55%~70% 保持，70%~100% 收到 0.25 + alpha→0，全程 easeOutCubic 上飘；随机 ±8° 滚转与 ±0.18m 水平偏移。③ **参数** 全部进 `GameViewOptions`「伤害飘字」组（17 项）。④ **探针** `--damage-number-probe`：真实开火 + 4 条确定性预览（10 动能 / 20 能量 / 60 火焰 / 120 暴击），3s 读回 `spawned/fromDamage/crits/icons/outlined/maxScale/rollMax/offsetMax/riseMax/shrank/critStyle/colors/live`；实测 `ok=True`，A/B 临时摘订阅 → `fromDamage=0 ok=False`（exit 1）。build 0/0、test **735/735**、守卫 errors=0 |
@@ -3736,6 +3738,26 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 
 **边界**：灰盒仍是 debug 场景（`--quit-after` 自检、探针判据以日志 `ok=True/False` 为准），不是正式关卡；怪物/AI 能力仍在，
 只是灰盒不再生成它们（新增关卡仍可复用 `ActorSpawnRequest`）。
+
+### 14.12.6 正交相机下的「天空盒伪地平线」（2026-12-01 落地，T91）
+
+**现象**（用户原话）：「这个场景似乎在世界坐标系是竖着的！！！！我的摄像机在 XZ 平面？而不是 Y 方向上！」「所有的东西看着都正常。但是我居然能看到天空盒的地平线在屏幕正中间」。
+
+**结论：世界与相机都没有错。** 地面在 XZ 平面（`MapCell.CellToWorld` → `(x, 0, z)`），相机是 `TopDownCameraRig` 的正交俯视（pitch 60°，`DirectionToCamera` 的 +Y 分量 = `sin(pitch)`）。错的是**背景**。
+
+**根因**：灰盒/训练房的 `WorldEnvironment` 用 `ProceduralSkyMaterial`（`background_mode = 2` = Sky）。正交相机的所有视线互相平行，Godot 渲染天空时按屏幕坐标反投影重建方向，重建结果落在「垂直于视线」的平面里（没有前向分量）。该平面与世界的交集就是世界高度 y=0 的方向 —— 在屏幕上恒为**水平中线**，于是天空的地平线被画在屏幕正中，与俯角无关。透视相机不会出现（方向是逐像素的真实视线）。
+
+**修法**：两个 debug 场景的 Environment 改为纯色背景（`background_mode = 1` = Color + `background_color`），`sky` 资源保留 —— `ambient_light_source = 3`（Sky）仍从天空取环境光，观感不变，只是不再把天空画进背景。正式 3D 场景（`TileSceneLighting.Attach` / `DungeonDebugScene`）本来就只设 `BGMode.Color`，没有这个问题。
+
+**判据**：
+
+- `rg "background_mode = 2" scenes/` 零命中；
+- headless 加载 `GreyboxArena.tscn` 仍输出完整自检（`actors=2/2 monsters=1/1`），无 `SCRIPT ERROR`；
+- 人验：灰盒画面里屏幕中线不再有地平线，地面/人物/假人观感不变。
+
+**边界**：以后新增「天空盒背景 + 正交相机」的 debug 场景会复现同一现象；要么用纯色背景，要么改用透视。这是场景/数据层修复，不碰相机数学。
+
+**判据记**：这个现象很像「世界轴错了」（用户第一反应就是「摄像机在 XZ 平面」）。区分方法：如果世界真的竖着，**人物也会侧躺**、地面格的纵横比会变；而这里「所有东西看着都正常」，只有背景多了一条水平线 —— 说明问题在背景而不是几何。
 
 ## 15. 角色抽象（2026-11-05 落地）
 
