@@ -22,6 +22,9 @@ public enum TeamId : int
 	/// <summary>敌方阵营。</summary>
 	Enemy = 2,
 
+	/// <summary>可摧毁场景物：不是阵营，但双方子弹都能命中；不参与 AI 目标（无 ActorIdentity）。</summary>
+	Destructible = 16,
+
 	// 预留号段：3..15 留给「友军 / 召唤物 / 夺舍期间的特殊阵营」等后续扩展。
 	// 新成员只能从 16 往上追加，绝不允许插进上面的号里。
 }
