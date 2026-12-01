@@ -17,9 +17,8 @@ namespace Game.Host;
 /// 几何与材质完全相同」正是分桶的依据——同色同高同下沉 = 一个桶。
 /// </para>
 /// <para>
-/// <b>为什么材质必须 Unshaded</b>：本视图用「颜色」当判读手段。受光材质会让同一颜色在
-/// 明暗面呈现不同色调，判读就失效；<see cref="BaseMaterial3D.ShadingModeEnum.Unshaded"/>
-/// 直接输出 Albedo，颜色与数据一一对应。
+/// <b>材质受光</b>：颜色仍编码地块类型，但顶面/侧面会因光照出现明暗差；这是为了让立方体
+/// 在斜俯视下读得出高度（用户 2026-12-01 的要求）。不要改回 Unshaded，否则 3D 立体感消失。
 /// </para>
 /// <para>
 /// <b>为什么版本没变就不重建</b>：重建要清空并重新生成全部 MultiMesh，是 O(格数) 的昂贵操作。
@@ -175,8 +174,6 @@ public sealed class TileBatchView : IDisposable
         mesh.Material = new StandardMaterial3D
         {
             AlbedoColor = ToColor(key.Rgba),
-            // 必须 Unshaded：见类注释「颜色即数据」。
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
         };
 
         var multiMesh = new MultiMesh
