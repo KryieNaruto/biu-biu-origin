@@ -119,6 +119,9 @@ addons/*/tmp/
 # 兼容英文命名与常见素材别名
 Assets/
 ArtAssets/
+# assets/models/ 是 `tools/art/normalize_models.py` 从 素材/ 产出的运行期模型（构建产物，
+# 与 data/generated/ 同性质）：由脚本重建，不入库。Godot 仍会导入它，不要加 .gdignore。
+assets/
 
 
 # ============================================================================
