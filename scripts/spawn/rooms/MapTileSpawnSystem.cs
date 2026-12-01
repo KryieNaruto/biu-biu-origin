@@ -9,6 +9,9 @@ namespace Game.Spawn.Rooms;
 /// 把一张 <see cref="DungeonMap"/> 摊成 ECS 实体：每个可走格一个实体，带
 /// <see cref="MapCell"/> 与 <see cref="Transform3"/>（位置 = 格中心）。
 /// <para>
+/// 每格实体现在还带 <see cref="TileStyle"/>，样式由 <c>tile_catalog</c> 预设决定，视图只读组件。
+/// </para>
+/// <para>
 /// <b>为什么换图要先销毁旧实体</b>：地图是「整张快照」，不是增量。旧图残留的格子会在新图里
 /// 变成幽灵实体（明明没格子却有碰撞/渲染/寻路节点），且外观看不出错——静默错误。
 /// 因此每次 <see cref="Load"/> 都把「当前所有 <see cref="MapCell"/> 实体」整体换掉。
@@ -30,6 +33,7 @@ namespace Game.Spawn.Rooms;
 public sealed class MapTileSpawnSystem : SystemBase
 {
     private readonly float _cellMeters;
+    private readonly TileCatalog _catalog;
     private readonly List<MapCell> _buffer = new();
     private readonly List<Entity> _entities = new();
 
@@ -70,14 +74,16 @@ public sealed class MapTileSpawnSystem : SystemBase
     /// 构造。
     /// </summary>
     /// <param name="cellMeters">每格边长（米）；必须为正数（非正/NaN 会让所有坐标退化且不报错，在入口硬拦）。</param>
+    /// <param name="catalog">地块样式预设；null = 空表（每格回退 <see cref="TileStyleDefaults"/>）。</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="cellMeters"/> 非正或为 NaN。</exception>
-    public MapTileSpawnSystem(float cellMeters)
+    public MapTileSpawnSystem(float cellMeters, TileCatalog? catalog = null)
     {
         if (cellMeters <= 0f || float.IsNaN(cellMeters))
         {
             throw new ArgumentOutOfRangeException(nameof(cellMeters), cellMeters, "格边长必须为正数。");
         }
         _cellMeters = cellMeters;
+        _catalog = catalog ?? new TileCatalog();
     }
 
     /// <summary>
@@ -140,6 +146,7 @@ public sealed class MapTileSpawnSystem : SystemBase
             };
             // Create 命令写在 Set 之前，帧末按写入顺序执行：Set 落地时实体已活。
             World.Commands.Set(entity, in transform);
+            World.Commands.Set(entity, ResolveStyle(in cell));
         }
     }
 
@@ -163,6 +170,133 @@ public sealed class MapTileSpawnSystem : SystemBase
         for (int i = 0; i < _cellEntities.Length; i++)
         {
             _cellEntities[i] = Entity.None;
+        }
+    }
+
+    /// <summary>
+    /// 按预设为格子挑一个样式；没有规则命中时回退 <see cref="TileStyleDefaults"/>。
+    /// <para>
+    /// 拾取完全由 <c>(seed, x, z)</c> 决定：同一张图 + 同一份预设逐格稳定，且与遍历顺序无关。
+    /// </para>
+    /// </summary>
+    private TileStyle ResolveStyle(in MapCell cell)
+    {
+        RoomCategory category = CategoryOf(cell.RoomSlot);
+
+        int totalWeight = 0;
+        for (int i = 0; i < _catalog.Rules.Count; i++)
+        {
+            TileRule rule = _catalog.Rules[i];
+            if (rule.CellKind == cell.Kind && rule.Matches(category))
+            {
+                totalWeight += WeightOf(rule.Weight);
+            }
+        }
+
+        if (totalWeight > 0)
+        {
+            uint primary = Hash(_map.Seed, cell.X, cell.Z);
+            int pick = (int)(primary % (uint)totalWeight);
+            int running = 0;
+            for (int i = 0; i < _catalog.Rules.Count; i++)
+            {
+                TileRule rule = _catalog.Rules[i];
+                if (rule.CellKind != cell.Kind || !rule.Matches(category))
+                {
+                    continue;
+                }
+                running += WeightOf(rule.Weight);
+                if (pick < running)
+                {
+                    // 第二把盐让「规则选择」与「模型选择」互不相关，避免两者凑出周期性。
+                    TileModelEntry? model = PickModel(rule, Hash(_map.Seed ^ 0x5F3759DF, cell.Z, cell.X)); // arch-ok: 哈希盐常量（非玩法数值）
+                    if (model is not null)
+                    {
+                        return new TileStyle
+                        {
+                            ColorRgba = model.ColorRgba,
+                            HeightMeters = model.HeightRatio * _cellMeters,
+                            Sunken = model.Sunken,
+                        };
+                    }
+                    break;
+                }
+            }
+        }
+
+        return new TileStyle
+        {
+            ColorRgba = TileStyleDefaults.RgbaFor(cell.Kind),
+            HeightMeters = TileStyleDefaults.HeightRatioFor(cell.Kind) * _cellMeters,
+            Sunken = TileStyleDefaults.SunkenFor(cell.Kind),
+        };
+    }
+
+    /// <summary>在一条规则的模型组里按权重挑一个（权重 &lt;= 0 视作 1）；没有可用条目返回 null。</summary>
+    private static TileModelEntry? PickModel(TileRule rule, uint seed)
+    {
+        int totalWeight = 0;
+        for (int i = 0; i < rule.Models.Length; i++)
+        {
+            if (rule.Models[i].Available)
+            {
+                totalWeight += WeightOf(rule.Models[i].Weight);
+            }
+        }
+        if (totalWeight <= 0)
+        {
+            return null;
+        }
+
+        int pick = (int)(seed % (uint)totalWeight);
+        int running = 0;
+        for (int i = 0; i < rule.Models.Length; i++)
+        {
+            TileModelEntry model = rule.Models[i];
+            if (!model.Available)
+            {
+                continue;
+            }
+            running += WeightOf(model.Weight);
+            if (pick < running)
+            {
+                return model;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>权重规范化：非正一律视作 1（避免「总权重为 0」把轮盘卡死）。</summary>
+    private static int WeightOf(int weight) => weight > 0 ? weight : 1;
+
+    /// <summary>
+    /// 房间槽位 → 房型；槽位越界或没有布局时返回 <see cref="RoomCategory.Undecided"/>。
+    /// </summary>
+    private RoomCategory CategoryOf(int roomSlot)
+    {
+        RoomPlan[]? rooms = _map.Layout.Rooms;
+        if (rooms is null || roomSlot < 0 || roomSlot >= rooms.Length)
+        {
+            return RoomCategory.Undecided;
+        }
+        return rooms[roomSlot].Category;
+    }
+
+    /// <summary>
+    /// 与平台无关的纯整数混合：同一 <paramref name="seed"/>/<paramref name="x"/>/<paramref name="z"/>
+    /// 恒得同一值，且不依赖任何运行时哈希随机化。
+    /// </summary>
+    private static uint Hash(int seed, int x, int z)
+    {
+        unchecked
+        {
+            // arch-ok: 整数哈希混合常数（非玩法数值）
+            uint h = ((uint)seed * 0x9E3779B1u) ^ ((uint)x * 0x85EBCA77u) ^ ((uint)z * 0xC2B2AE3Du);
+            h ^= h >> 15;
+            h *= 0x2C1B3C6Du; // arch-ok: 整数哈希混合常数（非玩法数值）
+            h ^= h >> 12;
+            return h;
         }
     }
 
