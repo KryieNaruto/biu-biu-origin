@@ -39,8 +39,18 @@ public sealed class DamageNumberStyleTests
 
 		Assert.AreEqual(tuning.MinScale, DamageNumberStyles.Resolve(0f, false, DamageType.None, tuning).Scale, 1e-4f);
 		Assert.AreEqual(1f, DamageNumberStyles.Resolve(20f, false, DamageType.None, tuning).Scale, 1e-4f);
-		Assert.AreEqual(5f, DamageNumberStyles.Resolve(100f, false, DamageType.None, tuning).Scale, 1e-4f);
+		Assert.AreEqual(MathF.Sqrt(5f), DamageNumberStyles.Resolve(100f, false, DamageType.None, tuning).Scale, 1e-4f);
 		Assert.AreEqual(tuning.MaxScale, DamageNumberStyles.Resolve(10000f, false, DamageType.None, tuning).Scale, 1e-4f);
+	}
+
+	/// <summary>字号按伤害相对基准「开平方」压缩：4 倍伤害只放大 2 倍，而不是 4 倍。</summary>
+	[TestMethod]
+	public void Scale_IsSquareRootCompressed()
+	{
+		DamageNumberTuning tuning = MakeTuning();
+
+		Assert.AreEqual(MathF.Sqrt(3f), DamageNumberStyles.Resolve(60f, false, DamageType.None, tuning).Scale, 1e-4f);
+		Assert.AreEqual(MathF.Sqrt(6f), DamageNumberStyles.Resolve(120f, false, DamageType.None, tuning).Scale, 1e-4f);
 	}
 
 	/// <summary>非暴击按伤害类型取色；<see cref="DamageType.None"/> 取下标 0 的留桩色。</summary>

@@ -277,6 +277,15 @@ public partial class TrainingRoomScene : Node3D
 	private float _damageNumberProbeElapsed;
 	private bool _damageNumberProbeFireStopped;
 	private bool _damageNumberProbeCritOk;
+	private bool _damageNumberProbeSecondWave;
+	private Vector3 _damageNumberProbeAnchor;
+
+	/// <summary>--damage-number-shot=路径：非 headless 截图模式，弹入完成后存图并退出。</summary>
+	private string? _damageNumberShotPath;
+	private bool _damageNumberShotRequested;
+	private bool _damageNumberShotSpawned;
+	private int _damageNumberShotFrames;
+	private int _damageNumberShotWaitFrames;
 
 	/// <summary>自检倒计时（&gt; 0 表示还在等出生落地；0 = 还没排期；&lt; 0 = 已出过报告）。</summary>
 	private int _selfCheckFrames = -1;
@@ -354,6 +363,8 @@ public partial class TrainingRoomScene : Node3D
 		_meleeProbeRequested = HasCommandLineFlag("--melee-probe");
 		_modelProbeRequested = HasCommandLineFlag("--model-probe");
 		_damageNumberProbeRequested = HasCommandLineFlag("--damage-number-probe");
+		_damageNumberShotPath = ReadArgValue("--damage-number-shot=");
+		_damageNumberShotRequested = !string.IsNullOrEmpty(_damageNumberShotPath);
 
 		// 人物：整块交给 CharacterSession（组合根），本场景只负责"造一个会话、每帧推一下"。
 		// 出生点放在房间靠后一侧，给前面的假人留出射线空间。
@@ -500,6 +511,19 @@ public partial class TrainingRoomScene : Node3D
 			}
 		}
 		return false;
+	}
+
+	/// <summary>读取 <c>--key=value</c> 形式的用户参数（没有则返回 null）。</summary>
+	private static string? ReadArgValue(string prefix)
+	{
+		foreach (string arg in OS.GetCmdlineUserArgs())
+		{
+			if (arg.StartsWith(prefix, StringComparison.Ordinal))
+			{
+				return arg.Substring(prefix.Length);
+			}
+		}
+		return null;
 	}
 
 	private bool _walkActive;
@@ -1011,7 +1035,14 @@ public partial class TrainingRoomScene : Node3D
 			}
 
 			System.Numerics.Vector3 aim = targetTransform.Position - playerTransform.Position;
-			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(aim.X, aim.Y, aim.Z));
+			System.Numerics.Vector3 direction = aim;
+			if (direction.LengthSquared() > 1e-6f)
+			{
+				direction = System.Numerics.Vector3.Normalize(direction);
+			}
+			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(direction.X, direction.Y, direction.Z));
+			// 同上：headless 没有鼠标，外层 CursorAimInputSource 会覆盖内层方向，必须一并钉死。
+			_character.ForceAimDirection(direction);
 			GD.Print("[FeedbackProbe] target=", target.Index,
 				" distance=", aim.Length().ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
 		}
@@ -1103,13 +1134,22 @@ public partial class TrainingRoomScene : Node3D
 			}
 
 			System.Numerics.Vector3 aim = targetTransform.Position - playerTransform.Position;
-			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(aim.X, aim.Y, aim.Z));
+			System.Numerics.Vector3 direction = aim;
+			if (direction.LengthSquared() > 1e-6f)
+			{
+				direction = System.Numerics.Vector3.Normalize(direction);
+			}
+			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(direction.X, direction.Y, direction.Z));
+			// 真实 ActorIntent 朝向由 CursorAimInputSource 用鼠标世界点覆盖内层源；headless 没有鼠标，
+			// 必须同时钉住外层瞄准源，否则子弹会朝默认方向飞空（与 hit-flash 探针同一修法）。
+			_character.ForceAimDirection(direction);
 
 			float height = _world.TryGet(target, out Hurtbox hurtbox) ? hurtbox.Height : 0f;
 			Vector3 anchor = new(
 				targetTransform.Position.X,
 				targetTransform.Position.Y + height + _viewOptions.DamageNumberHeadOffsetMeters,
 				targetTransform.Position.Z);
+			_damageNumberProbeAnchor = anchor;
 
 			// 确定性四条：覆盖三种普通伤害色 + 一条暴击，保证 icons/crits/colors 有下限。
 			_damageNumbers.SpawnPreview(10f, false, DamageType.Kinetic, anchor + new Vector3(-0.9f, 0f, 0f));
@@ -1130,6 +1170,16 @@ public partial class TrainingRoomScene : Node3D
 
 		// 固定 1/60 累加：headless 帧率不可信，真实 delta 会把探针时间轴算歪。
 		_damageNumberProbeElapsed += 1f / 60f;
+
+		// 第二波：第一波（生命周期 0.9s）已回收，这里再生成 4 条，强制走「复用」路径。
+		if (_damageNumberProbeElapsed > 1.2f && !_damageNumberProbeSecondWave)
+		{
+			_damageNumberProbeSecondWave = true;
+			_damageNumbers.SpawnPreview(10f, false, DamageType.Kinetic, _damageNumberProbeAnchor + new Vector3(-0.9f, 0f, 0f));
+			_damageNumbers.SpawnPreview(20f, false, DamageType.Energy, _damageNumberProbeAnchor + new Vector3(-0.3f, 0f, 0f));
+			_damageNumbers.SpawnPreview(60f, false, DamageType.Fire, _damageNumberProbeAnchor + new Vector3(0.3f, 0f, 0f));
+			_damageNumbers.SpawnPreview(120f, true, DamageType.Fire, _damageNumberProbeAnchor + new Vector3(0.9f, 0f, 0f));
+		}
 
 		if (_damageNumberProbeElapsed > 1.5f && !_damageNumberProbeFireStopped)
 		{
@@ -1156,7 +1206,14 @@ public partial class TrainingRoomScene : Node3D
 			&& _damageNumbers.ShrinkSeen
 			&& _damageNumberProbeCritOk
 			&& _damageNumbers.DistinctColorCount >= 4
-			&& _damageNumbers.LiveCount == 0;
+			&& _damageNumbers.LiveCount == 0
+			&& _damageNumbers.PoolSize > 0
+			&& _damageNumbers.AllocatedCount == _damageNumbers.PoolSize
+			&& _damageNumbers.ReusedCount >= 4
+			&& _damageNumbers.PeakLiveCount <= _damageNumbers.PoolSize
+			&& _damageNumbers.MaxLabelHeightMeters > 0.5f
+			&& _damageNumbers.AlphaFadeSeen
+			&& _damageNumbers.MaxDriftMeters > 0.05f;
 
 		System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
 		GD.Print("[DamageNumberProbe] spawned=", spawned,
@@ -1172,9 +1229,80 @@ public partial class TrainingRoomScene : Node3D
 			" critStyle=", _damageNumberProbeCritOk,
 			" colors=", _damageNumbers.DistinctColorCount,
 			" live=", _damageNumbers.LiveCount,
+			" pool=", _damageNumbers.PoolSize,
+			" allocated=", _damageNumbers.AllocatedCount,
+			" reused=", _damageNumbers.ReusedCount,
+			" peakLive=", _damageNumbers.PeakLiveCount,
+			" recycledOldest=", _damageNumbers.RecycledOldestCount,
+			" labelHeight=", _damageNumbers.MaxLabelHeightMeters.ToString("F2", ci),
+			" alphaFade=", _damageNumbers.AlphaFadeSeen,
+			" driftMax=", _damageNumbers.MaxDriftMeters.ToString("F3", ci),
 			" ok=", ok);
 
 		_damageNumberProbeRequested = false;
+		GetTree().Quit(ok ? 0 : 1);
+	}
+
+	/// <summary>
+	/// 伤害飘字截图：在假人头顶生成三条确定性预览（18 动能 / 45 能量 / 60 暴击火焰，横向错开 1.6m），
+	/// 等 12 帧（约 0.2s，弹入完成、未进淡出）后把视口存成 PNG 并退出。
+	/// <para>非 headless 用：把「数字到底多大、看不看得清」交给像素判断，而不是只信数值。</para>
+	/// </summary>
+	private void TickDamageNumberShot()
+	{
+		if (_character is null || _world is null || _damageNumbers is null || _viewOptions is null)
+		{
+			FinishDamageNumberShot(false);
+			return;
+		}
+
+		if (!_damageNumberShotSpawned)
+		{
+			Entity target = FirstEnemyActor();
+			if (target.IsNone || !_world.TryGet(target, out Transform3 targetTransform))
+			{
+				// 出生有延迟：最多等 600 帧（约 10s），超时如实失败。
+				if (++_damageNumberShotWaitFrames > 600)
+				{
+					FinishDamageNumberShot(false);
+				}
+				return;
+			}
+
+			float height = _world.TryGet(target, out Hurtbox hurtbox) ? hurtbox.Height : 0f;
+			Vector3 anchor = new(
+				targetTransform.Position.X,
+				targetTransform.Position.Y + height + _viewOptions.DamageNumberHeadOffsetMeters,
+				targetTransform.Position.Z);
+
+			_damageNumbers.SpawnPreview(18f, false, DamageType.Kinetic, anchor + new Vector3(-1.6f, 0f, 0f));
+			_damageNumbers.SpawnPreview(45f, false, DamageType.Energy, anchor);
+			_damageNumbers.SpawnPreview(60f, true, DamageType.Fire, anchor + new Vector3(1.6f, 0f, 0f));
+			_damageNumberShotSpawned = true;
+			return;
+		}
+
+		_damageNumberShotFrames++;
+		if (_damageNumberShotFrames < 12)
+		{
+			return;
+		}
+
+		bool ok = false;
+		if (!string.IsNullOrEmpty(_damageNumberShotPath))
+		{
+			Image image = GetViewport().GetTexture().GetImage();
+			Error error = image.SavePng(_damageNumberShotPath!);
+			ok = error == Error.Ok;
+		}
+		FinishDamageNumberShot(ok);
+	}
+
+	/// <summary>打印截图结果并退出（成功 0 / 失败 1）。</summary>
+	private void FinishDamageNumberShot(bool ok)
+	{
+		_damageNumberShotRequested = false;
+		GD.Print("[DamageNumberShot] path=", _damageNumberShotPath ?? "<none>", " ok=", ok);
 		GetTree().Quit(ok ? 0 : 1);
 	}
 
@@ -2236,11 +2364,18 @@ public partial class TrainingRoomScene : Node3D
 			// ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
 			// 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
 			float tickDelta = _smoothProbeRequested ? 1f / 144f
-				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested || _damageNumberProbeRequested ? 1f / 60f
+				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested || _damageNumberProbeRequested || _damageNumberShotRequested ? 1f / 60f
 				: (float)delta;
 			_character.Tick(tickDelta);
 			// 飘字与会话共用同一个步长：headless 下渲染 delta 不可信，探针才能按固定时间轴断言。
 			_damageNumbers?.Tick(tickDelta);
+		}
+
+		// 截图模式优先并直接接管：生成 → 等弹入完成 → 存图 → 退出，不跑其它探针。
+		if (_damageNumberShotRequested)
+		{
+			TickDamageNumberShot();
+			return;
 		}
 
 		// 近战挥击面片：会话 Tick 之后读本帧的「判定窗口内攻击者」，画/回收占位面片。

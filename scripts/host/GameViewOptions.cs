@@ -341,13 +341,25 @@ public partial class GameViewOptions : Resource
 	[Export(PropertyHint.Range, "0,2,0.01")]
 	public float DamageNumberHeadOffsetMeters { get; set; } = DamageNumberHeadOffsetMetersDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
-	/// <summary>暴击图标的边长（字体像素；按 <see cref="DamageNumberPixelSize"/> 换算成世界尺寸）。</summary>
+	/// <summary>飘字对象池容量：初始化时一次性预创建这么多条并轮转复用。</summary>
 	[Export(PropertyHint.Range, "4,128,1")]
-	public int DamageNumberCritIconSizePixels { get; set; } = DamageNumberCritIconSizePixelsDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	public int DamageNumberPoolSize { get; set; } = DamageNumberPoolSizeDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
-	/// <summary>暴击图标与数字之间的间距（米）。</summary>
+	/// <summary>生命周期内的水平漂移距离（米）：沿随机方向推进，让路径成弧线而不是直上直下。</summary>
+	[Export(PropertyHint.Range, "0,3,0.01")]
+	public float DamageNumberDriftMeters { get; set; } = DamageNumberDriftMetersDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>暴击图标高度相对当前字高的比例（图标随字高缩放，不再是固定像素）。</summary>
+	[Export(PropertyHint.Range, "0.1,2,0.01")]
+	public float DamageNumberCritIconHeightRatio { get; set; } = DamageNumberCritIconHeightRatioDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>暴击图标与数字之间的间距占字高的比例。</summary>
 	[Export(PropertyHint.Range, "0,1,0.01")]
-	public float DamageNumberCritIconGapMeters { get; set; } = DamageNumberCritIconGapMetersDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	public float DamageNumberCritIconGapRatio { get; set; } = DamageNumberCritIconGapRatioDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>暴击图标颜色（金黄星芒，与暴击红色数字形成对比）。</summary>
+	[Export]
+	public Color DamageNumberCritIconColor { get; set; } = new Color("ffd24a"); // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
 	/// <summary>
 	/// 「在走」判定的速度阈值（米/秒）：实体线速度超过它才算离开 <c>Idle</c>。
@@ -813,23 +825,23 @@ public partial class GameViewOptions : Resource
 	/// <summary>伤害飘字暴击叠乘默认值。</summary>
 	public const float DamageNumberCritScaleDefault = 1.5f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
-	/// <summary>伤害飘字字号默认值（字体像素）。</summary>
-	public const int DamageNumberFontSizeDefault = 64; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>伤害飘字字号默认值（字体像素）。96 × 0.007 = 0.672m 基准字高。</summary>
+	public const int DamageNumberFontSizeDefault = 96; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
 	/// <summary>伤害飘字像素尺寸默认值（米/字体像素）。</summary>
-	public const float DamageNumberPixelSizeDefault = 0.004f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	public const float DamageNumberPixelSizeDefault = 0.007f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
 	/// <summary>伤害飘字描边宽度默认值（字体像素）。</summary>
-	public const int DamageNumberOutlineSizeDefault = 14; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	public const int DamageNumberOutlineSizeDefault = 20; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
 	/// <summary>伤害飘字生命周期默认值（秒）。</summary>
-	public const float DamageNumberLifetimeDefault = 0.95f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	public const float DamageNumberLifetimeDefault = 0.9f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
 	/// <summary>伤害飘字上飘距离默认值（米）。</summary>
-	public const float DamageNumberRiseMetersDefault = 1.2f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	public const float DamageNumberRiseMetersDefault = 1.6f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
 	/// <summary>伤害飘字随机滚转角默认值（度）。</summary>
-	public const float DamageNumberRandomRollDegreesDefault = 8f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	public const float DamageNumberRandomRollDegreesDefault = 10f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
 	/// <summary>伤害飘字随机水平偏移默认值（米）。</summary>
 	public const float DamageNumberRandomOffsetMetersDefault = 0.18f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
@@ -837,11 +849,17 @@ public partial class GameViewOptions : Resource
 	/// <summary>伤害飘字头顶抬升默认值（米）。</summary>
 	public const float DamageNumberHeadOffsetMetersDefault = 0.35f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
-	/// <summary>暴击图标边长默认值（字体像素）。</summary>
-	public const int DamageNumberCritIconSizePixelsDefault = 24; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>飘字对象池容量默认值。</summary>
+	public const int DamageNumberPoolSizeDefault = 32; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
-	/// <summary>暴击图标与数字的间距默认值（米）。</summary>
-	public const float DamageNumberCritIconGapMetersDefault = 0.06f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>伤害飘字水平漂移距离默认值（米）。</summary>
+	public const float DamageNumberDriftMetersDefault = 0.45f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>暴击图标高度相对字高的比例默认值。</summary>
+	public const float DamageNumberCritIconHeightRatioDefault = 0.75f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>暴击图标间距相对字高的比例默认值。</summary>
+	public const float DamageNumberCritIconGapRatioDefault = 0.06f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 }
 
 /// <summary>

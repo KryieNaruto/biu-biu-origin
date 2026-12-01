@@ -37,9 +37,13 @@ public readonly record struct DamageNumberTuning(
 /// <summary>
 /// <b>伤害数值 → 飘字样式的纯函数映射</b>：本类是伤害飘字的唯一规则入口。
 /// <para>
-/// <b>为什么字号与暴击分开算</b>：字号档位衡量「这一下有多重」（按伤害相对基准缩放，并夹在上下限内），
+/// <b>为什么字号与暴击分开算</b>：字号档位衡量「这一下有多重」（按伤害相对基准**开平方**缩放，并夹在上下限内），
 /// 暴击是「叠在上面的一层强调」（在档位基础上再乘一个系数，<b>刻意不再夹</b>）。
 /// 若暴击也参与夹取，满档伤害的暴击就和普通满档一样大，丢掉了最该被看见的那一下。
+/// </para>
+/// <para>
+/// <b>为什么是开平方而不是线性</b>：线性映射会让 6 倍伤害变成 6 倍字号，屏幕直接装不下；
+/// 开平方让 4 倍伤害只放大 2 倍，仍然单调、仍然可感知，却把大伤害压回可用范围。
 /// </para>
 /// </summary>
 public static class DamageNumberStyles
@@ -58,7 +62,8 @@ public static class DamageNumberStyles
 		DamageType type,
 		in DamageNumberTuning tuning)
 	{
-		// ① 相对基准缩放到「档位」。基准或数值无效时只能给最小字号，除法/NaN 都不许漏出去。
+		// ① 相对基准开平方到「档位」：线性会让 6 倍伤害 = 6 倍字号，开平方压缩到约 2.4 倍。
+		//    基准或数值无效时只能给最小字号，除法/NaN 都不许漏出去。
 		float baseScale;
 		if (!float.IsFinite(amount) || amount <= 0f || !(tuning.ReferenceDamage > 0f))
 		{
@@ -66,7 +71,7 @@ public static class DamageNumberStyles
 		}
 		else
 		{
-			baseScale = amount / tuning.ReferenceDamage;
+			baseScale = MathF.Sqrt(amount / tuning.ReferenceDamage);
 		}
 
 		// ② 夹到上下限。Min/Max 若配反，先归一化区间再夹 —— Math.Clamp 对 lo > hi 会抛异常，
