@@ -636,21 +636,32 @@ def main(out: "Path | None" = None) -> int:
             #   "外观只有一个入口 VisualPack"），但生成器还在写"只有表头、没有值"的两列，
             #   于是**生成器一跑，校验器就报「第 2 行表头为空」** —— 脚本化重建 xlsx 永远失败，
             #   只能靠手改 xlsx 绕过。这里补齐这两列的表头（值全空 = 本表不提供它们的数据）。
-            ("AnimClips", "string", "动画剪辑", "保留列（当前无运行期读取方）"),
+            ("AnimClips", "string", "动画片段映射",
+             "state=clip 逗号分隔（idle/walk/run/attack/hurt/dead）；空 = 按状态同名匹配；"
+             "片段名可只写骨骼前缀后的尾巴（如 Idle、Idle_Atta）"),
             ("Note", "string", "备注", "人读说明"),
         ],
         [
             # ★ 2026-12-01（T73）：已接入 `assets/models/hero_humanoid.glb`；
             #   变体差异仍由 Scale 列表达（同一模型不同倍率）。
-            ["lit_test_hero", "res://assets/models/hero_humanoid.glb", 1.0, None, None,
+            # ★ 2026-12-01（T78）：这 5 个变体共用同一模型、同一套动画，故 AnimClips 填同一份
+            #   「状态→片段」映射（idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death）。
+            #   片段名只写骨骼前缀之后的尾巴：`Idle_Attack` / `Run_Attack` 在 glb 里被导出器截断成
+            #   `Idle_Atta` / `Run_Attac`，写尾巴并由后缀匹配兜住，比写全名更稳。
+            ["lit_test_hero", "res://assets/models/hero_humanoid.glb", 1.0, None,
+             "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
              "标准变体：hero_humanoid（1.8m）"],
-            ["lit_test_hero_tank", "res://assets/models/hero_humanoid.glb", 1.12, None, None,
+            ["lit_test_hero_tank", "res://assets/models/hero_humanoid.glb", 1.12, None,
+             "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
              "重甲变体：同一模型 1.12 倍"],
-            ["lit_test_hero_agile", "res://assets/models/hero_humanoid.glb", 0.94, None, None,
+            ["lit_test_hero_agile", "res://assets/models/hero_humanoid.glb", 0.94, None,
+             "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
              "敏捷变体：同一模型 0.94 倍"],
-            ["lit_test_hero_lucky", "res://assets/models/hero_humanoid.glb", 1.0, None, None,
+            ["lit_test_hero_lucky", "res://assets/models/hero_humanoid.glb", 1.0, None,
+             "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
              "幸运变体：hero_humanoid（1.8m）"],
-            ["lit_test_hero_elemental", "res://assets/models/hero_humanoid.glb", 1.0, None, None,
+            ["lit_test_hero_elemental", "res://assets/models/hero_humanoid.glb", 1.0, None,
+             "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
              "元素变体：hero_humanoid（1.8m）"],
         ],
     )

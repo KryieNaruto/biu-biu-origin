@@ -650,7 +650,8 @@ public sealed class CharacterContentSet
 				row.Float("Scale", where),
 				VisualSlotDefault,
 				DefaultPalette,
-				row.Text("TintHex")));
+				row.Text("TintHex"),
+				row.Text("AnimClips")));
 		}
 	}
 
@@ -1297,11 +1298,11 @@ public sealed class CharacterContentSet
 		RegisterHeroKit("test_hero_elemental_kit", 1109, orbElemental, 1001, 1.2f, 8f, 1308, 12f, 30f);
 
 		// ── 外观包 ──
-		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_default", string.Empty, 1.00f, 1, 0, "#4FA3D9"));
-		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_tank", string.Empty, 1.25f, 2, 1, "#D97A3F"));
-		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_agile", string.Empty, 0.90f, 3, 2, "#5DD97A"));
-		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_lucky", string.Empty, 1.00f, 4, 3, "#D9C64F"));
-		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_elemental", string.Empty, 1.00f, 6, 6, "#9B6FD9"));
+		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_default", string.Empty, 1.00f, 1, 0, "#4FA3D9", string.Empty));
+		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_tank", string.Empty, 1.25f, 2, 1, "#D97A3F", string.Empty));
+		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_agile", string.Empty, 0.90f, 3, 2, "#5DD97A", string.Empty));
+		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_lucky", string.Empty, 1.00f, 4, 3, "#D9C64F", string.Empty));
+		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_elemental", string.Empty, 1.00f, 6, 6, "#9B6FD9", string.Empty));
 
 		// ── 镜头包（俯视角正交相机；两台：标准 / 宽景） ──
 		// arch-ok: 这里是 Excel 的运行时镜像，数值与 data/excel/characters.xlsx 的 CameraPacks 表逐项一致；

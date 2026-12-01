@@ -246,7 +246,7 @@ public sealed class CharacterVisualPack
 	/// <summary>空外观（没有外观包时使用：白模、默认缩放、不染色）。</summary>
 	public static CharacterVisualPack None { get; } =
 		// arch-ok: 1 是"原尺寸"这一单位语义，不是平衡数值（docs/rules/04 §3.2 白名单）
-		new CharacterVisualPack("none", string.Empty, 1f, -1, 0, string.Empty);
+		new CharacterVisualPack("none", string.Empty, 1f, -1, 0, string.Empty, string.Empty);
 
 	/// <summary>包 id（表主键，小写下划线）。</summary>
 	public string Id { get; }
@@ -266,11 +266,21 @@ public sealed class CharacterVisualPack
 	/// <summary>染色（<c>#RRGGBB</c> / <c>#RRGGBBAA</c>；空 = 用配色档位默认色）。</summary>
 	public string ColorHex { get; }
 
+	/// <summary>动画片段映射（Excel VisualPacks.AnimClips 原样文本；空 = 按状态同名匹配）。</summary>
+	public string AnimClips { get; }
+
 	/// <summary>外观包的稳定哈希：写进 <c>ViewSlot.VisualKey</c>（0 预留给"无外观"，这里保证非 0）。</summary>
 	public int VisualKey { get; }
 
 	/// <summary>构造（全部字段来自数据表一行）。</summary>
-	public CharacterVisualPack(string id, string modelPath, float modelScale, int visualSlot, int palette, string colorHex)
+	/// <param name="id">包 id（表主键）。</param>
+	/// <param name="modelPath">模型/预制体路径。</param>
+	/// <param name="modelScale">模型缩放。</param>
+	/// <param name="visualSlot">表现层视图槽位号。</param>
+	/// <param name="palette">配色档位号。</param>
+	/// <param name="colorHex">染色色值。</param>
+	/// <param name="animClips">动画片段映射文本（空 = 按状态同名匹配）。</param>
+	public CharacterVisualPack(string id, string modelPath, float modelScale, int visualSlot, int palette, string colorHex, string animClips)
 	{
 		if (string.IsNullOrEmpty(id))
 		{
@@ -282,6 +292,7 @@ public sealed class CharacterVisualPack
 		VisualSlot = visualSlot;
 		Palette = palette;
 		ColorHex = colorHex ?? string.Empty;
+		AnimClips = animClips ?? string.Empty;
 		VisualKey = StableKeyOf(id);
 	}
 

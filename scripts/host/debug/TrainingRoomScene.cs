@@ -614,7 +614,7 @@ public partial class TrainingRoomScene : Node3D
 		}
 
 		content.Assemblies.RegisterVisualPack(
-			new CharacterVisualPack(DummyVisualPackId, string.Empty, 1f, 100, 0, DummyColorHex));
+			new CharacterVisualPack(DummyVisualPackId, string.Empty, 1f, 100, 0, DummyColorHex, string.Empty));
 		// 假人跟玩家共用同一套受击盒尺寸（同一行变体度量，不在这里另写数）。
 		content.Definitions.Register(new ActorDefinition(
 			DummyVariantId,
@@ -1043,8 +1043,8 @@ public partial class TrainingRoomScene : Node3D
 			int idle = animation.CountOf(ActorAnimState.Idle);
 			int run = animation.CountOf(ActorAnimState.Run);
 			int attack = animation.CountOf(ActorAnimState.Attack);
-			int hit = animation.CountOf(ActorAnimState.Hit);
-			int death = animation.CountOf(ActorAnimState.Death);
+			int hit = animation.CountOf(ActorAnimState.Hurt);
+			int death = animation.CountOf(ActorAnimState.Dead);
 			if (idle > _animProbeMaxIdle) { _animProbeMaxIdle = idle; }
 			if (run > _animProbeMaxRun) { _animProbeMaxRun = run; }
 			if (attack > _animProbeMaxAttack) { _animProbeMaxAttack = attack; }

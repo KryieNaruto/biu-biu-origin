@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v96  最后更新: 2026-12-01（**T76 近战判定改由武器阶段驱动（时序解耦）**：用户报「近战打不到人，boss 也打不到我」。根因是两个互不相关的时序被当成一件事——`SkillCastSystem` 在按下左键那一渲染帧置 `SkillState.MeleeCastPending`，`WeaponTriggerSystem` 要等前摇（大棒 0.35s）走完才进 `Active`；`MeleeArcSystem` 每个固定步看到「标志在、窗口没开」就按过期清掉，窗口真正打开时技能已在冷却不会重新置位 —— 前摇 > 0 的近战武器必然 0 次判定，玩家与怪物同一条路径所以双方都打不到。修法：删掉 `MeleeCastPending` 整个概念，判定只认 `Delivery==Melee && Phase==Active && !MeleeHitDone`（`MeleeHitDone` 由 `EnterActive` 每窗口清零），施放事件与判定彻底解耦。`--melee-probe` 实测修复前 `meleeSwings=0 meleeHits=0 ok=False`、修复后 `hpBefore=130.0 hpAfter=107.3 damage=22.7 meleeSwings=1 meleeHits=1 ok=True`；build 0/0、test 716/716、守卫 errors=0。）
+> 状态: v97  最后更新: 2026-12-01（**§55 动画系统（T78）**：预设 `VisualPacks.AnimClips`（`state=clip`）→ 六状态机（`Idle/Walk/Run/Attack/Hurt/Dead`）→ `ActorAnimationDirector` 按外观包解析真实片段并播放；删除硬编码片段名，循环策略与走/跑阈值全部数据/资源化；构建期校验「映射片段必须存在于 glb」。build 0/0、test 729/729、校验 6733 项、守卫 errors=0）
+> 上一版: v96  最后更新: 2026-12-01（**T76 近战判定改由武器阶段驱动（时序解耦）**：用户报「近战打不到人，boss 也打不到我」。根因是两个互不相关的时序被当成一件事——`SkillCastSystem` 在按下左键那一渲染帧置 `SkillState.MeleeCastPending`，`WeaponTriggerSystem` 要等前摇（大棒 0.35s）走完才进 `Active`；`MeleeArcSystem` 每个固定步看到「标志在、窗口没开」就按过期清掉，窗口真正打开时技能已在冷却不会重新置位 —— 前摇 > 0 的近战武器必然 0 次判定，玩家与怪物同一条路径所以双方都打不到。修法：删掉 `MeleeCastPending` 整个概念，判定只认 `Delivery==Melee && Phase==Active && !MeleeHitDone`（`MeleeHitDone` 由 `EnterActive` 每窗口清零），施放事件与判定彻底解耦。`--melee-probe` 实测修复前 `meleeSwings=0 meleeHits=0 ok=False`、修复后 `hpBefore=130.0 hpAfter=107.3 damage=22.7 meleeSwings=1 meleeHits=1 ok=True`；build 0/0、test 716/716、守卫 errors=0。）
 > 上一版: v95  最后更新: 2026-12-01（**一键交付脚本 `tools/publish_and_build.sh`**：任务合入 main 后一条命令完成「push main → Windows 检出 `pull --ff-only origin main` → Windows 侧 `dotnet build`」；预检（必须在 main、工作区干净、不落后 origin）不过就在触碰远端前退出；退出码 1 预检 / 2 推送 / 3 拉取 / 4 编译；成功末行固定 `[publish] ok commit=… windows=… build=ok`。已写入 `session-workflow` 与 `drive-task` 两个技能的交付步骤）
 > 上一版: v94  最后更新: 2026-12-01（**§55 动画状态机 T41（白模降级）**：核心是零 Godot 的 `ActorAnimationStateMachine`——按 `Velocity` / `WeaponState.Phase` / `IncomingDamage.FlashRemaining` / `DeathState.IsDead` 选出 Idle/Run/Attack/Hit/Death（优先级 Death>Hit>Attack>Run>Idle）；宿主 `ActorAnimationDirector` 每帧只对「有 `Health` 的活角色」求值（子弹/特效不再被误计为 Run/Attack），有 `AnimationPlayer` + 对应片段才播，无播放器一律静默降级。`--anim-probe` 实测 `idle=5 run=3 attack=3 hit=1 death=0 player=Attack ok=True`。build 0/0、test 710/710、守卫 errors=0）
 > 上一版: v93  最后更新: 2026-12-01（**§54.8 运行期接线 T74**：`combat.VisualPacks` 有了运行期读取方（`CombatVisualPackCatalog`），怪物按「定义 id → Objects → VisualPack」注册真实外观，武器按契约槽位把模型挂到角色右手（yaw −90°，位置按角色显示身高比例）；模型实例化改走 holder，**不再覆写 glb 根节点上的归一化缩放**；新增 `--model-probe`，实测 `actors=5 models=5 weaponViews=5 fallback=0 ok=True`，撤掉怪物注册 → `models=1` 红、撤掉武器注册 → `weaponViews=0` 红。
@@ -2657,6 +2658,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
 | 2026-12-01 | v96 | **T76 近战命中断链修复：判定改由 `WeaponState` 阶段驱动** | 用户报「当前的近战，似乎碰撞处理有问题。我打不到别人，boss 也达不到我」。① **复现**：`--melee-probe`（Q 切 `club_401` → 钉到敌人 1.5m 正前方 → 按住左键）在 main 上输出 `meleeSwings=0 meleeHits=0 swingSeen=True activeFrames=10`，敌人血量不变。② **根因**：判定触发依赖两个互不相关的时序——`SkillCastSystem` 在「按下左键那一渲染帧」置 `SkillState.MeleeCastPending=true`，而 `WeaponTriggerSystem` 要等前摇（大棒 `WindupTime=0.35s`）走完才进 `AttackPhase.Active`；`MeleeArcSystem` 每个固定步看到「标志在、阶段还不是 Active」就按过期清掉，0.35s 后窗口打开时技能已在冷却（`FireInterval`）不会重新置位 → **前摇 > 0 的近战武器永远 0 次判定**。玩家与怪物（`AiIntentSource` 同样按 `PrimaryAttack`）走完全相同的路径，所以双方都打不到人。③ **修法（系统层，不加标志）**：删除 `SkillState.MeleeCastPending` 整个概念（字段/写入/读取/过期清理/测试引用），`MeleeArcSystem` 攻击者查询收窄为 `WeaponState, Transform3, Team`，触发条件改为 `Delivery==Melee && Phase==Active && !MeleeHitDone`；`MeleeHitDone` 由 `WeaponTriggerSystem.EnterActive` 每个判定窗口清零，语义是「这个窗口还没结算过」——判定窗口本身就是系统状态，不需要额外的施放事件。④ **回归用例**：`EnteringActiveWindow_AlwaysSwingsOnce_EvenWithoutAnyCastEvent` 复现真实时序（Recovery 不命中 → 进入 Active 恰好命中一次且 `MeleeHitDone=true` → 同一窗口不重复）。**验证**：build 0/0、test **716/716**、守卫 errors=0；`--melee-probe` 修复后 `hpBefore=130.0 hpAfter=107.3 damage=22.7 meleeSwings=1 meleeHits=1 ok=True`。**如实登记**：怪物→玩家方向走同一系统、由探针的同一判据驱动，未单独加怪物攻击探针；`--melee-probe` 仍以玩家侧为验收对象。| `scripts/combat/MeleeArcSystem.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/actor/ActorComponents.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/host/CharacterSession.cs`、`tests/Combat/MeleeArcTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
+| 2026-12-01 | v97 | **T78 动画系统：预设 → 状态机 → 显示（六状态 + `AnimClips` 数据通路）** | 用户「需要的是预设→动画系统→显示 的这一套系统……抽象出 idle walk run attack hurt dead，给这些状态设置动画，状态机自行工作」。① 状态词汇表扩为六状态（`Idle/Walk/Run/Attack/Hurt/Dead`），优先级 `Dead>Hurt>Attack>Run>Walk>Idle`；走/跑阈值拆成 `AnimWalkSpeedThreshold`(0.05) / `AnimRunSpeedThreshold`(2.0)，都是 `.tres` 可覆盖的表现参数。② 新增零 Godot 的 `AnimationClipMap`：解析 `VisualPacks.AnimClips` 的 `state=clip` 文本，按「全等 / `\|clip` 后缀」在引擎片段列表里解析，空映射回退状态同名；循环策略 `Idle/Walk/Run` 循环、其余一次。③ 数据通路：`CharacterVisualPack` / `VisualPackSpec` 新增 `AnimClips`；`ActorViewStyle` 携带 `AnimationClipMap`；`ActorAnimationDirector` 删除硬编码片段名，按外观包解析并缓存（视图节点重建自动重解析），播放时写 `Animation.LoopMode`；新增 `CurrentClipOf/ResolvedStateCount/ResolvedEntityCount`。④ Excel：`combat.xlsx` 的 `vp_hero_humanoid` 与 `characters.xlsx` 5 个英雄变体包填 `idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death`（`Idle_Attack` 在 glb 里实际被截断为 `Idle_Atta`）。⑤ 校验器新增「映射片段必须真实存在于该 glb」检查（A/B：`Idle_Attack` → exit 1 并列出可用片段）。**验证**：校验 6733 项 exit 0、build 0/0、test 729/729（新增 19 例）、守卫 errors=0。**如实登记**：目前只有主角模型有骨骼动画，其余预设留空保持静态；端到端「片段真的在播」由 T79 的 `--anim-probe` 断言。 | `scripts/core/Animation/{ActorAnimationStateMachine,AnimationClipMap}.cs`、`scripts/data/{CharacterAssemblySpec,CharacterContentSet,CombatVisualPacks}.cs`、`scripts/host/{GameViewOptions,CharacterSession}.cs`、`scripts/host/view/{ActorViewDirector,ActorAnimationDirector}.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tools/data_pipeline/**`、`data/excel/*.xlsx`、`tests/**`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v95 | **一键交付脚本 `tools/publish_and_build.sh`（push → Windows 拉取 → 编译）** | 用户「写一个一键更新编译脚本，方便每次任务执行完后直接运行脚本，达成推送、Windows 拉取、编译，减少 token 消耗，写入 skill 工作流推送」。① 新增 `tools/publish_and_build.sh`（WSL bash）：预检当前分支必须是 `main`、工作区干净、`git fetch origin` 成功且 HEAD 不落后 `origin/main`（任一失败在动远端前 `exit 1`）；② `git push origin main`（无新提交则跳过，失败 `exit 2`）；③ Windows 检出用 `pull --ff-only origin main` 显式拉取（该检出的 main 没有 upstream，裸 `git pull` 会报「There is no tracking information」——本轮实测踩到），随后校验两端 HEAD 相等，失败 `exit 3`；④ 在 Windows 检出用 Windows 的 `dotnet.exe` 编译，输出过滤为 error/warning/Build 结果行，失败打印尾部 30 行并 `exit 4`；成功末行固定 `[publish] ok commit=<短 hash> windows=<短 hash> build=ok`。路径与 dotnet 位置可用环境变量 `REPO_ROOT` / `WIN_REPO` / `DOTNET` 覆盖。脚本内不含 `add/commit/rebase/reset/--force`。同步更新 `.claude/skills/session-workflow/SKILL.md`（人工核验交付、WSL 等价命令）与 `.claude/skills/drive-task/SKILL.md`（硬规则 7 与第 7 步），交付步骤改为一条命令；`AGENTS.md` §5 目录契约登记该脚本。**验证**：`bash -n` 通过；合并后由脚本自身完成本轮推送、Windows 拉取与编译，末行 `[publish] ok ...` | `tools/publish_and_build.sh`（新建）、`.claude/skills/session-workflow/SKILL.md`、`.claude/skills/drive-task/SKILL.md`、`AGENTS.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-01 | v94 | **T41 动画状态机（白模降级：状态机是核心，动画只是校验单元）** | ① 新增零 Godot 的 `Game.Core.Animation.ActorAnimationStateMachine`：`Evaluate(isMoving, isDead, hasHitFlash, isAttacking)` 按 **Death > Hit > Attack > Run > Idle** 选状态；攻击窗口直接读 `WeaponState.Phase != Idle`，时长由 T39 三段数据决定，不新增参数。② 新增 `ActorAnimationDirector`（`scripts/host/view/`）：每帧遍历带 `View` 的实体，**只对带 `Health` 的活角色**建状态机（子弹/命中特效也有 `View+Velocity`，不过滤会把飞行子弹误判成 Run，属「假通过」）；有 `AnimationPlayer` 且含对应片段才 `Play`，找不到播放器/片段一律静默降级（当前全白模，这是常态路径）。③ 新增 headless `--anim-probe`：强制瞄准最近敌人开火，读回各状态计数与玩家状态名，实测 `idle=5 run=3 attack=3 hit=1 death=0 player=Attack ok=True`（exit 0）。**验证**：build 0/0、test **710/710**（新增 7 例）、守卫 errors=0（50 条既有 GS005 warning）。**如实登记**：当前仓库没有任何 `AnimationPlayer`/`AnimClip` 数据，`ClipPlayCount` 恒为 0；接入模型后只需给视图挂播放器并命名片段（idle/run/attack/hit/death），代码不改。 | `scripts/core/Animation/ActorAnimationStateMachine.cs`、`scripts/host/view/ActorAnimationDirector.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Animation/ActorAnimationStateMachineTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v93 | **T74 运行期接线：怪物/武器渲染真实模型 + `--model-probe`** | 用户「先将人物 怪物 武器全部跑通」。侦察结论：combat 侧 20 个 `VisualPacks` 此前**没有任何运行期读取方**，怪物外观写死箭头白模，武器只有占位箭头。本轮：① 新增 `CombatVisualPackCatalog`（`scripts/data/`，零 Godot）：从 `data/generated/combat.json` 的 `VisualPacks` 解析 Id→ModelPath/Scale，缺列/空 Id/重复 Id/非正 Scale 一律抛中文 `ContentLoadException`；`CharacterContentSet.BuildFromGenerated` 顺带构建并暴露 `CombatVisualPacks`。② 怪物：`BuildCombatViewStyle` 按「定义 id → `ContentIndex.ObjectSlotOf` → `ObjectArchetype.VisualPackId` → 目录」注册外观，没有模型才回退箭头白模。③ 武器：`RegisterWeaponStyles` 按武器契约槽位注册，`ActorViewDirector` 在角色视图根下挂 `WeaponModel`（位置按角色显示身高的 0.28/0.55/0.15 比例，yaw −90° 把源资产枪口 +X 转到游戏前向 +Z）；有真实武器模型时不再叠画占位箭头。④ **修归一化被擦掉**：`TryInstantiateModel` 改为 holder 包壳，缩放落 holder、**不写 glb 实例根的 Scale**（T72 把缩放烘在 `NormalizedRoot` 上）；模型视图的 root 保持单位缩放。⑤ `--model-probe`（灰盒）：等 30 帧后读回模型数/武器模型数/回退数，判据 `models ≥ actors && weaponViews > 0 && fallback == 0`。**验证**：build 0/0、test **710/710**（新增 4 例）、守卫 errors=0；`[ModelProbe] actors=5 models=5 weaponViews=5 fallback=0 ok=True`。**A/B 反证**：强制怪物回退白模 → `models=1 ok=False`；注释掉武器注册 → `weaponViews=0 ok=False`。 | `scripts/data/CombatVisualPacks.cs`（新建）、`scripts/data/CharacterContentSet.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Content/Data/CombatVisualPackCatalogTests.cs`（新建）、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -8423,50 +8425,75 @@ models >= actors（玩家 + 敌方角色数） && weaponViews > 0 && fallback ==
 - 人物/怪物/武器都**不播动画**（人物 glb 自带 18 条 clip，`AnimationPlayer` 未接，归 T41）。
 - 投射物仍为白模（本阶段只要求人物/怪物/武器）。
 
-## 55. 动画状态机：白模降级（2026-12-01 落地，T41）
+## 55. 动画系统：预设 → 状态机 → 显示（2026-12-01 落地，T41 + T78）
 
-> 延续 T40 的口径：**状态机是核心，动画只是校验单元**。本节的交付物不是「播一个攻击动作」，
-> 而是「从运行期组件选出该演哪一段」这件事本身，以及能读回状态名的探针。
+> 口径：**系统是核心，某个具体动画只是校验单元**。三件事分开：
+> ① 预设（Excel 一格文本）声明「哪个状态演哪段」；② 状态机把运行期组件压成六个规范状态；
+> ③ 显示层把状态解析成引擎里真实存在的片段并播放。任何一层坏了，单测 / 校验器 / 探针能单独指认。
 
-### 55.1 状态选择（纯逻辑，零 Godot）
+### 55.1 状态词汇表（纯逻辑，零 Godot）
 
-`Game.Core.Animation.ActorAnimationStateMachine.Evaluate(bool isMoving, bool isDead, bool hasHitFlash, bool isAttacking)`：
+`Game.Core.Animation.ActorAnimState`：`Idle / Walk / Run / Attack / Hurt / Dead`。
+数据表用同名小写键 `idle/walk/run/attack/hurt/dead` 指代（`AnimationClipMap.DefaultNameOf`）。
+
+`ActorAnimationStateMachine.Evaluate(isWalking, isRunning, isDead, isHurt, isAttacking)`：
 
 | 优先级 | 状态 | 输入来源（表现层只读） |
 |---|---|---|
-| 1 | `Death` | `DeathState.IsDead` |
-| 2 | `Hit` | `IncomingDamage.FlashRemaining > 0` |
+| 1 | `Dead` | `DeathState.IsDead` |
+| 2 | `Hurt` | `IncomingDamage.FlashRemaining > 0` |
 | 3 | `Attack` | `WeaponState.Phase != AttackPhase.Idle`（时长天然由 T39 三段数据决定） |
-| 4 | `Run` | `Velocity.Linear` 长度 > `GameViewOptions.AnimRunSpeedThreshold` |
-| 5 | `Idle` | 以上都不满足 |
+| 4 | `Run` | `Velocity.Linear` 长度² > `AnimRunSpeedThreshold`² |
+| 5 | `Walk` | `Velocity.Linear` 长度² > `AnimWalkSpeedThreshold`² |
+| 6 | `Idle` | 以上都不满足 |
 
-- 优先级理由：死亡必须被看见；受击打断攻击；攻击优先于跑动。
-- **没有计时器、没有数值常量**：攻击窗口来自武器阶段，移动阈值来自 `.tres`。
+- 走/跑两个阈值都是表现参数（`GameViewOptions`，`.tres` 可覆盖）；状态机自己不存速度、不存计时器。
+- 优先级理由同 T41：死亡必须被看见；受击打断攻击；攻击优先于跑动。
 
-### 55.2 表现层：`ActorAnimationDirector`
+### 55.2 预设：`VisualPacks.AnimClips`（唯一配置入口）
 
-- 每帧遍历带 `View` 的实体，**只对带 `Health` 的活角色**建状态机。
-  子弹/命中特效也带 `View + Velocity`，不过滤会被误判成 `Run`/`Attack` —— 探针会「假通过」
-  （本任务实测踩过：`run>0` 一度来自飞行中的子弹）。
-- 有 `AnimationPlayer` 且含片段（`idle/run/attack/hit/death`）才 `Play`；
-  找不到播放器或片段**静默返回**。T73 已接入归一化模型，但视图层尚未挂 `AnimationPlayer`；无播放器/无片段时这条降级路径就是常态。
-- 诊断量：`CountOf(state)` / `StateOf(entity)` / `LastEvaluatedCount` / `ClipPlayCount`。
-
-### 55.3 `--anim-probe`
-
-灰盒场景下强制瞄准最近敌人开火 2 秒，逐帧取各状态计数最大值与玩家当前状态名：
+一格文本，`state=clip` 逗号分隔，例如主角：
 
 ```text
-[AnimProbe] target=1 distance=5.00
-[AnimProbe] idle=5 run=3 attack=3 hit=1 death=0 player=Attack ok=True
+idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death
 ```
 
-判据 `ok = run>0 && attack>0 && hit>0`：分别证明「怪物在追击」「有人处于攻击窗口」「命中闪白在生效」。
-`death` 只打印不设门槛（2 秒内未必击杀），死亡优先级由 7 个单测钉住。
+- **空 = 按状态同名匹配**（`idle`/`walk`/…），不报错：没配置不等于配置错误。
+- **片段名可只写骨骼前缀后的尾巴**：glTF 导出的名字常是 `CharacterArmature|…|Idle`，
+  且会被导出器截断到 63 字符（`Idle_Attack` 在 glb 里实际叫 `Idle_Atta`）。
+  运行期按「全等 或 以 `|clip` 结尾」匹配，数据里不写那串前缀。
+- **构建期校验**（`validate_content_xlsx.py`）：状态键合法且不重复；片段名必须真实存在于该 glb，
+  报错时列出该模型去前缀后的可用片段名。这是唯一能在构建期抓到「片段拼错 → 运行期静默不播」的地方。
+- **数据通路**：`combat.xlsx` / `characters.xlsx` 的 `VisualPacks` → 生成物 JSON →
+  `VisualPackSpec.AnimClips` / `CharacterVisualPack.AnimClips` → `ActorViewStyle.Clips`（`AnimationClipMap`）
+  → `ActorAnimationDirector`。
 
-### 55.4 已知边界（如实登记）
+### 55.3 显示：`ActorAnimationDirector`
 
-- 视图层没有挂 `AnimationPlayer`（人物 glb 自带 18 条 clip，但尚未接线），`ClipPlayCount` 恒为 0；
-  接线只需给视图节点挂播放器并命名片段（idle/run/attack/hit/death），C# 不改。
+- 每帧只对带 `Health` 的活角色求值（子弹/特效也带 `View+Velocity`，不过滤会被误判成 `Run`）；
+- 按实体缓存「视图根节点 → 播放器 → 每个状态解析出的片段」；换外观导致节点重建时自动重新解析；
+- **循环策略**：`Idle/Walk/Run` 循环，`Attack/Hurt/Dead` 一次性；播放时写 `Animation.LoopMode`；
+- **静默降级**：没有播放器 / 映射缺失 / 模型没有该片段 → 什么都不做，不刷日志；
+- 诊断量：`CountOf` / `StateOf` / `CurrentClipOf` / `ResolvedStateCount` / `ResolvedEntityCount` / `ClipPlayCount`。
+  它们让「状态真的在变」「映射真的解析到」「片段真的被播了」三件事分别可被探针断言。
+
+### 55.4 新增一个带动画的预设要改哪几处（≤2）
+
+1. 把模型放进 `素材/`，跑 `tools/art/normalize_models.py` 生成 `assets/models/<key>.glb`（模型已存在则跳过）；
+2. 在 `VisualPacks` 该行填 `ModelPath` 与该模型的 `AnimClips` 一格（空 = 按状态同名匹配）。
+
+C# 0 行改动。怪物/武器当前资产没有骨骼动画，所以它们的 `AnimClips` 留空、保持静态模型；
+以后换带动画资产时只填这一格即可接入同一套系统。
+
+### 55.5 验证
+
+- 单测：六状态优先级 / 走跑分档 / 映射解析（全等、后缀、缺失、非法项）/ 循环策略 / 外观包与 catalog 读取；
+- 构建期：`validate_content_xlsx.py` 的片段存在性检查（A/B：把 `Idle_Atta` 写成 `Idle_Attack` → exit 1）；
+- `--anim-probe`（T79）：除状态计数外，还断言「引擎片段真的被播」——状态变了但片段没播会判红。
+
+### 55.6 已知边界（如实登记）
+
+- 只有主角 `hero_humanoid.glb` 带骨骼动画；哥布林/食人魔/史莱姆/武器的资产无骨骼、无动画。
+- 没有动画混合/过渡：切状态直接 `Play` 新片段（过渡曲线待后续）。
 - 状态机按实体键控，实体回收后每帧清理；它不是 ECS 系统，**不写任何组件**（J4 单向）。
-- 攻击状态读的是武器阶段，不区分「挥击/蓄力」；要做更细的演出需要数据提供动作分类。
+- 攻击状态读武器阶段，不区分挥击/蓄力；更细的演出需要数据提供动作分类。

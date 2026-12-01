@@ -23,7 +23,7 @@ public sealed class CombatVisualPackCatalogTests
 	public void FromSheet_ParsesModelAndScale()
 	{
 		GeneratedContentSheet sheet = Sheet(
-			Row(VisualPackColumns, "vp_a", "res://assets/models/a.glb", 1.0f, "", "", ""),
+			Row(VisualPackColumns, "vp_a", "res://assets/models/a.glb", 1.0f, "", "idle=Idle,run=Run", ""),
 			Row(VisualPackColumns, "vp_none", "", 1.0f, "", "", ""));
 
 		CombatVisualPackCatalog catalog = CombatVisualPackCatalog.FromSheet(sheet);
@@ -38,7 +38,40 @@ public sealed class CombatVisualPackCatalogTests
 		Assert.AreEqual(string.Empty, none.ModelPath);
 		Assert.AreEqual(1.0f, none.Scale);
 
+		Assert.AreEqual("idle=Idle,run=Run", withModel.AnimClips);
+		Assert.AreEqual(string.Empty, none.AnimClips);
+
 		Assert.IsFalse(catalog.TryGet("missing", out _));
+	}
+
+	[TestMethod]
+	public void FromSheet_ParsesAnimClipsColumn()
+	{
+		GeneratedContentSheet sheet = Sheet(
+			Row(VisualPackColumns, "vp_anim", "", 1.0f, "", "idle=Idle,attack=Idle_Atta", ""));
+
+		CombatVisualPackCatalog catalog = CombatVisualPackCatalog.FromSheet(sheet);
+
+		Assert.IsTrue(catalog.TryGet("vp_anim", out VisualPackSpec spec));
+		Assert.AreEqual("idle=Idle,attack=Idle_Atta", spec.AnimClips);
+	}
+
+	[TestMethod]
+	public void FromSheet_MissingAnimClipsColumn_UsesEmpty()
+	{
+		string[] columns = { "Id", "ModelPath", "Scale" };
+		var sheet = new GeneratedContentSheet(
+			"VisualPacks",
+			columns,
+			new List<GeneratedContentRow>
+			{
+				Row(columns, "vp_old", "", 1.0f),
+			});
+
+		CombatVisualPackCatalog catalog = CombatVisualPackCatalog.FromSheet(sheet);
+
+		Assert.IsTrue(catalog.TryGet("vp_old", out VisualPackSpec spec));
+		Assert.AreEqual(string.Empty, spec.AnimClips);
 	}
 
 	[TestMethod]

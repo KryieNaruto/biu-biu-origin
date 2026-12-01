@@ -5,6 +5,7 @@ using Game.Combat;
 using Game.Combat.Factory;
 using Game.Core;
 using Game.Core.Actors;
+using Game.Core.Animation;
 using Game.Core.Content;
 using Game.Core.Ecs;
 using Game.Core.Feedback;
@@ -883,7 +884,7 @@ public sealed class CharacterSession : IDisposable
 		_viewDirector = new ActorViewDirector(views, _viewOptions);
 		// 动画导演与外观导演同源：同一个视图池、同一份表现参数。它只维护「状态」，
 		// 白模阶段没有任何 AnimationPlayer，片段播放是静默空操作（有片段才播，见 T41）。
-		_animationDirector = new ActorAnimationDirector(views, _viewOptions);
+		_animationDirector = new ActorAnimationDirector(views, _viewOptions, _viewDirector);
 		// 装配系统写进 ViewAppearance.VisualSlotIndex 的是定义槽位号，注册键必须同源，否则样式永远匹配不上。
 		_viewDirector.Register(_assembly.DefinitionSlot, BuildViewStyle(_assembly.Visual));
 		// 子弹占位外观：技能直接生成的抛射物用这个保留槽位，缺了它子弹会回退默认白模。
@@ -1692,7 +1693,8 @@ public sealed class CharacterSession : IDisposable
 			0f, // arch-ok: 体型高度覆盖哨兵（0 = 不覆盖），非玩法数值
 			color,
 			hasColor,
-			1f); // arch-ok: 体型缩放单位值，非玩法数值
+			1f, // arch-ok: 体型缩放单位值，非玩法数值
+			AnimationClipMap.Parse(visual.AnimClips));
 	}
 
 	/// <summary>
@@ -1713,7 +1715,8 @@ public sealed class CharacterSession : IDisposable
 			bodyHeightOverride: _viewOptions.ProjectileArrowHeight,
 			color: _viewOptions.ProjectileArrowColor,
 			hasColor: true,
-			bodyScale: 1f));
+			bodyScale: 1f,
+			clips: AnimationClipMap.Empty));
 	}
 
 	/// <summary>
@@ -1761,11 +1764,11 @@ public sealed class CharacterSession : IDisposable
 			{
 				return new ActorViewStyle(
 					visualSlot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow,
-					0f, 0f, default, false, 1f);
+					0f, 0f, default, false, 1f, AnimationClipMap.Parse(spec.AnimClips));
 			}
 		}
 		return new ActorViewStyle(
-			visualSlot, null, 1f, ActorBodyShape.Arrow, 0f, 0f, default, false, 1f);
+			visualSlot, null, 1f, ActorBodyShape.Arrow, 0f, 0f, default, false, 1f, AnimationClipMap.Empty);
 	}
 
 	/// <summary>给每把武器注册外观：键 = 武器契约槽位号（与 <c>WeaponState.ContractSlot</c> 同源）。</summary>
@@ -1797,7 +1800,8 @@ public sealed class CharacterSession : IDisposable
 				continue;
 			}
 			_viewDirector.RegisterWeaponStyle(slot, new ActorViewStyle(
-				slot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow, 0f, 0f, default, false, 1f));
+				slot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow, 0f, 0f, default, false, 1f,
+				AnimationClipMap.Parse(spec.AnimClips)));
 		}
 	}
 
