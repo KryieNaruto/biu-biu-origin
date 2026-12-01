@@ -204,7 +204,7 @@ public sealed class ContentSet
 }
 
 /// <summary>
-/// <b>内容装配器</b>：把 <c>combat.xlsx</c> 的 Tags / Objects / Weapons / Projectiles / StatPacks
+/// <b>内容装配器</b>：把 <c>combat.xlsx</c> 的 Tags / Objects / Weapons / Projectiles / Effects / StatPacks
 /// 绑定成运行期的 <see cref="ContentRules"/> + <see cref="ContentIndex"/> 一组对象。
 /// <para>
 /// <b>两阶段绑定（为什么必须分两步）</b>：
@@ -286,6 +286,12 @@ public sealed class ContentBinder
         "MaxChainDepth", "Recipe",
     };
 
+    /// <summary>Effects 表必需列（命中特效：存活时长 / 顿帧 / 震屏全部来自表）。</summary>
+    private static readonly string[] EffectColumns =
+    {
+        "Id", "ObjectId", "Lifetime", "HitStopMs", "ShakeIntensity",
+    };
+
     /// <summary>StatPacks 表必需列。</summary>
     private static readonly string[] StatPackColumns = { "PackId", "Layer", "StatId", "Value" };
 
@@ -336,15 +342,22 @@ public sealed class ContentBinder
     private readonly Dictionary<string, int> _objectSlotById = new Dictionary<string, int>(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _weaponSlotById = new Dictionary<string, int>(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _projectileSlotById = new Dictionary<string, int>(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _effectSlotById = new Dictionary<string, int>(StringComparer.Ordinal);
 
     // 槽位号 → 表内行（第一阶段结果；第二阶段按下标遍历，不再查字典）
     private readonly List<ContentRow> _objectRows = new List<ContentRow>();
     private readonly List<ContentRow> _weaponRows = new List<ContentRow>();
     private readonly List<ContentRow> _projectileRows = new List<ContentRow>();
+    private readonly List<ContentRow> _effectRows = new List<ContentRow>();
 
     // 已绑定的契约定（物件要挂它们）
     private readonly Dictionary<string, WeaponContract> _weaponsByDefId = new Dictionary<string, WeaponContract>(StringComparer.Ordinal);
     private readonly Dictionary<string, ProjectileContract> _projectilesByDefId = new Dictionary<string, ProjectileContract>(StringComparer.Ordinal);
+    private readonly Dictionary<string, EffectContract> _effectsByDefId = new Dictionary<string, EffectContract>(StringComparer.Ordinal);
+
+    // 本次绑定是否提供了 Effects 表。与 packages: null 同类：只关心物件/武器规则的测试不消费该表，
+    // 此时 Weapons.ImpactEffect 一律取 default（跳过外键解析）；生产路径必须传表。
+    private bool _hasEffectsTable;
 
     // 物件槽位 → 熔炉候选权重（来自 Objects.ClusterWeight 列；列缺失时全部为 ClusterWeightDefault）
     private float[] _clusterWeightBySlot = Array.Empty<float>();
@@ -492,14 +505,15 @@ public sealed class ContentBinder
         ContentTable weapons,
         ContentTable projectiles,
         ContentTable? statPacks = null,
-        IStatPackageRepository? packages = null)
+        IStatPackageRepository? packages = null,
+        ContentTable? effects = null)
     {
         ContentRules rules = LoadRules(tags);
         var binder = new ContentBinder(rules, packages);
         binder.LoadTagMasks(tags);
         binder.LoadTagGroups(tags);
         StatPackageRepository? packs = statPacks is null ? null : binder.BindStatPacks(statPacks);
-        return binder.BindAll(objects, weapons, projectiles, packs);
+        return binder.BindAll(objects, weapons, projectiles, packs, effects);
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -618,6 +632,29 @@ public sealed class ContentBinder
             _projectileRows.Add(row);
         }
         return _projectileSlotById;
+    }
+
+    /// <summary>建立 Effects 表的 id 索引；重复 id 抛中文异常。</summary>
+    public IReadOnlyDictionary<string, int> IndexEffects(ContentTable effects)
+    {
+        EnsureColumns(effects, EffectColumns);
+        _hasEffectsTable = true;
+        _effectRows.Clear();
+        _effectSlotById.Clear();
+        for (int i = 0; i < effects.Rows.Count; i++)
+        {
+            ContentRow row = effects.Rows[i];
+            string id = Required(row, "Id");
+            if (_effectSlotById.TryGetValue(id, out int existing))
+            {
+                throw new ContentException(string.Concat(
+                    row.WhereOf("Id"), "：Effects 表 id '", id, "' 重复（第 ",
+                    _effectRows[existing].RowNumber.ToString(CultureInfo.InvariantCulture), " 行已有同名特效）。"));
+            }
+            _effectSlotById.Add(id, i);
+            _effectRows.Add(row);
+        }
+        return _effectSlotById;
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -853,7 +890,13 @@ public sealed class ContentBinder
             knockback: Rule(row, "Knockback"),
             pierce: Rule(row, "Pierce"),
             recoil: Rule(row, "Recoil"),
-            chargeTime: Rule(row, "ChargeTime"));
+            chargeTime: Rule(row, "ChargeTime"),
+            // 命中特效是可选列（老表没有它）：缺列 → Empty，不报错；有值就必须指向 Effects.Id。
+            //
+            // 未传 Effects 表的绑定（与 packages: null 同类的「本次绑定不消费该表」约定，
+            // 历史单测只关心物件/武器规则）直接取 default，不解析外键；
+            // 生产路径（CombatContentTable / 真 xlsx 绑定）必须传表，数据完整性由校验器 + 生产绑定用例钉住。
+            impactEffect: _hasEffectsTable ? ResolveRef(row, "ImpactEffect", RefDomain.Effects) : default(ContentRef));
     }
 
     /// <summary>绑定 Projectiles 表的一行。</summary>
@@ -895,22 +938,66 @@ public sealed class ContentBinder
             homingTurn: Rule(row, "HomingTurn"));
     }
 
+    /// <summary>绑定 Effects 表的一行（ObjectId → Objects.Id；三个表现数值直接来自表）。</summary>
+    public EffectContract BindEffect(ContentRow row)
+    {
+        if (row is null)
+        {
+            throw new ArgumentNullException(nameof(row));
+        }
+        EnsureIndexed(_objectSlotById, "Objects");
+
+        string id = Required(row, "Id");
+        int slot = SlotIn(_effectRows, row, "Effects");
+
+        // 外键：ObjectId 必须存在于 Objects.Id（校验器以外再查一次，避免静态丢掉一条特效）。
+        string objectId = Required(row, "ObjectId");
+        ObjectSlotOf(row, "ObjectId");
+
+        return new EffectContract(
+            id: slot,
+            defId: id,
+            // 与 ContentRef / ObjectArchetype.IdHash 同一个稳定哈希：运行期用 ObjectSlotOfHash 翻回物件槽位。
+            objectDefId: ContentHash.Fnv1a32(objectId),
+            lifetimeSeconds: ParseFloatCell(row, "Lifetime"),
+            hitStopMs: ParseFloatCell(row, "HitStopMs"),
+            shakeIntensity: ParseFloatCell(row, "ShakeIntensity"));
+    }
+
     // ─────────────────────────────────────────────────────────────
     // 全量装配
     // ─────────────────────────────────────────────────────────────
 
     /// <summary>两阶段绑定全部三张表，返回内容集。</summary>
-    public ContentSet BindAll(ContentTable objects, ContentTable weapons, ContentTable projectiles, StatPackageRepository? packs = null)
+    public ContentSet BindAll(
+        ContentTable objects,
+        ContentTable weapons,
+        ContentTable projectiles,
+        StatPackageRepository? packs = null,
+        ContentTable? effects = null)
     {
         // 阶段一：建索引（后面所有外键都靠它）
         IndexObjects(objects);
         IndexWeapons(weapons);
         IndexProjectiles(projectiles);
+        _hasEffectsTable = effects is not null;
+        if (effects is not null)
+        {
+            IndexEffects(effects);
+        }
+        else
+        {
+            // 没有 Effects 表 = 这张表不被本次绑定消费（老调用方 / 纯绑定单测）。
+            // 此时 Weapons.ImpactEffect 一律取 default，不解析外键（见 BindWeapon 的说明）。
+            _effectRows.Clear();
+            _effectSlotById.Clear();
+        }
 
         // 阶段二 A：先绑子表（物件要挂它们）。
         // 契约的槽位号按"子表行序"，与物件槽位号是两套编号，互不影响。
         _weaponsByDefId.Clear();
         _projectilesByDefId.Clear();
+        _effectsByDefId.Clear();
         for (int i = 0; i < _weaponRows.Count; i++)
         {
             WeaponContract weapon = BindWeapon(_weaponRows[i]);
@@ -925,6 +1012,14 @@ public sealed class ContentBinder
             if (!_projectilesByDefId.TryAdd(projectile.DefId, projectile))
             {
                 throw new ContentException(string.Concat("Projectiles 表：子弹 '", projectile.DefId, "' 绑定两次（索引与行不一致）。"));
+            }
+        }
+        for (int i = 0; i < _effectRows.Count; i++)
+        {
+            EffectContract effect = BindEffect(_effectRows[i]);
+            if (!_effectsByDefId.TryAdd(effect.DefId, effect))
+            {
+                throw new ContentException(string.Concat("Effects 表：命中特效 '", effect.DefId, "' 绑定两次（索引与行不一致）。"));
             }
         }
 
@@ -1017,6 +1112,12 @@ public sealed class ContentBinder
             {
                 index.RegisterProjectile(projectile);
             }
+        }
+        // 命中特效没有「挂在物件上」的自动注册路径，按表内行序全部登记一次即可。
+        for (int i = 0; i < _effectRows.Count; i++)
+        {
+            EffectContract effect = _effectsByDefId[Required(_effectRows[i], "Id")];
+            index.RegisterEffect(effect);
         }
 
         (List<ClusterCandidates> clusters, ClusterCandidates?[] bySlot) = BuildClusters(archetypes, index);
@@ -1399,6 +1500,7 @@ public sealed class ContentBinder
         Objects,
         Weapons,
         Projectiles,
+        Effects,
     }
 
     private int ObjectSlotOf(ContentRow row, string column)
@@ -1446,9 +1548,16 @@ public sealed class ContentBinder
             case RefDomain.Weapons:
                 found = _weaponSlotById.ContainsKey(text);
                 break;
-            default:
+            case RefDomain.Projectiles:
                 found = _projectileSlotById.ContainsKey(text);
                 break;
+            case RefDomain.Effects:
+                found = _effectSlotById.ContainsKey(text);
+                break;
+            default:
+                // 新加引用域却没在这里实现 = 编译期抓不到的静默失效，宁可当场炸（规则14）。
+                throw new ContentException(string.Concat(
+                    row.WhereOf(column), "：未知的引用域 ", domain.ToString(), "（ContentBinder.ResolveRef 未实现）。"));
         }
 
         if (!found)
@@ -1462,7 +1571,9 @@ public sealed class ContentBinder
     {
         RefDomain.Objects => "Objects",
         RefDomain.Weapons => "Weapons",
-        _ => "Projectiles",
+        RefDomain.Projectiles => "Projectiles",
+        RefDomain.Effects => "Effects",
+        _ => throw new ArgumentOutOfRangeException(nameof(domain), domain, "未知的引用域。"),
     };
 
     private static ContentException MissingForeignKey(ContentRow row, string column, string target, string targetTable, string targetColumn) =>

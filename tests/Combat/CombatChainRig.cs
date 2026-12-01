@@ -8,6 +8,7 @@ using Game.Core;
 using Game.Core.Actors;
 using Game.Core.Content;
 using Game.Core.Ecs;
+using Game.Core.Events;
 using Game.Core.Handles;
 using Game.Core.Skills;
 using Game.Data;
@@ -41,6 +42,9 @@ public class CombatChainRig : IDisposable
     public readonly DamageResolutionSystem Damage;
     public readonly SystemPipeline Pipeline;
     public readonly NullCommandSink Commands = new NullCommandSink();
+
+    /// <summary>结算事件记账（命中载荷断言用：EffectSlot / HitStopMs / ShakeIntensity）。</summary>
+    public readonly RecordingDamageSink DamageEvents = new RecordingDamageSink();
     public readonly SkillLoadoutRegistry Registry;
     public readonly IWeaponContractSource Contracts;
     public readonly AiIntentSource Ai;
@@ -70,7 +74,7 @@ public class CombatChainRig : IDisposable
         CastJob = new SkillCastSystem(Registry, new TestSkillContext(World, Commands));
         Motion = CapabilityTestKit.NewMotionSystem(World);
         Detection = new HitDetectionSystem(Hits);
-        Damage = new DamageResolutionSystem(Hits, new NullEventSink(), new MapStatReader(Views));
+        Damage = new DamageResolutionSystem(Hits, DamageEvents, new MapStatReader(Views));
 
         Pipeline = new SystemPipeline(World);
         Pipeline.Add(Intents, 0);
@@ -456,7 +460,8 @@ internal sealed class RigWeaponStatsSource : IWeaponStatsSource
 /// <summary>事件出口的空实现：本文件关心结算后的血量，不关心事件派发。</summary>
 internal sealed class NullEventSink : HostEventSink
 {
-    public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type)
+    public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
+        int effectSlot, float hitStopMs, float shakeIntensity)
     {
     }
 
@@ -478,6 +483,74 @@ internal sealed class NullEventSink : HostEventSink
 
     public void RaiseEntityDestroyed(ActorHandle entity)
     {
+    }
+}
+
+/// <summary>
+/// 记录型事件出口：把每条「伤害已结算」的命中载荷原样存下来，供 T48 断言
+/// <c>EffectSlot / HitStopMs / ShakeIntensity</c> 是否真的从武器契约快照传到了事件层。
+/// </summary>
+public sealed class RecordingDamageSink : HostEventSink
+{
+    /// <summary>记账容量：构造期一次性预分配，满了就停止记录（测试记账上限，不是产品行为）。</summary>
+    private const int Capacity = 1024; // arch-ok: 测试记账户容量，不是玩法数值
+
+    /// <summary>每条伤害事件的载荷（按发生顺序）。</summary>
+    public readonly DamageLog DamageApplied = new DamageLog(Capacity);
+
+    public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
+        int effectSlot, float hitStopMs, float shakeIntensity) =>
+        DamageApplied.Append(new DamageApplied(source, target, amount, isCrit, type, default, 0L,
+            effectSlot, hitStopMs, shakeIntensity));
+
+    public void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type)
+    {
+    }
+
+    public void RaiseActorKilled(ActorHandle victim, ActorHandle killer, DamageType type)
+    {
+    }
+
+    public void RaiseActorAttacked(ActorHandle source, SkillSlot slot)
+    {
+    }
+
+    public void RaiseLifetimeExpired(ActorHandle entity)
+    {
+    }
+
+    public void RaiseEntityDestroyed(ActorHandle entity)
+    {
+    }
+}
+
+/// <summary>
+/// 固定容量伤害日志：构造期一次性预分配，满额后停止记录。
+/// <para>
+/// <b>为什么不是 <see cref="List{T}"/>（真事故）</b>：零分配用例在稳态窗口里量
+/// <c>GC.GetAllocatedBytesForCurrentThread()</c>，List 的倍增扩容会在这 64 帧里持续分配
+/// （实测 14360 B），把「运行期零分配」误报成红。这里的容量上限是**测试记账**的上限，
+/// 不是产品行为 —— 产品里没有这条日志。
+/// </para>
+/// <para>索引语义与 List 一致：<c>[0]</c> 永远是第一条，<c>Count</c> 是已记录条数。</para>
+/// </summary>
+public sealed class DamageLog
+{
+    private readonly DamageApplied[] _items;
+    private int _count;
+
+    public DamageLog(int capacity) => _items = new DamageApplied[capacity];
+
+    public int Count => _count;
+
+    public DamageApplied this[int index] => _items[index];
+
+    public void Append(in DamageApplied item)
+    {
+        if (_count < _items.Length)
+        {
+            _items[_count++] = item;
+        }
     }
 }
 

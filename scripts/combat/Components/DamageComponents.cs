@@ -1,4 +1,5 @@
 using Game.Core;
+using Game.Core.Content;
 using Game.Core.Ecs;
 
 namespace Game.Combat;
@@ -57,6 +58,25 @@ public struct DamageProfile
 
     /// <summary>命中时的击退力度（米；0 = 不击退，由受击方按抗性换算，见 <see cref="IncomingDamage"/>）。</summary>
     public float Knockback;
+
+    // ★ 命中表现三件套（T48）：来源是武器契约的 ImpactEffect 指向的 Effects 行。
+    //   开火时快照、随弹飞行、命中时结算 —— 命中阶段**不重新查表**。
+    //   这与 Amount/Critical 的快照理由相同：开火到命中之间射手可能换武器/换 Buff，
+    //   已飞出去的子弹必须按开火那一刻的规则播放命中表现（回放与确定性都依赖这一点）。
+
+    /// <summary>
+    /// 命中特效在 <see cref="ContentIndex"/> 特效表里的槽位号；
+    /// <see cref="ContentIndex.NoneSlot"/> = 这发子弹不播命中特效。
+    /// <para><b>不能用 0 表示「无」</b>：0 是特效表里合法的第一个槽位（规则5 §3.4.2）。</para>
+    /// <para><b>所有写入点必须显式赋值</b>：结构体 <c>default</c> 的 0 是一个合法槽位，不能当「无」用。</para>
+    /// </summary>
+    public int EffectSlot;
+
+    /// <summary>命中顿帧时长（毫秒；0 = 不顿帧）。来自 ImpactEffect 指向的 Effects 行，开火时快照。</summary>
+    public float HitStopMs;
+
+    /// <summary>命中震屏强度（0 = 不震屏）。来自 ImpactEffect 指向的 Effects 行，开火时快照。</summary>
+    public float ShakeIntensity;
 
     /// <summary>
     /// 「非武器产出」哨兵。**不能用 0**：0 是武器表里合法的第一个槽位号

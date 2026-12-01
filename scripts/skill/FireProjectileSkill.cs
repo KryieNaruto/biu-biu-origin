@@ -226,10 +226,16 @@ public sealed class FireProjectileSkill : ISkill
         float lifetime = range > 0f ? range / speed : 0f;
 
         int pellets = muzzle.ProjectileCount > 0 ? muzzle.ProjectileCount : 1;
+
+        // 命中表现（特效槽位 / 顿帧 / 震屏）从武器契约的 ImpactEffect 指向的 Effects 行解析，
+        // 开火时快照进 DamageProfile —— 命中阶段不再查表（见 DamageProfile 的说明）。
+        ResolveImpact(in contract, out int effectSlot, out float hitStopMs, out float shakeIntensity);
+
         for (int shot = 0; shot < pellets; shot++)
         {
             Vector3 shotDirection = ApplySpread(direction, spread, random);
-            SpawnProjectile(world, ctx, shotDirection, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius, contract.DamageType);
+            SpawnProjectile(world, ctx, shotDirection, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius, contract.DamageType,
+                effectSlot, hitStopMs, shakeIntensity);
         }
 
         LastCastSpawned = true;
@@ -268,6 +274,42 @@ public sealed class FireProjectileSkill : ISkill
         return false;
     }
 
+    /// <summary>
+    /// 从武器契约的 <see cref="WeaponContract.ImpactEffect"/> 解析命中表现三件套。
+    /// <para>
+    /// <b>为什么在这里解析、而不是命中时</b>：开火到命中之间有飞行时间，期间换武器/换 Buff 不得
+    /// 改变已经飞出去那一发的表现（与 <see cref="DamageProfile"/> 的伤害快照同一理由）。
+    /// </para>
+    /// <para>
+    /// <b>无引用 / 查不到行时全部取中性值</b>：<see cref="ContentIndex.NoneSlot"/> + 0 + 0，
+    /// 表示「这发子弹不播命中表现」，而不是数据错误（数据错误由表校验器拦）。
+    /// （不能用 0 表示「无特效」：0 是特效表里合法的第一个槽位，红线 15。）
+    /// </para>
+    /// </summary>
+    private void ResolveImpact(in WeaponContract contract, out int effectSlot, out float hitStopMs, out float shakeIntensity)
+    {
+        effectSlot = ContentIndex.NoneSlot;
+        hitStopMs = 0f;
+        shakeIntensity = 0f;
+
+        if (contract.ImpactEffect.IsEmpty)
+        {
+            return;
+        }
+
+        ContentIndex index = _content!.Index;
+        int slot = index.EffectSlotOf(contract.ImpactEffect);
+        EffectContract? effect = index.GetEffect(slot);
+        if (effect is null)
+        {
+            return;
+        }
+
+        effectSlot = slot;
+        hitStopMs = effect.HitStopMs;
+        shakeIntensity = effect.ShakeIntensity;
+    }
+
     /// <inheritdoc />
     public void Tick(float deltaTime, in SkillContext ctx)
     {
@@ -299,7 +341,10 @@ public sealed class FireProjectileSkill : ISkill
         float criticalMultiplier,
         int pierceLeft,
         float bulletRadius,
-        DamageType damageType)
+        DamageType damageType,
+        int effectSlot,
+        float hitStopMs,
+        float shakeIntensity)
     {
         Quaternion rotation = MoveAimSystem.LookTowards(direction);
         var at = new SpawnPoint(origin, rotation);
@@ -322,6 +367,9 @@ public sealed class FireProjectileSkill : ISkill
             SourceWeaponSlot = DamageProfile.NoSourceWeapon,
             SourceWeapon = ctx.CasterEntity,
             Knockback = knockback,
+            EffectSlot = effectSlot,
+            HitStopMs = hitStopMs,
+            ShakeIntensity = shakeIntensity,
         };
 
         var motion = new ProjectileMotion

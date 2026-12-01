@@ -60,9 +60,17 @@ public sealed class CombatContentTable
                 Index.RegisterProjectile(projectile);
             }
         }
+        for (int i = 0; i < set.Index.EffectCount; i++)
+        {
+            EffectContract? effect = set.Index.GetEffect(i);
+            if (effect is not null && Index.EffectSlotOf(effect.DefId) == ContentIndex.NoneSlot)
+            {
+                Index.RegisterEffect(effect);
+            }
+        }
     }
 
-    /// <summary>运行期内容索引（物件 / 武器 / 子弹三张编址表，热路径只做数组下标）。</summary>
+    /// <summary>运行期内容索引（物件 / 武器 / 子弹 / 命中特效四张编址表，热路径只做数组下标）。</summary>
     public ContentIndex Index { get; }
 
     /// <summary>绑定结果（规则值、位矩阵、熔炉簇都在这上面）。</summary>
@@ -77,7 +85,8 @@ public sealed class CombatContentTable
             Table("Tags", CombatContentTableData.TagsColumns, CombatContentTableData.TagsRows),
             Table("Objects", CombatContentTableData.ObjectsColumns, CombatContentTableData.ObjectsRows),
             Table("Weapons", CombatContentTableData.WeaponsColumns, CombatContentTableData.WeaponsRows),
-            Table("Projectiles", CombatContentTableData.ProjectilesColumns, CombatContentTableData.ProjectilesRows));
+            Table("Projectiles", CombatContentTableData.ProjectilesColumns, CombatContentTableData.ProjectilesRows),
+            effects: Table("Effects", CombatContentTableData.EffectsColumns, CombatContentTableData.EffectsRows));
         return new CombatContentTable(set);
     }
 

@@ -92,7 +92,8 @@ public sealed class MonsterHurtChainTests
         /// <summary>每条攻击事件的 (来源, 槽位)。</summary>
         public readonly List<(Entity Source, SkillSlot Slot)> AttackEvents = new();
 
-        public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type) =>
+        public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
+            int effectSlot, float hitStopMs, float shakeIntensity) =>
             DamageEvents.Add((target.Id, amount));
 
         public void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type) =>
@@ -416,6 +417,10 @@ public sealed class MonsterHurtChainTests
                 SourceWeaponSlot = DamageProfile.NoSourceWeapon,
                 SourceWeapon = Entity.None,
                 Knockback = strength,
+                // 这里只借 Knockback 测击退，不播命中表现；显式 NoneSlot，避免默认 0 撞合法槽位。
+                EffectSlot = ContentIndex.NoneSlot,
+                HitStopMs = 0f,
+                ShakeIntensity = 0f,
             });
 
             incoming.LastAttacker = attacker;
@@ -674,7 +679,11 @@ public sealed class MonsterHurtChainTests
         Assert.IsGreaterThan(0f, armorK, "ArmorK 必须来自数据且为正");
 
         float raw = ogreRawDamage; // arch-ok: 用例注入的原始伤害值，用来验证公式而非玩法平衡
-        float expected = ArmorFormula.Apply(raw, armor, armorK);
+        // T48 起数值包带抗性：期望值必须走与运行期相同的修正链（抗性 Order=200 → 护甲 Order=300），
+        // 从目标数值包读 ResistKinetic 而不是写死系数 —— 抗性配错时可调数据而非改用例。
+        float resist = stats.Get(StatId.ResistKinetic);
+        Assert.IsGreaterThan(0f, resist, "食人魔的 ResistKinetic 必须来自数据且为正，否则这条用例检验不到抗性环");
+        float expected = ArmorFormula.Apply(raw * (1f - resist), armor, armorK);
         // MSTest 口径：IsLessThan(upperBound, value) = value 必须 < upperBound（边界参数在前）。
         Assert.IsLessThan(raw, expected, "有护甲时落在血量上的伤害必须小于原始伤害");
 
@@ -1016,8 +1025,11 @@ public sealed class MonsterHurtChainTests
         foreach ((string label, Entity actor) in new[] { ("玩家", hero), ("怪物", goblin) })
         {
             IReadOnlyStatView stats = rig.StatsOf(actor);
+            // T48 起数值包带抗性：玩家 ResistKinetic=0.10、怪物各不相同，期望值必须按各自数值包算，
+            // 否则「同一流程、不同数值」会看起来像一个写死的系数。
+            float resist = stats.Get(StatId.ResistKinetic);
             float expected = ArmorFormula.Apply(
-                hitDamage, stats.Get(StatId.Armor), stats.Get(StatId.ArmorK));
+                hitDamage * (1f - resist), stats.Get(StatId.Armor), stats.Get(StatId.ArmorK));
             float hpBefore = rig.HpOf(actor);
 
             rig.Events.Reset();

@@ -30,7 +30,11 @@ namespace Game.Actor;
 public interface HostEventSink
 {
     /// <summary>伤害已结算（在目标血量写入之后调用）。</summary>
-    void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type);
+    /// <param name="effectSlot">命中特效槽位号（<c>ContentIndex.NoneSlot</c> = 不播特效）。</param>
+    /// <param name="hitStopMs">命中顿帧时长（毫秒；0 = 不顿帧）。</param>
+    /// <param name="shakeIntensity">命中震屏强度（0 = 不震屏）。</param>
+    void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
+        int effectSlot, float hitStopMs, float shakeIntensity);
 
     /// <summary>几何命中（在伤害结算之前调用）。</summary>
     void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type);

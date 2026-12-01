@@ -235,7 +235,10 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
                 damages[i].Type,
                 damages[i].SourceWeaponSlot,
                 World.Commands.FlushCount,
-                damages[i].CriticalMultiplier));
+                damages[i].CriticalMultiplier,
+                damages[i].EffectSlot,
+                damages[i].HitStopMs,
+                damages[i].ShakeIntensity));
         }
     }
 

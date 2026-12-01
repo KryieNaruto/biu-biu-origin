@@ -140,6 +140,10 @@ public sealed class SpawnDirectorSystem : SystemBase
             SourceWeaponSlot = DamageProfile.NoSourceWeapon,
             SourceWeapon = Entity.None,
             Knockback = 0f,
+            // 冒烟子弹不播命中表现。default 的 0 是特效表合法槽位，必须显式写 NoneSlot（红线 15）。
+            EffectSlot = Game.Core.Content.ContentIndex.NoneSlot,
+            HitStopMs = 0f,
+            ShakeIntensity = 0f,
         };
         // arch-ok: 由 Resource 的 ProjectileScale 派生，不是硬编码玩法数值（Excel 落地后改读 Def 的 CollisionRadius）
         float hitRadius = scale * SampleRadiusRatio;

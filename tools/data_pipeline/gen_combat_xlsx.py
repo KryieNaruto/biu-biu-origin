@@ -11,6 +11,7 @@ Sheets（Sheet 名 = 表名，见 docs/architecture/ARCHITECTURE.md §4.3）:
   Tags        位矩阵的列定义 = 「属性/标签字典」（TagId / TagIndex / Category / Group / BitMask）
   Objects     唯一的「物体原型」表：人物 / 怪物 / 武器 / 子弹都在这里（这就是「同源」）
   Weapons     武器契约：怎么发射、发射什么、命中干什么（数值 = 规则值，可引用 stat / wstat / flags…）
+  Effects     命中特效契约：存活时长 / 顿帧 / 震屏强度（被 Weapons.ImpactEffect 按行引用）
   Projectiles 子弹契约：怎么飞、打到什么、死去变成什么（数值同样是规则值）
   StatPacks   补齐 Objects 引用到的武器/子弹数值包（与 characters.xlsx 的 StatPacks 同构同列）
   _Meta       SchemaVersion / Owner / Source / Updated
@@ -117,6 +118,17 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("ChainDepthLimit", "int", "熔炉链深上限", ">=1"),
         ("ChainShrink", "float", "链深衰减", "0..1，每深一层乘一次"),
         ("Recipe", "string", "熔炉配方", "8 个 TagId 用 | 连接（tag. 前缀与 . 分隔会撞车，故用 |）；空 = 不进熔炉"),
+        ("Note", "string", "备注", "人读说明"),
+        # ★ T48：命中特效引用。指向 Effects.Id；空 = 这把武器没有命中特效。
+        ("ImpactEffect", "string", "命中特效", "指向 Effects.Id；空 = 无命中特效"),
+    ],
+    "Effects": [
+        ("Id", "string", "特效id", "小写字母开头；本表唯一，被 Weapons.ImpactEffect 引用"),
+        ("ObjectId", "string", "物体原型",
+         "必填，指向 Objects.Id；该物件必须带 Group=Effect 的标签（EffectBurst 能力位）"),
+        ("Lifetime", "float", "存活时长", "秒；必须 > 0（表现层到点回收）"),
+        ("HitStopMs", "float", "顿帧时长", "毫秒；0 = 不顿帧，必须 >= 0"),
+        ("ShakeIntensity", "float", "震屏强度", "0..1；0 = 不震屏"),
         ("Note", "string", "备注", "人读说明"),
     ],
     "Projectiles": [
@@ -392,7 +404,7 @@ VISUAL_PACKS: list[list] = [
 # 每行：Id, ObjectId, Trigger, Delivery, Aim, FireInterval, BaseDamage, ProjectileSpeed, Range,
 #       SpreadDeg, Count, Pierce, Bounce, Knockback, Recoil, HitRadius, Lifetime, ChargeTime,
 #       ProjectileRef, ActorRef, EffectRef, DamageType, TeamLayer, InheritWeaponStats,
-#       ChainDepthLimit, ChainShrink, Recipe, Note
+#       ChainDepthLimit, ChainShrink, Recipe, Note, ImpactEffect
 WEAPONS: list[list] = [
     ["pistol_101", "pistol_101", "Semi", "Projectile", "AimPoint",
      "wstat:WeaponFireRate(0.12)", "wstat:WeaponDamage(10)",
@@ -400,47 +412,56 @@ WEAPONS: list[list] = [
      "rand:2+0.5", "1", "0", "0", "2", "1", "0.05", "2.0", "0",
      "bullet_101", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", 2, 0.85,
      "tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|tag.pistol",
-     "玩家左键：点射（全部数值走武器数值包，改表即改手感）"],
+     "玩家左键：点射（全部数值走武器数值包，改表即改手感）", "fx_impact_light"],
     ["smg_102", "smg_102", "Auto", "Projectile", "RandomSpread",
      "0.06", "6", "22", "16", "rand:3+0.5", "1", "2", "0", "0.5", "1", "0.5", "0.04", "1.2",
      "bullet_102", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", 2, 0.80,
      "tag.rifle|tag.rifle|tag.kinetic|tag.split|tag.pierce|tag.kinetic|tag.bounce|tag.rifle",
-     "冲锋枪：扫射 + 穿透 2"],
+     "冲锋枪：扫射 + 穿透 2", "fx_impact_light"],
     ["bow_201", "bow_201", "Charge", "Projectile", "AimLock",
      "1.0", "18", "30", "20", "0", "1", "0", "0", "5", "1", "0", "0.07", "3.0",
      "bullet_201", "", "", "Kinetic", "Enemy", "FALSE", 3, 0.75,
      "tag.bow|tag.bow|tag.homing|tag.chain|tag.homing|tag.bow|tag.pierce|tag.homing",
-     "弓：蓄力 + 追踪，子弹继承弓的数值"],
+     "弓：蓄力 + 追踪，子弹继承弓的数值", "fx_impact_light"],
     ["club_401", "club_401", "Semi", "Melee", "Forward",
      "1.6", "rand:24+0.15", "0", "2.4", "rand:10+0.3", "1", "0", "0", "8", "2", "1.2", "0.25", "0",
      "", "", "fx_hit_spark", "Kinetic", "Enemy", "FALSE", 1, 1.0,
-     "", "食人魔大棒：近战挥击（不发射子弹，Recipe 空 = 不进熔炉）"],
+     "", "食人魔大棒：近战挥击（不发射子弹，Recipe 空 = 不进熔炉）", "fx_impact_heavy"],
     ["orb_501", "orb_501", "Semi", "SpawnActor", "AimPoint",
      "2.2", "flags:tag.split", "12", "22", "0", "1", "0", "0", "0", "0", "0.8", "8.0", "0",
      "", "slime_401", "", "Energy", "Enemy", "FALSE", 2, 0.9,
      "tag.energy|tag.energy|tag.summon|tag.split|tag.summon|tag.energy|tag.summon|tag.energy",
-     "法球：伤害 = 是否带 tag.split（位矩阵 → 数值），投送方式 = 直接生成怪物"],
+     "法球：伤害 = 是否带 tag.split（位矩阵 → 数值），投送方式 = 直接生成怪物", ""],
     ["revolver_103", "revolver_103", "Semi", "Projectile", "AimPoint",
      "wstat:WeaponFireRate(0.55)", "wstat:WeaponDamage(22)",
      "wstat:WeaponProjectileSpeed(32)", "wstat:WeaponRange(22)",
      "rand:1+0.5", "1", "0", "0", "3", "2", "0.06", "2.4", "0",
      "bullet_103", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", 2, 0.85,
      "tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|tag.pistol",
-     "左轮：同簇 weapon_gun 的稀有变体（权重 0.6）"],
+     "左轮：同簇 weapon_gun 的稀有变体（权重 0.6）", "fx_impact_heavy"],
     ["rifle_202", "rifle_202", "Auto", "Projectile", "RandomSpread",
      "wstat:WeaponFireRate(0.14)", "wstat:WeaponDamage(12)",
      "wstat:WeaponProjectileSpeed(28)", "wstat:WeaponRange(24)",
      "rand:2+0.5", "1", "0", "0", "1", "1", "0.05", "2.0", "0",
      "bullet_102", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", 2, 0.85,
      "tag.rifle|tag.rifle|tag.kinetic|tag.pierce|tag.kinetic|tag.rifle|tag.kinetic|tag.rifle",
-     "突击步枪：同簇 weapon_rifle 的常见变体（权重 2.5）"],
+     "突击步枪：同簇 weapon_rifle 的常见变体（权重 2.5）", "fx_impact_light"],
     ["sniper_203", "sniper_203", "Charge", "Projectile", "AimLock",
      "wstat:WeaponFireRate(1.4)", "wstat:WeaponDamage(40)",
      "wstat:WeaponProjectileSpeed(45)", "wstat:WeaponRange(40)",
      "0", "1", "3", "0", "4", "3", "0.06", "2.6", "1.2",
      "bullet_103", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", 2, 0.85,
      "tag.rifle|tag.rifle|tag.kinetic|tag.pierce|tag.kinetic|tag.rifle|tag.kinetic|tag.rifle",
-     "狙击枪：同簇 weapon_rifle 的稀有变体（权重 0.5）"],
+     "狙击枪：同簇 weapon_rifle 的稀有变体（权重 0.5）", "fx_impact_heavy"],
+]
+
+# 每行：Id, ObjectId, Lifetime, HitStopMs, ShakeIntensity, Note
+# ★ 命中特效 = 「打中了」的三个表现参数（存活 / 顿帧 / 震屏），被 Weapons.ImpactEffect 按行引用。
+#   轻击与重击**共用同一个物体**（fx_hit_spark），差异只在这三个数 ——
+#   同一种手感换一组数即可复用，不必为每把武器各写一份。
+EFFECTS: list[list] = [
+    ["fx_impact_light", "fx_hit_spark", 0.25, 25, 0.15, "普通命中火花（手枪/步枪/弓）"],
+    ["fx_impact_heavy", "fx_hit_spark", 0.35, 60, 0.35, "重击命中（左轮/狙击/近战）"],
 ]
 
 # 每行：Id, ObjectId, Motion, HitPolicy, OnExpire, Speed, Radius, Lifetime, Damage, Pierce, Bounce,
@@ -544,6 +565,12 @@ STAT_PACKS: list[list] = [
     ["slime_401_base", "Base", "HurtInvulnTime", 0.2],
     ["slime_401_base", "Base", "HitFlashDuration", 0.05],
     ["slime_401_base", "Base", "KnockbackResist", 0.1],
+    # ★ T48：三抗（-1..1，负值 = 易伤）+ 尸体延迟（秒，0 = 不自动回收）。
+    #   四项必须成组存在 —— 读不到时运行期一律回退 0，而 0 在四项上都是合法值（红线 15）。
+    ["slime_401_base", "Base", "ResistKinetic", 0.2],
+    ["slime_401_base", "Base", "ResistEnergy", 0.0],
+    ["slime_401_base", "Base", "ResistFire", -0.25],
+    ["slime_401_base", "Base", "CorpseDelay", 1.5],
     ["slime_402_base", "Base", "Hp", 45],
     ["slime_402_base", "Base", "HpMax", 45],
     ["slime_402_base", "Base", "Mana", 0],
@@ -557,6 +584,10 @@ STAT_PACKS: list[list] = [
     ["slime_402_base", "Base", "HurtInvulnTime", 0.2],
     ["slime_402_base", "Base", "HitFlashDuration", 0.05],
     ["slime_402_base", "Base", "KnockbackResist", 0.15],
+    ["slime_402_base", "Base", "ResistKinetic", 0.0],
+    ["slime_402_base", "Base", "ResistEnergy", 0.0],
+    ["slime_402_base", "Base", "ResistFire", 0.5],
+    ["slime_402_base", "Base", "CorpseDelay", 1.0],
     ["slime_403_base", "Base", "Hp", 22],
     ["slime_403_base", "Base", "HpMax", 22],
     ["slime_403_base", "Base", "Mana", 0],
@@ -570,6 +601,10 @@ STAT_PACKS: list[list] = [
     ["slime_403_base", "Base", "HurtInvulnTime", 0.1],
     ["slime_403_base", "Base", "HitFlashDuration", 0.05],
     ["slime_403_base", "Base", "KnockbackResist", 0.1],
+    ["slime_403_base", "Base", "ResistKinetic", 0.1],
+    ["slime_403_base", "Base", "ResistEnergy", 0.1],
+    ["slime_403_base", "Base", "ResistFire", 0.1],
+    ["slime_403_base", "Base", "CorpseDelay", 1.5],
     ["goblin_shaman_base", "Base", "Hp", 60],
     ["goblin_shaman_base", "Base", "HpMax", 60],
     ["goblin_shaman_base", "Base", "Mana", 40],
@@ -584,6 +619,10 @@ STAT_PACKS: list[list] = [
     ["goblin_shaman_base", "Base", "HurtInvulnTime", 0.25],
     ["goblin_shaman_base", "Base", "HitFlashDuration", 0.06],
     ["goblin_shaman_base", "Base", "KnockbackResist", 0.2],
+    ["goblin_shaman_base", "Base", "ResistKinetic", 0.0],
+    ["goblin_shaman_base", "Base", "ResistEnergy", 0.25],
+    ["goblin_shaman_base", "Base", "ResistFire", 0.0],
+    ["goblin_shaman_base", "Base", "CorpseDelay", 2.0],
     # ── 怪物武器补包（让「敌人射击」也走数值包，而不是写死在代码里）──
     ["enemy_bow_module", "Base", "WeaponDamage", 8],
     ["enemy_bow_module", "Base", "WeaponProjectileSpeed", 26],
@@ -618,8 +657,8 @@ def main() -> int:
     # 生成前自检「每个引用都闭合」这一条太强，交给 validate_content_xlsx.py；
     # 这里只做最便宜的一致性检查：行宽与列数一致（否则 openpyxl 会静默错位）。
     for title, rows in (("Tags", TAGS), ("Objects", OBJECTS), ("Weapons", WEAPONS),
-                        ("Projectiles", PROJECTILES), ("StatPacks", STAT_PACKS),
-                        ("VisualPacks", VISUAL_PACKS)):
+                        ("Effects", EFFECTS), ("Projectiles", PROJECTILES),
+                        ("StatPacks", STAT_PACKS), ("VisualPacks", VISUAL_PACKS)):
         width = len(COLUMNS[title])
         for i, row in enumerate(rows, start=6):
             if len(row) != width:
@@ -632,6 +671,7 @@ def main() -> int:
     sheet(wb, "Tags", COLUMNS["Tags"], TAGS)
     sheet(wb, "Objects", COLUMNS["Objects"], OBJECTS)
     sheet(wb, "Weapons", COLUMNS["Weapons"], WEAPONS)
+    sheet(wb, "Effects", COLUMNS["Effects"], EFFECTS)
     sheet(wb, "Projectiles", COLUMNS["Projectiles"], PROJECTILES)
     sheet(wb, "StatPacks", COLUMNS["StatPacks"], STAT_PACKS)
     sheet(wb, "VisualPacks", COLUMNS["VisualPacks"], VISUAL_PACKS)
@@ -651,7 +691,7 @@ def main() -> int:
     wb.save(OUT)
     print(f"wrote {OUT}")
     print(f"  Tags={len(TAGS)} Objects={len(OBJECTS)} Weapons={len(WEAPONS)} "
-          f"Projectiles={len(PROJECTILES)} StatPacks={len(STAT_PACKS)} "
+          f"Effects={len(EFFECTS)} Projectiles={len(PROJECTILES)} StatPacks={len(STAT_PACKS)} "
           f"VisualPacks={len(VISUAL_PACKS)}")
     return 0
 
