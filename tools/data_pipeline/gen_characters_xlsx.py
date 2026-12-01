@@ -518,6 +518,7 @@ def main(out: "Path | None" = None) -> int:
             ("Note", "string", "备注", "说明这个槽为什么这么配"),
         ],
         [
+            # 2026-12-01（T73）：与 T47 的真表口径对齐——Q/F 冷却 1.0s，之前生成器漏同步
             # ── 旧主角技能包（与 CharacterContentSet 内置副本逐项一致）──
             ["player_kit", "Dash", 1001, 1.2, 8, "dash", "", "", "冲刺（Shift）"],
             # ★ 2026-11-12 数据修正：原为 0.12，与 Weapons 行 pistol_basic 的 ShotCooldown
@@ -527,31 +528,31 @@ def main(out: "Path | None" = None) -> int:
             ["player_kit", "PrimaryAttack", 1101, 0.15, 0, "fire_projectile", "pistol_basic", "proj_pistol_legacy", "左键射击"],
             ["player_kit", "WeaponSwap", 1201, 1, 0, "weapon_swap", "", "", "切武器（Q）"],
             ["player_kit", "Signature", 1301, 6, 25, "data", "", "", "大招（R）"],
-            ["player_kit", "Interact", 1401, 0, 0, "data", "", "", "交互（F）"],
+            ["player_kit", "Interact", 1401, 1.0, 0, "data", "", "", "交互（F）"],
             # ── 测试人物 · 标准 ──
             ["test_hero_kit", "Dash", 1001, 1.2, 8, "dash", "", "", "冲刺（Shift）"],
             ["test_hero_kit", "PrimaryAttack", 1101, 0.15, 0, "fire_projectile", "pistol_basic", "proj_pistol_basic", "瞄准射击（左键）"],
             ["test_hero_kit", "WeaponSwap", 1201, 1.0, 0, "weapon_swap", "", "", "切换武器（Q）"],
             ["test_hero_kit", "Signature", 1304, 12.0, 25, "data", "", "", "角色独有技能（R）"],
-            ["test_hero_kit", "Interact", 1401, 0.0, 0, "data", "", "", "交互（F）"],
+            ["test_hero_kit", "Interact", 1401, 1.0, 0, "data", "", "", "交互（F）"],
             # ── 测试人物 · 重甲 ──
             ["test_hero_tank_kit", "Dash", 1001, 1.2, 8, "dash", "", "", "冲刺（Shift）"],
             ["test_hero_tank_kit", "PrimaryAttack", 1106, 0.42, 0, "fire_projectile", "cannon_heavy", "proj_cannon_heavy", "重炮（慢速高伤）"],
             ["test_hero_tank_kit", "WeaponSwap", 1201, 1.0, 0, "weapon_swap", "", "", "切换武器（Q）"],
             ["test_hero_tank_kit", "Signature", 1305, 16.0, 20, "data", "", "", "角色独有技能（R）"],
-            ["test_hero_tank_kit", "Interact", 1401, 0.0, 0, "data", "", "", "交互（F）"],
+            ["test_hero_tank_kit", "Interact", 1401, 1.0, 0, "data", "", "", "交互（F）"],
             # ── 测试人物 · 敏捷 ──
             ["test_hero_agile_kit", "Dash", 1001, 1.2, 8, "dash", "", "", "冲刺（Shift）"],
             ["test_hero_agile_kit", "PrimaryAttack", 1107, 0.08, 0, "fire_projectile", "smg_light", "proj_smg_light", "冲锋枪（高射速低伤）"],
             ["test_hero_agile_kit", "WeaponSwap", 1201, 1.0, 0, "weapon_swap", "", "", "切换武器（Q）"],
             ["test_hero_agile_kit", "Signature", 1306, 10.0, 30, "data", "", "", "角色独有技能（R）"],
-            ["test_hero_agile_kit", "Interact", 1401, 0.0, 0, "data", "", "", "交互（F）"],
+            ["test_hero_agile_kit", "Interact", 1401, 1.0, 0, "data", "", "", "交互（F）"],
             # ── 测试人物 · 幸运 ──
             ["test_hero_lucky_kit", "Dash", 1001, 1.2, 8, "dash", "", "", "冲刺（Shift）"],
             ["test_hero_lucky_kit", "PrimaryAttack", 1108, 0.18, 0, "fire_projectile", "ricochet_lucky", "proj_ricochet_lucky", "幸运弹射（高暴击）"],
             ["test_hero_lucky_kit", "WeaponSwap", 1201, 1.0, 0, "weapon_swap", "", "", "切换武器（Q）"],
             ["test_hero_lucky_kit", "Signature", 1307, 14.0, 25, "data", "", "", "角色独有技能（R）"],
-            ["test_hero_lucky_kit", "Interact", 1401, 0.0, 0, "data", "", "", "交互（F）"],
+            ["test_hero_lucky_kit", "Interact", 1401, 1.0, 0, "data", "", "", "交互（F）"],
             # ── 怪物（预设行：人物 + 武器 + 子弹；近战武器的 ProjectileId 为空）──
             ["goblin_kit", "PrimaryAttack", 1102, 1.4, 0, "fire_projectile", "club_goblin", "", "近身挥击（近战：无抛射物）"],
             ["goblin_archer_kit", "PrimaryAttack", 1103, 1.8, 0, "fire_projectile", "bow_goblin", "proj_arrow_goblin", "远程射击"],
@@ -561,13 +562,13 @@ def main(out: "Path | None" = None) -> int:
             ["chosen_kit", "PrimaryAttack", 1105, 0.16, 0, "fire_projectile", "orb_chosen", "proj_orb_chosen", "法术弹"],
             ["chosen_kit", "WeaponSwap", 1201, 1.0, 0, "weapon_swap", "", "", "切换武器"],
             ["chosen_kit", "Signature", 1303, 8.0, 40, "data", "", "", "天选者：时间减速"],
-            ["chosen_kit", "Interact", 1401, 0.0, 0, "data", "", "", "交互"],
+            ["chosen_kit", "Interact", 1401, 1.0, 0, "data", "", "", "交互"],
             # ── 元素法弹人物 ──
             ["test_hero_elemental_kit", "Dash", 1001, 1.2, 8, "dash", "", "", "冲刺（Shift）"],
             ["test_hero_elemental_kit", "PrimaryAttack", 1109, 0.22, 0, "fire_projectile", "orb_elemental", "proj_orb_elemental", "元素法弹（弹速慢、判定大）"],
             ["test_hero_elemental_kit", "WeaponSwap", 1201, 1.0, 0, "weapon_swap", "", "", "切换武器（Q）"],
             ["test_hero_elemental_kit", "Signature", 1308, 12.0, 30, "data", "", "", "角色独有技能（R）"],
-            ["test_hero_elemental_kit", "Interact", 1401, 0.0, 0, "data", "", "", "交互（F）"],
+            ["test_hero_elemental_kit", "Interact", 1401, 1.0, 0, "data", "", "", "交互（F）"],
             # ── 史莱姆 ──
             ["slime_kit", "PrimaryAttack", 1110, 1.6, 0, "fire_projectile", "spit_slime", "proj_spit_slime", "吐酸液"],
             ["slime_bomb_kit", "PrimaryAttack", 1111, 2.2, 0, "fire_projectile", "bomb_slime", "proj_bomb_slime", "抛炸弹"],
@@ -639,14 +640,18 @@ def main(out: "Path | None" = None) -> int:
             ("Note", "string", "备注", "人读说明"),
         ],
         [
-            # ★ 2026-11-11：ModelPath/TintHex 清空 —— 全项目「先跑白模」（ARCH §17.10.1）。
-            #   生成器若继续写 res://素材/... 的实际路径，validate_content_xlsx.py 会按
-            #   "构建期校验磁盘真实存在"报 4 个错误；而白模决策后这些路径本就不该存在。
-            ["lit_test_hero", None, 1.0, None, None, "标准变体：待选资产（当前白模）"],
-            ["lit_test_hero_tank", None, 1.12, None, None, "重甲变体：待选资产（当前白模）"],
-            ["lit_test_hero_agile", None, 0.94, None, None, "敏捷变体：待选资产（当前白模）"],
-            ["lit_test_hero_lucky", None, 1.0, None, None, "幸运变体：待选资产（当前白模）"],
-            ["lit_test_hero_elemental", None, 1.0, None, None, "元素变体：待选资产（当前白模）"],
+            # ★ 2026-12-01（T73）：已接入 `assets/models/hero_humanoid.glb`；
+            #   变体差异仍由 Scale 列表达（同一模型不同倍率）。
+            ["lit_test_hero", "res://assets/models/hero_humanoid.glb", 1.0, None, None,
+             "标准变体：hero_humanoid（1.8m）"],
+            ["lit_test_hero_tank", "res://assets/models/hero_humanoid.glb", 1.12, None, None,
+             "重甲变体：同一模型 1.12 倍"],
+            ["lit_test_hero_agile", "res://assets/models/hero_humanoid.glb", 0.94, None, None,
+             "敏捷变体：同一模型 0.94 倍"],
+            ["lit_test_hero_lucky", "res://assets/models/hero_humanoid.glb", 1.0, None, None,
+             "幸运变体：hero_humanoid（1.8m）"],
+            ["lit_test_hero_elemental", "res://assets/models/hero_humanoid.glb", 1.0, None, None,
+             "元素变体：hero_humanoid（1.8m）"],
         ],
     )
 

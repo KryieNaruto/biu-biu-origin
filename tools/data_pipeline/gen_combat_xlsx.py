@@ -368,10 +368,9 @@ OBJECTS: list[list] = [
 ]
 
 # 每行：Id, ModelPath, Scale, TintHex, AnimClips, Note
-# ★★ 2026-11-09 决定：**全部先跑白模，ModelPath 一律留空**。
-#    用户原话：「先全部用白模即可，占位不要使用"素材"的路径，后续需要挑选让如项目资源文件夹中。」
-#    所以这里不再引用 `res://素材/...`——素材库是美术的原料区，不是项目运行时资源。
-#    等挑好资产、拷进项目资源目录之后，再逐条回填 ModelPath（**只改这一格，其它列不动**）。
+# ★ 2026-12-01（T73）已挑选并接入 14 个包的真实模型（`assets/models/`，由
+#    `tools/art/normalize_models.py` 从 `素材/` 归一化产出）；5 个投射物包与 `vp_none`
+#    仍为白模。新增模型只回填 ModelPath 一格（Scale/TintHex/AnimClips/Note 按需，其它列不动）。
 # ★ 包壳全部保留（20 个），只为当「桶键」用：`Objects.VisualPack` 的引用一条都不用改，
 #    每个包仍然表达「这一类的物件将来该长什么样」（手枪/箭矢/哥布林各是各的桶）。
 #    ★ 不要把这些包合并成一个 vp_none：合并会丢掉「手枪≠子弹≠哥布林」的分类信息，
@@ -381,22 +380,36 @@ OBJECTS: list[list] = [
 # ★ ModelPath 为空 = 「这个包暂时没有模型」，运行期回退白模。
 #    这与「忘了填」的区别在于：`Objects.VisualPack` 必填，谁没配包根本过不了检查。
 VISUAL_PACKS: list[list] = [
-    ["vp_hero_humanoid", "", 1.0, "", "", "玩家：待选资产（当前白模）"],
-    ["vp_goblin_humanoid", "", 0.85, "", "", "哥布林三兄弟共用：待选资产（当前白模）"],
-    ["vp_npc_merchant", "", 1.0, "", "", "商人 NPC：待选资产（当前白模）"],
-    ["vp_ogre_turret", "", 1.6, "", "", "食人魔：待选资产（当前白模）"],
-    ["vp_slime_skull", "", 0.9, "", "", "史莱姆（骷髅型）：待选资产（当前白模）"],
-    ["vp_slime_bomb", "", 0.8, "", "", "史莱姆（炸弹型）：待选资产（当前白模）"],
+    ["vp_hero_humanoid", "res://assets/models/hero_humanoid.glb", 1.0, "", "",
+     "玩家：金发白男（Blender 归一化到 1.8m）"],
+    ["vp_goblin_humanoid", "res://assets/models/goblin_humanoid.glb", 1.0, "", "",
+     "哥布林三兄弟共用：商人无动画（归一化到 1.2m）"],
+    ["vp_npc_merchant", "res://assets/models/goblin_humanoid.glb", 1.0, "", "",
+     "商人 NPC：与哥布林共用商人模型（1.2m）"],
+    ["vp_ogre_turret", "res://assets/models/ogre_turret.glb", 1.0, "", "",
+     "食人魔：Gun Cannon Turret（归一化到 2.6m）"],
+    ["vp_slime_skull", "res://assets/models/slime_skull.glb", 1.0, "", "",
+     "史莱姆（骷髅型）：Skull（归一化到 0.7m）"],
+    ["vp_slime_bomb", "res://assets/models/slime_bomb.glb", 1.0, "", "",
+     "史莱姆（炸弹型）：Bomb（归一化到 0.8m）"],
     ["vp_none", "", 1.0, "", "",
      "★ 永远不要模型：特效/纯逻辑物件指这里。与「暂时没模型」的区别是它显式声明、且校验器认它"],
-    ["vp_weapon_pistol", "", 1.0, "", "", "手枪：待选资产（当前白模）"],
-    ["vp_weapon_smg", "", 1.0, "", "", "冲锋枪：待选资产（当前白模）"],
-    ["vp_weapon_revolver", "", 1.0, "", "", "左轮：待选资产（当前白模）"],
-    ["vp_weapon_bow", "", 1.0, "", "", "木弓：待选资产（当前白模）"],
-    ["vp_weapon_rifle", "", 1.0, "", "", "突击步枪：待选资产（当前白模）"],
-    ["vp_weapon_sniper", "", 1.0, "", "", "狙击步枪：待选资产（当前白模）"],
-    ["vp_weapon_club", "", 1.0, "", "", "大棒：待选资产（当前白模）"],
-    ["vp_weapon_orb", "", 1.2, "", "", "能量法球：待选资产（当前白模）"],
+    ["vp_weapon_pistol", "res://assets/models/weapon_pistol.glb", 1.0, "", "",
+     "手枪：Pistol（归一化到 0.28m）"],
+    ["vp_weapon_smg", "res://assets/models/weapon_smg.glb", 1.0, "", "",
+     "冲锋枪：Submachine Gun（归一化到 0.55m）"],
+    ["vp_weapon_revolver", "res://assets/models/weapon_revolver.glb", 1.0, "", "",
+     "左轮：Revolver（归一化到 0.30m）"],
+    ["vp_weapon_bow", "res://assets/models/weapon_bow.glb", 1.0, "", "",
+     "木弓：Wooden Bow（归一化到 1.40m）"],
+    ["vp_weapon_rifle", "res://assets/models/weapon_rifle.glb", 1.0, "", "",
+     "突击步枪：Assault Rifle（归一化到 0.85m）"],
+    ["vp_weapon_sniper", "res://assets/models/weapon_sniper.glb", 1.0, "", "",
+     "狙击步枪：Sniper Rifle（归一化到 1.05m）"],
+    ["vp_weapon_club", "res://assets/models/weapon_club.glb", 1.0, "", "",
+     "大棒：Doublesided Hammer（归一化到 0.90m）"],
+    ["vp_weapon_orb", "res://assets/models/weapon_orb.glb", 1.0, "", "",
+     "能量法球：Mineral（归一化到 0.25m）"],
     ["vp_proj_bullet_small", "", 0.4, "", "", "小子弹：待选资产（当前白模）"],
     ["vp_proj_bullet_heavy", "", 0.5, "", "", "大子弹：待选资产（当前白模）"],
     ["vp_proj_arrow", "", 1.0, "", "", "箭矢（弓的弹药 + 追踪箭）：待选资产（当前白模）"],
