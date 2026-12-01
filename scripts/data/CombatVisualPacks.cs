@@ -7,11 +7,12 @@ namespace Game.Data;
 public readonly struct VisualPackSpec
 {
 	/// <summary>构造一条外观包描述。</summary>
-	public VisualPackSpec(string id, string modelPath, float scale)
+	public VisualPackSpec(string id, string modelPath, float scale, string animClips)
 	{
 		Id = id;
 		ModelPath = modelPath ?? string.Empty;
 		Scale = scale;
+		AnimClips = animClips ?? string.Empty;
 	}
 
 	/// <summary>外观包 id（= <c>combat.xlsx / VisualPacks.Id</c>）。</summary>
@@ -22,6 +23,9 @@ public readonly struct VisualPackSpec
 
 	/// <summary>模型缩放。</summary>
 	public float Scale { get; }
+
+	/// <summary>动画片段映射文本（空 = 按状态同名匹配）。</summary>
+	public string AnimClips { get; }
 }
 
 /// <summary>
@@ -105,7 +109,10 @@ public sealed class CombatVisualPackCatalog
 					where, " 的列「Scale」必须大于 0，实际值 ", scale.ToString(System.Globalization.CultureInfo.InvariantCulture), "。"));
 			}
 
-			packs.Add(id, new VisualPackSpec(id, modelPath, scale));
+			// AnimClips 是可选列：老合成表/老生成物没有它时按「空映射」处理，不破坏既有调用方。
+			string animClips = sheet.HasColumn("AnimClips") ? row.Text("AnimClips") : string.Empty;
+
+			packs.Add(id, new VisualPackSpec(id, modelPath, scale, animClips));
 		}
 
 		return new CombatVisualPackCatalog(packs);

@@ -23,6 +23,11 @@ Sheets（Sheet 名 = 表名，见 docs/architecture/ARCHITECTURE.md §4.3）:
   · Weapons.ProjectileRef / Projectiles.OnHit* 指向的是 **Objects.Id**（不是 Weapons.Id / 自己的 Id），
     因为运行时拿到的永远是物体原型；Weapons/Projectiles 两张表只是「契约叠加」。
   · 规则值列（见 README「规则值语法」）是字符串，统一由 validate_content_xlsx.py 真解析。
+  · VisualPacks.AnimClips 是「**规范动画状态 → 模型里的动画片段名**」的映射，写 `state=clip`、
+    逗号分隔，合法状态键只有 idle/walk/run/attack/hurt/dead。空 = 按状态同名匹配。
+    片段名**允许只写骨骼前缀之后的尾巴**（如 `Idle`、`Idle_Atta`）：运行期与构建期都按
+    「全等 或 以 `|clip` 结尾」匹配，所以数据里不写那一长串骨骼前缀（Godot 的动画名常带
+    `Armature|...` 前缀，且会被导出器截断到 63 字符，写全名反而更容易打错）。
 """
 from __future__ import annotations
 
@@ -86,7 +91,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("ModelPath", "string", "模型路径", "项目资源路径（如 res://art/...）；★ 空 = 暂用白模，构建期校验磁盘真实存在"),
         ("Scale", "float", "缩放", "1.0 = 原始大小，必须 > 0"),
         ("TintHex", "string", "染色", "#RRGGBB；空 = 不染色"),
-        ("AnimClips", "string", "动画剪辑", "逗号分隔的剪辑名；空 = 模型自带动画全保留"),
+        ("AnimClips", "string", "动画片段映射", "state=clip 逗号分隔（idle/walk/run/attack/hurt/dead）；空 = 按状态同名匹配；片段名可只写骨骼前缀后的尾巴（如 Idle、Idle_Atta）"),
         ("Note", "string", "备注", "人读说明"),
     ],
     "Weapons": [
@@ -375,13 +380,21 @@ OBJECTS: list[list] = [
 #    每个包仍然表达「这一类的物件将来该长什么样」（手枪/箭矢/哥布林各是各的桶）。
 #    ★ 不要把这些包合并成一个 vp_none：合并会丢掉「手枪≠子弹≠哥布林」的分类信息，
 #      以后挑资产时得重新分类一遍。
+# ★ AnimClips = 「规范动画状态 → 片段名」映射（`state=clip` 逗号分隔，状态键只能是
+#    idle/walk/run/attack/hurt/dead；空 = 按状态同名匹配）。片段名可只写**骨骼前缀之后的尾巴**
+#    （如 `Idle`、`Idle_Atta`）：构建期与运行期都按「全等 或 以 `|clip` 结尾」匹配。
+#    数据里写截断后的尾巴而不是全名，是因为 Godot 的动画名带 `Armature|...` 前缀、且导出器
+#    会把名字截到 63 字符（`Idle_Attack` 在 glb 里实际叫 `Idle_Atta`、`Run_Attack` 叫 `Run_Attac`），
+#    写全名既冗长又容易和截断结果对不上；写尾巴则由后缀匹配兜住。
+#    ★ 这个映射仅对**有动画的模型**有意义；无模型/无动画的包一律留空。
 # ★ TintHex / AnimClips 依赖模型才生效，模型为空时必须一并留空
 #    ——校验器有「无模型包不许有死字段」的检查，填了会报错。
 # ★ ModelPath 为空 = 「这个包暂时没有模型」，运行期回退白模。
 #    这与「忘了填」的区别在于：`Objects.VisualPack` 必填，谁没配包根本过不了检查。
 VISUAL_PACKS: list[list] = [
-    ["vp_hero_humanoid", "res://assets/models/hero_humanoid.glb", 1.0, "", "",
-     "玩家：金发白男（Blender 归一化到 1.8m）"],
+    ["vp_hero_humanoid", "res://assets/models/hero_humanoid.glb", 1.0, "",
+     "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
+     "玩家：金发白男（Blender 归一化到 1.8m）；动画映射见 AnimClips"],
     ["vp_goblin_humanoid", "res://assets/models/goblin_humanoid.glb", 1.0, "", "",
      "哥布林三兄弟共用：商人无动画（归一化到 1.2m）"],
     ["vp_npc_merchant", "res://assets/models/goblin_humanoid.glb", 1.0, "", "",

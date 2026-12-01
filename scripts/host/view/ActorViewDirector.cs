@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Game.Combat;
+using Game.Core.Animation;
 using Game.Core.Ecs;
 using Godot;
 using NVector3 = System.Numerics.Vector3;
@@ -125,6 +126,12 @@ public sealed class ActorViewDirector
 		}
 		_styles[visualSlot] = style;
 	}
+
+	/// <summary>按槽位取已注册的外观描述（动画导演用它拿片段映射）。</summary>
+	/// <param name="visualSlot">外观包槽位号。</param>
+	/// <param name="style">取到的外观描述；未注册时为 <c>default</c>。</param>
+	/// <returns>是否已注册该槽位。</returns>
+	public bool TryGetStyle(int visualSlot, out ActorViewStyle style) => _styles.TryGetValue(visualSlot, out style);
 
 	/// <summary>清空外观注册表（换一批外观包 / 切章节时调用）。</summary>
 	public void ClearStyles() => _styles.Clear();
@@ -839,6 +846,12 @@ public readonly struct ActorViewStyle
 	/// <summary>外观包额外给的身体缩放（外观包 <c>ModelScale</c> 的另一用途）。</summary>
 	public readonly float BodyScale;
 
+	/// <summary>
+	/// 该外观包的「状态 → 片段」映射；<see cref="AnimationClipMap.Empty"/> = 按状态同名匹配。
+	/// <para>数据源是外观包的 <c>AnimClips</c> 一格文本，由宿主解析后传入；视图层不认识具体资产命名。</para>
+	/// </summary>
+	public readonly AnimationClipMap Clips;
+
 	/// <summary>构造外观描述。</summary>
 	public ActorViewStyle(
 		int visualSlot,
@@ -849,7 +862,8 @@ public readonly struct ActorViewStyle
 		float bodyHeightOverride,
 		Color color,
 		bool hasColor,
-		float bodyScale)
+		float bodyScale,
+		AnimationClipMap clips)
 	{
 		VisualSlot = visualSlot;
 		ModelPath = modelPath;
@@ -860,6 +874,7 @@ public readonly struct ActorViewStyle
 		Color = color;
 		HasColor = hasColor;
 		BodyScale = bodyScale;
+		Clips = clips ?? AnimationClipMap.Empty;
 	}
 
 	/// <summary>只给了颜色的快捷构造（Excel 里最常见的一行：id + ColorHex）。</summary>
@@ -870,14 +885,14 @@ public readonly struct ActorViewStyle
 	/// <param name="modelScale">模型缩放。</param>
 	public static ActorViewStyle Colored(int visualSlot, Color color, ActorBodyShape bodyShape, string? modelPath, float modelScale)
 	{
-		return new ActorViewStyle(visualSlot, modelPath, modelScale, bodyShape, 0f, 0f, color, true, 1f);
+		return new ActorViewStyle(visualSlot, modelPath, modelScale, bodyShape, 0f, 0f, color, true, 1f, AnimationClipMap.Empty);
 	}
 
 	/// <summary>默认可视外观（外观包未注册时用，保证实体不会「隐身」）。</summary>
 	/// <param name="shape">白模形状。</param>
 	public static ActorViewStyle Default(ActorBodyShape shape)
 	{
-		return new ActorViewStyle(-1, null, 1f, shape, 0f, 0f, default, false, 1f);
+		return new ActorViewStyle(-1, null, 1f, shape, 0f, 0f, default, false, 1f, AnimationClipMap.Empty);
 	}
 
 	/// <summary>

@@ -14,40 +14,64 @@ namespace Game.Host.Presentation;
 /// 两者都只读 ECS、只写 Node（J4 单向），谁都不反写玩法状态。
 /// </para>
 /// <para>
-/// <b>状态机是核心，动画只是校验单元</b>：本项目的表现层当前全部是白模、没有任何 <c>AnimationPlayer</c>，
-/// 所以「找不到播放器 / 没有该片段」是<b>常态</b>而不是错误。降级路径必须静默：有播放器且有片段才播，
-/// 否则什么都不做。<see cref="CountOf"/> / <see cref="LastEvaluatedCount"/> / <see cref="ClipPlayCount"/>
-/// 让「状态真的在变」与「片段真的被播了」两件事分别可被探针断言 —— 而不是靠人眼看画面。
+/// <b>静默降级是常态</b>：没有播放器 / 映射缺失 / 模型没有该片段，都静默跳过，绝不抛异常也不刷日志。
+/// 片段映射来自外观包数据（<c>AnimClips</c>），本类<u>不认识具体资产命名</u>：
+/// 状态 → 片段名由 <see cref="AnimationClipMap"/> 在引擎实际可用的片段列表里解析。
+/// <see cref="CountOf"/> / <see cref="LastEvaluatedCount"/> / <see cref="ClipPlayCount"/>
+/// / <see cref="CurrentClipOf"/> / <see cref="ResolvedEntityCount"/>
+/// 让「状态真的在变」「映射真的解析到」「片段真的被播了」三件事分别可被探针断言 —— 而不是靠人眼看画面。
 /// </para>
 /// <para>
-/// <b>为什么每个实体一个状态机</b>：状态（待机/跑/攻击/受击/死亡）与实体的战斗组件一一对应，
+/// <b>为什么每个实体一个状态机</b>：状态（待机/走/跑/攻击/受击/死亡）与实体的战斗组件一一对应，
 /// 是<u>逐实体</u>的事实；把它做成全局一份就无法解释「A 在跑、B 在死」。
 /// 字典按 <see cref="Entity"/> 索引，实体死亡回收后每帧清理（见 <see cref="Refresh"/>）。
 /// </para>
 /// <para>
-/// <b>不认识 <c>Game.Data</c></b>：阈值来自 <see cref="GameViewOptions"/>，状态名表是本文件的结构性常量；
-/// 换一套动画片段命名只需改 <see cref="ClipNames"/>（规则7）。
+/// <b>不认识 <c>Game.Data</c></b>：阈值来自 <see cref="GameViewOptions"/>，片段映射来自
+/// <see cref="ActorViewDirector"/> 已注册的外观描述；换一套数据表 = 重新注册外观，本文件 0 行改动（规则7）。
 /// </para>
 /// </summary>
 public sealed class ActorAnimationDirector
 {
-	/// <summary>
-	/// 状态 → 动画片段名的唯一映射（下标 = <see cref="ActorAnimState"/> 的整数值）。
-	/// <para>改片段名 = 改这里一处；改枚举顺序必须同步改这里（状态机的注释已钉住这条约束）。</para>
-	/// </summary>
-	private static readonly string[] ClipNames = { "idle", "run", "attack", "hit", "death" };
+	/// <summary>每个实体的动画条目（状态机 + 视图节点 + 已解析片段）。</summary>
+	private sealed class Entry
+	{
+		/// <summary>该实体的动画状态机。</summary>
+		public ActorAnimationStateMachine Machine = new();
+
+		/// <summary>最近一次解析所用的视图根节点（换外观后节点会变，需要重新解析）。</summary>
+		public Node3D? Root;
+
+		/// <summary>最近一次找到的动画播放器（随视图节点失效）。</summary>
+		public AnimationPlayer? Player;
+
+		/// <summary>状态 → 引擎片段名（下标 = <see cref="ActorAnimState"/> 的整数值；<c>null</c> = 该状态没有可用片段）。</summary>
+		public readonly string?[] ClipsByState;
+
+		/// <summary>片段是否已针对当前视图节点解析过；视图节点变化时置回 false。</summary>
+		public bool Resolved;
+
+		public Entry()
+		{
+			ClipsByState = new string?[Enum.GetValues(typeof(ActorAnimState)).Length];
+		}
+	}
 
 	private readonly ViewRegistry _views;
 	private readonly GameViewOptions _options;
+	private readonly ActorViewDirector _viewDirector;
 
-	/// <summary>每个实体一个状态机（实体号 → 状态）。</summary>
-	private readonly Dictionary<Entity, ActorAnimationStateMachine> _machines = new();
+	/// <summary>每个实体一个条目（实体号 → 状态机 + 播放器 + 片段映射）。</summary>
+	private readonly Dictionary<Entity, Entry> _entries = new();
 
 	/// <summary>本帧待清理的死实体（字段复用，稳态不分配）。</summary>
 	private readonly List<Entity> _deadScratch = new();
 
 	/// <summary>本帧的世界引用（<c>ForEach</c> 回调里查组件用；遍历结束清空）。</summary>
 	private World? _refreshWorld;
+
+	/// <summary>本帧的「在走」速度阈值平方（每次求值只算一次，避免逐实体做开方）。</summary>
+	private float _walkSpeedThresholdSquared;
 
 	/// <summary>本帧的「在跑」速度阈值平方（每次求值只算一次，避免逐实体做开方）。</summary>
 	private float _runSpeedThresholdSquared;
@@ -59,11 +83,13 @@ public sealed class ActorAnimationDirector
 	/// 构造动画导演。
 	/// </summary>
 	/// <param name="views">视图池（必须与 <c>VisualBridge</c> / <c>ActorViewDirector</c> 用的是同一个实例）。</param>
-	/// <param name="options">表现层参数（本类只消费「在跑」的速度阈值）。</param>
-	public ActorAnimationDirector(ViewRegistry views, GameViewOptions options)
+	/// <param name="options">表现层参数（本类消费走/跑两个速度阈值）。</param>
+	/// <param name="viewDirector">外观导演（按视图槽位取该外观包的片段映射）。</param>
+	public ActorAnimationDirector(ViewRegistry views, GameViewOptions options, ActorViewDirector viewDirector)
 	{
 		_views = views ?? throw new ArgumentNullException(nameof(views));
 		_options = options ?? throw new ArgumentNullException(nameof(options));
+		_viewDirector = viewDirector ?? throw new ArgumentNullException(nameof(viewDirector));
 	}
 
 	/// <summary>最近一次 <see cref="Refresh"/> 求值的实体数（诊断：没有状态机 = 视图桥没接上）。</summary>
@@ -72,10 +98,13 @@ public sealed class ActorAnimationDirector
 	/// <summary>累计真正调用过 <c>AnimationPlayer.Play</c> 的次数（诊断：白模阶段应恒为 0）。</summary>
 	public int ClipPlayCount { get; private set; }
 
+	/// <summary>解析出至少一个片段的实体数（场上「真的能动」的角色数）。</summary>
+	public int ResolvedEntityCount { get; private set; }
+
 	/// <summary>
 	/// 遍历所有「有 <c>View</c> 的实体」求值一次。由宿主在视图桥阶段调用。
 	/// <para>
-	/// <b>为什么先清死实体再求值</b>：视图桥刚回收过的实体不在世上，留着它的状态机会让
+	/// <b>为什么先清死实体再求值</b>：视图桥刚回收过的实体不在世上，留着它的条会让
 	/// 「场上状态计数」把幽灵也算进去，并随着切场景/刷怪持续膨胀。判据是
 	/// <see cref="World.IsAlive"/>，不是「有没有 <c>View</c> 组件」—— 死实体的组件行已被删除，
 	/// 它根本不会出现在查询结果里（同 <c>ViewRegistry.ReapDead</c> 的理由）。
@@ -97,21 +126,23 @@ public sealed class ActorAnimationDirector
 		PruneDead(world);
 		_refreshWorld = world;
 		_evaluatedThisFrame = 0;
+		_walkSpeedThresholdSquared = _options.AnimWalkSpeedThreshold * _options.AnimWalkSpeedThreshold;
 		_runSpeedThresholdSquared = _options.AnimRunSpeedThreshold * _options.AnimRunSpeedThreshold;
 		viewQuery.ForEach<View>(EvaluateSpan);
 		_refreshWorld = null;
 		LastEvaluatedCount = _evaluatedThisFrame;
+		ResolvedEntityCount = CountResolvedEntities();
 	}
 
-	/// <summary>有多少个实体当前处于指定状态（探针用：遍历状态机字典取当前值）。</summary>
+	/// <summary>有多少个实体当前处于指定状态（探针用：遍历条目取状态机当前值）。</summary>
 	/// <param name="state">要统计的状态。</param>
 	/// <returns>处于该状态的实体数。</returns>
 	public int CountOf(ActorAnimState state)
 	{
 		int count = 0;
-		foreach (ActorAnimationStateMachine machine in _machines.Values)
+		foreach (Entry entry in _entries.Values)
 		{
-			if (machine.Current == state)
+			if (entry.Machine.Current == state)
 			{
 				count++;
 			}
@@ -119,14 +150,49 @@ public sealed class ActorAnimationDirector
 		return count;
 	}
 
-	/// <summary>取某个实体的当前动画状态（没有状态机时返回 <see cref="ActorAnimState.Idle"/>）。</summary>
+	/// <summary>取某个实体的当前动画状态（没有条目时返回 <see cref="ActorAnimState.Idle"/>）。</summary>
 	/// <param name="entity">实体。</param>
 	/// <returns>当前状态。</returns>
 	public ActorAnimState StateOf(Entity entity)
 	{
-		return _machines.TryGetValue(entity, out ActorAnimationStateMachine? machine)
-			? machine.Current
+		return _entries.TryGetValue(entity, out Entry? entry)
+			? entry.Machine.Current
 			: ActorAnimState.Idle;
+	}
+
+	/// <summary>某实体当前正在播放的引擎片段名（没有播放器/没解析到时返回 <c>null</c>）。</summary>
+	/// <param name="entity">实体。</param>
+	/// <returns>引擎片段名；无播放器或尚未播放任何片段时为 <c>null</c>。</returns>
+	public string? CurrentClipOf(Entity entity)
+	{
+		if (!_entries.TryGetValue(entity, out Entry? entry)
+			|| entry.Player is null
+			|| !GodotObject.IsInstanceValid(entry.Player))
+		{
+			return null;
+		}
+		string current = entry.Player.CurrentAnimation;
+		return string.IsNullOrEmpty(current) ? null : current;
+	}
+
+	/// <summary>某实体解析成功的状态数（0 = 该模型没有可用片段）。</summary>
+	/// <param name="entity">实体。</param>
+	/// <returns>已解析到引擎片段的 <see cref="ActorAnimState"/> 数量。</returns>
+	public int ResolvedStateCount(Entity entity)
+	{
+		if (!_entries.TryGetValue(entity, out Entry? entry))
+		{
+			return 0;
+		}
+		int count = 0;
+		for (int i = 0; i < entry.ClipsByState.Length; i++)
+		{
+			if (entry.ClipsByState[i] is not null)
+			{
+				count++;
+			}
+		}
+		return count;
 	}
 
 	/// <summary><c>ForEach</c> 回调：给每个有视图的实体求值一次，并（有播放器时）驱动片段。</summary>
@@ -142,13 +208,13 @@ public sealed class ActorAnimationDirector
 				continue;
 			}
 
-			bool isMoving = false;
+			float speedSquared = 0f;
 			bool isDead = false;
-			bool hasHitFlash = false;
+			bool isHurt = false;
 			bool isAttacking = false;
 			if (_refreshWorld.TryGet(entity, out Velocity velocity))
 			{
-				isMoving = velocity.Linear.LengthSquared() > _runSpeedThresholdSquared;
+				speedSquared = velocity.Linear.LengthSquared();
 			}
 			if (_refreshWorld.TryGet(entity, out DeathState death))
 			{
@@ -156,61 +222,81 @@ public sealed class ActorAnimationDirector
 			}
 			if (_refreshWorld.TryGet(entity, out IncomingDamage incoming))
 			{
-				hasHitFlash = incoming.FlashRemaining > 0f;
+				isHurt = incoming.FlashRemaining > 0f;
 			}
 			if (_refreshWorld.TryGet(entity, out WeaponState weapon))
 			{
 				isAttacking = weapon.Phase != AttackPhase.Idle;
 			}
 
-			if (!_machines.TryGetValue(entity, out ActorAnimationStateMachine? machine))
+			bool isWalking = speedSquared > _walkSpeedThresholdSquared;
+			bool isRunning = speedSquared > _runSpeedThresholdSquared;
+
+			if (!_entries.TryGetValue(entity, out Entry? entry))
 			{
-				machine = new ActorAnimationStateMachine();
-				_machines[entity] = machine;
+				entry = new Entry();
+				_entries[entity] = entry;
 			}
 
-			ActorAnimState state = machine.Evaluate(isMoving, isDead, hasHitFlash, isAttacking);
+			ActorAnimState state = entry.Machine.Evaluate(isWalking, isRunning, isDead, isHurt, isAttacking);
 			_evaluatedThisFrame++;
 
-			PlayClip(views[i].Slot, state);
+			PlayClip(views[i].Slot, state, entry);
 		}
 	}
 
 	/// <summary>
-	/// 有播放器、且它有对应片段时才播。找不到播放器 / 没有该片段 / 已经在播 —— 都静默返回。
+	/// 有播放器、且映射里解析到了该状态的片段时才播。找不到播放器 / 没解析到片段 / 已经在播 —— 都静默返回。
 	/// <para>
-	/// <b>为什么每次都递归找节点而不是缓存</b>：视图根节点的子节点会被 <c>ActorViewDirector</c> 在换外观时
-	/// 整批清掉重建，缓存下来的播放器可能已经被 <c>QueueFree</c>。白模阶段没有播放器，递归只走两三个子节点；
-	/// 真接入模型后也只在「出生/换装」那一帧有意义 —— 不值得为它引入失效缓存的正确性风险。
+	/// <b>为什么视图节点变了就重新解析</b>：视图根节点的子节点会被 <c>ActorViewDirector</c> 在换外观时
+	/// 整批清掉重建，缓存下来的播放器可能已经被 <c>QueueFree</c>，片段列表也可能不同。
+	/// 判据是「根节点是否同一个对象」—— 换了节点就重新找播放器并重新解析映射。
 	/// </para>
 	/// </summary>
-	private void PlayClip(int viewSlot, ActorAnimState state)
+	private void PlayClip(int viewSlot, ActorAnimState state, Entry entry)
 	{
-		if (viewSlot <= 0)
-		{
-			return;
-		}
+		if (viewSlot <= 0) return;
 		Node3D? root = _views.GetNode(viewSlot);
-		if (root is null)
+		if (root is null) return;
+		if (!ReferenceEquals(entry.Root, root) || entry.Player is null || !GodotObject.IsInstanceValid(entry.Player))
 		{
-			return;
+			entry.Root = root;
+			entry.Player = FindAnimationPlayer(root);
+			entry.Resolved = false;
 		}
-		AnimationPlayer? player = FindAnimationPlayer(root);
-		if (player is null)
+		if (entry.Player is null) return;
+		if (!entry.Resolved)
 		{
-			return;
+			ResolveClips(entry, viewSlot);
 		}
-
-		string clip = ClipNames[(int)state];
-		if (!player.HasAnimation(clip))
+		string? clip = entry.ClipsByState[(int)state];
+		if (clip is null) return;
+		Animation? animation = entry.Player.GetAnimation(clip);
+		if (animation is not null)
 		{
-			return;
+			animation.LoopMode = AnimationClipMap.IsLooped(state) ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None;
 		}
-		if (player.CurrentAnimation != clip)
+		if (entry.Player.CurrentAnimation != clip)
 		{
-			player.Play(clip);
+			entry.Player.Play(clip);
 			ClipPlayCount++;
 		}
+	}
+
+	/// <summary>从外观包映射 + 引擎实际片段列表，解出每个状态该播的片段。</summary>
+	private void ResolveClips(Entry entry, int viewSlot)
+	{
+		AnimationClipMap map = AnimationClipMap.Empty;
+		if (_viewDirector.TryGetStyle(viewSlot, out ActorViewStyle style))
+		{
+			map = style.Clips;
+		}
+		string[] clips = entry.Player!.GetAnimationList();
+		for (int i = 0; i < entry.ClipsByState.Length; i++)
+		{
+			entry.ClipsByState[i] = map.Resolve((ActorAnimState)i, clips);
+		}
+		entry.Resolved = true;
 	}
 
 	/// <summary>递归找子树里的第一个 <see cref="AnimationPlayer"/>（白模节点树里没有，返回 null）。</summary>
@@ -232,15 +318,33 @@ public sealed class ActorAnimationDirector
 		return null;
 	}
 
-	/// <summary>移除已不在世界上的实体的状态机（切场景 / 死亡回收后字典不膨胀）。</summary>
+	/// <summary>数「至少解析到一个片段」的条目（诊断：场上真的能动的角色数）。</summary>
+	private int CountResolvedEntities()
+	{
+		int count = 0;
+		foreach (Entry entry in _entries.Values)
+		{
+			for (int i = 0; i < entry.ClipsByState.Length; i++)
+			{
+				if (entry.ClipsByState[i] is not null)
+				{
+					count++;
+					break;
+				}
+			}
+		}
+		return count;
+	}
+
+	/// <summary>移除已不在世界上的实体的条目（切场景 / 死亡回收后字典不膨胀）。</summary>
 	private void PruneDead(World world)
 	{
-		if (_machines.Count == 0)
+		if (_entries.Count == 0)
 		{
 			return;
 		}
 		_deadScratch.Clear();
-		foreach (KeyValuePair<Entity, ActorAnimationStateMachine> pair in _machines)
+		foreach (KeyValuePair<Entity, Entry> pair in _entries)
 		{
 			if (!world.IsAlive(pair.Key))
 			{
@@ -249,7 +353,7 @@ public sealed class ActorAnimationDirector
 		}
 		for (int i = 0; i < _deadScratch.Count; i++)
 		{
-			_machines.Remove(_deadScratch[i]);
+			_entries.Remove(_deadScratch[i]);
 		}
 	}
 }

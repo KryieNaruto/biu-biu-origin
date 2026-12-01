@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import json
 import re
+import struct
 import sys
 import tempfile
 from pathlib import Path
@@ -61,7 +63,9 @@ VISUAL_PACK_COLUMNS: "list[tuple[str, str, str, str]]" = [
     ("ModelPath", "string", "模型路径", "项目资源路径（如 res://art/...）；★ 空 = 暂用白模，构建期校验磁盘真实存在"),
     ("Scale", "float", "缩放", "1.0 = 原始大小，必须 > 0"),
     ("TintHex", "string", "染色", "#RRGGBB；空 = 不染色"),
-    ("AnimClips", "string", "动画剪辑", "逗号分隔的剪辑名；空 = 模型自带动画全保留"),
+    ("AnimClips", "string", "动画片段映射",
+     "state=clip 逗号分隔（idle/walk/run/attack/hurt/dead）；空 = 按状态同名匹配；"
+     "片段名可只写骨骼前缀后的尾巴（如 Idle、Idle_Atta）"),
     ("Note", "string", "备注", "人读说明"),
 ]
 
@@ -1053,6 +1057,41 @@ def validate_structure_only(report: Report, t: Table) -> None:
             report.ok()
 
 
+# 规范动画状态键：VisualPacks.AnimClips 只认这六个（大小写不敏感，统一转小写）。
+ANIM_STATES = ("idle", "walk", "run", "attack", "hurt", "dead")
+
+
+def _glb_animation_names(path: Path) -> "list[str] | None":
+    """读 .glb 的 JSON chunk，返回动画名列表；不是 glb / 读不了返回 None。
+
+    glb 布局：12 字节头 `<4sII`（magic 必须是 b"glTF"）+ 若干 chunk，每个 chunk 头
+    `<I4s`（长度 + 类型）。只读第一个 JSON chunk，够拿到 animations 列表。
+    任何 IO/格式问题都返回 None（调用方据此降级为「无法确认」，不判错）。
+    """
+    try:
+        with path.open("rb") as f:
+            header = f.read(12)
+            if len(header) < 12:
+                return None
+            magic, _version, _length = struct.unpack("<4sII", header)
+            if magic != b"glTF":
+                return None
+            chunk_header = f.read(8)
+            if len(chunk_header) < 8:
+                return None
+            chunk_len, chunk_type = struct.unpack("<I4s", chunk_header)
+            if chunk_type != b"JSON":
+                return None
+            payload = f.read(chunk_len)
+        if len(payload) < chunk_len:
+            return None
+        data = json.loads(payload.decode("utf-8"))
+        animations = data.get("animations", [])
+        return [str(a.get("name", "")) for a in animations if isinstance(a, dict)]
+    except (OSError, struct.error, ValueError, UnicodeDecodeError):
+        return None
+
+
 def _resolve_asset_path(model_path: str) -> "Path | None":
     """把表里的模型路径解析成磁盘上的真实路径；解析不了返回 None。
 
@@ -1071,13 +1110,19 @@ def _resolve_asset_path(model_path: str) -> "Path | None":
 
 
 def validate_visual_packs(report: Report, vt: "Table | None") -> "set[str]":
-    """外观包表：Scale > 0 / TintHex 形如 #RRGGBB / AnimClips 非空项 / ★ 模型路径必须真实存在。
+    """外观包表：Scale > 0 / TintHex 形如 #RRGGBB / ★ 模型路径必须真实存在 /
+    ★ AnimClips 是「状态→片段」映射且映射里的片段必须真实存在于模型。
 
     这是本轮最关键的一条检查：正是因为「模型路径存在性」从未被校验过，
     `res://素材/Characters/TestHero.glb` 这个根本不存在的路径才能一路潜伏到运行时，
     加载失败后再静默退回白模胶囊，没有任何人发现。
 
     **ModelPath 可空**：空 = 「这个包有意没有模型」（如 `vp_none`）。见函数内注释。
+
+    **AnimClips 语义**：`state=clip` 逗号分隔，状态键只认 idle/walk/run/attack/hurt/dead；
+    空 = 按状态同名匹配。片段名允许只写骨骼前缀之后的尾巴（如 `Idle`、`Idle_Atta`），
+    存在性按「全等 或 以 `|clip` 结尾」判定；能读到 glb 时据此报告缺失片段，
+    读不到则只提醒「无法确认」。
 
     返回 `(所有包 id, 其中没有模型的包 id)`——后者给 `check_object_visuals` 用。
     """
@@ -1148,18 +1193,71 @@ def validate_visual_packs(report: Report, vt: "Table | None") -> "set[str]":
         else:
             report.ok()
 
-        # ── 动画剪辑：逗号分隔，空项 = 空 = 模型自带动画全保留 ──
+        # ── 动画片段映射：state=clip 逗号分隔；空 = 按状态同名匹配 ──
+        #    合法状态键只有 ANIM_STATES 六个；片段名允许只写骨骼前缀后的尾巴（如 Idle、
+        #    Idle_Atta），存在性按「全等 或 以 |clip 结尾」判定。
         clips = as_string(report, vt, row, "AnimClips", key, t_cell(vt, cells, "AnimClips"))
-        if clips:
-            bad = [c for c in (x.strip() for x in clips.split(",")) if c and
-                   not re.fullmatch(r"[A-Za-z0-9_.|: -]+", c)]
-            if bad:
-                report.cell(vt.file, vt.name, row, vt.col("AnimClips"), key, "AnimClips",
-                            f"以下剪辑名含非法字符：{bad}（允许字母/数字/_ . | : 空格 -）")
-            else:
-                report.ok()
-        else:
+        if not clips:
+            # 空 = 按状态同名匹配（合法）
             report.ok()
+        elif not model_path:
+            # 无模型包：AnimClips 是死字段，上面「无模型包不许有死字段」检查已报，不重复
+            report.ok()
+        else:
+            mapping: "dict[str, str]" = {}
+            bad_items: "list[str]" = []
+            for index, item in enumerate((x.strip() for x in clips.split(",")), start=1):
+                if not item:
+                    continue
+                state, sep, clip_name = item.partition("=")
+                state = state.strip().lower()
+                clip_name = clip_name.strip()
+                problem = ""
+                if not sep:
+                    problem = f"第 {index} 项「{item}」缺少 '='，期望 state=clip"
+                elif state not in ANIM_STATES:
+                    problem = (f"第 {index} 项「{item}」状态键「{state}」非法，"
+                               f"合法状态：{'/'.join(ANIM_STATES)}")
+                elif not clip_name:
+                    problem = f"第 {index} 项「{item}」片段名为空"
+                elif not re.fullmatch(r"[A-Za-z0-9_.|: -]+", clip_name):
+                    problem = (f"第 {index} 项「{item}」片段名含非法字符"
+                               f"（允许字母/数字/_ . | : 空格 -）")
+                elif state in mapping:
+                    problem = f"第 {index} 项「{item}」状态键「{state}」重复"
+                if problem:
+                    bad_items.append(problem)
+                else:
+                    mapping[state] = clip_name
+            if bad_items:
+                report.cell(vt.file, vt.name, row, vt.col("AnimClips"), key, "AnimClips",
+                            "格式错误：" + "；".join(bad_items) + "。"
+                            f"期望 state=clip 逗号分隔，合法状态：{'/'.join(ANIM_STATES)}")
+                continue
+            report.ok()
+            # 片段必须真实存在于模型：能读到 glb 时判定，读不到只提醒
+            resolved = _resolve_asset_path(model_path)
+            if resolved is None or not resolved.is_file():
+                # 模型路径解析/存在性已在上面的 ModelPath 检查报错，这里不重复
+                pass
+            else:
+                names = _glb_animation_names(resolved)
+                if names is None:
+                    report.warn(
+                        f"{vt.file}/{vt.name} 第{row}行（{key}.AnimClips）",
+                        f"无法读取模型「{model_path}」的动画清单，无法确认片段是否存在")
+                else:
+                    missing = [f"{state}={clip}" for state, clip in mapping.items()
+                               if not any(n == clip or n.endswith("|" + clip) for n in names)]
+                    if missing:
+                        available = sorted({n.rsplit("|", 1)[-1] for n in names})
+                        report.err(
+                            f"{vt.file}/{vt.name} 第{row}行{get_column_letter(vt.col('AnimClips'))}列"
+                            f"（{key}.AnimClips）",
+                            f"动画片段在模型里不存在：{missing}；"
+                            f"模型「{model_path}」可用片段名：{available}")
+                    else:
+                        report.ok()
 
     # 表内「同一路径 + 同一染色 + 同一缩放」的重复包 = 冗余（不算错，只提醒）
     sig: "dict[tuple, str]" = {}
