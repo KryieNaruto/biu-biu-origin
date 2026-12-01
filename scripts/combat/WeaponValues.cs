@@ -30,6 +30,24 @@ public static class WeaponValues
         return Resolve(index, contract.ChargeTime, in weapon);
     }
 
+    /// <summary>前摇时长（秒）。0 表示瞬发。</summary>
+    public static float ResolveWindupTime(ContentIndex index, WeaponContract contract, in WeaponState weapon)
+    {
+        return Resolve(index, contract.WindupTime, in weapon);
+    }
+
+    /// <summary>判定窗口时长（秒）。远程通常 0（进入判定当帧出弹）。</summary>
+    public static float ResolveActiveTime(ContentIndex index, WeaponContract contract, in WeaponState weapon)
+    {
+        return Resolve(index, contract.ActiveTime, in weapon);
+    }
+
+    /// <summary>后摇时长（秒）。0 表示无后摇。</summary>
+    public static float ResolveRecoveryTime(ContentIndex index, WeaponContract contract, in WeaponState weapon)
+    {
+        return Resolve(index, contract.RecoveryTime, in weapon);
+    }
+
     /// <summary>连发间隔（秒）。</summary>
     public static float ResolveBurstInterval(ContentIndex index, WeaponContract contract, in WeaponState weapon)
     {

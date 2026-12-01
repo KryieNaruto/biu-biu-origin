@@ -17,6 +17,22 @@ namespace Game.Combat;
 //     · 枪口 → MuzzleLaunch（Components/LaunchComponents.cs）
 //   保留在这里的只有「武器运行时」（WeaponState）与「命中记录 / 命中缓冲」两类**纯值类型**。
 
+/// <summary>攻击时序阶段（所有武器共用：远程在 Active 起始帧出弹，近战在 Active 窗口内判定）。</summary>
+public enum AttackPhase : byte
+{
+    /// <summary>空闲：可以响应输入起手。</summary>
+    Idle = 0,
+
+    /// <summary>前摇：已起手、尚未出手（远程不出弹 / 近战不判定）。</summary>
+    Windup = 1,
+
+    /// <summary>判定：远程在进入本阶段的当帧投递开火；近战在本阶段窗口内判定。</summary>
+    Active = 2,
+
+    /// <summary>后摇：判定结束、尚不能接受下一次起手。</summary>
+    Recovery = 3,
+}
+
 /// <summary>
 /// 武器状态：实体身上「当前生效的那份武器契约」+ 冷却/蓄力/弹药这些每帧会变的数。
 /// <para>
@@ -70,6 +86,27 @@ public struct WeaponState
     /// 与技能的冷却/法力是两件事；写的人只有一个（WeaponTriggerSystem），读的人只有一个（SkillCastSystem）。</para>
     /// </summary>
     public bool FireRequested;
+
+    // ── 攻击时序三段状态机（前摇 → 判定 → 后摇），所有武器共用 ──
+    // 阶段字段的唯一写入方是 WeaponTriggerSystem（J1 单一写入者），表现层只读 Phase/PhaseDuration 算进度。
+
+    /// <summary>当前阶段（<see cref="AttackPhase.Idle"/> = 空闲、可响应输入）。</summary>
+    public AttackPhase Phase;
+
+    /// <summary>当前阶段剩余秒数；&lt;= 0 的下一次推进即离开本阶段。</summary>
+    public float PhaseRemaining;
+
+    /// <summary>当前阶段的总时长（秒）；表现层用它算 <c>1 - PhaseRemaining/PhaseDuration</c> 的进度。</summary>
+    public float PhaseDuration;
+
+    /// <summary>进入判定阶段那一刻锁定的攻击方向（单位向量）；后续阶段不再随瞄准改变。</summary>
+    public System.Numerics.Vector3 ActiveDirection;
+
+    /// <summary>
+    /// 本次判定是否已结算（近战一次挥击只命中一次）。
+    /// <para>起手进判定时清零；目前无写入方置 true，留给后续近战判定系统在结算后写。</para>
+    /// </summary>
+    public bool MeleeHitDone;
 }
 
 /// <summary>

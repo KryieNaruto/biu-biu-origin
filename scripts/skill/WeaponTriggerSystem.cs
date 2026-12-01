@@ -93,6 +93,8 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
             {
                 // 契约缺失（数据错误）：不推进冷却，也不授权 —— "武器坏了"表现为"打不出来"。
                 weapon.FireRequested = false;
+                weapon.Phase = AttackPhase.Idle;
+                weapon.PhaseRemaining = 0f;
                 continue;
             }
 
@@ -109,6 +111,53 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
             weapon.FireRequested = false;
 
             ref ActorIntent intent = ref intents[i];
+
+            // 三段时序的时长全部来自契约（代码里不出现任何节奏常量）。
+            float windup = WeaponValues.ResolveWindupTime(_index, contract, in weapon);
+            float active = WeaponValues.ResolveActiveTime(_index, contract, in weapon);
+            float recovery = WeaponValues.ResolveRecoveryTime(_index, contract, in weapon);
+
+            // —— 先推进已有时序，再考虑起手 ——
+            // 顺序理由：若在起手当帧先推进，会把本帧 dt 从刚写入的 PhaseRemaining 里吃掉，
+            // 前摇/判定窗口整体缩水一帧。"先推进、后起手"保证新起的阶段从完整时长开始。
+            if (weapon.Phase != AttackPhase.Idle)
+            {
+                weapon.PhaseRemaining -= _deltaTime;
+                if (weapon.PhaseRemaining <= 0f)
+                {
+                    switch (weapon.Phase)
+                    {
+                        case AttackPhase.Windup:
+                            // 前摇走完 → 进入判定（远程在这一刻投递开火）。
+                            EnterActive(ref weapon, in intent, active, recovery);
+                            if (weapon.FireRequested)
+                            {
+                                _fired++;
+                            }
+                            break;
+
+                        case AttackPhase.Active:
+                            // 判定走完 → 后摇。
+                            EnterRecovery(ref weapon, recovery);
+                            break;
+
+                        case AttackPhase.Recovery:
+                            // 后摇走完 → 空闲。
+                            weapon.Phase = AttackPhase.Idle;
+                            weapon.PhaseRemaining = 0f;
+                            weapon.PhaseDuration = 0f;
+                            break;
+                    }
+                }
+
+                // 仍在某个阶段（或刚在判定帧投递了开火）→ 本轮不再评估输入。
+                if (weapon.Phase != AttackPhase.Idle || weapon.FireRequested)
+                {
+                    continue;
+                }
+            }
+
+            // —— 只有空闲态才评估输入 ——
             uint fireBit = 1u << ((int)SkillSlot.PrimaryAttack - 1);
             bool pressed = (intent.PressedMask & fireBit) != 0;
             bool held = (intent.HeldMask & fireBit) != 0;
@@ -148,14 +197,69 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
                 continue;
             }
 
-            weapon.FireRequested = true;
+            // —— 起手：冷却仍从起手帧开始计（与原行为一致），三段时序是额外的节奏门控 ——
             weapon.CooldownRemaining = fireInterval > 0f ? fireInterval : 0f;
             weapon.ChargeElapsed = 0f;
             if (weapon.AmmoMax >= 0 && weapon.AmmoCurrent > 0)
             {
                 weapon.AmmoCurrent--;
             }
+
+            weapon.ActiveDirection = NormalizeAim(in intent);
+            weapon.MeleeHitDone = false;
+
+            if (windup > 0f)
+            {
+                // 有前摇：本帧不出手，等前摇走完才进判定。
+                weapon.Phase = AttackPhase.Windup;
+                weapon.PhaseDuration = windup;
+                weapon.PhaseRemaining = windup;
+                continue;
+            }
+
+            // 无前摇：直接进判定并投递开火。
+            EnterActive(ref weapon, in intent, active, recovery);
             _fired++;
+            continue;
         }
+    }
+
+    /// <summary>进入判定阶段：锁定攻击方向、允许本帧投递开火；零时长判定窗立即塌缩进后摇。</summary>
+    private static void EnterActive(ref WeaponState weapon, in ActorIntent intent, float active, float recovery)
+    {
+        weapon.Phase = AttackPhase.Active;
+        weapon.PhaseDuration = active;
+        weapon.PhaseRemaining = active;
+        weapon.ActiveDirection = NormalizeAim(in intent);
+        weapon.MeleeHitDone = false;
+        weapon.FireRequested = true;
+
+        if (active <= 0f)
+        {
+            EnterRecovery(ref weapon, recovery);
+        }
+    }
+
+    /// <summary>进入后摇；零时长后摇立即塌缩回空闲。</summary>
+    private static void EnterRecovery(ref WeaponState weapon, float recovery)
+    {
+        weapon.Phase = AttackPhase.Recovery;
+        weapon.PhaseDuration = recovery;
+        weapon.PhaseRemaining = recovery;
+
+        if (recovery <= 0f)
+        {
+            weapon.Phase = AttackPhase.Idle;
+            weapon.PhaseRemaining = 0f;
+            weapon.PhaseDuration = 0f;
+        }
+    }
+
+    /// <summary>把意图里的瞄准向量归一化；零向量回落 (0,0,1)。</summary>
+    private static System.Numerics.Vector3 NormalizeAim(in ActorIntent intent)
+    {
+        var dir = new System.Numerics.Vector3(intent.AimX, intent.AimY, intent.AimZ);
+        float length = System.MathF.Sqrt(dir.LengthSquared());
+        return length > 0f ? dir / length : new System.Numerics.Vector3(0f, 0f, 1f);
     }
 }

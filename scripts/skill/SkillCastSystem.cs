@@ -88,6 +88,10 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
     {
         for (int i = 0; i < count; i++)
         {
+            // CastThisFrame 描述的是「本渲染帧是否成功施放过」，必须每帧先清、再按需置位。
+            // 不清的话上一帧的 true 会残留，调用方再也无法区分「这一帧施放了」与「这一帧什么也没发生」。
+            state[i].CastThisFrame = false;
+
             int loadoutSlot = state[i].LoadoutSlot;
             SkillLoadout? loadout = _loadouts.Get(loadoutSlot);
             if (loadout is null)
@@ -185,6 +189,14 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
                 loadout.StartCooldown(requested);
             }
             state[i].CastThisFrame = true;
+
+            // 近战没有抛射物：把「这一挥要结算」记进**持久**标志，交给 FixedUpdate 组的
+            // MeleeArcSystem 做扇形判定。不能用 CastThisFrame —— 它是渲染帧级的，
+            // 高刷新率下施放帧与下一个固定步可能不在同一渲染帧（见 SkillState.MeleeCastPending）。
+            if (result.Failure == SkillCastFailure.WeaponIsMelee)
+            {
+                state[i].MeleeCastPending = true;
+            }
 
             // 成功施放（含近战 SkillCastResult.Melee）发一次「攻击已发生」，供表现层播动作/音效。
             _events?.RaiseActorAttacked(Actors.FromEntity(owner), requested);

@@ -891,6 +891,10 @@ public sealed class ContentBinder
             pierce: Rule(row, "Pierce"),
             recoil: Rule(row, "Recoil"),
             chargeTime: Rule(row, "ChargeTime"),
+            // 三段时序列是可选列：缺列 = 0（瞬发），由校验器保证真表必填。
+            windupTime: Rule(row, "WindupTime"),
+            activeTime: Rule(row, "ActiveTime"),
+            recoveryTime: Rule(row, "RecoveryTime"),
             // 命中特效是可选列（老表没有它）：缺列 → Empty，不报错；有值就必须指向 Effects.Id。
             //
             // 未传 Effects 表的绑定（与 packages: null 同类的「本次绑定不消费该表」约定，
