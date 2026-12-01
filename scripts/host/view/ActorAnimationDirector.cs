@@ -45,6 +45,9 @@ public sealed class ActorAnimationDirector
 		/// <summary>最近一次找到的动画播放器（随视图节点失效）。</summary>
 		public AnimationPlayer? Player;
 
+		/// <summary>最近一次解析所用的外观槽位（<see cref="Game.Combat.ViewAppearance.VisualSlotIndex"/>；-1 = 尚未解析）。</summary>
+		public int StyleSlot = -1;
+
 		/// <summary>状态 → 引擎片段名（下标 = <see cref="ActorAnimState"/> 的整数值；<c>null</c> = 该状态没有可用片段）。</summary>
 		public readonly string?[] ClipsByState;
 
@@ -195,6 +198,48 @@ public sealed class ActorAnimationDirector
 		return count;
 	}
 
+	/// <summary>某实体当前是否找到了 AnimationPlayer。</summary>
+	/// <param name="entity">实体。</param>
+	/// <returns>有条目、播放器非空且节点仍有效时为 <c>true</c>。</returns>
+	public bool HasPlayerOf(Entity entity)
+	{
+		return _entries.TryGetValue(entity, out Entry? entry)
+			&& entry.Player is not null
+			&& GodotObject.IsInstanceValid(entry.Player);
+	}
+
+	/// <summary>某实体播放器里的片段总数（没有播放器/尚未解析时返回 0）。</summary>
+	/// <param name="entity">实体。</param>
+	/// <returns>引擎片段数量。</returns>
+	public int ClipCountOf(Entity entity)
+	{
+		if (!_entries.TryGetValue(entity, out Entry? entry)
+			|| entry.Player is null
+			|| !GodotObject.IsInstanceValid(entry.Player))
+		{
+			return 0;
+		}
+		return entry.Player.GetAnimationList().Length;
+	}
+
+	/// <summary>某实体在指定状态上解析到的引擎片段名（没有则返回 <c>null</c>）。</summary>
+	/// <param name="entity">实体。</param>
+	/// <param name="state">要查询的状态。</param>
+	/// <returns>该状态解析到的引擎片段名；无条目、未解析或状态非法时为 <c>null</c>。</returns>
+	public string? ResolvedClipOf(Entity entity, ActorAnimState state)
+	{
+		if (!_entries.TryGetValue(entity, out Entry? entry))
+		{
+			return null;
+		}
+		int index = (int)state;
+		if (index < 0 || index >= entry.ClipsByState.Length)
+		{
+			return null;
+		}
+		return entry.ClipsByState[index];
+	}
+
 	/// <summary><c>ForEach</c> 回调：给每个有视图的实体求值一次，并（有播放器时）驱动片段。</summary>
 	private void EvaluateSpan(Span<View> views)
 	{
@@ -229,6 +274,13 @@ public sealed class ActorAnimationDirector
 				isAttacking = weapon.Phase != AttackPhase.Idle;
 			}
 
+			// 片段映射的键是「外观包槽位」，不是视图池租用号（两者不是同一个号）。
+			int styleSlot = -1;
+			if (_refreshWorld.TryGet(entity, out ViewAppearance appearance))
+			{
+				styleSlot = appearance.VisualSlotIndex;
+			}
+
 			bool isWalking = speedSquared > _walkSpeedThresholdSquared;
 			bool isRunning = speedSquared > _runSpeedThresholdSquared;
 
@@ -241,7 +293,7 @@ public sealed class ActorAnimationDirector
 			ActorAnimState state = entry.Machine.Evaluate(isWalking, isRunning, isDead, isHurt, isAttacking);
 			_evaluatedThisFrame++;
 
-			PlayClip(views[i].Slot, state, entry);
+			PlayClip(views[i].Slot, styleSlot, state, entry);
 		}
 	}
 
@@ -253,7 +305,7 @@ public sealed class ActorAnimationDirector
 	/// 判据是「根节点是否同一个对象」—— 换了节点就重新找播放器并重新解析映射。
 	/// </para>
 	/// </summary>
-	private void PlayClip(int viewSlot, ActorAnimState state, Entry entry)
+	private void PlayClip(int viewSlot, int styleSlot, ActorAnimState state, Entry entry)
 	{
 		if (viewSlot <= 0) return;
 		Node3D? root = _views.GetNode(viewSlot);
@@ -265,9 +317,15 @@ public sealed class ActorAnimationDirector
 			entry.Resolved = false;
 		}
 		if (entry.Player is null) return;
+		// 外观换了（外观包槽位变化）也要重解析片段映射。
+		if (entry.StyleSlot != styleSlot)
+		{
+			entry.StyleSlot = styleSlot;
+			entry.Resolved = false;
+		}
 		if (!entry.Resolved)
 		{
-			ResolveClips(entry, viewSlot);
+			ResolveClips(entry, styleSlot);
 		}
 		string? clip = entry.ClipsByState[(int)state];
 		if (clip is null) return;
@@ -284,10 +342,10 @@ public sealed class ActorAnimationDirector
 	}
 
 	/// <summary>从外观包映射 + 引擎实际片段列表，解出每个状态该播的片段。</summary>
-	private void ResolveClips(Entry entry, int viewSlot)
+	private void ResolveClips(Entry entry, int styleSlot)
 	{
 		AnimationClipMap map = AnimationClipMap.Empty;
-		if (_viewDirector.TryGetStyle(viewSlot, out ActorViewStyle style))
+		if (_viewDirector.TryGetStyle(styleSlot, out ActorViewStyle style))
 		{
 			map = style.Clips;
 		}

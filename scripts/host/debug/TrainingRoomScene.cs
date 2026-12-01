@@ -185,16 +185,24 @@ public partial class TrainingRoomScene : Node3D
 	private int _feedbackProbeFlashViews;
 	private bool _feedbackProbeFireStopped;
 
-	/// <summary>--anim-probe：开枪后逐帧采样动画状态机的五个状态计数，验证「跑/攻击/受击」真的被驱动。</summary>
+	/// <summary>--anim-probe：移动阶段强制前进、开火阶段按住左键，逐帧采样动画状态计数并核对引擎片段真的被播。</summary>
 	private bool _animProbeRequested;
 	private int _animProbeFrames;
 	private float _animProbeElapsed;
 	private int _animProbeMaxIdle;
+	private int _animProbeMaxWalk;
 	private int _animProbeMaxRun;
 	private int _animProbeMaxAttack;
-	private int _animProbeMaxHit;
-	private int _animProbeMaxDeath;
+	private int _animProbeMaxHurt;
+	private int _animProbeMaxDead;
 	private ActorAnimState _animProbePlayerState = ActorAnimState.Idle;
+
+	/// <summary>--anim-probe：玩家在移动阶段是否真的播到了 Run 映射片段。</summary>
+	private bool _animProbeRunClipSeen;
+	/// <summary>--anim-probe：玩家在开火阶段是否真的播到了 Attack 映射片段。</summary>
+	private bool _animProbeAttackClipSeen;
+	/// <summary>--anim-probe：本帧读到的玩家引擎片段名（诊断打印用）。</summary>
+	private string? _animProbeLastClip;
 
 	/// <summary>--ghost-probe：验证「死弹回收 + 首帧位置正确」（弹道残影回归探针）。</summary>
 	private bool _ghostProbeRequested;
@@ -990,18 +998,29 @@ public partial class TrainingRoomScene : Node3D
 		}
 	}
 
+	private const int AnimProbeMoveFrames = 45;          // arch-ok: 探针时序/定点表示法
+	private const float AnimProbeTotalSeconds = 2.0f;    // arch-ok: 探针时序/定点表示法
+	private const int AnimProbeFixedOne = 1 << 16;       // arch-ok: 探针时序/定点表示法
+
 	/// <summary>
-	/// 动画状态机探针：首帧取最近的敌方角色，强制瞄准并按住左键，之后逐帧采样
-	/// <see cref="ActorAnimationDirector.CountOf"/> 的五个状态计数，并对玩家取 <see cref="ActorAnimationDirector.StateOf"/>。
+	/// 动画探针：分「移动阶段」与「开火阶段」两段，同时断言<b>状态机</b>与<b>引擎片段</b>两件事。
 	/// <para>
-	/// <b>为什么只判 run/attack/hit 而放过 death</b>：假人训练房里不一定在 2 秒内被打死（血量来自表），
-	/// 把死亡当硬门槛会让「功能正常但假人太肉」记成失败。死亡状态的正确性由单元测试钉住；
-	/// 探针负责证明「驱动接上了、状态真的在随战斗变化」。
+	/// <b>移动阶段（前 <see cref="AnimProbeMoveFrames"/> 帧）</b>：强制输入「前进」（移动意图，不是开火），
+	/// 采样场上各状态的计数，并核对玩家播放器当前片段确实等于 <see cref="ActorAnimState.Run"/> 的映射片段。
 	/// </para>
 	/// <para>
-	/// <b>run 为什么会 &gt; 0</b>：玩家本人站着不动，但子弹实体同时带 <c>Velocity</c> 与 <c>View</c>，
-	/// 它们是「在跑」的实体 —— 只要枪在出弹，场上就有 Run 状态。这同时验证了「动画导演遍历的是所有有视图的实体」，
-	/// 而不是只盯玩家一个。
+	/// <b>开火阶段（之后到 <see cref="AnimProbeTotalSeconds"/> 秒）</b>：切到「瞄准敌人 + 按住左键」，
+	/// 核对玩家播到了 <see cref="ActorAnimState.Attack"/> 的映射片段。
+	/// </para>
+	/// <para>
+	/// <b>为什么要读到引擎片段名</b>：只有状态计数变化，证明的是「状态机在跳」；必须再确认
+	/// <c>AnimationPlayer.CurrentAnimation</c> 真的等于映射解析出的片段，才能证明「引擎片段真的被播放」。
+	/// <c>mapped &gt;= 5</c> 表示主角六个状态里至少解析到五个真实片段（死态允许缺失，假人未必被打死）。
+	/// </para>
+	/// <para>
+	/// <b>为什么只判 run/attack/hurt 而放过 dead</b>：假人训练房里不一定在 2 秒内被打死（血量来自表），
+	/// 把死亡当硬门槛会让「功能正常但假人太肉」记成失败。死亡状态的正确性由单元测试钉住；
+	/// 探针负责证明「驱动接上了、状态真的在随战斗变化」。
 	/// </para>
 	/// </summary>
 	private void TickAnimProbe()
@@ -1015,23 +1034,48 @@ public partial class TrainingRoomScene : Node3D
 		int f = _animProbeFrames++;
 		Entity player = _character.Player;
 
-		if (f == 0)
+		// 每帧重算「玩家 → 敌人」的世界方向：移动阶段拿它当瞄准、开火阶段拿它当射线方向。
+		Entity target = FirstEnemyActor();
+		if (target.IsNone
+			|| !_world.TryGet(player, out Transform3 playerTransform)
+			|| !_world.TryGet(target, out Transform3 targetTransform))
 		{
-			Entity target = FirstEnemyActor();
-			if (target.IsNone
-				|| !_world.TryGet(player, out Transform3 playerTransform)
-				|| !_world.TryGet(target, out Transform3 targetTransform))
+			if (f == 0)
 			{
 				GD.Print("[AnimProbe] no target ok=False");
 				_animProbeRequested = false;
 				GetTree().Quit(1);
-				return;
 			}
+			return;
+		}
 
-			System.Numerics.Vector3 aim = targetTransform.Position - playerTransform.Position;
-			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(aim.X, aim.Y, aim.Z));
+		System.Numerics.Vector3 aim = targetTransform.Position - playerTransform.Position;
+		float len = aim.Length();
+		if (len <= 0f)
+		{
+			aim = System.Numerics.Vector3.UnitX;
+			len = 1f;
+		}
+
+		if (f == 0)
+		{
+			// 移动意图：pressed/held 全 0（不放技能），只给 moveY = +1.0 强制前进。
+			_character.InputIntentSource.ForceInput(new InputIntent(
+				0u,
+				0u,
+				(int)MathF.Round(aim.X / len * AnimProbeFixedOne),
+				0,
+				(int)MathF.Round(aim.Z / len * AnimProbeFixedOne),
+				0,
+				AnimProbeFixedOne));
 			GD.Print("[AnimProbe] target=", target.Index,
-				" distance=", aim.Length().ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+				" distance=", len.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+		}
+
+		if (f == AnimProbeMoveFrames)
+		{
+			// 开火阶段：瞄准敌人并按住左键。
+			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(aim.X, aim.Y, aim.Z));
 		}
 
 		// 固定 1/60 步长自己累加：headless 下 _Process 帧率不可信，用真实 delta 会算错探针时间轴。
@@ -1041,32 +1085,59 @@ public partial class TrainingRoomScene : Node3D
 		if (animation is not null)
 		{
 			int idle = animation.CountOf(ActorAnimState.Idle);
+			int walk = animation.CountOf(ActorAnimState.Walk);
 			int run = animation.CountOf(ActorAnimState.Run);
 			int attack = animation.CountOf(ActorAnimState.Attack);
-			int hit = animation.CountOf(ActorAnimState.Hurt);
-			int death = animation.CountOf(ActorAnimState.Dead);
+			int hurt = animation.CountOf(ActorAnimState.Hurt);
+			int dead = animation.CountOf(ActorAnimState.Dead);
 			if (idle > _animProbeMaxIdle) { _animProbeMaxIdle = idle; }
+			if (walk > _animProbeMaxWalk) { _animProbeMaxWalk = walk; }
 			if (run > _animProbeMaxRun) { _animProbeMaxRun = run; }
 			if (attack > _animProbeMaxAttack) { _animProbeMaxAttack = attack; }
-			if (hit > _animProbeMaxHit) { _animProbeMaxHit = hit; }
-			if (death > _animProbeMaxDeath) { _animProbeMaxDeath = death; }
+			if (hurt > _animProbeMaxHurt) { _animProbeMaxHurt = hurt; }
+			if (dead > _animProbeMaxDead) { _animProbeMaxDead = dead; }
 
 			ActorAnimState playerState = animation.StateOf(player);
 			if (playerState != ActorAnimState.Idle)
 			{
 				_animProbePlayerState = playerState;
 			}
+
+			// 读玩家引擎片段并核对它是否就是 Run / Attack 的映射片段 —— 证明「片段真的被播」。
+			string? clip = animation.CurrentClipOf(player);
+			_animProbeLastClip = clip;
+			if (clip is not null)
+			{
+				string? runClip = animation.ResolvedClipOf(player, ActorAnimState.Run);
+				string? attackClip = animation.ResolvedClipOf(player, ActorAnimState.Attack);
+				if (runClip is not null && clip == runClip) { _animProbeRunClipSeen = true; }
+				if (attackClip is not null && clip == attackClip) { _animProbeAttackClipSeen = true; }
+			}
 		}
 
-		if (_animProbeElapsed > 2.0f)
+		if (_animProbeElapsed > AnimProbeTotalSeconds)
 		{
-			bool ok = _animProbeMaxRun > 0 && _animProbeMaxAttack > 0 && _animProbeMaxHit > 0;
+			bool hasPlayer = animation is not null && animation.HasPlayerOf(player);
+			int clipCount = animation?.ClipCountOf(player) ?? 0;
+			int mapped = animation?.ResolvedStateCount(player) ?? 0;
+			bool played = animation is not null && animation.ClipPlayCount > 0;
+			bool statesOk = _animProbeMaxRun > 0 && _animProbeMaxAttack > 0 && _animProbeMaxHurt > 0;
+			bool ok = hasPlayer && clipCount > 0 && mapped >= 5 && played && statesOk
+				&& _animProbeRunClipSeen && _animProbeAttackClipSeen;
 			_character.StopSmokeFire();
-			GD.Print("[AnimProbe] idle=", _animProbeMaxIdle,
+			GD.Print("[AnimProbe] players=", hasPlayer ? 1 : 0,
+				" clips=", clipCount,
+				" mapped=", mapped,
+				" played=", animation?.ClipPlayCount ?? 0,
+				" runClip=", _animProbeRunClipSeen,
+				" attackClip=", _animProbeAttackClipSeen,
+				" clip=", _animProbeLastClip ?? "<none>",
+				" idle=", _animProbeMaxIdle,
+				" walk=", _animProbeMaxWalk,
 				" run=", _animProbeMaxRun,
 				" attack=", _animProbeMaxAttack,
-				" hit=", _animProbeMaxHit,
-				" death=", _animProbeMaxDeath,
+				" hurt=", _animProbeMaxHurt,
+				" dead=", _animProbeMaxDead,
 				" player=", _animProbePlayerState.ToString(),
 				" ok=", ok);
 			_animProbeRequested = false;
