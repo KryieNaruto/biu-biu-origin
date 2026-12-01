@@ -6,6 +6,7 @@ using Game.Core;
 using Game.Core.Actors;
 using Game.Core.Skills;
 using Game.Core.Ecs;
+using Game.Core.Feedback;
 using Game.Data;
 using Game.Data.Content;
 using Game.Host;
@@ -171,6 +172,17 @@ public partial class TrainingRoomScene : Node3D
 	private int _hitFlashProbeFrames;
 	private int _hitFlashProbeMaxFlashViews;
 
+	/// <summary>--feedback-probe：命中后顿帧/震屏/特效/闪白四个表现环节同时成立，且特效到期后归零。</summary>
+	private bool _feedbackProbeRequested;
+	private int _feedbackProbeFrames;
+	private float _feedbackProbeElapsed;
+	private bool _feedbackProbeHitStopSeen;
+	private bool _feedbackProbeShakeSeen;
+	private float _feedbackProbeMinTimeScale = 1f;
+	private int _feedbackProbeMaxLiveEffects;
+	private int _feedbackProbeFlashViews;
+	private bool _feedbackProbeFireStopped;
+
 	/// <summary>--ghost-probe：验证「死弹回收 + 首帧位置正确」（弹道残影回归探针）。</summary>
 	private bool _ghostProbeRequested;
 	private int _ghostProbeFrames;
@@ -291,6 +303,7 @@ public partial class TrainingRoomScene : Node3D
 		_walkActive = WalkThroughWanted();
 		_clickProbeRequested = HasCommandLineFlag("--click-probe");
 		_hitFlashProbeRequested = HasCommandLineFlag("--hit-flash-probe");
+		_feedbackProbeRequested = HasCommandLineFlag("--feedback-probe");
 		_ghostProbeRequested = HasCommandLineFlag("--ghost-probe");
 		_smoothProbeRequested = HasCommandLineFlag("--smooth-probe");
 		_skillProbeRequested = HasCommandLineFlag("--skill-probe");
@@ -860,6 +873,100 @@ public partial class TrainingRoomScene : Node3D
 			GD.Print("[HitFlashProbe] done hits=", hits, " damage=", damage,
 				" flashViews=", _hitFlashProbeMaxFlashViews, " ok=", ok);
 			_hitFlashProbeRequested = false;
+			GetTree().Quit(ok ? 0 : 1);
+		}
+	}
+
+	/// <summary>
+	/// 表现反馈探针：首帧取最近的敌方角色，强制瞄准并按住左键，之后逐帧采样
+	/// <see cref="CharacterSession.FeedbackState"/>（顿帧 / 震屏 / 时间缩放）、
+	/// <see cref="CharacterSession.FlashingViewCount"/> 与 <see cref="CharacterSession.CountLiveEffects"/>。
+	/// <para>
+	/// 判据：打出去的每一发都应当同时产生顿帧、震屏、命中特效与闪白；停火后等特效到期，
+	/// 场上存活特效必须回落到 0。任何一环静默失效都会让 <c>ok=False</c>（退出码 1），
+	/// 而不是靠人眼看截图。
+	/// </para>
+	/// </summary>
+	private void TickFeedbackProbe()
+	{
+		if (_character is null || _world is null)
+		{
+			_feedbackProbeRequested = false;
+			return;
+		}
+
+		int f = _feedbackProbeFrames++;
+		Entity player = _character.Player;
+
+		if (f == 0)
+		{
+			Entity target = FirstEnemyActor();
+			if (target.IsNone
+				|| !_world.TryGet(player, out Transform3 playerTransform)
+				|| !_world.TryGet(target, out Transform3 targetTransform))
+			{
+				GD.Print("[FeedbackProbe] no target ok=False");
+				_feedbackProbeRequested = false;
+				GetTree().Quit(1);
+				return;
+			}
+
+			System.Numerics.Vector3 aim = targetTransform.Position - playerTransform.Position;
+			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(aim.X, aim.Y, aim.Z));
+			GD.Print("[FeedbackProbe] target=", target.Index,
+				" distance=", aim.Length().ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+		}
+
+		// 固定 1/60 步长自己累加：headless 下 _Process 帧率不可信，用真实 delta 会算错探针时间轴。
+		_feedbackProbeElapsed += 1f / 60f;
+
+		CombatFeedbackState state = _character.FeedbackState;
+		if (state.HitStopActive)
+		{
+			_feedbackProbeHitStopSeen = true;
+		}
+		if (state.ShakeAmplitude > 0f)
+		{
+			_feedbackProbeShakeSeen = true;
+		}
+		if (state.VisualTimeScale < _feedbackProbeMinTimeScale)
+		{
+			_feedbackProbeMinTimeScale = state.VisualTimeScale;
+		}
+
+		int liveEffects = _character.CountLiveEffects();
+		if (liveEffects > _feedbackProbeMaxLiveEffects)
+		{
+			_feedbackProbeMaxLiveEffects = liveEffects;
+		}
+
+		int flashing = _character.FlashingViewCount;
+		if (flashing > _feedbackProbeFlashViews)
+		{
+			_feedbackProbeFlashViews = flashing;
+		}
+
+		// 1.5s 后停火：留 1.5s 让最后一发命中特效走完 Lifetime，才能断言「存活归零」。
+		if (_feedbackProbeElapsed > 1.5f && !_feedbackProbeFireStopped)
+		{
+			_feedbackProbeFireStopped = true;
+			_character.StopSmokeFire();
+		}
+
+		if (_feedbackProbeElapsed > 3.0f)
+		{
+			int effectsLive = _character.CountLiveEffects();
+			bool ok = _feedbackProbeHitStopSeen && _feedbackProbeShakeSeen
+				&& _feedbackProbeMinTimeScale < 1f && _feedbackProbeMaxLiveEffects > 0
+				&& effectsLive == 0 && _feedbackProbeFlashViews > 0;
+			GD.Print("[FeedbackProbe] hitStopSeen=", _feedbackProbeHitStopSeen,
+				" shakeSeen=", _feedbackProbeShakeSeen,
+				" minTimeScale=", _feedbackProbeMinTimeScale.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+				" effectsMax=", _feedbackProbeMaxLiveEffects,
+				" effectsLive=", effectsLive,
+				" flashViews=", _feedbackProbeFlashViews,
+				" ok=", ok);
+			_feedbackProbeRequested = false;
 			GetTree().Quit(ok ? 0 : 1);
 		}
 	}
@@ -1718,7 +1825,7 @@ public partial class TrainingRoomScene : Node3D
 			// ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
 			// 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
 			float tickDelta = _smoothProbeRequested ? 1f / 144f
-				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested ? 1f / 60f
+				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested ? 1f / 60f
 				: (float)delta;
 			_character.Tick(tickDelta);
 		}
@@ -1753,6 +1860,11 @@ public partial class TrainingRoomScene : Node3D
 		if (_hitFlashProbeRequested && _character is not null && !_character.Player.IsNone)
 		{
 			TickHitFlashProbe();
+		}
+
+		if (_feedbackProbeRequested && _character is not null && !_character.Player.IsNone)
+		{
+			TickFeedbackProbe();
 		}
 
 		if (_ghostProbeRequested && _character is not null && !_character.Player.IsNone)

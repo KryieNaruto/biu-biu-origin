@@ -7,6 +7,7 @@ using Game.Core;
 using Game.Core.Actors;
 using Game.Core.Content;
 using Game.Core.Ecs;
+using Game.Core.Feedback;
 using Game.Core.Handles;
 using Game.Core.Randomness;
 using Game.Core.Skills;
@@ -191,6 +192,9 @@ public sealed class CharacterSession : IDisposable
 	private int _rejectsTotal;
 	private float _elapsedSeconds;
 
+	/// <summary>表现反馈状态机（顿帧 / 震屏）。逻辑 Tick 不读它，只有视图与相机读。</summary>
+	private readonly CombatFeedbackState _feedbackState = new();
+
 	/// <summary>构造一个人物会话（不生成实体；第一次 <see cref="Tick"/> 时才入队）。</summary>
 	/// <param name="owner">宿主节点（用于挂相机/准星/HUD 等子节点）。</param>
 	/// <param name="world">ECS 世界（由 <c>DungeonDebugScene</c> 拥有）。</param>
@@ -235,7 +239,7 @@ public sealed class CharacterSession : IDisposable
 		_appEvents = appEvents;
 		if (appEvents is not null)
 		{
-			Feedback = new CombatFeedbackDirector(appEvents.Bus, () => _world.Commands.PendingCount);
+			Feedback = new CombatFeedbackDirector(appEvents.Bus, () => _world.Commands.PendingCount, _feedbackState);
 		}
 		// 屏幕基 → 世界方向的载体：宿主每帧写一次，ScreenMoveIntentSystem 只读。
 		_cameraFrame = _world.Create(new CameraFrame { Valid = 0 });
@@ -469,6 +473,9 @@ public sealed class CharacterSession : IDisposable
 	/// <summary>战斗表现订阅骨架（仅当宿主注入了 <see cref="AppEvents"/> 时存在）。</summary>
 	public CombatFeedbackDirector? Feedback { get; }
 
+	/// <summary>表现反馈状态机（顿帧 / 震屏）。视图插值与相机读它；逻辑 Tick 不读。</summary>
+	public CombatFeedbackState FeedbackState => _feedbackState;
+
 	/// <summary>底层键位意图源（调试与测试可以据此模拟按键）。</summary>
 	public PlayerInputIntentSource InputIntentSource { get; }
 
@@ -593,6 +600,35 @@ public sealed class CharacterSession : IDisposable
 
 	/// <summary>当前被闪白材质覆盖的视图数（自检/诊断用）。</summary>
 	public int FlashingViewCount => _viewDirector?.FlashingViewCount ?? 0;
+
+	/// <summary>
+	/// 场上仍然存活的「纯表现特效」实体数（探针用）。
+	/// <para>
+	/// <b>为什么按 <see cref="SpawnTrace.Capabilities"/> 数而不是 <c>ContentSlot</c></b>：
+	/// 特效走 <c>ContentSpawner.TrySpawnEffect</c>，它只写 <c>SpawnTrace</c>、不写 <c>ContentSlot</c>
+	/// （后者是子弹/角色才有的内容行槽位）。按 <c>ContentSlot</c> 查会永远得 0，把「没有回归」误判成「没有特效」。
+	/// </para>
+	/// <para>
+	/// <b>零分配纪律的例外</b>：本方法只为探针服务，允许 lambda 闭包分配；热路径不得调用它。
+	/// </para>
+	/// </summary>
+	public int CountLiveEffects()
+	{
+		int count = 0;
+		_world.Query<SpawnTrace, Lifespan>().ForEach<SpawnTrace, Lifespan>(
+			(System.Span<SpawnTrace> traces, System.Span<Lifespan> _) =>
+			{
+				for (int i = 0; i < traces.Length; i++)
+				{
+					// Capability.Effect 是「纯表现产物」的原子位；EffectBurst 组合位包含它。
+					if (traces[i].Capabilities.Has(Game.Core.Capability.Effect))
+					{
+						count++;
+					}
+				}
+			});
+		return count;
+	}
 
 	/// <summary>
 	/// 一个实体当前的视图号（<c>View.Slot</c>；还没租到视图时为 0 / <c>View</c> 组件不存在）。
@@ -912,7 +948,10 @@ public sealed class CharacterSession : IDisposable
 		// 晚一帧才套外观的话，第一帧会看到一个空壳（没有网格 = 看不见）。
 		_viewDirector?.ApplyAll(_world, _appearanceQuery);
 		_viewDirector?.ApplyHitFlash(_world, _incomingViewQuery);
-		_transformBridge?.Push(alpha, stepAdvanced);
+		// 顿帧冻结插值 alpha、并停住插值推进：只影响视图，不影响逻辑固定步。
+		float visualAlpha = _feedbackState.FreezeVisualAlpha(alpha);
+		bool advance = _feedbackState.ShouldAdvanceInterpolation(stepAdvanced);
+		_transformBridge?.Push(visualAlpha, advance);
 
 		// ★ 可见性最后统一落盘：上面每个环节都只登记「我想要它可见/隐藏」，这里才真正写 Visible。
 		//   顺序无关后，「被剔除的实体因为别处置了一次 true 而永远可见」这类幽灵节点就不会再出现。
@@ -963,6 +1002,10 @@ public sealed class CharacterSession : IDisposable
 		}
 
 		_elapsedSeconds += deltaSeconds;
+
+		// 表现反馈计时：顿帧/震屏按真实时间衰减。**逻辑管线照常使用 deltaSeconds**，
+		// 这里是纯表现状态，不参与任何玩法结算。
+		_feedbackState.Tick(deltaSeconds);
 
 		// ① 出生：第一次 Tick 时把请求交给装配系统（本帧的 PreUpdate 就会变成实体）。
 		if (!_spawnRequested)
@@ -1039,6 +1082,12 @@ public sealed class CharacterSession : IDisposable
 			{
 				_cameraRig.Tick(playerPos, cursorPoint, hasCursor, deltaSeconds);
 			}
+
+			// 震屏：状态机输出俯视 XZ 平面内的位移，相机构焦点仍不变（只平移，不转向）。
+			// 放在 SnapTo/Tick 两个分支之后，特写截图（SnapTo）那一帧也会带上当前震屏。
+			System.Numerics.Vector3 shake = _feedbackState.ShakeOffset(
+				_viewOptions.CameraShakeMetersPerIntensity, _viewOptions.CameraShakeFrequencyHz);
+			_cameraRig!.SetShakeOffset(new Godot.Vector3(shake.X, shake.Y, shake.Z));
 		}
 
 		// ⑥ 准星：落在鼠标的世界点上（这个世界点同时也是子弹会飞过去的方向）。
