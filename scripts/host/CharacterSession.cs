@@ -162,6 +162,10 @@ public sealed class CharacterSession : IDisposable
 	private Query _appearanceQuery = null!;
 	/// <summary>怪物调试查询（首次采集时建立，之后每帧复用，避免反复构造查询）。</summary>
 	private Query? _monsterDebugQuery;
+	/// <summary>「WeaponState + Transform3」查询：近战挥击面片据此找出判定窗口内的攻击者（首次建立后复用）。</summary>
+	private Query? _meleeSwingQuery;
+	/// <summary>近战挥击表现的确定性随机源（结构性种子，不是玩法数值）。</summary>
+	private readonly IRandomProvider _meleeVisualRandom = new DeterministicRandom(0x5EED); // arch-ok: 确定性随机种子（结构性常量），不是玩法数值
 	/// <summary>「<c>IncomingDamage</c> + <c>View</c>」查询：视图层据此把受击闪白变成可见的材质切换。</summary>
 	private Query _incomingViewQuery = null!;
 	private HostEventSink? _eventSink;
@@ -381,6 +385,75 @@ public sealed class CharacterSession : IDisposable
 		return into.Count;
 	}
 
+	/// <summary>
+	/// 收集本帧处于「近战判定窗口」的攻击者，供场景挥击面片读取。
+	/// <para>
+	/// 判据全部来自运行期真状态：<see cref="Game.Combat.WeaponState.Phase"/> == <c>Active</c>，
+	/// 且武器契约的 <see cref="Game.Core.Content.WeaponDelivery"/> 是近战。尺寸走契约的 Range / SpreadDegrees 求值，
+	/// 于是「换一把近战武器」面片大小随数据变，代码 0 行改动。
+	/// </para>
+	/// </summary>
+	/// <param name="into">接收快照的列表（调用方持有，本方法先清空它）。</param>
+	/// <returns>本帧处于近战挥击窗口的攻击者数量。</returns>
+	public int CollectMeleeSwingVisuals(List<MeleeSwingInfo> into)
+	{
+		into.Clear();
+		Query query = _meleeSwingQuery ??= _world.Query<Game.Combat.WeaponState, Game.Core.Ecs.Transform3>();
+		query.ForEach<Game.Combat.WeaponState, Game.Core.Ecs.Transform3>(
+			(System.Span<Game.Combat.WeaponState> weapons, System.Span<Game.Core.Ecs.Transform3> transforms) =>
+			{
+				for (int i = 0; i < weapons.Length; i++)
+				{
+					if (weapons[i].Phase != Game.Combat.AttackPhase.Active)
+					{
+						continue;
+					}
+					if (weapons[i].ContractSlot < 0)
+					{
+						// 没装武器（NoContractSlot）：没有契约可算射程/散布，没有面片可画。
+						continue;
+					}
+					Game.Core.Content.WeaponContract? contract = _combatContent.Index.GetWeapon(weapons[i].ContractSlot);
+					if (contract is null || contract.Delivery != Game.Core.Content.WeaponDelivery.Melee)
+					{
+						continue;
+					}
+
+					var valueWorld = new Game.Combat.ForgeValueWorld(
+						_combatContent.Index, registry: null!, chainDepth: 0, chainCount: 0, viableCount: 1,
+						random: _meleeVisualRandom);
+					var valueContext = new Game.Core.Content.ValueContext(valueWorld, default, _meleeVisualRandom);
+					float range = Game.Core.Content.ValueResolver.Resolve(contract.Range, in valueContext);
+					float spread = Game.Core.Content.ValueResolver.Resolve(contract.SpreadDegrees, in valueContext);
+					// 可见宽度下限 0.3m：散布为 0 的近战也不至于退化成一条看不见的线。
+					float width = MathF.Max(0.3f, 2f * range * MathF.Tan(spread * MathF.PI / 360f)); // arch-ok: 占位面片表现参数（最小可见宽度）
+
+					System.Numerics.Vector3 direction = weapons[i].ActiveDirection;
+					direction.Y = 0f;
+					direction = direction.LengthSquared() > 1e-6f
+						? System.Numerics.Vector3.Normalize(direction)
+						: new System.Numerics.Vector3(0f, 0f, 1f);
+
+					float progress = weapons[i].PhaseDuration > 0f
+						? 1f - (weapons[i].PhaseRemaining / weapons[i].PhaseDuration)
+						: 1f;
+
+					into.Add(new MeleeSwingInfo(
+						weapons[i].Owner, transforms[i].Position, direction, range, width, progress));
+				}
+			});
+		return into.Count;
+	}
+
+	/// <summary>近战扇形判定累计真正进入几何判定的挥击次数（诊断；未注册 MeleeArcSystem 时为 0）。</summary>
+	public int MeleeArcSwings => _meleeArc?.TotalSwings ?? 0;
+
+	/// <summary>近战扇形判定累计写入命中缓冲的命中条数（诊断；未注册 MeleeArcSystem 时为 0）。</summary>
+	public int MeleeArcHits => _meleeArc?.TotalHits ?? 0;
+
+	/// <summary>近战候选目标数（最近一帧；诊断几何是否根本没捞到目标）。</summary>
+	public int MeleeArcTargets => _meleeArc?.LastTargetCount ?? 0;
+
 	/// <summary>玩家出生点。</summary>
 	public System.Numerics.Vector3 SpawnPosition { get; }
 
@@ -398,6 +471,20 @@ public sealed class CharacterSession : IDisposable
 
 	/// <summary>底层键位意图源（调试与测试可以据此模拟按键）。</summary>
 	public PlayerInputIntentSource InputIntentSource { get; }
+
+	/// <summary>
+	/// 设置 / 清除强制瞄准覆盖（仅探针 / 测试用）。
+	/// <para>
+	/// 玩家的实际 <c>ActorIntent</c> 朝向由 <see cref="CursorAimInputSource"/> 用鼠标世界点覆盖内层源的瞄准，
+	/// 所以只改 <see cref="InputIntentSource"/> 的瞄准不会生效。headless 探针没有鼠标，必须走这个覆盖才能确定地朝目标挥击。
+	/// 传 null 恢复鼠标瞄准；生产路径不调用。
+	/// </para>
+	/// </summary>
+	/// <param name="direction">世界空间瞄准方向（Y 由下游清零并归一化）；null = 清除覆盖。</param>
+	public void ForceAimDirection(System.Numerics.Vector3? direction)
+	{
+		_cursorAim?.ForceAimDirection(direction);
+	}
 
 	/// <summary>已装配的模块名（日志用：证明"系统是按模块拼上去的"）。</summary>
 	public IReadOnlyList<string> ModuleNames => _pipeline?.ModuleNames ?? (IReadOnlyList<string>)Array.Empty<string>();

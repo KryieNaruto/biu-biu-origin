@@ -72,6 +72,12 @@ public sealed class CursorAimInputSource : IIntentSource
 	/// <summary>最近一次的有效瞄准方向（单位向量，Y = 0）。</summary>
 	private NVector3 _aimDirection = new NVector3(1f, 0f, 0f);
 
+	/// <summary>
+	/// 强制瞄准覆盖（仅探针 / 测试用）：非 null 时 <see cref="Poll(int)"/> 忽略鼠标方向改用它的水平单位向量。
+	/// <para>headless 下鼠标世界点不可用，探针需要「确定地朝某个方向挥」才能验证近战链；生产路径永不设置。</para>
+	/// </summary>
+	private NVector3? _forcedAim;
+
 	/// <summary class="sig">鼠标世界点变化回调（宿主在这里写 <c>AimTarget</c> / 移动准星）。</summary>
 	public event Action<Vector3>? WorldPointChanged;
 
@@ -110,6 +116,24 @@ public sealed class CursorAimInputSource : IIntentSource
 
 	/// <summary>最近一次的有效瞄准方向（单位向量，Y = 0）。</summary>
 	public Vector3 AimDirection => new Vector3(_aimDirection.X, _aimDirection.Y, _aimDirection.Z);
+
+	/// <summary>
+	/// 设置 / 清除强制瞄准覆盖（仅探针 / 测试用）。
+	/// <para>传 null 恢复鼠标瞄准；传零长度或纯竖直向量视为无效，等价于传 null。
+	/// 内部会清零 Y 并归一化，保证与正常路径一样是水平单位向量。</para>
+	/// </summary>
+	/// <param name="direction">期望的瞄准方向（世界空间，Y 被忽略）；null = 清除。</param>
+	public void ForceAimDirection(NVector3? direction)
+	{
+		if (direction is null)
+		{
+			_forcedAim = null;
+			return;
+		}
+		NVector3 flat = new NVector3(direction.Value.X, 0f, direction.Value.Z);
+		_forcedAim = flat.LengthSquared() > 1e-6f ? NVector3.Normalize(flat) : null;
+		// arch-ok: 1e-6f 为零向量判定阈值，不是玩法数值
+	}
 
 	/// <summary>
 	/// 采集本帧意图：按键来自内层源，瞄准方向来自鼠标世界点。
@@ -151,7 +175,7 @@ public sealed class CursorAimInputSource : IIntentSource
 
 		// 按键来自内层（边沿语义只有一处实现）；瞄准来自本类（世界点 → 方向）。
 		// 没有玩家位置 / 没有有效世界点时，沿用上一帧的瞄准方向，而不是写 0。
-		NVector3 aim = _aimDirection;
+		NVector3 aim = _forcedAim ?? _aimDirection;
 		// 移动输入必须原样透传：本类只接管「瞄准」，按键与移动都来自内层。
 		// 漏传的表现是"能开火但走不动"—— 而且意图组件里移动恒为 0，看起来像移动系统坏了。
 		return new InputIntent(

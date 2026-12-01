@@ -64,6 +64,15 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 
 	private int _targetCount;
 
+	/// <summary>累计「真正进入几何判定」的挥击次数（诊断：0 = 前置门控没过，与命中无关）。</summary>
+	public int TotalSwings { get; private set; }
+
+	/// <summary>累计写入命中缓冲的近战命中条数（诊断：0 = 几何/敌我/距离/角度筛掉了全部目标）。</summary>
+	public int TotalHits { get; private set; }
+
+	/// <summary>最近一帧进入候选集的受击目标数（诊断：0 = 目标查询没捞到实体）。</summary>
+	public int LastTargetCount { get; private set; }
+
 	/// <summary>
 	/// 构造。
 	/// </summary>
@@ -113,6 +122,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 
 		// ① 抽目标（一次遍历）：先填候选集，再逐个攻击者做扇形判定。
 		_targetQuery.ForEach<IncomingDamage, Hurtbox, Team, Transform3>(_targetAction);
+		LastTargetCount = _targetCount;
 		// ② 对每个处于判定窗口的近战攻击者结算一次。
 		_actorQuery.ForEach<WeaponState, Transform3, Team, SkillState>(_actorAction);
 	}
@@ -183,6 +193,9 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			{
 				continue;
 			}
+
+			// 全部前置通过、开始做几何判定：计一次挥击（诊断用）。
+			TotalSwings++;
 
 			// ── 数值解析：每把武器只解析一次，供本挥击的全部目标共用 ──
 			// 用"无数值包后端"的求值环境：近战契约的这几列通常是字面量或武器属性层叠，
@@ -293,6 +306,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 					effectSlot,
 					hitStopMs,
 					shakeIntensity));
+				TotalHits++;
 			}
 
 			// 一次挥击只结算一次：无论是否命中，都标记已结算并消费掉待结算标志，

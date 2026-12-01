@@ -206,6 +206,23 @@ public partial class TrainingRoomScene : Node3D
 	private string _skillProbeWeaponBefore = "-";
 	private string _skillProbeWeaponAfter = "-";
 
+	/// <summary>近战挥击占位面片（场景根下的表现节点）。</summary>
+	private MeleeSwingFx? _meleeFx;
+
+	/// <summary>--melee-probe：Q 切到大棒 → 左键 → 断言怪物真的掉血且挥击面片画过。</summary>
+	private bool _meleeProbeRequested;
+	private int _meleeProbeFrames;
+	private bool _meleeProbeInit;
+	private int _meleeProbePhase;
+	private Entity _meleeProbeEnemy = Entity.None;
+	private float _meleeProbeHpBefore;
+	private int _meleeProbeSwingBefore;
+	private int _meleeProbeNextQFrame;
+	private int _meleeProbeReleaseFrame = -1;
+	private bool _meleeProbeQHeld;
+	private int _meleeProbeQAttempts;
+	private int _meleeProbeAttackStartFrame;
+
 	/// <summary>自检倒计时（&gt; 0 表示还在等出生落地；0 = 还没排期；&lt; 0 = 已出过报告）。</summary>
 	private int _selfCheckFrames = -1;
 
@@ -277,6 +294,7 @@ public partial class TrainingRoomScene : Node3D
 		_ghostProbeRequested = HasCommandLineFlag("--ghost-probe");
 		_smoothProbeRequested = HasCommandLineFlag("--smooth-probe");
 		_skillProbeRequested = HasCommandLineFlag("--skill-probe");
+		_meleeProbeRequested = HasCommandLineFlag("--melee-probe");
 
 		// 人物：整块交给 CharacterSession（组合根），本场景只负责"造一个会话、每帧推一下"。
 		// 出生点放在房间靠后一侧，给前面的假人留出射线空间。
@@ -324,6 +342,11 @@ public partial class TrainingRoomScene : Node3D
 		{
 			_initialCameraSettings = initialCamera;
 		}
+
+		// 近战挥击面片：挂在场景根下（不属于视图池），每帧在 Tick 之后按会话快照刷新。
+		// 放在这里而不是 ShowDebugPanel 分支里：面片是玩法表现，关掉调试面板也得看得见。
+		_meleeFx = new MeleeSwingFx { Name = "MeleeSwingFx" };
+		AddChild(_meleeFx);
 
 		// 相机跟随自检（--camera-probe）：探针要读 TopDownCameraRig，只有启用跟随相机的场景
 		// （GreyboxArena）才建 rig；训练房没有 rig，挂上去只会立刻 FAIL，所以用同一个开关门禁。
@@ -1228,6 +1251,286 @@ public partial class TrainingRoomScene : Node3D
 		}
 	}
 
+	/// <summary>近战探针的贴身距离（米）：玩家站在敌人「后方」多少米处挥击。</summary>
+	private const float MeleeProbeStandoffMeters = 1.5f; // arch-ok: 探针站位（非玩法数值）
+
+	/// <summary>近战探针进入攻击阶段后观察多少帧再结算。</summary>
+	private const int MeleeProbeAttackFrames = 45; // arch-ok: 探针时序（非玩法数值）
+
+	/// <summary>两次 Q 之间的帧数（&gt; 1 秒，避开切武器冷却）。</summary>
+	private const int MeleeProbeSwapIntervalFrames = 65; // arch-ok: 探针时序（非玩法数值）
+
+	/// <summary>最多注入几次 Q（防止死循环）。</summary>
+	private const int MeleeProbeMaxSwaps = 12; // arch-ok: 探针时序（非玩法数值）
+
+	/// <summary>总超时帧数。</summary>
+	private const int MeleeProbeTimeoutFrames = 900; // arch-ok: 探针时序（非玩法数值）
+
+	/// <summary>近战探针识别的目标武器定义 id（数据 id，不是玩法数值）。</summary>
+	private const string MeleeProbeWeaponId = "club_401"; // arch-ok: 探针识别目标武器（数据 id）
+
+	/// <summary>
+	/// 近战探针：Q 轮换武器直到大棒 → 贴到假人背后 → 按住左键 → 断言「怪物掉血 + 挥击面片画过」。
+	/// <para>
+	/// 全部判据读运行期真状态（<see cref="CharacterSession.CurrentWeaponId"/>、<c>Health.Current</c>、
+	/// <see cref="MeleeSwingFx.SwingCount"/>），不靠人看画面：近战伤害链与挥击表现任一段断开都会判红。
+	/// </para>
+	/// </summary>
+	private void TickMeleeProbe()
+	{
+		if (_character is null || _world is null)
+		{
+			_meleeProbeRequested = false;
+			return;
+		}
+
+		CharacterSession character = _character!;
+		World world = _world!;
+		int f = _meleeProbeFrames++;
+
+		if (!_meleeProbeInit)
+		{
+			// 找离玩家最近的敌方角色（训练房里就是假人）；出生有几帧延迟，先在 f &lt; 30 内重试。
+			Entity nearest = Entity.None;
+			float bestSquared = float.MaxValue;
+			System.Numerics.Vector3 playerPos = character.PlayerPosition();
+			Query enemies = world.Query<Team, ActorIdentity, Transform3>();
+			enemies.ForEach<Team, ActorIdentity, Transform3>(
+				(Span<Team> teams, Span<ActorIdentity> identities, Span<Transform3> transforms) =>
+				{
+					for (int i = 0; i < teams.Length; i++)
+					{
+						if (teams[i].Value != TeamId.Enemy)
+						{
+							continue;
+						}
+						float dx = transforms[i].Position.X - playerPos.X;
+						float dy = transforms[i].Position.Y - playerPos.Y;
+						float dz = transforms[i].Position.Z - playerPos.Z;
+						float d2 = (dx * dx) + (dy * dy) + (dz * dz);
+						if (d2 < bestSquared)
+						{
+							bestSquared = d2;
+							nearest = identities[i].Owner;
+						}
+					}
+				});
+
+			if (nearest.IsNone || !world.TryGet(nearest, out Health health))
+			{
+				if (f < 30)
+				{
+					return;
+				}
+				GD.Print("[MeleeProbe] enemy=none ok=False");
+				character.ForceAimDirection(null);
+				_meleeProbeRequested = false;
+				GetTree().Quit(1);
+				return;
+			}
+
+			_meleeProbeInit = true;
+			_meleeProbeEnemy = nearest;
+			_meleeProbeHpBefore = health.Current;
+			_meleeProbeSwingBefore = _meleeFx?.SwingCount ?? 0;
+			_meleeProbeNextQFrame = 10;
+			GD.Print("[MeleeProbe] weapon=", character.CurrentWeaponId,
+				" enemy=", nearest.Index,
+				" hpBefore=", _meleeProbeHpBefore.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+				" swingBefore=", _meleeProbeSwingBefore);
+		}
+
+		// 阶段 0：Q 轮换到近战武器。
+		if (_meleeProbePhase == 0)
+		{
+			if (f == _meleeProbeNextQFrame)
+			{
+				InjectKey(Godot.Key.Q, pressed: true);
+				_meleeProbeQHeld = true;
+				_meleeProbeQAttempts++;
+				_meleeProbeReleaseFrame = f + 2;
+				_meleeProbeNextQFrame = f + MeleeProbeSwapIntervalFrames;
+			}
+			if (f == _meleeProbeReleaseFrame)
+			{
+				InjectKey(Godot.Key.Q, pressed: false);
+				_meleeProbeQHeld = false;
+			}
+
+			if (string.Equals(character.CurrentWeaponId, MeleeProbeWeaponId, StringComparison.Ordinal))
+			{
+				// 到达大棒：如果 Q 还按着（还没到 release 帧），立刻补一次释放，
+				// 否则 Q 会一直按住、1s 冷却后又把武器切走。
+				if (_meleeProbeQHeld)
+				{
+					InjectKey(Godot.Key.Q, pressed: false);
+					_meleeProbeQHeld = false;
+				}
+				_meleeProbePhase = 1;
+				_meleeProbeAttackStartFrame = f;
+				GD.Print("[MeleeProbe] reachedClub hpBefore=",
+					_meleeProbeHpBefore.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+					" enemy=", _meleeProbeEnemy.Index,
+					" swapAttempts=", _meleeProbeQAttempts);
+				PinMeleeProbePlayer(character, world);
+				return;
+			}
+
+			if (_meleeProbeQAttempts >= MeleeProbeMaxSwaps || f > MeleeProbeTimeoutFrames)
+			{
+				GD.Print("[MeleeProbe] weapon=", character.CurrentWeaponId,
+					" qAttempts=", _meleeProbeQAttempts,
+					" hpBefore=", _meleeProbeHpBefore.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+					" swingSeen=False ok=False");
+				character.ForceAimDirection(null);
+				_meleeProbeRequested = false;
+				GetTree().Quit(1);
+			}
+			return;
+		}
+
+		// 阶段 1：每帧重钉位置与朝向（敌人可能因 AI 漂移），按住左键直到挥击窗口度过。
+		PinMeleeProbePlayer(character, world);
+
+		if (f - _meleeProbeAttackStartFrame >= MeleeProbeAttackFrames)
+		{
+			character.StopSmokeFire();
+			bool gotAfter = world.TryGet(_meleeProbeEnemy, out Health after);
+			float hpAfter = gotAfter ? after.Current : _meleeProbeHpBefore;
+			int swing = _meleeFx?.SwingCount ?? 0;
+			bool swingSeen = swing > _meleeProbeSwingBefore;
+			bool ok = gotAfter && hpAfter < _meleeProbeHpBefore && swingSeen;
+
+			// 链路断点诊断：meleeSwings>0 说明前置门控过了；meleeHits=0 说明几何筛掉了目标；
+			// failure 说明施放被门控拒了；phase/hitDone/dist 说明判定窗口/位置。
+			string failure = "n/a";
+			string phase = "n/a";
+			bool hitDone = false;
+			float dist = -1f;
+			if (world.TryGet(character.Player, out Game.Actor.SkillState ss))
+			{
+				failure = ss.LastFailure.ToString();
+			}
+			if (world.TryGet(character.Player, out Game.Combat.WeaponState ws))
+			{
+				phase = ws.Phase.ToString();
+				hitDone = ws.MeleeHitDone;
+			}
+			if (world.TryGet(_meleeProbeEnemy, out Transform3 enemyT)
+				&& world.TryGet(character.Player, out Transform3 playerT))
+			{
+				dist = System.Numerics.Vector3.Distance(enemyT.Position, playerT.Position);
+			}
+
+			// 几何诊断（只读）：判定窗口里的攻击方向 vs 指向敌人的方向，以及目标侧的受击/阵营数据。
+			System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+			string activeDirText = "n/a";
+			string toEnemyText = "n/a";
+			float dot = float.NaN;
+			if (world.TryGet(character.Player, out Game.Combat.WeaponState wsGeo)
+				&& world.TryGet(_meleeProbeEnemy, out Transform3 enemyGeo)
+				&& world.TryGet(character.Player, out Transform3 playerGeo))
+			{
+				System.Numerics.Vector3 active = wsGeo.ActiveDirection;
+				active.Y = 0f;
+				if (active.LengthSquared() > 1e-6f)
+				{
+					active = System.Numerics.Vector3.Normalize(active);
+				}
+				System.Numerics.Vector3 toEnemy = enemyGeo.Position - playerGeo.Position;
+				toEnemy.Y = 0f;
+				if (toEnemy.LengthSquared() > 1e-6f)
+				{
+					toEnemy = System.Numerics.Vector3.Normalize(toEnemy);
+					dot = System.Numerics.Vector3.Dot(active, toEnemy);
+				}
+				activeDirText = string.Format(ci, "({0:F2},{1:F2},{2:F2})", active.X, active.Y, active.Z);
+				toEnemyText = string.Format(ci, "({0:F2},{1:F2},{2:F2})", toEnemy.X, toEnemy.Y, toEnemy.Z);
+			}
+
+			float hbRadius = -1f;
+			float hbHeight = -1f;
+			float invuln = -1f;
+			bool enemyDead = false;
+			string playerTeam = "n/a";
+			string enemyTeam = "n/a";
+			if (world.TryGet(_meleeProbeEnemy, out Hurtbox hb))
+			{
+				hbRadius = hb.Radius;
+				hbHeight = hb.Height;
+			}
+			if (world.TryGet(_meleeProbeEnemy, out IncomingDamage incoming))
+			{
+				invuln = incoming.InvulnerableRemaining;
+			}
+			if (world.TryGet(_meleeProbeEnemy, out Game.Combat.DeathState death))
+			{
+				enemyDead = death.IsDead;
+			}
+			if (world.TryGet(character.Player, out Team playerTeamValue))
+			{
+				playerTeam = playerTeamValue.Value.ToString();
+			}
+			if (world.TryGet(_meleeProbeEnemy, out Team enemyTeamValue))
+			{
+				enemyTeam = enemyTeamValue.Value.ToString();
+			}
+
+			GD.Print("[MeleeProbe] weapon=", character.CurrentWeaponId,
+				" hpBefore=", _meleeProbeHpBefore.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+				" hpAfter=", hpAfter.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+				" damage=", (_meleeProbeHpBefore - hpAfter).ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+				" swingSeen=", swingSeen,
+				" swings=", swing - _meleeProbeSwingBefore,
+				" meleeSwings=", character.MeleeArcSwings,
+				" meleeHits=", character.MeleeArcHits,
+				" failure=", failure,
+				" phase=", phase,
+				" hitDone=", hitDone,
+				" dist=", dist.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+				" arcTargets=", character.MeleeArcTargets,
+				" activeDir=", activeDirText,
+				" toEnemy=", toEnemyText,
+				" dot=", dot.ToString("F3", System.Globalization.CultureInfo.InvariantCulture),
+				" hbRadius=", hbRadius.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+				" hbHeight=", hbHeight.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+				" invuln=", invuln.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+				" enemyDead=", enemyDead,
+				" playerTeam=", playerTeam,
+				" enemyTeam=", enemyTeam,
+				" frames=", _meleeProbeFrames,
+				" ok=", ok);
+			character.ForceAimDirection(null);
+			_meleeProbeRequested = false;
+			GetTree().Quit(ok ? 0 : 1);
+		}
+	}
+
+	/// <summary>把探针玩家钉在敌人「后方」<see cref="MeleeProbeStandoffMeters"/> 米处，并强制朝敌人。</summary>
+	private void PinMeleeProbePlayer(CharacterSession character, World world)
+	{
+		if (!world.TryGet(_meleeProbeEnemy, out Transform3 enemyTransform)
+			|| !world.TryGet(character.Player, out Transform3 playerTransform))
+		{
+			return;
+		}
+
+		System.Numerics.Vector3 target = enemyTransform.Position;
+		playerTransform.Position = new System.Numerics.Vector3(
+			target.X, target.Y, target.Z - MeleeProbeStandoffMeters);
+		world.Set(character.Player, playerTransform);
+
+		System.Numerics.Vector3 aim = target - playerTransform.Position;
+		if (aim.LengthSquared() > 1e-6f)
+		{
+			aim = System.Numerics.Vector3.Normalize(aim);
+		}
+		character.InputIntentSource.ForceAimAndPrimary(new Vector3(aim.X, aim.Y, aim.Z));
+		// 真实 ActorIntent 朝向由 CursorAimInputSource 用鼠标世界点覆盖内层源，headless 没有鼠标，
+		// 必须同时钉住外层瞄准源，否则近战扇形会朝默认方向挥空。
+		character.ForceAimDirection(aim);
+	}
+
 	/// <summary>向 Godot 输入系统注入一次真实键盘事件（physical + logical 都设，InputMap 才认）。</summary>
 	private static void InjectKey(Godot.Key key, bool pressed)
 	{
@@ -1415,9 +1718,15 @@ public partial class TrainingRoomScene : Node3D
 			// ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
 			// 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
 			float tickDelta = _smoothProbeRequested ? 1f / 144f
-				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested ? 1f / 60f
+				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested ? 1f / 60f
 				: (float)delta;
 			_character.Tick(tickDelta);
+		}
+
+		// 近战挥击面片：会话 Tick 之后读本帧的「判定窗口内攻击者」，画/回收占位面片。
+		if (_meleeFx is not null && _character is not null)
+		{
+			_meleeFx.Refresh(_character);
 		}
 
 		// 怪物头顶 HUD：会话 Tick 之后读本帧最新的血量/位置。
@@ -1459,6 +1768,11 @@ public partial class TrainingRoomScene : Node3D
 		if (_skillProbeRequested && _character is not null && !_character.Player.IsNone)
 		{
 			TickSkillProbe();
+		}
+
+		if (_meleeProbeRequested && _character is not null && !_character.Player.IsNone)
+		{
+			TickMeleeProbe();
 		}
 
 		RefreshDebugPanel();
