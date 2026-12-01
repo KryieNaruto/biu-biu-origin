@@ -136,6 +136,7 @@ biu-biu-origin/
 │   ├─ check_all.ps1         一键校验（build + 守卫 + 测试）
 │   ├─ env.ps1               环境探测
 │   ├─ session.ps1           ★多会话工作空间管理（规则8：start/commit/finish/stop）
+│   ├─ publish_and_build.sh  ★一键交付（push main → Windows 检出拉取 → Windows 侧编译）
 │   ├─ fix_godot_scan_dirs.ps1 ★补齐构建目录的 .gdignore（防 Godot 误导入 .obj）
 │   └─ probes/               只读探针
 ├─ tests/                     C# 测试工程（引用主工程，dotnet test / dotnet run 一键跑）

@@ -59,11 +59,9 @@ dotnet build
 .\tools\session.ps1 stop -Name <会话名>
 
 # ⑧ 需要人工核验的改动（人物/场景/手感等要看效果）：合并 main 后**自动**推送
-git push origin main
-
-# ⑨ 让 Windows 侧检出拉取最新 main（人在 Windows 上开 Godot 验收）
-git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin pull --ff-only
-git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin log --oneline -1
+#    一条命令完成 push → Windows 检出拉取 → Windows 侧编译
+#    （在 main 项目根执行；输出末行 [publish] ok commit=… windows=… build=ok）
+./tools/publish_and_build.sh
 ```
 
 - `finish` **只做本地合并，不推送**。
@@ -78,14 +76,15 @@ git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin 
 顺序固定，缺一不可：
 
 1. 先合入 `main`（`finish` 或 `git merge --no-ff`）。
-2. `git push origin main` —— **不再等用户点名「推送」**；有检验点就必须推。
-3. 拉取 Windows 侧检出，让人在 Windows 上开 Godot 验收：
+2. 在 **main 项目根**跑一键脚本（**不再等用户点名「推送」**；有检验点就必须推）：
    ```bash
-   WIN_REPO=/mnt/e/workspace/myspace/godot_game/biu-biu-origin
-   git -c safe.directory='*' -C "$WIN_REPO" pull --ff-only
-   git -c safe.directory='*' -C "$WIN_REPO" log --oneline -1
+   ./tools/publish_and_build.sh
    ```
-   Windows 路径：`E:\workspace\myspace\godot_game\biu-biu-origin`。
+   它按顺序做三件事：`git push origin main` → Windows 检出 `pull --ff-only origin main` → Windows 检出 `dotnet build`。
+   预检不过（不在 main / 工作区脏 / 落后 origin）会在动远端之前就退出。
+   成功末行固定为 `[publish] ok commit=<短 hash> windows=<短 hash> build=ok`，回报时直接引用这一行。
+   失败退出码：1 预检 / 2 推送 / 3 拉取 / 4 编译。
+   Windows 路径：`E:\workspace\myspace\godot_game\biu-biu-origin`（脚本里默认已配好）。
 
 **硬约束**：
 
@@ -115,10 +114,10 @@ git merge --no-ff session/<会话名>
 git worktree remove .worktrees/<会话名>
 git branch -d session/<会话名>
 
-# 有「人工检验点」的改动（人物/场景/手感等）：自动推送 + Windows 侧拉取
-git push origin main
-git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin pull --ff-only
-git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin log --oneline -1
+# 有「人工检验点」的改动（人物/场景/手感等）：一条命令完成
+# 推送 → Windows 侧拉取 → Windows 侧编译
+./tools/publish_and_build.sh
+# 成功末行：[publish] ok commit=… windows=… build=ok
 ```
 
 - WSL 侧无法跑 `dotnet build` / `check_architecture.ps1` / `dotnet test` 时，**如实上报「未执行」**，并在 Windows 项目根补跑；不许把未跑写成通过。

@@ -26,7 +26,7 @@ description: 输入需求后自动拆解为 3~7 个可独立验收的任务、�
    禁止写类名、函数名、文件路径、命令、提交号；需要懂实现才能判断的项，改写成自动项或删掉。
 7. **需要人给结论的改动，先合入 main、推送、并让 Windows 侧检出拉取，再交人验**：
    人验的结论必须对应 main 上一个提交，不许让人去验只存在于 worktree / `session/*` 分支上的东西。
-   交付顺序固定：`merge main → git push origin main → Windows 检出 git pull --ff-only`；
+   交付顺序固定：`merge main → ./tools/publish_and_build.sh`（内部即 push → Windows 检出 pull → Windows 编译）；
    推送或拉取失败就停下如实上报，不许强推、不许覆盖 Windows 侧的本地改动。
 8. **每次触发 `/drive-task`，先拉取最新代码**：第一条命令是
    `git fetch origin && git pull --rebase origin main`（WSL 等价）。拉取失败（离线 / 冲突）就**停下如实上报**，
@@ -115,14 +115,13 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj
 
 **有「人工检验点」的改动（人物/场景/手感等要看效果）→ 自动交付给人，不再等用户点名推送**：
 
-```powershell
-git push origin main
-# 让 Windows 侧检出拉到同一个提交，人直接在 Windows 上开 Godot 验收
-git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin pull --ff-only
-git -c safe.directory='*' -C /mnt/e/workspace/myspace/godot_game/biu-biu-origin log --oneline -1
+```bash
+# 在 main 项目根一条命令：push → Windows 检出拉取 → Windows 侧编译
+./tools/publish_and_build.sh
 ```
 
-- 顺序固定：**先合 main → 再 push → 再 Windows pull → 才请人验**。人验的对象只能是 main 上的提交。
+- 顺序固定：**先合 main → 再跑脚本（push → Windows pull → build）→ 才请人验**。人验的对象只能是 main 上的提交。
+- 成功末行固定在 `[publish] ok commit=<短 hash> windows=<短 hash> build=ok`，直接引用它作为交付证据；脚本自带预检（不在 main / 工作区脏 / 落后 origin 会在动远端前退出）。
 - 推送/拉取失败：停下如实上报；禁止强推，禁止在 Windows 侧覆盖本地改动。
 - Windows 检出：`E:\workspace\myspace\godot_game\biu-biu-origin`（WSL 侧 `/mnt/e/...`；访问要带 `-c safe.directory='*'`）。
 
