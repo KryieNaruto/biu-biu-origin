@@ -40,7 +40,7 @@ namespace Game.Host;
 /// </summary>
 public sealed partial class DungeonGameScene : Node3D
 {
-    /// <summary>场景边长（格）：与 DungeonWorldScene / 2D 面板默认值对齐，否则 v4 规划器会生不出来。</summary>
+    /// <summary>场景边长（格）：与 2D 面板默认值对齐，否则 v4 规划器会生不出来。</summary>
     private const int SceneSizeDefault = 96; // arch-ok: 与 2D 面板滑条默认值对齐，非玩法数值
 
     /// <summary>融合率百分比：与 2D 面板滑条默认值对齐。</summary>
@@ -62,8 +62,8 @@ public sealed partial class DungeonGameScene : Node3D
     /// <summary>换图后把玩家挪到最近可走格时的最大搜索半径（切比雪夫，格）。</summary>
     private const int RelocateSearchRadius = 24; // arch-ok: 容错搜索半径，非玩法数值
 
-    /// <summary>背景色。</summary>
-    private static readonly Color ClearColor = new(0.08f, 0.09f, 0.11f); // arch-ok: 表现参数（背景色），非玩法数值
+    /// <summary>背景色：与 2D 地图底色一致——房间外的虚空保持纯黑。</summary>
+    private static readonly Color ClearColor = new(0f, 0f, 0f); // arch-ok: 表现参数（背景色），非玩法数值
 
     /// <summary>信息文字颜色。</summary>
     private static readonly Color HudColor = new(0.95f, 0.95f, 0.98f); // arch-ok: 表现参数（HUD 配色），非玩法数值
@@ -174,7 +174,7 @@ public sealed partial class DungeonGameScene : Node3D
         // 方块/角色白模共用同一套最基础光照（见 TileSceneLighting）。
         TileSceneLighting.Attach(this, ClearColor);
 
-        // 地块样式预设：与 DungeonWorldScene 同源（config/tile_catalog.json）。
+        // 地块样式预设：地块预设来自 config/tile_catalog.json（颜色另由 2D 同源调色板注入）。
         // 装载必须在任何「格边长 → 世界坐标」换算之前完成：_cellMeters 优先取表里的 metersPerCell，
         // 表缺失/为空时退回默认值，保证场景照常跑起来（白盒兜底）。
         TileCatalog catalog = TileCatalogLoader.Load("res://config/tile_catalog.json");
@@ -187,8 +187,13 @@ public sealed partial class DungeonGameScene : Node3D
             : DungeonOptions.TileSizeMetersDefault;
         _catalogRuleCount = catalog.Rules.Count;
 
+        // 与 DungeonMap2D（2D 面板）同源：同一套配色表默认值 + 同一套取色规则。
+        DungeonRoomStyleSet roomStyles = DungeonRoomStyleSet.CreateDefault();
+        roomStyles.Rebuild();
+        ITilePalette tilePalette = new RoomStyleTilePalette(roomStyles);
+
         _world = new World();
-        _spawn = new MapTileSpawnSystem(_cellMeters, catalog);
+        _spawn = new MapTileSpawnSystem(_cellMeters, catalog, tilePalette);
         _pipeline = new SystemPipeline(_world);
         _pipeline.Add(_spawn, 0);
         // 墙体阻挡：固定步长、跑在 MovementSystem 之后（地图先摊成实体，它才有格可查）。
@@ -387,7 +392,7 @@ public sealed partial class DungeonGameScene : Node3D
     /// 生成一张地牢并装载进地图系统，同时算出生格。
     /// <para>
     /// 用 <see cref="DungeonGenerationPreset"/> 的共享随机规则（<see cref="DungeonOptions"/> 的 24×24 默认值对 v4 规划器已失效），
-    /// 与 2D 面板 / DungeonWorldScene 走同一套序列。
+    /// 与 2D 面板走同一套序列。
     /// </para>
     /// </summary>
     private void Generate()
@@ -491,6 +496,7 @@ public sealed partial class DungeonGameScene : Node3D
             + " cellKind=" + cellKind
             + " cells=" + _spawn.SpawnedCount
             + " viewCells=" + _view.LastCellCount
+            + " styled=" + _spawn.StyledCount
             + " buckets=" + _view.LastBucketCount
             + " styles=" + _view.LastBucketCount
             + " catalogRules=" + _catalogRuleCount
@@ -503,10 +509,10 @@ public sealed partial class DungeonGameScene : Node3D
             + " freeCam=" + (_freeCameraController?.IsActive == true ? "on" : "off")
             + " state=" + (_freeCameraController?.State.ToString() ?? "Inactive"));
 
-        if (_view.LastCellCount != _spawn.SpawnedCount)
+        if (_view.LastCellCount != _spawn.StyledCount)
         {
             GD.PushWarning("[DungeonGame] 视图方块数(" + _view.LastCellCount
-                + ") 与 ECS 实体数(" + _spawn.SpawnedCount + ") 不一致");
+                + ") 应等于需要渲染的格子数(" + _spawn.StyledCount + ")（填充墙不渲染）");
         }
 
         // 相机平时走指数收敛；截图/首帧需要一个稳定构图，先硬贴一次。

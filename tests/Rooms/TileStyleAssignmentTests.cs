@@ -77,10 +77,78 @@ public sealed class TileStyleAssignmentTests
 
     private static TileCatalog Parse(string json) => TileCatalogParser.Parse(json);
 
-    private static (World World, MapTileSpawnSystem System, SystemPipeline Pipeline) Build(TileCatalog catalog)
+    /// <summary>
+    /// 造一张 7 宽 × 5 高、中央 2×2 是房间地面、其余全是墙的图。
+    /// <para>
+    /// 中央 4 格 (x=3..4, z=2..3) 是 <see cref="DungeonCellKind.Floor"/>，属于房间 0（Combat）；
+    /// 其余墙的 <c>RoomSalt</c> / <c>DoorSlot</c> 全为 -1。这样紧贴房间的墙圈有样式，
+    /// 画布角落（如 (6,0)）的填充墙没有样式 —— 用来验证 3D 与 2D 的「只画墙圈」口径一致。
+    /// </para>
+    /// </summary>
+    private static DungeonMap MakeVoidWallMap(int seed = 0)
+    {
+        const int width = 7;
+        const int height = 5;
+        var kind = new DungeonCellKind[width * height];
+        var room = new int[width * height];
+        var door = new int[width * height];
+
+        for (int z = 0; z < height; z++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int i = (z * width) + x;
+                room[i] = -1;
+                door[i] = -1;
+
+                bool inRoom = x >= 3 && x <= 4 && z >= 2 && z <= 3;
+                if (inRoom)
+                {
+                    kind[i] = DungeonCellKind.Floor;
+                    room[i] = 0;
+                }
+                else
+                {
+                    kind[i] = DungeonCellKind.Wall;
+                }
+            }
+        }
+
+        return new DungeonMap
+        {
+            Width = width,
+            Height = height,
+            Kind = kind,
+            RoomSalt = room,
+            DoorSlot = door,
+            Seed = seed,
+            Layout = new DungeonLayout
+            {
+                Rooms = new[]
+                {
+                    new RoomPlan { Category = RoomCategory.Combat },
+                },
+            },
+        };
+    }
+
+    /// <summary>测试用固定调色板：按格类型返回固定色，其余返回白。</summary>
+    private sealed class FakePalette : ITilePalette
+    {
+        public uint RgbaFor(DungeonCellKind kind, bool inRoom, RoomCategory category, int x, int z)
+            => kind switch
+            {
+                DungeonCellKind.Floor => 0x112233FF,
+                DungeonCellKind.Wall => 0x445566FF,
+                _ => 0xFFFFFFFF,
+            };
+    }
+
+    private static (World World, MapTileSpawnSystem System, SystemPipeline Pipeline) Build(
+        TileCatalog catalog, ITilePalette? palette = null)
     {
         var world = new World();
-        var system = new MapTileSpawnSystem(CellMeters, catalog);
+        var system = new MapTileSpawnSystem(CellMeters, catalog, palette);
         var pipeline = new SystemPipeline(world);
         pipeline.Add(system, 0);
         pipeline.Build();
@@ -281,5 +349,85 @@ public sealed class TileStyleAssignmentTests
         Assert.AreEqual(0x00FF00FFu, StyleAt(world, 3, 1).Color, "Boss 房 Floor 命中绿规则");
         Assert.AreEqual(TileStyleDefaults.RgbaFor(DungeonCellKind.Floor), StyleAt(world, 1, 1).Color,
             "Combat 房 Floor 没有命中规则，回退默认色");
+    }
+
+    /// <summary>当前世界里「同时带 MapCell 与 TileStyle」的实体数。</summary>
+    private static int CountStyled(World world)
+    {
+        int n = 0;
+        world.Query<MapCell, TileStyle>()
+            .ForEach((Span<MapCell> cells, Span<TileStyle> styles) => n += cells.Length);
+        return n;
+    }
+
+    /// <summary>该格是否存在 TileStyle（存在返回 true；查不到返回 false，不 fail）。</summary>
+    private static bool HasStyleAt(World world, int x, int z)
+    {
+        bool found = false;
+        world.Query<MapCell, TileStyle>().ForEach(
+            (Span<MapCell> cells, Span<TileStyle> styles) =>
+            {
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    if (cells[i].X == x && cells[i].Z == z)
+                    {
+                        found = true;
+                    }
+                }
+            });
+        return found;
+    }
+
+    [TestMethod]
+    public void VoidWalls_HaveNoTileStyle()
+    {
+        (World world, MapTileSpawnSystem system, SystemPipeline pipeline) = Build(new TileCatalog());
+        DungeonMap map = MakeVoidWallMap();
+
+        system.Load(in map);
+        Step(world, pipeline);
+
+        Assert.AreEqual(35, system.SpawnedCount, "7×5 共 35 格全部生成实体");
+        Assert.IsTrue(system.StyledCount < system.SpawnedCount, "深处的填充墙不下发 TileStyle");
+        Assert.AreEqual(system.StyledCount, CountStyled(world), "带 TileStyle 的实体数应等于 StyledCount");
+
+        Assert.IsFalse(HasStyleAt(world, 6, 0), "远离房间的填充墙不该有 TileStyle");
+        Assert.IsTrue(HasStyleAt(world, 2, 1), "紧贴房间地面的墙圈应有 TileStyle");
+    }
+
+    [TestMethod]
+    public void PaletteOverridesCatalogColor_KeepsPresetHeight()
+    {
+        TileCatalog catalog = Parse(
+            "{\"schemaVersion\":1,\"rules\":["
+            + "{\"cellKind\":\"Floor\",\"models\":[{\"color\":\"#AABBCCFF\",\"height\":0.25,\"sunken\":true}]},"
+            + "{\"cellKind\":\"Wall\",\"models\":[{\"color\":\"#00FF00FF\",\"height\":0.5,\"sunken\":false}]}"
+            + "]}");
+        (World world, MapTileSpawnSystem system, SystemPipeline pipeline) = Build(catalog, new FakePalette());
+        DungeonMap map = MakeRoomsMap();
+
+        system.Load(in map);
+        Step(world, pipeline);
+
+        (uint floorColor, float floorHeight, bool floorSunken) = StyleAt(world, 1, 1);
+        Assert.AreEqual(0x112233FFu, floorColor, "调色板覆盖预设色");
+        Assert.AreEqual(0.25f * CellMeters, floorHeight, 1e-4f, "高度仍取预设模型的口径");
+        Assert.IsTrue(floorSunken, "Sunken 仍取预设模型的口径");
+
+        (uint wallColor, _, _) = StyleAt(world, 0, 1);
+        Assert.AreEqual(0x445566FFu, wallColor, "墙色也由调色板决定");
+    }
+
+    [TestMethod]
+    public void StyledCount_EqualsTileStyleEntityCount()
+    {
+        (World world, MapTileSpawnSystem system, SystemPipeline pipeline) = Build(new TileCatalog());
+        DungeonMap map = MakeRoomsMap();
+
+        system.Load(in map);
+        Step(world, pipeline);
+
+        Assert.AreEqual(CountStyled(world), system.StyledCount,
+            "StyledCount 必须等于同时带 MapCell 与 TileStyle 的实体数");
     }
 }

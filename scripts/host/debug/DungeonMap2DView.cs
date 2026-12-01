@@ -150,7 +150,7 @@ public partial class DungeonMap2DView : Node2D
 
     /// <summary>墙体颜色（整格填满，让一圈墙看起来是连续的实心带）。</summary>
     [Export]
-    public Color WallColor { get; set; } = new Color(0.40f, 0.43f, 0.53f); // arch-ok: 调试视图默认底色
+    public Color WallColor { get; set; } = TilePaletteColors.Default.Wall; // arch-ok: 调试视图默认底色（与 TilePalette 同源）
 
     /// <summary>墙体亮边颜色（内嵌一圈描边，让墙格外沿一眼可见）。</summary>
     [Export]
@@ -158,11 +158,11 @@ public partial class DungeonMap2DView : Node2D
 
     /// <summary>门格颜色。</summary>
     [Export]
-    public Color DoorColor { get; set; } = new Color(0.96f, 0.85f, 0.35f); // arch-ok: 调试视图默认底色
+    public Color DoorColor { get; set; } = TilePaletteColors.Default.Door; // arch-ok: 调试视图默认底色（与 TilePalette 同源）
 
     /// <summary>秘密通道颜色。</summary>
     [Export]
-    public Color SecretColor { get; set; } = new Color(0.80f, 0.45f, 0.95f); // arch-ok: 调试视图默认底色
+    public Color SecretColor { get; set; } = TilePaletteColors.Default.Secret; // arch-ok: 调试视图默认底色（与 TilePalette 同源）
 
     /// <summary>障碍块颜色。</summary>
     [Export]
@@ -190,7 +190,7 @@ public partial class DungeonMap2DView : Node2D
 
     /// <summary>走廊颜色（房间之间的连接地面）。</summary>
     [Export]
-    public Color CorridorColor { get; set; } = new Color(0.62f, 0.63f, 0.66f); // arch-ok: 调试视图默认底色
+    public Color CorridorColor { get; set; } = TilePaletteColors.Default.Corridor; // arch-ok: 调试视图默认底色（与 TilePalette 同源）
 
     /// <summary>路线高亮颜色。</summary>
     [Export]
@@ -300,7 +300,7 @@ public partial class DungeonMap2DView : Node2D
 
     /// <summary>
     /// 地图里「贴着房间的一圈墙」的格数；没有地图时为 0。
-    /// <para>只统计八邻域里至少有一格是房间地面的墙格（口径同 <see cref="IsWallRing"/>），
+    /// <para>只统计八邻域里至少有一格是房间地面的墙格（口径同 <see cref="DungeonMap.IsWallRing"/>），
     /// 画布深处的填充墙不计入。</para>
     /// </summary>
     public int WallRingCellCount
@@ -316,7 +316,7 @@ public partial class DungeonMap2DView : Node2D
             {
                 for (int x = 0; x < _map.Width; x++)
                 {
-                    if (_map.KindAt(x, z) == DungeonCellKind.Wall && IsWallRing(x, z))
+                    if (_map.KindAt(x, z) == DungeonCellKind.Wall && _map.IsWallRing(x, z))
                     {
                         count++;
                     }
@@ -653,7 +653,7 @@ public partial class DungeonMap2DView : Node2D
                 Color color = ColorFor(kind, x, z);
                 if (kind == DungeonCellKind.Wall)
                 {
-                    if (!IsWallRing(x, z))
+                    if (!_map.IsWallRing(x, z))
                     {
                         // 画布深填充：不是贴着房间的那一圈墙，不画，露出纯黑底色。
                         continue;
@@ -696,31 +696,6 @@ public partial class DungeonMap2DView : Node2D
                 }
             }
         }
-    }
-
-    /// <summary>
-    /// 该墙格是否属于「贴着房间的一圈墙」：八邻域里至少有一格是房间地面
-    /// （DungeonCellKind.Floor 且 RoomAt >= 0）。画布深处的填充墙不算。
-    /// </summary>
-    private bool IsWallRing(int x, int z)
-    {
-        for (int dz = -1; dz <= 1; dz++)
-        {
-            for (int dx = -1; dx <= 1; dx++)
-            {
-                if (dx == 0 && dz == 0)
-                {
-                    continue;
-                }
-                int nx = x + dx;
-                int nz = z + dz;
-                if (_map.KindAt(nx, nz) == DungeonCellKind.Floor && _map.RoomAt(nx, nz) >= 0)
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private void DrawRoute()
@@ -887,39 +862,22 @@ public partial class DungeonMap2DView : Node2D
     }
 
     private Color ColorFor(DungeonCellKind kind, int x, int z)
-    {
-        switch (kind)
-        {
-            case DungeonCellKind.Wall:
-                return WallColor;
-            case DungeonCellKind.Door:
-                return DoorColor;
-            case DungeonCellKind.SecretPassage:
-                return SecretColor;
-            case DungeonCellKind.Obstacle:
-                return FloorColorAt(x, z).Darkened(0.65f);
-            case DungeonCellKind.Corridor:
-                return CorridorColor;
-            case DungeonCellKind.Floor:
-                return FloorColorAt(x, z);
-            default:
-                return WallColor;
-        }
-    }
+        => TilePalette.ColorFor(in _map, PaletteColors, _stylesResolved, kind, x, z);
 
     private Color FloorColorAt(int x, int z)
+        => TilePalette.FloorColorAt(in _map, PaletteColors, _stylesResolved, x, z);
+
+    /// <summary>
+    /// 把视图的四个「非房型」导出色打包成取色表交给 <see cref="TilePalette"/>：
+    /// 场景若覆盖了导出色，2D 视图与 3D 摊砖仍各自按自己的表取色，但取色规则只有一份。
+    /// </summary>
+    private TilePaletteColors PaletteColors => new()
     {
-        int slot = _map.RoomAt(x, z);
-        if (slot < 0 || slot >= _map.Layout.RoomCount)
-        {
-            return CorridorColor;
-        }
-        RoomCategory category = _map.Layout.Rooms[slot].Category;
-        Color floor = _stylesResolved.Get(category).FloorColor;
-        // 地砖感：按格奇偶微调亮度，让「一格一格」看得出来（用户要求「颜色代表地砖类型」）。
-        float checker = ((x + z) & 1) == 0 ? 1f : 0.92f; // arch-ok: 棋盘格亮度差（纯视觉），非玩法数值
-        return new Color(floor.R * checker, floor.G * checker, floor.B * checker, floor.A);
-    }
+        Wall = WallColor,
+        Door = DoorColor,
+        Secret = SecretColor,
+        Corridor = CorridorColor,
+    };
 
     /// <summary>起始房 → Boss 房的最短路（BFS，秘密通道算可走；找不到返回空）。</summary>
     private static GridOffset[] FindRoute(in DungeonMap map)

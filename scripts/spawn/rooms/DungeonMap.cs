@@ -277,6 +277,45 @@ public readonly struct DungeonMap
     public bool IsWalkable(int x, int z) => KindAt(x, z).IsWalkable();
 
     /// <summary>
+    /// 该格是否是「贴着房间地面的那一圈墙」：本身是 <see cref="DungeonCellKind.Wall"/>，
+    /// 且八邻域里至少有一格是 <see cref="DungeonCellKind.Floor"/> 且 <see cref="RoomAt"/> &gt;= 0。
+    /// <para>
+    /// 画布深处的填充墙返回 false（2D 地图不画它们，露出黑底虚空）。
+    /// 3D 铺砖必须沿用同一判据，否则「2D 露黑、3D 却铺满方块」两边对不上。
+    /// </para>
+    /// </summary>
+    /// <param name="x">列。</param>
+    /// <param name="z">行。</param>
+    /// <returns>是墙圈格返回 true；不是 Wall 或没有邻接房间地面返回 false。</returns>
+    public bool IsWallRing(int x, int z)
+    {
+        if (KindAt(x, z) != DungeonCellKind.Wall)
+        {
+            return false;
+        }
+
+        for (int dz = -1; dz <= 1; dz++)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dz == 0)
+                {
+                    continue;
+                }
+
+                int nx = x + dx;
+                int nz = z + dz;
+                if (KindAt(nx, nz) == DungeonCellKind.Floor && RoomAt(nx, nz) >= 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// 一行字符串（<see cref="ToRows"/> 用）。
     /// </summary>
     /// <param name="row">行号。</param>

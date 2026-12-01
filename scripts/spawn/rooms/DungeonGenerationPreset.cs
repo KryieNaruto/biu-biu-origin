@@ -10,7 +10,7 @@ namespace Game.Spawn.Rooms;
 /// <para>
 /// 它是 2D 调参面板与 3D 场景之间的**唯一真源**：同一套随机规则既不能在两处各写一半，
 /// 也不能只有 2D 侧能生成出图。面板（<c>DungeonMap2DPanel</c>）与 3D 场景
-/// （<c>DungeonWorldScene</c>）都只调 <see cref="DungeonGenerationPreset.For"/>。
+/// （<c>DungeonGameScene</c>）都只调 <see cref="DungeonGenerationPreset.For"/>。
 /// </para>
 /// </summary>
 public readonly struct DungeonGenerationPlan

@@ -2643,6 +2643,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
 | 2026-12-01 | v85 | **T60 子弹销毁视觉：表现层回收挂点 + 占位效果** | 子弹射程/寿命耗尽销毁时，在销毁点播一次 0.15s 缩小小球（占位）。挂点全在宿主表现层：① `VisualBridge` 在租出视图时查 `World.TryGet<ProjectileMotion>`，把「是不是子弹」记进 `ViewRegistry` 槽位（回收时实体行已删，无法再查）；② `ViewRegistry.ReapDead` 归还槽位前，若是子弹则以最后一步权威位置回调 `onProjectileDespawn`；③ 新增 `ProjectileDespawnFx`（预分配 `MeshInstance3D` 池，共享单位球/材质，只做缩放+隐藏，稳态零分配），由 `CharacterSession` 创建并传入 `Play`。**战斗层零改动**（规则 7）；换视觉 = 改 `GameViewOptions` 四个 Export 或重写 `ProjectileDespawnFx.Play` 一个方法。**验证**：build 0/0、test **665/665**、守卫 errors=0；`GreyboxArena.tscn --ghost-probe` → `liveProjectiles=0 ghostViews=0 despawnFx=6 spawnFrameOffset=0.0000 ok=True`。**边界**：子弹「命中即销毁」未实现，销毁点总在弹道末端；`DungeonDebugScene` 自建视图池未传 world，不播该特效。详见 §39.6。 | `scripts/host/view/ProjectileDespawnFx.cs`（新建）、`scripts/host/GameViewOptions.cs`、`scripts/host/ViewRegistry.cs`、`scripts/host/bridge/VisualBridge.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
+| 2026-12-01 | v85 | **T61：3D 铺砖对齐 2D 地图（只画墙圈 + 房型配色 + 删除 DungeonWorld）** | 用户反馈两处视觉错误：① 2D 只在房间外围画一圈墙、画布深处是黑虚空，3D 却把所有 Wall 都铺成方块；② 2D 地面按房型使用 `DungeonRoomStyleSet.FloorColor`（带棋盘格明暗），3D 地面却是 `tile_catalog.json` 的灰色桩。本轮把口径统一到 2D：① 新增 `DungeonMap.IsWallRing` 作为墙圈唯一判据，2D 视图删除私有副本、3D `MapTileSpawnSystem.ShouldRender` 对填充墙不下发 `TileStyle`（实体仍生成，碰撞/寻路不受影响）；② 新增 `TilePalette`（房型色 + 棋盘格 0.92 + 障碍压暗 0.65）作为 2D/3D 共用的唯一取色口径，宿主用 `RoomStyleTilePalette : ITilePalette` 把颜色注入 spawn 层（spawn 保持零 Godot）；③ 新增 `StyledCount` 作为视图对账指标（`SpawnedCount` 含不渲染的填充墙）；④ 删除平行入口 `DungeonWorldScene.cs` / `DungeonWorld.tscn`，`DungeonGame` 成为唯一 3D 入口，底色改纯黑与 2D 虚空一致。**实测**：headless `cells=11110 styled=7563 viewCells=7563 buckets=13`；2D 自检 `walls=4839 wallRing=835`；build 0/0、test **668/668**、守卫 `errors=0`。**边界**：`tile_catalog.json` 的 `color` 仅在无调色板注入时兜底，正式场景颜色不看它；`height`/`sunken` 仍由预设决定。 | `scripts/spawn/rooms/ITilePalette.cs`（新建）、`scripts/spawn/rooms/DungeonMap.cs`、`scripts/spawn/rooms/MapTileSpawnSystem.cs`、`scripts/host/TilePalette.cs`（新建）、`scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/spawn/rooms/DungeonGenerationPreset.cs`、`scripts/host/DungeonWorldScene.cs`（删除）、`scenes/main/DungeonWorld.tscn`（删除）、`tests/Rooms/TileStyleAssignmentTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v84 | **T59：3D 地块最基础光照（方向光 + 环境光 + 受光材质）** | 用户反馈「还是有点看不太出来」：斜俯视 60° 下，`Unshaded` 材质让方块的顶面与侧面完全同色，仍读不出高度。① `TileBatchView` 删除 `ShadingMode=Unshaded`，恢复 `PerPixel` 受光；② 新增 `TileSceneLighting.Attach(root, background)` 作为两款 3D 场景共用的唯一光照装配点：纯色背景 + 环境光（0.55，偏冷灰）+ 一盏方向光（1.2，`pitch=-55° yaw=-40°`），**阴影暂不开**（11000+ MultiMesh 实例，阴影代价大，本轮只要看得出立体）；③ `DungeonGameScene` 改用它并给人物下发 `GameViewOptions { LightingDisabled = false }`，保证地块/人物同一受光模型。headless `DungeonGame` / `DungeonWorld` 均 `viewCells=cells`、无脚本错误；build 0/0、test **665/665**、守卫 `errors=0`。**口径变化**：颜色仍编码地块类型，但受光后同一类型的顶/侧面会有明暗差——这是为读立体感有意放弃「纯色 = 类型」的严格一一对应。 | `scripts/host/TileSceneLighting.cs`（新建）、`scripts/host/TileBatchView.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/DungeonWorldScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v83 | **T58：DungeonGame 正式场景接预设 + 相机俯角 90°→60°** | 用户人验反馈「用的是 DungeonGame 场景，还是平面、一点立方体都没有」。定位两处根因并修复：① **正式场景没接预设**——`DungeonGameScene` 仍以单参构造 `MapTileSpawnSystem`、`TileBatchView` 也用默认格边长，`tile_catalog.json` 从未被装载，8 种样式退化成 4 种默认色，视觉与 T48 之前完全相同；现与 `DungeonWorldScene` 同源装载，格边长优先取 `metersPerCell`，碰撞/视图/出生点/换图挪人/墙体探针 6 处统一用 `_cellMeters`。② **相机是正俯视**——`CharacterContentSet.DefaultCameraPitchDegrees=90f`，立方体高度完全不可见；改为 `60f`（斜俯视，能看见墙立面）。**验证**：headless `DungeonGame.tscn` → `cells=11110 viewCells=11110 buckets=8 styles=8 catalogRules=7 pitch=60.0`；build 0/0、test **665/665**、守卫 `errors=0`。**边界**：俯角仍是代码常量（`CameraPacks` 表暂无该列），要做成策划可调需加表列（改 1 处）。 | `scripts/host/DungeonGameScene.cs`、`scripts/data/CharacterContentSet.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v82 | **T57 战斗框架前置收尾：Effects 表 + 命中载荷（T36 遗留）+ 抗性/尸体延迟补值（T37 遗留）** | 设计文档 §7.6/§8 假设的 `Effects` 表在仓库中并不存在，`DamageApplied` 的 `EffectId/HitStopMs` 因此一直没有数据源。本轮补齐：① `combat.xlsx` 新增 `Effects`（`Id/ObjectId/Lifetime/HitStopMs/ShakeIntensity/Note`，两行轻/重命中）与 `Weapons.ImpactEffect` 引用；生成器种子、内置镜像、校验器（Id 唯一/外键/`EffectBurst` 能力位/取值域）五处同步。② 运行期新增 `EffectContract` + `ContentIndex.RegisterEffect/GetEffect/EffectSlotOf`；开火时 `FireProjectileSkill` / `ContentSpawner` 把 `EffectSlot/HitStopMs/ShakeIntensity` 快照进 `DamageProfile`，`HitDetectionSystem → HitRecord → DamageResolutionSystem → DamageApplied` 原样透传；`ImpactEventSystem` 按槽位请求 `SpawnEffect`，`CombatFeedbackDirector` 读回并打印 `hitStopMax/effects/shakeMax`。③ 12 个角色 Base 包 + 4 个 combat 怪物包补齐 `ResistKinetic/Energy/Fire` 与 `CorpseDelay`（`CharacterContentSet` 内置副本、两个生成器种子同步），校验器新增「四项成组存在 + 取值域」防退化。④ 伤害用例改为按目标数值包的抗性数据驱动算期望；稳态零分配用例的测试记账 sink 改为预分配数组。**验证**：`validate_content_xlsx.py` **6644 项**通过、build 0/0、test **653/653**（新增 4 例）、守卫 `errors=0`。**如实登记**：`_Meta` schemaVersion 保持 2（新表只做增量读取，未改任何既有列语义）；`HostCommandSink.SpawnEffect` 仍为空实现（另一条技能路径，T40 一并接）。 | `data/excel/{combat,characters}.xlsx`、`tools/data_pipeline/{migrate_effects_sheet,add_resist_stats}.py`（新建）、`tools/data_pipeline/{gen_combat_xlsx,gen_characters_xlsx,validate_content_xlsx}.py`、`scripts/core/Content/{EffectContract.cs（新建）,ContentIndex,WeaponContract}.cs`、`scripts/data/Content/{ContentBinder,CombatContentTable,CombatContentTableData}.cs`、`scripts/data/CharacterContentSet.cs`、`scripts/combat/{ImpactEventSystem,CombatComponents,HitDetectionSystem,DamageResolutionSystem,Components/DamageComponents}.cs`、`scripts/combat/Factory/ContentSpawner.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/core/Events/CoreEvents.cs`、`scripts/actor/HostEventSink.cs`、`scripts/host/{AppEvents,CharacterSession}.cs`、`scripts/host/view/CombatFeedbackDirector.cs`、`scripts/spawn/SpawnDirectorSystem.cs`、`tests/Combat/{CombatChainRig,MonsterHurtChainTests,PierceExhaustionTests,ProjectileLifecycleTests,HitPayloadTests（新建）}.cs`、`tests/Content/Data/{CombatContentParityTests,GeneratedContentTests}.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -6935,15 +6936,17 @@ seed ──► DungeonGenerationPreset.For ──► FreeSizeRoomDungeonPlanner 
 
 - 分桶键 = `DungeonCellKind`，每类一个 `MultiMeshInstance3D`；一种类型 = 一次 draw call。
 - `Sync(mapVersion)`：版本没变直接返回；换图才清空重建。
-- 材质必须 **`ShadingModeEnum.Unshaded`**：颜色就是类型，受光后同类型会因明暗出现多种颜色，判读失效。
+- 材质为 `StandardMaterial3D` 默认 **`PerPixel` 受光**（T59 起；此前的 `Unshaded` 让立方体读不出高度）。
 - 几何比例（相对格边长，表现常量）：地面/走廊 `0.06`（压在 y=0 下方一半）、门/密道 `0.12`、墙/障碍 `0.55`。
-- 配色：Wall `(0.35,0.35,0.40)`、Obstacle `(0.55,0.40,0.25)`、Door `(0.95,0.75,0.20)`、
-  Corridor `(0.45,0.50,0.45)`、SecretPassage `(0.60,0.30,0.60)`、Floor `(0.55,0.55,0.60)`。
+- 颜色**不在这里定义**：2D 与 3D 共用 `TilePalette`，按房型/格类型取色（见 §47.11）；
+  `TileBatchView` 只按 `TileStyle.ColorRgba` 分桶。
 
-### 32.6 场景：`DungeonWorld.tscn`
+### 32.6 场景：`DungeonGame.tscn`（原 `DungeonWorld.tscn` 已于 T61 删除）
 
-- 根节点挂 `scripts/host/DungeonWorldScene.cs`：`World` + `SystemPipeline`（只装 `MapTileSpawnSystem`）
-  + `TileBatchView` + 透视相机 + HUD；方块是 Unshaded，不加任何光源。
+- 唯一 3D 入口是 `scenes/main/DungeonGame.tscn`（根脚本 `DungeonGameScene`，地图 + 人物同一条管线）。
+  `DungeonWorldScene.cs` / `DungeonWorld.tscn` 是早期「只有地图」的平行入口，口径与 Map2D 不一致，已删除。
+- 本节 32.1~32.9 描述的 `MapTileSpawnSystem` / `TileBatchView` / 预设链路仍然成立；
+  方块的**颜色**自 T61 起改由 2D 同源的 `TilePalette` 注入（见 §47.11），不再使用本节旧配色表。
 - 命令行：`--seed=N`（默认 1）、`--shot=<绝对路径>`（存 PNG 后退出）；运行时 `R` 换一张、`Esc` 退出。
 - 自检行（首帧打印一次）：
 
@@ -6993,8 +6996,9 @@ DungeonGenerationPlan plan = DungeonGenerationPreset.For(seed, sceneSize, fusePe
 ### 32.9 本轮未做（登记在案）
 
 - **Props 未实体化**：建筑 / 奖励 / 可破坏 / 不可破坏物件仍是 `DungeonMap.Props` 数组，不进 ECS。
-- **旧铺砖表路径未接线**：`TileCatalog` / `TileLayoutBuilder` / `config/tile_catalog.json` 仍存在、
-  仍被 `tests/Rooms/TileLayoutTests.cs` 覆盖，但**没有任何场景使用它**；模型化铺砖是后续选项。
+- **旧铺砖表路径**：`TileCatalog` / `config/tile_catalog.json` 自 T48 起已接进正式场景，
+  目前决定模型的 `height` / `sunken`（以及无调色板注入时的兜底色）；`path` / `scale` / `rotationY`
+  仍未接线，模型化铺砖是后续选项（见 §47.11 的口径说明）。
 - `R` 键换图在无头运行下未实按（无法注入输入）；换种子走的是同一个 `Generate()` 路径，
   已用 `--seed=1/2/7` 覆盖。
 
@@ -7940,10 +7944,31 @@ TileCatalog（规则 = 地块类型 × 房型；样式 = color / height / sunken
 | 桌面材质 | `StandardMaterial3D` 默认 `PerPixel` | 删掉了 `Unshaded`；顶面/侧面出现明暗差，立方体才读得出高度 |
 | 方向光 | `DirectionalLight3D`，energy `1.2`，`pitch=-55° yaw=-40°` | 唯一主光；**不投影**（11000+ MultiMesh 实例，阴影代价大） |
 | 环境光 | `AmbientSource.Color`，冷灰 `(0.58,0.62,0.72)`，energy `0.55` | 保证背光面不是纯黑 |
-| 装配点 | `TileSceneLighting.Attach(root, background)` | `DungeonGame` 与 `DungeonWorld` 共用这一处；不要各自再建灯 |
+| 装配点 | `TileSceneLighting.Attach(root, background)` | 唯一 3D 入口 `DungeonGame` 使用；不要另行建灯 |
 | 人物 | `GameViewOptions { LightingDisabled = false }`（仅 DungeonGame） | 地块与人物同一受光模型，否则「地块有光、人物纯平」 |
 
 **口径变化（有意为之）**：原来「颜色 = 地块类型」要求 `Unshaded`；现在为了读立体感，同一类型在不同朝向会有明暗差。
 颜色仍然编码类型，只是不再是逐像素一一对应。
 
 **下一步（未做）**：阴影、描边、卡通分级；以及把光照参数挪进 `tile_catalog.json`（目前是 `TileSceneLighting` 里的表现常量）。
+### 47.11 T61：3D 铺砖对齐 2D 地图（墙圈 / 房型配色 / 删除 DungeonWorld）（2026-12-01）
+
+用户原话：「2D 是房间外围一圈墙壁，然后是纯黑色的虚空。现在 3D 把纯虚空全部填充墙壁了」
+「2D 那个地板颜色都不一样。现在 3D 的颜色都是错误的……把 World 直接删了，以 Game 直接对接 Map2D」。
+根因有两条：3D 把 2D `DrawCells` 里「不画的深填充墙」也铺成了方块；地面颜色来自
+`tile_catalog.json` 的色块桩，而 2D 用的是 `DungeonRoomStyleSet` 的房型色。
+
+| 项 | 唯一真源 | 3D 侧落点 |
+|---|---|---|
+| 墙圈判据 | `DungeonMap.IsWallRing(x, z)`：八邻域至少一格是 `Floor` 且 `RoomAt >= 0` | `MapTileSpawnSystem.ShouldRender`：填充墙不写 `TileStyle`，于是 `TileBatchView` 不建实例；实体照建（碰撞/寻路仍需要） |
+| 地面/障碍配色 | `TilePalette`：房型 `DungeonRoomStyleSet.FloorColor` + 棋盘格 `0.92` + 障碍压暗 `0.65` | 宿主实现 `RoomStyleTilePalette : ITilePalette` 注入 spawn 层（spawn 仍零 Godot） |
+| 墙/门/密道/走廊 | `TilePaletteColors.Default`（2D 视图导出色与 3D 共用同一份默认） | 同一注入路径 |
+| 入口 | `scenes/main/DungeonGame.tscn` | `DungeonWorld.tscn` / `DungeonWorldScene.cs` 已删除；场景底色改为纯黑（与 2D 虚空一致） |
+
+- **对账指标改为 `StyledCount`**：`SpawnedCount` 含不渲染的填充墙，`viewCells` 应等于 `StyledCount`。
+- 实测（headless）：`[DungeonGame] cells=11110 styled=7563 viewCells=7563 buckets=13`；
+  `[DungeonMap2D 自检] walls=4839 wallRing=835`。build 0/0、test 668/668、守卫 errors=0。
+- **扩展成本**：新增房型颜色只改 `DungeonRoomStyleSet`（2D/3D 同时变）；新增格类型配色只改
+  `TilePalette.ColorFor` + `TilePaletteColors`；两者都不需要改 `TileBatchView`。
+- **边界（如实登记）**：`tile_catalog.json` 的 `color` 字段只在**没有注入调色板**时作为兜底
+  （单测 / 旧路径）；正式场景的颜色不看它，模型 `height` / `sunken` 仍由预设决定。
