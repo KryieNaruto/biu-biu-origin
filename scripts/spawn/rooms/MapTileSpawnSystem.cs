@@ -34,6 +34,7 @@ public sealed class MapTileSpawnSystem : SystemBase
 {
     private readonly float _cellMeters;
     private readonly TileCatalog _catalog;
+    private readonly ITilePalette? _palette;
     private readonly List<MapCell> _buffer = new();
     private readonly List<Entity> _entities = new();
 
@@ -64,6 +65,16 @@ public sealed class MapTileSpawnSystem : SystemBase
     /// <summary>最近一次换图生成的实体数（诊断）。</summary>
     public int SpawnedCount { get; private set; }
 
+    /// <summary>
+    /// 最近一次换图**实际下发 <see cref="TileStyle"/> 的格子数**（= 视图会画出的方块数）。
+    /// <para>
+    /// 与 <see cref="SpawnedCount"/> 一般不等：墙只画贴着房间的那一圈，深处的填充墙
+    /// 仍然生成实体（碰撞/寻路需要），但不带 <see cref="TileStyle"/>，于是 3D 那边自然不铺方块，
+    /// 与 2D 地图「只画墙圈、深处露黑底」的口径一致。
+    /// </para>
+    /// </summary>
+    public int StyledCount { get; private set; }
+
     /// <summary>最近一次换图销毁的旧实体数（诊断）。</summary>
     public int DestroyedCount { get; private set; }
 
@@ -75,8 +86,9 @@ public sealed class MapTileSpawnSystem : SystemBase
     /// </summary>
     /// <param name="cellMeters">每格边长（米）；必须为正数（非正/NaN 会让所有坐标退化且不报错，在入口硬拦）。</param>
     /// <param name="catalog">地块样式预设；null = 空表（每格回退 <see cref="TileStyleDefaults"/>）。</param>
+    /// <param name="palette">颜色注入（由宿主提供 2D 同款配色）；null = 用 <paramref name="catalog"/> 的色块桩（旧行为）。</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="cellMeters"/> 非正或为 NaN。</exception>
-    public MapTileSpawnSystem(float cellMeters, TileCatalog? catalog = null)
+    public MapTileSpawnSystem(float cellMeters, TileCatalog? catalog = null, ITilePalette? palette = null)
     {
         if (cellMeters <= 0f || float.IsNaN(cellMeters))
         {
@@ -84,6 +96,7 @@ public sealed class MapTileSpawnSystem : SystemBase
         }
         _cellMeters = cellMeters;
         _catalog = catalog ?? new TileCatalog();
+        _palette = palette;
     }
 
     /// <summary>
@@ -120,6 +133,7 @@ public sealed class MapTileSpawnSystem : SystemBase
         _entities.Clear();
         _query.ForEach(in _collector);
         DestroyedCount = _entities.Count;
+        StyledCount = 0;
         for (int i = 0; i < _entities.Count; i++)
         {
             World.Commands.Destroy(_entities[i]);
@@ -146,7 +160,16 @@ public sealed class MapTileSpawnSystem : SystemBase
             };
             // Create 命令写在 Set 之前，帧末按写入顺序执行：Set 落地时实体已活。
             World.Commands.Set(entity, in transform);
+
+            // 实体照建、Transform 照设（碰撞/寻路仍需要这些格子），只是不铺方块。
+            // 深处的填充墙在 2D 地图里不画、露出黑底，3D 必须一致地不画。
+            if (!ShouldRender(in cell))
+            {
+                continue;
+            }
+
             World.Commands.Set(entity, ResolveStyle(in cell));
+            StyledCount++;
         }
     }
 
@@ -173,10 +196,19 @@ public sealed class MapTileSpawnSystem : SystemBase
         }
     }
 
+    /// <summary>该格是否需要 3D 方块：墙只画贴着房间的那一圈，深处填充墙留给黑色虚空。</summary>
+    private bool ShouldRender(in MapCell cell)
+        => cell.Kind != DungeonCellKind.Wall || _map.IsWallRing(cell.X, cell.Z);
+
     /// <summary>
     /// 按预设为格子挑一个样式；没有规则命中时回退 <see cref="TileStyleDefaults"/>。
     /// <para>
     /// 拾取完全由 <c>(seed, x, z)</c> 决定：同一张图 + 同一份预设逐格稳定，且与遍历顺序无关。
+    /// </para>
+    /// <para>
+    /// <b>颜色取值优先级</b>：注入的 <see cref="_palette"/>（与 2D 同款配色）&gt; 预设命中模型的
+    /// <c>ColorRgba</c> &gt; <see cref="TileStyleDefaults"/>。高度与 <c>Sunken</c> 与颜色无关，
+    /// 仍按模型 / 默认口径取 —— 换颜色不改方块的几何形状。
     /// </para>
     /// </summary>
     private TileStyle ResolveStyle(in MapCell cell)
@@ -214,7 +246,10 @@ public sealed class MapTileSpawnSystem : SystemBase
                     {
                         return new TileStyle
                         {
-                            ColorRgba = model.ColorRgba,
+                            // 颜色优先走注入的调色板；没有调色板才用预设的色块桩（旧行为）。
+                            ColorRgba = _palette is not null
+                                ? _palette.RgbaFor(cell.Kind, cell.RoomSlot >= 0, category, cell.X, cell.Z)
+                                : model.ColorRgba,
                             HeightMeters = model.HeightRatio * _cellMeters,
                             Sunken = model.Sunken,
                         };
@@ -226,7 +261,9 @@ public sealed class MapTileSpawnSystem : SystemBase
 
         return new TileStyle
         {
-            ColorRgba = TileStyleDefaults.RgbaFor(cell.Kind),
+            ColorRgba = _palette is not null
+                ? _palette.RgbaFor(cell.Kind, cell.RoomSlot >= 0, category, cell.X, cell.Z)
+                : TileStyleDefaults.RgbaFor(cell.Kind),
             HeightMeters = TileStyleDefaults.HeightRatioFor(cell.Kind) * _cellMeters,
             Sunken = TileStyleDefaults.SunkenFor(cell.Kind),
         };
