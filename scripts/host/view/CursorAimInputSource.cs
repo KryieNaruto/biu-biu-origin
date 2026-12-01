@@ -75,6 +75,8 @@ public sealed class CursorAimInputSource : IIntentSource
 	/// <summary>
 	/// 强制瞄准覆盖（仅探针 / 测试用）：非 null 时 <see cref="Poll(int)"/> 忽略鼠标方向改用它的水平单位向量。
 	/// <para>headless 下鼠标世界点不可用，探针需要「确定地朝某个方向挥」才能验证近战链；生产路径永不设置。</para>
+	/// <para>设置后 <see cref="SampleWorldPoint"/> 会沿该方向合成世界点并回调 <see cref="WorldPointChanged"/>，
+	/// 从而让优先读 <c>AimTarget</c>（由 <see cref="WorldPointChanged"/> 写入）的弹道也生效。</para>
 	/// </summary>
 	private NVector3? _forcedAim;
 
@@ -206,6 +208,22 @@ public sealed class CursorAimInputSource : IIntentSource
 	/// </summary>
 	private void SampleWorldPoint()
 	{
+		if (_forcedAim is NVector3 forced)
+		{
+			// 强制瞄准（探针/测试）必须同时合成世界点：弹道优先读 AimTarget.Point（由 WorldPointChanged 写入），
+			// 只改 _forcedAim 的话子弹仍朝鼠标缺省点飞。
+			NVector3 forcedWorld = new NVector3(
+				_playerPosition.X + forced.X * ForcedAimDistanceMeters,
+				_playerPosition.Y,
+				_playerPosition.Z + forced.Z * ForcedAimDistanceMeters);
+			_worldPoint = forcedWorld;
+			_hasWorldPoint = true;
+			_lastAim = forced;
+			_aimDirection = forced;
+			WorldPointChanged?.Invoke(new Vector3(forcedWorld.X, forcedWorld.Y, forcedWorld.Z));
+			return;
+		}
+
 		Viewport? viewport = _viewportProvider();
 		Camera3D? camera = _cameraProvider();
 		if (viewport is null || camera is null || !camera.IsInsideTree())
@@ -269,4 +287,7 @@ public sealed class CursorAimInputSource : IIntentSource
 
 	/// <summary>射线与瞄准平面「平行」的判定阈值（方向分量的绝对值）。</summary>
 	private const float RayParallelEpsilon = 0.0001f; // arch-ok: 浮点安全阈值，不是玩法数值
+
+	/// <summary>强制瞄准合成世界点时用的距离（米）：只决定方向，不是玩法数值。</summary>
+	private const float ForcedAimDistanceMeters = 10f; // arch-ok: 探针合成世界点的距离，不是玩法数值
 }
