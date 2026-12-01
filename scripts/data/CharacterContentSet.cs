@@ -1488,8 +1488,8 @@ public sealed class CharacterContentSet
 			new CharacterSkillSpec(attackSkillId, CharacterSkillSpec.KindFireProjectile,
 				weapon.Id, projectileId,
 				weapon.ShotCooldown, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
-			// Q/F 占位技能给 1s 冷却，让按下后 HUD 有可见倒计时（T47；与 characters.xlsx 逐字段同步）。
-			new CharacterSkillSpec(1201, CharacterSkillSpec.KindData, string.Empty, "skill_1201",
+			// Q = 切武器（weapon_swap）。冷却/消耗仍是数据行属性，施放只登记切换请求。
+			new CharacterSkillSpec(1201, CharacterSkillSpec.KindWeaponSwap, string.Empty, "skill_1201",
 				1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
 			new CharacterSkillSpec(signatureSkillId, CharacterSkillSpec.KindData,
 				string.Empty, string.Concat("skill_", signatureSkillId.ToString()),
@@ -1688,6 +1688,14 @@ public sealed class CharacterContentSet
 		//   的冲刺永远落到 NullSkill（T27 的 SkillLoads parity 用例抓到的第一条分叉）。
 		RegisterDashRow("player_kit", 1001, 1.2f, 8f); // arch-ok: 镜像 characters.xlsx/SkillLoads 的冲刺激活行
 		RegisterDashRow("chosen_kit", 1001, 1.0f, 8f); // arch-ok: 镜像 characters.xlsx/SkillLoads 的冲刺激活行
+
+		// ★ T64：真表里 player_kit / chosen_kit 的 Q 槽是 Kind=weapon_swap，而 RegisterLoadout
+		//   建的占位行是 Kind=data —— 镜像必须与真表一致，否则这两个包的切武器永远落到 NullSkill。
+		//   RegisterSkillRow 保证非 data 行优先，不会被先写入的占位行盖回。
+		RegisterSkillRow("player_kit", new CharacterSkillSpec(1201, CharacterSkillSpec.KindWeaponSwap,
+			string.Empty, "skill_1201", 1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)));
+		RegisterSkillRow("chosen_kit", new CharacterSkillSpec(1201, CharacterSkillSpec.KindWeaponSwap,
+			string.Empty, "skill_1201", 1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)));
 
 		// ── 定义 id → 武器行 ──
 		// 怪物没有 VariantAssembly 行（那是人物专用的"装配清单"），所以与武器的关联在这里显式登记。

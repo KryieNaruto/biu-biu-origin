@@ -144,6 +144,9 @@ public partial class TrainingRoomScene : Node3D
 	private Camera3D? _camera;
 	private DebugOverlayPanel? _debugPanel;
 
+	/// <summary>怪物头顶调试 HUD（仅在 <see cref="ShowDebugPanel"/> 打开时创建）。</summary>
+	private MobDebugHud? _mobHud;
+
 	/// <summary>相机跟随自检（--camera-probe；仅启用跟随相机的场景装载）。</summary>
 	private CameraFollowSelfCheck? _cameraProbe;
 
@@ -195,6 +198,8 @@ public partial class TrainingRoomScene : Node3D
 	private float _skillProbeManaAfterDash;
 	private float _skillProbeManaBeforeSecondDash;
 	private float _skillProbeSlot5Remain;
+	private string _skillProbeWeaponBefore = "-";
+	private string _skillProbeWeaponAfter = "-";
 
 	/// <summary>自检倒计时（&gt; 0 表示还在等出生落地；0 = 还没排期；&lt; 0 = 已出过报告）。</summary>
 	private int _selfCheckFrames = -1;
@@ -335,6 +340,10 @@ public partial class TrainingRoomScene : Node3D
 			_debugPanel = new DebugOverlayPanel { Name = "DebugOverlay" };
 			AddChild(_debugPanel);
 			GD.Print("[DebugPanel] attached git=", _gitCommit);
+
+			// 怪物头顶血条：与 debug 面板同开关，纯表现层，只读会话快照。
+			_mobHud = new MobDebugHud { Name = "MobDebugHud" };
+			AddChild(_mobHud);
 
 			// 「人物选择」按钮 → 弹出全屏选择面板（面板自己管开关）。
 			_debugPanel.CharacterSelectRequested += () => CharacterSelectPanel.ToggleOn(this);
@@ -648,7 +657,8 @@ public partial class TrainingRoomScene : Node3D
 			(float)Engine.GetFramesPerSecond(), rot.X, rot.Y,
 			_character?.CastCount ?? 0, CountProjectileEntities(), _gitCommit,
 			_character?.CameraSettings?.OrthoHeight ?? 0f,
-			_character?.CameraSettings?.Distance ?? 0f);
+			_character?.CameraSettings?.Distance ?? 0f,
+			_character?.CurrentWeaponSummary ?? "-");
 	}
 
 	/// <inheritdoc />
@@ -1080,6 +1090,11 @@ public partial class TrainingRoomScene : Node3D
 			_skillProbeDashMoved2 = System.Numerics.Vector3.Distance(character.PlayerPosition(), _skillProbeStartPos2);
 		}
 
+		if (f == 108)
+		{
+			_skillProbeWeaponBefore = character.CurrentWeaponId;
+		}
+
 		if (f == 110)
 		{
 			InjectKey(Godot.Key.Q, pressed: true);
@@ -1093,6 +1108,11 @@ public partial class TrainingRoomScene : Node3D
 		if (f == 122)
 		{
 			_skillProbeSlot3Remain = HudRemaining(2);
+		}
+
+		if (f == 125)
+		{
+			_skillProbeWeaponAfter = character.CurrentWeaponId;
 		}
 
 		if (f == 130)
@@ -1125,7 +1145,8 @@ public partial class TrainingRoomScene : Node3D
 				&& _skillProbeSlot4Remain2 < _skillProbeSlot4Remain - 0.1f // arch-ok: 探针判定阈值
 				&& _skillProbeSlot3Remain > 0f
 				&& _skillProbeSlot5Remain > 0f
-				&& manaRegen > 0f;
+				&& manaRegen > 0f
+				&& !string.Equals(_skillProbeWeaponBefore, _skillProbeWeaponAfter, StringComparison.Ordinal);
 
 			GD.Print("[SkillProbe] dashMoved=", _skillProbeDashMoved.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
 				" dashStateSeen=", _skillProbeDashSeen,
@@ -1138,6 +1159,8 @@ public partial class TrainingRoomScene : Node3D
 				" rRemain1=", _skillProbeSlot4Remain.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
 				" rRemain2=", _skillProbeSlot4Remain2.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
 				" manaRegen=", manaRegen.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+				" weaponBefore=", _skillProbeWeaponBefore,
+				" weaponAfter=", _skillProbeWeaponAfter,
 				" frames=", _skillProbeFrames,
 				" ok=", ok);
 			_skillProbeRequested = false;
@@ -1335,6 +1358,12 @@ public partial class TrainingRoomScene : Node3D
 				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested ? 1f / 60f
 				: (float)delta;
 			_character.Tick(tickDelta);
+		}
+
+		// 怪物头顶 HUD：会话 Tick 之后读本帧最新的血量/位置。
+		if (_mobHud is not null && _character is not null)
+		{
+			_mobHud.Refresh(_character);
 		}
 
 		_freeCameraController?.Tick((float)delta);

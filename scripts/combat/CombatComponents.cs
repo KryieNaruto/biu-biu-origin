@@ -36,7 +36,9 @@ public enum AttackPhase : byte
 /// <summary>
 /// 武器状态：实体身上「当前生效的那份武器契约」+ 冷却/蓄力/弹药这些每帧会变的数。
 /// <para>
-/// <b>唯一的运行期写入方是开火节奏系统</b>（<c>WeaponTriggerSystem</c>）。
+/// <b>计时/阶段/弹药的唯一运行期写入方是开火节奏系统</b>（<c>WeaponTriggerSystem</c>）。
+/// 切武器请求字段（<see cref="HasPendingSwap"/> / <see cref="PendingContractSlot"/>）由技能层登记，
+/// 也由本系统在下一帧落地 —— 技能层不改计时字段。
 /// </para>
 /// <para>
 /// <b>为什么 <see cref="ContractSlot"/> 是 int 而不是 <c>WeaponContract</c> 引用</b>：J2 一票否决——
@@ -64,6 +66,19 @@ public struct WeaponState
 
 	/// <summary>当前生效的武器在 <c>ContentIndex.Weapon*</c> 里的槽位号（<see cref="NoContractSlot"/> = 没装武器）。</summary>
 	public int ContractSlot;
+
+	/// <summary>
+	/// 是否有待落地的切武器请求。
+	/// <para>
+	/// <b>这是请求字段，不是落地字段</b>：技能层（<c>SkillCastSystem</c> / 切武器技能）只能写它，
+	/// 落地 —— 改 <see cref="ContractSlot"/>、清阶段/冷却/蓄力 —— 由 <c>WeaponTriggerSystem</c> 下一帧做，
+	/// 它是本组件计时字段的唯一写入方（J1）。
+	/// </para>
+	/// </summary>
+	public bool HasPendingSwap;
+
+	/// <summary>待切换到的武器契约槽位（仅 <see cref="HasPendingSwap"/> = true 时有效）。</summary>
+	public int PendingContractSlot;
 
 	/// <summary>当前弹夹内剩余弹药（<c>AmmoMax == <see cref="AmmoUnlimited"/></c> 时本字段无意义）。</summary>
 	public int AmmoCurrent;
