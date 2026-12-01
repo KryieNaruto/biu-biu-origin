@@ -19,7 +19,9 @@ namespace Game.Host.Presentation;
 /// 状态 → 片段名由 <see cref="AnimationClipMap"/> 在引擎实际可用的片段列表里解析。
 /// <see cref="CountOf"/> / <see cref="LastEvaluatedCount"/> / <see cref="ClipPlayCount"/>
 /// / <see cref="CurrentClipOf"/> / <see cref="ResolvedEntityCount"/>
+/// / <see cref="LastBlendSeconds"/> / <see cref="BlendTransitionCount"/>
 /// 让「状态真的在变」「映射真的解析到」「片段真的被播了」三件事分别可被探针断言 —— 而不是靠人眼看画面。
+/// 切换走交叉淡入，时长来自 <see cref="GameViewOptions.AnimBlendSeconds"/>。
 /// </para>
 /// <para>
 /// <b>为什么每个实体一个状态机</b>：状态（待机/走/跑/攻击/受击/死亡）与实体的战斗组件一一对应，
@@ -103,6 +105,12 @@ public sealed class ActorAnimationDirector
 
 	/// <summary>解析出至少一个片段的实体数（场上「真的能动」的角色数）。</summary>
 	public int ResolvedEntityCount { get; private set; }
+
+	/// <summary>最近一次 <c>Play</c> 实际使用的交叉淡入时长（秒）；没播过为 0。</summary>
+	public float LastBlendSeconds { get; private set; }
+
+	/// <summary>累计「带混合的状态切换」次数（从已有片段切到另一片段且 blend &gt; 0；首次播放不计）。</summary>
+	public int BlendTransitionCount { get; private set; }
 
 	/// <summary>
 	/// 遍历所有「有 <c>View</c> 的实体」求值一次。由宿主在视图桥阶段调用。
@@ -336,8 +344,17 @@ public sealed class ActorAnimationDirector
 		}
 		if (entry.Player.CurrentAnimation != clip)
 		{
-			entry.Player.Play(clip);
+			// 交叉淡入：先记下「是不是从一段正在播的片段切过来」，再把 blend 交给引擎。
+			// 首次播放（CurrentAnimation 为空）没有可混合的源，不计入切换次数。
+			bool isTransition = !string.IsNullOrEmpty(entry.Player.CurrentAnimation);
+			float blend = _options.AnimBlendSeconds;
+			entry.Player.Play(clip, blend);
 			ClipPlayCount++;
+			LastBlendSeconds = blend;
+			if (isTransition && blend > 0f)
+			{
+				BlendTransitionCount++;
+			}
 		}
 	}
 
