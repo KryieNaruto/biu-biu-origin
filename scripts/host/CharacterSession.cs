@@ -101,7 +101,7 @@ public sealed class CharacterSession : IDisposable
 	/// <summary>武器触发门控（把 Trigger/FireDelay/ChargeTime 兑现成开火授权；仅在注入 combat 内容源时注册）。</summary>
 	private WeaponTriggerSystem? _weaponTrigger;
 
-	/// <summary>近战扇形判定（消费 SkillState.MeleeCastPending；仅在注入 combat 内容源时注册）。</summary>
+	/// <summary>近战扇形判定（按 WeaponState 阶段驱动；仅在注入 combat 内容源时注册）。</summary>
 	private MeleeArcSystem? _meleeArc;
 
 	/// <summary>
@@ -784,7 +784,7 @@ public sealed class CharacterSession : IDisposable
 				_weaponTrigger = new WeaponTriggerSystem(_combatContent.Index);
 				pipeline.AddModule(CharacterModules.Fire, _weaponTrigger);
 
-				// 近战扇形判定：消费 SkillCastSystem 写下的 MeleeCastPending，在伤害结算前把命中入队。
+				// 近战扇形判定：消费 WeaponState 的 Active 判定窗口，在伤害结算前把命中入队。
 				// 与子弹命中共享同一个 HitBuffer（hits），下游结算/表现完全复用。
 				_meleeArc = new MeleeArcSystem(_combatContent.Index, hits, _statReader, combatRandom);
 				pipeline.AddModule(CharacterModules.Fire, _meleeArc);

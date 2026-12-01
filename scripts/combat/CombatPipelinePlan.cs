@@ -57,7 +57,7 @@ public static class CombatPipelinePlan
 		typeof(ProjectileMotionSystem),
 		// 几何命中：子弹 × 受击体（两层宽窄相位）。
 		typeof(HitDetectionSystem),
-		// 近战扇形判定：消费 SkillState.MeleeCastPending，在伤害结算前把近战命中写入同一个 HitBuffer。
+		// 近战扇形判定：按 WeaponState 阶段窗口，在伤害结算前把近战命中写入同一个 HitBuffer。
 		typeof(MeleeArcSystem),
 		// 伤害结算：扣血 + 置死 + 事件。
 		typeof(DamageResolutionSystem),

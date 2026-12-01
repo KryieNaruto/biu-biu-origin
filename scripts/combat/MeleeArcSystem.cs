@@ -13,11 +13,13 @@ namespace Game.Combat;
 /// <b>近战扇形判定</b>：在武器判定窗口（<see cref="AttackPhase.Active"/>）里，对施法者前方一个扇形内的
 /// 敌对目标各结算一次命中。
 /// <para>
-/// <b>为什么用 <see cref="SkillState.MeleeCastPending"/> 而不是 <c>CastThisFrame</c></b>：
-/// 施放发生在 Update 组（<c>SkillCastSystem</c>），判定发生在 FixedUpdate 组（本系统）。
-/// <c>CastThisFrame</c> 是渲染帧级的、每帧重置；高刷新率下「施放那一渲染帧」与「下一个固定步」
-/// 可能不在同一渲染帧，读它会把这次挥击静默丢掉。持久标志把「挥出去」和「打中谁」解耦：
-/// 施放时置位，本系统消费后清位；若判定窗口已关闭还没被消费，则按过期状态清掉。
+/// <b>为什么由 <see cref="WeaponState"/> 的阶段状态机驱动，而不是施放事件</b>：
+/// 旧写法把「施放时刻」（渲染帧、按下即发生）和「判定窗口」（固定步、前摇之后）当成同一件事，
+/// 用一个跨帧持久标志把两者桥起来。前摇 &gt; 0 的武器（如大棒 WindupTime=0.35s）施放后要过几个
+/// 固定步才进入 <see cref="AttackPhase.Active"/>，而本系统每个固定步都会看到「标志在、窗口还没开」
+/// 并把它当过期清掉 —— 待结算标志总在窗口打开前被丢弃，近战永远打不中人。
+/// 现在判定只认 <c>Phase == Active &amp;&amp; !MeleeHitDone</c>，<see cref="WeaponState.MeleeHitDone"/>
+/// 由 <c>WeaponTriggerSystem.EnterActive</c> 每窗口清零，语义是「这个窗口还没结算过」，与施放事件彻底解耦。
 /// </para>
 /// <para>
 /// <b>为什么命中走 <see cref="HitBuffer"/> → <see cref="DamageResolutionSystem"/>，而不是直接改 Health</b>：
@@ -42,7 +44,7 @@ namespace Game.Combat;
 [UpdateAfter(typeof(HitDetectionSystem))]
 [UpdateBefore(typeof(DamageResolutionSystem))]
 [Module("fire_primary")]
-public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hurtbox, Team, Transform3>, ISpanAction<WeaponState, Transform3, Team, SkillState>
+public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hurtbox, Team, Transform3>, ISpanAction<WeaponState, Transform3, Team>
 {
 	private readonly ContentIndex _index;
 	private readonly HitBuffer _hits;
@@ -54,7 +56,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 
 	/// <summary>接口视图（自身）：避免每帧 `in this` 把 class 装箱成只读副本。</summary>
 	private readonly ISpanAction<IncomingDamage, Hurtbox, Team, Transform3> _targetAction;
-	private readonly ISpanAction<WeaponState, Transform3, Team, SkillState> _actorAction;
+	private readonly ISpanAction<WeaponState, Transform3, Team> _actorAction;
 
 	/// <summary>目标暂存（每帧重填；容量不足时倍增，稳态零分配）。</summary>
 	private TargetSnapshot[] _targets = new TargetSnapshot[InitialCapacity];
@@ -104,13 +106,12 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			World.Register<Team>(),
 			World.Register<Transform3>(),
 		});
-		// 攻击者侧：武器运行时 + 位置 + 阵营 + 技能状态（持久标志在这里）。
+		// 攻击者侧：武器运行时 + 位置 + 阵营。
 		_actorQuery = World.Query(new[]
 		{
 			World.Register<WeaponState>(),
 			World.Register<Transform3>(),
 			World.Register<Team>(),
-			World.Register<SkillState>(),
 		});
 	}
 
@@ -124,7 +125,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 		_targetQuery.ForEach<IncomingDamage, Hurtbox, Team, Transform3>(_targetAction);
 		LastTargetCount = _targetCount;
 		// ② 对每个处于判定窗口的近战攻击者结算一次。
-		_actorQuery.ForEach<WeaponState, Transform3, Team, SkillState>(_actorAction);
+		_actorQuery.ForEach<WeaponState, Transform3, Team>(_actorAction);
 	}
 
 	/// <inheritdoc />
@@ -154,13 +155,12 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 	}
 
 	/// <inheritdoc />
-	void ISpanAction<WeaponState, Transform3, Team, SkillState>.Execute(
-		Span<WeaponState> weapons, Span<Transform3> transforms, Span<Team> teams, Span<SkillState> skills, int count)
+	void ISpanAction<WeaponState, Transform3, Team>.Execute(
+		Span<WeaponState> weapons, Span<Transform3> transforms, Span<Team> teams, int count)
 	{
 		for (int i = 0; i < count; i++)
 		{
 			ref WeaponState weapon = ref weapons[i];
-			ref SkillState state = ref skills[i];
 
 			WeaponContract? contract = _index.GetWeapon(weapon.ContractSlot);
 			if (contract is null)
@@ -169,21 +169,12 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 				continue;
 			}
 
-			// 过期标志清理：待结算标志还在，但判定窗口已经过去（阶段不再是 Active）。
-			// 这说明这次挥击没赶上判定窗口 —— 清掉标志，避免它残留到下一次攻击。
-			if (contract.Delivery == WeaponDelivery.Melee
-				&& state.MeleeCastPending
-				&& weapon.Phase != AttackPhase.Active)
-			{
-				state.MeleeCastPending = false;
-				continue;
-			}
-
-			// 只在「判定窗口内 + 还没结算过 + 近战 + 有待结算请求」时出手。
-			if (weapon.Phase != AttackPhase.Active
-				|| weapon.MeleeHitDone
-				|| contract.Delivery != WeaponDelivery.Melee
-				|| !state.MeleeCastPending)
+			// 只在「判定窗口内 + 还没结算过 + 近战」时出手。
+			// 判定由阶段状态机驱动：每次进入 Active 恰好结算一次（MeleeHitDone 由
+			// WeaponTriggerSystem.EnterActive 每窗口清零），不依赖任何施放事件。
+			if (contract.Delivery != WeaponDelivery.Melee
+				|| weapon.Phase != AttackPhase.Active
+				|| weapon.MeleeHitDone)
 			{
 				continue;
 			}
@@ -309,10 +300,9 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 				TotalHits++;
 			}
 
-			// 一次挥击只结算一次：无论是否命中，都标记已结算并消费掉待结算标志，
+			// 一次挥击只结算一次：无论是否命中，都标记已结算，
 			// 防止同一判定窗口内后续固定步重复出手（以及挥空后每步重试）。
 			weapon.MeleeHitDone = true;
-			state.MeleeCastPending = false;
 		}
 	}
 
