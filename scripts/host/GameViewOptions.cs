@@ -261,6 +261,19 @@ public partial class GameViewOptions : Resource
 	public Color HitFlashColor { get; set; } = new Color("ffffff"); // arch-ok: 资源默认值，可被 .tres 覆盖
 
 	/// <summary>
+	/// 「在跑」判定的速度阈值（米/秒）：实体线速度超过它才算 <c>Run</c>，否则 <c>Idle</c>。
+	/// <para>
+	/// <b>为什么需要阈值而不是「速度 &gt; 0」</b>：速度是逐帧积分出来的浮点数，静止时也可能有
+	/// 极小残差（加速度收敛、击退衰减）。用 0 做判据会让白模在「待机/跑动」之间每帧抖一下（表现闪烁）。
+	/// 0.05 m/s 远低于角色跑速（~4.8 m/s），只吃掉数值噪声，不改变「走了就是跑」的读图。
+	/// </para>
+	/// <para>它是表现参数（只影响动画状态），不参与任何玩法判定。</para>
+	/// </summary>
+	[ExportGroup("动画表现")]
+	[Export(PropertyHint.Range, "0,2,0.01")]
+	public float AnimRunSpeedThreshold { get; set; } = AnimRunSpeedThresholdDefault;
+
+	/// <summary>
 	/// 外观包 <c>ColorHex</c> 为空或非法时用的**配色档位表**（每个 <c>PaletteSlot</c> 一个颜色）。
 	/// 为什么在代码里留一张表：外观包的 <c>ColorHex</c> 是首选真源，本表是「外观包没给颜色」时的保底，
 	/// 保证任何变体都有可辨识的高饱和色，而不是一片灰色。
@@ -613,6 +626,9 @@ public partial class GameViewOptions : Resource
 
 	/// <summary>角色粗糙度默认值。</summary>
 	public const float ActorRoughnessDefault = 0.6f; // arch-ok: 表现参数默认值，由 .tres 覆盖
+
+	/// <summary>「在跑」判定的速度阈值默认值（米/秒）。</summary>
+	public const float AnimRunSpeedThresholdDefault = 0.05f; // arch-ok: 表现参数默认值，由 .tres 覆盖
 
 	/// <summary>配色档位 0 默认值（玩具红）。</summary>
 	public static readonly Color DefaultPalette0 = new Color(0.95f, 0.29f, 0.31f, 1f); // arch-ok: 表现配色默认值，由 .tres / 外观包 ColorHex 覆盖
