@@ -1018,6 +1018,11 @@ public partial class TrainingRoomScene : Node3D
 	/// <c>mapped &gt;= 5</c> 表示主角六个状态里至少解析到五个真实片段（死态允许缺失，假人未必被打死）。
 	/// </para>
 	/// <para>
+	/// <b>为什么要断言交叉淡入</b>：除状态与片段外，还断言「切换真的带上了交叉淡入」
+	/// （<c>LastBlendSeconds &gt; 0 &amp;&amp; BlendTransitionCount &gt; 0</c>）——
+	/// 只证明「片段被播了」不能排除硬切；<c>blend &gt; 0</c> 且发生过至少一次带混合的切换，才证明配置真的送达引擎。
+	/// </para>
+	/// <para>
 	/// <b>为什么只判 run/attack/hurt 而放过 dead</b>：假人训练房里不一定在 2 秒内被打死（血量来自表），
 	/// 把死亡当硬门槛会让「功能正常但假人太肉」记成失败。死亡状态的正确性由单元测试钉住；
 	/// 探针负责证明「驱动接上了、状态真的在随战斗变化」。
@@ -1122,13 +1127,18 @@ public partial class TrainingRoomScene : Node3D
 			int mapped = animation?.ResolvedStateCount(player) ?? 0;
 			bool played = animation is not null && animation.ClipPlayCount > 0;
 			bool statesOk = _animProbeMaxRun > 0 && _animProbeMaxAttack > 0 && _animProbeMaxHurt > 0;
+			bool blendOk = animation is not null
+				&& animation.LastBlendSeconds > 0f
+				&& animation.BlendTransitionCount > 0;
 			bool ok = hasPlayer && clipCount > 0 && mapped >= 5 && played && statesOk
-				&& _animProbeRunClipSeen && _animProbeAttackClipSeen;
+				&& _animProbeRunClipSeen && _animProbeAttackClipSeen && blendOk;
 			_character.StopSmokeFire();
 			GD.Print("[AnimProbe] players=", hasPlayer ? 1 : 0,
 				" clips=", clipCount,
 				" mapped=", mapped,
 				" played=", animation?.ClipPlayCount ?? 0,
+				" blend=", (animation?.LastBlendSeconds ?? 0f).ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+				" blends=", animation?.BlendTransitionCount ?? 0,
 				" runClip=", _animProbeRunClipSeen,
 				" attackClip=", _animProbeAttackClipSeen,
 				" clip=", _animProbeLastClip ?? "<none>",

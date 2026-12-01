@@ -285,6 +285,17 @@ public partial class GameViewOptions : Resource
 	public float AnimRunSpeedThreshold { get; set; } = AnimRunSpeedThresholdDefault;
 
 	/// <summary>
+	/// 状态切换时的交叉淡入时长（秒）：0 = 硬切。
+	/// <para>
+	/// 只影响「切换那一下」的观感（待机↔走跑、开火、受击、死亡），不参与任何玩法结算；
+	/// 实现是 <c>AnimationPlayer.Play(clip, customBlend)</c> 的 <c>customBlend</c>。
+	/// 0.12s 足以消掉跳帧感，又不会让攻击显得拖泥带水；具体手感由 .tres 覆盖。
+	/// </para>
+	/// </summary>
+	[Export(PropertyHint.Range, "0,1,0.01")]
+	public float AnimBlendSeconds { get; set; } = AnimBlendSecondsDefault;
+
+	/// <summary>
 	/// 外观包 <c>ColorHex</c> 为空或非法时用的**配色档位表**（每个 <c>PaletteSlot</c> 一个颜色）。
 	/// 为什么在代码里留一张表：外观包的 <c>ColorHex</c> 是首选真源，本表是「外观包没给颜色」时的保底，
 	/// 保证任何变体都有可辨识的高饱和色，而不是一片灰色。
@@ -643,6 +654,9 @@ public partial class GameViewOptions : Resource
 
 	/// <summary>「在跑」判定的速度阈值默认值（米/秒；低于它按 Walk 播）。</summary>
 	public const float AnimRunSpeedThresholdDefault = 2.0f; // arch-ok: 表现参数默认值，由 .tres 覆盖
+
+	/// <summary>状态切换交叉淡入时长默认值（秒；0 = 硬切）。</summary>
+	public const float AnimBlendSecondsDefault = 0.12f; // arch-ok: 表现参数默认值，由 .tres 覆盖
 
 	/// <summary>配色档位 0 默认值（玩具红）。</summary>
 	public static readonly Color DefaultPalette0 = new Color(0.95f, 0.29f, 0.31f, 1f); // arch-ok: 表现配色默认值，由 .tres / 外观包 ColorHex 覆盖
