@@ -174,6 +174,11 @@ public partial class TrainingRoomScene : Node3D
 	private int _hitFlashProbeFrames;
 	private int _hitFlashProbeMaxFlashViews;
 
+	/// <summary>受击探针期间假人的累计位移上限（米）：训练假人必须钉死不退。</summary>
+	private const float HitFlashProbeMaxDriftMeters = 0.05f; // arch-ok: 探针阈值（假人钉死），不是玩法数值
+	private System.Numerics.Vector3 _hitFlashProbeStartPosition;
+	private Entity _hitFlashProbeTarget = Entity.None;
+
 	/// <summary>--feedback-probe：命中后顿帧/震屏/特效/闪白四个表现环节同时成立，且特效到期后归零。</summary>
 	private bool _feedbackProbeRequested;
 	private int _feedbackProbeFrames;
@@ -651,6 +656,22 @@ public partial class TrainingRoomScene : Node3D
 			content.Loadouts.Register(new SkillLoadout(DummyVariantId));
 		}
 
+		// 训练假人钉死在地面：专属 Equipment 层把击退抗性补到 >1（完全免疫）。
+		// 受击仍掉血/闪白；这是 debug 夹具参数，不是玩法数值。
+		const string dummyEquipmentPackId = "test_dummy_equipment";
+		if (content.StatPacks.Find(dummyEquipmentPackId) is null)
+		{
+			content.StatPacks.Register(new StatPackageLayer(
+				dummyEquipmentPackId,
+				StatLayer.Equipment,
+				new System.Collections.Generic.KeyValuePair<StatId, float>[]
+				{
+					new(StatId.HurtInvulnTime, 0f),
+					new(StatId.HitFlashDuration, 0f),
+					new(StatId.KnockbackResist, 1f),
+				}));
+		}
+
 		content.Assemblies.RegisterVisualPack(
 			new CharacterVisualPack(DummyVisualPackId, string.Empty, 1f, 100, 0, DummyColorHex, string.Empty));
 		// 假人跟玩家共用同一套受击盒尺寸（同一行变体度量，不在这里另写数）。
@@ -660,7 +681,7 @@ public partial class TrainingRoomScene : Node3D
 			ActorKind.Monster,
 			TeamId.Enemy,
 			ControlScheme.Script,
-			new StatPackageIds(hero.Variant.BasePackageId, growth: hero.Variant.GrowthPackageId),
+			new StatPackageIds(hero.Variant.BasePackageId, growth: hero.Variant.GrowthPackageId, equipment: dummyEquipmentPackId),
 			DummyVariantId,
 			heroVariantDefinition.HitRadius,
 			heroVariantDefinition.HitHeight,
@@ -677,7 +698,7 @@ public partial class TrainingRoomScene : Node3D
 			definitionId: DummyVariantId,
 			basePackageId: hero.Variant.BasePackageId,
 			growthPackageId: hero.Variant.GrowthPackageId,
-			equipmentPackageId: string.Empty,
+			equipmentPackageId: dummyEquipmentPackId,
 			loadoutId: DummyVariantId,
 			weaponRowId: string.Empty,
 			visualPackId: DummyVisualPackId,
@@ -919,6 +940,8 @@ public partial class TrainingRoomScene : Node3D
 			// 真实 ActorIntent 朝向由 CursorAimInputSource 用鼠标世界点覆盖内层源；headless 没有鼠标，
 			// 必须同时钉住外层瞄准源，否则子弹会朝默认方向飞空。
 			_character.ForceAimDirection(direction);
+			_hitFlashProbeTarget = target;
+			_hitFlashProbeStartPosition = targetTransform.Position;
 			GD.Print("[HitFlashProbe] target=", target.Index,
 				" distance=", aim.Length().ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
 		}
@@ -933,11 +956,21 @@ public partial class TrainingRoomScene : Node3D
 		{
 			int hits = _character.Feedback?.HitCount ?? 0;
 			int damage = _character.Feedback?.DamageCount ?? 0;
-			bool ok = hits > 0 && damage > 0 && _hitFlashProbeMaxFlashViews > 0;
+			float drift = 0f;
+			if (!_hitFlashProbeTarget.IsNone
+				&& _world.TryGet(_hitFlashProbeTarget, out Transform3 finalTransform))
+			{
+				drift = (finalTransform.Position - _hitFlashProbeStartPosition).Length();
+			}
+			bool ok = hits > 0 && damage > 0 && _hitFlashProbeMaxFlashViews > 0
+				&& drift < HitFlashProbeMaxDriftMeters;
 			_character.StopSmokeFire();
 			_character.ForceAimDirection(null);
+			_hitFlashProbeTarget = Entity.None;
 			GD.Print("[HitFlashProbe] done hits=", hits, " damage=", damage,
-				" flashViews=", _hitFlashProbeMaxFlashViews, " ok=", ok);
+				" flashViews=", _hitFlashProbeMaxFlashViews, " drift=",
+				drift.ToString("F3", System.Globalization.CultureInfo.InvariantCulture),
+				" ok=", ok);
 			_hitFlashProbeRequested = false;
 			GetTree().Quit(ok ? 0 : 1);
 		}
