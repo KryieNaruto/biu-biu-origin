@@ -160,6 +160,8 @@ public sealed class CharacterSession : IDisposable
 	/// </para>
 	/// </summary>
 	private Query _appearanceQuery = null!;
+	/// <summary>怪物调试查询（首次采集时建立，之后每帧复用，避免反复构造查询）。</summary>
+	private Query? _monsterDebugQuery;
 	private HostEventSink? _eventSink;
 	private TopDownCameraRig? _cameraRig;
 	/// <summary>俯视跟随相机是否被外部停用（调试自由漫游 / 过场 / 截图）。见 <see cref="SuspendFollowCamera"/>。</summary>
@@ -309,6 +311,73 @@ public sealed class CharacterSession : IDisposable
 
 	/// <summary>玩家实体（首帧之后有效；未出生前为 <see cref="Entity.None"/>）。</summary>
 	public Entity Player => _player;
+
+	/// <summary>玩家当前生效的武器定义 id（调试面板/自检用；没有武器返回 "-"）。</summary>
+	public string CurrentWeaponId
+	{
+		get
+		{
+			if (_player.IsNone)
+			{
+				return "-";
+			}
+			if (!_world.TryGet(_player, out Game.Combat.WeaponState ws) || ws.ContractSlot < 0)
+			{
+				return "-";
+			}
+			Game.Core.Content.WeaponContract? contract = _combatContent.Index.GetWeapon(ws.ContractSlot);
+			return contract is null ? "-" : contract.DefId;
+		}
+	}
+
+	/// <summary>当前武器摘要：`定义id (Delivery)`（调试面板用）。</summary>
+	public string CurrentWeaponSummary
+	{
+		get
+		{
+			if (_player.IsNone)
+			{
+				return "-";
+			}
+			if (!_world.TryGet(_player, out Game.Combat.WeaponState ws) || ws.ContractSlot < 0)
+			{
+				return "-";
+			}
+			Game.Core.Content.WeaponContract? contract = _combatContent.Index.GetWeapon(ws.ContractSlot);
+			return contract is null ? "-" : string.Concat(contract.DefId, " (", contract.Delivery.ToString(), ")");
+		}
+	}
+
+	/// <summary>收集场上全部敌方角色（敌方阵营，含 Elite/Boss；玩家与中立不显示）的名称/血量/位置，供场景内 debug HUD 使用。</summary>
+	/// <param name="into">接收快照的列表（调用方持有，本方法先清空它）。</param>
+	/// <returns>收集到的怪物数量。</returns>
+	public int CollectMonsterDebugInfo(List<MonsterDebugInfo> into)
+	{
+		into.Clear();
+		Query query = _monsterDebugQuery ??= _world.Query<ActorIdentity, Game.Core.Ecs.Health, Game.Core.Ecs.Transform3>();
+		query.ForEach<ActorIdentity, Game.Core.Ecs.Health, Game.Core.Ecs.Transform3>(
+			(System.Span<ActorIdentity> ids, System.Span<Game.Core.Ecs.Health> hp, System.Span<Game.Core.Ecs.Transform3> tr) =>
+			{
+				for (int i = 0; i < ids.Length; i++)
+				{
+					if (ids[i].Team != Game.Core.TeamId.Enemy)
+					{
+						continue;
+					}
+					string name = _content.Definitions.Get(ids[i].DefinitionSlot)?.Id ?? "?";
+					float height = 1.5f; // arch-ok: 调试 HUD 默认头顶高度（表现参数），非玩法数值
+					if (_world.TryGet(ids[i].Owner, out Hurtbox hurtbox) && hurtbox.Height > 0f)
+					{
+						height = hurtbox.Height;
+					}
+					into.Add(new MonsterDebugInfo(
+						ids[i].Owner, name, hp[i].Current, hp[i].Max,
+						new System.Numerics.Vector3(tr[i].Position.X, tr[i].Position.Y, tr[i].Position.Z),
+						height));
+				}
+			});
+		return into.Count;
+	}
 
 	/// <summary>玩家出生点。</summary>
 	public System.Numerics.Vector3 SpawnPosition { get; }

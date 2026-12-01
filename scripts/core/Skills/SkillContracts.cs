@@ -208,11 +208,21 @@ public readonly struct SkillCastResult
 	/// <summary>失败原因（调试与飘字用；成功时为 <see cref="SkillCastFailure.None"/>）。</summary>
 	public readonly SkillCastFailure Failure;
 
-	private SkillCastResult(bool success, bool startCooldown, SkillCastFailure failure)
+	/// <summary>
+	/// 切武器请求的目标契约槽位（<c>-1</c> = 本次施放不是切武器）。
+	/// <para>
+	/// 只是一个<b>请求</b>：技能层不直接改 <see cref="Game.Combat.WeaponState.ContractSlot"/>，
+	/// 落地由 <c>WeaponTriggerSystem</c> 做（它是武器计时字段的唯一写入方，J1）。
+	/// </para>
+	/// </summary>
+	public readonly int WeaponContractSlot;
+
+	private SkillCastResult(bool success, bool startCooldown, SkillCastFailure failure, int weaponContractSlot = -1)
 	{
 		Success = success;
 		StartCooldown = startCooldown;
 		Failure = failure;
+		WeaponContractSlot = weaponContractSlot;
 	}
 
 	/// <summary>成功（默认进入冷却）。</summary>
@@ -237,6 +247,13 @@ public readonly struct SkillCastResult
 
 	/// <summary>失败。</summary>
 	public static SkillCastResult Fail(SkillCastFailure reason) => new(false, false, reason);
+
+	/// <summary>
+	/// 切武器（Q）：算成功，并把目标契约槽位带回给 <c>SkillCastSystem</c> 登记成请求。
+	/// <para>施放本身不含产物，真正改武器由 <c>WeaponTriggerSystem</c> 下一帧落地。</para>
+	/// </summary>
+	public static SkillCastResult SwapWeapon(int contractSlot) =>
+		new(true, true, SkillCastFailure.None, contractSlot);
 
 	/// <inheritdoc />
 	public override string ToString() => Success ? "Ok" : string.Concat("Fail(", Failure.ToString(), ")");

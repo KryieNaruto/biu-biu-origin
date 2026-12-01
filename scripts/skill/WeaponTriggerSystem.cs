@@ -88,6 +88,21 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 		for (int i = 0; i < count; i++)
 		{
 			ref WeaponState weapon = ref weapons[i];
+
+			// 切武器请求落地：改契约槽位并清掉上把武器的阶段/冷却/蓄力（否则新武器会继承旧后摇）。
+			if (weapon.HasPendingSwap)
+			{
+				weapon.ContractSlot = weapon.PendingContractSlot;
+				weapon.HasPendingSwap = false;
+				weapon.PendingContractSlot = 0;
+				weapon.Phase = AttackPhase.Idle;
+				weapon.PhaseRemaining = 0f;
+				weapon.PhaseDuration = 0f;
+				weapon.CooldownRemaining = 0f;
+				weapon.ChargeElapsed = 0f;
+				weapon.FireRequested = false;
+			}
+
 			WeaponContract? contract = _index.GetWeapon(weapon.ContractSlot);
 			if (contract is null)
 			{

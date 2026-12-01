@@ -18,7 +18,8 @@ namespace Game.Data;
 /// <para>
 /// <b><see cref="Kind"/> 故意用稳定字符串而不是枚举</b>：枚举会出现"数据层枚举 ↔ 业务层具体类"
 /// 的隐式映射表，等于把依赖换了个位置藏起来；字符串让宿主侧自己做 switch，数据层彻底不认识实现。
-/// 已知取值：<see cref="KindFireProjectile"/> = 投射物射击；<see cref="KindData"/> = 占位。
+/// 已知取值：<see cref="KindFireProjectile"/> = 投射物射击；<see cref="KindDash"/> = 冲刺；
+/// <see cref="KindWeaponSwap"/> = 切换武器；<see cref="KindData"/> = 占位。
 /// </para>
 /// <para>
 /// <b><see cref="WeaponId"/> 与 <see cref="ProjectileId"/> 是两个不同的概念，不要混用</b>：
@@ -52,6 +53,13 @@ public readonly record struct CharacterSkillSpec(
 	/// 装在四个变体上会冲出四种手感，数据层无需为此新增列（规则7）。
 	/// </summary>
 	public const string KindDash = "dash";
+
+	/// <summary>
+	/// 种类：切换武器（Q）。施放时只把「下一把武器」的请求写进 <c>WeaponState</c>，
+	/// 真正改 <c>ContractSlot</c>、清阶段/冷却/蓄力由 <c>WeaponTriggerSystem</c> 落地
+	/// （它是武器计时字段的唯一写入方，J1）。
+	/// </summary>
+	public const string KindWeaponSwap = "weapon_swap";
 
 	/// <summary>本行是否声明为"真开火"的射击技能。</summary>
 	public bool IsProjectile =>
@@ -87,6 +95,7 @@ public static class CharacterSkillSpecs
 	{
 		CharacterSkillSpec.KindFireProjectile,
 		CharacterSkillSpec.KindDash,
+		CharacterSkillSpec.KindWeaponSwap,
 		CharacterSkillSpec.KindData,
 	};
 

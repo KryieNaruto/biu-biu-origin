@@ -205,7 +205,7 @@ ENUMS: "dict[str, list[str]]" = {
     # ★ 2026-11-12（t11）：原来只有 data / fire_projectile，漏了 dash ——
     #   而表里 7 行真的写着 dash、运行期 `ContentSkillFactory.KindDash` 也真的实现了它。
     #   两者不一致不报错的原因见 `validate_skillloads` 里 Kind 那一段的注释。
-    "SkillKind": ["data", "fire_projectile", "dash"],
+    "SkillKind": ["data", "fire_projectile", "dash", "weapon_swap"],
 }
 
 # 标签「组 → 轴」的唯一例外映射（其余情况下 Family 必须等于 Group）。

@@ -190,6 +190,15 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
 			}
 			state[i].CastThisFrame = true;
 
+			// 切武器是"请求"：这里只登记目标槽位，落地（改 ContractSlot / 清阶段冷却蓄力）由
+			// WeaponTriggerSystem 下一帧做 —— 它是 WeaponState 计时字段的唯一写入方（J1）。
+			if (result.WeaponContractSlot >= 0 && World.TryGet(owner, out WeaponState weaponToSwap))
+			{
+				weaponToSwap.HasPendingSwap = true;
+				weaponToSwap.PendingContractSlot = result.WeaponContractSlot;
+				World.Set(owner, weaponToSwap);
+			}
+
 			// 近战没有抛射物：把「这一挥要结算」记进**持久**标志，交给 FixedUpdate 组的
 			// MeleeArcSystem 做扇形判定。不能用 CastThisFrame —— 它是渲染帧级的，
 			// 高刷新率下施放帧与下一个固定步可能不在同一渲染帧（见 SkillState.MeleeCastPending）。

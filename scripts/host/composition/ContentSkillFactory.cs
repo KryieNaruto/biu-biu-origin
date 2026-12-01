@@ -54,6 +54,12 @@ public sealed class ContentSkillFactory : ISkillFactory
 	/// </summary>
 	public const string KindDash = "dash";
 
+	/// <summary>
+	/// 技能种类：切换武器（Q）。调试关卡里按 <c>WeaponDelivery.Projectile/Melee</c> 循环切下一把，
+	/// 跳过生怪/即时/射线等非"手持武器"的交付方式。
+	/// </summary>
+	public const string KindWeaponSwap = "weapon_swap";
+
 	/// <inheritdoc />
 	public ISkill Create(
 		int skillId,
@@ -76,6 +82,11 @@ public sealed class ContentSkillFactory : ISkillFactory
 		if (string.Equals(kind, KindDash, StringComparison.OrdinalIgnoreCase))
 		{
 			return new DashSkill(skillId, cooldownSeconds, manaCost, slot);
+		}
+
+		if (string.Equals(kind, KindWeaponSwap, StringComparison.OrdinalIgnoreCase))
+		{
+			return new WeaponSwapSkill(skillId, cooldownSeconds, manaCost, slot, _weaponContracts);
 		}
 
 		// 其余种类（"data" 占位、以及将来新增但运行时尚未实现的）走空技能：

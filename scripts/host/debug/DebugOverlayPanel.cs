@@ -32,6 +32,7 @@ public sealed partial class DebugOverlayPanel : CanvasLayer
 	private int _casts;
 	private int _bulletCount;
 	private string _gitCommit = "unknown";
+	private string _weaponSummary = "-";
 
 	/// <inheritdoc />
 	public DebugOverlayPanel()
@@ -145,8 +146,9 @@ public sealed partial class DebugOverlayPanel : CanvasLayer
 	/// <param name="gitCommit">当前检出的 git 短提交号（<see cref="ResolveGitCommit"/>；读不到为 "unknown"）。</param>
 	/// <param name="orthoHeight">正交可见高度（米，相机 <c>Size</c>；无相机为 0）。</param>
 	/// <param name="cameraDistance">相机到聚焦点的水平距离（米；无相机为 0）。</param>
+	/// <param name="weaponSummary">当前武器摘要（<c>定义id (Delivery)</c>；没有武器为 "-"）。</param>
 	public void Refresh(float fps, float pitchDegrees, float yawDegrees, int casts, int bulletCount,
-		string gitCommit, float orthoHeight, float cameraDistance)
+		string gitCommit, float orthoHeight, float cameraDistance, string weaponSummary = "-")
 	{
 		_fps = fps;
 		_pitchDegrees = pitchDegrees;
@@ -156,6 +158,7 @@ public sealed partial class DebugOverlayPanel : CanvasLayer
 		_gitCommit = gitCommit;
 		_orthoHeight = orthoHeight;
 		_cameraDistance = cameraDistance;
+		_weaponSummary = weaponSummary;
 		_hasData = true;
 		Render();
 	}
@@ -178,6 +181,7 @@ public sealed partial class DebugOverlayPanel : CanvasLayer
 				+ "  距离 " + _cameraDistance.ToString("F1", CultureInfo.InvariantCulture) + "m\n"
 				+ "开火 casts=" + _casts.ToString(CultureInfo.InvariantCulture)
 				+ "  子弹=" + _bulletCount.ToString(CultureInfo.InvariantCulture) + "\n"
+				+ "武器 " + _weaponSummary + "  Q 切武器\n"
 				+ "git " + _gitCommit + "\n"
 				+ "F3 收起  [ ]视野  , .俯仰  ; '偏航  - =距离  0重置";
 		}
@@ -280,7 +284,7 @@ public sealed partial class DebugOverlayPanel : CanvasLayer
 	private const int ShortCommitLength = 7; // arch-ok: git 短哈希长度（惯例），不是玩法数值
 
 	/// <summary>展开态面板高度（像素，五行文本 + 按钮）。</summary>
-	private const int ExpandedOffsetBottom = 148; // arch-ok: 表现参数（面板高度），非玩法数值
+	private const int ExpandedOffsetBottom = 170; // arch-ok: 表现参数（面板高度，多一行武器信息），非玩法数值
 
 	/// <summary>收起态面板高度（像素，一行）。</summary>
 	private const int CollapsedOffsetBottom = 36; // arch-ok: 表现参数（面板高度），非玩法数值
