@@ -40,6 +40,9 @@ public sealed class CharacterContentSet
 	/// </summary>
 	public CharacterAssemblyRepository Assemblies { get; } = new CharacterAssemblyRepository();
 
+	/// <summary>combat.xlsx / VisualPacks 的运行期目录（怪物/武器/子弹的外观来源）。</summary>
+	public CombatVisualPackCatalog CombatVisualPacks { get; private set; } = CombatVisualPackCatalog.Empty;
+
 	/// <summary>
 	/// v1 测试人物（「人物槽位就是测试人物」需求）的装配 id 与默认变体 id。
 	/// <para>它们是**数据的入口点**（宿主按名字找到要生成谁），不是数值：数值全在数值包/武器行里。</para>
@@ -249,6 +252,8 @@ public sealed class CharacterContentSet
 		//   缺任何一张，运行期就一个变体都没有 —— 这不是优雅降级，是静默的空世界（红线 11/13/15）。
 		FillAssemblies(generated.RequireSheet(GeneratedDocumentCharacters, "Assemblies"), "characters/Assemblies");
 		FillVisualPacks(generated.RequireSheet(GeneratedDocumentCharacters, "VisualPacks"), "characters/VisualPacks");
+		CombatVisualPacks = CombatVisualPackCatalog.FromSheet(
+			generated.RequireSheet("combat", "VisualPacks"));
 		FillCameraPacks(generated.RequireSheet(GeneratedDocumentCharacters, "CameraPacks"), "characters/CameraPacks");
 		FillInputPacks(generated.RequireSheet(GeneratedDocumentCharacters, "InputPacks"), "characters/InputPacks");
 		// 变体最后读：它引用上面全部六张表（装配 / 数值包 / 技能包 / 武器 / 外观 / 镜头 / 手柄），
