@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v80  最后更新: 2026-12-01（**T47 收尾：Q/F 倒计时缺口的真因是运行期生成物未重建**：代码与 Excel 已是 1.0s，但 `data/generated/` 被 gitignore，各检出仍读改表前的 `characters.json`（Q/F=0）。已在 WSL 与 Windows 检出分别重新生成并核对 `WeaponSwap=1 / Interact=1`；T35/T43/T44/T45/T46 人验通过置 done，T47 待重验 Q/F）
+> 状态: v81  最后更新: 2026-12-01（**§47 地块预设 → `TileStyle` → 按样式合批 T48–T51**：2D 地图格的外观不再硬编码在视图里。`config/tile_catalog.json` 是唯一预设真源（地块类型 × 房型 → 一组样式：颜色/高度/下沉/权重）；`TileCatalogParser` 解析成零 Godot 的 `TileCatalog`；`MapTileSpawnSystem` 换图时按 `(seed,x,z)` 哈希加权为每格写 `TileStyle` 组件；`TileBatchView` 只读 `<TileStyle, Transform3>`，按「颜色+高度+下沉」分桶，每种样式一次 draw call。实测 headless `cells=11110 viewCells=11110 buckets=8`；A/B 改 Floor 颜色 `#8C8C99→#00FF00` 后同计数变色。build 0/0、test 661/661、守卫 errors=0）
+> 上一版: v80  最后更新: 2026-12-01（**T47 收尾：Q/F 倒计时缺口的真因是运行期生成物未重建**：代码与 Excel 已是 1.0s，但 `data/generated/` 被 gitignore，各检出仍读改表前的 `characters.json`（Q/F=0）。已在 WSL 与 Windows 检出分别重新生成并核对 `WeaponSwap=1 / Interact=1`；T35/T43/T44/T45/T46 人验通过置 done，T47 待重验 Q/F）
 > 上一版: v79  最后更新: 2026-11-30（**§46 输入/技能链路四缺陷 T47**：`WeaponState.ContractSlot` 全仓无赋值 → 武器门控查不到契约，按住左键只发一发；`ManaRegenPerSec` 无读取方 → 冲刺约 10 次后法力耗尽、永久放不出；`NullSkill.CanCast` 恒 true 且系统不校验槽位冷却 → R 冷却中可再放并把 12s 倒计时重置；Q/F 占位行冷却为 0 → 按下无倒计时。修：装配期写真实契约槽位、新增 `ManaRegenSystem`、`SkillCastSystem` 通用冷却门控、Q/F 数据冷却改 1s。`--click-probe` `maxPlayerBullets=1→2 fireRequestedSeen=False→True`；`--skill-probe` `slot3/5 remain 0.00→0.35/0.68`、`rRemain2 11.85→11.52`、`manaRegen 0.00→1.20`；build 0/0、test 649/649、守卫 errors=0）
 > 上一版: v78  最后更新: 2026-11-30（**§45 技能属性表按实体号查（Shift 冲刺真正可放）+ 灰盒技能链探针 T46**：`SessionSkillContext` 原来用 `new Entity(id, 0)` 查完整句柄字典，generation=0 永远 miss → `DashSkill` 读不到 `DashDuration`、`CanCast` 恒假，按 Shift 永不冲刺（这就是上一轮修好顺序后灰盒仍「无反应」的原因）。`StatSnapshotTable` 新增按 `Entity.Index` 的旁路表与 `ViewOfActorId`，技能上下文改用它。新增 headless `--skill-probe`（真实 `InputEventKey` Shift/R/Q → HUD 快照）：`dashMoved=1.72 dashStateSeen=True slot1[remain=0.22 LSHIFT] slot4[remain=11.35 R] ok=True`（剩余秒数直接来自 Excel 1.2s / 12s）。build 0/0、test 637/637、守卫 errors=0）
 > 上一版: v76  最后更新: 2026-11-30（**§43 按住按武器类型连续触发 T44**：玩家按住左键时按武器的 `Trigger` 持续触发 —— `Semi` 按住按 FireInterval 重复开火（不再要求点按）、`Auto` 不变、`Charge` 蓄满自动释放且继续按住自动重新蓄力；`Trigger` 仍保留为武器类型标签。数据表保持原样（`pistol_101`/`revolver_103` 回到 `Semi`）。build 0/0、test 637/637、守卫 errors=0、`--click-probe` / `--ghost-probe` 绿）
@@ -2623,6 +2624,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-01 | v81 | **T48–T51 地块预设 → `TileStyle` → 按样式合批** | 2D 地图格的「长什么样」从视图硬编码搬进预设表：① `config/tile_catalog.json` 的每条 model 增加 `color`/`height`/`sunken`（复用既有 `TileCatalog`/`TileCatalogParser` 未接线旧表，不造平行表），缺省走 `TileStyleDefaults`（取值与旧 `TileBatchView.ColorFor` 逐项一致）；② 新增 unmanaged 组件 `TileStyle`（`ColorRgba/HeightMeters/Sunken`，`[Identity] Owner` 首字段）；③ `MapTileSpawnSystem(float cellMeters, TileCatalog? catalog)` 换图时为每格按 `(seed,x,z)` 哈希加权选规则/样式，房型经 `MapCell.RoomSlot → RoomPlan.Category`，未命中回退默认；④ `TileBatchView` 改为只读 `<TileStyle, Transform3>`、按「颜色+高度+下沉」分桶（每样式一个 MultiMesh），删除 `ColorFor/HeightRatio/HeightOffset` 等旧硬编码；⑤ `DungeonWorldScene` 装载 `res://config/tile_catalog.json`，格边长优先取 `metersPerCell`，系统/视图/相机共用。**A/B 证据**：headless `cells=11110 viewCells=11110 buckets=8 styles=8 catalogRules=7`；Floor 颜色 `#8C8C99→#00FF00` 后 `colors` 段同计数变化、其余不变。build 0/0、test **661/661**（新增 12 例）、守卫 errors=0。**如实登记**：`path`/`scale`/`scaleRange`/`rotationY` 目前仅旧铺砖路径读取，新视图尚未使用（色块桩不需要），模型化时再接。 | `config/tile_catalog.json`、`scripts/spawn/rooms/TileCatalog.cs`、`scripts/spawn/rooms/TileCatalogParser.cs`、`scripts/spawn/rooms/TileStyle.cs`（新建）、`scripts/spawn/rooms/MapTileSpawnSystem.cs`、`scripts/host/TileBatchView.cs`、`scripts/host/DungeonWorldScene.cs`、`tests/Rooms/TileCatalogPresetTests.cs`（新建）、`tests/Rooms/TileStyleAssignmentTests.cs`（新建）、`docs/architecture/ARCHITECTURE.md`、`docs/architecture/ECS.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v80 | **T47 收尾：Q/F 倒计时的真因 = `data/generated` 未重建** | 用户人验「Q/F 仍然无倒计时」。代码与 Excel 均已把 Q/F 冷却改为 1.0s，但 `data/generated/` 是 gitignored 的**本地产物**：WSL 主检出与 Windows 检出的 `characters.json` 仍是改表前版本（Q/F=0），运行期读到的就是旧值。已在两处分别执行 `python -B tools/data_pipeline/gen_content_json.py` 并核对 `WeaponSwap=1 / Interact=1`。T35/T43/T44/T45/T46 人验通过，看板置 done；T47 保留 review，待重启灰盒重验 Q/F。 | `docs/tasks/BOARD.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-30 | v79 | **T47 输入/技能链路四缺陷：长按左键不连发、Shift 只生效一次、Q/F 无倒计时、R 冷却可重置** | ① `WeaponState.ContractSlot` 初始化后全仓无任何赋值点，`WeaponTriggerSystem` 查不到契约 → 只认按下边沿；`IWeaponStatsSource.ContractSlotOf`（默认 -1，生产实现按 `CombatWeaponId` 查 `ContentIndex`）+ 装配期写入。② `ManaRegenPerSec` 无人读取（死数据列），法力只扣不回 → 新增 `ManaRegenSystem`（FixedUpdate，夹 Mana.Max，无条件注册并登记 `AlwaysOnSystems`）。③ Q/F 的 Excel 冷却为 0 → HUD 无倒计时；xlsx + `CharacterContentSet` 镜像 + `fill_core_roster.py` 三处同步改 1.0s。④ `NullSkill.CanCast` 恒 true + `SkillCastSystem` 不校验槽位冷却 → 通用冷却门控 + `NullSkill` 预检。**A/B 证据**：`--click-probe` 修复前 `maxPlayerBullets=1 fireRequestedSeen=False ok=False` → 后 `2/True/ok=True`；`--skill-probe` 修复前 `slot3/slot5 remain=0.00`、`rRejected=False rRemain2=11.85`、`manaRegen=0.00 ok=False` → 后 `0.35/0.68`、`True/11.52`、`1.20 ok=True`。build 0/0、test **649/649**（新增 3 例）、守卫 errors=0。 | `scripts/actor/ActorAssemblySystem.cs`、`scripts/actor/ManaRegenSystem.cs`（新建）、`scripts/host/CharacterSession.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/host/composition/ISkillFactory.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/data/CharacterContentSet.cs`、`data/excel/characters.xlsx`、`tools/data_pipeline/fill_core_roster.py`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Characters/HeroSystemsTests.cs`、`tests/Characters/SkillPlaceholderLoggingTests.cs`、`tests/Characters/ManaRegenSystemTests.cs`（新建）、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v77 | **T38 AI 移动：目标落成组件，移动只读（§6.10）** | AI 被拆成感知/目标/移动三层，决策与执行不同系统。① 新增 `AiTarget` 组件（`Target` + `MemoryRemaining`，`Entity.None` = 无目标），随 `Capability.IntentDriven` 装配；唯一写入口是 `ActorIntentSystem`（意图采集出口），数据来自 `AiIntentSource.TryGetTargetState`；目标丢失写 `Entity.None` 而不是移除组件（值写，零迁移）。② 新增 `AiLocomotionSystem`（`scripts/actor/`，`move_standard` 模块，`[UpdateBefore(MoveAimSystem)]`）：远则接近、近则后退（径向强度 `clamp((dist-preferred)/dist,-1,1)`，无新增数值常量）、`SeparationRadius` 内群体分离（每帧预收集一次 AI 位置表，非 O(n²) 世界重扫）；与玩家共用 `MoveIntent → MoveAim → Movement → TileCollision` 同一条链，区别只在写入口。③ `StatId` 追加 `PreferredRange`（0 = 贴脸）/`SeparationRadius`（0 = 关闭）；`CharacterSession` 在 `Move` 模块注册；`CombatPipelinePlan.NonCombatSystems` 登记（反向断言）。**验证**：build 0/0、test **646/646**（新增 3 例：AiTarget 由意图采集写入并过期清零 / 15 秒追击到 `PreferredRange±10%` 且全程不进墙格 / 分离把重叠 AI 推开）、守卫 `errors=0`。**数据现状**：数值包尚未配置 `PreferredRange`/`SeparationRadius`，默认 0，内容任务补值即生效。**v1 上限**：直线追击 + 撞墙滑行，寻路等实测贴墙卡死再上。 | `scripts/actor/AiLocomotionSystem.cs`（新建）、`scripts/actor/ActorComponents.cs`、`scripts/actor/AiIntentSource.cs`、`scripts/actor/ActorIntentSystem.cs`、`scripts/combat/Factory/CapabilitySets.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/core/StatId.cs`、`scripts/host/CharacterSession.cs`、`tests/Actor/AiLocomotionTests.cs`（新建）、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -7762,3 +7764,96 @@ T28 的 10/10 是临时恢复场景跑出来的。
 
 
 - **`data/generated/` 不入库**：改完 `data/excel/*.xlsx` 后，**每个检出**都要跑 `python -B tools/data_pipeline/gen_content_json.py`。否则代码/表已变、运行期仍读旧 JSON —— 本次 Q/F 首次人验「无倒计时」正是此因（Excel 已 1s，Windows 检出仍读旧的 0）。
+
+## 47. 地块预设 → 组件 → 样式合批（2026-12-01 落地，T48–T51）
+
+### 47.1 一句话
+
+2D 地图格「长什么样」不再写死在视图里：`config/tile_catalog.json` 是唯一预设真源，
+换图时系统把样式写进每格实体的 `TileStyle` 组件，视图只读组件并按样式合批画方块。
+
+### 47.2 数据流（单向，无回边）
+
+```text
+config/tile_catalog.json
+        │ TileCatalogParser.Parse（零 Godot；坏表只告警、不抛异常）
+        ▼
+TileCatalog（规则 = 地块类型 × 房型；样式 = color / height / sunken / 权重）
+        │ MapTileSpawnSystem（换图时按 (seed,x,z) 哈希加权选规则与样式）
+        ▼
+<MapCell, TileStyle, Transform3> 实体
+        │ TileBatchView.Sync(mapVersion)（只读，不回写）
+        ▼
+按 (颜色 + 高度 + 下沉) 分桶 → 每桶一个 MultiMeshInstance3D（一次 draw call）
+```
+
+### 47.3 策划怎么改（只改 JSON，0 行 C#）
+
+`config/tile_catalog.json`，`rules` 每条 = 一类格子的一组样式：
+
+| 字段 | 含义 |
+|---|---|
+| `cellKind` | `DungeonCellKind`（Floor/Corridor/Wall/Obstacle/Door/SecretPassage…） |
+| `roomCategories` | 空数组 = 全部房型；填 `["Boss"]` 等即可让特定房型换样式 |
+| `weight` | 同类格子多条规则同时命中时的轮盘权重 |
+| `models[]` | 一组可选样式（同一条规则内按 `weight` 随机取） |
+| `models[].color` | `#RRGGBB` / `#RRGGBBAA`（本轮色块桩的颜色） |
+| `models[].height` | 方块高度 / 格边长（0.06 薄面板，0.55 高墙） |
+| `models[].sunken` | true = 顶面贴 y=0（地面压在下方）；false = 底面贴 y=0（墙立在地上） |
+| `models[].path` | 预留：真模型路径（当前新视图未使用，见 47.8） |
+
+没填 `color/height/sunken` 时按格子类型走 `TileStyleDefaults` 兜底，取值与改造前
+`TileBatchView.ColorFor` 逐项一致——所以老表不改也能跑，只是没有多样式。
+
+### 47.4 组件与系统
+
+`TileStyle`（`scripts/spawn/rooms/TileStyle.cs`，零 Godot，unmanaged，`[Identity] Owner` 首字段）：
+
+| 字段 | 含义 |
+|---|---|
+| `uint ColorRgba` | 0xRRGGBBAA |
+| `float HeightMeters` | 方块高度（米，已乘格边长） |
+| `bool Sunken` | 顶点贴地方式 |
+
+- **写入方唯一**：`MapTileSpawnSystem.OnExecute`，在 `Commands.Create` 同一批命令里 `Commands.Set<TileStyle>`（J5）。
+- **怎么选**：`Hash(seed, x, z)` → 规则加权轮盘 → 样式加权轮盘。哈希是纯整数混合，
+  与遍历顺序无关，所以**同一张图 + 同一份预设逐格稳定**（测试钉住）。
+- **房型**：`MapCell.RoomSlot → DungeonLayout.Rooms[slot].Category`；没有布局/槽位越界退 `Undecided`。
+- **没命中规则**：回退 `TileStyleDefaults.RgbaFor/HeightRatioFor/SunkenFor(kind)`，每格永远有样式。
+
+### 47.5 视图与合批
+
+- 查询只有 `<TileStyle, Transform3>`，**不再读 `MapCell`**：视图不解释玩法语义，只画数据。
+- 分桶键 = `(ColorRgba, HeightMeters, Sunken)`。同色同高同下沉即使来自不同规则也合进一个 MultiMesh。
+- 材质必须 `Unshaded`：颜色就是数据，受光会让同一颜色出现多种明暗。
+- 版本没变不重建（`Sync(mapVersion)`），避免每帧重建 MultiMesh。
+
+### 47.6 扩展成本（规则 7 核对）
+
+| 要做的事 | 改几个文件 |
+|---|---|
+| 给某类地块加一种颜色/高度样式 | `config/tile_catalog.json`，**0 行 C#** |
+| 让 Boss 房地面换样式 | 同上，加一条 `roomCategories: ["Boss"]`，**0 行 C#** |
+| 新增一种地块类型 | `DungeonCellKind` + `TileStyleDefaults` 两处（枚举必须有默认样式），再在 JSON 加规则 |
+| 接真模型 | 视图加一条「`path` 非空则用对应 Mesh，否则色块」分支（1 文件），表里填路径 |
+
+### 47.7 验证（可复现）
+
+```text
+[Tile3D] cells=11110 buckets=8 viewCells=11110 styles=8 catalogRules=7
+         colors=#595966:3368,#62626E:862,#737F73:2,#86868F:1794,#8A7A6A:938,#8C8C99:3511,#9494A0:628,#F2BF33:7
+```
+
+- `viewCells == cells`：每个地图格都被画出来（不漏格）。
+- `buckets == styles`：每种样式一个 MultiMesh。
+- **A/B**：把 Floor 的 `#8C8C99` 改成 `#00FF00` 重跑，`colors` 段变为 `#00FF00:3511`，其余颜色与计数不变。
+- `dotnet build` 0/0；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **661/661**（新增 12 例）；守卫 `errors=0`。
+
+### 47.8 已知边界（如实登记）
+
+- **`path` / `scale` / `scaleRange` / `rotationY` 新视图未使用**：它们仍由旧铺砖路径
+  （`TileLayoutBuilder`/`DungeonTileView`，未接线）读取。本轮是「色块桩」，填路径不会生效；
+  接真模型时必须在 `TileBatchView` 补分支，否则就是死列（红线 13）。
+- **可通行等玩法属性不搬进样式表**：仍由 `DungeonCellKind` 唯一决定，避免同一概念两条真源。
+- **旧铺砖路径仍在**：§32.9 的债务延续；新链路与它**不共享运行期**，只共享 `TileCatalog` 数据结构。
+- **没有自动像素判据**：WSL 下窗口版 Godot 起不来（240s 超时、无输出），本轮以 headless 自检 + 组件单测 + 颜色 A/B 代替截图读像素；人验直接开 `DungeonWorld.tscn` 看颜色分布。
