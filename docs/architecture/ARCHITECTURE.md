@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v99  最后更新: 2026-12-01（**§55.3 动画过渡（T85）**：状态切换改为交叉淡入 —— `AnimationPlayer.Play(clip, customBlend)`，时长 = `GameViewOptions.AnimBlendSeconds`（默认 0.12s，0 = 硬切，`.tres` 可覆盖）；`--anim-probe` 新增 `blend`/`blends` 断言，实测 `blend=0.12 blends=24 ok=True`，A/B 置 0 → `blend=0.00 blends=0 ok=False`。build 0/0、test 735/735、守卫 errors=0）
+> 状态: v100  最后更新: 2026-12-01（**§56 伤害飘字（T81/T82）**：`DamageApplied` → 目标头顶 `Label3D` 飘字——黑描边；字号 = clamp(伤害/参考伤害, 50%, 1000%)；颜色按 `DamageType`（`None` 走留桩色）；暴击红色 ×1.5 + 程序化星芒图标；阻尼弹簧弹入 → 上飘 → 收缩淡出，带随机滚转与水平偏移。规则在零 Godot 的 `DamageNumberStyles.Resolve`，参数全在 `GameViewOptions`「伤害飘字」组；`--damage-number-probe` 实测 `spawned=6 fromDamage=2 crits=1 icons=1 outlined=6 maxScale=11.09 riseMax=1.20 shrank=True critStyle=True colors=4 live=0 ok=True`，A/B 摘订阅 → `fromDamage=0 ok=False`。build 0/0、test 735/735、守卫 errors=0）
+> 上一版: v99  最后更新: 2026-12-01（**§55.3 动画过渡（T85）**：状态切换改为交叉淡入 —— `AnimationPlayer.Play(clip, customBlend)`，时长 = `GameViewOptions.AnimBlendSeconds`（默认 0.12s，0 = 硬切，`.tres` 可覆盖）；`--anim-probe` 新增 `blend`/`blends` 断言，实测 `blend=0.12 blends=24 ok=True`，A/B 置 0 → `blend=0.00 blends=0 ok=False`。build 0/0、test 735/735、守卫 errors=0）
 > 上一版: v98  最后更新: 2026-12-01（**§55.5 动画端到端探针（T79）**：`--anim-probe` 现在同时断言「状态机在变」与「引擎片段真的被播」——移动阶段必须播到 `Run` 映射片段、开火阶段必须播到 `Attack` 映射片段；顺带修掉样式槽位取错（`View.Slot` 视图池租用号 ≠ `ViewAppearance.VisualSlotIndex` 外观包槽位），修前 `mapped=0`、修后 `players=1 clips=18 mapped=6 played=27 runClip=True attackClip=True ok=True`；A/B 清空 `AnimClips` → `mapped=0 played=0 ok=False`。build 0/0、test 728/728、守卫 errors=0）
 > 上一版: v97  最后更新: 2026-12-01（**§55 动画系统（T78）**：预设 `VisualPacks.AnimClips`（`state=clip`）→ 六状态机（`Idle/Walk/Run/Attack/Hurt/Dead`）→ `ActorAnimationDirector` 按外观包解析真实片段并播放；删除硬编码片段名，循环策略与走/跑阈值全部数据/资源化；构建期校验「映射片段必须存在于 glb」。build 0/0、test 729/729、校验 6733 项、守卫 errors=0）
 > 上一版: v96  最后更新: 2026-12-01（**T76 近战判定改由武器阶段驱动（时序解耦）**：用户报「近战打不到人，boss 也打不到我」。根因是两个互不相关的时序被当成一件事——`SkillCastSystem` 在按下左键那一渲染帧置 `SkillState.MeleeCastPending`，`WeaponTriggerSystem` 要等前摇（大棒 0.35s）走完才进 `Active`；`MeleeArcSystem` 每个固定步看到「标志在、窗口没开」就按过期清掉，窗口真正打开时技能已在冷却不会重新置位 —— 前摇 > 0 的近战武器必然 0 次判定，玩家与怪物同一条路径所以双方都打不到。修法：删掉 `MeleeCastPending` 整个概念，判定只认 `Delivery==Melee && Phase==Active && !MeleeHitDone`（`MeleeHitDone` 由 `EnterActive` 每窗口清零），施放事件与判定彻底解耦。`--melee-probe` 实测修复前 `meleeSwings=0 meleeHits=0 ok=False`、修复后 `hpBefore=130.0 hpAfter=107.3 damage=22.7 meleeSwings=1 meleeHits=1 ok=True`；build 0/0、test 716/716、守卫 errors=0。）
@@ -2659,6 +2660,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-01 | v100 | **T81/T82 伤害飘字：样式映射（纯逻辑）+ 弹性动画视图 + `--damage-number-probe`** | 用户「伤害飘字：黑描边 / 随伤害 50%~1000% / 随属性变色 / 暴击红色×1.5+图标 / 弹性上飘 / 随机旋转与偏移」。① **规则层**（零 Godot `Game.Core.Feedback.DamageNumberStyles`）：`clamp(伤害/参考伤害, 0.5, 10)`；`TypeColorsByDamageType[(int)Type]`，缺项或 `None` 走留桩色；暴击 = 档位×1.5（不二次夹）+ 暴击红 + `ShowCritIcon`。② **视图层** `DamageNumberLayer`：订阅 `DamageApplied`，锚点 = 目标 `Transform3 + Hurtbox.Height + 头顶偏移`；根 `Node3D` 负责朝向相机，子 `Label3D` 负责缩放——**刻意不用 `Label3D.Billboard`**（渲染期替换基向量会静默吃掉 `Scale`）。动画：0~55% 阻尼弹簧 `1-exp(-5u)cos(10u)`（过冲约 1.3），55%~70% 保持，70%~100% 收到 0.25 + alpha→0，全程 easeOutCubic 上飘；随机 ±8° 滚转与 ±0.18m 水平偏移。③ **参数** 全部进 `GameViewOptions`「伤害飘字」组（17 项）。④ **探针** `--damage-number-probe`：真实开火 + 4 条确定性预览（10 动能 / 20 能量 / 60 火焰 / 120 暴击），3s 读回 `spawned/fromDamage/crits/icons/outlined/maxScale/rollMax/offsetMax/riseMax/shrank/critStyle/colors/live`；实测 `ok=True`，A/B 临时摘订阅 → `fromDamage=0 ok=False`（exit 1）。build 0/0、test **735/735**、守卫 errors=0 |
 | 2026-12-01 | v99 | **T85 动画过渡：状态切换交叉淡入 + 探针断言** | 用户「尝试接入动画混合/过渡」。① `GameViewOptions.AnimBlendSeconds`（默认 0.12s，`Range 0..1`，`.tres` 可覆盖，0 = 硬切）；② `ActorAnimationDirector.PlayClip` 改为 `Play(clip, customBlend)`：首次播放不计入，从已有片段切到另一片段且 blend>0 时记一次 `BlendTransitionCount`，`LastBlendSeconds` 记录实际用量；③ `--anim-probe` 新增 `blend=` / `blends=` 字段并计入 `ok`。**验证**：`[AnimProbe] … played=26 blend=0.12 blends=24 runClip=True attackClip=True … ok=True`；**A/B**：`AnimBlendSecondsDefault` 置 0 → `blend=0.00 blends=0 ok=False`（片段仍播，只有混合消失）；build 0/0、test 735/735、守卫 errors=0。**如实登记**：只做交叉淡入；连续移动混合（AnimationTree BlendSpace1D）登记为 T86，未实现。 | `scripts/host/GameViewOptions.cs`、`scripts/host/view/ActorAnimationDirector.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v98 | **T79 动画端到端探针：`--anim-probe` 断言引擎片段真的被播 + 修样式槽位取错** | ① `ActorAnimationDirector` 新增 `HasPlayerOf/ClipCountOf/ResolvedClipOf`；② `--anim-probe` 分两阶段：前 0.75s 强制前进（期望 `Run` 映射片段）、之后强制开火（期望 `Attack` 映射片段），判据 `hasPlayer && clips>0 && mapped>=5 && played && statesOk && runClipSeen && attackClipSeen`；③ **修真实接线 bug**：片段映射原来用 `View.Slot`（视图池租用号）去 `TryGetStyle`，而外观注册表以 `ViewAppearance.VisualSlotIndex` 为键 → 永远 miss、`mapped=0`；改为读 `ViewAppearance.VisualSlotIndex` 并在外观变化时使缓存失效。**验证**：`[AnimProbe] players=1 clips=18 mapped=6 played=27 runClip=True attackClip=True clip=…|Idle_Atta idle=2 walk=2 run=2 attack=1 hurt=1 dead=0 player=Attack ok=True`（exit 0）；**A/B**：清空 `AnimClips` → `mapped=0 played=0 runClip=False ok=False` 而状态计数仍有值；build 0/0、test 728/728、守卫 errors=0。 | `scripts/host/view/ActorAnimationDirector.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v96 | **T76 近战命中断链修复：判定改由 `WeaponState` 阶段驱动** | 用户报「当前的近战，似乎碰撞处理有问题。我打不到别人，boss 也达不到我」。① **复现**：`--melee-probe`（Q 切 `club_401` → 钉到敌人 1.5m 正前方 → 按住左键）在 main 上输出 `meleeSwings=0 meleeHits=0 swingSeen=True activeFrames=10`，敌人血量不变。② **根因**：判定触发依赖两个互不相关的时序——`SkillCastSystem` 在「按下左键那一渲染帧」置 `SkillState.MeleeCastPending=true`，而 `WeaponTriggerSystem` 要等前摇（大棒 `WindupTime=0.35s`）走完才进 `AttackPhase.Active`；`MeleeArcSystem` 每个固定步看到「标志在、阶段还不是 Active」就按过期清掉，0.35s 后窗口打开时技能已在冷却（`FireInterval`）不会重新置位 → **前摇 > 0 的近战武器永远 0 次判定**。玩家与怪物（`AiIntentSource` 同样按 `PrimaryAttack`）走完全相同的路径，所以双方都打不到人。③ **修法（系统层，不加标志）**：删除 `SkillState.MeleeCastPending` 整个概念（字段/写入/读取/过期清理/测试引用），`MeleeArcSystem` 攻击者查询收窄为 `WeaponState, Transform3, Team`，触发条件改为 `Delivery==Melee && Phase==Active && !MeleeHitDone`；`MeleeHitDone` 由 `WeaponTriggerSystem.EnterActive` 每个判定窗口清零，语义是「这个窗口还没结算过」——判定窗口本身就是系统状态，不需要额外的施放事件。④ **回归用例**：`EnteringActiveWindow_AlwaysSwingsOnce_EvenWithoutAnyCastEvent` 复现真实时序（Recovery 不命中 → 进入 Active 恰好命中一次且 `MeleeHitDone=true` → 同一窗口不重复）。**验证**：build 0/0、test **716/716**、守卫 errors=0；`--melee-probe` 修复后 `hpBefore=130.0 hpAfter=107.3 damage=22.7 meleeSwings=1 meleeHits=1 ok=True`。**如实登记**：怪物→玩家方向走同一系统、由探针的同一判据驱动，未单独加怪物攻击探针；`--melee-probe` 仍以玩家侧为验收对象。| `scripts/combat/MeleeArcSystem.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/actor/ActorComponents.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/host/CharacterSession.cs`、`tests/Combat/MeleeArcTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -8513,3 +8515,92 @@ C# 0 行改动。怪物/武器当前资产没有骨骼动画，所以它们的 `
 - 过渡只做「切换时交叉淡入」；连续移动混合（按速度在 Idle/Walk/Run 间插值）需要动画图，登记为 T86。
 - 状态机按实体键控，实体回收后每帧清理；它不是 ECS 系统，**不写任何组件**（J4 单向）。
 - 攻击状态读武器阶段，不区分挥击/蓄力；更细的演出需要数据提供动作分类。
+
+## 56. 伤害飘字：伤害 → 样式 → 弹性动画 → 探针（2026-12-01 落地，T81/T82）
+
+> 用户口径：数字要醒目带黑描边；大小随伤害（50%~1000%）；颜色随伤害属性（没有就留桩）；
+> 暴击红色、放大 1.5 倍、前面带暴击图标；「飘」要从小弹大、从下到上、再从大变没了，
+> 弹性要足；自身带轻微随机旋转，路线带轻微随机偏移。
+
+### 56.1 一句话
+
+一条 `DamageApplied` → 目标头顶生成一个 `Label3D`：黑描边、按伤害缩放、按 `DamageType` 上色、
+暴击红色加大并带星芒；阻尼弹簧弹入 → 上飘 → 收缩淡出，滚转与水平位置每次随机。
+
+### 56.2 分层（样式规则在 core，节点与动画在 host）
+
+| 层 | 东西 | 纪律 |
+|---|---|---|
+| `Game.Core.Feedback.DamageNumberStyles` | 纯函数：`(amount, isCrit, type, tuning)` → `(Scale, ColorRgba, ShowCritIcon)` | **零 Godot**；颜色用 `0xRRGGBBAA` 打包，可在无引擎测试进程里断言 |
+| `GameViewOptions`「伤害飘字」组 | 参考伤害、字号上下限、暴击倍率/颜色、各类型颜色、描边、时长、上飘、随机量、图标尺寸 | 全部 `.tres` / Inspector 可覆盖；代码里只有 `…Default` 常量 |
+| `Game.Host.Presentation.DamageNumberLayer` | 订阅 `DamageApplied`、取锚点、建节点、推进动画、统计 | 只读事件与世界快照，**不写玩法状态**（J4 单向） |
+| `--damage-number-probe` | 真实开火 + 4 条确定性预览，3s 读回统计 | 判据全是数值，不靠截图 |
+
+### 56.3 样式映射（唯一规则入口）
+
+| 输入 | 规则 |
+|---|---|
+| 字号 | `clamp(amount / ReferenceDamage, MinScale, MaxScale)`；默认参考伤害 20、50%~1000% |
+| 颜色（非暴击） | `TypeColorsByDamageType[(int)type]`；数组为空 / 下标越界 / `None` 未配 → `FallbackColor`（**留桩**） |
+| 暴击 | 字号 = 档位 × `CritScaleMultiplier`（默认 1.5，**不再二次夹**）；颜色 = 暴击红；`ShowCritIcon = true` |
+| 数值显示 | 四舍五入取整，最小 1（`Label3D.Text`） |
+
+`MinScale > MaxScale` 这类配反的数据会先归一化区间再夹，不抛异常；参考伤害 ≤ 0 时退回最小字号。
+
+### 56.4 视图结构与动画时间轴
+
+```text
+Node3D 根        位置 = 锚点 + 随机水平偏移；每帧 Basis = 相机 Basis × 滚转（朝向相机）
+└─ Label3D       黑描边；Scale 做弹入/收缩动画
+   └─ Sprite3D   暴击时挂程序化 4 角星芒（白色 alpha 贴图 + 暴击色 Modulate），放在数字左侧
+```
+
+- **锚点** = 目标 `Transform3.Position` 的 Y + `Hurtbox.Height` + `DamageNumberHeadOffsetMeters`（句柄过期静默丢弃）。
+- **动画**（按生命周期百分比）：`0~55%` 阻尼弹簧 `1 - e^{-5u}·cos(10u)`（从 0 过冲到约 1.3 再回落 1）；
+  `55%~70%` 保持；`70%~100%` 收到 0.25 并 `alpha→0`。Y 轴全程按 `easeOutCubic` 单调上升。
+- **随机**：滚转 `±RandomRollDegrees`（默认 8°）、水平偏移 `±RandomOffsetMeters`（默认 0.18m），每个飘字独立。
+- **关键坑（已结构性规避）**：不要用 `Label3D.Billboard` + 节点 `Scale` 做动画。Billboard 在渲染期替换
+  基向量，节点 Scale 会被**静默吃掉**——编译、日志、节点属性读回全都正常，只有画面不动。
+  因此朝向由父节点 `Basis` 负责，缩放只写在子 `Label3D.Scale` 上。
+
+### 56.5 参数在哪改
+
+`GameViewOptions` →「伤害飘字」组（17 项）：`DamageNumberReferenceDamage`、`DamageNumberMinScale`、
+`DamageNumberMaxScale`、`DamageNumberCritScale`、`DamageNumberCritColor`、`DamageNumberFallbackColor`、
+`DamageTypeColors[]`、`DamageNumberFontSize`、`DamageNumberPixelSize`、`DamageNumberOutlineSize`、
+`DamageNumberOutlineColor`、`DamageNumberLifetime`、`DamageNumberRiseMeters`、
+`DamageNumberRandomRollDegrees`、`DamageNumberRandomOffsetMeters`、`DamageNumberHeadOffsetMeters`、
+`DamageNumberCritIconSizePixels`、`DamageNumberCritIconGapMeters`。
+
+### 56.6 扩展成本（规则 7）
+
+| 要做的事 | 改几处 |
+|---|---|
+| 新增一种伤害类型的颜色 | `DamageType` 枚举 + `GameViewOptions.DamageTypeColors` 数组（≤2；数组缺项自动走留桩色） |
+| 换成正式暴击图标资源 | `DamageNumberLayer.StarTexture()` 一处（或加一个 `Texture2D` 导出项） |
+| 改「弹」的形状 | `DamageNumberLayer` 顶部曲线常量（`SpringDamping/SpringFrequency/PopFraction/…`） |
+| 改字体/描边粗细 | `GameViewOptions` 对应项，C# 0 行 |
+
+### 56.7 验证（可复现）
+
+- 单测（`tests/Feedback/DamageNumberStyleTests.cs`，7 例）：字号档位与夹取、类型取色与留桩、
+  暴击 ×1.5 + 图标、暴击不二次夹、空/越界颜色数组、参考伤害为 0、Min/Max 配反。
+- headless `TrainingRoom.tscn --damage-number-probe`（真实开火 + 4 条预览），实测：
+
+  ```text
+  [DamageNumberProbe] spawned=6 fromDamage=2 crits=1 icons=1 outlined=6 maxScale=11.09
+                      rollMax=7.83 offsetMax=0.209 riseMax=1.20 shrank=True
+                      critStyle=True colors=4 live=0 ok=True
+  ```
+
+- **A/B 反证**：临时摘掉 `DamageApplied` 订阅 → `spawned=4 fromDamage=0 … ok=False`（exit 1）；
+  恢复订阅后 `ok=True`（exit 0）。证明 `fromDamage>0` 这条判据真的挂在实际事件链上。
+- `dotnet build` 0 错 0 警、`dotnet test` **735/735**、架构守卫 `errors=0`（50 条既有 GS005 warning，新增文件零命中）。
+
+### 56.8 已知边界（如实登记）
+
+- 同一帧多段伤害**各生成一条**飘字（不合并、不堆叠计数），重叠靠随机偏移缓解。
+- 暴击图标是**程序化 4 角星芒占位**，没有接美术资源；换图标只改贴图来源一处。
+- 数字取整显示（无小数、无千分位）；治疗/护盾等非伤害事件不走这条链路。
+- 每条飘字独立创建/释放节点，未池化；同屏数百条时需要池化（当前场景规模不触发）。
+- `Label3D.NoDepthTest = true`：数字永远画在角色/地形之前，避免被模型挡住。
