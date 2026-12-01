@@ -163,6 +163,11 @@ public partial class TrainingRoomScene : Node3D
 	private int _clickProbeMaxPlayerBullets;
 	private bool _clickProbeFireRequestedSeen;
 
+	/// <summary>--hit-flash-probe：把准星强制指向最近的敌人并按住左键，验证「命中 → 闪白可见」。</summary>
+	private bool _hitFlashProbeRequested;
+	private int _hitFlashProbeFrames;
+	private int _hitFlashProbeMaxFlashViews;
+
 	/// <summary>--ghost-probe：验证「死弹回收 + 首帧位置正确」（弹道残影回归探针）。</summary>
 	private bool _ghostProbeRequested;
 	private int _ghostProbeFrames;
@@ -263,6 +268,7 @@ public partial class TrainingRoomScene : Node3D
 
 		_walkActive = WalkThroughWanted();
 		_clickProbeRequested = HasCommandLineFlag("--click-probe");
+		_hitFlashProbeRequested = HasCommandLineFlag("--hit-flash-probe");
 		_ghostProbeRequested = HasCommandLineFlag("--ghost-probe");
 		_smoothProbeRequested = HasCommandLineFlag("--smooth-probe");
 		_skillProbeRequested = HasCommandLineFlag("--skill-probe");
@@ -768,6 +774,60 @@ public partial class TrainingRoomScene : Node3D
 			GD.Print("[Feedback] ", _character?.Feedback?.Summary ?? "none");
 			_clickProbeRequested = false;
 			GetTree().Quit();
+		}
+	}
+
+	/// <summary>
+	/// 受击闪白探针：首帧取最近的敌方角色，把准星强制指向它并按住左键，之后逐帧采样
+	/// <see cref="CharacterSession.FlashingViewCount"/>；同时要求 Feedback 记到真实命中/伤害。
+	/// <para>只读世界 + 伪造输入，不改任何玩法状态；跑完 Quit 并以 ok 决定退出码。</para>
+	/// </summary>
+	private void TickHitFlashProbe()
+	{
+		if (_character is null || _world is null)
+		{
+			_hitFlashProbeRequested = false;
+			return;
+		}
+
+		int f = _hitFlashProbeFrames++;
+		Entity player = _character.Player;
+
+		if (f == 0)
+		{
+			Entity target = FirstEnemyActor();
+			if (target.IsNone
+				|| !_world.TryGet(player, out Transform3 playerTransform)
+				|| !_world.TryGet(target, out Transform3 targetTransform))
+			{
+				GD.Print("[HitFlashProbe] no target ok=False");
+				_hitFlashProbeRequested = false;
+				GetTree().Quit(1);
+				return;
+			}
+
+			System.Numerics.Vector3 aim = targetTransform.Position - playerTransform.Position;
+			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(aim.X, aim.Y, aim.Z));
+			GD.Print("[HitFlashProbe] target=", target.Index,
+				" distance=", aim.Length().ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+		}
+
+		int flashing = _character.FlashingViewCount;
+		if (flashing > _hitFlashProbeMaxFlashViews)
+		{
+			_hitFlashProbeMaxFlashViews = flashing;
+		}
+
+		if (f >= 90)
+		{
+			int hits = _character.Feedback?.HitCount ?? 0;
+			int damage = _character.Feedback?.DamageCount ?? 0;
+			bool ok = hits > 0 && damage > 0 && _hitFlashProbeMaxFlashViews > 0;
+			_character.StopSmokeFire();
+			GD.Print("[HitFlashProbe] done hits=", hits, " damage=", damage,
+				" flashViews=", _hitFlashProbeMaxFlashViews, " ok=", ok);
+			_hitFlashProbeRequested = false;
+			GetTree().Quit(ok ? 0 : 1);
 		}
 	}
 
@@ -1332,7 +1392,7 @@ public partial class TrainingRoomScene : Node3D
 			// ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
 			// 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
 			float tickDelta = _smoothProbeRequested ? 1f / 144f
-				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested ? 1f / 60f
+				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested ? 1f / 60f
 				: (float)delta;
 			_character.Tick(tickDelta);
 		}
@@ -1350,6 +1410,11 @@ public partial class TrainingRoomScene : Node3D
 		if (_clickProbeRequested && _character is not null && !_character.Player.IsNone)
 		{
 			TickClickProbe();
+		}
+
+		if (_hitFlashProbeRequested && _character is not null && !_character.Player.IsNone)
+		{
+			TickHitFlashProbe();
 		}
 
 		if (_ghostProbeRequested && _character is not null && !_character.Player.IsNone)

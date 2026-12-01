@@ -160,6 +160,8 @@ public sealed class CharacterSession : IDisposable
 	/// </para>
 	/// </summary>
 	private Query _appearanceQuery = null!;
+	/// <summary>「<c>IncomingDamage</c> + <c>View</c>」查询：视图层据此把受击闪白变成可见的材质切换。</summary>
+	private Query _incomingViewQuery = null!;
 	private HostEventSink? _eventSink;
 	private TopDownCameraRig? _cameraRig;
 	/// <summary>俯视跟随相机是否被外部停用（调试自由漫游 / 过场 / 截图）。见 <see cref="SuspendFollowCamera"/>。</summary>
@@ -433,6 +435,9 @@ public sealed class CharacterSession : IDisposable
 	/// <summary>当前套用了箭头占位白模的视图数（自检用：灰盒里应等于怪物数）。</summary>
 	public int ArrowBodyViewCount => _viewDirector?.CountAppliedShape(ActorBodyShape.Arrow) ?? 0;
 
+	/// <summary>当前被闪白材质覆盖的视图数（自检/诊断用）。</summary>
+	public int FlashingViewCount => _viewDirector?.FlashingViewCount ?? 0;
+
 	/// <summary>
 	/// 一个实体当前的视图号（<c>View.Slot</c>；还没租到视图时为 0 / <c>View</c> 组件不存在）。
 	/// <para>诊断与自检用：宿主世界里的「没分到视图的活实体」正是「看不见」的机器可读证据。</para>
@@ -672,6 +677,8 @@ public sealed class CharacterSession : IDisposable
 
 		_viewQuery = world.Query<Transform3, View>();
 		_appearanceQuery = world.Query<View, ViewAppearance>();
+		// 受击闪白：视图层读 IncomingDamage.FlashRemaining，把它变成可见的材质切换。
+		_incomingViewQuery = world.Query<IncomingDamage, View>();
 
 		CommandFlushSystem flush = new CommandFlushSystem(world);
 		_fixed = new FixedFramePipeline(
@@ -748,6 +755,7 @@ public sealed class CharacterSession : IDisposable
 		// 外观必须在本帧「租出之后、推变换之前」套：新实体的 View.Slot 此刻才分配好，
 		// 晚一帧才套外观的话，第一帧会看到一个空壳（没有网格 = 看不见）。
 		_viewDirector?.ApplyAll(_world, _appearanceQuery);
+		_viewDirector?.ApplyHitFlash(_world, _incomingViewQuery);
 		_transformBridge?.Push(alpha, stepAdvanced);
 
 		// ★ 可见性最后统一落盘：上面每个环节都只登记「我想要它可见/隐藏」，这里才真正写 Visible。

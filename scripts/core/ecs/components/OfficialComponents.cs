@@ -226,7 +226,8 @@ public struct View
 }
 
 /// <summary>
-/// 受击盒：可被命中的几何体与后处理（受击闪白、无敌帧、击退抗性）。
+/// 受击盒：描述可被命中的几何形状。<b>受击窗口 / 闪白计时 / 击退抗性的唯一真源是
+/// <c>Game.Combat.IncomingDamage</c></b>，本组件只描述几何形状。
 /// <para>
 /// <b>为什么「是否有受击盒」决定能不能被打</b>：用组件存在性表达能力，是 ECS 的惯用手法——
 /// 命中检测系统只查 <c>Query&lt;Hurtbox, Transform3&gt;()</c>，不需要任何 <c>if (kind == Boss)</c>
@@ -243,24 +244,6 @@ public struct Hurtbox
 
 	/// <summary>判定高度（米）；0 表示纯球体。</summary>
 	public float Height;
-
-	/// <summary>无敌帧剩余时长（秒，> 0 时忽略命中）。</summary>
-	public float InvulnerableRemaining;
-
-	/// <summary>受击闪白剩余时长（秒，供表现层读，逻辑层不解释）。</summary>
-	public float FlashRemaining;
-
-	/// <summary>
-	/// 击退抵抗比例（<b>0 = 完整承受</b>，<b>1 = 完全免疫</b>）。
-	/// <para>
-	/// ★ 2026-11-11 订正：本行注释此前写的是「0 = 完全不受击退，1 = 完整承受」，与代码方向相反 ——
-	/// 而那时的代码把该字段当"承受系数"乘（0 就推不动），于是「注释错、代码也对不上名字、三者互不一致」。
-	/// 现在统一为<b>抵抗</b>语义：字段名 = 注释 = 公式 <c>push * (1 - res)</c> 三者对齐。
-	/// 业务域的对应组件是 <c>Game.Combat.IncomingDamage.KnockbackResistance</c>（同一口径）。
-	/// </para>
-	/// <para>此字段是 hero-1 时期的遗留副本，受击反馈已迁至 <c>Game.Combat.IncomingDamage</c>；保留以免破坏旧路径。</para>
-	/// </summary>
-	public float KnockbackResistance;
 }
 
 // ─────────────────────────────────────────────────────────────────

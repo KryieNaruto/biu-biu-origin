@@ -217,9 +217,6 @@ public sealed class DefaultRoomContentSpawner : IRoomContentSpawner
 			{
 				Radius = HurtboxRadiusOf(slot.Kind),
 				Height = HurtboxHeightOf(slot.Kind),
-				InvulnerableRemaining = NoInvulnerability,
-				FlashRemaining = NoFlash,
-				KnockbackResistance = FullKnockback,
 			});
 		}
 		if (HasHealth(slot.Kind))
@@ -317,15 +314,6 @@ public sealed class DefaultRoomContentSpawner : IRoomContentSpawner
 
 	/// <summary>「无视图」槽位（宿主 ViewRegistry 看到 0 会自动分配）。</summary>
 	private const int NoViewSlot = 0; // arch-ok: 视图槽位 0 = 未分配（协议默认值），不是玩法数值
-
-	/// <summary>初始无无敌帧。</summary>
-	private const float NoInvulnerability = 0f; // arch-ok: 「无」的神态值（0 = 不存在），不是玩法数值
-
-	/// <summary>初始无闪白。</summary>
-	private const float NoFlash = 0f; // arch-ok: 「无」的常态值（0 = 不存在），不是玩法数值
-
-	/// <summary>完整承受击退（抵抗比例 0 = 一点不抵抗 = 全额挨推）。</summary>
-	private const float FullKnockback = 0f; // arch-ok: 抵抗比例的「无抵抗」取值（0 = 完整承受），不是玩法数值
 
 	/// <summary>世界引用（诊断用；生成过程不读世界结构）。</summary>
 	public World? World => _world;

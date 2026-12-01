@@ -243,6 +243,11 @@ public partial class GameViewOptions : Resource
 	[Export]
 	public Color ProjectileDespawnFxColor { get; set; } = new Color("ffd24a");
 
+	/// <summary>受击闪白的颜色（无光照纯色）。资源默认值，可由 .tres 覆盖。 // arch-ok: 表现参数默认值，不是玩法数值</summary>
+	[ExportGroup("受击表现")]
+	[Export]
+	public Color HitFlashColor { get; set; } = new Color("ffffff"); // arch-ok: 资源默认值，可被 .tres 覆盖
+
 	/// <summary>
 	/// 外观包 <c>ColorHex</c> 为空或非法时用的**配色档位表**（每个 <c>PaletteSlot</c> 一个颜色）。
 	/// 为什么在代码里留一张表：外观包的 <c>ColorHex</c> 是首选真源，本表是「外观包没给颜色」时的保底，
