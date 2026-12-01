@@ -145,6 +145,11 @@
     <Compile Include="$(CharacterSourceGlob6)" Link="Game.Data\%(Filename)%(Extension)" />
     <Compile Include="$(GeneratedSourceGlob)" Link="Game.Data\%(Filename)%(Extension)" />
     <!--
+      ★ 2026-12-01 T74：combat 外观包目录（Id → ModelPath/Scale）。零 Godot 依赖，
+      与 GeneratedContentSet 同性质；「坏数据必须抛」这条契约只能在裸进程里证明。
+    -->
+    <Compile Include="..\scripts\data\CombatVisualPacks.cs" Link="Game.Data\CombatVisualPacks.cs" />
+    <!--
       ★ 组合根里**纯逻辑**的那部分（技能工厂 / 技能包实例化）。
       为什么要编进来：`EndToEnd_PressingPrimarySpawnsRealProjectile` 的本质断言是
       「数据行 → 真技能 → 真子弹」这条链**在宿主的工厂上**是通的。工厂若不在本工程里编译，

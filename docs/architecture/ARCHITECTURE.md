@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v92  最后更新: 2026-12-01（**§54.6 预设数据接线 T73**：`combat.xlsx` 的 14 个外观包（6 actor + 8 武器）与 `characters.xlsx` 的 5 个英雄变体包全部填上 `res://assets/models/<key>.glb`；英雄变体仍用 `Scale` 1.0/1.12/0.94 表达体型差；5 个投射物包与 `vp_none` 保持白模。顺带把 `gen_characters_xlsx.py` 里 7 条 `Interact` 冷却从 0 补齐到 1.0s（T47 只改了真表、生成器漏同步，重跑会回退）。校验 6719 项通过，新增 3 条用例钉住「模型包路径/Scale」与「白模包必须为空」。）
+> 状态: v93  最后更新: 2026-12-01（**§54.8 运行期接线 T74**：`combat.VisualPacks` 有了运行期读取方（`CombatVisualPackCatalog`），怪物按「定义 id → Objects → VisualPack」注册真实外观，武器按契约槽位把模型挂到角色右手（yaw −90°，位置按角色显示身高比例）；模型实例化改走 holder，**不再覆写 glb 根节点上的归一化缩放**；新增 `--model-probe`，实测 `actors=5 models=5 weaponViews=5 fallback=0 ok=True`，撤掉怪物注册 → `models=1` 红、撤掉武器注册 → `weaponViews=0` 红。
+> 上一版: v92  最后更新: 2026-12-01（**§54.6 预设数据接线 T73**：`combat.xlsx` 的 14 个外观包（6 actor + 8 武器）与 `characters.xlsx` 的 5 个英雄变体包全部填上 `res://assets/models/<key>.glb`；英雄变体仍用 `Scale` 1.0/1.12/0.94 表达体型差；5 个投射物包与 `vp_none` 保持白模。顺带把 `gen_characters_xlsx.py` 里 7 条 `Interact` 冷却从 0 补齐到 1.0s（T47 只改了真表、生成器漏同步，重跑会回退）。校验 6719 项通过，新增 3 条用例钉住「模型包路径/Scale」与「白模包必须为空」。）
 > 上一版: v91  最后更新: 2026-12-01（**§53 表现反馈系统 T40：顿帧 / 震屏 / 闪白 / 命中特效实体**：核心是零 Godot 的 `CombatFeedbackState` 状态机——消费 `DamageApplied` 的 `HitStopMs/ShakeIntensity`，多段命中取最大不叠加、震屏线性衰减、顿帧冻结视图插值 alpha；表现层（相机偏移、插值）只是状态读取方，逻辑 Tick 完全不受影响。`--feedback-probe` 实测 `hitStopSeen=True shakeSeen=True minTimeScale=0.00 effectsMax=1 effectsLive=0 flashViews=1 ok=True`。build 0/0、test 703/703、守卫 errors=0）
 > 上一版: v90  最后更新: 2026-12-01（**§52 美术资产归一化流水线 T72**：`素材/` 原始 glb → Blender headless 归一化（actor 按身高、weapon 按最长边缩放到目标米数，底面贴地，剥离 Blender glTF 导入器生成的 `Icosphere` 骨骼显示辅助网格）→ `assets/models/<key>.glb`（构建产物，`assets/` 不入库）→ Excel `VisualPacks.ModelPath` 引用。13 个模型全部通过回读自检（尺寸误差 ≤1%、min Z ≤0.01）。缩放烘在导出 glb 的 `NormalizedRoot` 根节点上，视图层实例化后必须用 holder 承载 Scale，不能覆写实例根。）
 > 上一版: v89  最后更新: 2026-12-01（**§51 近战可见性与运行时探针 T71**：用户报「没有看到近战效果，连面片都没有」。① 新增 `MeleeSwingFx`：`WeaponState.Phase==Active` 且契约 `Delivery=Melee` 时，在攻击者前方画贴地半透明 `PlaneMesh`（长度=契约 `Range`、宽度由 `SpreadDegrees` 决定），离开 Active 即回收；② 新增 headless `--melee-probe`：Q 切到大棒 → 钉到最近敌人 1.5m 后方 → 强制瞄准（经 `CursorAimInputSource.ForceAimDirection`，因为鼠标瞄准源会覆盖内层 `ForceAimAndPrimary`）→ 按住左键，实测 `hpBefore=40 → hpAfter=13.8 damage=26.2 swingSeen=True ok=True`；③ 代码里不需要修近战伤害链——伤害一直是对的，红的是探针瞄准。build 0/0、test 697/697、守卫 errors=0）
@@ -2652,6 +2653,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-01 | v93 | **T74 运行期接线：怪物/武器渲染真实模型 + `--model-probe`** | 用户「先将人物 怪物 武器全部跑通」。侦察结论：combat 侧 20 个 `VisualPacks` 此前**没有任何运行期读取方**，怪物外观写死箭头白模，武器只有占位箭头。本轮：① 新增 `CombatVisualPackCatalog`（`scripts/data/`，零 Godot）：从 `data/generated/combat.json` 的 `VisualPacks` 解析 Id→ModelPath/Scale，缺列/空 Id/重复 Id/非正 Scale 一律抛中文 `ContentLoadException`；`CharacterContentSet.BuildFromGenerated` 顺带构建并暴露 `CombatVisualPacks`。② 怪物：`BuildCombatViewStyle` 按「定义 id → `ContentIndex.ObjectSlotOf` → `ObjectArchetype.VisualPackId` → 目录」注册外观，没有模型才回退箭头白模。③ 武器：`RegisterWeaponStyles` 按武器契约槽位注册，`ActorViewDirector` 在角色视图根下挂 `WeaponModel`（位置按角色显示身高的 0.28/0.55/0.15 比例，yaw −90° 把源资产枪口 +X 转到游戏前向 +Z）；有真实武器模型时不再叠画占位箭头。④ **修归一化被擦掉**：`TryInstantiateModel` 改为 holder 包壳，缩放落 holder、**不写 glb 实例根的 Scale**（T72 把缩放烘在 `NormalizedRoot` 上）；模型视图的 root 保持单位缩放。⑤ `--model-probe`（灰盒）：等 30 帧后读回模型数/武器模型数/回退数，判据 `models ≥ actors && weaponViews > 0 && fallback == 0`。**验证**：build 0/0、test **710/710**（新增 4 例）、守卫 errors=0；`[ModelProbe] actors=5 models=5 weaponViews=5 fallback=0 ok=True`。**A/B 反证**：强制怪物回退白模 → `models=1 ok=False`；注释掉武器注册 → `weaponViews=0 ok=False`。 | `scripts/data/CombatVisualPacks.cs`（新建）、`scripts/data/CharacterContentSet.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Content/Data/CombatVisualPackCatalogTests.cs`（新建）、`tests/BiuBiuOrigin.Tests.csproj`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v92 | **T73 预设数据接线：14 + 5 个外观包填真实模型** | 用户「预设-数据-模型 的技术路线」。① `gen_combat_xlsx.py` 的 `VISUAL_PACKS`：6 个 actor 包（hero/goblin/npc/ogre/slime_skull/slime_bomb）与 8 个武器包的 `ModelPath` 指向 `res://assets/models/<key>.glb`，`Scale` 统一 1.0（归一化已烘进模型）；`vp_none` 与 5 个投射物包保持白模。② `gen_characters_xlsx.py`：5 个英雄变体包指向同一个 `hero_humanoid.glb`，`Scale` 保留 1.0 / 1.12 / 0.94 的变体体型差。③ **修种子漂移**：生成器里 7 条 `Interact`（F）冷却仍是 0，而真表已是 1.0s（T47 只改 xlsx、漏同步生成器）；重跑生成器会把 F 的 1s 冷却退回 0，本轮补齐并注明。④ 新增 `VisualPackModelWiringTests`（3 例）：直接读两份真 xlsx，钉住「模型包路径前缀 `res://assets/models/` + 后缀 `.glb` + Scale>0」与「白模包必须为空」。**验证**：重新生成两份 xlsx（除 VisualPacks 外各 Sheet 内容多重集不变）+ `gen_content_json.py` + 校验器 **6719 项** exit 0（含 ModelPath 磁盘存在性，依赖 `assets/models/` 已由 T72 脚本生成）；build 0/0、test **700/700**。 | `tools/data_pipeline/{gen_combat_xlsx,gen_characters_xlsx}.py`、`data/excel/{combat,characters}.xlsx`、`tests/Content/Data/VisualPackModelWiringTests.cs`（新建）、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v91 | **T40 表现反馈系统：顿帧 / 震屏 / 闪白 / 命中特效实体（系统是核心，表现只是校验单元）** | 用户口径「两个层级核心是系统，某个表现只是校验的测试单元」。① 新增零 Godot 的 `Game.Core.Feedback.CombatFeedbackState`：`Feed(HitStopMs, ShakeIntensity)` 维护顿帧剩余与震屏幅度（多段取最大、不叠加；震屏窗口复用同一 Effects 行的 `HitStopMs`，不新增数据列），`Tick` 衰减，`FreezeVisualAlpha` / `ShouldAdvanceInterpolation` 冻结视图插值——**逻辑管线照常按真实时间推进**。② 接线：`CombatFeedbackDirector` 把伤害载荷喂给状态机；`CharacterSession` 每帧 Tick 它，`SyncViews` 用冻结 alpha 推变换；`TopDownCameraRig.SetShakeOffset` 只平移相机、不改朝向；换算系数与频率走 `GameViewOptions`（`.tres` 可覆盖）。③ 命中特效仍由 `ImpactEventSystem → SessionCommandSink.SpawnEffect → ContentSpawner.TrySpawnEffect` 生成 `View+Lifespan+ViewAppearance` 实体，`TransientReclaimSystem` 回收——不新增第二条回收路径。④ 新增 headless `--feedback-probe`：强制瞄准最近敌人连续开火，读回状态数值而非看画面；实测 `hitStopSeen=True shakeSeen=True minTimeScale=0.00 effectsMax=1 effectsLive=0 flashViews=1 ok=True`（exit 0）。**验证**：build 0/0、test **703/703**（新增 6 例）、守卫 errors=0（50 条既有 GS005 warning）。**如实登记**：`CountLiveEffects` 按 `<SpawnTrace,Lifespan>` + `Capability.Effect` 计数（`TrySpawnEffect` 不写 `ContentSlot`）；震屏没有独立时长列，复用 Effects 行的 `HitStopMs`。 | `scripts/core/Feedback/CombatFeedbackState.cs`、`scripts/host/view/{CombatFeedbackDirector,TopDownCameraRig}.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Combat/CombatFeedbackStateTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v90 | **T72 美术资产归一化流水线：Blender 量尺寸 + 剥辅助网格 + 输出 `assets/models/`** | 用户要「使用 Blender 查看美术资产、归一美术大小」。新增 `tools/art/normalize_models.py`（Blender 5.2 headless）：按 `MANIFEST` 导入 `素材/` 源 glb，删掉 Blender glTF **导入器**自动生成的 `Icosphere` 骨骼显示辅助网格（它不在源 glb 里，Godot 看不到，但会把 Blender 侧包围盒量歪——本轮第一版回读自检因此把 1.8m 人物误判成 2.8m），actor 按世界 Z 缩放到目标身高、weapon 按最长边缩放到目标长度，底面 min Z 归零，缩放/抬升烘到 `NormalizedRoot` 空节点后导出 GLB；回读自检要求尺寸误差 ≤1%、贴地误差 ≤0.01。13 个输出全部通过（hero 1.8m / goblin 1.2 / ogre 2.6 / slime 0.7、0.8 / 8 把武器 0.25~1.40m）。`assets/` 入 `.gitignore`（构建产物，与 `data/generated/` 同性质，Godot 仍导入、不要 `.gdignore`）；源 `素材/` 未写。**边界**：本任务不碰 C#/Excel，运行期接线见 T73/T74。 | `tools/art/normalize_models.py`（新建）、`.gitignore`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -8357,3 +8359,58 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
 - `assets/models/` 不入库：干净检出必须先跑一次 Blender 脚本，否则校验器报 ModelPath 不存在、运行期回退白模（与 `data/generated/` 的约定一致）。
 - 投射物/特效应仍需白模；动画播放器尚未接（人物 glb 自带 18 条 clip，但视图层没有 `AnimationPlayer`）。
 - 武器挂点/朝向由表现层常量决定（T74），尚未做成表列。
+
+### 54.8 运行期接线：怪物/武器渲染真实模型（T74）
+
+#### 54.8.1 数据侧
+
+`CombatVisualPackCatalog`（`scripts/data/CombatVisualPacks.cs`，零 Godot）是 combat 侧外观包的**唯一运行期读取入口**：
+
+- 输入：`data/generated/combat.json` 的 `VisualPacks` 表（`GeneratedContentSet.RequireSheet("combat", "VisualPacks")`）；
+- 输出：`Id → VisualPackSpec { ModelPath, Scale }`；
+- 失败语义：缺列 / 空 Id / 重复 Id / `Scale <= 0` 一律抛中文 `ContentLoadException`（带表名 + 行号 + 列名 + 实际值），不静默降级。
+
+`CharacterContentSet.BuildFromGenerated` 在读完 characters 侧外观包后构建它并暴露为 `CombatVisualPacks`；`BuildBuiltinV1`（测试兜底）保持空目录。
+
+#### 54.8.2 怪物外观
+
+`CharacterSession.BuildCombatViewStyle(definitionSlot, definitionId)`：
+
+```
+ActorDefinition.Id → ContentIndex.ObjectSlotOf(id) → ObjectArchetype.VisualPackId
+                   → CharacterContentSet.CombatVisualPacks.TryGet(packId) → ActorViewStyle
+```
+
+注册键 = 定义槽位号（与 `ActorAssemblySystem` 写进 `ViewAppearance.VisualSlotIndex` 的值同源）。没有外观包或包里 `ModelPath` 为空时回退箭头白模。
+
+#### 54.8.3 武器模型挂点
+
+- `RegisterWeaponStyles()` 遍历 `ContentIndex.WeaponCount`，键 = **武器契约槽位号**（与 `WeaponState.ContractSlot` 同源），值 = 该武器 Object 的 `VisualPack` 样式；
+- `ActorViewDirector.Apply` 每帧读 `WeaponState.ContractSlot` 并进入外观哈希 —— **换武器会触发重建**；
+- 挂点：`WeaponModel` holder 挂在角色视图根下，位置 = 角色显示身高 × `(0.28, 0.55, 0.15)`，`RotationDegrees.Y = -90°`（源资产枪口沿 +X，转到游戏前向 +Z）；武器自身的归一化缩放落它自己的 holder，不继承角色缩放；
+- 有真实武器模型时，白模回退路径**不再叠画**占位箭头。
+
+#### 54.8.4 缩放口径（重要）
+
+T72 把「缩放到目标米数 + 底面贴地」烘在导出 glb 的 `NormalizedRoot` 节点上。因此：
+
+- 模型实例化必须套一层 holder，`ModelScale` 写在 **holder** 上，**绝不写 glb 实例根的 `Scale`**（写了就把归一化擦掉）；
+- 有模型的视图，其 root 保持**单位缩放**；白模视图才把缩放写在 root 上。
+
+#### 54.8.5 探针
+
+`GreyboxArena --model-probe`：等 30 帧（出生 + 外观套完）后读回
+`CharacterSession.ModelViewCount / WeaponViewCount / ModelFallbackCount`，判据：
+
+```
+models >= actors（玩家 + 敌方角色数） && weaponViews > 0 && fallback == 0
+```
+
+实测 `actors=5 models=5 weaponViews=5 fallback=0 ok=True`。
+**A/B 反证**：强制怪物回退白模 → `models=1 ok=False`；注释掉 `RegisterWeaponStyles()` → `weaponViews=0 ok=False`。
+
+#### 54.8.6 已知边界
+
+- `_modelViews/_weaponViews` 只在重建时维护，视图池回收时不主动剔除；探针是静态场景读数，够用。
+- 人物/怪物/武器都**不播动画**（人物 glb 自带 18 条 clip，`AnimationPlayer` 未接，归 T41）。
+- 投射物仍为白模（本阶段只要求人物/怪物/武器）。

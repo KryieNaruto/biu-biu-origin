@@ -55,6 +55,21 @@ public sealed class ActorViewDirector
 	/// <summary>每个视图槽的当前白模状态（避免每帧重建网格/材质）。</summary>
 	private readonly Dictionary<int, AppliedView> _applied = new();
 
+	/// <summary>武器外观：武器契约槽位 → 模型样式（由宿主在装配期注册）。</summary>
+	private readonly Dictionary<int, ActorViewStyle> _weaponStyles = new();
+
+	/// <summary>当前挂有真实模型的视图槽（诊断/探针读数）。</summary>
+	private readonly HashSet<int> _modelViews = new();
+
+	/// <summary>当前挂有武器模型的视图槽（诊断/探针读数）。</summary>
+	private readonly HashSet<int> _weaponViews = new();
+
+	/// <summary>当前挂真实模型（非白模）的视图数。</summary>
+	public int ModelViewCount => _modelViews.Count;
+
+	/// <summary>当前挂武器模型的视图数。</summary>
+	public int WeaponViewCount => _weaponViews.Count;
+
 	/// <summary>白模网格缓存（Box / Capsule 各一份，按尺寸索引）。</summary>
 	private readonly Dictionary<(ActorBodyShape, int, int), Mesh> _meshCache = new();
 
@@ -114,6 +129,16 @@ public sealed class ActorViewDirector
 	/// <summary>清空外观注册表（换一批外观包 / 切章节时调用）。</summary>
 	public void ClearStyles() => _styles.Clear();
 
+	/// <summary>注册一把武器的外观（键 = 武器契约槽位号，与 <c>WeaponState.ContractSlot</c> 同源）。</summary>
+	public void RegisterWeaponStyle(int contractSlot, in ActorViewStyle style)
+	{
+		if (contractSlot < 0) return;
+		_weaponStyles[contractSlot] = style;
+	}
+
+	/// <summary>清空武器外观注册表。</summary>
+	public void ClearWeaponStyles() => _weaponStyles.Clear();
+
 	/// <summary>
 	/// 给某个实体的视图套上它的外观。宿主每帧对「有 <see cref="ViewAppearance"/> 的实体」调用一次。
 	/// <para>
@@ -124,8 +149,8 @@ public sealed class ActorViewDirector
 	/// <param name="entity">实体。</param>
 	/// <param name="appearance">该实体的外观组件。</param>
 	/// <param name="viewSlot">该实体的视图号（来自 <c>View.Slot</c>）。</param>
-	/// <param name="hasWeapon">该实体身上是否装着武器（决定是否挂占位箭头）。</param>
-	public void Apply(Entity entity, in ViewAppearance appearance, int viewSlot, bool hasWeapon)
+	/// <param name="weaponContractSlot">该实体当前武器契约槽位（-1 = 没有武器）；只有注册过武器外观的才会挂模型。</param>
+	public void Apply(Entity entity, in ViewAppearance appearance, int viewSlot, int weaponContractSlot)
 	{
 		if (viewSlot <= 0)
 		{
@@ -138,7 +163,8 @@ public sealed class ActorViewDirector
 		}
 
 		ActorViewStyle style = ResolveStyle(appearance.VisualSlotIndex);
-		uint styleKey = HashOf(style, appearance, hasWeapon);
+		bool hasWeapon = weaponContractSlot >= 0 && _weaponStyles.ContainsKey(weaponContractSlot);
+		uint styleKey = HashOf(style, appearance, weaponContractSlot);
 
 		if (_applied.TryGetValue(viewSlot, out AppliedView applied) && applied.Key == styleKey)
 		{
@@ -146,7 +172,7 @@ public sealed class ActorViewDirector
 			return;
 		}
 
-		ApplyTo(viewSlot, root, style, appearance, hasWeapon);
+		ApplyTo(viewSlot, root, style, appearance, weaponContractSlot, hasWeapon);
 		_applied[viewSlot] = new AppliedView { Key = styleKey, Shape = style.BodyShape };
 		LastAppliedCount++;
 
@@ -236,7 +262,7 @@ public sealed class ActorViewDirector
 	/// 不在每帧热路径上。
 	/// </para>
 	/// </summary>
-	private void ApplyTo(int viewSlot, Node3D root, in ActorViewStyle style, in ViewAppearance appearance, bool hasWeapon)
+	private void ApplyTo(int viewSlot, Node3D root, in ActorViewStyle style, in ViewAppearance appearance, int weaponContractSlot, bool hasWeapon)
 	{
 		// 外观重建 = 重新挂网格与材质；若之前正处于闪白，下一帧 ApplyHitFlash 必须能重新点亮它。
 		_flashing.Remove(viewSlot);
@@ -261,22 +287,48 @@ public sealed class ActorViewDirector
 		}
 
 		// ③ 回退白模：方块 / 胶囊 + 外观包颜色（或配色档位保底色）。
+		//   有真实武器模型时不画占位箭头，避免箭头与模型同时出现。
+		ActorViewStyle weaponStyle = default;
+		bool attachWeaponModel = hasWeapon
+			&& weaponContractSlot >= 0
+			&& _weaponStyles.TryGetValue(weaponContractSlot, out weaponStyle)
+			&& !string.IsNullOrEmpty(weaponStyle.ModelPath);
 		if (!built)
 		{
-			BuildPrimitive(style, appearance, root, hasWeapon);
+			BuildPrimitive(style, appearance, root, hasWeapon && !attachWeaponModel);
 			if (!string.IsNullOrEmpty(style.ModelPath))
 			{
 				FallbackCount++;
 			}
 		}
 
-		// ④ 整体缩放：组件的 Scale 优先（> 0），否则外观包的 ModelScale。
-		float scale = ResolveScale(style, appearance);
-		root.Scale = new Vector3(scale, scale, scale);
+		// ④ 缩放口径：
+		//   · 模型路径：缩放/贴地已烘在导出 glb 的 NormalizedRoot 上，root 必须保持单位缩放，
+		//     否则会把归一化擦掉（枪械由自己的 holder 承担 Scale，不继承角色缩放）。
+		//   · 白模：照旧把缩放写在 root 上。
+		if (built)
+		{
+			root.Scale = Vector3.One;
+		}
+		else
+		{
+			float scale = ResolveScale(style, appearance);
+			root.Scale = new Vector3(scale, scale, scale);
+		}
+
+		// ⑤ 读数与武器挂点。
+		if (built) _modelViews.Add(viewSlot); else _modelViews.Remove(viewSlot);
+		if (attachWeaponModel)
+		{
+			AttachWeaponModel(viewSlot, root, weaponStyle);
+		}
+		else
+		{
+			_weaponViews.Remove(viewSlot);
+		}
 
 		// （朝向指示「鼻子」是 BuildPrimitive 里挂在 root 上的另一个直接子节点；它与身体同生同灭，
 		//   下一次 ApplyTo 的 ① 会把两者一起清掉 —— 视图池归还再租给别人时不会带走旧主人的鼻子。）
-		_ = viewSlot;
 	}
 
 	/// <summary>造白模：身体 + 朝向指示（鼻子），颜色来自外观包或配色档位。</summary>
@@ -340,7 +392,7 @@ public sealed class ActorViewDirector
 		}
 	}
 
-	/// <summary>把模型预制体实例化进视图节点。</summary>
+	/// <summary>把模型预制体实例化进视图节点。缩放作用在 holder 上，不碰 glb 实例根的 Scale。</summary>
 	private bool TryInstantiateModel(PackedScene scene, in ActorViewStyle style, Node3D root)
 	{
 		Node? instance = scene.Instantiate();
@@ -349,13 +401,81 @@ public sealed class ActorViewDirector
 			instance?.QueueFree();
 			return false;
 		}
-		model.Name = "Model";
-		root.AddChild(model);
+		Node3D holder = new Node3D { Name = "Model" };
+		holder.AddChild(model);
 		if (style.ModelScale > 0f)
 		{
-			model.Scale = new Vector3(style.ModelScale, style.ModelScale, style.ModelScale);
+			holder.Scale = new Vector3(style.ModelScale, style.ModelScale, style.ModelScale);
 		}
+		root.AddChild(holder);
 		return true;
+	}
+
+	/// <summary>
+	/// 把武器模型挂到角色右手侧：位置按角色**当前显示身高**的比例算，枪口统一 yaw −90°（源资产枪口沿 +X，转到 +Z）。
+	/// <para>挂点比例是表现参数，不是玩法数值；武器自身的归一化由它自己的 holder.Scale 承担。</para>
+	/// </summary>
+	private void AttachWeaponModel(int viewSlot, Node3D root, in ActorViewStyle weaponStyle)
+	{
+		PackedScene? scene = LoadModelOnce(weaponStyle.ModelPath!);
+		if (scene is null)
+		{
+			_weaponViews.Remove(viewSlot);
+			return;
+		}
+		Node? instance = scene.Instantiate();
+		if (instance is not Node3D model)
+		{
+			instance?.QueueFree();
+			_weaponViews.Remove(viewSlot);
+			return;
+		}
+
+		float height = MeasureDisplayHeight(root);
+		if (height <= 0.01f)
+		{
+			height = _options.ActorBodyHeight;
+		}
+
+		Node3D holder = new Node3D { Name = "WeaponModel" };
+		holder.AddChild(model);
+		holder.Position = new Vector3(height * WeaponHandSideRatio, height * WeaponHandHeightRatio, height * WeaponHandForwardRatio);
+		holder.RotationDegrees = new Vector3(0f, WeaponModelYawDegrees, 0f);
+		if (weaponStyle.ModelScale > 0f)
+		{
+			holder.Scale = new Vector3(weaponStyle.ModelScale, weaponStyle.ModelScale, weaponStyle.ModelScale);
+		}
+		root.AddChild(holder);
+		_weaponViews.Add(viewSlot);
+	}
+
+	/// <summary>量 root 子树里所有网格在 root 局部空间的竖直跨度（米）。没有网格返回 0。</summary>
+	private static float MeasureDisplayHeight(Node3D root)
+	{
+		float min = float.PositiveInfinity;
+		float max = float.NegativeInfinity;
+		Transform3D toRoot = root.GlobalTransform.AffineInverse();
+		Collect(root);
+		return max > min ? max - min : 0f;
+
+		void Collect(Node node)
+		{
+			if (node is MeshInstance3D mesh)
+			{
+				Aabb box = mesh.GetAabb();
+				Transform3D local = toRoot * mesh.GlobalTransform;
+				for (int corner = 0; corner < 8; corner++)
+				{
+					float y = (local * box.GetEndpoint(corner)).Y;
+					if (y < min) min = y;
+					if (y > max) max = y;
+				}
+			}
+			for (int i = 0; i < node.GetChildCount(); i++)
+			{
+				Collect(node.GetChild(i));
+			}
+		}
 	}
 
 	/// <summary>按路径加载一次模型（失败只警告一次并缓存失败，避免每帧重试刷日志）。</summary>
@@ -485,10 +605,13 @@ public sealed class ActorViewDirector
 		{
 			// 「身上有武器行」= 画一支细长箭头当枪（占位表现，用户明确要求先用箭头）。
 			// 判据只看组件 + 契约槽位，不看阵营：玩家和远程怪物同一套规则。
-			bool hasWeapon = _applyWorld is not null
-				&& _applyWorld.TryGet<WeaponState>(views[i].Owner, out WeaponState weapon)
-				&& weapon.ContractSlot != WeaponState.NoContractSlot;
-			Apply(views[i].Owner, appearances[i], views[i].Slot, hasWeapon);
+			int weaponContractSlot = WeaponState.NoContractSlot;
+			if (_applyWorld is not null
+				&& _applyWorld.TryGet<WeaponState>(views[i].Owner, out WeaponState weapon))
+			{
+				weaponContractSlot = weapon.ContractSlot;
+			}
+			Apply(views[i].Owner, appearances[i], views[i].Slot, weaponContractSlot);
 		}
 	}
 
@@ -537,7 +660,7 @@ public sealed class ActorViewDirector
 	}
 
 	/// <summary>把外观 + 组件组合成一个整数键（稳态下「外观没变」的快速判定）。</summary>
-	private static uint HashOf(in ActorViewStyle style, in ViewAppearance appearance, bool hasWeapon)
+	private static uint HashOf(in ActorViewStyle style, in ViewAppearance appearance, int weaponContractSlot)
 	{
 		unchecked
 		{
@@ -548,7 +671,7 @@ public sealed class ActorViewDirector
 			h = h * HashPrime + BitConverter.SingleToUInt32Bits(appearance.Scale);
 			h = h * HashPrime + (uint)appearance.VisualKey;
 			h = h * HashPrime + (style.ModelPath is null ? 0u : unchecked((uint)style.ModelPath.GetHashCode()));
-			h = h * HashPrime + (hasWeapon ? 1u : 0u);
+			h = h * HashPrime + unchecked((uint)(weaponContractSlot + 1));
 			return h;
 		}
 	}
@@ -659,6 +782,18 @@ public sealed class ActorViewDirector
 
 	/// <summary>武器比身体亮多少（0..1）。</summary>
 	private const float WeaponLightening = 0.35f; // arch-ok: 表现参数（武器占位箭头提亮系数）
+
+	/// <summary>右手挂点相对身高的横向比例。</summary>
+	private const float WeaponHandSideRatio = 0.28f; // arch-ok: 表现参数（右手挂点相对身高的横向比例）
+
+	/// <summary>右手挂点相对身高的高度比例。</summary>
+	private const float WeaponHandHeightRatio = 0.55f; // arch-ok: 表现参数（右手挂点相对身高的高度比例）
+
+	/// <summary>右手挂点相对身高的前向比例。</summary>
+	private const float WeaponHandForwardRatio = 0.15f; // arch-ok: 表现参数（右手挂点相对身高的前向比例）
+
+	/// <summary>武器模型统一朝向修正（源资产枪口沿 +X，转到游戏前向 +Z）。</summary>
+	private const float WeaponModelYawDegrees = -90f; // arch-ok: 表现参数（源资产枪口沿 +X，转到游戏前向 +Z）
 
 	/// <summary>箭头总长 ÷ 半宽（= ArrowTipRadiusFactor + ArrowBackRadiusFactor）。</summary>
 	private const float ArrowLengthToRadiusFactor = ArrowTipRadiusFactor + ArrowBackRadiusFactor;

@@ -235,6 +235,10 @@ public partial class TrainingRoomScene : Node3D
 	private int _meleeProbeQAttempts;
 	private int _meleeProbeAttackStartFrame;
 
+	/// <summary>--model-probe：等角色/怪物出生后，读回「真实模型视图数 / 武器模型视图数 / 白模回退数」。</summary>
+	private bool _modelProbeRequested;
+	private int _modelProbeFrames;
+
 	/// <summary>自检倒计时（&gt; 0 表示还在等出生落地；0 = 还没排期；&lt; 0 = 已出过报告）。</summary>
 	private int _selfCheckFrames = -1;
 
@@ -308,6 +312,7 @@ public partial class TrainingRoomScene : Node3D
 		_smoothProbeRequested = HasCommandLineFlag("--smooth-probe");
 		_skillProbeRequested = HasCommandLineFlag("--skill-probe");
 		_meleeProbeRequested = HasCommandLineFlag("--melee-probe");
+		_modelProbeRequested = HasCommandLineFlag("--model-probe");
 
 		// 人物：整块交给 CharacterSession（组合根），本场景只负责"造一个会话、每帧推一下"。
 		// 出生点放在房间靠后一侧，给前面的假人留出射线空间。
@@ -1358,6 +1363,53 @@ public partial class TrainingRoomScene : Node3D
 		}
 	}
 
+	/// <summary>--model-probe 预热帧数（等出生/外观套完）。</summary>
+	private const int ModelProbeWarmupFrames = 30; // arch-ok: 探针预热帧数（等出生/外观套完），不是玩法数值
+
+	/// <summary>
+	/// --model-probe：等 <see cref="ModelProbeWarmupFrames"/> 帧让角色/怪物全部出生并套完外观，
+	/// 然后读回 <see cref="CharacterSession.ModelViewCount"/> / WeaponViewCount / ModelFallbackCount。
+	/// <para>判据：真实模型数 ≥ 角色数、武器模型数 &gt; 0、白模回退数 = 0。</para>
+	/// </summary>
+	private void TickModelProbe()
+	{
+		if (_character is null || _world is null)
+		{
+			_modelProbeRequested = false;
+			return;
+		}
+
+		CharacterSession character = _character!;
+		World world = _world!;
+		if (_modelProbeFrames++ < ModelProbeWarmupFrames)
+		{
+			return;
+		}
+
+		int actors = 1; // 玩家
+		Query enemies = world.Query<Team, ActorIdentity, Transform3>();
+		enemies.ForEach<Team, ActorIdentity, Transform3>(
+			(Span<Team> teams, Span<ActorIdentity> identities, Span<Transform3> transforms) =>
+			{
+				for (int i = 0; i < teams.Length; i++)
+				{
+					if (teams[i].Value == TeamId.Enemy)
+					{
+						actors++;
+					}
+				}
+			});
+
+		int models = character.ModelViewCount;
+		int weaponViews = character.WeaponViewCount;
+		int fallback = character.ModelFallbackCount;
+		bool ok = models >= actors && weaponViews > 0 && fallback == 0;
+		GD.Print("[ModelProbe] actors=", actors, " models=", models,
+			" weaponViews=", weaponViews, " fallback=", fallback, " ok=", ok);
+		_modelProbeRequested = false;
+		GetTree().Quit(ok ? 0 : 1);
+	}
+
 	/// <summary>近战探针的贴身距离（米）：玩家站在敌人「后方」多少米处挥击。</summary>
 	private const float MeleeProbeStandoffMeters = 1.5f; // arch-ok: 探针站位（非玩法数值）
 
@@ -1885,6 +1937,11 @@ public partial class TrainingRoomScene : Node3D
 		if (_meleeProbeRequested && _character is not null && !_character.Player.IsNone)
 		{
 			TickMeleeProbe();
+		}
+
+		if (_modelProbeRequested && _character is not null && !_character.Player.IsNone)
+		{
+			TickModelProbe();
 		}
 
 		RefreshDebugPanel();

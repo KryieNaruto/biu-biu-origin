@@ -1,0 +1,122 @@
+using System;
+using System.Collections.Generic;
+
+namespace Game.Data;
+
+/// <summary>一个外观包的运行期纯值描述（只读 Id / ModelPath / Scale）。</summary>
+public readonly struct VisualPackSpec
+{
+	/// <summary>构造一条外观包描述。</summary>
+	public VisualPackSpec(string id, string modelPath, float scale)
+	{
+		Id = id;
+		ModelPath = modelPath ?? string.Empty;
+		Scale = scale;
+	}
+
+	/// <summary>外观包 id（= <c>combat.xlsx / VisualPacks.Id</c>）。</summary>
+	public string Id { get; }
+
+	/// <summary>模型路径；空串 = 白模（有意没有模型）。</summary>
+	public string ModelPath { get; }
+
+	/// <summary>模型缩放。</summary>
+	public float Scale { get; }
+}
+
+/// <summary>
+/// 预设 → 数据 → 模型链里 **combat 侧外观包的唯一读取入口**：<c>combat.xlsx / VisualPacks</c>
+/// 的 Id → 纯值外观描述。
+/// <para>
+/// <b>为什么与 <see cref="CharacterVisualPack"/> 分开</b>：characters 侧的外观包仍由
+/// <see cref="CharacterContentSet"/> 自己解析（它带 VisualSlot / Palette 等表现字段），
+/// 这里只服务怪物/武器/子弹共用的 <c>combat</c> 表 —— 两份 xlsx 各有同名的 <c>VisualPacks</c> Sheet，
+/// 不能混成一个目录（表名作用域 = 工作簿）。
+/// </para>
+/// <para>
+/// 本类零 Godot 依赖，测试工程直接编译它，可在无引擎进程里验证「改表即改外观」。
+/// </para>
+/// </summary>
+public sealed class CombatVisualPackCatalog
+{
+	/// <summary>空目录（未加载 combat 表时的默认值；不是"合法内容"，查询一律返回 false）。</summary>
+	public static CombatVisualPackCatalog Empty { get; } =
+		new(new Dictionary<string, VisualPackSpec>(StringComparer.Ordinal));
+
+	private readonly Dictionary<string, VisualPackSpec> _packs;
+
+	private CombatVisualPackCatalog(Dictionary<string, VisualPackSpec> packs)
+	{
+		_packs = packs;
+	}
+
+	/// <summary>外观包数量。</summary>
+	public int Count => _packs.Count;
+
+	/// <summary>按 id 查外观包；<paramref name="id"/> 为 null/空 或不存在返回 false。</summary>
+	public bool TryGet(string id, out VisualPackSpec spec)
+	{
+		if (string.IsNullOrEmpty(id))
+		{
+			spec = default;
+			return false;
+		}
+		return _packs.TryGetValue(id!, out spec);
+	}
+
+	/// <summary>
+	/// 从 <c>combat.xlsx / VisualPacks</c> 生成物表构建目录。
+	/// <para>缺列、空 Id、重复 Id、非正 Scale 一律抛 <see cref="ContentLoadException"/>（中文 + 表/行/列/实际值）。</para>
+	/// </summary>
+	public static CombatVisualPackCatalog FromSheet(GeneratedContentSheet sheet)
+	{
+		if (sheet is null)
+		{
+			throw new ContentLoadException("combat/VisualPacks 表为 null，无法构建外观包目录。");
+		}
+
+		RequireColumn(sheet, "Id");
+		RequireColumn(sheet, "ModelPath");
+		RequireColumn(sheet, "Scale");
+
+		var packs = new Dictionary<string, VisualPackSpec>(StringComparer.Ordinal);
+		for (int i = 0; i < sheet.Rows.Count; i++)
+		{
+			GeneratedContentRow row = sheet.Rows[i];
+			string where = string.Concat("combat/VisualPacks 第 ", (i + 1).ToString(), " 行");
+
+			string id = row.Text("Id");
+			if (string.IsNullOrWhiteSpace(id))
+			{
+				throw new ContentLoadException(string.Concat(
+					where, " 的列「Id」为空：外观包 id 不能为空。"));
+			}
+			if (packs.ContainsKey(id))
+			{
+				throw new ContentLoadException(string.Concat(
+					where, " 的列「Id」重复：'", id, "'。外观包 id 在表内必须唯一。"));
+			}
+
+			string modelPath = row.Text("ModelPath");
+			float scale = row.Float("Scale", where);
+			if (scale <= 0f)
+			{
+				throw new ContentLoadException(string.Concat(
+					where, " 的列「Scale」必须大于 0，实际值 ", scale.ToString(System.Globalization.CultureInfo.InvariantCulture), "。"));
+			}
+
+			packs.Add(id, new VisualPackSpec(id, modelPath, scale));
+		}
+
+		return new CombatVisualPackCatalog(packs);
+	}
+
+	private static void RequireColumn(GeneratedContentSheet sheet, string column)
+	{
+		if (!sheet.HasColumn(column))
+		{
+			throw new ContentLoadException(string.Concat(
+				"combat/VisualPacks 缺列 '", column, "'：表头里必须有 Id / ModelPath / Scale 三列。"));
+		}
+	}
+}

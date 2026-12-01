@@ -653,6 +653,15 @@ public sealed class CharacterSession : IDisposable
 	/// <summary>视图池里正在租用的槽位总数（诊断：子弹全部到期后应回落到开火前的基线）。</summary>
 	public int ViewInUseCount => _views?.InUseCount ?? -1;
 
+	/// <summary>当前挂真实模型（非白模）的角色视图数（诊断/探针读数）。</summary>
+	public int ModelViewCount => _viewDirector?.ModelViewCount ?? 0;
+
+	/// <summary>当前挂武器模型的角色视图数（诊断/探针读数）。</summary>
+	public int WeaponViewCount => _viewDirector?.WeaponViewCount ?? 0;
+
+	/// <summary>累计回退到白模的次数（模型路径加载失败才会增长）。</summary>
+	public int ModelFallbackCount => _viewDirector?.FallbackCount ?? 0;
+
 	private void Install(World world, SystemPipeline pipeline, WorldHostOptions worldOptions, bool enableCamera)
 	{
 		_pipeline = pipeline;
@@ -866,6 +875,8 @@ public sealed class CharacterSession : IDisposable
 		// 怪物/精英的占位白模用箭头（朝向一眼可辨）；人物仍走自己的外观包注册、不受影响。
 		// 注册键 = 定义槽位号，与装配系统写入 ViewAppearance.VisualSlotIndex 的值同源。
 		RegisterEnemyPlaceholderStyles();
+		// 武器外观：键 = 武器契约槽位号，与 WeaponState.ContractSlot 同源。
+		RegisterWeaponStyles();
 
 		_viewQuery = world.Query<Transform3, View>();
 		_appearanceQuery = world.Query<View, ViewAppearance>();
@@ -1686,11 +1697,11 @@ public sealed class CharacterSession : IDisposable
 	}
 
 	/// <summary>
-	/// 给「怪物 / 精英」注册箭头占位白模（人物不受影响，仍走自己的外观包注册）。
+	/// 给「怪物 / 精英」注册外观：怪物优先用 combat 外观包，没有模型才回退箭头白模。
 	/// <para>
 	/// 注册键 = <see cref="ActorDefinitionRegistry"/> 的槽位号，与装配系统写入
-	/// <c>ViewAppearance.VisualSlotIndex</c> 的值同源；没有注册的外观槽位会回退到默认形状，
-	/// 这里把敌方角色提前占好位，使灰盒里所有怪物一眼可辨朝向。
+	/// <c>ViewAppearance.VisualSlotIndex</c> 的值同源；没有外观包或包里没 <c>ModelPath</c> 时
+	/// 回退箭头白模，使灰盒里所有怪物一眼可辨朝向。
 	/// </para>
 	/// </summary>
 	private void RegisterEnemyPlaceholderStyles()
@@ -1708,8 +1719,65 @@ public sealed class CharacterSession : IDisposable
 			}
 			if (definition.Kind == ActorKind.Monster || definition.Kind == ActorKind.Elite)
 			{
-				_viewDirector.Register(slot, ActorViewStyle.Default(ActorBodyShape.Arrow));
+				_viewDirector.Register(slot, BuildCombatViewStyle(slot, definition.Id));
 			}
+		}
+	}
+
+	/// <summary>
+	/// 按「定义 id → combat Objects 行 → VisualPack → ModelPath/Scale」造怪物外观；
+	/// 没有外观包或包里没模型时回退箭头白模（朝向一眼可辨）。
+	/// </summary>
+	private ActorViewStyle BuildCombatViewStyle(int visualSlot, string definitionId)
+	{
+		int objectSlot = _combatContent.Index.ObjectSlotOf(definitionId);
+		if (objectSlot != ContentIndex.NoneSlot)
+		{
+			ObjectArchetype? archetype = _combatContent.Index.GetObject(objectSlot);
+			string packId = archetype?.VisualPackId ?? string.Empty;
+			if (!string.IsNullOrEmpty(packId)
+				&& _content.CombatVisualPacks.TryGet(packId, out VisualPackSpec spec)
+				&& !string.IsNullOrEmpty(spec.ModelPath))
+			{
+				return new ActorViewStyle(
+					visualSlot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow,
+					0f, 0f, default, false, 1f);
+			}
+		}
+		return new ActorViewStyle(
+			visualSlot, null, 1f, ActorBodyShape.Arrow, 0f, 0f, default, false, 1f);
+	}
+
+	/// <summary>给每把武器注册外观：键 = 武器契约槽位号（与 <c>WeaponState.ContractSlot</c> 同源）。</summary>
+	private void RegisterWeaponStyles()
+	{
+		if (_viewDirector is null)
+		{
+			return;
+		}
+		ContentIndex index = _combatContent.Index;
+		for (int slot = 0; slot < index.WeaponCount; slot++)
+		{
+			WeaponContract? weapon = index.GetWeapon(slot);
+			if (weapon is null)
+			{
+				continue;
+			}
+			int objectSlot = index.ObjectSlotOf(weapon.DefId);
+			if (objectSlot == ContentIndex.NoneSlot)
+			{
+				continue;
+			}
+			ObjectArchetype? archetype = index.GetObject(objectSlot);
+			string packId = archetype?.VisualPackId ?? string.Empty;
+			if (string.IsNullOrEmpty(packId)
+				|| !_content.CombatVisualPacks.TryGet(packId, out VisualPackSpec spec)
+				|| string.IsNullOrEmpty(spec.ModelPath))
+			{
+				continue;
+			}
+			_viewDirector.RegisterWeaponStyle(slot, new ActorViewStyle(
+				slot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow, 0f, 0f, default, false, 1f));
 		}
 	}
 
