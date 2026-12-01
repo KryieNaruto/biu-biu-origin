@@ -109,6 +109,59 @@ public sealed class TileRule
 	}
 }
 
+/// <summary>
+/// 一条**物件视觉规则**：什么样的地牢物件（分类 + 子类型 + 房型）用哪一组白盒外观。
+/// <para>
+/// 与 <see cref="TileRule"/> 同形、同由 <c>tile_catalog.json</c> 的 <c>propRules</c> 解析；
+/// 它只用决定**颜色/高度/下沉**，物件的逻辑（挡路、可破坏、可拾取）由 ECS 组件决定，不在这里。
+/// </para>
+/// </summary>
+public sealed class PropRule
+{
+	/// <summary>适用的物件分类。</summary>
+	public DungeonPropKind Kind { get; init; } = DungeonPropKind.None;
+
+	/// <summary>适用子类型；<b>-1 = 任意 variant</b>。</summary>
+	public int Variant { get; init; } = -1;
+
+	/// <summary>适用房型；<b>空数组 = 全部房型</b>（含走廊 -1 槽位）。</summary>
+	public RoomCategory[] RoomCategories { get; init; } = Array.Empty<RoomCategory>();
+
+	/// <summary>多条规则同时命中时的规则级权重。</summary>
+	public int Weight { get; init; } = 1;
+
+	/// <summary>可选模型组（≥1）。复用 <see cref="TileModelEntry"/>（color/height/sunken/weight/scale/path）。</summary>
+	public TileModelEntry[] Models { get; init; } = Array.Empty<TileModelEntry>();
+
+	/// <summary>该规则是否对给定分类/子类型/房型适用。</summary>
+	/// <param name="kind">物件分类。</param>
+	/// <param name="variant">物件子类型。</param>
+	/// <param name="category">所属房型（走廊/无主格传 <see cref="RoomCategory.Undecided"/>）。</param>
+	public bool Matches(DungeonPropKind kind, int variant, RoomCategory category)
+	{
+		if (Kind != kind)
+		{
+			return false;
+		}
+		if (Variant >= 0 && Variant != variant)
+		{
+			return false;
+		}
+		if (RoomCategories.Length == 0)
+		{
+			return true;
+		}
+		for (int i = 0; i < RoomCategories.Length; i++)
+		{
+			if (RoomCategories[i] == category)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
 /// <summary>铺砖的随机朝向方式。</summary>
 public enum TileRotationMode : byte
 {
@@ -150,6 +203,11 @@ public sealed class TileCatalog
 
 	/// <summary>全部规则。</summary>
 	public IReadOnlyList<TileRule> Rules { get; init; } = Array.Empty<TileRule>();
+
+	/// <summary>
+	/// 全部物件视觉规则（可选；缺省为空 = 物件走 <see cref="PropStyleDefaults"/> 兜底）。
+	/// </summary>
+	public IReadOnlyList<PropRule> PropRules { get; init; } = Array.Empty<PropRule>();
 
 	/// <summary>装载期告警（未知枚举名、负权重等）；空 = 表干净。</summary>
 	public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
@@ -256,6 +314,75 @@ public static class TileStyleDefaults
 		{
 			case DungeonCellKind.Corridor:
 			case DungeonCellKind.Floor:
+				return true;
+			default:
+				return false;
+		}
+	}
+}
+
+/// <summary>
+/// 物件样式（颜色 / 高度 / 下沉）在「表里没填」时的**唯一兜底口径**。
+/// <para>
+/// 与 <see cref="TileStyleDefaults"/> 同形：视图层画物件白盒时，若 <see cref="TileModelEntry.Path"/> 为空
+/// 就用这里的颜色与尺寸；策划在 <c>tile_catalog.json</c> 的 <c>propRules</c> 里写
+/// <c>color</c>/<c>height</c>/<c>sunken</c> 即可覆盖。默认值与 2D 地图配色一致。
+/// </para>
+/// </summary>
+public static class PropStyleDefaults
+{
+	/// <summary>该物件分类的白盒颜色（0xRRGGBBAA）。</summary>
+	/// <param name="kind">物件分类。</param>
+	/// <returns>颜色；未知 / 未指定分类退回通用灰。</returns>
+	public static uint RgbaFor(DungeonPropKind kind)
+	{
+		switch (kind)
+		{
+			case DungeonPropKind.Building:
+				return 0x9E6B42FFu; // arch-ok: 白盒占位配色（物件样式兜底），非玩法数值
+			case DungeonPropKind.Reward:
+				return 0xFFD129FFu; // arch-ok: 白盒占位配色（物件样式兜底），非玩法数值
+			case DungeonPropKind.Breakable:
+				return 0x85BD6BFFu; // arch-ok: 白盒占位配色（物件样式兜底），非玩法数值
+			case DungeonPropKind.Solid:
+				return 0x5C6170FFu; // arch-ok: 白盒占位配色（物件样式兜底），非玩法数值
+			case DungeonPropKind.Trap:
+				return 0xF25238FFu; // arch-ok: 白盒占位配色（物件样式兜底），非玩法数值
+			default:
+				return 0x808080FFu; // arch-ok: 白盒占位配色（物件样式兜底），非玩法数值
+		}
+	}
+
+	/// <summary>该物件分类的白盒高度（相对格边长的比例）。</summary>
+	/// <param name="kind">物件分类。</param>
+	/// <returns>高度比例；未知 / 未指定分类退回中等高度。</returns>
+	public static float HeightRatioFor(DungeonPropKind kind)
+	{
+		switch (kind)
+		{
+			case DungeonPropKind.Building:
+				return 0.9f; // arch-ok: 白盒占位尺寸（物件样式兜底），非玩法数值
+			case DungeonPropKind.Reward:
+				return 0.3f; // arch-ok: 白盒占位尺寸（物件样式兜底），非玩法数值
+			case DungeonPropKind.Breakable:
+				return 0.5f; // arch-ok: 白盒占位尺寸（物件样式兜底），非玩法数值
+			case DungeonPropKind.Solid:
+				return 0.55f; // arch-ok: 白盒占位尺寸（物件样式兜底），非玩法数值
+			case DungeonPropKind.Trap:
+				return 0.04f; // arch-ok: 白盒占位尺寸（物件样式兜底），非玩法数值
+			default:
+				return 0.4f; // arch-ok: 白盒占位尺寸（物件样式兜底），非玩法数值
+		}
+	}
+
+	/// <summary>该物件分类的白盒是否下沉（顶面贴地 vs 底面贴地）。</summary>
+	/// <param name="kind">物件分类。</param>
+	/// <returns>true = 压在地下；未知 / 未指定分类按立在地上处理。</returns>
+	public static bool SunkenFor(DungeonPropKind kind)
+	{
+		switch (kind)
+		{
+			case DungeonPropKind.Trap:
 				return true;
 			default:
 				return false;

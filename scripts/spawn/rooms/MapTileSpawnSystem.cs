@@ -47,6 +47,12 @@ public sealed class MapTileSpawnSystem : SystemBase
 	/// </summary>
 	private Entity[] _cellEntities = Array.Empty<Entity>();
 
+	/// <summary>
+	/// 每格被几个物件占用（下标同 <see cref="_cellEntities"/>；0 = 无物件）。
+	/// <para>用计数而不是 bool：多个物件/多个 footprint 可能压同一格，移除一个不能把整格解锁。</para>
+	/// </summary>
+	private byte[] _propBlockers = Array.Empty<byte>();
+
 	/// <summary>索引的宽（= 最近一次装载地图的 <see cref="DungeonMap.Width"/>）。</summary>
 	private int _width;
 
@@ -194,6 +200,70 @@ public sealed class MapTileSpawnSystem : SystemBase
 		{
 			_cellEntities[i] = Entity.None;
 		}
+
+		// 物件占格索引与格子索引同尺寸重建，并整体清零：换图后旧物件的占位不能残留。
+		if (_propBlockers.Length != count)
+		{
+			_propBlockers = new byte[count];
+		}
+
+		for (int i = 0; i < _propBlockers.Length; i++)
+		{
+			_propBlockers[i] = 0;
+		}
+	}
+
+	/// <summary>清空全部物件占格标记（换图前由 <c>MapPropSpawnSystem</c> 调用）。</summary>
+	public void ClearPropBlockers()
+	{
+		for (int i = 0; i < _propBlockers.Length; i++)
+		{
+			_propBlockers[i] = 0;
+		}
+	}
+
+	/// <summary>标记某格被一个物件占用（越界忽略；<see cref="byte"/> 饱和加）。</summary>
+	/// <param name="x">地图列。</param>
+	/// <param name="z">地图行。</param>
+	public void AddPropBlocker(int x, int z)
+	{
+		if (x < 0 || z < 0 || x >= _width || z >= _height)
+		{
+			return;
+		}
+		int i = (z * _width) + x;
+		if (_propBlockers[i] < byte.MaxValue)
+		{
+			_propBlockers[i]++;
+		}
+	}
+
+	/// <summary>解除某格的一个物件占用（越界忽略；计数 &gt; 0 才减）。</summary>
+	/// <param name="x">地图列。</param>
+	/// <param name="z">地图行。</param>
+	public void RemovePropBlocker(int x, int z)
+	{
+		if (x < 0 || z < 0 || x >= _width || z >= _height)
+		{
+			return;
+		}
+		int i = (z * _width) + x;
+		if (_propBlockers[i] > 0)
+		{
+			_propBlockers[i]--;
+		}
+	}
+
+	/// <summary>该格是否被物件占用（越界一律 false）。</summary>
+	/// <param name="x">地图列。</param>
+	/// <param name="z">地图行。</param>
+	public bool IsPropBlocked(int x, int z)
+	{
+		if (x < 0 || z < 0 || x >= _width || z >= _height)
+		{
+			return false;
+		}
+		return _propBlockers[(z * _width) + x] > 0;
 	}
 
 	/// <summary>该格是否需要 3D 方块：墙只画贴着房间的那一圈，深处填充墙留给黑色虚空。</summary>
@@ -310,15 +380,7 @@ public sealed class MapTileSpawnSystem : SystemBase
 	/// <summary>
 	/// 房间槽位 → 房型；槽位越界或没有布局时返回 <see cref="RoomCategory.Undecided"/>。
 	/// </summary>
-	private RoomCategory CategoryOf(int roomSlot)
-	{
-		RoomPlan[]? rooms = _map.Layout.Rooms;
-		if (rooms is null || roomSlot < 0 || roomSlot >= rooms.Length)
-		{
-			return RoomCategory.Undecided;
-		}
-		return rooms[roomSlot].Category;
-	}
+	private RoomCategory CategoryOf(int roomSlot) => _map.CategoryOf(roomSlot);
 
 	/// <summary>
 	/// 与平台无关的纯整数混合：同一 <paramref name="seed"/>/<paramref name="x"/>/<paramref name="z"/>
@@ -373,7 +435,7 @@ public sealed class MapTileSpawnSystem : SystemBase
 	/// <param name="z">地图行。</param>
 	/// <returns>可通行返回 true；否则 false。</returns>
 	public bool IsWalkable(int x, int z)
-		=> TryGetCellKind(x, z, out DungeonCellKind kind) && MapCells.IsWalkable(kind);
+		=> TryGetCellKind(x, z, out DungeonCellKind kind) && MapCells.IsWalkable(kind) && !IsPropBlocked(x, z);
 
 	/// <summary>
 	/// 从 <paramref name="x"/>/<paramref name="z"/> 出发，按<b>切比雪夫半径</b>逐环找第一个可走格。

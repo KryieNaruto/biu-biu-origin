@@ -88,11 +88,28 @@ public static class TileCatalogParser
 				warnings.Add("tile_catalog 缺少 rules 数组。");
 			}
 
+			// 物件视觉规则（可选）：缺省不告警，物件走 PropStyleDefaults 兜底。
+			var propRules = new List<PropRule>();
+			if (root.TryGetProperty("propRules", out JsonElement propRulesElement) && propRulesElement.ValueKind == JsonValueKind.Array)
+			{
+				int propIndex = 0;
+				foreach (JsonElement item in propRulesElement.EnumerateArray())
+				{
+					PropRule? propRule = ParsePropRule(item, propIndex, warnings);
+					if (propRule is not null)
+					{
+						propRules.Add(propRule);
+					}
+					propIndex++;
+				}
+			}
+
 			return new TileCatalog
 			{
 				MetersPerCell = metersPerCell,
 				HumanHeightMeters = humanHeight,
 				Rules = rules,
+				PropRules = propRules,
 				Warnings = warnings,
 			};
 		}
@@ -145,28 +162,15 @@ public static class TileCatalogParser
 			return null;
 		}
 
-		RoomCategory[] categories = ParseCategories(item, index, warnings);
+		RoomCategory[] categories = ParseCategories(item, "rules["
+			+ index.ToString(CultureInfo.InvariantCulture) + "]", warnings);
 
-		var models = new List<TileModelEntry>();
-		if (item.TryGetProperty("models", out JsonElement modelsElement) && modelsElement.ValueKind == JsonValueKind.Array)
-		{
-			foreach (JsonElement m in modelsElement.EnumerateArray())
-			{
-				if (m.ValueKind == JsonValueKind.Object)
-				{
-					models.Add(new TileModelEntry
-					{
-						Path = ReadString(m, "path", string.Empty),
-						Weight = ReadInt(m, "weight", 1),
-						Scale = ReadFloat(m, "scale", 1f),
-						ColorRgba = ParseColor(m, kind, index, warnings),
-						HeightRatio = ReadFloat(m, "height", TileStyleDefaults.HeightRatioFor(kind)),
-						Sunken = ReadBool(m, "sunken", TileStyleDefaults.SunkenFor(kind)),
-					});
-				}
-			}
-		}
-		if (models.Count == 0)
+		TileModelEntry[] models = ParseModels(item, index, warnings, "rules["
+			+ index.ToString(CultureInfo.InvariantCulture) + "]",
+			TileStyleDefaults.RgbaFor(kind),
+			TileStyleDefaults.HeightRatioFor(kind),
+			TileStyleDefaults.SunkenFor(kind));
+		if (models.Length == 0)
 		{
 			warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
 				+ "]（" + kindName + "）没有 models，已跳过。");
@@ -186,14 +190,53 @@ public static class TileCatalogParser
 			CellKind = kind,
 			RoomCategories = categories,
 			Weight = ReadInt(item, "weight", 1),
-			Models = models.ToArray(),
+			Models = models,
 			ScaleMin = scaleMin,
 			ScaleMax = scaleMax,
 			Rotation = ParseRotation(ReadString(item, "rotationY", "free"), index, warnings),
 		};
 	}
 
-	private static RoomCategory[] ParseCategories(JsonElement item, int index, List<string> warnings)
+	private static PropRule? ParsePropRule(JsonElement item, int index, List<string> warnings)
+	{
+		string ownerLabel = "propRules[" + index.ToString(CultureInfo.InvariantCulture) + "]";
+		if (item.ValueKind != JsonValueKind.Object)
+		{
+			warnings.Add(ownerLabel + " 不是对象，已跳过。");
+			return null;
+		}
+
+		string kindName = ReadString(item, "propKind", string.Empty);
+		if (!Enum.TryParse(kindName, ignoreCase: true, out DungeonPropKind kind))
+		{
+			warnings.Add(ownerLabel + " 未知 propKind=\"" + kindName + "\"（可用："
+				+ string.Join("/", Enum.GetNames(typeof(DungeonPropKind))) + "），已跳过。");
+			return null;
+		}
+
+		RoomCategory[] categories = ParseCategories(item, ownerLabel, warnings);
+
+		TileModelEntry[] models = ParseModels(item, index, warnings, ownerLabel,
+			PropStyleDefaults.RgbaFor(kind),
+			PropStyleDefaults.HeightRatioFor(kind),
+			PropStyleDefaults.SunkenFor(kind));
+		if (models.Length == 0)
+		{
+			warnings.Add(ownerLabel + "（" + kindName + "）没有 models，已跳过。");
+			return null;
+		}
+
+		return new PropRule
+		{
+			Kind = kind,
+			Variant = ReadInt(item, "variant", -1),
+			RoomCategories = categories,
+			Weight = ReadInt(item, "weight", 1),
+			Models = models,
+		};
+	}
+
+	private static RoomCategory[] ParseCategories(JsonElement item, string ownerLabel, List<string> warnings)
 	{
 		if (!item.TryGetProperty("roomCategories", out JsonElement arr) || arr.ValueKind != JsonValueKind.Array)
 		{
@@ -210,11 +253,45 @@ public static class TileCatalogParser
 			}
 			else
 			{
-				warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
-					+ "] 未知房型 \"" + name + "\"，已忽略该项。");
+				warnings.Add(ownerLabel + " 未知房型 \"" + name + "\"，已忽略该项。");
 			}
 		}
 		return list.ToArray();
+	}
+
+	/// <summary>
+	/// 解析一个 <c>models</c> 数组，缺省 / 空数组都返回空数组（由调用方决定是否跳过）。
+	/// <para>颜色 / 高度 / 下沉缺省时按调用方传入的兜底值补齐（地块走 TileStyleDefaults，物件走 PropStyleDefaults）。</para>
+	/// </summary>
+	private static TileModelEntry[] ParseModels(
+		JsonElement item,
+		int index,
+		List<string> warnings,
+		string ownerLabel,
+		uint fallbackColor,
+		float fallbackHeight,
+		bool fallbackSunken)
+	{
+		var models = new List<TileModelEntry>();
+		if (item.TryGetProperty("models", out JsonElement modelsElement) && modelsElement.ValueKind == JsonValueKind.Array)
+		{
+			foreach (JsonElement m in modelsElement.EnumerateArray())
+			{
+				if (m.ValueKind == JsonValueKind.Object)
+				{
+					models.Add(new TileModelEntry
+					{
+						Path = ReadString(m, "path", string.Empty),
+						Weight = ReadInt(m, "weight", 1),
+						Scale = ReadFloat(m, "scale", 1f),
+						ColorRgba = ParseColor(m, fallbackColor, ownerLabel, warnings),
+						HeightRatio = ReadFloat(m, "height", fallbackHeight),
+						Sunken = ReadBool(m, "sunken", fallbackSunken),
+					});
+				}
+			}
+		}
+		return models.ToArray();
 	}
 
 	private static TileRotationMode ParseRotation(string text, int index, List<string> warnings)
@@ -248,12 +325,11 @@ public static class TileCatalogParser
 	}
 
 	/// <summary>
-	/// 读一个模型条目的白盒颜色；没写或写坏都退回按类型的默认色，**绝不抛异常**。
+	/// 读一个模型条目的白盒颜色；没写或写坏都退回调用方给的兜底色，**绝不抛异常**。
 	/// <para>接受 <c>#RRGGBB</c> / <c>#RRGGBBAA</c> / 不带 <c>#</c> 三种写法；6 位时 alpha 补 FF。</para>
 	/// </summary>
-	private static uint ParseColor(JsonElement model, DungeonCellKind kind, int index, List<string> warnings)
+	private static uint ParseColor(JsonElement model, uint fallback, string ownerLabel, List<string> warnings)
 	{
-		uint fallback = TileStyleDefaults.RgbaFor(kind);
 		if (!model.TryGetProperty("color", out JsonElement element) || element.ValueKind == JsonValueKind.Null)
 		{
 			return fallback;
@@ -271,8 +347,7 @@ public static class TileCatalogParser
 			return rgba;
 		}
 
-		warnings.Add("rules[" + index.ToString(CultureInfo.InvariantCulture)
-			+ "]（" + kind + "）color=\"" + raw + "\" 不是合法十六进制颜色，已用按类型的默认色。");
+		warnings.Add(ownerLabel + " color=\"" + raw + "\" 不是合法十六进制颜色，已用默认色。");
 		return fallback;
 	}
 

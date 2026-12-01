@@ -257,6 +257,21 @@ public readonly struct DungeonMap
 	/// <param name="z">行。</param>
 	public int RoomAt(int x, int z) => Contains(x, z) ? RoomSalt[Index(x, z)] : -1;
 
+	/// <summary>
+	/// 房间槽位 → 房型；房间表为空、槽位越界时返回 <see cref="RoomCategory.Undecided"/>。
+	/// <para>给 tile / prop 两个系统共用的唯一房型查询，避免各自复制一份越界判定。</para>
+	/// </summary>
+	/// <param name="roomSlot">房间槽位（<see cref="RoomAt"/> 的返回值）。</param>
+	public RoomCategory CategoryOf(int roomSlot)
+	{
+		RoomPlan[]? rooms = Layout.Rooms;
+		if (rooms is null || roomSlot < 0 || roomSlot >= rooms.Length)
+		{
+			return RoomCategory.Undecided;
+		}
+		return rooms[roomSlot].Category;
+	}
+
 	/// <summary>越界安全取该格所属房间（无房间返回 default）。</summary>
 	/// <param name="x">列。</param>
 	/// <param name="z">行。</param>

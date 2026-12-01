@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
 
-  "_comment": "3D 铺砖表。策划改这个文件即可换风格，改完重启（或在游戏里等 1 帧热重载）。改法见 docs/architecture/ROOM_3D_TILES.md",
+  "_comment": "3D 铺砖表。策划改这个文件即可换风格，改完重启（或在游戏里等 1 帧热重载）。改法见 docs/architecture/ROOM_3D_TILES.md。rules 决定地块视觉；propRules 决定物件白盒视觉（颜色/高度/下沉），物件的逻辑（挡路/可破坏/可拾取/触发）由 ECS 组件决定，不在这张表里。",
 
-  "_styleDoc": "每个 model 的 color/height/sunken 决定白盒立方体长什么样：color 为 0xRRGGBB 或 0xRRGGBBAA 十六进制色（# 可省）；height 是相对格边长的比例（0.06 面板 / 0.55 高墙）；sunken=true 表示方块顶面贴 y=0（地面/走廊压在地下），false 表示底面贴 y=0（墙/门立在地上）。缺省时按 cellKind 走 TileStyleDefaults 兜底。",
+  "_styleDoc": "每个 model 的 color/height/sunken 决定白盒立方体长什么样：color 为 0xRRGGBB 或 0xRRGGBBAA 十六进制色（# 可省）；height 是相对格边长的比例（0.06 面板 / 0.55 高墙）；sunken=true 表示方块顶面贴 y=0（地面/走廊压在地下），false 表示底面贴 y=0（墙/门立在地上）。缺省时按 cellKind 走 TileStyleDefaults 兜底。propRules 复用同一套 model 字段，缺省时按 propKind 走 PropStyleDefaults 兜底。",
 
   "_scaleDoc": "尺度基数。归一化的是【人物模型】，场景是参照系：actorScale = humanHeightMeters / 模型原始高度。cellPerHuman = metersPerCell / humanHeightMeters，常用区间 2.0~3.5。",
   "_scaleDocMeters": "metersPerCell 设为 6.0，与 3D 场景的 DungeonOptions.TileSizeMetersDefault=6f 对齐，避免运行时按两套格边长铺砖。",
@@ -86,5 +86,15 @@
       "scaleRange": [1.0, 1.0],
       "rotationY": "step90"
     }
+  ],
+
+  "_propStyleDoc": "propRules 决定物件白盒视觉：propKind 对应 DungeonPropKind（Building/Reward/Breakable/Solid/Trap），variant=-1 表示任意子类型，roomCategories 为空表示全部房型。逻辑（挡路/可破坏/可拾取/触发）由 ECS 组件决定，这里只决定颜色/高度/下沉。",
+  "propRules": [
+    { "_comment": "建筑：多格占地，高方块", "propKind": "Building", "variant": -1, "roomCategories": [], "weight": 1,
+      "models": [ { "path": "", "weight": 1, "scale": 1.0, "color": "#9E6B42", "height": 0.9, "sunken": false } ] },
+    { "propKind": "Reward",   "models": [ { "color": "#FFD129", "height": 0.3,  "sunken": false } ] },
+    { "propKind": "Breakable","models": [ { "color": "#85BD6B", "height": 0.5,  "sunken": false } ] },
+    { "propKind": "Solid",    "models": [ { "color": "#5C6170", "height": 0.55, "sunken": false } ] },
+    { "propKind": "Trap",     "models": [ { "color": "#F25238", "height": 0.04, "sunken": true  } ] }
   ]
 }

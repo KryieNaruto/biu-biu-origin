@@ -2645,6 +2645,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 |---|---|---|---|
 | 2026-12-01 | v87 | **T62 全仓 C# 缩进统一 Tab** | 用户问「为什么总是空格→tab？是我用 Godot 打开脚本导致的吗」。确认根因：Godot 编辑器 `text_editor/behavior/indent/type = 0`（Tabs）+ `text_editor/behavior/files/convert_indent_on_save = true`，在 Godot 内置编辑器里保存任何 `.cs` 都会把整文件缩进重排成 tab；`project.godot` 的行重排也证明工程被 Godot 保存过。Windows 检出里已有两条同因 stash。按用户决定统一为 Tab：① `.editorconfig` 新增 `[*.cs] indent_style = tab / indent_size = 4 / tab_width = 4`（原文件只有 `charset = utf-8`）；② 用「只改行首缩进」的脚本把 295/298 个 `.cs` 的每组行首 4 空格换成 tab，多行 verbatim/raw 字符串内部逐行断言未动（298 中 1 个已是 tab、2 个无缩进）；③ `git diff -w` 为空、脚本二次运行 0 改动。**验证**：build 0/0、test **668/668**、守卫 `errors=0`。**约定**：C# 缩进 = Tab（宽 4），Godot 的 `convert_indent_on_save` 保持开启也不会再产生漂移。 | `.editorconfig`、`AGENTS.md`、`scripts/**/*.cs`、`tests/**/*.cs`、`tools/**/*.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v86 | **T39 统一攻击三段时序（前摇/判定/后摇，远程+近战）+ 近战弧** | 用户裁定「不单单是 T39，所有攻击都纳入这个框架，只调前后摇」。① 数据：`combat.xlsx/Weapons` 新增 `WindupTime/ActiveTime/RecoveryTime`（秒，规则值），8 把武器全部有值；生成器/内置镜像/校验器/`WeaponContract` 五处同步，校验 **6695 项** exit 0，新增 `Delivery=Melee ⇒ ActiveTime>0`。② 运行期：`WeaponState` 新增 `AttackPhase + PhaseRemaining/PhaseDuration/ActiveDirection/MeleeHitDone`；`WeaponTriggerSystem` 改为「先推进、后起手」的三段状态机，零时长塌缩保证旧节奏逐帧不变；冷却仍从起手帧计。③ 近战：新增 `MeleeArcSystem`（FixedUpdate，排在 `DamageResolutionSystem` 之前），消费 `SkillState.MeleeCastPending`（跨帧持久，避免高刷下施放帧与固定步不同帧丢挥击）做扇形判定，命中统一写 `HitBuffer → DamageResolutionSystem`；`SkillCastSystem` 每帧重置 `CastThisFrame` 并在近战施放时置 pending。④ 注册进 `CombatPipelinePlan` 与 `CharacterSession`。**验证**：build 0/0、test **681/681**（新增 13 例）、守卫 errors=0。**如实登记**：时间轴按渲染帧推进；只有 `PrimaryAttack` 槽走该时间轴；近战扇形命中所有敌对目标。 | `data/excel/combat.xlsx`、`tools/data_pipeline/{gen_combat_xlsx,validate_content_xlsx}.py`、`scripts/data/Content/{CombatContentTableData,ContentBinder}.cs`、`scripts/core/Content/WeaponContract.cs`、`scripts/combat/{CombatComponents,WeaponValues,MeleeArcSystem,CombatPipelinePlan}.cs`、`scripts/skill/{WeaponTriggerSystem,SkillCastSystem}.cs`、`scripts/actor/ActorComponents.cs`、`scripts/host/CharacterSession.cs`、`tests/Combat/{AttackTimelineTests,MeleeArcTests}.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
+| 2026-12-01 | v86 | **T63：场景物件实体化（预设只决定视觉，逻辑由组件决定）** | 用户问「当前的物件是否已经抽象出了组件？即放进去就带逻辑，预设只是视觉表现」。**修前答案是没有**：`DungeonProp` 只是 `DungeonMap.Props` 里的数据，3D 不建实体、`TileCollisionSystem` 看不见它。本轮补齐：① `MapPropSpawnSystem` 把每条物件摊成 `<MapProp, Transform3, PropStyle>`；② 逻辑由组件存在性决定——建筑/实心/可破坏挂 `PropBlocking` 并写入 `MapTileSpawnSystem` 的占格叠加层（`IsWalkable` 直接生效），可破坏额外挂 `Health/Hurtbox/Team(Destructible)/DeathState/IncomingDamage` 复用现有伤害链路，奖励/陷阱只挂 `PropPickup`/`PropTrap`；③ `PropReclaimSystem` 回收死亡物件并解除占格（顺序必须在摊装之前，避免二次解除）；④ `tile_catalog.json` 新增 `propRules`（复用 model 的 color/height/sunken），只决定外观；⑤ `PropBatchView` 按样式合批，多格建筑用每实例缩放；同步时同时比对地图版本与存活数量。**实测**：headless `props=45 propView=45 propBlocked=90`；build 0/0、test **694/694**（新增 26 例）、守卫 `errors=0`。**边界**：可破坏本轮一击即碎（耐久待 Excel Props 表）；拾取/陷阱只有标记，逻辑下一轮。 | `scripts/spawn/rooms/PropComponents.cs`（新建）、`scripts/spawn/rooms/MapPropSpawnSystem.cs`（新建）、`scripts/spawn/rooms/PropReclaimSystem.cs`（新建）、`scripts/spawn/rooms/MapTileSpawnSystem.cs`、`scripts/spawn/rooms/TileCatalog.cs`、`scripts/spawn/rooms/TileCatalogParser.cs`、`scripts/spawn/rooms/DungeonMap.cs`、`scripts/core/TeamId.cs`、`scripts/host/PropBatchView.cs`（新建）、`scripts/host/DungeonGameScene.cs`、`config/tile_catalog.json`、`tests/Rooms/PropCatalogTests.cs`（新建）、`tests/Rooms/MapPropSpawnSystemTests.cs`（新建）、`docs/architecture/ARCHITECTURE.md`、`docs/architecture/ECS.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v85 | **T60 子弹销毁视觉：表现层回收挂点 + 占位效果** | 子弹射程/寿命耗尽销毁时，在销毁点播一次 0.15s 缩小小球（占位）。挂点全在宿主表现层：① `VisualBridge` 在租出视图时查 `World.TryGet<ProjectileMotion>`，把「是不是子弹」记进 `ViewRegistry` 槽位（回收时实体行已删，无法再查）；② `ViewRegistry.ReapDead` 归还槽位前，若是子弹则以最后一步权威位置回调 `onProjectileDespawn`；③ 新增 `ProjectileDespawnFx`（预分配 `MeshInstance3D` 池，共享单位球/材质，只做缩放+隐藏，稳态零分配），由 `CharacterSession` 创建并传入 `Play`。**战斗层零改动**（规则 7）；换视觉 = 改 `GameViewOptions` 四个 Export 或重写 `ProjectileDespawnFx.Play` 一个方法。**验证**：build 0/0、test **665/665**、守卫 errors=0；`GreyboxArena.tscn --ghost-probe` → `liveProjectiles=0 ghostViews=0 despawnFx=6 spawnFrameOffset=0.0000 ok=True`。**边界**：子弹「命中即销毁」未实现，销毁点总在弹道末端；`DungeonDebugScene` 自建视图池未传 world，不播该特效。详见 §39.6。 | `scripts/host/view/ProjectileDespawnFx.cs`（新建）、`scripts/host/GameViewOptions.cs`、`scripts/host/ViewRegistry.cs`、`scripts/host/bridge/VisualBridge.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v85 | **T61：3D 铺砖对齐 2D 地图（只画墙圈 + 房型配色 + 删除 DungeonWorld）** | 用户反馈两处视觉错误：① 2D 只在房间外围画一圈墙、画布深处是黑虚空，3D 却把所有 Wall 都铺成方块；② 2D 地面按房型使用 `DungeonRoomStyleSet.FloorColor`（带棋盘格明暗），3D 地面却是 `tile_catalog.json` 的灰色桩。本轮把口径统一到 2D：① 新增 `DungeonMap.IsWallRing` 作为墙圈唯一判据，2D 视图删除私有副本、3D `MapTileSpawnSystem.ShouldRender` 对填充墙不下发 `TileStyle`（实体仍生成，碰撞/寻路不受影响）；② 新增 `TilePalette`（房型色 + 棋盘格 0.92 + 障碍压暗 0.65）作为 2D/3D 共用的唯一取色口径，宿主用 `RoomStyleTilePalette : ITilePalette` 把颜色注入 spawn 层（spawn 保持零 Godot）；③ 新增 `StyledCount` 作为视图对账指标（`SpawnedCount` 含不渲染的填充墙）；④ 删除平行入口 `DungeonWorldScene.cs` / `DungeonWorld.tscn`，`DungeonGame` 成为唯一 3D 入口，底色改纯黑与 2D 虚空一致。**实测**：headless `cells=11110 styled=7563 viewCells=7563 buckets=13`；2D 自检 `walls=4839 wallRing=835`；build 0/0、test **668/668**、守卫 `errors=0`。**边界**：`tile_catalog.json` 的 `color` 仅在无调色板注入时兜底，正式场景颜色不看它；`height`/`sunken` 仍由预设决定。 | `scripts/spawn/rooms/ITilePalette.cs`（新建）、`scripts/spawn/rooms/DungeonMap.cs`、`scripts/spawn/rooms/MapTileSpawnSystem.cs`、`scripts/host/TilePalette.cs`（新建）、`scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/spawn/rooms/DungeonGenerationPreset.cs`、`scripts/host/DungeonWorldScene.cs`（删除）、`scenes/main/DungeonWorld.tscn`（删除）、`tests/Rooms/TileStyleAssignmentTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v84 | **T59：3D 地块最基础光照（方向光 + 环境光 + 受光材质）** | 用户反馈「还是有点看不太出来」：斜俯视 60° 下，`Unshaded` 材质让方块的顶面与侧面完全同色，仍读不出高度。① `TileBatchView` 删除 `ShadingMode=Unshaded`，恢复 `PerPixel` 受光；② 新增 `TileSceneLighting.Attach(root, background)` 作为两款 3D 场景共用的唯一光照装配点：纯色背景 + 环境光（0.55，偏冷灰）+ 一盏方向光（1.2，`pitch=-55° yaw=-40°`），**阴影暂不开**（11000+ MultiMesh 实例，阴影代价大，本轮只要看得出立体）；③ `DungeonGameScene` 改用它并给人物下发 `GameViewOptions { LightingDisabled = false }`，保证地块/人物同一受光模型。headless `DungeonGame` / `DungeonWorld` 均 `viewCells=cells`、无脚本错误；build 0/0、test **665/665**、守卫 `errors=0`。**口径变化**：颜色仍编码地块类型，但受光后同一类型的顶/侧面会有明暗差——这是为读立体感有意放弃「纯色 = 类型」的严格一一对应。 | `scripts/host/TileSceneLighting.cs`（新建）、`scripts/host/TileBatchView.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/DungeonWorldScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -8039,3 +8040,97 @@ Idle --(输入+冷却允许)--> Windup --(前摇走完)--> Active --(窗口走�
 - 近战一次挥击命中扇形内**所有**敌对目标（不是只打最近一个）；如需单体判定，在数据层加目标数上限。
 - `MeleeArcSystem` 排除了已死目标与无敌帧目标；尸体回收仍由 `CorpseDelay`（T37/T57 数据）控制。
 - 表现层尚未消费 `Phase`（前摇/后摇动画、HUD 进度条），归 T40/T41。
+
+## 49. 场景物件：数据 → ECS 实体 → 组件决定逻辑（2026-12-01，T63）
+
+### 49.1 一句话
+
+`DungeonMap.Props` 的每条物件由 `MapPropSpawnSystem` 摊成一个 ECS 实体；**能不能挡路 / 挨打 / 拾取 / 触发
+由组件存在性决定**；`tile_catalog.json` 的 `propRules` 只决定颜色/高度/下沉（视觉）。
+
+### 49.2 数据流（单向）
+
+```text
+DungeonPropPlanner.Populate ──► DungeonMap.Props
+                                      │
+                         MapPropSpawnSystem.Load / OnExecute
+                                      │（Commands.Create/Set，J5）
+                                      ▼
+                 <MapProp, Transform3, PropStyle>（+ 按分类的能力组件）
+                                      │                         │
+                     PropBatchView（只读）          MapTileSpawnSystem._propBlockers
+                     （按颜色/高度/下沉合批）        （占格叠加层，IsWalkable 直接生效）
+```
+
+### 49.3 组件契约（逻辑 = 组件存在性）
+
+| 物件分类 | 组件集合 | 语义 |
+|---|---|---|
+| `Building` | `MapProp + Transform3 + PropStyle + PropBlocking` | 多格占地、挡路 |
+| `Solid` | 同上 | 挡路且（后续）不可破坏 |
+| `Breakable` | 上述 + `Health + Hurtbox + Team(Destructible) + DeathState + IncomingDamage` | 复用现有命中/伤害/死亡链路 |
+| `Reward` | `MapProp + Transform3 + PropStyle + PropPickup` | 不挡路；拾取逻辑下一轮 |
+| `Trap` | `MapProp + Transform3 + PropStyle + PropTrap` | 不挡路；触发逻辑下一轮 |
+
+- `MapProp` 存画布格坐标与 footprint（`X/Z/Width/Depth/RoomSlot/Variant`），位置真源仍是 `Transform3`（占地中心）。
+- `PropBlocking` / `PropPickup` / `PropTrap` 是**标记组件**；系统不 `switch(Kind)`，只查组件。
+
+### 49.4 系统与顺序
+
+场景装配顺序（`DungeonGameScene._Ready`）：
+
+```text
+MapTileSpawnSystem    优先级 0   格实体 + 清空/重建占格叠加层
+PropReclaimSystem     优先级 1   回收已死物件（解除占格 + Destroy）
+MapPropSpawnSystem    优先级 2   摊装新图物件（清空占格 → 销毁旧实体 → 创建 + 登记占格）
+TileCollisionSystem   优先级 3   人物移动后按 IsWalkable 回滚（含物件占格）
+```
+
+- **回收必须在摊装之前**：换图时若先摊装，旧的已死物件会在新图上被二次解除占格（可能误删新物件的占格）。
+- `PropReclaimSystem` 只查 `<MapProp, DeathState>`；物件没有 `Lifespan`，因此不会与 `TransientReclaimSystem` 的子弹/尸体链重叠。
+- 可破坏物件的 `Team` = `TeamId.Destructible`（枚举 16）：双方子弹都视为敌对目标；AI 目标查询要求 `ActorIdentity`，物件没有该组件，因此不会被怪物当成攻击目标。
+
+### 49.5 预设：`propRules`（只决定视觉）
+
+`config/tile_catalog.json` 新增 `propRules`，复用 `TileModelEntry` 的 `color/height/sunken/weight` 字段：
+
+```json
+"propRules": [
+  { "propKind": "Building", "models": [ { "color": "#9E6B42", "height": 0.9, "sunken": false } ] },
+  { "propKind": "Trap",     "models": [ { "color": "#F25238", "height": 0.04, "sunken": true } ] }
+]
+```
+
+- `variant`（-1 = 任意）与 `roomCategories`（空 = 全部房型）用于细分样式。
+- 缺省时回退 `PropStyleDefaults`（与 2D 地图的物件配色一致）。
+- **逻辑数值不在这张表里**：挡路/可破坏/拾取/触发由组件决定，预设只回答「长什么样」。
+
+### 49.6 视图：`PropBatchView`
+
+- 只读 `<MapProp, PropStyle, Transform3>`，按 `(颜色, 高度, 下沉)` 分桶，每桶一个 MultiMesh（一次 draw call）。
+- 多格建筑用**每实例非均匀缩放** `(Width, 1, Depth)` 覆盖 footprint，不需要为每种尺寸单独建桶。
+- `Sync` 同时比对「地图版本」与「存活物件数」：物件被回收不会改变地图版本，只比版本会残留方块。
+
+### 49.7 验证（可复现）
+
+- `dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **694/694**（新增 26 例）。
+- headless `DungeonGame.tscn --quit-after 240`：
+  `props=45 propView=45 propBlocked=90`，无「物件视图数 != 物件实体数」告警。
+- 架构守卫 `errors=0`（50 条既有 GS005 warning）。
+
+### 49.8 扩展成本（规则 7 核对）
+
+- **新增一种视觉变体**：只改 `propRules`（0 行 C#）。
+- **新增一种物件品种**：在现有分类下只改 `propRules` 的 `variant`。
+- **新增一类逻辑**（例如「可推动」）：新增 1 个标记组件 + 1 个系统；`MapPropSpawnSystem` 只多一行挂载，`PropBatchView` 不改。
+
+### 49.9 已知边界（如实登记）
+
+- **可破坏物本轮一击即碎**：`Health.Current/Max = 0`（伤害链路要求组件存在；耐久数值属于玩法数值，
+  待 `combat.xlsx` 增加 Props 表后接数据，不在代码里写死）。
+- `PropPickup` / `PropTrap` 只有标记组件，拾取与陷阱触发**尚未实现**（下一轮）。
+- `DamageResolutionSystem` 的 `ActorKilled` 事件对物件也会发出（victim 句柄 = 物件实体）；
+  表现层若按事件统计击杀，需要自行按组件区分。
+- 物件阻挡按**格**判定（与 `MapCells.IsWalkable` 同源），不做圆形体积碰撞。
+- `propRules` 的颜色是 3D 白盒真源；2D 视图仍用自己的导出色（默认值与 `PropStyleDefaults` 对齐），
+  改 `propRules` 只改 3D 外观。

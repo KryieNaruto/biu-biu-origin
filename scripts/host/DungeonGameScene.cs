@@ -76,6 +76,8 @@ public sealed partial class DungeonGameScene : Node3D
 
 	private World _world = null!;
 	private MapTileSpawnSystem _spawn = null!;
+	private MapPropSpawnSystem _propSpawn = null!;
+	private PropReclaimSystem _propReclaim = null!;
 	private TileCollisionSystem _collision = null!;
 	private SystemPipeline _pipeline = null!;
 	private Node3D _tilesRoot = null!;
@@ -97,6 +99,7 @@ public sealed partial class DungeonGameScene : Node3D
 	/// <summary>帧末事件队列（与人物会话共用；供表现层订阅）。</summary>
 	private AppEvents? _events;
 	private TileBatchView? _view;
+	private PropBatchView? _propView;
 
 	/// <summary>每格边长（米）：优先取预设表，缺失时退回默认值；系统/碰撞/视图/取格换算共用。</summary>
 	private float _cellMeters;
@@ -196,9 +199,16 @@ public sealed partial class DungeonGameScene : Node3D
 		_spawn = new MapTileSpawnSystem(_cellMeters, catalog, tilePalette);
 		_pipeline = new SystemPipeline(_world);
 		_pipeline.Add(_spawn, 0);
+		// 物件：回收必须先于摊装、碰撞最后（顺序：tile 0 → reclaim 1 → prop 2 → collision 3）。
+		// 换图时先回收死亡旧物件（解除其旧占格），再由 MapPropSpawnSystem 清空并登记新占格；
+		// 若摊装在前，旧的已死物件可能在新图上被回收系统二次解除占格。
+		_propSpawn = new MapPropSpawnSystem(_cellMeters, _spawn, catalog);
+		_propReclaim = new PropReclaimSystem(_spawn);
+		_pipeline.Add(_propReclaim, 1);
+		_pipeline.Add(_propSpawn, 2);
 		// 墙体阻挡：固定步长、跑在 MovementSystem 之后（地图先摊成实体，它才有格可查）。
 		_collision = new TileCollisionSystem(_spawn, _cellMeters);
-		_pipeline.Add(_collision, 1);
+		_pipeline.Add(_collision, 3);
 		// 刻意**不**在这里 Build：CharacterSession 构造时会按变体模块把角色系统加进来，再统一 Build。
 
 		_tilesRoot = new Node3D { Name = "Tiles" };
@@ -248,6 +258,11 @@ public sealed partial class DungeonGameScene : Node3D
 		}
 
 		_view = new TileBatchView(_world, _tilesRoot, _cellMeters);
+
+		// 物件视图：同一 Tiles 根下再挂一个 Props 子节点，生命周期随场景。
+		Node3D propsRoot = new() { Name = "Props" };
+		_tilesRoot.AddChild(propsRoot);
+		_propView = new PropBatchView(_world, propsRoot, _cellMeters);
 
 		_info = new Label { Name = "MapInfo" };
 		_info.AddThemeColorOverride("font_color", HudColor);
@@ -328,6 +343,7 @@ public sealed partial class DungeonGameScene : Node3D
 
 		// ② 地图视图**必须在 Tick 之后**同步：地图实体是在 Tick 内的帧末命令提交里才落地的。
 		_view.Sync(_spawn.Version);
+		_propView?.Sync(_propSpawn.Version);
 
 		// ③ 换图后把玩家挪到可走格（索引在本帧 Tick 里才重建，所以必须等 Tick 之后）。
 		if (_relocatePending)
@@ -416,7 +432,16 @@ public sealed partial class DungeonGameScene : Node3D
 		}
 
 		_map = DungeonMapBuilder.Build(in layout, _seed, plan.Map);
+		try
+		{
+			_map = DungeonPropPlanner.Populate(in _map, _seed, plan.Props);
+		}
+		catch (InvalidOperationException ex)
+		{
+			GD.PushWarning("[DungeonGame] 物件配置非法（地图保持无物件）：" + ex.Message);
+		}
 		_spawn.Load(in _map);
+		_propSpawn.Load(in _map);
 		_planDescribe = plan.Describe;
 
 		// 地图中心（格坐标）= 宽/2、高/2：几何推导常量，不是玩法数值。
@@ -496,6 +521,9 @@ public sealed partial class DungeonGameScene : Node3D
 			+ " cellKind=" + cellKind
 			+ " cells=" + _spawn.SpawnedCount
 			+ " viewCells=" + _view.LastCellCount
+			+ " props=" + _propSpawn.SpawnedCount
+			+ " propView=" + (_propView?.LastPropCount ?? 0)
+			+ " propBlocked=" + _propSpawn.BlockedCellCount
 			+ " styled=" + _spawn.StyledCount
 			+ " buckets=" + _view.LastBucketCount
 			+ " styles=" + _view.LastBucketCount
@@ -515,6 +543,12 @@ public sealed partial class DungeonGameScene : Node3D
 				+ ") 应等于需要渲染的格子数(" + _spawn.StyledCount + ")（填充墙不渲染）");
 		}
 
+		if (_propView is not null && _propView.LastPropCount != _propSpawn.SpawnedCount)
+		{
+			GD.PushWarning("[DungeonGame] 物件视图数(" + _propView.LastPropCount
+				+ ") 应等于物件实体数(" + _propSpawn.SpawnedCount + ")");
+		}
+
 		// 相机平时走指数收敛；截图/首帧需要一个稳定构图，先硬贴一次。
 		_session.SnapCameraToPlayer();
 		_selfCheckPrinted = true;
@@ -532,6 +566,7 @@ public sealed partial class DungeonGameScene : Node3D
 		_info.Text = "地牢 ECS　seed=" + _seed
 			+ "\n" + _planDescribe
 			+ "\nECS 实体=" + _spawn.SpawnedCount
+			+ "　物件=" + (_propSpawn is not null ? _propSpawn.SpawnedCount : 0)
 			+ "　视图=" + (_view?.LastCellCount ?? 0)
 			+ "　出生格=(" + _spawnX + "," + _spawnZ + ")"
 			+ "\n[R] 换一张　[Esc] 退出";
