@@ -758,11 +758,12 @@ public sealed class CharacterContentSet
     /// 镜头包的默认俯角（度）。
     /// <para>
     /// <b>为什么是常量而不是表列</b>：<c>CameraPacks</c> 表目前没有"俯角"列，而运行期镜头包要求
-    /// <c>PitchDeg</c>。默认值与 <c>BoardFraming</c> 的正交俯视取景（朝世界 −Y 略前倾）同口径；
+    /// <c>PitchDeg</c>。默认值取斜俯视 60°：能看见方块立面/墙体高度；90° 正俯视只剩顶面，3D 地块看不出立体
+    /// （DungeonGame 场景「还是平面、一点立方体都没有」的直接原因之一）。
     /// 将来表里加一列 <c>PitchDegrees</c>，只需把这里换成 <c>row.Float("PitchDegrees", where)</c>（改 1 处）。
     /// </para>
     /// </summary>
-    private const float DefaultCameraPitchDegrees = 90f; // arch-ok: 相机默认取景常量（正交俯视），可由表列覆盖
+    private const float DefaultCameraPitchDegrees = 60f; // arch-ok: 相机默认取景常量（斜俯视 60°），可由表列覆盖
 
     /// <summary>镜头包的默认偏航（度，0 = 朝 +Z 俯视；地牢是正交俯视，不需要转朝向）。</summary>
     private const float DefaultCameraYawDegrees = 0f; // arch-ok: 相机默认取景常量，可由表列覆盖

@@ -17,6 +17,9 @@ namespace Game.Host;
 /// <para>
 /// <b>分层</b>：地牢的生成、摊成实体、铺砖三件事全部复用已有件 ——
 /// <see cref="DungeonGenerationPreset"/> → <see cref="MapTileSpawnSystem"/> → <see cref="TileBatchView"/>；
+/// 本类在启动时装载 <c>config/tile_catalog.json</c> 并把表交给摊砖系统，格边长优先取表的
+/// <c>metersPerCell</c>（缺失时退回 <see cref="DungeonOptions.TileSizeMetersDefault"/>），
+/// 于是碰撞/视图/取格换算共用同一个尺度，改表即改样式与尺度。
 /// 人物的一切（出生 / 键鼠意图 / 移动 / 瞄准 / 射击 / 视图池 / 跟随相机 / HUD）整块交给
 /// <see cref="CharacterSession"/>。本类<b>只做装配 + 每帧驱动 + 自检</b>，不写任何玩法逻辑，
 /// 因此调数值仍然是改 Excel，不是改这里（规则4 / 规则7）。
@@ -94,6 +97,12 @@ public sealed partial class DungeonGameScene : Node3D
     /// <summary>帧末事件队列（与人物会话共用；供表现层订阅）。</summary>
     private AppEvents? _events;
     private TileBatchView? _view;
+
+    /// <summary>每格边长（米）：优先取预设表，缺失时退回默认值；系统/碰撞/视图/取格换算共用。</summary>
+    private float _cellMeters;
+
+    /// <summary>预设表规则条数（自检行用）。</summary>
+    private int _catalogRuleCount;
 
     private DungeonMap _map;
     private DungeonGeneration _generation;
@@ -173,12 +182,25 @@ public sealed partial class DungeonGameScene : Node3D
         };
         AddChild(worldEnv);
 
+        // 地块样式预设：与 DungeonWorldScene 同源（config/tile_catalog.json）。
+        // 装载必须在任何「格边长 → 世界坐标」换算之前完成：_cellMeters 优先取表里的 metersPerCell，
+        // 表缺失/为空时退回默认值，保证场景照常跑起来（白盒兜底）。
+        TileCatalog catalog = TileCatalogLoader.Load("res://config/tile_catalog.json");
+        if (catalog.Warnings.Count > 0)
+        {
+            GD.PushWarning("[DungeonGame] 预设告警：" + string.Join(" | ", catalog.Warnings));
+        }
+        _cellMeters = catalog.Rules.Count > 0 && catalog.MetersPerCell > 0f
+            ? catalog.MetersPerCell
+            : DungeonOptions.TileSizeMetersDefault;
+        _catalogRuleCount = catalog.Rules.Count;
+
         _world = new World();
-        _spawn = new MapTileSpawnSystem(DungeonOptions.TileSizeMetersDefault);
+        _spawn = new MapTileSpawnSystem(_cellMeters, catalog);
         _pipeline = new SystemPipeline(_world);
         _pipeline.Add(_spawn, 0);
         // 墙体阻挡：固定步长、跑在 MovementSystem 之后（地图先摊成实体，它才有格可查）。
-        _collision = new TileCollisionSystem(_spawn, DungeonOptions.TileSizeMetersDefault);
+        _collision = new TileCollisionSystem(_spawn, _cellMeters);
         _pipeline.Add(_collision, 1);
         // 刻意**不**在这里 Build：CharacterSession 构造时会按变体模块把角色系统加进来，再统一 Build。
 
@@ -213,7 +235,7 @@ public sealed partial class DungeonGameScene : Node3D
             _pipeline,
             content,
             _variantId,
-            TileGridSpace.Center(_spawnX, _spawnZ, DungeonOptions.TileSizeMetersDefault),
+            TileGridSpace.Center(_spawnX, _spawnZ, _cellMeters),
             _camera,
             null,
             new GameViewOptions(),
@@ -228,7 +250,7 @@ public sealed partial class DungeonGameScene : Node3D
             _initialCameraSettings = initialCamera;
         }
 
-        _view = new TileBatchView(_world, _tilesRoot, DungeonOptions.TileSizeMetersDefault);
+        _view = new TileBatchView(_world, _tilesRoot, _cellMeters);
 
         _info = new Label { Name = "MapInfo" };
         _info.AddThemeColorOverride("font_color", HudColor);
@@ -438,7 +460,7 @@ public sealed partial class DungeonGameScene : Node3D
             return;
         }
 
-        float cell = DungeonOptions.TileSizeMetersDefault;
+        float cell = _cellMeters;
         System.Numerics.Vector3 position = _session.PlayerPosition();
         int cx = (int)MathF.Floor(position.X / cell);
         int cz = (int)MathF.Floor(position.Z / cell);
@@ -478,6 +500,8 @@ public sealed partial class DungeonGameScene : Node3D
             + " cells=" + _spawn.SpawnedCount
             + " viewCells=" + _view.LastCellCount
             + " buckets=" + _view.LastBucketCount
+            + " styles=" + _view.LastBucketCount
+            + " catalogRules=" + _catalogRuleCount
             + " blocked=" + _collision.BlockedCount
             + " " + _view.Describe()
             + " ortho=" + (_session.CameraSettings?.OrthoHeight.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) ?? "n/a")
@@ -562,7 +586,7 @@ public sealed partial class DungeonGameScene : Node3D
             return;
         }
 
-        float cell = DungeonOptions.TileSizeMetersDefault;
+        float cell = _cellMeters;
 
         if (!_wallProbeStarted)
         {
