@@ -8,6 +8,7 @@ using Game.Core.Skills;
 using Game.Data;
 using Game.Data.Content;
 using Game.Host.Debug;
+using Game.Host.Presentation;
 using Game.Spawn.Rooms;
 
 namespace Game.Host;
@@ -98,6 +99,13 @@ public sealed partial class DungeonGameScene : Node3D
 
 	/// <summary>帧末事件队列（与人物会话共用；供表现层订阅）。</summary>
 	private AppEvents? _events;
+
+	/// <summary>表现参数：只建一份，会话与伤害飘字层共用（改 .tres / Inspector 两边同时生效）。</summary>
+	private GameViewOptions? _viewOptions;
+
+	/// <summary>伤害飘字层：订阅会话帧末派发的 DamageApplied，不参与任何结算。</summary>
+	private DamageNumberLayer? _damageNumbers;
+
 	private TileBatchView? _view;
 	private PropBatchView? _propView;
 
@@ -231,6 +239,9 @@ public sealed partial class DungeonGameScene : Node3D
 		// 事件出口：与人物会话共用同一个实例，帧末派发给表现层订阅方。
 		_events = new AppEvents();
 
+		// 表现参数只建一份：会话与伤害飘字层共用，改 .tres / Inspector 后两边同时生效。
+		_viewOptions = new GameViewOptions { LightingDisabled = false };
+
 		// 相机：构图交给 CharacterSession 的俯视跟随 rig，这里只负责存在与 current。
 		_camera = new Camera3D { Name = "Camera" };
 		AddChild(_camera);
@@ -245,7 +256,7 @@ public sealed partial class DungeonGameScene : Node3D
 			TileGridSpace.Center(_spawnX, _spawnZ, _cellMeters),
 			_camera,
 			null,
-			new GameViewOptions { LightingDisabled = false },
+			_viewOptions!,
 			enableHud: true,
 			enableCamera: true,
 			combatContent: combat.Set,
@@ -256,6 +267,13 @@ public sealed partial class DungeonGameScene : Node3D
 		{
 			_initialCameraSettings = initialCamera;
 		}
+
+		// 伤害飘字层：玩法表现，不写在调试面板分支里（关掉面板也要看到伤害数字）。
+		// 它只订阅会话帧末派发的 DamageApplied，不参与任何结算。
+		_damageNumbers = new DamageNumberLayer { Name = "DamageNumberLayer" };
+		AddChild(_damageNumbers);
+		_damageNumbers.Initialize(_events.Bus, _world, _camera, _viewOptions!);
+		GD.Print("[DamageNumbers] attached scene=DungeonGame");
 
 		_view = new TileBatchView(_world, _tilesRoot, _cellMeters);
 
@@ -338,6 +356,9 @@ public sealed partial class DungeonGameScene : Node3D
 		// ① 一帧 ECS：CharacterSession 内部跑完整七阶段管线（含命令提交、视图桥、相机、准星、HUD）。
 		_session.Tick((float)delta);
 
+		// ①a 飘字与会话同一步长：帧末伤害事件在 Tick 里已派发，这里推进的是本帧刚生成的飘字。
+		_damageNumbers?.Tick((float)delta);
+
 		// ①b 自由相机（启用时接管相机；未启用空操作）。
 		_freeCameraController?.Tick((float)delta);
 
@@ -402,6 +423,16 @@ public sealed partial class DungeonGameScene : Node3D
 			_shotPath = null;
 			GetTree().Quit();
 		}
+	}
+
+	/// <inheritdoc />
+	public override void _ExitTree()
+	{
+		// 先退订飘字（不依赖节点释放顺序），再解散会话。
+		_damageNumbers?.Dispose();
+		_damageNumbers = null;
+		_session?.Dispose();
+		_session = null;
 	}
 
 	/// <summary>
