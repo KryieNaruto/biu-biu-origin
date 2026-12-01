@@ -260,6 +260,19 @@ public partial class TrainingRoomScene : Node3D
 	private bool _modelProbeRequested;
 	private int _modelProbeFrames;
 
+	/// <summary>表现参数：只建一份，会话与伤害飘字层共用（改 .tres / Inspector 两边同时生效）。</summary>
+	private GameViewOptions? _viewOptions;
+
+	/// <summary>伤害飘字层：玩法表现，不受 <see cref="ShowDebugPanel"/> 影响。</summary>
+	private DamageNumberLayer? _damageNumbers;
+
+	/// <summary>--damage-number-probe：打怪 + 确定性预览，读回飘字的样式/动画/回收统计。</summary>
+	private bool _damageNumberProbeRequested;
+	private int _damageNumberProbeFrames;
+	private float _damageNumberProbeElapsed;
+	private bool _damageNumberProbeFireStopped;
+	private bool _damageNumberProbeCritOk;
+
 	/// <summary>自检倒计时（&gt; 0 表示还在等出生落地；0 = 还没排期；&lt; 0 = 已出过报告）。</summary>
 	private int _selfCheckFrames = -1;
 
@@ -335,6 +348,7 @@ public partial class TrainingRoomScene : Node3D
 		_skillProbeRequested = HasCommandLineFlag("--skill-probe");
 		_meleeProbeRequested = HasCommandLineFlag("--melee-probe");
 		_modelProbeRequested = HasCommandLineFlag("--model-probe");
+		_damageNumberProbeRequested = HasCommandLineFlag("--damage-number-probe");
 
 		// 人物：整块交给 CharacterSession（组合根），本场景只负责"造一个会话、每帧推一下"。
 		// 出生点放在房间靠后一侧，给前面的假人留出射线空间。
@@ -360,6 +374,8 @@ public partial class TrainingRoomScene : Node3D
 		CombatContentTable combatContent = CombatContentTable.Build();
 		// 事件出口：与人物会话共用同一个实例，帧末派发给表现层订阅方。
 		_events = new AppEvents();
+		// 表现参数只建一份：会话与伤害飘字层共用，改 .tres / Inspector 后两边同时生效。
+		_viewOptions = new GameViewOptions();
 		// 人物选择面板选过的变体优先；未选则用 Inspector 给的默认（HeroVariantId）。
 		string heroVariantId = CharacterSelectionState.Override(HeroVariantId);
 		_character = new CharacterSession(
@@ -371,7 +387,7 @@ public partial class TrainingRoomScene : Node3D
 			new System.Numerics.Vector3(0f, 0f, half * 0.5f),
 			_camera,
 			worldOptions,
-			new GameViewOptions(),
+			_viewOptions!,
 			EnableHud,
 			enableCamera: EnableFollowCamera,
 			combatContent: combatContent.Set,
@@ -382,6 +398,12 @@ public partial class TrainingRoomScene : Node3D
 		{
 			_initialCameraSettings = initialCamera;
 		}
+
+		// 伤害飘字层：**玩法表现**，不放在 ShowDebugPanel 分支里（关掉调试面板也要看到伤害数字）。
+		// 它只订阅会话帧末派发的 DamageApplied，不参与任何结算。
+		_damageNumbers = new DamageNumberLayer { Name = "DamageNumberLayer" };
+		AddChild(_damageNumbers);
+		_damageNumbers.Initialize(_events.Bus, _world, _camera, _viewOptions!);
 
 		// 近战挥击面片：挂在场景根下（不属于视图池），每帧在 Tick 之后按会话快照刷新。
 		// 放在这里而不是 ShowDebugPanel 分支里：面片是玩法表现，关掉调试面板也得看得见。
@@ -996,6 +1018,114 @@ public partial class TrainingRoomScene : Node3D
 			_feedbackProbeRequested = false;
 			GetTree().Quit(ok ? 0 : 1);
 		}
+	}
+
+	/// <summary>
+	/// 伤害飘字探针：先按 1.5s 打真实伤害，再在目标头顶确定性生成四条预览
+	/// （10 普通动能 / 20 普通能量 / 60 普通火焰 / 120 暴击火焰），3s 时读回统计。
+	/// <para>
+	/// 判据全部是数值而不是截图：订阅没挂、Label3D 的 Scale 被 Billboard 吃掉、到期不回收，
+	/// 任何一环静默失效都会让 <c>ok=False</c> 并以退出码 1 收尾。
+	/// </para>
+	/// </summary>
+	private void TickDamageNumberProbe()
+	{
+		if (_character is null || _world is null || _damageNumbers is null || _viewOptions is null)
+		{
+			_damageNumberProbeRequested = false;
+			return;
+		}
+
+		int frame = _damageNumberProbeFrames++;
+		Entity player = _character.Player;
+
+		if (frame == 0)
+		{
+			Entity target = FirstEnemyActor();
+			if (target.IsNone
+				|| !_world.TryGet(player, out Transform3 playerTransform)
+				|| !_world.TryGet(target, out Transform3 targetTransform))
+			{
+				GD.Print("[DamageNumberProbe] no target ok=False");
+				_damageNumberProbeRequested = false;
+				GetTree().Quit(1);
+				return;
+			}
+
+			System.Numerics.Vector3 aim = targetTransform.Position - playerTransform.Position;
+			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(aim.X, aim.Y, aim.Z));
+
+			float height = _world.TryGet(target, out Hurtbox hurtbox) ? hurtbox.Height : 0f;
+			Vector3 anchor = new(
+				targetTransform.Position.X,
+				targetTransform.Position.Y + height + _viewOptions.DamageNumberHeadOffsetMeters,
+				targetTransform.Position.Z);
+
+			// 确定性四条：覆盖三种普通伤害色 + 一条暴击，保证 icons/crits/colors 有下限。
+			_damageNumbers.SpawnPreview(10f, false, DamageType.Kinetic, anchor + new Vector3(-0.9f, 0f, 0f));
+			_damageNumbers.SpawnPreview(20f, false, DamageType.Energy, anchor + new Vector3(-0.3f, 0f, 0f));
+			_damageNumbers.SpawnPreview(60f, false, DamageType.Fire, anchor + new Vector3(0.3f, 0f, 0f));
+			_damageNumbers.SpawnPreview(120f, true, DamageType.Fire, anchor + new Vector3(0.9f, 0f, 0f));
+
+			// 暴击样式：图标 + 相对同伤害普通飘字放大 1.5 倍 + 颜色不同。
+			DamageNumberStyle critStyle = _damageNumbers.ResolveStyle(20f, true, DamageType.Kinetic);
+			DamageNumberStyle normalStyle = _damageNumbers.ResolveStyle(20f, false, DamageType.Kinetic);
+			_damageNumberProbeCritOk = critStyle.ShowCritIcon
+				&& !normalStyle.ShowCritIcon
+				&& critStyle.Scale >= normalStyle.Scale * 1.49f
+				&& critStyle.ColorRgba != normalStyle.ColorRgba;
+
+			GD.Print("[DamageNumberProbe] target=", target.Index, " anchor=", anchor);
+		}
+
+		// 固定 1/60 累加：headless 帧率不可信，真实 delta 会把探针时间轴算歪。
+		_damageNumberProbeElapsed += 1f / 60f;
+
+		if (_damageNumberProbeElapsed > 1.5f && !_damageNumberProbeFireStopped)
+		{
+			_damageNumberProbeFireStopped = true;
+			_character.StopSmokeFire();
+		}
+
+		if (_damageNumberProbeElapsed <= 3.0f)
+		{
+			return;
+		}
+
+		int spawned = _damageNumbers.SpawnedCount;
+		int fromDamage = _damageNumbers.SpawnedFromDamage;
+		bool ok = fromDamage > 0
+			&& spawned >= 4
+			&& _damageNumbers.CritCount > 0
+			&& _damageNumbers.IconCount > 0
+			&& _damageNumbers.OutlinedCount == spawned
+			&& _damageNumbers.MaxScaleSeen > 1f
+			&& _damageNumbers.MaxRollDegrees > 0f
+			&& _damageNumbers.MaxOffsetMeters > 0f
+			&& _damageNumbers.MaxRiseMeters > 0f
+			&& _damageNumbers.ShrinkSeen
+			&& _damageNumberProbeCritOk
+			&& _damageNumbers.DistinctColorCount >= 4
+			&& _damageNumbers.LiveCount == 0;
+
+		System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+		GD.Print("[DamageNumberProbe] spawned=", spawned,
+			" fromDamage=", fromDamage,
+			" crits=", _damageNumbers.CritCount,
+			" icons=", _damageNumbers.IconCount,
+			" outlined=", _damageNumbers.OutlinedCount,
+			" maxScale=", _damageNumbers.MaxScaleSeen.ToString("F2", ci),
+			" rollMax=", _damageNumbers.MaxRollDegrees.ToString("F2", ci),
+			" offsetMax=", _damageNumbers.MaxOffsetMeters.ToString("F3", ci),
+			" riseMax=", _damageNumbers.MaxRiseMeters.ToString("F2", ci),
+			" shrank=", _damageNumbers.ShrinkSeen,
+			" critStyle=", _damageNumberProbeCritOk,
+			" colors=", _damageNumbers.DistinctColorCount,
+			" live=", _damageNumbers.LiveCount,
+			" ok=", ok);
+
+		_damageNumberProbeRequested = false;
+		GetTree().Quit(ok ? 0 : 1);
 	}
 
 	private const int AnimProbeMoveFrames = 45;          // arch-ok: 探针时序/定点表示法
@@ -2046,9 +2176,11 @@ public partial class TrainingRoomScene : Node3D
 			// ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
 			// 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
 			float tickDelta = _smoothProbeRequested ? 1f / 144f
-				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested ? 1f / 60f
+				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested || _damageNumberProbeRequested ? 1f / 60f
 				: (float)delta;
 			_character.Tick(tickDelta);
+			// 飘字与会话共用同一个步长：headless 下渲染 delta 不可信，探针才能按固定时间轴断言。
+			_damageNumbers?.Tick(tickDelta);
 		}
 
 		// 近战挥击面片：会话 Tick 之后读本帧的「判定窗口内攻击者」，画/回收占位面片。
@@ -2116,6 +2248,11 @@ public partial class TrainingRoomScene : Node3D
 		if (_modelProbeRequested && _character is not null && !_character.Player.IsNone)
 		{
 			TickModelProbe();
+		}
+
+		if (_damageNumberProbeRequested && _character is not null && !_character.Player.IsNone)
+		{
+			TickDamageNumberProbe();
 		}
 
 		RefreshDebugPanel();
@@ -2359,6 +2496,9 @@ public partial class TrainingRoomScene : Node3D
 	/// <inheritdoc />
 	public override void _ExitTree()
 	{
+		// 先退订飘字（不依赖节点释放顺序），再解散会话。
+		_damageNumbers?.Dispose();
+		_damageNumbers = null;
 		_character?.Dispose();
 		_character = null;
 	}
