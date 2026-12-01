@@ -45,7 +45,7 @@ public sealed class CombatContentParityTests
     private static string CombatXlsxPath() => Path.Combine(RepoRoot(), "data", "excel", "combat.xlsx");
 
     /// <summary>四张表的名字（与 Sheet 名一致）。</summary>
-    private static readonly string[] Sheets = { "Tags", "Objects", "Weapons", "Projectiles" };
+    private static readonly string[] Sheets = { "Tags", "Objects", "Weapons", "Projectiles", "Effects" };
 
     // ─────────────────────────────────────────────────────────────
     // ① 逐单元格比对：真 xlsx ↔ 镜像字面量
@@ -56,6 +56,7 @@ public sealed class CombatContentParityTests
     [DataRow("Objects")]
     [DataRow("Weapons")]
     [DataRow("Projectiles")]
+    [DataRow("Effects")]
     public void CombatMirror_MatchesRealXlsx_CellByCell(string sheet)
     {
         string path = CombatXlsxPath();
@@ -111,6 +112,7 @@ public sealed class CombatContentParityTests
         "Objects" => (CombatContentTableData.ObjectsColumns, CombatContentTableData.ObjectsRows),
         "Weapons" => (CombatContentTableData.WeaponsColumns, CombatContentTableData.WeaponsRows),
         "Projectiles" => (CombatContentTableData.ProjectilesColumns, CombatContentTableData.ProjectilesRows),
+        "Effects" => (CombatContentTableData.EffectsColumns, CombatContentTableData.EffectsRows),
         _ => throw new AssertFailedException("未知的 Sheet：'" + sheet + "'（新增表时必须同时更新本用例）。"),
     };
 
@@ -156,12 +158,14 @@ public sealed class CombatContentParityTests
         using XlsxGrid xlsx = XlsxGrid.Open(CombatXlsxPath());
 
         ContentSet fromXlsx = ContentBinder.BuildFrom(
-            xlsx.ToTable("Tags"), xlsx.ToTable("Objects"), xlsx.ToTable("Weapons"), xlsx.ToTable("Projectiles"));
+            xlsx.ToTable("Tags"), xlsx.ToTable("Objects"), xlsx.ToTable("Weapons"), xlsx.ToTable("Projectiles"),
+            effects: xlsx.ToTable("Effects"));
         ContentSet fromMirror = CombatContentTable.Build().Set;
 
         Assert.AreEqual(fromXlsx.Index.ObjectCount, fromMirror.Index.ObjectCount, "物件数量必须一致");
         Assert.AreEqual(fromXlsx.Index.WeaponCount, fromMirror.Index.WeaponCount, "武器契约数量必须一致");
         Assert.AreEqual(fromXlsx.Index.ProjectileCount, fromMirror.Index.ProjectileCount, "子弹契约数量必须一致");
+        Assert.AreEqual(fromXlsx.Index.EffectCount, fromMirror.Index.EffectCount, "命中特效契约数量必须一致");
 
         for (int i = 0; i < fromXlsx.Index.ObjectCount; i++)
         {
@@ -208,6 +212,42 @@ public sealed class CombatContentParityTests
 
         // 反向：不存在的 id 必须返回 NoneSlot，而不是 0（0 是合法的第一个槽位）。
         Assert.AreEqual(ContentIndex.NoneSlot, content.Index.WeaponSlotOf("no_such_weapon"));
+    }
+
+    /// <summary>
+    /// <b>Effects 表 → 契约 → 武器引用</b>的整条编号链：Effects 行绑成契约、ObjectDefId 能用稳定哈希
+    /// 解析回 Objects（<c>fx_hit_spark</c>）、<c>Weapons.ImpactEffect</c> 能按 ContentRef 命中特效槽位。
+    /// <para>光有字符串一致不算数 —— 这条用例才证明「命中时真能查到手感参数」。</para>
+    /// </summary>
+    [TestMethod]
+    public void CombatContentTable_BindsEffectsAndWeaponImpactRefs()
+    {
+        CombatContentTable content = CombatContentTable.Build();
+        ContentIndex index = content.Index;
+
+        Assert.AreEqual(2, index.EffectCount, "Effects 表应绑定出 fx_impact_light / fx_impact_heavy 两条契约");
+
+        EffectContract? light = index.GetEffect(index.EffectSlotOf("fx_impact_light"));
+        Assert.IsTrue(light is not null, "fx_impact_light 必须能按 id 查到");
+        Assert.AreEqual("fx_hit_spark", index.ObjectIdOf(index.ObjectSlotOfHash(light!.ObjectDefId)),
+            "Effect.ObjectDefId 必须能用稳定哈希解析回 Objects.Id = fx_hit_spark");
+
+        // Weapons.ImpactEffect 必须真的绑进契约（不是只在字符串里出现）。
+        WeaponContract pistol = index.GetWeapon(index.WeaponSlotOf("pistol_101"))!;
+        Assert.IsFalse(pistol.ImpactEffect.IsEmpty, "pistol_101 的 ImpactEffect 不能为空");
+        int pistolEffectSlot = index.EffectSlotOf(pistol.ImpactEffect);
+        Assert.AreNotEqual(ContentIndex.NoneSlot, pistolEffectSlot,
+            "pistol_101 的 ImpactEffect 必须能在 Effects 索引里命中");
+        Assert.AreEqual("fx_impact_light", index.GetEffect(pistolEffectSlot)!.DefId);
+
+        WeaponContract club = index.GetWeapon(index.WeaponSlotOf("club_401"))!;
+        Assert.AreEqual("fx_impact_heavy", index.GetEffect(index.EffectSlotOf(club.ImpactEffect))!.DefId,
+            "club_401 必须解析到重击特效");
+
+        // 有意留空的武器：空引用 ≠ 未绑定（HasTarget 判据，而不是 DefId 的符号）。
+        WeaponContract orb = index.GetWeapon(index.WeaponSlotOf("orb_501"))!;
+        Assert.IsTrue(orb.ImpactEffect.IsEmpty, "orb_501 的 ImpactEffect 有意留空");
+        Assert.AreEqual(ContentIndex.NoneSlot, index.EffectSlotOf(orb.ImpactEffect), "空引用解析成 NoneSlot");
     }
 
     /// <summary>

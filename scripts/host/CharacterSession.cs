@@ -101,6 +101,12 @@ public sealed class CharacterSession : IDisposable
     private WeaponTriggerSystem? _weaponTrigger;
 
     /// <summary>
+    /// 内容铸造器（造子弹/角色/特效的唯一入口）。Install 里初始化；技能命令门面在<b>调用时</b>取它
+    /// （构造 <see cref="SessionSkillContext"/> 时它还没建好，所以走委托而不是直接引用）。
+    /// </summary>
+    private ContentSpawner? _spawner;
+
+    /// <summary>
     /// combat 内容源（<c>combat.xlsx</c> → <c>ContentIndex</c>）。<c>null</c> = 本会话没有 combat 内容，
     /// 子弹不会推进（会在 Build 之前打一次警告，**不静默**）。
     /// </summary>
@@ -476,7 +482,8 @@ public sealed class CharacterSession : IDisposable
         _eventSink = _appEvents is not null ? _appEvents : new WarningEventSink();
         // ★ 技能契约只给 CasterActorId（无 generation），必须按实体号查属性表；
         //   用 new Entity(id, 0) 去查完整句柄的字典永远 miss（冲刺因此读不到 DashDuration）。
-        _skillContext = new SessionSkillContext(_owner, world, _eventSink, id => _stats.ViewOfActorId(id));
+        _skillContext = new SessionSkillContext(_owner, world, _eventSink, id => _stats.ViewOfActorId(id),
+            _combatContent.Index, () => _spawner);
         _skillCast = new SkillCastSystem(_runtimeLoadouts, _skillContext, _eventSink);
         pipeline.Add(_skillCast, CharacterSessionRail.Skill);
 
@@ -520,7 +527,7 @@ public sealed class CharacterSession : IDisposable
             _incomingDamage = new IncomingDamageSystem();
             _hitDetection = new HitDetectionSystem(hits);
             _damageResolution = new DamageResolutionSystem(hits, _eventSink, _statReader);
-            _impacts = new ImpactEventSystem(hits, _eventSink, _skillContext, new ImpactSettings(string.Empty));
+            _impacts = new ImpactEventSystem(hits, _eventSink, _skillContext, _combatContent.Index);
             pipeline.AddModule(
                 CharacterModules.Fire,
                 _incomingDamage,
@@ -537,6 +544,7 @@ public sealed class CharacterSession : IDisposable
                 // 现阶段只有"契约里的 rand: 规则值"会用到它；用确定性源而不是 system random。
                 IRandomProvider combatRandom = new DeterministicRandom(CombatContentSeed);
                 ContentSpawner spawner = new ContentSpawner(world, _combatContent.Index, combatRandom);
+                _spawner = spawner;
                 EcsObjectFactory factory = new EcsObjectFactory(spawner, _combatContent.Index, registry, combatRandom);
                 _projectileMotion = new ProjectileMotionSystem(_combatContent.Index, factory);
                 pipeline.AddModule(CharacterModules.Fire, _projectileMotion);
@@ -1729,12 +1737,13 @@ internal sealed class StatSnapshotTable
     {
         private readonly IRandomProvider _random;
 
-        public SessionSkillContext(Node owner, World world, HostEventSink events, Func<int, IReadOnlyStatView?> statsOf)
+        public SessionSkillContext(Node owner, World world, HostEventSink events, Func<int, IReadOnlyStatView?> statsOf,
+            ContentIndex index, Func<ContentSpawner?> spawner)
         {
             _ = owner;
             Ecs = world ?? throw new ArgumentNullException(nameof(world));
             Events = events ?? throw new ArgumentNullException(nameof(events));
-            Commands = new SessionCommandSink(world, events);
+            Commands = new SessionCommandSink(world, events, index, spawner);
             StatsOfFunc = statsOf ?? (_ => null);
             // 技能随机必须走注入，保证同 seed 同结果（可复现是肉鸽的硬需求）。
             _random = new DeterministicRandom((int)(Time.GetTicksUsec() & 0x7FFFFFFF));
@@ -1760,11 +1769,15 @@ internal sealed class SessionCommandSink : ICommandSink
 {
     private readonly World _world;
     private readonly HostEventSink _events;
+    private readonly ContentIndex _index;
+    private readonly Func<ContentSpawner?> _spawner;
 
-    public SessionCommandSink(World world, HostEventSink events)
+    public SessionCommandSink(World world, HostEventSink events, ContentIndex index, Func<ContentSpawner?> spawner)
     {
         _world = world;
         _events = events;
+        _index = index;
+        _spawner = spawner;
     }
 
     public void SpawnActor(string definitionId, in SpawnPoint at, TeamId team)
@@ -1784,8 +1797,23 @@ internal sealed class SessionCommandSink : ICommandSink
 
     public void SpawnEffect(string effectId, in SpawnPoint at)
     {
-        _ = effectId;
-        _ = at;
+        // 命中特效走内容铸造器：按 Effects.Id 找到契约，再用它的物件定义哈希 + 寿命生成实体。
+        // 找不到契约 / 铸造器还没建好时**静默不生成**（特效是表现，不该让一帧炸掉）。
+        ContentSpawner? spawner = _spawner();
+        if (spawner is null || string.IsNullOrEmpty(effectId))
+        {
+            return;
+        }
+
+        int slot = _index.EffectSlotOf(ContentRef.To(effectId));
+        EffectContract? contract = _index.GetEffect(slot);
+        if (contract is null)
+        {
+            return;
+        }
+
+        spawner.TrySpawnEffect(_index.ObjectSlotOfHash(contract.ObjectDefId), at.Position,
+            contract.LifetimeSeconds, out _);
     }
 
     public void Destroy(int actorId, int generation)
@@ -1824,12 +1852,15 @@ internal sealed class WarningEventSink : HostEventSink
     public int AttackedCount { get; private set; }
 
     /// <inheritdoc />
-    public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type)
+    public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
+        int effectSlot, float hitStopMs, float shakeIntensity)
     {
         DamageCount++;
         GD.Print("[Combat] 伤害 ", amount.ToString("F1"), isCrit ? " 暴击" : string.Empty,
             " 类型=", type, " 来源=", source.Index, ":", source.Generation,
-            " 目标=", target.Index, ":", target.Generation);
+            " 目标=", target.Index, ":", target.Generation,
+            " 特效槽位=", effectSlot, " 顿帧ms=", hitStopMs.ToString("F1"),
+            " 震屏=", shakeIntensity.ToString("F2"));
     }
 
     /// <inheritdoc />

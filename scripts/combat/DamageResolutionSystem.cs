@@ -165,7 +165,8 @@ public sealed class DamageResolutionSystem : SystemBase
         // ⑥ 事件：先发伤害，再发击杀（订阅方看到的顺序 = 因果顺序）。
         ActorHandle source = new ActorHandle(new Entity(record.ShooterIndex, record.ShooterGeneration));
         ActorHandle victim = Actors.FromEntity(target);
-        _events.RaiseDamageApplied(source, victim, final, record.Critical, record.DamageType);
+        _events.RaiseDamageApplied(source, victim, final, record.Critical, record.DamageType,
+            record.EffectSlot, record.HitStopMs, record.ShakeIntensity);
 
         // ⑦ 致死：走唯一置死入口（不销毁实体）。
         if (lethal && DeathResolution.Kill(World, target, DeathCause.Damaged, KillEntityOf(in record), World.Version))

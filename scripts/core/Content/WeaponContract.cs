@@ -101,6 +101,7 @@ public sealed class WeaponContract
         in ContentRef projectile = default,
         in ContentRef actor = default,
         in ContentRef effect = default,
+        in ContentRef impactEffect = default,
         ObjectBitMatrix? projectileMatrix = null,
         ObjectBitMatrix? weaponMatrix = null,
         in ValueSet fireDelay = default,
@@ -136,6 +137,7 @@ public sealed class WeaponContract
         Projectile = projectile;
         Actor = actor;
         Effect = effect;
+        ImpactEffect = impactEffect;
         ProjectileMatrix = projectileMatrix;
         WeaponMatrix = weaponMatrix;
 
@@ -209,6 +211,9 @@ public sealed class WeaponContract
 
     /// <summary>子引用：开火特效。</summary>
     public ContentRef Effect { get; }
+
+    /// <summary>命中特效（指向 <c>Effects</c> 表；空引用 = 该武器不产生命中特效）。开火时解析并快照，命中阶段不查表。</summary>
+    public ContentRef ImpactEffect { get; }
 
     /// <summary>
     /// 投射物位矩阵（子弹继承武器属性就靠它：子弹那一行的勾选决定它吃哪些武器加成）。

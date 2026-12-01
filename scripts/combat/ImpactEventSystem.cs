@@ -1,5 +1,6 @@
 using System;
 using Game.Core;
+using Game.Core.Content;
 using Game.Core.Ecs;
 using Game.Core.Handles;
 using Game.Core.Skills;
@@ -21,7 +22,8 @@ namespace Game.Combat;
 /// <para>
 /// <b>为什么特效走 <see cref="ICommandSink.SpawnEffect"/> 而不是自己 <c>World.Create</c></b>：
 /// 命令门面是技能与系统共同的唯一结构变更出口（J5）；它在宿主侧落地（特效要池化节点、要引擎资源）。
-/// 本系统只描述"这里出了一个命中火花"，不知道火花长什么样 —— 特效 id 由 <see cref="ImpactSettings"/> 给出（规则4）。
+/// 本系统只描述"这里出了一个命中火花"，不知道火花长什么样 —— 特效 id 来自命中记录里快照的特效槽位
+/// （对应 Effects 表的一行，规则4）。
 /// </para>
 /// <para>
 /// <b>为什么伤害不在这里扣</b>：见 <see cref="HitRecord"/> 的说明。本系统只把"打中了"广播出去，
@@ -35,7 +37,7 @@ public sealed class ImpactEventSystem : SystemBase
     private readonly HitBuffer _hits;
     private readonly HostEventSink _events;
     private readonly ISkillContext _context;
-    private readonly ImpactSettings _settings;
+    private readonly ContentIndex _index;
 
     /// <summary>本帧消费的命中数（调试/日志用）。</summary>
     public int ConsumedCount { get; private set; }
@@ -52,17 +54,17 @@ public sealed class ImpactEventSystem : SystemBase
     /// <param name="hits">与 <see cref="HitDetectionSystem"/> 共享的命中缓冲。</param>
     /// <param name="events">业务事件出口（宿主实现；只收不发，派发时机归宿主）。</param>
     /// <param name="context">命令上下文（生成命中特效；技能上下文门面已经提供了 <see cref="ICommandSink"/>）。</param>
-    /// <param name="settings">命中表现的参数（特效 id 等，来自数据）。</param>
+    /// <param name="index">内容表（按命中记录里的特效槽位取出 <see cref="EffectContract"/>，再拿它的 DefId 生成实体）。</param>
     public ImpactEventSystem(
         HitBuffer hits,
         HostEventSink events,
         ISkillContext context,
-        ImpactSettings settings)
+        ContentIndex index)
     {
         _hits = hits ?? throw new ArgumentNullException(nameof(hits));
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _context = context ?? throw new ArgumentNullException(nameof(context));
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _index = index ?? throw new ArgumentNullException(nameof(index));
     }
 
     /// <inheritdoc />
@@ -92,13 +94,17 @@ public sealed class ImpactEventSystem : SystemBase
             // ① 几何命中事件：先广播"打到了"，结算系统据此扣血（本任务不实现结算）。
             _events.RaiseHit(shooter, target, record.Position.X, record.Position.Y, record.Position.Z, record.DamageType);
 
-            // ② 命中特效：只在数据里配了 id 时才请求（空 id = 这个游戏暂时不要命中火花）。
-            string effectId = _settings.EffectIdFor(record.Critical);
-            if (!string.IsNullOrEmpty(effectId))
+            // ② 命中特效：命中记录里带着开火时快照的「特效槽位」，按它取内容行的 DefId 再请求生成。
+            //    NoneSlot = 这发子弹的数据没配命中特效，不是数据坏了。
+            if (record.EffectSlot != ContentIndex.NoneSlot)
             {
-                var at = new SpawnPoint(record.Position, System.Numerics.Quaternion.Identity);
-                _context.Commands.SpawnEffect(effectId, in at);
-                EffectsRequested++;
+                EffectContract? effect = _index.GetEffect(record.EffectSlot);
+                if (effect is not null)
+                {
+                    var at = new SpawnPoint(record.Position, System.Numerics.Quaternion.Identity);
+                    _context.Commands.SpawnEffect(effect.DefId, in at);
+                    EffectsRequested++;
+                }
             }
 
             ConsumedCount++;
@@ -109,31 +115,4 @@ public sealed class ImpactEventSystem : SystemBase
         // 消费完就清空：命中记录是"一帧内的事实"，跨帧留存只会让调试时看到两帧的混在一起。
         _hits.Clear();
     }
-}
-
-/// <summary>
-/// 命中表现参数（**来自数据**，不在代码里写"命中火花"的 id）。
-/// <para>
-/// 为什么单独一个类而不是给 <see cref="ImpactEventSystem"/> 加 5 个构造参数：将来命中表现会长出
-/// "暴击换颜色""不同材质换火花"等维度，集中成一个对象后，宿主注入点不变，扩展只动本类。
-/// </para>
-/// </summary>
-public sealed class ImpactSettings
-{
-    /// <summary>普通命中特效 id（空 = 不生成特效）。</summary>
-    public string ImpactEffectId { get; }
-
-    /// <summary>暴击命中特效 id（空 = 与普通命中相同）。</summary>
-    public string CriticalImpactEffectId { get; }
-
-    /// <summary>构造。</summary>
-    public ImpactSettings(string impactEffectId, string criticalImpactEffectId = "")
-    {
-        ImpactEffectId = impactEffectId ?? string.Empty;
-        CriticalImpactEffectId = criticalImpactEffectId ?? string.Empty;
-    }
-
-    /// <summary>按是否暴击取特效 id（暴击未单独配置时退回普通命中特效）。</summary>
-    public string EffectIdFor(bool critical) =>
-        critical && !string.IsNullOrEmpty(CriticalImpactEffectId) ? CriticalImpactEffectId : ImpactEffectId;
 }

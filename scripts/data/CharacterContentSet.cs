@@ -982,6 +982,10 @@ public sealed class CharacterContentSet
             //   `DurationOf(ctx) <= 0f` 恒成立，按 Shift 永远冲不起来且不报任何错（红线 15）。
             //   必须与 characters.xlsx/StatPacks 的 player_base 逐项一致（CharacterXlsxParityTests 钉住）。
             (StatId.DashSpeedMul, 2.2f), (StatId.DashDuration, 0.18f),
+            // ★ 2026-12-01（T37 遗留数值补值）：三种伤害抗性 + 尸体延迟。
+            //   与 characters.xlsx / StatPacks、gen_characters_xlsx.py 逐值一致（CharacterXlsxParityTests 钉住）。
+            (StatId.ResistKinetic, 0.10f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.10f),
+            (StatId.CorpseDelay, 1.5f),
         });
         RegisterPack("player_growth_demo", StatLayer.Growth, new (StatId, float)[]
         {
@@ -996,6 +1000,9 @@ public sealed class CharacterContentSet
             // AI 感知三件（t4）：看得多远 / 反应多慢 / 记住多久。近战哥布林视野短、反应快 = 冲上来就砍。
             (StatId.AimRange, 6f), (StatId.AiReactionTime, 0.25f),
             (StatId.AiTargetMemory, 0.3f), (StatId.AiAimHeight, 0.6f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.1f),
+            // T37 抗性 + 尸体延迟
+            (StatId.ResistKinetic, 0.00f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.00f),
+            (StatId.CorpseDelay, 2.0f),
         });
 
         RegisterPack("goblin_archer_base", StatLayer.Base, new (StatId, float)[]
@@ -1006,6 +1013,9 @@ public sealed class CharacterContentSet
             // 弓手：视野远（14 = 和 bow_goblin 武器行的射程对齐）、反应稍慢、记得更久（放手对射）。
             (StatId.AimRange, 14f), (StatId.AiReactionTime, 0.5f),
             (StatId.AiTargetMemory, 0.6f), (StatId.AiAimHeight, 0.6f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.1f),
+            // T37 抗性 + 尸体延迟
+            (StatId.ResistKinetic, 0.05f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.00f),
+            (StatId.CorpseDelay, 2.0f),
         });
 
         RegisterPack("ogre_base", StatLayer.Base, new (StatId, float)[]
@@ -1016,6 +1026,9 @@ public sealed class CharacterContentSet
             // 食人魔：看得近（和 maul_ogre 的 2.2 米近战距离同量级）、反应最慢、瞄准点高。
             (StatId.AimRange, 3.5f), (StatId.AiReactionTime, 0.7f),
             (StatId.AiTargetMemory, 0.4f), (StatId.AiAimHeight, 1.4f), (StatId.HitFlashDuration, 0.1f), (StatId.KnockbackResist, 0.75f),
+            // T37 抗性 + 尸体延迟（食人魔：动能抗性高、无能量抗性）
+            (StatId.ResistKinetic, 0.30f), (StatId.ResistEnergy, 0.00f), (StatId.ResistFire, 0.10f),
+            (StatId.CorpseDelay, 3.0f),
             // ★ 2026-11-12（t12）：食人魔**刻意没有** DashSpeedMul / DashDuration。
             //   `ogre_kit` 的 Signature 槽备注写着「冲锋（精英独有）」，但那行配的技能
             //   (1302) 是 Kind=data（占位、不产出）—— 表里声明的是「不做」，代码也没做，
@@ -1031,6 +1044,9 @@ public sealed class CharacterContentSet
             (StatId.MoveSpeed, 4.8f), (StatId.Strength, 4f), (StatId.Dexterity, 7f), (StatId.Luck, 8f),
             (StatId.CritChance, 0.12f), (StatId.CritMultiplier, 2.0f), (StatId.HurtInvulnTime, 0.8f),
             (StatId.DashSpeedMul, 2.0f), (StatId.DashDuration, 0.2f), (StatId.HitFlashDuration, 0.2f), (StatId.KnockbackResist, 0.6f),
+            // T37 抗性 + 尸体延迟
+            (StatId.ResistKinetic, 0.10f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.10f),
+            (StatId.CorpseDelay, 1.5f),
         });
 
         // ── 怪物/旧角色的技能包（v1 遗留：只有槽位 + 技能 id + 冷却/消耗，没有 Kind）──
@@ -1140,6 +1156,9 @@ public sealed class CharacterContentSet
             (StatId.Strength, 5f), (StatId.Dexterity, 6f), (StatId.Luck, 3f),
             (StatId.CritChance, 0.05f), (StatId.CritMultiplier, 1.75f), (StatId.HurtInvulnTime, 0.6f),
             (StatId.DashSpeedMul, 2.2f), (StatId.DashDuration, 0.18f), (StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 0.35f),
+            // T37 抗性 + 尸体延迟
+            (StatId.ResistKinetic, 0.10f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.10f),
+            (StatId.CorpseDelay, 1.5f),
         });
         RegisterPack("test_hero_growth", StatLayer.Growth, new (StatId, float)[]
         {
@@ -1155,6 +1174,9 @@ public sealed class CharacterContentSet
             (StatId.Strength, 9f), (StatId.Dexterity, 3f), (StatId.Luck, 2f),
             (StatId.CritChance, 0.03f), (StatId.CritMultiplier, 1.5f), (StatId.HurtInvulnTime, 0.8f),
             (StatId.DashSpeedMul, 1.8f), (StatId.DashDuration, 0.22f), (StatId.HitFlashDuration, 0.2f), (StatId.KnockbackResist, 0.75f),
+            // T37 抗性 + 尸体延迟（重甲：动能抗性高）
+            (StatId.ResistKinetic, 0.35f), (StatId.ResistEnergy, 0.15f), (StatId.ResistFire, 0.20f),
+            (StatId.CorpseDelay, 1.5f),
         });
         RegisterPack("test_hero_agile_base", StatLayer.Base, new (StatId, float)[]
         {
@@ -1166,6 +1188,9 @@ public sealed class CharacterContentSet
             (StatId.Strength, 3f), (StatId.Dexterity, 11f), (StatId.Luck, 4f),
             (StatId.CritChance, 0.08f), (StatId.CritMultiplier, 1.6f), (StatId.HurtInvulnTime, 0.4f),
             (StatId.DashSpeedMul, 2.8f), (StatId.DashDuration, 0.16f), (StatId.HitFlashDuration, 0.1f), (StatId.KnockbackResist, 0.2f),
+            // T37 抗性 + 尸体延迟
+            (StatId.ResistKinetic, 0.10f), (StatId.ResistEnergy, 0.20f), (StatId.ResistFire, 0.10f),
+            (StatId.CorpseDelay, 1.5f),
         });
         RegisterPack("test_hero_lucky_base", StatLayer.Base, new (StatId, float)[]
         {
@@ -1177,6 +1202,9 @@ public sealed class CharacterContentSet
             (StatId.Strength, 4f), (StatId.Dexterity, 6f), (StatId.Luck, 15f),
             (StatId.CritChance, 0.15f), (StatId.CritMultiplier, 2.0f), (StatId.HurtInvulnTime, 0.6f),
             (StatId.DashSpeedMul, 2.4f), (StatId.DashDuration, 0.18f), (StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 0.35f),
+            // T37 抗性 + 尸体延迟
+            (StatId.ResistKinetic, 0.15f), (StatId.ResistEnergy, 0.15f), (StatId.ResistFire, 0.15f),
+            (StatId.CorpseDelay, 1.5f),
         });
         // 元素法师：蓝量与回蓝最高、瞄准距离最远，但血量最低、移速慢 —— 靠技能输出
         RegisterPack("test_hero_elemental_base", StatLayer.Base, new (StatId, float)[]
@@ -1189,6 +1217,9 @@ public sealed class CharacterContentSet
             (StatId.Strength, 2f), (StatId.Dexterity, 5f), (StatId.Luck, 6f),
             (StatId.CritChance, 0.08f), (StatId.CritMultiplier, 1.9f), (StatId.HurtInvulnTime, 0.5f),
             (StatId.DashSpeedMul, 2.0f), (StatId.DashDuration, 0.20f), (StatId.HitFlashDuration, 0.12f), (StatId.KnockbackResist, 0.3f),
+            // T37 抗性 + 尸体延迟（元素法师：能量/火焰抗性高、动能抗性低）
+            (StatId.ResistKinetic, 0.05f), (StatId.ResistEnergy, 0.35f), (StatId.ResistFire, 0.35f),
+            (StatId.CorpseDelay, 1.5f),
         });
 
         // ── 新增怪物：两种史莱姆（把怪物补齐到 5 种） ──
@@ -1203,6 +1234,9 @@ public sealed class CharacterContentSet
             // AI 感知三件（t4）：史莱姆吐得远但反应慢（"黏糊糊地反应过来"）。
             (StatId.AimRange, 10f), (StatId.AiReactionTime, 0.6f),
             (StatId.AiTargetMemory, 0.5f), (StatId.AiAimHeight, 0.4f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.1f),
+            // T37 抗性 + 尸体延迟（分裂史莱姆：动能抗性、火焰易伤）
+            (StatId.ResistKinetic, 0.20f), (StatId.ResistEnergy, 0.00f), (StatId.ResistFire, -0.25f),
+            (StatId.CorpseDelay, 1.5f),
         });
         // 爆炸史莱姆：血稍厚、更慢，死亡爆散
         RegisterPack("slime_bomb_base", StatLayer.Base, new (StatId, float)[]
@@ -1215,6 +1249,9 @@ public sealed class CharacterContentSet
             // 炸弹史莱姆：扔得近、反应最快（"憋好了就扔"）。
             (StatId.AimRange, 8f), (StatId.AiReactionTime, 0.35f),
             (StatId.AiTargetMemory, 0.5f), (StatId.AiAimHeight, 0.4f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.15f),
+            // T37 抗性 + 尸体延迟（爆炸史莱姆：火焰抗性高）
+            (StatId.ResistKinetic, 0.00f), (StatId.ResistEnergy, 0.00f), (StatId.ResistFire, 0.50f),
+            (StatId.CorpseDelay, 1.0f),
         });
 
         // ── 武器行（WeaponStats 的数据来源） ──

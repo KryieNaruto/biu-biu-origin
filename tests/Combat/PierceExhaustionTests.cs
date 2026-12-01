@@ -97,6 +97,10 @@ public sealed class PierceExhaustionTests
             Type = DamageType.Kinetic,
             CriticalMultiplier = 1f,
             SourceWeaponSlot = DamageProfile.NoSourceWeapon,
+            // 不播命中表现。default 的 0 是特效表合法槽位，必须显式写 NoneSlot（红线 15）。
+            EffectSlot = Game.Core.Content.ContentIndex.NoneSlot,
+            HitStopMs = 0f,
+            ShakeIntensity = 0f,
         });
         world.Set(bullet, new Lifespan { RemainingSeconds = 10f, TotalSeconds = 10f, ExpireCause = DeathCause.Expired });
         world.Set(bullet, new SpawnTrace { Reason = SpawnReason.Fired, Capabilities = Capability.Bullet });

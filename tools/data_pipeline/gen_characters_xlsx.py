@@ -185,6 +185,13 @@ def main(out: "Path | None" = None) -> int:
             #   使 player_hero 与 test_hero 这两个玩家角色的冲刺手感一致。
             ["player_base", "Base", "DashSpeedMul", 2.2],
             ["player_base", "Base", "DashDuration", 0.18],
+            # ★ 2026-12-01（T37 遗留数值补值）：三种伤害抗性 + 尸体延迟。
+            #   抗性是比例（0..1，负值 = 易伤）；CorpseDelay 是致死后的回收倒计时（秒）。
+            #   与 tools/data_pipeline/add_resist_stats.py、CharacterContentSet 内置镜像逐值一致。
+            ["player_base", "Base", "ResistKinetic", 0.10],
+            ["player_base", "Base", "ResistEnergy", 0.10],
+            ["player_base", "Base", "ResistFire", 0.10],
+            ["player_base", "Base", "CorpseDelay", 1.5],
             ["player_growth_demo", "Growth", "HpMax", 10],
             ["player_growth_demo", "Growth", "Strength", 1],
             # ── 测试人物 · 标准（均衡基准）──
@@ -214,6 +221,11 @@ def main(out: "Path | None" = None) -> int:
             ["test_hero_base", "Base", "AimRange", 18],
             ["test_hero_base", "Base", "DashSpeedMul", 2.2],
             ["test_hero_base", "Base", "DashDuration", 0.18],
+            # T37 抗性 + 尸体延迟
+            ["test_hero_base", "Base", "ResistKinetic", 0.10],
+            ["test_hero_base", "Base", "ResistEnergy", 0.10],
+            ["test_hero_base", "Base", "ResistFire", 0.10],
+            ["test_hero_base", "Base", "CorpseDelay", 1.5],
             # ── 测试人物 · 重甲（血厚/护甲高/移速慢/手感沉）──
             ["test_hero_tank_base", "Base", "Hp", 220],
             ["test_hero_tank_base", "Base", "HpMax", 220],
@@ -239,6 +251,11 @@ def main(out: "Path | None" = None) -> int:
             ["test_hero_tank_base", "Base", "KnockbackResist", 0.75],
             ["test_hero_tank_base", "Base", "DashSpeedMul", 1.8],
             ["test_hero_tank_base", "Base", "DashDuration", 0.22],
+            # T37 抗性 + 尸体延迟（重甲：动能抗性高）
+            ["test_hero_tank_base", "Base", "ResistKinetic", 0.35],
+            ["test_hero_tank_base", "Base", "ResistEnergy", 0.15],
+            ["test_hero_tank_base", "Base", "ResistFire", 0.20],
+            ["test_hero_tank_base", "Base", "CorpseDelay", 1.5],
             # ── 测试人物 · 敏捷（移速快/射速快/伤害低）──
             ["test_hero_agile_base", "Base", "Hp", 90],
             ["test_hero_agile_base", "Base", "HpMax", 90],
@@ -264,6 +281,11 @@ def main(out: "Path | None" = None) -> int:
             ["test_hero_agile_base", "Base", "KnockbackResist", 0.2],
             ["test_hero_agile_base", "Base", "DashSpeedMul", 2.8],
             ["test_hero_agile_base", "Base", "DashDuration", 0.16],
+            # T37 抗性 + 尸体延迟
+            ["test_hero_agile_base", "Base", "ResistKinetic", 0.10],
+            ["test_hero_agile_base", "Base", "ResistEnergy", 0.20],
+            ["test_hero_agile_base", "Base", "ResistFire", 0.10],
+            ["test_hero_agile_base", "Base", "CorpseDelay", 1.5],
             # ── 测试人物 · 幸运（暴击高）──
             ["test_hero_lucky_base", "Base", "Hp", 110],
             ["test_hero_lucky_base", "Base", "HpMax", 110],
@@ -289,6 +311,11 @@ def main(out: "Path | None" = None) -> int:
             ["test_hero_lucky_base", "Base", "KnockbackResist", 0.35],
             ["test_hero_lucky_base", "Base", "DashSpeedMul", 2.4],
             ["test_hero_lucky_base", "Base", "DashDuration", 0.18],
+            # T37 抗性 + 尸体延迟
+            ["test_hero_lucky_base", "Base", "ResistKinetic", 0.15],
+            ["test_hero_lucky_base", "Base", "ResistEnergy", 0.15],
+            ["test_hero_lucky_base", "Base", "ResistFire", 0.15],
+            ["test_hero_lucky_base", "Base", "CorpseDelay", 1.5],
             # ── 成长层：4 个变体共用（成长与 Base 正交：换变体不改成长）──
             # 成长层与内置副本逐项一致：HpMax +10 / Strength +1（合计 Hp 130 = 120 Base + 10 Growth）
             ["test_hero_growth", "Growth", "HpMax", 10],
@@ -312,6 +339,11 @@ def main(out: "Path | None" = None) -> int:
             ["goblin_base", "Base", "AiReactionTime", 0.25],
             ["goblin_base", "Base", "AiTargetMemory", 0.3],
             ["goblin_base", "Base", "AiAimHeight", 0.6],
+            # T37 抗性 + 尸体延迟
+            ["goblin_base", "Base", "ResistKinetic", 0.00],
+            ["goblin_base", "Base", "ResistEnergy", 0.10],
+            ["goblin_base", "Base", "ResistFire", 0.00],
+            ["goblin_base", "Base", "CorpseDelay", 2.0],
             # ── 哥布林弓手 ──
             ["goblin_archer_base", "Base", "Hp", 32],
             ["goblin_archer_base", "Base", "HpMax", 32],
@@ -330,6 +362,11 @@ def main(out: "Path | None" = None) -> int:
             ["goblin_archer_base", "Base", "AiReactionTime", 0.5],
             ["goblin_archer_base", "Base", "AiTargetMemory", 0.6],
             ["goblin_archer_base", "Base", "AiAimHeight", 0.6],
+            # T37 抗性 + 尸体延迟
+            ["goblin_archer_base", "Base", "ResistKinetic", 0.05],
+            ["goblin_archer_base", "Base", "ResistEnergy", 0.10],
+            ["goblin_archer_base", "Base", "ResistFire", 0.00],
+            ["goblin_archer_base", "Base", "CorpseDelay", 2.0],
             # ── 食人魔精英 ──
             ["ogre_base", "Base", "Hp", 300],
             ["ogre_base", "Base", "HpMax", 300],
@@ -348,6 +385,11 @@ def main(out: "Path | None" = None) -> int:
             ["ogre_base", "Base", "AiReactionTime", 0.7],
             ["ogre_base", "Base", "AiTargetMemory", 0.4],
             ["ogre_base", "Base", "AiAimHeight", 1.4],
+            # T37 抗性 + 尸体延迟（食人魔：动能抗性高、无能量抗性）
+            ["ogre_base", "Base", "ResistKinetic", 0.30],
+            ["ogre_base", "Base", "ResistEnergy", 0.00],
+            ["ogre_base", "Base", "ResistFire", 0.10],
+            ["ogre_base", "Base", "CorpseDelay", 3.0],
             # ★ 2026-11-12（t12）：`ogre_kit` 的 **Signature 槽**备注写着「冲锋（精英独有）」，
             #   但它配的技能行（1302）是 `Kind=data`（占位，施放不产出），并不是 `dash`。
             #   也就是说**表里声明的是「不做」，代码也没有做** —— 两处一致，因此本包刻意
@@ -375,6 +417,11 @@ def main(out: "Path | None" = None) -> int:
             ["chosen_base", "Base", "KnockbackResist", 0.6],
             ["chosen_base", "Base", "DashSpeedMul", 2.0],
             ["chosen_base", "Base", "DashDuration", 0.2],
+            # T37 抗性 + 尸体延迟
+            ["chosen_base", "Base", "ResistKinetic", 0.10],
+            ["chosen_base", "Base", "ResistEnergy", 0.10],
+            ["chosen_base", "Base", "ResistFire", 0.10],
+            ["chosen_base", "Base", "CorpseDelay", 1.5],
             # ── 元素法弹人物（test_hero_elemental）──
             ["test_hero_elemental_base", "Base", "Hp", 70],
             ["test_hero_elemental_base", "Base", "HpMax", 70],
@@ -400,6 +447,11 @@ def main(out: "Path | None" = None) -> int:
             ["test_hero_elemental_base", "Base", "KnockbackResist", 0.3],
             ["test_hero_elemental_base", "Base", "DashSpeedMul", 2.0],
             ["test_hero_elemental_base", "Base", "DashDuration", 0.20],
+            # T37 抗性 + 尸体延迟（元素法师：能量/火焰抗性高、动能抗性低）
+            ["test_hero_elemental_base", "Base", "ResistKinetic", 0.05],
+            ["test_hero_elemental_base", "Base", "ResistEnergy", 0.35],
+            ["test_hero_elemental_base", "Base", "ResistFire", 0.35],
+            ["test_hero_elemental_base", "Base", "CorpseDelay", 1.5],
             # ── 分裂史莱姆 ──
             ["slime_base", "Base", "Hp", 30],
             ["slime_base", "Base", "HpMax", 30],
@@ -418,6 +470,11 @@ def main(out: "Path | None" = None) -> int:
             ["slime_base", "Base", "AiReactionTime", 0.6],
             ["slime_base", "Base", "AiTargetMemory", 0.5],
             ["slime_base", "Base", "AiAimHeight", 0.4],
+            # T37 抗性 + 尸体延迟（分裂史莱姆：动能抗性、火焰易伤）
+            ["slime_base", "Base", "ResistKinetic", 0.20],
+            ["slime_base", "Base", "ResistEnergy", 0.00],
+            ["slime_base", "Base", "ResistFire", -0.25],
+            ["slime_base", "Base", "CorpseDelay", 1.5],
             # ── 爆炸史莱姆 ──
             ["slime_bomb_base", "Base", "Hp", 55],
             ["slime_bomb_base", "Base", "HpMax", 55],
@@ -436,6 +493,11 @@ def main(out: "Path | None" = None) -> int:
             ["slime_bomb_base", "Base", "AiReactionTime", 0.35],
             ["slime_bomb_base", "Base", "AiTargetMemory", 0.5],
             ["slime_bomb_base", "Base", "AiAimHeight", 0.4],
+            # T37 抗性 + 尸体延迟（爆炸史莱姆：火焰抗性高）
+            ["slime_bomb_base", "Base", "ResistKinetic", 0.00],
+            ["slime_bomb_base", "Base", "ResistEnergy", 0.00],
+            ["slime_bomb_base", "Base", "ResistFire", 0.50],
+            ["slime_bomb_base", "Base", "CorpseDelay", 1.0],
         ],
     )
 

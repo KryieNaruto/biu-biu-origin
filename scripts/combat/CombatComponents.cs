@@ -1,5 +1,6 @@
 using System;
 using Game.Core;
+using Game.Core.Content;
 using Game.Core.Ecs;
 
 namespace Game.Combat;
@@ -118,6 +119,15 @@ public readonly struct HitRecord
     /// <summary>来源武器槽位号（<see cref="DamageProfile.NoSourceWeapon"/> = 非武器产出）。</summary>
     public readonly int WeaponSlot;
 
+    /// <summary>命中特效槽位号（<see cref="ContentIndex.NoneSlot"/> = 不播特效；随 <see cref="DamageProfile"/> 快照而来）。</summary>
+    public readonly int EffectSlot;
+
+    /// <summary>命中顿帧时长（毫秒；0 = 不顿帧；随快照而来）。</summary>
+    public readonly float HitStopMs;
+
+    /// <summary>命中震屏强度（0 = 不震屏；随快照而来）。</summary>
+    public readonly float ShakeIntensity;
+
     /// <summary>命中发生时的命令提交计数（调试/乱序检测用）。</summary>
     public readonly int Step;
 
@@ -133,7 +143,10 @@ public readonly struct HitRecord
         DamageType damageType,
         int weaponSlot,
         int step,
-        float criticalMultiplier = 1f)
+        float criticalMultiplier = 1f,
+        int effectSlot = ContentIndex.NoneSlot,
+        float hitStopMs = 0f,
+        float shakeIntensity = 0f)
     {
         Projectile = projectile;
         ShooterIndex = shooterIndex;
@@ -145,6 +158,9 @@ public readonly struct HitRecord
         CriticalMultiplier = criticalMultiplier;
         DamageType = damageType;
         WeaponSlot = weaponSlot;
+        EffectSlot = effectSlot;
+        HitStopMs = hitStopMs;
+        ShakeIntensity = shakeIntensity;
         Step = step;
     }
 }

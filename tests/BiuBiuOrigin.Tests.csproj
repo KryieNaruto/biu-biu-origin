@@ -155,6 +155,14 @@
     <Compile Include="$(TileSourceGlob)" Link="Game.Spawn.Rooms\%(Filename)%(Extension)" />
 
     <!--
+      ★ T48 命中载荷任务：表现订阅者是 Effects 三列（EffectSlot / HitStopMs / ShakeIntensity）的
+      运行期读取方（红线 13：数据列必须有读取方）。它只依赖 Game.Core.Content + Game.Core.Events，
+      零 Godot 依赖，因此可以像 core 一样在本工程裸测；一旦它引入 `using Godot`，本工程立刻编译失败。
+      不整目录 `scripts\host\**` 编进来：那会连 CharacterSession（`using Godot`）一起拖进来。
+    -->
+    <Compile Include="..\scripts\host\view\CombatFeedbackDirector.cs" Link="Game.Host.Presentation\CombatFeedbackDirector.cs" />
+
+    <!--
       No generated code is expected inside scripts/core yet. If a future change adds a
       source generator output there, it must be reviewed for Godot types BEFORE being
       added to this list.

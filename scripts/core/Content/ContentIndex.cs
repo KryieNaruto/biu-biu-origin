@@ -42,16 +42,19 @@ public sealed class ContentIndex
     private readonly List<ObjectArchetype> _objects = new List<ObjectArchetype>();
     private readonly List<WeaponContract> _weapons = new List<WeaponContract>();
     private readonly List<ProjectileContract> _projectiles = new List<ProjectileContract>();
+    private readonly List<EffectContract> _effects = new List<EffectContract>();
 
     // string id → 槽位号（装配期用一次，运行期不用）
     private readonly Dictionary<string, int> _objectBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _weaponBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _projectileBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _effectBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
 
     // ContentRef.DefId（FNV 哈希）→ 槽位号：表里的交叉引用在装配期就被翻译成下标。
     private readonly Dictionary<int, int> _objectByDefId = new Dictionary<int, int>();
     private readonly Dictionary<int, int> _weaponByDefId = new Dictionary<int, int>();
     private readonly Dictionary<int, int> _projectileByDefId = new Dictionary<int, int>();
+    private readonly Dictionary<int, int> _effectByDefId = new Dictionary<int, int>();
 
     /// <summary>已注册物件数。</summary>
     public int ObjectCount => _objects.Count;
@@ -61,6 +64,9 @@ public sealed class ContentIndex
 
     /// <summary>已注册子弹数。</summary>
     public int ProjectileCount => _projectiles.Count;
+
+    /// <summary>已注册命中特效数。</summary>
+    public int EffectCount => _effects.Count;
 
     /// <summary>本索引的名字（诊断用）。</summary>
     public string Name { get; set; } = "content";
@@ -133,6 +139,26 @@ public sealed class ContentIndex
         return RegisterProjectileCore(projectile);
     }
 
+    /// <summary>注册一条命中特效契约，返回槽位号。同 id 重复抛中文异常。</summary>
+    public int RegisterEffect(EffectContract effect)
+    {
+        if (effect is null)
+        {
+            throw new ArgumentNullException(nameof(effect));
+        }
+        if (_effectBySlot.TryGetValue(effect.DefId, out int existing))
+        {
+            throw new ContentException(string.Concat(
+                "命中特效契约 id 重复注册：'", effect.DefId, "'（已存在于槽位 ", existing.ToString(),
+                "）。Excel 表的 id 列必须唯一。"));
+        }
+        int slot = _effects.Count;
+        _effects.Add(effect);
+        _effectBySlot.Add(effect.DefId, slot);
+        _effectByDefId[ContentHash.Fnv1a32(effect.DefId)] = slot;
+        return slot;
+    }
+
     private int RegisterWeaponCore(WeaponContract weapon)
     {
         if (_weaponBySlot.TryGetValue(weapon.DefId, out int existing))
@@ -174,6 +200,10 @@ public sealed class ContentIndex
     public ProjectileContract? GetProjectile(int contractSlot) =>
         contractSlot >= 0 && contractSlot < _projectiles.Count ? _projectiles[contractSlot] : null;
 
+    /// <summary>按槽位号取命中特效；越界返回 <c>null</c>。</summary>
+    public EffectContract? GetEffect(int effectSlot) =>
+        effectSlot >= 0 && effectSlot < _effects.Count ? _effects[effectSlot] : null;
+
     // ─────────────────────────────────────────────────────────────
     // 地址换算（装配期 / 测试用；热路径不调字典）
     // ─────────────────────────────────────────────────────────────
@@ -187,6 +217,9 @@ public sealed class ContentIndex
     /// <summary>子弹槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
     public int ProjectileSlotOf(string id) => Lookup(_projectileBySlot, id);
 
+    /// <summary>命中特效槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
+    public int EffectSlotOf(string id) => Lookup(_effectBySlot, id);
+
     /// <summary>取物件槽位（引用已注册的话按 id 回查）。</summary>
     public int ObjectSlot(ObjectArchetype archetype) => archetype is null ? NoneSlot : ObjectSlotOf(archetype.Id);
 
@@ -196,6 +229,10 @@ public sealed class ContentIndex
     /// <summary>取子弹槽位。</summary>
     public int ProjectileSlot(ProjectileContract projectile) =>
         projectile is null ? NoneSlot : ProjectileSlotOf(projectile.DefId);
+
+    /// <summary>取命中特效槽位。</summary>
+    public int EffectSlot(EffectContract effect) =>
+        effect is null ? NoneSlot : EffectSlotOf(effect.DefId);
 
     private static int Lookup(Dictionary<string, int> map, string id) =>
         !string.IsNullOrEmpty(id) && map.TryGetValue(id, out int slot) ? slot : NoneSlot;
@@ -212,6 +249,9 @@ public sealed class ContentIndex
 
     /// <summary>把引用解析成子弹槽位号。</summary>
     public int ProjectileSlotOf(in ContentRef reference) => ResolveRef(reference, _projectileBySlot, _projectileByDefId);
+
+    /// <summary>把引用解析成命中特效槽位号。</summary>
+    public int EffectSlotOf(in ContentRef reference) => ResolveRef(reference, _effectBySlot, _effectByDefId);
 
     private static int ResolveRef(in ContentRef reference, Dictionary<string, int> byId, Dictionary<int, int> byDefId)
     {

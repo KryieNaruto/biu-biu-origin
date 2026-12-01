@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v81  最后更新: 2026-12-01（**§47 地块预设 → `TileStyle` → 按样式合批 T48–T51**：2D 地图格的外观不再硬编码在视图里。`config/tile_catalog.json` 是唯一预设真源（地块类型 × 房型 → 一组样式：颜色/高度/下沉/权重）；`TileCatalogParser` 解析成零 Godot 的 `TileCatalog`；`MapTileSpawnSystem` 换图时按 `(seed,x,z)` 哈希加权为每格写 `TileStyle` 组件；`TileBatchView` 只读 `<TileStyle, Transform3>`，按「颜色+高度+下沉」分桶，每种样式一次 draw call。实测 headless `cells=11110 viewCells=11110 buckets=8`；A/B 改 Floor 颜色 `#8C8C99→#00FF00` 后同计数变色。build 0/0、test 661/661、守卫 errors=0）
+> 状态: v82  最后更新: 2026-12-01（**§6.8.1/§6.9 战斗框架前置收尾 T57**：补上设计文档假设但仓库中不存在的 `Effects` 表（`ObjectId/Lifetime/HitStopMs/ShakeIntensity`）与 `Weapons.ImpactEffect` 引用；`DamageApplied` 携带 `EffectSlot/HitStopMs/ShakeIntensity`（开火时从武器契约快照、命中只读），`CombatFeedbackDirector` 读回并打印 `hitStopMax/effects/shakeMax`；同时补齐 12 个角色 Base 包 + 4 个 combat 怪物包的 `Resist*`/`CorpseDelay`。校验 6644 项通过、build 0/0、test 653/653、守卫 errors=0）
+> 上一版: v81  最后更新: 2026-12-01（**§47 地块预设 → `TileStyle` → 按样式合批 T48–T51**：2D 地图格的外观不再硬编码在视图里。`config/tile_catalog.json` 是唯一预设真源（地块类型 × 房型 → 一组样式：颜色/高度/下沉/权重）；`TileCatalogParser` 解析成零 Godot 的 `TileCatalog`；`MapTileSpawnSystem` 换图时按 `(seed,x,z)` 哈希加权为每格写 `TileStyle` 组件；`TileBatchView` 只读 `<TileStyle, Transform3>`，按「颜色+高度+下沉」分桶，每种样式一次 draw call。实测 headless `cells=11110 viewCells=11110 buckets=8`；A/B 改 Floor 颜色 `#8C8C99→#00FF00` 后同计数变色。build 0/0、test 661/661、守卫 errors=0）
 > 上一版: v80  最后更新: 2026-12-01（**T47 收尾：Q/F 倒计时缺口的真因是运行期生成物未重建**：代码与 Excel 已是 1.0s，但 `data/generated/` 被 gitignore，各检出仍读改表前的 `characters.json`（Q/F=0）。已在 WSL 与 Windows 检出分别重新生成并核对 `WeaponSwap=1 / Interact=1`；T35/T43/T44/T45/T46 人验通过置 done，T47 待重验 Q/F）
 > 上一版: v79  最后更新: 2026-11-30（**§46 输入/技能链路四缺陷 T47**：`WeaponState.ContractSlot` 全仓无赋值 → 武器门控查不到契约，按住左键只发一发；`ManaRegenPerSec` 无读取方 → 冲刺约 10 次后法力耗尽、永久放不出；`NullSkill.CanCast` 恒 true 且系统不校验槽位冷却 → R 冷却中可再放并把 12s 倒计时重置；Q/F 占位行冷却为 0 → 按下无倒计时。修：装配期写真实契约槽位、新增 `ManaRegenSystem`、`SkillCastSystem` 通用冷却门控、Q/F 数据冷却改 1s。`--click-probe` `maxPlayerBullets=1→2 fireRequestedSeen=False→True`；`--skill-probe` `slot3/5 remain 0.00→0.35/0.68`、`rRemain2 11.85→11.52`、`manaRegen 0.00→1.20`；build 0/0、test 649/649、守卫 errors=0）
 > 上一版: v78  最后更新: 2026-11-30（**§45 技能属性表按实体号查（Shift 冲刺真正可放）+ 灰盒技能链探针 T46**：`SessionSkillContext` 原来用 `new Entity(id, 0)` 查完整句柄字典，generation=0 永远 miss → `DashSkill` 读不到 `DashDuration`、`CanCast` 恒假，按 Shift 永不冲刺（这就是上一轮修好顺序后灰盒仍「无反应」的原因）。`StatSnapshotTable` 新增按 `Entity.Index` 的旁路表与 `ViewOfActorId`，技能上下文改用它。新增 headless `--skill-probe`（真实 `InputEventKey` Shift/R/Q → HUD 快照）：`dashMoved=1.72 dashStateSeen=True slot1[remain=0.22 LSHIFT] slot4[remain=11.35 R] ok=True`（剩余秒数直接来自 Excel 1.2s / 12s）。build 0/0、test 637/637、守卫 errors=0）
@@ -1084,7 +1085,7 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 |---|---|---|---|
 | `ActorAttacked` | `SkillCastSystem` 成功施放（含近战） | `Source` / `Slot` | 攻击动作、挥击音效 |
 | `HitEvent` | `ImpactEventSystem`（几何命中） | `Source` / `Target` / 位置 / `DamageType` | 命中特效 |
-| `DamageApplied` | `DamageResolutionSystem`（结算后） | `Amount` / `IsCrit` / `Type` | 飘字、震屏、顿帧 |
+| `DamageApplied` | `DamageResolutionSystem`（结算后） | `Amount` / `IsCrit` / `Type` / `EffectSlot` / `HitStopMs` / `ShakeIntensity` | 飘字、震屏、顿帧、命中特效 |
 | `ActorKilled` | `DamageResolutionSystem`（置死） | `Victim` / `Killer` | 死亡演出、掉落 |
 
 时序由宿主保证：系统通过 `HostEventSink` 只入队，`FixedFramePipeline` 在 `CommandFlush` 之后调用 `Dispatch` 一次。
@@ -1097,6 +1098,19 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 - 新增事件必须走 `HostEventSink` + `HostEventQueue` 同一条路；禁止系统直接 `EventBus.Publish`。
 
 > 设计全貌见 `docs/superpowers/specs/2026-11-30-combat-framework-design.md`（分层契约与 F1~F7 任务切分）。
+
+#### 6.8.1 命中表现数据：`Effects` 表 + 开火快照（T57 落地）
+
+`combat.xlsx` 新增 `Effects` 表：`Id | ObjectId | Lifetime | HitStopMs | ShakeIntensity | Note`；
+`Weapons` 新增 `ImpactEffect`（→ `Effects.Id`，空 = 无命中特效）。
+
+| 纪律 | 落点 |
+|---|---|
+| 命中特效的全部参数来自 `Effects` 行 | 实体（`ObjectId`）、寿命、顿帧毫秒、震屏强度；代码里没有「命中火花」字面量 |
+| 快照随弹飞 | 开火时 `DamageProfile.EffectSlot/HitStopMs/ShakeIntensity` 从武器契约解析，经 `HitRecord` 原样进 `DamageApplied`；命中阶段不查表、不重掷 |
+| 有真实读取方 | `ImpactEventSystem` 按 `EffectSlot` 取 `EffectContract` → `SpawnEffect`；`CombatFeedbackDirector` 累计 `hitStopMax/effects/shakeMax`（T40 表现层消费） |
+| 哨兵不用 0 | 无特效 = `ContentIndex.NoneSlot`（-1）；0 是合法槽位 |
+| 不建第二真源 | `HitFlashDuration` 继续走 `StatId` 数值包，不进 `Effects` 表 |
 
 ### 6.9 伤害管线：暴击快照 → 类型抗性 → 护甲（T37 落地）
 
@@ -1121,8 +1135,9 @@ HitRecord（基础伤害 + 暴击快照 + 类型）
 | 尸体回收 | 致死时 `StatId.CorpseDelay > 0` ⇒ 命令写 `Lifespan`；`TransientReclaimSystem` 只回收「已死且（非伤害致死 或 寿命已走完）」的实体 |
 
 **扩展点**：新增修正（易伤/斩杀/吸血）= 一个 `IDamageModifier` 实现 + 一个 `Order`，结算系统不改。
-**数据现状**：数值包尚未配置 `Resist*` / `CorpseDelay`，运行期默认 0（无抗性 / 不自动回收）；
-内容表补值即生效，无需改代码。
+**数据现状（T57 已补）**：12 个角色 Base 包 + 4 个 combat 怪物包均已配置 `Resist*` / `CorpseDelay`
+（例：食人魔 `ResistKinetic=0.30`、分裂史莱姆 `ResistFire=-0.25`、`CorpseDelay` 1.0~3.0s）。
+校验器新增「角色 Base 包四项成组存在 + 取值范围」检查，防止退化回 0。
 
 ### 6.10 AI 移动：目标落成组件，移动只读（T38 落地）
 
@@ -2624,6 +2639,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-01 | v82 | **T57 战斗框架前置收尾：Effects 表 + 命中载荷（T36 遗留）+ 抗性/尸体延迟补值（T37 遗留）** | 设计文档 §7.6/§8 假设的 `Effects` 表在仓库中并不存在，`DamageApplied` 的 `EffectId/HitStopMs` 因此一直没有数据源。本轮补齐：① `combat.xlsx` 新增 `Effects`（`Id/ObjectId/Lifetime/HitStopMs/ShakeIntensity/Note`，两行轻/重命中）与 `Weapons.ImpactEffect` 引用；生成器种子、内置镜像、校验器（Id 唯一/外键/`EffectBurst` 能力位/取值域）五处同步。② 运行期新增 `EffectContract` + `ContentIndex.RegisterEffect/GetEffect/EffectSlotOf`；开火时 `FireProjectileSkill` / `ContentSpawner` 把 `EffectSlot/HitStopMs/ShakeIntensity` 快照进 `DamageProfile`，`HitDetectionSystem → HitRecord → DamageResolutionSystem → DamageApplied` 原样透传；`ImpactEventSystem` 按槽位请求 `SpawnEffect`，`CombatFeedbackDirector` 读回并打印 `hitStopMax/effects/shakeMax`。③ 12 个角色 Base 包 + 4 个 combat 怪物包补齐 `ResistKinetic/Energy/Fire` 与 `CorpseDelay`（`CharacterContentSet` 内置副本、两个生成器种子同步），校验器新增「四项成组存在 + 取值域」防退化。④ 伤害用例改为按目标数值包的抗性数据驱动算期望；稳态零分配用例的测试记账 sink 改为预分配数组。**验证**：`validate_content_xlsx.py` **6644 项**通过、build 0/0、test **653/653**（新增 4 例）、守卫 `errors=0`。**如实登记**：`_Meta` schemaVersion 保持 2（新表只做增量读取，未改任何既有列语义）；`HostCommandSink.SpawnEffect` 仍为空实现（另一条技能路径，T40 一并接）。 | `data/excel/{combat,characters}.xlsx`、`tools/data_pipeline/{migrate_effects_sheet,add_resist_stats}.py`（新建）、`tools/data_pipeline/{gen_combat_xlsx,gen_characters_xlsx,validate_content_xlsx}.py`、`scripts/core/Content/{EffectContract.cs（新建）,ContentIndex,WeaponContract}.cs`、`scripts/data/Content/{ContentBinder,CombatContentTable,CombatContentTableData}.cs`、`scripts/data/CharacterContentSet.cs`、`scripts/combat/{ImpactEventSystem,CombatComponents,HitDetectionSystem,DamageResolutionSystem,Components/DamageComponents}.cs`、`scripts/combat/Factory/ContentSpawner.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/core/Events/CoreEvents.cs`、`scripts/actor/HostEventSink.cs`、`scripts/host/{AppEvents,CharacterSession}.cs`、`scripts/host/view/CombatFeedbackDirector.cs`、`scripts/spawn/SpawnDirectorSystem.cs`、`tests/Combat/{CombatChainRig,MonsterHurtChainTests,PierceExhaustionTests,ProjectileLifecycleTests,HitPayloadTests（新建）}.cs`、`tests/Content/Data/{CombatContentParityTests,GeneratedContentTests}.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v81 | **T48–T51 地块预设 → `TileStyle` → 按样式合批** | 2D 地图格的「长什么样」从视图硬编码搬进预设表：① `config/tile_catalog.json` 的每条 model 增加 `color`/`height`/`sunken`（复用既有 `TileCatalog`/`TileCatalogParser` 未接线旧表，不造平行表），缺省走 `TileStyleDefaults`（取值与旧 `TileBatchView.ColorFor` 逐项一致）；② 新增 unmanaged 组件 `TileStyle`（`ColorRgba/HeightMeters/Sunken`，`[Identity] Owner` 首字段）；③ `MapTileSpawnSystem(float cellMeters, TileCatalog? catalog)` 换图时为每格按 `(seed,x,z)` 哈希加权选规则/样式，房型经 `MapCell.RoomSlot → RoomPlan.Category`，未命中回退默认；④ `TileBatchView` 改为只读 `<TileStyle, Transform3>`、按「颜色+高度+下沉」分桶（每样式一个 MultiMesh），删除 `ColorFor/HeightRatio/HeightOffset` 等旧硬编码；⑤ `DungeonWorldScene` 装载 `res://config/tile_catalog.json`，格边长优先取 `metersPerCell`，系统/视图/相机共用。**A/B 证据**：headless `cells=11110 viewCells=11110 buckets=8 styles=8 catalogRules=7`；Floor 颜色 `#8C8C99→#00FF00` 后 `colors` 段同计数变化、其余不变。build 0/0、test **661/661**（新增 12 例）、守卫 errors=0。**如实登记**：`path`/`scale`/`scaleRange`/`rotationY` 目前仅旧铺砖路径读取，新视图尚未使用（色块桩不需要），模型化时再接。 | `config/tile_catalog.json`、`scripts/spawn/rooms/TileCatalog.cs`、`scripts/spawn/rooms/TileCatalogParser.cs`、`scripts/spawn/rooms/TileStyle.cs`（新建）、`scripts/spawn/rooms/MapTileSpawnSystem.cs`、`scripts/host/TileBatchView.cs`、`scripts/host/DungeonWorldScene.cs`、`tests/Rooms/TileCatalogPresetTests.cs`（新建）、`tests/Rooms/TileStyleAssignmentTests.cs`（新建）、`docs/architecture/ARCHITECTURE.md`、`docs/architecture/ECS.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v80 | **T47 收尾：Q/F 倒计时的真因 = `data/generated` 未重建** | 用户人验「Q/F 仍然无倒计时」。代码与 Excel 均已把 Q/F 冷却改为 1.0s，但 `data/generated/` 是 gitignored 的**本地产物**：WSL 主检出与 Windows 检出的 `characters.json` 仍是改表前版本（Q/F=0），运行期读到的就是旧值。已在两处分别执行 `python -B tools/data_pipeline/gen_content_json.py` 并核对 `WeaponSwap=1 / Interact=1`。T35/T43/T44/T45/T46 人验通过，看板置 done；T47 保留 review，待重启灰盒重验 Q/F。 | `docs/tasks/BOARD.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-30 | v79 | **T47 输入/技能链路四缺陷：长按左键不连发、Shift 只生效一次、Q/F 无倒计时、R 冷却可重置** | ① `WeaponState.ContractSlot` 初始化后全仓无任何赋值点，`WeaponTriggerSystem` 查不到契约 → 只认按下边沿；`IWeaponStatsSource.ContractSlotOf`（默认 -1，生产实现按 `CombatWeaponId` 查 `ContentIndex`）+ 装配期写入。② `ManaRegenPerSec` 无人读取（死数据列），法力只扣不回 → 新增 `ManaRegenSystem`（FixedUpdate，夹 Mana.Max，无条件注册并登记 `AlwaysOnSystems`）。③ Q/F 的 Excel 冷却为 0 → HUD 无倒计时；xlsx + `CharacterContentSet` 镜像 + `fill_core_roster.py` 三处同步改 1.0s。④ `NullSkill.CanCast` 恒 true + `SkillCastSystem` 不校验槽位冷却 → 通用冷却门控 + `NullSkill` 预检。**A/B 证据**：`--click-probe` 修复前 `maxPlayerBullets=1 fireRequestedSeen=False ok=False` → 后 `2/True/ok=True`；`--skill-probe` 修复前 `slot3/slot5 remain=0.00`、`rRejected=False rRemain2=11.85`、`manaRegen=0.00 ok=False` → 后 `0.35/0.68`、`True/11.52`、`1.20 ok=True`。build 0/0、test **649/649**（新增 3 例）、守卫 errors=0。 | `scripts/actor/ActorAssemblySystem.cs`、`scripts/actor/ManaRegenSystem.cs`（新建）、`scripts/host/CharacterSession.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/host/composition/ISkillFactory.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/data/CharacterContentSet.cs`、`data/excel/characters.xlsx`、`tools/data_pipeline/fill_core_roster.py`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Characters/HeroSystemsTests.cs`、`tests/Characters/SkillPlaceholderLoggingTests.cs`、`tests/Characters/ManaRegenSystemTests.cs`（新建）、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |

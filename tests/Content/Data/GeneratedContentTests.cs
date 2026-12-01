@@ -291,6 +291,7 @@ namespace BiuBiuOrigin.Tests.Content.Data
                          ("combat", "Objects"),
                          ("combat", "Weapons"),
                          ("combat", "Projectiles"),
+                         ("combat", "Effects"),
                      })
             {
                 GeneratedContentSheet found = content.RequireSheet(document, sheet);

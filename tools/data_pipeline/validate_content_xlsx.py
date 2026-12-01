@@ -40,7 +40,9 @@ FIRST_DATA_ROW = 6       # 数据从第 6 行开始
 
 SHEETS_OF_FILE = {
     # v2（2026-11-09）：新增 VisualPacks（模型/材质外观包）
-    "combat.xlsx": ["Tags", "Objects", "Weapons", "Projectiles", "StatPacks", "VisualPacks", "_Meta"],
+    # T48：新增 Effects（命中特效：存活 / 顿帧 / 震屏）
+    "combat.xlsx": ["Tags", "Objects", "Weapons", "Effects", "Projectiles", "StatPacks",
+                    "VisualPacks", "_Meta"],
     # v4（hero-1）新增：装配 / 变体 / 外观 / 镜头 / 手柄 / 英雄武器
     "characters.xlsx": ["Characters", "StatPacks", "SkillLoads", "Assemblies", "VariantAssembly",
                         "VisualPacks", "CameraPacks", "InputPacks", "Weapons", "_Meta"],
@@ -1279,8 +1281,100 @@ def validate_objects(report: Report, t: Table, tags: "dict[str, int]") -> None:
         as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
 
 
+def _object_capabilities(tag_names: "list[str]", tag_group: "dict[str, str]") -> "set[str]":
+    """把 `Objects.Tags` 翻成能力位名集合（小写比较）。
+
+    口径与 `scripts/data/Content/ContentBinder.cs` 的 `LoadTagGroups` 完全一致：
+      · `Group == ObjectKind` → tag 名最后一段就是能力位名（`tag.weapon` → `Weapon`）；
+      · 其它组 → 组名就是能力位名（`Effect` 组 → `EffectBurst`，由 C# 侧该位承载）。
+    唯一新增的是把 `Effect` 组显式映射到 `EffectBurst` —— 它就是这个组的能力位名字，
+    不维护第二份 tag 名单。
+    """
+    caps: "set[str]" = set()
+    for name in tag_names:
+        group = tag_group.get(name, "")
+        if not group:
+            continue   # 未知标签已由 validate_objects 报过
+        if group == "ObjectKind":
+            caps.add(name.rsplit(".", 1)[-1].lower())
+        elif group == _EFFECT_TAG_GROUP:
+            caps.add(EFFECT_CAPABILITY.lower())
+        else:
+            caps.add(group.lower())
+    return caps
+
+
+def validate_effects(report: Report, t: Table, obj_t: Table,
+                     obj_tag_map: "dict[str, list[str]]",
+                     tag_group: "dict[str, str]") -> "set[str]":
+    """Effects（T48 命中特效表）逐行校验，返回本表 Id 集合供 Weapons.ImpactEffect 外键用。
+
+    规则：
+      · Id 必填、本表唯一；
+      · ObjectId 必填、指向 `Objects.Id`，且该物件必须解析出 `EffectBurst` 能力位
+        （即身上挂了 Group=Effect 的标签）—— 否则「命中特效」会指向一个不是特效的物件，
+        运行期表现层拿它去播特效只会静默什么也不发生；
+      · Lifetime > 0（0 秒特效永远看不见）；
+      · HitStopMs >= 0（0 = 不顿帧，合法）；
+      · ShakeIntensity ∈ [0, 1]（0 = 不震屏）。
+    """
+    seen: "dict[str, int]" = {}
+    for row, cells in t.rows:
+        key = _s(cells[0])
+        as_id(report, t, row, "Id", key)
+        if key in seen:
+            report.cell(t.file, t.name, row, t.col("Id"), key, "Id",
+                        f"Id 重复（第 {seen[key]} 行已出现）")
+        else:
+            seen[key] = row
+
+        obj = as_ref(report, t, row, "ObjectId", key, t.cell(cells, "ObjectId"),
+                     obj_t.by_id, "Objects", required=True)
+        if obj and obj in obj_tag_map:
+            caps = _object_capabilities(obj_tag_map[obj], tag_group)
+            if EFFECT_CAPABILITY.lower() not in caps:
+                report.cell(t.file, t.name, row, t.col("ObjectId"), key, "ObjectId",
+                            f"Objects「{obj}」没有 {EFFECT_CAPABILITY} 能力位"
+                            f"（它的 Tags 里没有 Group=Effect 的标签，实际 {obj_tag_map[obj]}）"
+                            f"—— Effects 行必须指向一个特效物件，否则表现层没有可播的东西")
+            else:
+                report.ok()
+
+        lifetime = as_float(report, t, row, "Lifetime", key, t.cell(cells, "Lifetime"),
+                            required=True)
+        if lifetime is not None:
+            if lifetime <= 0:
+                report.cell(t.file, t.name, row, t.col("Lifetime"), key, "Lifetime",
+                            f"必须 > 0（实际 {lifetime:g}）：0 秒特效永远看不见")
+            else:
+                report.ok()
+
+        hit_stop = as_float(report, t, row, "HitStopMs", key, t.cell(cells, "HitStopMs"),
+                            required=True)
+        if hit_stop is not None:
+            if hit_stop < 0:
+                report.cell(t.file, t.name, row, t.col("HitStopMs"), key, "HitStopMs",
+                            f"不能为负（实际 {hit_stop:g}；0 = 不顿帧）")
+            else:
+                report.ok()
+
+        shake = as_float(report, t, row, "ShakeIntensity", key,
+                         t.cell(cells, "ShakeIntensity"), required=True)
+        if shake is not None:
+            if not (0.0 <= shake <= 1.0):
+                report.cell(t.file, t.name, row, t.col("ShakeIntensity"), key,
+                            "ShakeIntensity",
+                            f"必须在 0..1（实际 {shake:g}；0 = 不震屏）")
+            else:
+                report.ok()
+
+        as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
+    return set(seen)
+
+
 def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
-                     tags: "dict[str, int]") -> "set[str]":
+                     tags: "dict[str, int]",
+                     effect_ids: "set[str] | None" = None) -> "set[str]":
     seen: "dict[str, int]" = {}
     ids: "set[str]" = set()
     for row, cells in t.rows:
@@ -1317,6 +1411,14 @@ def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
 
         as_ref(report, t, row, "ActorRef", key, t.cell(cells, "ActorRef"), obj_tags, "Objects")
         as_ref(report, t, row, "EffectRef", key, t.cell(cells, "EffectRef"), obj_tags, "Objects")
+
+        # ★ T48：ImpactEffect → Effects.Id 外键闭合（空 = 这把武器没有命中特效）。
+        impact = as_string(report, t, row, "ImpactEffect", key, t.cell(cells, "ImpactEffect"))
+        if impact and effect_ids is not None and impact not in effect_ids:
+            hint = _suggest(impact, effect_ids)
+            report.cell(t.file, t.name, row, t.col("ImpactEffect"), key, "ImpactEffect",
+                        f"引用的命中特效「{impact}」在 Effects.Id 里不存在"
+                        + (f"（是否想写 {hint}?）" if hint else ""))
 
         as_enum(report, t, row, "DamageType", key, t.cell(cells, "DamageType"), "DamageType")
         as_enum(report, t, row, "TeamLayer", key, t.cell(cells, "TeamLayer"), "TeamId")
@@ -1487,6 +1589,19 @@ HURT_FEEDBACK_GROUP = ("HurtInvulnTime", "HitFlashDuration", "KnockbackResist")
 # 差别在于这里连"有列没人读"都不是 —— 是"表里根本没有这两行"。
 DASH_STAT_GROUP = ("DashSpeedMul", "DashDuration")
 
+# ★ 2026-11-30（T48）：角色 Base 数值包的「三抗 + 尸体延迟」四件套。
+# 病历与上面两组同形：伤害管线按 DamageType 读 Resist*，致死时读 CorpseDelay，
+# 读不到时 `IReadOnlyStatView.Get` 一律回退 0 —— 而 0 在抗性上是合法值（无抗性）、
+# 在 CorpseDelay 上也是合法值（不自动回收），于是「没配」与「配成 0」不可区分（红线 15）。
+RESIST_STATS = ("ResistKinetic", "ResistEnergy", "ResistFire")
+BASE_RESIST_GROUP = RESIST_STATS + ("CorpseDelay",)
+
+# Effects 行指向的物体必须具备的能力位。C# 侧 `ObjectCapability.EffectBurst` 由
+# Tags 里 Group=Effect 的标签落子；这里用与 `ContentBinder.CapabilityFromGroupName`
+# 相同的「组 → 能力位」口径解析，不另外维护一份 tag 名单（那是第二处漂移源）。
+EFFECT_CAPABILITY = "EffectBurst"
+_EFFECT_TAG_GROUP = "Effect"
+
 
 def validate_hurt_feedback_group(report: Report, t: Table, packs: "dict[str, dict[str, set[str]]]") -> None:
     """受击反馈三件套成组存在性检查（任意一层出现其一，就必须三件齐全）。
@@ -1630,6 +1745,86 @@ def validate_dash_kit_stats(report: Report, sl_t: Table,
                             f"而「没配」也回退成 0，两者不可区分（红线 15）")
             else:
                 report.ok()
+
+
+def _pack_table(pack_id: str, chsp_t: Table, csp_t: Table) -> "Table | None":
+    """数值包落在哪张 StatPacks 表里（characters.xlsx 优先，再查 combat.xlsx）。"""
+    if _first_row_of_pack(chsp_t, pack_id) is not None:
+        return chsp_t
+    if _first_row_of_pack(csp_t, pack_id) is not None:
+        return csp_t
+    return None
+
+
+def validate_character_base_resist_group(report: Report, char_t: Table,
+                                         chsp_t: Table, csp_t: Table,
+                                         char_packs: "dict[str, dict[str, set[str]]]",
+                                         combat_packs: "dict[str, dict[str, set[str]]]") -> None:
+    """★ 角色 Base 数值包的「三抗 + 尸体延迟」四件套成组存在（T48）。
+
+    【病历】伤害管线按 `DamageType` 读 `ResistKinetic/ResistEnergy/ResistFire`，
+    致死时读 `CorpseDelay`。`IReadOnlyStatView.Get` 对未配置属性返回 0，而 0 在这四项上
+    都是**合法取值**（无抗性 / 不自动回收）——「没配」与「配成 0」在运行期完全同义（红线 15）。
+    表现是「火抗从来没生效」「尸体永远不回收」且不报任何错。
+
+    【判据】只看 `Characters.BasePackage` 引用到的包（谁真的被当角色装配，谁就必须有）：
+      · 四行必须同时存在，缺哪个就在错误里点名哪个；
+      · `Resist*` ∈ [-1, 1]（负值 = 易伤）；`CorpseDelay >= 0`；
+      · 包可能落在 characters.xlsx 或 combat.xlsx 的 StatPacks 里，两张表合起来查。
+
+    【行号指向哪】包存在时报在**数值包那一行**（要改的是 StatPacks）；包整个不存在时
+    由 `validate_characters` 报过，这里不重复刷屏。
+    """
+    # 同一个 BasePackage 被多个角色引用时只查一次
+    users: "dict[str, tuple[int, str]]" = {}
+    for row, cells in char_t.rows:
+        cid = _s(cells[0])
+        base = _s(t_cell(char_t, cells, "BasePackage"))
+        if cid and base and base not in users:
+            users[base] = (row, cid)
+
+    for pid in sorted(users):
+        _row, cid = users[pid]
+        if pid not in char_packs and pid not in combat_packs:
+            continue  # 包不存在 → validate_characters 已报「Base 层缺失」
+
+        present: "set[str]" = set()
+        for src in (char_packs, combat_packs):
+            for stats in src.get(pid, {}).values():
+                present |= stats
+
+        table = _pack_table(pid, chsp_t, csp_t)
+        if table is None:
+            continue  # 集合与表不一致（理论上不会发生），不在这里制造假错
+
+        missing = [s for s in BASE_RESIST_GROUP if s not in present]
+        if missing:
+            report.cell(table.file, table.name, _first_row_of_pack(table, pid) or 1,
+                        table.col("StatId"), pid, "StatId",
+                        f"数值包「{pid}」（角色「{cid}」的 Base 包）缺少 "
+                        f"{'、'.join(missing)} —— 三抗 + 尸体延迟必须成组存在"
+                        f"（{'、'.join(BASE_RESIST_GROUP)}）；缺的项运行期读成 0，"
+                        f"而 0 在这四项上都是合法值，「没配」与「配成 0」不可区分（红线 15）")
+            continue
+
+        bad = False
+        for stat in BASE_RESIST_GROUP:
+            v = _pack_value(table, pid, stat)
+            if v is None:
+                continue  # 非数值已由 validate_statpacks 报过
+            prow = _row_of_pack_stat(table, pid, stat)
+            if stat in RESIST_STATS:
+                if not (-1.0 <= v <= 1.0):
+                    report.cell(table.file, table.name, prow, table.col("Value"), pid, "Value",
+                                f"数值包「{pid}」的 {stat}={v:g} 越界：抗性必须在 -1..1"
+                                f"（0 = 无抗性，1 = 免疫，负值 = 易伤）")
+                    bad = True
+            elif v < 0:
+                report.cell(table.file, table.name, prow, table.col("Value"), pid, "Value",
+                            f"数值包「{pid}」的 {stat}={v:g} 不能为负（0 = 不自动回收）")
+                bad = True
+        if not bad:
+            report.ok()
 
 
 def _row_of_loadout(t: Table, loadout_id: str) -> int:
@@ -2479,6 +2674,8 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
     ("combat.xlsx", "Weapons", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("combat.xlsx", "Projectiles", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("combat.xlsx", "Effects", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("combat.xlsx", "VisualPacks", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
@@ -3522,6 +3719,7 @@ def main(argv: "list[str]") -> int:
     tags_t = read_sheet(report, combat_path, "Tags", gen.COLUMNS["Tags"])
     obj_t = read_sheet(report, combat_path, "Objects", gen.COLUMNS["Objects"])
     w_t = read_sheet(report, combat_path, "Weapons", gen.COLUMNS["Weapons"])
+    e_t = read_sheet(report, combat_path, "Effects", gen.COLUMNS["Effects"])
     p_t = read_sheet(report, combat_path, "Projectiles", gen.COLUMNS["Projectiles"])
     csp_t = read_sheet(report, combat_path, "StatPacks", gen.COLUMNS["StatPacks"])
     cvp_t = read_sheet(report, combat_path, "VisualPacks", gen.COLUMNS["VisualPacks"])
@@ -3565,16 +3763,19 @@ def main(argv: "list[str]") -> int:
     combat_vp_ids, combat_no_model = validate_visual_packs(report, cvp_t)
     chars_vp_ids, chars_no_model = validate_visual_packs(report, chars_vp_t)
 
-    if any(t is None for t in (tags_t, obj_t, w_t, p_t, csp_t, ct_t, chsp_t, sl_t)):
+    if any(t is None for t in (tags_t, obj_t, w_t, e_t, p_t, csp_t, ct_t, chsp_t, sl_t)):
         return _finish(report)
 
     tags = validate_tags(report, tags_t)
     tag_family = check_tag_families(report, tags_t)
     check_tag_tiers(report, tags_t)
+    tag_group = {_s(c[0]): _s(t_cell(tags_t, c, "Group")) for _, c in tags_t.rows}
     obj_tag_map = {_s(c[0]): _tag_list(t_cell(obj_t, c, "Tags")) for _, c in obj_t.rows}
 
     validate_objects(report, obj_t, tags)
-    weapon_ids = validate_weapons(report, w_t, obj_tag_map, tags)
+    # ★ T48：Effects 表（命中特效）。返回的 Id 集合供 Weapons.ImpactEffect 做外键闭合。
+    effect_ids = validate_effects(report, e_t, obj_t, obj_tag_map, tag_group)
+    weapon_ids = validate_weapons(report, w_t, obj_tag_map, tags, effect_ids)
     projectile_ids = validate_projectiles(report, p_t, obj_tag_map, tags)
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
@@ -3593,6 +3794,9 @@ def main(argv: "list[str]") -> int:
     # ★ 冲刺数值成组存在（t12）：任一 SkillLoads 行 Kind=dash ⇒ 其使用者的数值包
     #   必须有 DashSpeedMul 与 DashDuration 且 > 0。病历见 validate_dash_kit_stats 的 docstring。
     validate_dash_kit_stats(report, sl_t, ct_t, chsp_t, char_packs)
+    # ★ T48：角色 Base 包的三抗 + 尸体延迟四件套。缺项运行期读成 0，
+    #   而 0 在四项上都是合法值 —— 「没配」与「配成 0」不可区分（红线 15）。
+    validate_character_base_resist_group(report, ct_t, chsp_t, csp_t, char_packs, combat_packs)
 
     # ── 跨表 ──
     weapon_obj = {_s(t_cell(w_t, c, "ObjectId")): r for r, c in w_t.rows
@@ -3625,7 +3829,7 @@ def main(argv: "list[str]") -> int:
     # 表清单 = 「本次读成功了的全部业务表」，**不硬编码**：新增一张表只要进了这个列表就自动被查，
     # 新增一列也一样。_Meta / l10n 这类纯元数据表不在其中（它们不是玩法数据）。
     dead_scan_tables: "list[Table]" = [
-        t for t in (tags_t, obj_t, w_t, p_t, csp_t, cvp_t,
+        t for t in (tags_t, obj_t, w_t, e_t, p_t, csp_t, cvp_t,
                     ct_t, chsp_t, sl_t, chars_vp_t, chars_cam_t, chars_w_t,
                     chars_asm_t, chars_va_t, chars_in_t)
         if t is not None

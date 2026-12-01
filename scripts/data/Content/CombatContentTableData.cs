@@ -167,18 +167,19 @@ internal static class CombatContentTableData
         "ChainShrink",
         "Recipe",
         "Note",
+        "ImpactEffect",
     };
 
     internal static readonly string[][] WeaponsRows =
     {
-        new[] { "pistol_101", "pistol_101", "Semi", "Projectile", "AimPoint", "wstat:WeaponFireRate(0.12)", "wstat:WeaponDamage(10)", "wstat:WeaponProjectileSpeed(25)", "wstat:WeaponRange(18)", "rand:2+0.5", "1", "0", "0", "2", "1", "0.05", "2.0", "0", "bullet_101", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", "2", "0.85", "tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|tag.pistol", "玩家左键：点射（全部数值走武器数值包，改表即改手感）" },
-        new[] { "smg_102", "smg_102", "Auto", "Projectile", "RandomSpread", "0.06", "6", "22", "16", "rand:3+0.5", "1", "2", "0", "0.5", "1", "0.5", "0.04", "1.2", "bullet_102", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", "2", "0.8", "tag.rifle|tag.rifle|tag.kinetic|tag.split|tag.pierce|tag.kinetic|tag.bounce|tag.rifle", "冲锋枪：扫射 + 穿透 2" },
-        new[] { "bow_201", "bow_201", "Charge", "Projectile", "AimLock", "1.0", "18", "30", "20", "0", "1", "0", "0", "5", "1", "0", "0.07", "3.0", "bullet_201", "", "", "Kinetic", "Enemy", "FALSE", "3", "0.75", "tag.bow|tag.bow|tag.homing|tag.chain|tag.homing|tag.bow|tag.pierce|tag.homing", "弓：蓄力 + 追踪，子弹继承弓的数值" },
-        new[] { "club_401", "club_401", "Semi", "Melee", "Forward", "1.6", "rand:24+0.15", "0", "2.4", "rand:10+0.3", "1", "0", "0", "8", "2", "1.2", "0.25", "0", "", "", "fx_hit_spark", "Kinetic", "Enemy", "FALSE", "1", "1", "", "食人魔大棒：近战挥击（不发射子弹，Recipe 空 = 不进熔炉）" },
-        new[] { "orb_501", "orb_501", "Semi", "SpawnActor", "AimPoint", "2.2", "flags:tag.split", "12", "22", "0", "1", "0", "0", "0", "0", "0.8", "8.0", "0", "", "slime_401", "", "Energy", "Enemy", "FALSE", "2", "0.9", "tag.energy|tag.energy|tag.summon|tag.split|tag.summon|tag.energy|tag.summon|tag.energy", "法球：伤害 = 是否带 tag.split（位矩阵 → 数值），投送方式 = 直接生成怪物" },
-        new[] { "revolver_103", "revolver_103", "Semi", "Projectile", "AimPoint", "wstat:WeaponFireRate(0.55)", "wstat:WeaponDamage(22)", "wstat:WeaponProjectileSpeed(32)", "wstat:WeaponRange(22)", "rand:1+0.5", "1", "0", "0", "3", "2", "0.06", "2.4", "0", "bullet_103", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", "2", "0.85", "tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|tag.pistol", "左轮：同簇 weapon_gun 的稀有变体（权重 0.6）" },
-        new[] { "rifle_202", "rifle_202", "Auto", "Projectile", "RandomSpread", "wstat:WeaponFireRate(0.14)", "wstat:WeaponDamage(12)", "wstat:WeaponProjectileSpeed(28)", "wstat:WeaponRange(24)", "rand:2+0.5", "1", "0", "0", "1", "1", "0.05", "2.0", "0", "bullet_102", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", "2", "0.85", "tag.rifle|tag.rifle|tag.kinetic|tag.pierce|tag.kinetic|tag.rifle|tag.kinetic|tag.rifle", "突击步枪：同簇 weapon_rifle 的常见变体（权重 2.5）" },
-        new[] { "sniper_203", "sniper_203", "Charge", "Projectile", "AimLock", "wstat:WeaponFireRate(1.4)", "wstat:WeaponDamage(40)", "wstat:WeaponProjectileSpeed(45)", "wstat:WeaponRange(40)", "0", "1", "3", "0", "4", "3", "0.06", "2.6", "1.2", "bullet_103", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", "2", "0.85", "tag.rifle|tag.rifle|tag.kinetic|tag.pierce|tag.kinetic|tag.rifle|tag.kinetic|tag.rifle", "狙击枪：同簇 weapon_rifle 的稀有变体（权重 0.5）" },
+        new[] { "pistol_101", "pistol_101", "Semi", "Projectile", "AimPoint", "wstat:WeaponFireRate(0.12)", "wstat:WeaponDamage(10)", "wstat:WeaponProjectileSpeed(25)", "wstat:WeaponRange(18)", "rand:2+0.5", "1", "0", "0", "2", "1", "0.05", "2.0", "0", "bullet_101", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", "2", "0.85", "tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|tag.pistol", "玩家左键：点射（全部数值走武器数值包，改表即改手感）", "fx_impact_light" },
+        new[] { "smg_102", "smg_102", "Auto", "Projectile", "RandomSpread", "0.06", "6", "22", "16", "rand:3+0.5", "1", "2", "0", "0.5", "1", "0.5", "0.04", "1.2", "bullet_102", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", "2", "0.8", "tag.rifle|tag.rifle|tag.kinetic|tag.split|tag.pierce|tag.kinetic|tag.bounce|tag.rifle", "冲锋枪：扫射 + 穿透 2", "fx_impact_light" },
+        new[] { "bow_201", "bow_201", "Charge", "Projectile", "AimLock", "1.0", "18", "30", "20", "0", "1", "0", "0", "5", "1", "0", "0.07", "3.0", "bullet_201", "", "", "Kinetic", "Enemy", "FALSE", "3", "0.75", "tag.bow|tag.bow|tag.homing|tag.chain|tag.homing|tag.bow|tag.pierce|tag.homing", "弓：蓄力 + 追踪，子弹继承弓的数值", "fx_impact_light" },
+        new[] { "club_401", "club_401", "Semi", "Melee", "Forward", "1.6", "rand:24+0.15", "0", "2.4", "rand:10+0.3", "1", "0", "0", "8", "2", "1.2", "0.25", "0", "", "", "fx_hit_spark", "Kinetic", "Enemy", "FALSE", "1", "1", "", "食人魔大棒：近战挥击（不发射子弹，Recipe 空 = 不进熔炉）", "fx_impact_heavy" },
+        new[] { "orb_501", "orb_501", "Semi", "SpawnActor", "AimPoint", "2.2", "flags:tag.split", "12", "22", "0", "1", "0", "0", "0", "0", "0.8", "8.0", "0", "", "slime_401", "", "Energy", "Enemy", "FALSE", "2", "0.9", "tag.energy|tag.energy|tag.summon|tag.split|tag.summon|tag.energy|tag.summon|tag.energy", "法球：伤害 = 是否带 tag.split（位矩阵 → 数值），投送方式 = 直接生成怪物", "" },
+        new[] { "revolver_103", "revolver_103", "Semi", "Projectile", "AimPoint", "wstat:WeaponFireRate(0.55)", "wstat:WeaponDamage(22)", "wstat:WeaponProjectileSpeed(32)", "wstat:WeaponRange(22)", "rand:1+0.5", "1", "0", "0", "3", "2", "0.06", "2.4", "0", "bullet_103", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", "2", "0.85", "tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|tag.pistol", "左轮：同簇 weapon_gun 的稀有变体（权重 0.6）", "fx_impact_heavy" },
+        new[] { "rifle_202", "rifle_202", "Auto", "Projectile", "RandomSpread", "wstat:WeaponFireRate(0.14)", "wstat:WeaponDamage(12)", "wstat:WeaponProjectileSpeed(28)", "wstat:WeaponRange(24)", "rand:2+0.5", "1", "0", "0", "1", "1", "0.05", "2.0", "0", "bullet_102", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", "2", "0.85", "tag.rifle|tag.rifle|tag.kinetic|tag.pierce|tag.kinetic|tag.rifle|tag.kinetic|tag.rifle", "突击步枪：同簇 weapon_rifle 的常见变体（权重 2.5）", "fx_impact_light" },
+        new[] { "sniper_203", "sniper_203", "Charge", "Projectile", "AimLock", "wstat:WeaponFireRate(1.4)", "wstat:WeaponDamage(40)", "wstat:WeaponProjectileSpeed(45)", "wstat:WeaponRange(40)", "0", "1", "3", "0", "4", "3", "0.06", "2.6", "1.2", "bullet_103", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", "2", "0.85", "tag.rifle|tag.rifle|tag.kinetic|tag.pierce|tag.kinetic|tag.rifle|tag.kinetic|tag.rifle", "狙击枪：同簇 weapon_rifle 的稀有变体（权重 0.5）", "fx_impact_heavy" },
     };
 
     internal static readonly string[] ProjectilesColumns =
@@ -214,6 +215,22 @@ internal static class CombatContentTableData
         new[] { "proj_bomb_301", "bullet_301", "Falling", "Explode", "SpawnActor", "14", "0.12", "1.6", "rand:20+0.3", "0", "0", "9.8", "0", "", "", "", "slime_401", "2", "tag.explosive|tag.split|tag.summon|tag.explosive|tag.split|tag.summon|tag.explosive|tag.split", "★ 炸弹消散时喷出史莱姆" },
         new[] { "proj_arrow_202", "arrow_202", "Straight", "Pierce", "SpawnProjectile", "38", "0.06", "1.0", "wstat:WeaponDamage(12)", "3", "0", "0", "0", "", "", "bullet_201", "", "3", "tag.kinetic|tag.pierce|tag.chain|tag.kinetic|tag.pierce|tag.chain|tag.kinetic|tag.pierce", "★ 带武器属性的子弹：消散后再射一发追踪箭" },
         new[] { "proj_bullet_501", "bullet_501", "Wave", "Chain", "SpawnEffect", "wstat:ProjectileHomingSpeed(12)", "0.08", "1.8", "rand:8+0.25", "0", "0", "0", "0", "", "", "", "", "2", "tag.energy|tag.chain|tag.energy|tag.chain|tag.energy|tag.chain|tag.energy|tag.chain", "能量弹：伤害随熔炉链深增长" },
+    };
+
+    internal static readonly string[] EffectsColumns =
+    {
+        "Id",
+        "ObjectId",
+        "Lifetime",
+        "HitStopMs",
+        "ShakeIntensity",
+        "Note",
+    };
+
+    internal static readonly string[][] EffectsRows =
+    {
+        new[] { "fx_impact_light", "fx_hit_spark", "0.25", "25", "0.15", "普通命中火花（手枪/步枪/弓）" },
+        new[] { "fx_impact_heavy", "fx_hit_spark", "0.35", "60", "0.35", "重击命中（左轮/狙击/近战）" },
     };
 
 }

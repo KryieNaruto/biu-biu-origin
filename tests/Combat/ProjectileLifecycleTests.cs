@@ -73,6 +73,10 @@ public sealed class ProjectileLifecycleTests
             Type = DamageType.Kinetic,
             CriticalMultiplier = 1f,
             SourceWeaponSlot = DamageProfile.NoSourceWeapon,
+            // 不播命中表现。default 的 0 是特效表合法槽位，必须显式写 NoneSlot（红线 15）。
+            EffectSlot = ContentIndex.NoneSlot,
+            HitStopMs = 0f,
+            ShakeIntensity = 0f,
         });
         world.Set(entity, new Lifespan
         {
