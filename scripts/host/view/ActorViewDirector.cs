@@ -61,6 +61,12 @@ public sealed class ActorViewDirector
 	/// <summary>材质缓存（颜色 + 自发光 → 一份材质，稳态下不重复 new）。</summary>
 	private readonly Dictionary<(uint, uint), StandardMaterial3D> _materialCache = new();
 
+	/// <summary>当前被闪白材质覆盖的视图槽（每帧按 IncomingDamage.FlashRemaining 增删）。</summary>
+	private readonly HashSet<int> _flashing = new();
+
+	/// <summary>闪白材质（懒创建，复用同一份）。</summary>
+	private StandardMaterial3D? _flashMaterial;
+
 	/// <summary>本帧的世界引用（ApplySpan 里查「这个实体身上有没有武器」用；ApplyAll 结束时清空）。</summary>
 	private World? _applyWorld;
 
@@ -77,6 +83,9 @@ public sealed class ActorViewDirector
 
 	/// <summary>已注册的外观数量。</summary>
 	public int RegisteredStyleCount => _styles.Count;
+
+	/// <summary>当前被闪白材质覆盖的视图数（自检/诊断用）。</summary>
+	public int FlashingViewCount => _flashing.Count;
 
 	/// <summary>最近一次 <see cref="ApplyAll"/> 处理的实体数。</summary>
 	public int LastAppliedCount { get; private set; }
@@ -177,15 +186,31 @@ public sealed class ActorViewDirector
 		_applyWorld = null;
 	}
 
+	/// <summary>每帧把「正在闪白」的实体视图换成闪白材质；闪白结束交给下一次 ApplyAll 按原外观重建。</summary>
+	public void ApplyHitFlash(World world, Query incomingViewQuery)
+	{
+		if (world is null) throw new ArgumentNullException(nameof(world));
+		if (incomingViewQuery is null) throw new ArgumentNullException(nameof(incomingViewQuery));
+		incomingViewQuery.ForEach<IncomingDamage, View>(ApplyFlashSpan);
+	}
+
 	/// <summary>
 	/// 归还视图时清掉本类的旁路记录（视图号会被池复用给别的实体，外观必须重新套）。
 	/// <para>由宿主在视图池回收槽位（<c>ViewRegistry.ReapDead</c>）后对每个归还的视图号调用一次。</para>
 	/// </summary>
 	/// <param name="viewSlot">被归还的视图号。</param>
-	public void Forget(int viewSlot) => _applied.Remove(viewSlot);
+	public void Forget(int viewSlot)
+	{
+		_applied.Remove(viewSlot);
+		_flashing.Remove(viewSlot);
+	}
 
 	/// <summary>清空全部旁路记录（切场景 / 重建视图池）。</summary>
-	public void ForgetAll() => _applied.Clear();
+	public void ForgetAll()
+	{
+		_applied.Clear();
+		_flashing.Clear();
+	}
 
 	/// <summary>当前有多少个视图套用了指定形状的白模（自检/诊断用）。</summary>
 	/// <param name="shape">要统计的白模形状。</param>
@@ -213,6 +238,9 @@ public sealed class ActorViewDirector
 	/// </summary>
 	private void ApplyTo(int viewSlot, Node3D root, in ActorViewStyle style, in ViewAppearance appearance, bool hasWeapon)
 	{
+		// 外观重建 = 重新挂网格与材质；若之前正处于闪白，下一帧 ApplyHitFlash 必须能重新点亮它。
+		_flashing.Remove(viewSlot);
+
 		// ① 清掉上次的外观子节点（不动根节点本身：TransformBridge 正在驱动它）。
 		for (int i = root.GetChildCount() - 1; i >= 0; i--)
 		{
@@ -462,6 +490,50 @@ public sealed class ActorViewDirector
 				&& weapon.ContractSlot != WeaponState.NoContractSlot;
 			Apply(views[i].Owner, appearances[i], views[i].Slot, hasWeapon);
 		}
+	}
+
+	/// <summary><c>ApplyHitFlash</c> 的 <c>ForEach</c> 回调：按 FlashRemaining 切换/恢复闪白材质。</summary>
+	private void ApplyFlashSpan(Span<IncomingDamage> incoming, Span<View> views)
+	{
+		for (int i = 0; i < views.Length; i++)
+		{
+			int slot = views[i].Slot;
+			if (slot <= 0) continue;
+			bool shouldFlash = incoming[i].FlashRemaining > 0f;
+			bool wasFlashing = _flashing.Contains(slot);
+			if (shouldFlash == wasFlashing) continue;
+			Node3D? root = _views.GetNode(slot);
+			if (root is null) continue;
+			if (shouldFlash)
+			{
+				SetMeshOverrideRecursive(root, FlashMaterial());
+				_flashing.Add(slot);
+			}
+			else
+			{
+				// 不记每个网格的原材质：清掉外观缓存，下一次 ApplyAll 用原外观重建（BuildPrimitive 会重新设 MaterialOverride）。
+				_flashing.Remove(slot);
+				_applied.Remove(slot);
+			}
+		}
+	}
+
+	/// <summary>取（并懒创建）闪白材质：无光照纯色，颜色来自表现参数。</summary>
+	private StandardMaterial3D FlashMaterial()
+	{
+		_flashMaterial ??= new StandardMaterial3D
+		{
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+			AlbedoColor = _options.HitFlashColor,
+		};
+		return _flashMaterial;
+	}
+
+	/// <summary>递归给子树里所有 <see cref="MeshInstance3D"/> 设材质覆盖。</summary>
+	private static void SetMeshOverrideRecursive(Node node, Material? material)
+	{
+		if (node is MeshInstance3D mesh) mesh.MaterialOverride = material;
+		for (int i = 0; i < node.GetChildCount(); i++) SetMeshOverrideRecursive(node.GetChild(i), material);
 	}
 
 	/// <summary>把外观 + 组件组合成一个整数键（稳态下「外观没变」的快速判定）。</summary>
