@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v84  最后更新: 2026-12-01（**§47.10 T59：3D 地块最基础光照**：`TileBatchView` 材质由 `Unshaded` 改回受光（PerPixel），两款 3D 场景共用 `TileSceneLighting.Attach`（纯色背景 + 环境光 + 不投影方向光）；`DungeonGame` 的人物同步切到受光（`GameViewOptions.LightingDisabled=false`），避免「地块有光、人物纯平」。headless 两场景 `viewCells=cells`、无脚本错误；build 0/0、test 665/665、守卫 errors=0）
+> 状态: v85  最后更新: 2026-12-01（**§39.6 T60 子弹销毁视觉**：新增表现层回收挂点 —— `VisualBridge` 租出时按 `ProjectileMotion` 标记子弹视图，`ViewRegistry.ReapDead` 归还前回调 `ProjectileDespawnFx.Play`，在销毁点播 0.15s 缩小小球；战斗层零改动，换视觉只改 1 个类 + `GameViewOptions` 参数。build 0/0、test 665/665、守卫 errors=0、ghost-probe `despawnFx=6 ok=True`）
+> 上一版: v84  最后更新: 2026-12-01（**§47.10 T59：3D 地块最基础光照**：`TileBatchView` 材质由 `Unshaded` 改回受光（PerPixel），两款 3D 场景共用 `TileSceneLighting.Attach`（纯色背景 + 环境光 + 不投影方向光）；`DungeonGame` 的人物同步切到受光（`GameViewOptions.LightingDisabled=false`），避免「地块有光、人物纯平」。headless 两场景 `viewCells=cells`、无脚本错误；build 0/0、test 665/665、守卫 errors=0）
 > 上一版: v83  最后更新: 2026-12-01（**§47.9 T58：DungeonGame 正式场景接预设 + 相机俯角 90°→60°**：用户报「用的是 DungeonGame…还是平面，一点立方体都没有」。两处根因：① `DungeonGameScene` 没装载 `tile_catalog.json`，样式全走兜底，视觉与改动前逐像素相同；② `CharacterContentSet.DefaultCameraPitchDegrees=90`（正俯视），只能看到方块顶面。修后 headless `styles=8 catalogRules=7 pitch=60.0 viewCells=cells`；build 0/0、test 665/665、守卫 errors=0）
 > 上一版: v82  最后更新: 2026-12-01（**§6.8.1/§6.9 战斗框架前置收尾 T57**：补上设计文档假设但仓库中不存在的 `Effects` 表（`ObjectId/Lifetime/HitStopMs/ShakeIntensity`）与 `Weapons.ImpactEffect` 引用；`DamageApplied` 携带 `EffectSlot/HitStopMs/ShakeIntensity`（开火时从武器契约快照、命中只读），`CombatFeedbackDirector` 读回并打印 `hitStopMax/effects/shakeMax`；同时补齐 12 个角色 Base 包 + 4 个 combat 怪物包的 `Resist*`/`CorpseDelay`。校验 6644 项通过、build 0/0、test 653/653、守卫 errors=0）
 > 上一版: v81  最后更新: 2026-12-01（**§47 地块预设 → `TileStyle` → 按样式合批 T48–T51**：2D 地图格的外观不再硬编码在视图里。`config/tile_catalog.json` 是唯一预设真源（地块类型 × 房型 → 一组样式：颜色/高度/下沉/权重）；`TileCatalogParser` 解析成零 Godot 的 `TileCatalog`；`MapTileSpawnSystem` 换图时按 `(seed,x,z)` 哈希加权为每格写 `TileStyle` 组件；`TileBatchView` 只读 `<TileStyle, Transform3>`，按「颜色+高度+下沉」分桶，每种样式一次 draw call。实测 headless `cells=11110 viewCells=11110 buckets=8`；A/B 改 Floor 颜色 `#8C8C99→#00FF00` 后同计数变色。build 0/0、test 661/661、守卫 errors=0）
@@ -2641,6 +2642,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-01 | v85 | **T60 子弹销毁视觉：表现层回收挂点 + 占位效果** | 子弹射程/寿命耗尽销毁时，在销毁点播一次 0.15s 缩小小球（占位）。挂点全在宿主表现层：① `VisualBridge` 在租出视图时查 `World.TryGet<ProjectileMotion>`，把「是不是子弹」记进 `ViewRegistry` 槽位（回收时实体行已删，无法再查）；② `ViewRegistry.ReapDead` 归还槽位前，若是子弹则以最后一步权威位置回调 `onProjectileDespawn`；③ 新增 `ProjectileDespawnFx`（预分配 `MeshInstance3D` 池，共享单位球/材质，只做缩放+隐藏，稳态零分配），由 `CharacterSession` 创建并传入 `Play`。**战斗层零改动**（规则 7）；换视觉 = 改 `GameViewOptions` 四个 Export 或重写 `ProjectileDespawnFx.Play` 一个方法。**验证**：build 0/0、test **665/665**、守卫 errors=0；`GreyboxArena.tscn --ghost-probe` → `liveProjectiles=0 ghostViews=0 despawnFx=6 spawnFrameOffset=0.0000 ok=True`。**边界**：子弹「命中即销毁」未实现，销毁点总在弹道末端；`DungeonDebugScene` 自建视图池未传 world，不播该特效。详见 §39.6。 | `scripts/host/view/ProjectileDespawnFx.cs`（新建）、`scripts/host/GameViewOptions.cs`、`scripts/host/ViewRegistry.cs`、`scripts/host/bridge/VisualBridge.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v84 | **T59：3D 地块最基础光照（方向光 + 环境光 + 受光材质）** | 用户反馈「还是有点看不太出来」：斜俯视 60° 下，`Unshaded` 材质让方块的顶面与侧面完全同色，仍读不出高度。① `TileBatchView` 删除 `ShadingMode=Unshaded`，恢复 `PerPixel` 受光；② 新增 `TileSceneLighting.Attach(root, background)` 作为两款 3D 场景共用的唯一光照装配点：纯色背景 + 环境光（0.55，偏冷灰）+ 一盏方向光（1.2，`pitch=-55° yaw=-40°`），**阴影暂不开**（11000+ MultiMesh 实例，阴影代价大，本轮只要看得出立体）；③ `DungeonGameScene` 改用它并给人物下发 `GameViewOptions { LightingDisabled = false }`，保证地块/人物同一受光模型。headless `DungeonGame` / `DungeonWorld` 均 `viewCells=cells`、无脚本错误；build 0/0、test **665/665**、守卫 `errors=0`。**口径变化**：颜色仍编码地块类型，但受光后同一类型的顶/侧面会有明暗差——这是为读立体感有意放弃「纯色 = 类型」的严格一一对应。 | `scripts/host/TileSceneLighting.cs`（新建）、`scripts/host/TileBatchView.cs`、`scripts/host/DungeonGameScene.cs`、`scripts/host/DungeonWorldScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v83 | **T58：DungeonGame 正式场景接预设 + 相机俯角 90°→60°** | 用户人验反馈「用的是 DungeonGame 场景，还是平面、一点立方体都没有」。定位两处根因并修复：① **正式场景没接预设**——`DungeonGameScene` 仍以单参构造 `MapTileSpawnSystem`、`TileBatchView` 也用默认格边长，`tile_catalog.json` 从未被装载，8 种样式退化成 4 种默认色，视觉与 T48 之前完全相同；现与 `DungeonWorldScene` 同源装载，格边长优先取 `metersPerCell`，碰撞/视图/出生点/换图挪人/墙体探针 6 处统一用 `_cellMeters`。② **相机是正俯视**——`CharacterContentSet.DefaultCameraPitchDegrees=90f`，立方体高度完全不可见；改为 `60f`（斜俯视，能看见墙立面）。**验证**：headless `DungeonGame.tscn` → `cells=11110 viewCells=11110 buckets=8 styles=8 catalogRules=7 pitch=60.0`；build 0/0、test **665/665**、守卫 `errors=0`。**边界**：俯角仍是代码常量（`CameraPacks` 表暂无该列），要做成策划可调需加表列（改 1 处）。 | `scripts/host/DungeonGameScene.cs`、`scripts/data/CharacterContentSet.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v82 | **T57 战斗框架前置收尾：Effects 表 + 命中载荷（T36 遗留）+ 抗性/尸体延迟补值（T37 遗留）** | 设计文档 §7.6/§8 假设的 `Effects` 表在仓库中并不存在，`DamageApplied` 的 `EffectId/HitStopMs` 因此一直没有数据源。本轮补齐：① `combat.xlsx` 新增 `Effects`（`Id/ObjectId/Lifetime/HitStopMs/ShakeIntensity/Note`，两行轻/重命中）与 `Weapons.ImpactEffect` 引用；生成器种子、内置镜像、校验器（Id 唯一/外键/`EffectBurst` 能力位/取值域）五处同步。② 运行期新增 `EffectContract` + `ContentIndex.RegisterEffect/GetEffect/EffectSlotOf`；开火时 `FireProjectileSkill` / `ContentSpawner` 把 `EffectSlot/HitStopMs/ShakeIntensity` 快照进 `DamageProfile`，`HitDetectionSystem → HitRecord → DamageResolutionSystem → DamageApplied` 原样透传；`ImpactEventSystem` 按槽位请求 `SpawnEffect`，`CombatFeedbackDirector` 读回并打印 `hitStopMax/effects/shakeMax`。③ 12 个角色 Base 包 + 4 个 combat 怪物包补齐 `ResistKinetic/Energy/Fire` 与 `CorpseDelay`（`CharacterContentSet` 内置副本、两个生成器种子同步），校验器新增「四项成组存在 + 取值域」防退化。④ 伤害用例改为按目标数值包的抗性数据驱动算期望；稳态零分配用例的测试记账 sink 改为预分配数组。**验证**：`validate_content_xlsx.py` **6644 项**通过、build 0/0、test **653/653**（新增 4 例）、守卫 `errors=0`。**如实登记**：`_Meta` schemaVersion 保持 2（新表只做增量读取，未改任何既有列语义）；`HostCommandSink.SpawnEffect` 仍为空实现（另一条技能路径，T40 一并接）。 | `data/excel/{combat,characters}.xlsx`、`tools/data_pipeline/{migrate_effects_sheet,add_resist_stats}.py`（新建）、`tools/data_pipeline/{gen_combat_xlsx,gen_characters_xlsx,validate_content_xlsx}.py`、`scripts/core/Content/{EffectContract.cs（新建）,ContentIndex,WeaponContract}.cs`、`scripts/data/Content/{ContentBinder,CombatContentTable,CombatContentTableData}.cs`、`scripts/data/CharacterContentSet.cs`、`scripts/combat/{ImpactEventSystem,CombatComponents,HitDetectionSystem,DamageResolutionSystem,Components/DamageComponents}.cs`、`scripts/combat/Factory/ContentSpawner.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/core/Events/CoreEvents.cs`、`scripts/actor/HostEventSink.cs`、`scripts/host/{AppEvents,CharacterSession}.cs`、`scripts/host/view/CombatFeedbackDirector.cs`、`scripts/spawn/SpawnDirectorSystem.cs`、`tests/Combat/{CombatChainRig,MonsterHurtChainTests,PierceExhaustionTests,ProjectileLifecycleTests,HitPayloadTests（新建）}.cs`、`tests/Content/Data/{CombatContentParityTests,GeneratedContentTests}.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -7539,6 +7541,41 @@ ActorIntent(PressedMask/HeldMask)
 - 角色（玩家 / 怪物）死后仍不销毁：它们没有 `Lifespan`，死亡 → 销毁要留给死亡动画 / 掉落，属后续任务。
 - 视图回收从「实体存活复核」变成槽位自查，仍然是**每帧 O(槽位总数)** 的线性扫描（与 `ApplyVisibility` 同阶）；实体数上万时可改为按需队列，当前规模不需要。
 - `EntityDestroyed` 事件仍无生产者（P3）；视图池已不再依赖它。
+
+### 39.6 子弹销毁视觉：表现层回收挂点（2026-12-01 落地，T60）
+
+**一句话**：子弹射程/寿命耗尽被销毁时，在销毁点播一次「小球缩到零」的占位特效；挂点在宿主表现层
+（`ViewRegistry.ReapDead` → `VisualBridge`），战斗层对「描边要演什么」零知晓。
+
+**数据流（单向）**
+
+```text
+TransientReclaimSystem（战斗层，只 Destroy 实体）
+   → ViewRegistry.ReapDead（宿主，发现槽位 Owner 已不在世上）
+   → onProjectileDespawn(最后一步权威位置)（表现层委托）
+   → ProjectileDespawnFx.Play（纯表现：预分配 MeshInstance3D 池，缩放 + 隐藏）
+```
+
+- **身份判定在租出时**：`VisualBridge` 在 `View.Slot == 0` 时查 `World.TryGet<ProjectileMotion>`，
+  把「是不是子弹」记进槽位。回收时实体行已删、查不到组件，所以必须在租出那一刻记下来。
+- **为什么挂在视图池而不是加事件**：视图消失就是「子弹在画面上没了」的唯一定义点；用例不需要
+  新增事件载荷、不需要改 `HostEventSink` 的每个实现。战斗层因此一行未改（规则 7 的正面结果）。
+- **特效实体 / 角色不触发**：判定是 `ProjectileMotion` 组件存在性，命中特效（`EffectBurst`）
+  与角色都没有它；已死亡但仍在场的尸体也没有。
+
+**怎么换视觉（后续替换成本 = 1 个类 + 资源参数）**
+
+| 想改成 | 改哪里 |
+|---|---|
+| 换形状/大小/时长/颜色 | 改 `GameViewOptions` 的「子弹销毁表现」四个 Export（Inspector/`.tres` 可调），C# 0 行 |
+| 换整套表现（粒子、贴图、音效） | 重写 `ProjectileDespawnFx.Play(Vector3, Quaternion)`（或换一个同签名方法传给 `VisualBridge`），战斗层与视图池 0 行 |
+| 区分更多销毁种类 | 槽位目前只记 `bool IsProjectile`；要分「命中销毁 / 到期销毁」需把 `DeathCause` 带进槽位，属后续任务 |
+
+**验证**：build 0/0、test 665/665、守卫 errors=0；`GreyboxArena.tscn --ghost-probe` 实测 `[GhostProbe] liveProjectiles=0 ghostViews=0 despawnFx=6 spawnFrameOffset=0.0000 ok=True`（6 发子弹全部回收且各播一次特效；特效实体 / 怪物没有 `ProjectileMotion`，计数不增加）。人验在 `DungeonGame.tscn` 左键开火，子弹射程尽头出现一次约 0.15s 的缩小小球。
+
+**已知边界**：① 子弹目前只会在射程/寿命耗尽时销毁；「命中即销毁」尚未实现，所以销毁点总在弹道末端。
+② `DungeonDebugScene` 自建视图池时未传 `world`，该调试场景不播销毁特效（正式场景与训练房走 `CharacterSession`，已接）。
+③ 特效池是节点的缩放动画，不是粒子；要拖尾/发光时重写 `Play` 即可，挂点不变。
 ## 40. 预设行：一行数据 = 人物 + 武器 + 子弹（2026-11-30 落地，T27）
 
 ### 40.1 一句话

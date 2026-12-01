@@ -773,7 +773,8 @@ public partial class TrainingRoomScene : Node3D
 
     /// <summary>
     /// 弹道残影回归探针：按住左键打几发 → 等子弹全部到期 → 断言
-    /// ① 场上没有存活抛射物实体；② 视图池租用数回落到开火前基线；③ 子弹视图出现的第一帧就位于实体位置。
+    /// ① 场上没有存活抛射物实体；② 视图池租用数回落到开火前基线；③ 子弹视图出现的第一帧就位于实体位置；
+    /// ④ 子弹销毁特效至少播过一次（despawnFx > 0）。
     /// </summary>
     private void TickGhostProbe()
     {
@@ -805,8 +806,11 @@ public partial class TrainingRoomScene : Node3D
         {
             int live = CountProjectileEntitiesOf(_character.Player);
             int ghostViews = CountProjectileViewsOf(_character.Player);
-            bool ok = live == 0 && ghostViews == 0 && _ghostSpawnOffset >= 0f && _ghostSpawnOffset < 0.01f;
+            int despawnFx = _character.ProjectileDespawnFxCount;
+            bool ok = live == 0 && ghostViews == 0 && _ghostSpawnOffset >= 0f && _ghostSpawnOffset < 0.01f
+                && despawnFx > 0;
             GD.Print("[GhostProbe] liveProjectiles=", live, " ghostViews=", ghostViews,
+                " despawnFx=", despawnFx,
                 " spawnFrameOffset=", _ghostSpawnOffset.ToString("F4", System.Globalization.CultureInfo.InvariantCulture),
                 " ok=", ok);
             _ghostProbeRequested = false;

@@ -60,6 +60,13 @@ public sealed class ViewRegistry : IDisposable
         /// <summary>租用该槽位的实体号（回收判据：实体不在世上 → 槽位归还）。</summary>
         public Entity Owner;
 
+        /// <summary>
+        /// 该槽位是不是「子弹」视图（租出时按实体有没有 <c>ProjectileMotion</c> 判定）。
+        /// <para>回收时实体已销毁、组件已删，无法再查 —— 所以必须在租出的那一刻把身份记下来，
+        /// 供 <see cref="ReapDead"/> 决定要不要回调销毁特效。</para>
+        /// </summary>
+        public bool IsProjectile;
+
         /// <summary>刚租出的第一帧是否直接采用权威位置（跳过插值，防止从世界原点"飞过来"）。</summary>
         public bool NeedsSnap;
     }
@@ -136,7 +143,8 @@ public sealed class ViewRegistry : IDisposable
     /// <param name="rotation">初始逻辑旋转（权威值）。</param>
     /// <param name="scale">视图缩放（视觉尺寸，不影响逻辑）。</param>
     /// <param name="owner">租用该视图的实体（回收时用 World.IsAlive 复核）。</param>
-    public int Rent(Vector3 position, Quaternion rotation, float scale, Entity owner)
+    /// <param name="isProjectile">该视图是不是子弹（回收时据此决定是否回调销毁特效）。</param>
+    public int Rent(Vector3 position, Quaternion rotation, float scale, Entity owner, bool isProjectile = false)
     {
         int id;
         if (_freeCount > 0)
@@ -161,6 +169,7 @@ public sealed class ViewRegistry : IDisposable
         slot.ToPosition = position;
         slot.ToRotation = rotation;
         slot.Owner = owner;
+        slot.IsProjectile = isProjectile;
         slot.NeedsSnap = true;
         _slots[id] = slot;
 
@@ -341,8 +350,12 @@ public sealed class ViewRegistry : IDisposable
     /// </para>
     /// </summary>
     /// <param name="world">实体世界（只读复核）。</param>
+    /// <param name="onProjectileDespawn">
+    /// 子弹视图被回收时的**表现层挂点**（销毁特效）。池本身不知道特效长什么样，只把最后一步的
+    /// 权威位置与朝向传出去；<c>null</c> 表示不演。
+    /// </param>
     /// <returns>本帧归还的槽位数。</returns>
-    public int ReapDead(World world)
+    public int ReapDead(World world, Action<Vector3, Quaternion>? onProjectileDespawn = null)
     {
         int reaped = 0;
         for (int i = 0; i < _slotCount; i++)
@@ -350,6 +363,12 @@ public sealed class ViewRegistry : IDisposable
             if (!_slots[i].InUse || world.IsAlive(_slots[i].Owner))
             {
                 continue;
+            }
+            // ★ 在归还之前把「子弹死在哪」告诉表现层：用最后一步权威位置（ToPosition），
+            //   不是 Node 的插值位置 —— 插值位置可能比真实销毁点落后一帧，特效会拖在弹道后面。
+            if (_slots[i].IsProjectile && onProjectileDespawn is not null)
+            {
+                onProjectileDespawn(_slots[i].ToPosition, _slots[i].ToRotation);
             }
             _slots[i].InUse = false;
             _slots[i].Wanted = false;
