@@ -378,6 +378,9 @@ RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
     "HitRadius": (0.0, 50.0, True, True, " 米"),
     "Lifetime": (0.0, 120.0, False, True, " 秒"),
     "ChargeTime": (0.0, 30.0, True, True, " 秒"),
+    "WindupTime": (0.0, 10.0, True, True, " 秒"),
+    "ActiveTime": (0.0, 10.0, True, True, " 秒"),
+    "RecoveryTime": (0.0, 10.0, True, True, " 秒"),
     "Speed": (0.0, 1000.0, True, True, " 米/秒"),
     "Radius": (0.0, 50.0, True, True, " 米"),
     "Damage": (-1000.0, 100000.0, True, True, " 点"),
@@ -387,7 +390,7 @@ RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
 
 WEAPON_RULE_FIELDS = ["FireInterval", "BaseDamage", "ProjectileSpeed", "Range", "SpreadDeg",
                       "Count", "Pierce", "Bounce", "Knockback", "Recoil", "HitRadius",
-                      "Lifetime", "ChargeTime"]
+                      "Lifetime", "ChargeTime", "WindupTime", "ActiveTime", "RecoveryTime"]
 PROJECTILE_RULE_FIELDS = ["Speed", "Radius", "Lifetime", "Damage", "Pierce", "Bounce",
                           "Gravity", "HomingTurn"]
 ID_RE = re.compile(r"^[a-z][a-z0-9_.]{1,47}$")       # 表内业务 Id（Objects/Weapons/… 允许带点）
@@ -1395,6 +1398,17 @@ def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
 
         as_enum(report, t, row, "Trigger", key, t.cell(cells, "Trigger"), "WeaponTrigger")
         delivery = as_enum(report, t, row, "Delivery", key, t.cell(cells, "Delivery"), "WeaponDelivery")
+        # ★ attack-timeline：近战必须有判定窗口（前摇结束后要有判定窗口产出命中）。
+        #   非浮点字面量（stat:/wstat: 等）与空串不在这里报，交给下面的 check_rule_cell。
+        if delivery == "Melee":
+            try:
+                active_value = float(_s(t.cell(cells, "ActiveTime")))
+            except (TypeError, ValueError):
+                pass
+            else:
+                if active_value <= 0:
+                    report.cell(t.file, t.name, row, t.col("ActiveTime"), key, "ActiveTime",
+                                "Delivery=Melee 时判定窗口必须 > 0（前摇结束后要有判定窗口产出命中）")
         as_enum(report, t, row, "Aim", key, t.cell(cells, "Aim"), "WeaponAimKind")
 
         for f in WEAPON_RULE_FIELDS:

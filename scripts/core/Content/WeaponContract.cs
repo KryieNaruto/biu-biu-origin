@@ -120,7 +120,10 @@ public sealed class WeaponContract
         in ValueRotation muzzleRotation = default,
         in ValueSet burstCount = default,
         in ValueSet burstInterval = default,
-        in ValueSet damageFalloff = default)
+        in ValueSet damageFalloff = default,
+        in ValueSet windupTime = default,
+        in ValueSet activeTime = default,
+        in ValueSet recoveryTime = default)
     {
         Id = id;
         DefId = defId ?? string.Empty;
@@ -158,6 +161,9 @@ public sealed class WeaponContract
         BurstCount = burstCount;
         BurstInterval = burstInterval;
         DamageFalloff = damageFalloff;
+        WindupTime = windupTime;
+        ActiveTime = activeTime;
+        RecoveryTime = recoveryTime;
     }
 
     /// <summary>武器数字 id（仓库槽位 / 存档用；0 = 空武器）。</summary>
@@ -259,6 +265,15 @@ public sealed class WeaponContract
 
     /// <summary>蓄力时间（仅 <see cref="WeaponTrigger.Charge"/> 有效）。</summary>
     public ValueSet ChargeTime { get; }
+
+    /// <summary>前摇时长（秒，来自 combat.xlsx/Weapons.WindupTime；0 = 瞬发）。</summary>
+    public ValueSet WindupTime { get; }
+
+    /// <summary>判定窗口时长（秒；近战用它做挥击判定窗口，必须 &gt; 0；远程通常 0 = 当帧结算）。</summary>
+    public ValueSet ActiveTime { get; }
+
+    /// <summary>后摇时长（秒；0 = 无后摇）。</summary>
+    public ValueSet RecoveryTime { get; }
 
     /// <summary>枪口偏移（在朝向坐标系里的位置，用作发射点；塔防 / 双管炮用）。</summary>
     public ValueSet AimOffset { get; }

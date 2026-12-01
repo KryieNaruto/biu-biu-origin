@@ -96,6 +96,22 @@ public struct SkillState
 
     /// <summary>本帧是否已成功施放过（防止同一帧多次触发）。</summary>
     public bool CastThisFrame;
+
+    /// <summary>
+    /// 近战挥击待结算标志（<b>跨帧持久</b>，与一帧即清的 <see cref="CastThisFrame"/> 不同）。
+    /// <para>
+    /// <b>为什么不能用 <see cref="CastThisFrame"/></b>：它每个渲染帧都会被 <c>SkillCastSystem</c> 重置；
+    /// 而近战判定跑在固定步（<c>MeleeArcSystem</c>，FixedUpdate）里。高刷新率下「施放的那一渲染帧」
+    /// 与「下一个固定步」可能不在同一渲染帧 —— 读 <see cref="CastThisFrame"/> 会把这次挥击静默丢掉
+    /// （怪挥了手、没有伤害，且不报错）。持久标志让「施放」与「结算」解耦，由消费方显式清除。
+    /// </para>
+    /// <para>
+    /// 生命周期：施放成功且本次是近战（<c>SkillCastFailure.WeaponIsMelee</c>）时置 true；
+    /// <c>MeleeArcSystem</c> 结算完一次挥击后置 false。若判定窗口已经关闭（阶段不再是 Active）
+    /// 标志还没被消费，<c>MeleeArcSystem</c> 会把它当作过期状态清掉，避免跨攻击残留。
+    /// </para>
+    /// </summary>
+    public bool MeleeCastPending;
 }
 
 /// <summary>

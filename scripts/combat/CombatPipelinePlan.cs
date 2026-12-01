@@ -42,8 +42,9 @@ public static class CombatPipelinePlan
     /// Fire 模块**必须**包含的系统（顺序即讲解顺序，真实帧内顺序由各系统的
     /// <c>[UpdateBefore]</c>/<c>[UpdateAfter]</c> 拓扑排序决定，见 ARCH §26.4）。
     /// <para>
-    /// 六个缺一不可：少了门控"表里的 Semi/Auto/Charge 全部退化成按住刷技能"、少了推进"子弹不飞"、
-    /// 少了命中"打不中"、少了结算"扣不了血"、少了受击"没有无敌帧/击退"、少了表现"没有命中反馈"。
+    /// 七个缺一不可：少了门控"表里的 Semi/Auto/Charge 全部退化成按住刷技能"、少了推进"子弹不飞"、
+    /// 少了命中"打不中"、少了近战扇形"近战挥出去没有伤害"、少了结算"扣不了血"、
+    /// 少了受击"没有无敌帧/击退"、少了表现"没有命中反馈"。
     /// </para>
     /// </summary>
     public static readonly Type[] FireModuleSystems =
@@ -56,6 +57,8 @@ public static class CombatPipelinePlan
         typeof(ProjectileMotionSystem),
         // 几何命中：子弹 × 受击体（两层宽窄相位）。
         typeof(HitDetectionSystem),
+        // 近战扇形判定：消费 SkillState.MeleeCastPending，在伤害结算前把近战命中写入同一个 HitBuffer。
+        typeof(MeleeArcSystem),
         // 伤害结算：扣血 + 置死 + 事件。
         typeof(DamageResolutionSystem),
         // 命中表现：事件广播 + 命中特效（Update 组，HitBuffer 的最后一个消费者）。
