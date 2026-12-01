@@ -145,6 +145,8 @@ public sealed class CharacterSession : IDisposable
     /// <summary>本会话的视图池（与 <see cref="VisualBridge"/> / <see cref="ActorViewDirector"/> 同一个实例）。</summary>
     private ViewRegistry? _views;
     private VisualBridge? _visualBridge;
+    /// <summary>子弹销毁特效池（子弹视图被回收时播放；挂在 <c>Views</c> 根节点下）。</summary>
+    private ProjectileDespawnFx? _despawnFx;
     private Query _viewQuery = null!;
     /// <summary>
     /// 「<c>View</c> + <c>ViewAppearance</c>」的自有查询（与 <see cref="_viewQuery"/> 分开）。
@@ -392,6 +394,12 @@ public sealed class CharacterSession : IDisposable
     /// <summary>累计成功施放次数（跨帧累加，与 <c>SkillCastSystem.CastCount</c> 的单帧值区分）。</summary>
     public int CastCount => _castsTotal;
 
+    /// <summary>累计播放的子弹销毁特效次数（headless 探针断言用）。</summary>
+    public int ProjectileDespawnFxCount => _despawnFx?.TotalPlayed ?? 0;
+
+    /// <summary>当前正在播放的子弹销毁特效实例数（headless 探针断言用）。</summary>
+    public int ProjectileDespawnFxActive => _despawnFx?.ActiveCount ?? 0;
+
     /// <summary>累计被拒绝次数（冷却/法力/无技能）。</summary>
     public int RejectCount => _rejectsTotal;
 
@@ -633,7 +641,11 @@ public sealed class CharacterSession : IDisposable
         Node3D viewsRoot = EnsureViewsRoot();
         ViewRegistry views = new ViewRegistry(viewsRoot, BuildViewShellPrefab(), worldOptions.ViewPrewarm);
         _views = views;
-        _visualBridge = new VisualBridge(views, worldOptions.ProjectileScale);
+        // 子弹销毁特效：视图池回收子弹视图时回调 Play，把「死在哪」变成一颗缩小的球。
+        // 挂点在这一层（而不是战斗层），战斗层对「子弹消失要演什么」零知晓。
+        _despawnFx = new ProjectileDespawnFx(_viewOptions);
+        viewsRoot.AddChild(_despawnFx);
+        _visualBridge = new VisualBridge(views, worldOptions.ProjectileScale, world, _despawnFx.Play);
         _transformBridge = new TransformBridge(
             world,
             views,
@@ -941,6 +953,10 @@ public sealed class CharacterSession : IDisposable
         Feedback?.Dispose();
         _viewDirector?.ClearStyles();
         _viewDirector = null;
+        // 销毁特效池是本会话挂在 Views 根下的子节点；运行期换图/重建会话时它不会被视图池连带释放，
+        // 必须在这里显式摘掉（否则每换一次图就漏一整池 MeshInstance3D）。
+        _despawnFx?.QueueFree();
+        _despawnFx = null;
         // 视图池的节点由本会话 new 出来（见 Create 处的 new ViewRegistry），生命周期归这里。
         // 它们已挂在场景树的 Views 节点下，场景退出时会被连带销毁，所以「不显式释放」在当前
         // 退出路径下并不产生泄漏；显式释放的意义是**运行期换图 / 重建会话**（那时旧节点没有人回收）。

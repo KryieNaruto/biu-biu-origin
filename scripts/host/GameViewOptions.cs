@@ -218,6 +218,32 @@ public partial class GameViewOptions : Resource
     public float ActorRoughness { get; set; } = ActorRoughnessDefault;
 
     /// <summary>
+    /// 子弹销毁特效小球的**初始半径**（米）。子弹被销毁时，在销毁点出现一颗这么小的球，
+    /// 随后缩到零。它是表现参数，不动玩法判定（判定走 Hurtbox / 射程）。
+    /// </summary>
+    [ExportGroup("子弹销毁表现")]
+    [Export(PropertyHint.Range, "0.02,2,0.01")]
+    public float ProjectileDespawnFxRadius { get; set; } = ProjectileDespawnFxRadiusDefault;
+
+    /// <summary>
+    /// 子弹销毁特效的**总时长**（秒）：从初始半径线性缩到零所需时间，到点隐藏。
+    /// 默认 0.15s —— 短到不挡视线，长到能被看见（截图/验收会看这一项）。
+    /// </summary>
+    [Export(PropertyHint.Range, "0.03,2,0.01")]
+    public float ProjectileDespawnFxDurationSeconds { get; set; } = ProjectileDespawnFxDurationSecondsDefault;
+
+    /// <summary>
+    /// 子弹销毁特效的**实例池大小**：预分配这么多球节点并复用。连发时超出部分按 round-robin 抢占，
+    /// 不会因分配新节点造成卡顿；数值只影响「同时最多能看到几颗销毁球」。
+    /// </summary>
+    [Export(PropertyHint.Range, "1,64,1")]
+    public int ProjectileDespawnFxPoolSize { get; set; } = ProjectileDespawnFxPoolSizeDefault;
+
+    /// <summary>子弹销毁特效小球的颜色（无光照纯色，俯视下与背景对比清晰）。</summary>
+    [Export]
+    public Color ProjectileDespawnFxColor { get; set; } = new Color("ffd24a");
+
+    /// <summary>
     /// 外观包 <c>ColorHex</c> 为空或非法时用的**配色档位表**（每个 <c>PaletteSlot</c> 一个颜色）。
     /// 为什么在代码里留一张表：外观包的 <c>ColorHex</c> 是首选真源，本表是「外观包没给颜色」时的保底，
     /// 保证任何变体都有可辨识的高饱和色，而不是一片灰色。
@@ -549,6 +575,15 @@ public partial class GameViewOptions : Resource
 
     /// <summary>子弹占位箭头高度默认值（米）。</summary>
     public const float ProjectileArrowHeightDefault = 0.14f; // arch-ok: 表现参数默认值，由 .tres 覆盖
+
+    /// <summary>子弹销毁特效小球初始半径默认值（米）。</summary>
+    public const float ProjectileDespawnFxRadiusDefault = 0.18f; // arch-ok: 表现参数默认值，由 .tres 覆盖
+
+    /// <summary>子弹销毁特效总时长默认值（秒）。</summary>
+    public const float ProjectileDespawnFxDurationSecondsDefault = 0.15f; // arch-ok: 表现参数默认值，由 .tres 覆盖
+
+    /// <summary>子弹销毁特效实例池大小默认值。</summary>
+    public const int ProjectileDespawnFxPoolSizeDefault = 8; // arch-ok: 表现参数默认值，由 .tres 覆盖
 
     /// <summary>角色自发光默认值。</summary>
     public const float ActorEmissionEnergyDefault = 0.25f; // arch-ok: 表现参数默认值，由 .tres 覆盖

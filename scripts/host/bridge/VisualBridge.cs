@@ -1,4 +1,5 @@
 using System;
+using Game.Combat;
 using Game.Core.Ecs;
 using Godot;
 
@@ -19,6 +20,9 @@ namespace Game.Host.Bridge;
 /// <para>
 /// <b>回收机制</b>：视图槽位在租出时记住实体号，每帧用 <see cref="World.IsAlive"/> 复核，
 /// 实体一消亡就归还槽位（销毁会把组件行删掉，死实体不在 <c>Query&lt;View&gt;</c> 里，所以只能靠槽位自己的记录）。
+/// 归还前，若该槽位被标记为子弹，则把「死在哪」交给表现层的销毁特效钩子
+/// （<c>onProjectileDespawn</c>，即 <see cref="Game.Host.Presentation.ProjectileDespawnFx.Play"/>）——
+/// 本类只负责转发位置，不决定特效长什么样。
 /// </para>
 /// </summary>
 public sealed class VisualBridge : ISpanAction<View>
@@ -29,6 +33,15 @@ public sealed class VisualBridge : ISpanAction<View>
     private readonly ISpanAction<View> _action;
 
     private readonly float _scale;
+
+    /// <summary>
+    /// 实体世界（只读复核）。**可选**：为 <c>null</c> 时无法在租出时区分子弹与其它实体，
+    /// 退化为「回收时不播销毁特效」（与接入前的行为一致）。
+    /// </summary>
+    private readonly World? _world;
+
+    /// <summary>子弹视图回收时的表现层回调（销毁特效）；<c>null</c> = 不演。</summary>
+    private readonly Action<Godot.Vector3, Godot.Quaternion>? _onProjectileDespawn;
 
     /// <summary>本帧新租出的视图数。</summary>
     public int LastRentedCount { get; private set; }
@@ -44,10 +57,21 @@ public sealed class VisualBridge : ISpanAction<View>
     /// </summary>
     /// <param name="registry">视图池。</param>
     /// <param name="scale">视图缩放（视觉尺寸，不影响逻辑）。</param>
-    public VisualBridge(ViewRegistry registry, float scale)
+    /// <param name="world">
+    /// 实体世界。传了它才能在租出视图时按「实体有没有 <c>ProjectileMotion</c>」区分子弹；
+    /// 不传则退化为旧行为（永不开「子弹」标记）。
+    /// </param>
+    /// <param name="onProjectileDespawn">子弹视图被回收时的表现钩子（销毁特效）。</param>
+    public VisualBridge(
+        ViewRegistry registry,
+        float scale,
+        World? world = null,
+        Action<Godot.Vector3, Godot.Quaternion>? onProjectileDespawn = null)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _scale = scale;
+        _world = world;
+        _onProjectileDespawn = onProjectileDespawn;
         _action = this;
     }
 
@@ -79,7 +103,10 @@ public sealed class VisualBridge : ISpanAction<View>
                 // Slot != 0 表示已经有视图了（或该实体不需要视图），跳过。
                 continue;
             }
-            int id = _registry.Rent(Vector3.Zero, Quaternion.Identity, _scale, view.Owner);
+            // ★ 租出时实体还活着，所以能按「有没有 ProjectileMotion 组件」区分子弹 vs 特效/角色；
+            //   回收时实体已销毁、组件行被删，就无法再查了 —— 身份必须此刻记进槽位。
+            bool isProjectile = _world is not null && _world.TryGet(view.Owner, out ProjectileMotion _);
+            int id = _registry.Rent(Vector3.Zero, Quaternion.Identity, _scale, view.Owner, isProjectile);
             view.Slot = id;
             views[i] = view;
             LastRentedCount++;
@@ -96,6 +123,6 @@ public sealed class VisualBridge : ISpanAction<View>
     /// <param name="world">实体世界（只读复核）。</param>
     public void ReapDead(World world)
     {
-        LastReapedCount = _registry.ReapDead(world);
+        LastReapedCount = _registry.ReapDead(world, _onProjectileDespawn);
     }
 }
