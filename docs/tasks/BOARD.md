@@ -43,7 +43,6 @@
 | T96 | 文档 + 发布：假人受击与暴击图标 | T94,T95 | dummy-dps-crit-t94 / Claude |
 | T117 | 文档 + 启动脚本 + 发布 | T112–T116 | preset-editor-docs-t117 / Claude |
 | T145 | 运行期：词条折叠 + DamageMul 接线 | T144 | preset-affix-fold-t145 / Claude |
-| T128 | 文档 + 发布 + 人验：群潮流程 | T127 | horde-flow-t128 / Claude |
 
 ## 待开工（16）
 
@@ -148,12 +147,6 @@
 - **来源**：用户「动画混合/过渡」的进一步解释
 - **验收**：仅当需要 Idle↔Walk↔Run 按速度连续插值（而不是三段切换）时启动：用 `AnimationTree` + `AnimationNodeBlendSpace1D` 取代直接 `AnimationPlayer.Play`；本任务只登记，不申领
 - **备注**：先做交叉淡入；连续混合需要动画图，成本高，按需再开
-
-### T128 · 文档 + 发布 + 人验：群潮流程
-- **依赖**：T127 · **会话**：horde-flow-t128 / Claude
-- **来源**：规则3/7
-- **备注**：ARCHITECTURE v129 §61 已写（含探针实测）；build 0/0、test 821/821、守卫 errors=0；`--horde-probe` 5 检查点全 ok=True；待人验「打开 HordeSim2D 看绿/红点与曲线增长」
-- **验收**：① `ARCHITECTURE.md` 就地新增群潮章节（三条曲线语义 / 离屏环带 / 视图门控 / 2D 缩略图底座）+ 变更日志一行 + 刷新时间戳；② `./tools/publish_and_build.sh` 末行 `[publish] ok commit=… windows=… build=ok`；③ 人验：打开 HordeSim2D，绿点被红点群从屏幕外涌入包围，红点随时间变大变红，HUD 数值按曲线上升
 
 ### T133 · 词条动作扩展：弹射/爆炸/中毒/击飞
 - **依赖**：T130

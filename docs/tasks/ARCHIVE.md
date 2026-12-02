@@ -738,3 +738,9 @@
 - **来源**：用户裁定「统一成一个词条模型」（T130 的事件词条与 T143–T147 的属性词条是同一概念的两套并行契约）；CONTENT_LAYERS
 - **验收**：① `progression.xlsx/Affixes` 扩为统一表（AffixId/DisplayKey/ActionKind/Trigger/StatId/Value/Target/ConditionTags/CooldownSeconds/MaxTriggers/Priority/Note），`AffixLinks` 一并迁入；② `ActionKind=ModifyStat` 走 T145 数值折叠，`SpawnActor/SpawnProjectile/Heal/Knockback` 走 T130 触发系统，两类消费者各自过滤；③ `combat.xlsx` 删除两张旧表，生成器/绑定器/编辑器同步；④ 校验器拒绝「Relics/LevelUps/Equipments/AffixLinks 引用行为词条」与「行为字段缺闭合」；⑤ 新增用例覆盖两类词条共存与交叉引用被拒；build 0/0、test 全绿、守卫 errors=0、校验 > 9880 项、`gen_content_json.py --check` exit 0
 - **备注**：校验器 10706 项、833 测试、build 0/0、守卫 errors=0、编辑器 `progression=ok`；合并 main 时并入 T152「契约 float」，行为词条 `Value` 仍用 `ValueRef`
+
+### T128 · 文档 + 发布 + 人验：群潮流程  `done`
+- 依赖 T127 · horde-flow-t128 / Claude
+- 来源：规则3/7
+- 验收：① `ARCHITECTURE.md` 新增 §61 群潮章节（三条曲线 / 离屏环带 / 视图门控 / 2D 缩略图底座）+ 变更日志 v129 + 时间戳；② `./tools/publish_and_build.sh` 末行 `[publish] ok commit=… windows=… build=ok`；③ 人验：HordeSim2D 里绿点被红点群从屏幕外涌入包围，红点随时间变大变红，HUD 按曲线上升
+- 备注：ARCHITECTURE v129 §61（含探针实测）；build 0/0、test 821/821、守卫 errors=0；`[HordeProbe]` 5 检查点全 ok=True；`[publish] ok commit=68d3534 windows=68d3534 build=ok`；2026-12-02 用户人验通过
