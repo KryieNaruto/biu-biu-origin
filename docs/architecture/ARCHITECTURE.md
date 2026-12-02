@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v144  最后更新: 2026-12-02（**词条标签：Affixes 加 Tags 列 + tag.affix_damage（T182）**：`progression.xlsx/Affixes` 新增 `Tags` 列（逗号分隔 TagId），三条 `ModifyStat` 词条都带 `tag.affix_damage`；`combat.xlsx/Tags` 新增该标签（TagIndex 62 / Logic / Ability 轴 / BitMask -1）并补 l10n「增伤」；`gen_*` 三个生成器同步，校验器新增「标签必须存在于 Tags 表」与「ModifyStat 必须至少一个标签」两条硬约束。运行期 `AffixContent.Tags` 装载，装备面板「被动技能」区显示标签；**现有 +30% 折叠判定不变**（仍按 StatId 白名单），标签作为后续流派聚合的数据契约。A/B：清空 `affix_belief.Tags` 后校验器当场 exit 1。build 0/0、test **696/696**、校验 3015 项、编辑器 selftest 全绿、守卫 errors=0）
+> 状态: v145  最后更新: 2026-12-02（**子弹穿透耗尽即销毁（T190）**：用户报「子弹只伤害第一个敌人，视觉上却穿过去」。两个独立根因：① 玩家开火只读 `Weapons.Pierce`（`rifle_202 = 0`），子弹行 `Projectiles.Pierce = 2` 在该路径不生效；② 配额耗尽后没有任何系统销毁子弹（`PierceSpent` 只有命中检测自己写/读），子弹继续飞到寿命/射程尽头。修法：`HitDetectionSystem` 在 `ConsumeHit` 之后若 `PierceSpent` 为真则 `DeathResolution.KillDeferred(..., DeathCause.Despawned, ...)`，由 `TransientReclaimSystem` 当帧回收并触发 §39.6 销毁特效；无限穿透（`PierceLeft == Infinite`）不受影响。口径按用户裁定：穿透以**武器行**为准。build 0/0、test **697/697**、守卫 errors=0）
+> 上一版: v144  最后更新: 2026-12-02（**词条标签：Affixes 加 Tags 列 + tag.affix_damage（T182）**：`progression.xlsx/Affixes` 新增 `Tags` 列（逗号分隔 TagId），三条 `ModifyStat` 词条都带 `tag.affix_damage`；`combat.xlsx/Tags` 新增该标签（TagIndex 62 / Logic / Ability 轴 / BitMask -1）并补 l10n「增伤」；`gen_*` 三个生成器同步，校验器新增「标签必须存在于 Tags 表」与「ModifyStat 必须至少一个标签」两条硬约束。运行期 `AffixContent.Tags` 装载，装备面板「被动技能」区显示标签；**现有 +30% 折叠判定不变**（仍按 StatId 白名单），标签作为后续流派聚合的数据契约。A/B：清空 `affix_belief.Tags` 后校验器当场 exit 1。build 0/0、test **696/696**、校验 3015 项、编辑器 selftest 全绿、守卫 errors=0）
 > 上一版: v143  最后更新: 2026-12-02（**灰盒四假人 + 游戏内装备界面 + 编辑器保存后热更（T175–T178）**：① 灰盒改为 1 名玩家 + 4 个 `test_dummy` 正方形四角站位，半边长由场景导出参数 `DummyOffsetCells` 推导，自检 `actors=5/5 monsters=4/4`；② 新增 `ProgressionRunState` 与 `CharacterSession.TryEquip/Unequip/AddRelic/ChooseLevelUp`，装备/遗物/升级/被动共用「人物常驻 + 装备 + 遗物 + 升级」一套词条栈，整体替换后重算一次；装备/卸下沿 `WeaponState.HasPendingSwap` 落地（空手可覆盖出生武器）；③ 新增 `EquipmentPanel`（Tab 开关）：装备/遗物/升级选项/被动四分区，全部按 `progression` 内容表生成；④ 编辑器保存成功（校验+生成 exit 0）后原子写 `.reload-stamp`，游戏侧 `ContentReloadWatcher` 每 0.5s 轮询并 `ReloadCurrentScene`，改表保存即可看到效果。build 0/0、test **695/695**、守卫 errors=0）
 > 上一版: v142  最后更新: 2026-12-02（**增伤放大词条（T180/T181）**：新增 `StatId.DamageBonusMul`（追加区 1068，基底 1.0）——它不直接加伤害，而是把**其它增伤类属性的词条增量**再乘一次，作用面唯一登记在 `StatIdExtensions.IsDamageBonusStat`（`DamageMul` / `CritChance` / `CritMultiplier`）。`AffixStatView.Get` 先累加增量、再按 `DamageBonusMul`（`1 + 词条增量`）放大，只放大增量不放大 Base；本视图没有放大词条时直接返回原值，旧行为逐字节不变。数据侧 `progression.xlsx` 新增 `affix_damage_amp`（+0.3），`characters.xlsx` 全部数值包补齐 `DamageBonusMul=1.0` 固定面。例：`DamageMul` 增量 0.2 → `1.0 + 0.2×1.3 = 1.26`）
 > 上一版: v141  最后更新: 2026-12-02（**预设编辑器：选中行高亮（T174）**：网格点击任意单元格后整行高亮（`tr.row-selected`），左侧行号列加 2px 强调条；hover 提供轻提示；选中状态按 `file/sheet + 行号` 记住，保存/重渲染后保持；`td:not(.dirty)` 保证脏单元格黄底不被覆盖）
@@ -2817,6 +2818,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-02 | v145 | **子弹穿透耗尽即销毁（T190）** | 用户报「子弹只伤害第一个敌人，视觉上是一条路穿过去的」。两个独立根因：① **只伤第一个** = 玩家开火走 `FireProjectileSkill`，穿透只读 `Weapons.Pierce`（`rifle_202 = 0`，语义「命中即耗尽」）；子弹行 `proj_bullet_102` 的 `Pierce=2` 只服务 `ContentSpawner` 的分裂/词条弹，玩家这条路径不读它。② **视觉穿过去** = `PierceSpent` 只有 `HitDetectionSystem` 自己写/读，没有任何系统据此销毁子弹；子弹只在寿命/射程到期时才死，于是打完第一个后继续飞完整条弹道。修法（1 文件 7 行）：`ConsumeHit` 之后若 `PierceSpent` 则 `DeathResolution.KillDeferred(..., DeathCause.Despawned, ...)`，`TransientReclaimSystem` 对非 `Damaged` 死因当帧回收，§39.6 的销毁特效在命中点播放；无限穿透不会置 `PierceSpent`。口径由用户裁定：**穿透以武器行为准**，不合并子弹行。**验证**：新增 `PierceExhaustionTests.Pierce_ExhaustedProjectileIsDespawnedImmediately`（Pierce=0 命中 1 次即 `IsDead=true`/`Cause=Despawned`），无限穿透用例补 `IsDead=false` 断言；build 0/0、test **697/697**、守卫 errors=0（50 条既有 GS005 warning）。 | `scripts/combat/HitDetectionSystem.cs`、`tests/Combat/PierceExhaustionTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-02 | v143 | **灰盒四假人 + 装备界面 + 编辑器热更（T175–T178）** | 用户三件事：灰盒 4 个假人正方形站位、装备/遗物/升级/被动四分区界面、预设编辑器实时热更。① **灰盒**：`TrainingRoomScene` 抽出 `SpawnDummyAt/DummySpawnPoint`；`GreyboxArenaScene.SpawnDummy` 以 `DummyOffsetCells*0.5` 为半边长投 4 个 `test_dummy`（同一 `ActorSpawnRequest` 路径）；自检 `ExpectedActors=5`、`monsters=4`。② **运行期状态**：`ProgressionRunState`（零 Godot）持有装备/遗物/升级；`CharacterSession.AttachRunState` 继承出生装备，`TryEquip/Unequip/AddRelic/ChooseLevelUp` 动作后 `ReplaceAffixes` 整体替换词条并重算；装备/卸下只写 `WeaponState.HasPendingSwap`，由 `WeaponTriggerSystem` 下一帧落地（空手用 `NoContractSlot` 覆盖出生武器）。③ **界面**：`EquipmentPanel`（Tab/Esc，Layer 130）按 `ProgressionContentTable` 生成四个分区，装备可穿/卸、遗物可获得、升级可选、被动显示生效状态与 `DamageMul`；两个宿主在会话构造后挂载。④ **热更**：`save_atomic` 校验+生成成功后原子写 `data/generated/.reload-stamp`；`ContentReloadWatcher` 每 0.5s 轮询，变化即 `ReloadCurrentScene`（不原地重建 `CharacterContentSet`，不用 JSON mtime）。**验证**：build 0/0（0 warning）、test **695/695**（新增 `ProgressionRunStateTests` 8 条、`ContentReloadStampTests` 5 条）、守卫 errors=0；灰盒无头自检与面板效果待人验。 | `scripts/host/ProgressionRunState.cs`、`scripts/host/CharacterSession.cs`、`scripts/data/CharacterContentSet.cs`、`scripts/host/ui/EquipmentPanel.cs`、`scripts/host/ContentReloadWatcher.cs`、`scripts/core/Content/ContentReloadStamp.cs`、`scripts/host/debug/{GreyboxArenaScene,TrainingRoomScene}.cs`、`scripts/host/DungeonGameScene.cs`、`tools/preset_editor/model.py`、`tests/Host/**`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-02 | v144 | **词条标签：Affixes 加 Tags 列 + tag.affix_damage（T182）** | 用户「我希望给这些东西打上标签，方便后续游戏流派的成型」。① **数据**：`progression.xlsx/Affixes` 在 `ConditionTags` 后新增 `Tags`（逗号分隔 TagId，用于流派聚合）；`affix_belief` / `affix_belief_ii` / `affix_damage_amp` 均填 `tag.affix_damage`。`combat.xlsx/Tags` 新增 `tag.affix_damage`（TagIndex=62 / Tier=Logic / Family=Ability / Group=Ability / BitMask=-1），l10n 补「增伤」。② **校验**：`validate_content_xlsx.py` 新增标签外键闭合 + 查重 + **`ModifyStat` 必须至少一个标签**（流派聚合的分类依据）。③ **运行期**：`ProgressionContentTable.ParseAffixes` 用 `OptionalCsv` 读 `Tags`，`AffixContent.Tags` 暴露；`EquipmentPanel` 被动区显示标签。④ **边界**：`ConditionTags` 是运行时命中条件、`Tags` 只是归属，两者语义不同；本轮**不改变**现有 +30% 的 StatId 白名单判定。**验证**：A/B 清空 `affix_belief.Tags` → 校验器 exit 1（第 6 行 I 列中文错误），还原即绿；build 0/0、test **696/696**、校验 3015 项、编辑器 selftest 全绿、守卫 errors=0。 | `data/excel/{progression,combat,l10n}.xlsx`、`scripts/data/Content/ProgressionContentTable.cs`、`scripts/host/ui/EquipmentPanel.cs`、`tools/data_pipeline/{gen_progression_xlsx,gen_combat_xlsx,gen_l10n_xlsx,validate_content_xlsx}.py`、`tests/Content/ProgressionContentTests.cs`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS}.md` |
 | 2026-12-02 | v142 | **增伤放大词条：所有增伤类效果 +30%（T180/T181）** | 用户「新增词条：将所有增伤类效果提升30%」+「伤害链路也要同步满足要求」。① **新属性** `StatId.DamageBonusMul = 1068`（追加区，基底 1.0）：不直接加伤害，只放大**其它增伤类属性的词条增量**；作用面唯一登记 `StatIdExtensions.IsDamageBonusStat`（`DamageMul` / `CritChance` / `CritMultiplier`——只收伤害链路真正读取的三项）。② **折叠**：`AffixStatView.Get` 改为 `Base + Σ增量 × (1 + Σ放大增量)`，只放大增量不放大 Base；本视图没有放大词条时直接返回旧算式，不读 inner。③ **数据**：`progression.xlsx` 新增 `affix_damage_amp`（ModifyStat/Passive/`DamageBonusMul`/0.3）+ l10n「增伤强化」；`complete_statpacks.py` 给 `characters.xlsx` 三个数值包补齐固定面 `DamageBonusMul=1.0`；生成器样例行同步。**验证**：① `AffixFoldTests` 新增 3 条（0.2 增量在 +0.3 下折叠为 1.26、暴击增量同样放大、手搓视图缺基底时按 1.0 兜底）。② **伤害链路** `AffixDamageIntegrationTests` 新增 A/B/C 三组真实开火对照（同枪同基础数值，唯一变量是词条）：B 只加 `DamageMul+0.2`、C 再加 `DamageBonusMul+0.3`，断言运行期 `DamageProfile.Amount` 的比值 = `(base+0.26)/base` 且 C 严格高于 B；**A/B 实测**把 `AffixStatView` 的放大分支短接后该用例当场变红，还原即绿。build 0/0、test **683/683**、校验 2997 项 exit 0、守卫 errors=0（新增文件零告警）。 | `scripts/core/StatId.cs`、`scripts/core/Actors/AffixStatView.cs`、`tests/Content/AffixFoldTests.cs`、`data/excel/{characters,progression,l10n}.xlsx`、`tools/data_pipeline/gen_progression_xlsx.py`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS}.md` |
@@ -7947,9 +7949,35 @@ TransientReclaimSystem（战斗层，只 Destroy 实体）
 
 **验证**：build 0/0、test 665/665、守卫 errors=0；`GreyboxArena.tscn --ghost-probe` 实测 `[GhostProbe] liveProjectiles=0 ghostViews=0 despawnFx=6 spawnFrameOffset=0.0000 ok=True`（6 发子弹全部回收且各播一次特效；特效实体 / 怪物没有 `ProjectileMotion`，计数不增加）。人验在 `DungeonGame.tscn` 左键开火，子弹射程尽头出现一次约 0.15s 的缩小小球。
 
-**已知边界**：① 子弹目前只会在射程/寿命耗尽时销毁；「命中即销毁」尚未实现，所以销毁点总在弹道末端。
+**已知边界**：① ~~子弹目前只会在射程/寿命耗尽时销毁；「命中即销毁」尚未实现~~ → 已由 §39.7 结清：穿透配额耗尽时当帧销毁，销毁点 = 命中点；未命中的子弹仍在射程/寿命耗尽时销毁。
 ② `DungeonDebugScene` 自建视图池时未传 `world`，该调试场景不播销毁特效（正式场景与训练房走 `CharacterSession`，已接）。
 ③ 特效池是节点的缩放动画，不是粒子；要拖尾/发光时重写 `Play` 即可，挂点不变。
+### 39.7 命中耗尽即销毁：子弹不再「穿过敌人却不掉血」（2026-12-02 落地，T190）
+
+**一句话**：子弹的穿透配额用完（`ProjectileMotion.PierceSpent == true`）后，当帧走
+`DeathResolution.KillDeferred(..., DeathCause.Despawned, ...)` 置死，由 `TransientReclaimSystem`
+当帧回收；不再带着「已经打不动任何人」的状态飞完剩余射程。
+
+**用户症状**：子弹只伤害第一个敌人，视觉上却是一条直线穿过去。两个独立根因：
+① 玩家开火走 `FireProjectileSkill`，穿透只读 `Weapons.Pierce`（`rifle_202 = 0`），
+子弹行 `Projectiles.Pierce = 2` 在该路径不生效；
+② 配额耗尽后没有任何系统销毁子弹（`PierceSpent` 只有 `HitDetectionSystem` 自己写/读），
+子弹继续飞到寿命/射程尽头 —— 表现层看就是「穿过去」。
+
+**修法（1 个文件 7 行）**：`HitDetectionSystem` 在 `ConsumeHit` 之后检查 `PierceSpent`，
+真则 `KillDeferred(..., DeathCause.Despawned, ...)`。`Despawned` 是非 `Damaged` 死因，
+`TransientReclaimSystem` 当帧回收（§39.6 的销毁特效照常在销毁点播放）。无限穿透
+（`PierceLeft == Infinite`）不会把 `PierceSpent` 置真，因此不受影响。
+
+**为什么不是通用的「命中即销毁」**：穿透 > 0 的子弹命中第一个目标后仍要继续飞；
+销毁条件必须是「配额耗尽」而不是「发生命中」。
+
+**口径选择（用户裁定）**：穿透以**武器行** `Weapons.Pierce` 为准（`rifle_202 = 0` → 只打第一个）；
+子弹行 `Projectiles.Pierce` 只服务 `ContentSpawner` 生成的分裂/词条弹，不是玩家开火的真源。
+
+**验证**：`PierceExhaustionTests.Pierce_ExhaustedProjectileIsDespawnedImmediately`（Pierce=0 命中 1 次即
+`IsDead=true` / `Cause=Despawned`）+ 无限穿透用例补 `IsDead=false` 断言；build 0/0、test **697/697**、守卫 errors=0。
+
 ## 40. 预设行：一行数据 = 人物 + 武器 + 子弹（2026-11-30 落地，T27）
 
 ### 40.1 一句话

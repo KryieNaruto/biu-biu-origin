@@ -288,5 +288,38 @@ public sealed class PierceExhaustionTests
 		}
 		Assert.AreEqual(ProjectileMotion.Infinite, world.Get<ProjectileMotion>(bullet).PierceLeft,
 			"无限穿透的计数不得被递减（递减会让它最终变成有限值）");
+		Assert.IsFalse(world.Get<DeathState>(bullet).IsDead,
+			"无限穿透的子弹不该因为命中而被置死");
+	}
+
+	// ─────────────────────────────────────────────────────────────
+	// ③ 耗尽即置死：配额用完后子弹不得继续飞（视觉穿模的根因）
+	// ─────────────────────────────────────────────────────────────
+
+	[TestMethod]
+	public void Pierce_ExhaustedProjectileIsDespawnedImmediately()
+	{
+		using var world = new World();
+		var buffer = new HitBuffer();
+		var pipeline = new SystemPipeline(world);
+		pipeline.Add(CapabilityTestKit.NewMotionSystem(world), 0);
+		pipeline.Add(new HitDetectionSystem(buffer), 1);
+		pipeline.Build();
+
+		var targets = new Entity[]
+		{
+			SpawnTarget(world, new Vector3(1.5f, 0f, 0f)),
+			SpawnTarget(world, new Vector3(3.0f, 0f, 0f)),
+		};
+		// Pierce=0 = 命中即耗尽：打完第一个就必须当场置死，不能继续飞向第二个。
+		Entity bullet = SpawnPiercingBullet(world, Vector3.Zero, speed: 10f, pierce: 0);
+
+		int hits = RunAndCountHits(world, pipeline, buffer, targets, bullet, frames: 120);
+
+		Assert.AreEqual(1, hits, "Pierce=0 的子弹只该命中第一个靶子");
+		Assert.IsTrue(world.Get<DeathState>(bullet).IsDead,
+			"穿透配额用完后子弹必须被置死，否则会继续飞完整条弹道（视觉上穿过敌人）");
+		Assert.AreEqual(DeathCause.Despawned, world.Get<DeathState>(bullet).Cause,
+			"耗尽置死的死因必须是 Despawned（主动回收），TransientReclaimSystem 才会当帧收走它");
 	}
 }
