@@ -1657,9 +1657,14 @@ def validate_statpacks(report: Report, t: Table, packs: "dict[str, dict[str, set
         value = as_float(report, t, row, "Value", pid, t.cell(cells, "Value"), required=True)
         if value is not None:
             report.ok()
-            if (stat.endswith("Mul") or "CritMultiplier" in stat) and value == 0:
+            # ★ T129：倍率型属性写 0 只在 **Base 层** 是错误。
+            #   Base 是绝对值层，Mul 的中性值是 1.0，写 0 会让结果恒为 0；
+            #   差量层（Growth/Equipment/Buff/Temporary）按层相加，Mul 的 0 才是中性值
+            #   —— 给差量层补 1.0 会叠成 2×（Base 的 1.0 + 差量的 1.0）。
+            base_layer = layer or _s(t.cell(cells, "Layer"))
+            if base_layer == "Base" and (stat.endswith("Mul") or "CritMultiplier" in stat) and value == 0:
                 report.cell(t.file, t.name, row, t.col("Value"), pid, "Value",
-                            f"倍率型属性 {stat} 写成 0 会让结果恒为 0（「无加成」应写 1）")
+                            f"Base 层的倍率型属性 {stat} 写成 0 会让结果恒为 0（「无加成」应写 1）")
 
         k = (pid, layer or _s(t.cell(cells, "Layer")), stat)
         if k in seen:
@@ -1686,6 +1691,53 @@ def validate_statpacks(report: Report, t: Table, packs: "dict[str, dict[str, set
 
         if layer and stat in STAT_IDS:
             packs.setdefault(pid, {}).setdefault(layer, set()).add(stat)
+
+
+def check_statpack_surface(report: Report, t: Table) -> None:
+    """★ T129：角色/怪物数值包是**通用固定项** —— 每个 (PackId, Layer) 的 StatId 集合
+    必须等于 StatId 全集（scripts/core/StatId.cs 的正整数成员，按数值升序）。
+
+    【为什么】缺行在运行期被 `StatPackageRepository.Compose` 读成 0；对倍率属性（*Mul）
+    0 会把结果恒乘成 0，对加算属性 0 虽等价于「无加成」，但「没配」与「配成 0」从此无法
+    区分（红线 15）。固定面的意义就是让每个包对每个属性都有一个**显式**取值。
+
+    【只查 characters.xlsx】combat.xlsx 的 StatPacks 是武器/子弹的数值包，它们的固定面
+    由 Weapons/Projectiles 的列表达，不走这条规则。
+
+    【一个包报一条】缺 20 个属性时报 20 条会淹没有效信息；这里点名前 5 个 + 总缺数。
+    """
+    # 固定面与 tools/data_pipeline/complete_statpacks.py 必须是同一个定义：
+    #   排除 None / Reserved*（Reserved900 是号段占位，不是可配置属性）。
+    ordered = [name for name, _ in sorted(STAT_ID_VALUES.items(), key=lambda kv: kv[1])
+               if not name.startswith("Reserved")]
+    groups: "dict[tuple[str, str], set[str]]" = {}
+    first_row: "dict[tuple[str, str], int]" = {}
+    for row, cells in t.rows:
+        pid = _s(cells[0])
+        layer = _s(t.cell(cells, "Layer"))
+        if not pid or not layer:
+            continue  # 必填缺失已由 validate_statpacks 报过，不重复刷屏
+        key = (pid, layer)
+        first_row.setdefault(key, row)
+        groups.setdefault(key, set())
+        stat = _s(t.cell(cells, "StatId"))
+        if stat:
+            groups[key].add(stat)
+
+    for key in sorted(groups):
+        pid, layer = key
+        missing = [name for name in ordered if name not in groups[key]]
+        if not missing:
+            report.ok()
+            continue
+        head = "、".join(missing[:5])
+        more = "" if len(missing) <= 5 else f" …（共 {len(missing)} 项）"
+        report.cell(t.file, t.name, first_row[key], t.col("StatId"), pid, "StatId",
+                    f"数值包「{pid}」（{layer} 层）的固定面不完整：缺 {len(missing)} 个属性"
+                    f"（{head}{more}）。角色/怪物数值包必须是 StatId 全集的固定项："
+                    f"缺的项运行期读成 0，倍率属性（*Mul）会被恒乘成 0，"
+                    f"其余属性则「没配」与「配成 0」不可区分（红线 15）。"
+                    f"请用 tools/data_pipeline/complete_statpacks.py 补齐")
 
 
 # ★ 2026-11-11（t5 怪物受击构型）：受击反馈「成组三件套」。
@@ -3903,6 +3955,9 @@ def main(argv: "list[str]") -> int:
     combat_packs: "dict[str, dict[str, set[str]]]" = {}
     validate_statpacks(report, csp_t, combat_packs)
     validate_statpacks(report, chsp_t, char_packs)
+    # ★ T129：角色/怪物数值包必须是 StatId 全集的固定面（只查 characters.xlsx；
+    #   combat.xlsx 的固定面由 Weapons/Projectiles 列表达）。
+    check_statpack_surface(report, chsp_t)
     # ★ 受击反馈三件套成组存在性（t5）：两张表的数值包都要查 ——
     #   角色装配走 characters，物件/契约造人走 combat，任一侧漏配都会静默退化成 0。
     validate_hurt_feedback_group(report, csp_t, combat_packs)
