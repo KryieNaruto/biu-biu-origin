@@ -54,6 +54,12 @@ public sealed class ContentSpawner
 	/// <summary>内容表。</summary>
 	public ContentIndex Index => _index;
 
+	/// <summary>目标世界（词条执行器需要按实体读写组件）。</summary>
+	public World World => _world;
+
+	/// <summary>随机源（词条规则值求值用）。</summary>
+	public IRandomProvider Random => _random;
+
 	/// <summary>能力装配器（审计/诊断/用例从这里读）。</summary>
 	public CapabilityAssembler Assembler => _assembler;
 

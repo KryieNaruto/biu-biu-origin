@@ -286,6 +286,19 @@ public sealed class ContentBinder
 		"MaxChainDepth", "Recipe",
 	};
 
+	/// <summary>Affixes 表必需列。</summary>
+	private static readonly string[] AffixColumns =
+	{
+		"AffixId", "DisplayKey", "ActionKind", "Trigger", "StatId", "Value", "Target",
+		"ConditionTags", "CooldownSeconds", "MaxTriggers", "Priority", "Note",
+	};
+
+	/// <summary>AffixLinks 表必需列。</summary>
+	private static readonly string[] AffixLinkColumns =
+	{
+		"OwnerKind", "OwnerId", "Slot", "AffixId", "Note",
+	};
+
 	/// <summary>Effects 表必需列（命中特效：存活时长 / 顿帧 / 震屏全部来自表）。</summary>
 	private static readonly string[] EffectColumns =
 	{
@@ -364,6 +377,22 @@ public sealed class ContentBinder
 
 	// 物件 id → 它的子弹契约（由 Projectiles.ObjectId 反向索引而来；物件行上的 Projectile 列指向 Objects.Id）
 	private readonly Dictionary<string, ProjectileContract> _projectileContractByObjectId = new Dictionary<string, ProjectileContract>(StringComparer.Ordinal);
+
+	// 词条表（槽位号按 Affixes 行序稳定发号）
+	private readonly List<AffixContract> _affixContracts = new List<AffixContract>();
+	private readonly List<string> _affixIds = new List<string>();
+	private readonly Dictionary<string, int> _affixSlotById = new Dictionary<string, int>(StringComparer.Ordinal);
+
+	// (宿主类型, 宿主 id) → 4 个词条槽位（ContentIndex.NoneSlot = 空）
+	private readonly Dictionary<(AffixOwnerKind Kind, string OwnerId), int[]> _affixSlotsByOwner =
+		new Dictionary<(AffixOwnerKind Kind, string OwnerId), int[]>();
+
+	/// <summary>ModifyStat（被动属性增量）词条的 id：不进行为索引，由 ProgressionContentTable/数值折叠消费。</summary>
+	private readonly HashSet<string> _passiveAffixIds = new HashSet<string>(StringComparer.Ordinal);
+
+	// 没有词条时复用的只读槽位数组（不要修改这个数组）
+	private static readonly int[] NoAffixSlots =
+		{ ContentIndex.NoneSlot, ContentIndex.NoneSlot, ContentIndex.NoneSlot, ContentIndex.NoneSlot };
 
 	// 簇编号（按表中首次出现顺序稳定发号）
 	private readonly Dictionary<string, int> _clusterSlotByName = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -506,14 +535,16 @@ public sealed class ContentBinder
 		ContentTable projectiles,
 		ContentTable? statPacks = null,
 		IStatPackageRepository? packages = null,
-		ContentTable? effects = null)
+		ContentTable? effects = null,
+		ContentTable? affixes = null,
+		ContentTable? affixLinks = null)
 	{
 		ContentRules rules = LoadRules(tags);
 		var binder = new ContentBinder(rules, packages);
 		binder.LoadTagMasks(tags);
 		binder.LoadTagGroups(tags);
 		StatPackageRepository? packs = statPacks is null ? null : binder.BindStatPacks(statPacks);
-		return binder.BindAll(objects, weapons, projectiles, packs, effects);
+		return binder.BindAll(objects, weapons, projectiles, packs, effects, affixes, affixLinks);
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -864,6 +895,8 @@ public sealed class ContentBinder
 		int chainDepthLimit = ParseIntCellOr(row, "ChainDepthLimit", 0);
 		float chainShrink = ParseFloatCellOr(row, "ChainShrink", 0f);
 
+		int[] slots = AffixSlotsOf(AffixOwnerKind.Weapon, Required(row, "Id"));
+
 		return new WeaponContract(
 			id: slot,
 			defId: id,
@@ -900,7 +933,12 @@ public sealed class ContentBinder
 			// 未传 Effects 表的绑定（与 packages: null 同类的「本次绑定不消费该表」约定，
 			// 历史单测只关心物件/武器规则）直接取 default，不解析外键；
 			// 生产路径（CombatContentTable / 真 xlsx 绑定）必须传表，数据完整性由校验器 + 生产绑定用例钉住。
-			impactEffect: _hasEffectsTable ? ResolveRef(row, "ImpactEffect", RefDomain.Effects) : default(ContentRef));
+			impactEffect: _hasEffectsTable ? ResolveRef(row, "ImpactEffect", RefDomain.Effects) : default(ContentRef),
+			affixSlot0: slots[0],
+			affixSlot1: slots[1],
+			affixSlot2: slots[2],
+			affixSlot3: slots[3],
+			affixCount: CountAffixSlots(slots));
 	}
 
 	/// <summary>绑定 Projectiles 表的一行。</summary>
@@ -919,6 +957,8 @@ public sealed class ContentBinder
 		// DefId 用 ObjectId 而不是行 Id：所有引用列按物件 id 指向子弹，
 		// 契约主键必须跟引用口径一致，否则 ContentIndex 查不到（详见 BindAll 里的说明）。
 		string referencedId = Required(row, "ObjectId");
+
+		int[] slots = AffixSlotsOf(AffixOwnerKind.Projectile, Required(row, "Id"));
 
 		return new ProjectileContract(
 			id: slot,
@@ -939,7 +979,357 @@ public sealed class ContentBinder
 			pierce: Rule(row, "Pierce"),
 			bounce: Rule(row, "Bounce"),
 			gravity: Rule(row, "Gravity"),
-			homingTurn: Rule(row, "HomingTurn"));
+			homingTurn: Rule(row, "HomingTurn"),
+			affixSlot0: slots[0],
+			affixSlot1: slots[1],
+			affixSlot2: slots[2],
+			affixSlot3: slots[3],
+			affixCount: CountAffixSlots(slots));
+	}
+
+	/// <summary>
+	/// 绑定 Affixes / AffixLinks，并把 legacy 的 OnExpireProjectile / OnExpireActor
+	/// 在装配期编译成等价词条（运行期只剩词条执行器这一条死亡派生路径）。
+	/// </summary>
+	private void BuildAffixTables(ContentTable? affixes, ContentTable? affixLinks)
+	{
+		_affixContracts.Clear();
+		_affixIds.Clear();
+		_affixSlotById.Clear();
+		_affixSlotsByOwner.Clear();
+		_passiveAffixIds.Clear();
+
+		if (affixes is not null)
+		{
+			EnsureColumns(affixes, AffixColumns);
+			for (int i = 0; i < affixes.Rows.Count; i++)
+			{
+				ContentRow row = affixes.Rows[i];
+				string id = Required(row, "AffixId");
+				if (_affixSlotById.ContainsKey(id) || _passiveAffixIds.Contains(id))
+				{
+					throw new ContentException(string.Concat(
+						row.WhereOf("AffixId"), "：AffixId '", id, "' 重复（词条表 id 必须唯一）。"));
+				}
+				int slot = _affixContracts.Count;
+				AffixContract? contract = BindAffix(row, slot);
+				if (contract is null)
+				{
+					// ModifyStat：只属于数值折叠，不进行为词条索引。
+					continue;
+				}
+				_affixContracts.Add(contract.Value);
+				_affixIds.Add(id);
+				_affixSlotById.Add(id, slot);
+			}
+		}
+
+		if (affixLinks is not null)
+		{
+			EnsureColumns(affixLinks, AffixLinkColumns);
+			if (affixes is null)
+			{
+				throw new ContentException(string.Concat(
+					affixLinks.Name, "：提供了 AffixLinks 表，但没有提供 Affixes 表（外键无处可指）。"));
+			}
+			for (int i = 0; i < affixLinks.Rows.Count; i++)
+			{
+				BindAffixLink(affixLinks.Rows[i]);
+			}
+		}
+
+		SynthesizeLegacyDeathAffixes();
+	}
+
+	/// <summary>绑定 Affixes 表的一行。</summary>
+	private AffixContract? BindAffix(ContentRow row, int slot)
+	{
+		string id = Required(row, "AffixId");
+		string triggerText = row.Get("Trigger").Trim();
+		if (triggerText.Length == 0)
+		{
+			throw new ContentException(string.Concat(row.WhereOf("Trigger"), "：必填字段为空。"));
+		}
+		AffixTrigger trigger = ParseEnumCell<AffixTrigger>(row, "Trigger");
+
+		string actionText = row.Get("ActionKind").Trim();
+		if (actionText.Length == 0)
+		{
+			throw new ContentException(string.Concat(row.WhereOf("ActionKind"), "：必填字段为空。"));
+		}
+		AffixAction action = ParseEnumCell<AffixAction>(row, "ActionKind");
+
+		if (action == AffixAction.ModifyStat)
+		{
+			if (trigger != AffixTrigger.Passive)
+			{
+				throw new ContentException(string.Concat(
+					row.WhereOf("Trigger"), "：ActionKind=ModifyStat 的 Trigger 必须是 Passive，实际 ", trigger.ToString(), "。"));
+			}
+			_passiveAffixIds.Add(id);
+			return null;
+		}
+
+		if (trigger == AffixTrigger.Passive)
+		{
+			throw new ContentException(string.Concat(
+				row.WhereOf("Trigger"), "：Trigger=Passive 只能用于 ActionKind=ModifyStat，实际 ActionKind=", action.ToString(), "。"));
+		}
+
+		switch (trigger)
+		{
+			case AffixTrigger.OnHit:
+			case AffixTrigger.OnExpire:
+				break;
+			default:
+				// 枚举加了成员却没有执行器分支 = 词条永远不触发且不报错，必须在装配期拦下（规则5 §3.4-D）。
+				throw new ContentException(string.Concat(
+					row.WhereOf("Trigger"), "：词条触发事件 ", trigger.ToString(),
+					" 尚未在 AffixTriggerSystem 里实现（请实现它，或从枚举里删掉）。"));
+		}
+
+		int targetSlot = ContentIndex.NoneSlot;
+		string target = row.Get("Target").Trim();
+		bool needsTarget = action == AffixAction.SpawnActor || action == AffixAction.SpawnProjectile;
+		if (needsTarget)
+		{
+			if (target.Length == 0)
+			{
+				throw new ContentException(string.Concat(
+					row.WhereOf("Target"), "：ActionKind=", action.ToString(), " 时 Target 必填（必须指向 Objects.Id）。"));
+			}
+			targetSlot = ObjectSlotOf(row, "Target");
+		}
+		else if (target.Length > 0)
+		{
+			// 非 Spawn 动作也允许填 Target（为将来扩展留位），但填了就必须是真实 Objects.Id。
+			targetSlot = ObjectSlotOf(row, "Target");
+		}
+
+		string valueText = row.Get("Value").Trim();
+		ValueRef value = valueText.Length == 0
+			? ValueRef.Literal(0f)
+			: ValueRefParser.Parse(valueText, _rules, row.WhereOf("Value"));
+
+		float cooldown = ParseFloatCellOr(row, "CooldownSeconds", 0f);
+		if (cooldown < 0f)
+		{
+			throw new ContentException(string.Concat(
+				row.WhereOf("CooldownSeconds"), "：冷却必须 >= 0（0 = 每次都触发），实际 ", cooldown.ToString(CultureInfo.InvariantCulture), "。"));
+		}
+
+		int maxTriggers = ParseIntCellOr(row, "MaxTriggers", -1);
+		if (maxTriggers < -1)
+		{
+			throw new ContentException(string.Concat(
+				row.WhereOf("MaxTriggers"), "：必须 >= -1（-1 = 无限），实际 ", maxTriggers.ToString(CultureInfo.InvariantCulture), "。"));
+		}
+
+		int priority = ParseIntCellOr(row, "Priority", 0);
+
+		int mask0 = 0;
+		int mask1 = 0;
+		bool hasConditions = false;
+		foreach (string tagId in SplitList(row.Get("ConditionTags")))
+		{
+			int tagIndex = TagIndexOf(tagId, row, "ConditionTags");
+			if (tagIndex >= AffixContract.ConditionWordCount * 32)
+			{
+				throw new ContentException(string.Concat(
+					row.WhereOf("ConditionTags"), "：tag '", tagId, "' 的下标 ", tagIndex.ToString(CultureInfo.InvariantCulture),
+					" 超出词条条件位集（", (AffixContract.ConditionWordCount * 32).ToString(CultureInfo.InvariantCulture), " 位）。"));
+			}
+			if (tagIndex < 32)
+			{
+				mask0 |= 1 << tagIndex;
+			}
+			else
+			{
+				mask1 |= 1 << (tagIndex - 32);
+			}
+			hasConditions = true;
+		}
+
+		return new AffixContract(
+			id: slot,
+			defHash: ContentHash.Fnv1a32(id),
+			trigger: trigger,
+			actionKind: action,
+			targetObjectSlot: targetSlot,
+			value: in value,
+			cooldownSeconds: cooldown,
+			maxTriggers: maxTriggers,
+			priority: priority,
+			conditionMask0: mask0,
+			conditionMask1: mask1,
+			hasConditions: hasConditions);
+	}
+
+	/// <summary>绑定 AffixLinks 的一行：校验宿主/词条外键、Slot 唯一且 0..3。</summary>
+	private void BindAffixLink(ContentRow row)
+	{
+		AffixOwnerKind kind = ParseEnumCell<AffixOwnerKind>(row, "OwnerKind");
+		string ownerId = Required(row, "OwnerId");
+
+		bool ownerExists;
+		string ownerTable;
+		switch (kind)
+		{
+			case AffixOwnerKind.Projectile:
+				ownerExists = _projectileSlotById.ContainsKey(ownerId);
+				ownerTable = "Projectiles";
+				break;
+			case AffixOwnerKind.Weapon:
+				ownerExists = _weaponSlotById.ContainsKey(ownerId);
+				ownerTable = "Weapons";
+				break;
+			default:
+				// 枚举加了成员却没实现 = 静默失效，宁可装配期炸（规则5 §3.4-D）。
+				throw new ContentException(string.Concat(
+					row.WhereOf("OwnerKind"), "：尚未实现的词条宿主类型 ", kind.ToString(), "（ContentBinder.BindAffixLink）。"));
+		}
+		if (!ownerExists)
+		{
+			throw MissingForeignKey(row, "OwnerId", ownerId, ownerTable, "Id");
+		}
+
+		int slot = ParseIntCell(row, "Slot");
+		if (slot < 0 || slot >= AffixContract.MaxSlotsPerOwner)
+		{
+			throw new ContentException(string.Concat(
+				row.WhereOf("Slot"), "：Slot 必须在 0..", (AffixContract.MaxSlotsPerOwner - 1).ToString(CultureInfo.InvariantCulture),
+				"，实际 ", slot.ToString(CultureInfo.InvariantCulture), "。"));
+		}
+
+		string affixId = Required(row, "AffixId");
+		if (_passiveAffixIds.Contains(affixId))
+		{
+			throw new ContentException(string.Concat(
+				row.WhereOf("AffixId"), "：词条 '", affixId, "' 是 ModifyStat（被动属性增量），由数值折叠消费，",
+				"不能挂到行为宿主 ", kind.ToString(), " '", ownerId, "' 上。AffixLinks 只能指向行为词条。"));
+		}
+		if (!_affixSlotById.TryGetValue(affixId, out int affixSlot))
+		{
+			throw MissingForeignKey(row, "AffixId", affixId, "Affixes", "AffixId");
+		}
+
+		var key = (kind, ownerId);
+		if (!_affixSlotsByOwner.TryGetValue(key, out int[]? slots))
+		{
+			slots = NewAffixSlots();
+			_affixSlotsByOwner.Add(key, slots);
+		}
+		if (slots[slot] != ContentIndex.NoneSlot)
+		{
+			throw new ContentException(string.Concat(
+				row.WhereOf("Slot"), "：宿主 ", kind.ToString(), " '", ownerId, "' 的 Slot ", slot.ToString(CultureInfo.InvariantCulture),
+				" 已经挂了词条 '", _affixIds[slots[slot]], "'（同一宿主内 Slot 必须唯一）。"));
+		}
+		slots[slot] = affixSlot;
+	}
+
+	/// <summary>
+	/// 把 legacy 的 <c>Projectiles.OnExpireProjectile / OnExpireActor</c> 编译成等价词条。
+	/// <para>合成后运行期只走词条执行器；这条列不再由 ProjectileMotionSystem 直接解释。</para>
+	/// </summary>
+	private void SynthesizeLegacyDeathAffixes()
+	{
+		for (int i = 0; i < _projectileRows.Count; i++)
+		{
+			ContentRow row = _projectileRows[i];
+			ProjectileDeath death = ParseEnumCell<ProjectileDeath>(row, "OnExpire");
+			AffixAction action;
+			string column;
+			if (death == ProjectileDeath.SpawnProjectile)
+			{
+				action = AffixAction.SpawnProjectile;
+				column = "OnExpireProjectile";
+			}
+			else if (death == ProjectileDeath.SpawnActor)
+			{
+				action = AffixAction.SpawnActor;
+				column = "OnExpireActor";
+			}
+			else
+			{
+				continue;
+			}
+
+			string targetId = row.Get(column).Trim();
+			if (targetId.Length == 0)
+			{
+				continue;
+			}
+
+			int targetSlot = ObjectSlotOf(row, column);
+			string ownerId = Required(row, "Id");
+			string affixId = string.Concat("legacy.", ownerId, ".", column);
+			if (_affixSlotById.ContainsKey(affixId))
+			{
+				continue;
+			}
+
+			int slot = _affixContracts.Count;
+			var synthesized = new AffixContract(
+				id: slot,
+				defHash: ContentHash.Fnv1a32(affixId),
+				trigger: AffixTrigger.OnExpire,
+				actionKind: action,
+				targetObjectSlot: targetSlot,
+				value: ValueRef.Literal(0f),
+				cooldownSeconds: 0f,
+				maxTriggers: 1,
+				priority: 0,
+				conditionMask0: 0,
+				conditionMask1: 0,
+				hasConditions: false);
+			_affixContracts.Add(synthesized);
+			_affixIds.Add(affixId);
+			_affixSlotById.Add(affixId, slot);
+
+			var key = (AffixOwnerKind.Projectile, ownerId);
+			if (!_affixSlotsByOwner.TryGetValue(key, out int[]? slots))
+			{
+				slots = NewAffixSlots();
+				_affixSlotsByOwner.Add(key, slots);
+			}
+			int free = -1;
+			for (int s = 0; s < slots.Length; s++)
+			{
+				if (slots[s] == ContentIndex.NoneSlot)
+				{
+					free = s;
+					break;
+				}
+			}
+			if (free < 0)
+			{
+				throw new ContentException(string.Concat(
+					row.WhereOf("Id"), "：投射物 '", ownerId, "' 的显式词条 + legacy 消亡派生超过 ",
+					AffixContract.MaxSlotsPerOwner.ToString(CultureInfo.InvariantCulture), " 条（定长 4 槽）。"));
+			}
+			slots[free] = slot;
+		}
+	}
+
+	private static int[] NewAffixSlots() =>
+		new[] { ContentIndex.NoneSlot, ContentIndex.NoneSlot, ContentIndex.NoneSlot, ContentIndex.NoneSlot };
+
+	/// <summary>取宿主已挂的词条槽位数组（无词条时返回共享的只读空数组）。</summary>
+	private int[] AffixSlotsOf(AffixOwnerKind kind, string ownerId) =>
+		_affixSlotsByOwner.TryGetValue((kind, ownerId), out int[]? slots) ? slots : NoAffixSlots;
+
+	private static int CountAffixSlots(int[] slots)
+	{
+		int count = 0;
+		for (int i = 0; i < slots.Length; i++)
+		{
+			if (slots[i] != ContentIndex.NoneSlot)
+			{
+				count++;
+			}
+		}
+		return count;
 	}
 
 	/// <summary>绑定 Effects 表的一行（ObjectId → Objects.Id；三个表现数值直接来自表）。</summary>
@@ -978,7 +1368,9 @@ public sealed class ContentBinder
 		ContentTable weapons,
 		ContentTable projectiles,
 		StatPackageRepository? packs = null,
-		ContentTable? effects = null)
+		ContentTable? effects = null,
+		ContentTable? affixes = null,
+		ContentTable? affixLinks = null)
 	{
 		// 阶段一：建索引（后面所有外键都靠它）
 		IndexObjects(objects);
@@ -996,6 +1388,10 @@ public sealed class ContentBinder
 			_effectRows.Clear();
 			_effectSlotById.Clear();
 		}
+
+		// 词条：在索引建好之后、绑定 Weapons/Projectiles 之前装配。
+		// BindWeapon / BindProjectile 要读词条槽位，所以必须先于它们完成。
+		BuildAffixTables(affixes, affixLinks);
 
 		// 阶段二 A：先绑子表（物件要挂它们）。
 		// 契约的槽位号按"子表行序"，与物件槽位号是两套编号，互不影响。
@@ -1085,6 +1481,11 @@ public sealed class ContentBinder
 		ObjectBitMatrix objectTags = tagBuilder.Build();
 
 		var index = new ContentIndex { Name = objects.Name };
+		for (int i = 0; i < _affixContracts.Count; i++)
+		{
+			AffixContract affix = _affixContracts[i];
+			index.RegisterAffix(_affixIds[i], in affix);
+		}
 		var projectileObjects = new ContentIndex { Name = string.Concat(objects.Name, ".projectiles") };
 		for (int i = 0; i < archetypes.Count; i++)
 		{

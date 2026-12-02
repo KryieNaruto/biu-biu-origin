@@ -562,10 +562,9 @@ public sealed class CapabilityAssembler
 		Capability.Actor | Capability.Firers,
 		Capability.Actor | Capability.Firers | Capability.MuzzleLaunch,
 		Capability.Armament | Capability.MuzzleLaunch,
-		// 刻意**不**登记 Bullet|IncomingDamage：「能挨打的子弹」（弹幕对撞）还要求给子弹补 HitVolume 位，
-		// 而 §26.2.2 把"子弹带 Hurtbox 组件但不带 HitVolume 位"定为已知债务。
-		// 真要做弹幕对撞，正确做法是加一条 `Bullet | IncomingDamage | HitVolume` 并同时改命中检测的查询口径 ——
-		// 那是**一个新能力**（§26.3⑤：1 位 + 1 行），不是在这里悄悄放开。
+		// 刻意**不**登记 Bullet|IncomingDamage：「能挨打的子弹」（弹幕对撞）是一个新玩法，
+		// 需要显式声明 `Bullet | IncomingDamage`（HitVolume 已随 Bullet 带上），并在玩法层确认
+		// 命中检测的目标侧口径 —— 那是**一个新能力**（§26.3⑤：1 位 + 1 行），不是在这里悄悄放开。
 		Capability.None,
 	};
 

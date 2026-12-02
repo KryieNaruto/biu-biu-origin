@@ -4,12 +4,19 @@ using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using Game.Core;
+using Game.Core.Content;
 
 namespace Game.Data.Content;
 
 /// <summary>
 /// <b>progression 内容源的运行期唯一入口</b>：从 <c>data/generated/progression.json</c> 读出
 /// 词条（Affixes）/ 遗物（Relics）/ 升级（LevelUps）/ 装备（Equipments）四张只读表。
+/// <para>
+/// <b>Affixes 是本项目唯一的词条表</b>：<c>ActionKind=ModifyStat</c> 的被动属性增量进入本类的
+/// <see cref="Affixes"/> 字典；其余 <c>ActionKind</c>（行为词条）在此被跳过，由 <c>ContentBinder</c> →
+/// <c>AffixTriggerSystem</c> 消费。<see cref="Relics"/> / <see cref="LevelUps"/> / <see cref="Equipments"/>
+/// 只能引用被动词条，引用行为词条即抛中文异常。
+/// </para>
 /// <para>
 /// <b>唯一来源 = <c>data/generated/progression.json</c></b>（由 <c>data/excel/progression.xlsx</c>
 /// 经 <c>tools/data_pipeline/gen_content_json.py</c> 派生）。运行期不读 <c>.xlsx</c>，
@@ -32,8 +39,8 @@ public sealed class ProgressionContentTable
 	/// <summary>生成物文件名主干（<c>progression.json</c>）。</summary>
 	private const string DocumentName = "progression";
 
-	/// <summary>progression.xlsx 的 <c>_Meta.SchemaVersion</c>（表结构版本）。</summary>
-	private const int ExpectedSchemaVersion = 1;
+	/// <summary>progression.xlsx 的 <c>_Meta.SchemaVersion</c>（表结构版本；统一词条表 + AffixLinks 后为 2）。</summary>
+	private const int ExpectedSchemaVersion = 2;
 
 	private readonly Dictionary<string, AffixContent> _affixes;
 	private readonly Dictionary<string, RelicContent> _relics;
@@ -52,7 +59,7 @@ public sealed class ProgressionContentTable
 		_equipments = equipments;
 	}
 
-	/// <summary>词条表：<c>AffixId → (StatId, Value)</c>。</summary>
+	/// <summary>词条表：<c>AffixId → (StatId, Value)</c>；只含 <c>ModifyStat</c> 被动词条（行为词条被跳过）。</summary>
 	public IReadOnlyDictionary<string, AffixContent> Affixes => _affixes;
 
 	/// <summary>遗物表：<c>RelicId → AffixId[]</c>。</summary>
@@ -154,17 +161,24 @@ public sealed class ProgressionContentTable
 					"progression 生成物缺少 `sheets` 对象：", path));
 			}
 
-			Dictionary<string, AffixContent> affixes = ParseAffixes(RequireRows(sheets, "Affixes", path), path);
-			Dictionary<string, RelicContent> relics = ParseRelics(RequireRows(sheets, "Relics", path), path, affixes);
-			Dictionary<string, LevelUpContent> levelUps = ParseLevelUps(RequireRows(sheets, "LevelUps", path), path, affixes);
-			Dictionary<string, EquipmentContent> equipments = ParseEquipments(RequireRows(sheets, "Equipments", path), path, affixes);
+			Dictionary<string, AffixContent> affixes = ParseAffixes(
+				RequireRows(sheets, "Affixes", path), path, out HashSet<string> behaviorAffixIds);
+			Dictionary<string, RelicContent> relics = ParseRelics(
+				RequireRows(sheets, "Relics", path), path, affixes, behaviorAffixIds);
+			Dictionary<string, LevelUpContent> levelUps = ParseLevelUps(
+				RequireRows(sheets, "LevelUps", path), path, affixes, behaviorAffixIds);
+			Dictionary<string, EquipmentContent> equipments = ParseEquipments(
+				RequireRows(sheets, "Equipments", path), path, affixes, behaviorAffixIds);
 			return new ProgressionContentTable(affixes, relics, levelUps, equipments);
 		}
 	}
 
-	private static Dictionary<string, AffixContent> ParseAffixes(JsonElement rows, string path)
+	private static Dictionary<string, AffixContent> ParseAffixes(
+		JsonElement rows, string path, out HashSet<string> behaviorAffixIds)
 	{
 		var result = new Dictionary<string, AffixContent>(StringComparer.Ordinal);
+		var seen = new HashSet<string>(StringComparer.Ordinal);
+		behaviorAffixIds = new HashSet<string>(StringComparer.Ordinal);
 		int index = 0;
 		foreach (JsonElement row in rows.EnumerateArray())
 		{
@@ -174,6 +188,44 @@ public sealed class ProgressionContentTable
 			if (id.Length == 0)
 			{
 				throw new ContentLoadException(string.Concat(context, " 的「AffixId」为空。"));
+			}
+			if (!seen.Add(id))
+			{
+				throw new ContentLoadException(string.Concat(context, " 的「AffixId」重复：", id, "。"));
+			}
+
+			string actionText = RequireText(row, "ActionKind", context);
+			if (!Enum.TryParse(actionText, ignoreCase: false, out AffixAction action)
+				|| !string.Equals(Enum.GetName(typeof(AffixAction), action), actionText, StringComparison.Ordinal))
+			{
+				throw new ContentLoadException(string.Concat(
+					context, " 的「ActionKind」取值「", actionText, "」不是 AffixAction 成员。"));
+			}
+
+			string triggerText = RequireText(row, "Trigger", context);
+			if (!Enum.TryParse(triggerText, ignoreCase: false, out AffixTrigger trigger)
+				|| !string.Equals(Enum.GetName(typeof(AffixTrigger), trigger), triggerText, StringComparison.Ordinal))
+			{
+				throw new ContentLoadException(string.Concat(
+					context, " 的「Trigger」取值「", triggerText, "」不是 AffixTrigger 成员。"));
+			}
+
+			if (action != AffixAction.ModifyStat)
+			{
+				if (trigger == AffixTrigger.Passive)
+				{
+					throw new ContentLoadException(string.Concat(
+						context, " 是行为词条（ActionKind=", actionText, "），Trigger 不能是 Passive。"));
+				}
+				// 行为词条的字段由 ContentBinder / AffixTriggerSystem 消费；数值折叠不碰它。
+				behaviorAffixIds.Add(id);
+				continue;
+			}
+
+			if (trigger != AffixTrigger.Passive)
+			{
+				throw new ContentLoadException(string.Concat(
+					context, " 是 ModifyStat 词条，Trigger 必须是 Passive，实际「", triggerText, "」。"));
 			}
 
 			string statText = RequireText(row, "StatId", context);
@@ -187,16 +239,15 @@ public sealed class ProgressionContentTable
 			}
 
 			float value = RequireFloat(row, "Value", context);
-			if (!result.TryAdd(id, new AffixContent(id, statId, value)))
-			{
-				throw new ContentLoadException(string.Concat(context, " 的「AffixId」重复：", id, "。"));
-			}
+			result.Add(id, new AffixContent(id, statId, value));
 		}
 		return result;
 	}
 
 	private static Dictionary<string, RelicContent> ParseRelics(
-		JsonElement rows, string path, IReadOnlyDictionary<string, AffixContent> affixes)
+		JsonElement rows, string path,
+		IReadOnlyDictionary<string, AffixContent> affixes,
+		IReadOnlySet<string> behaviorAffixIds)
 	{
 		var result = new Dictionary<string, RelicContent>(StringComparer.Ordinal);
 		int index = 0;
@@ -205,7 +256,7 @@ public sealed class ProgressionContentTable
 			index++;
 			string context = RowContext(path, "Relics", index);
 			string id = RequireId(row, context);
-			string[] affixIds = RequireAffixIds(row, context, affixes);
+			string[] affixIds = RequireAffixIds(row, context, affixes, behaviorAffixIds);
 			if (!result.TryAdd(id, new RelicContent(id, affixIds)))
 			{
 				throw new ContentLoadException(string.Concat(context, " 的「Id」重复：", id, "。"));
@@ -215,7 +266,9 @@ public sealed class ProgressionContentTable
 	}
 
 	private static Dictionary<string, LevelUpContent> ParseLevelUps(
-		JsonElement rows, string path, IReadOnlyDictionary<string, AffixContent> affixes)
+		JsonElement rows, string path,
+		IReadOnlyDictionary<string, AffixContent> affixes,
+		IReadOnlySet<string> behaviorAffixIds)
 	{
 		var result = new Dictionary<string, LevelUpContent>(StringComparer.Ordinal);
 		int index = 0;
@@ -224,7 +277,7 @@ public sealed class ProgressionContentTable
 			index++;
 			string context = RowContext(path, "LevelUps", index);
 			string id = RequireId(row, context);
-			string[] affixIds = RequireAffixIds(row, context, affixes);
+			string[] affixIds = RequireAffixIds(row, context, affixes, behaviorAffixIds);
 			float weight = RequireFloat(row, "Weight", context);
 			if (!result.TryAdd(id, new LevelUpContent(id, affixIds, weight)))
 			{
@@ -235,7 +288,9 @@ public sealed class ProgressionContentTable
 	}
 
 	private static Dictionary<string, EquipmentContent> ParseEquipments(
-		JsonElement rows, string path, IReadOnlyDictionary<string, AffixContent> affixes)
+		JsonElement rows, string path,
+		IReadOnlyDictionary<string, AffixContent> affixes,
+		IReadOnlySet<string> behaviorAffixIds)
 	{
 		var result = new Dictionary<string, EquipmentContent>(StringComparer.Ordinal);
 		int index = 0;
@@ -249,7 +304,7 @@ public sealed class ProgressionContentTable
 			{
 				throw new ContentLoadException(string.Concat(context, " 的「WeaponId」为空：装备必须绑定一把真实武器。"));
 			}
-			string[] affixIds = RequireAffixIds(row, context, affixes);
+			string[] affixIds = RequireAffixIds(row, context, affixes, behaviorAffixIds);
 			if (!result.TryAdd(id, new EquipmentContent(id, weaponId, affixIds)))
 			{
 				throw new ContentLoadException(string.Concat(context, " 的「Id」重复：", id, "。"));
@@ -269,7 +324,9 @@ public sealed class ProgressionContentTable
 	}
 
 	private static string[] RequireAffixIds(
-		JsonElement row, string context, IReadOnlyDictionary<string, AffixContent> affixes)
+		JsonElement row, string context,
+		IReadOnlyDictionary<string, AffixContent> affixes,
+		IReadOnlySet<string> behaviorAffixIds)
 	{
 		string raw = RequireText(row, "Affixes", context);
 		string[] parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -277,6 +334,12 @@ public sealed class ProgressionContentTable
 		for (int i = 0; i < parts.Length; i++)
 		{
 			string affixId = parts[i];
+			if (behaviorAffixIds.Contains(affixId))
+			{
+				throw new ContentLoadException(string.Concat(
+					context, " 的「Affixes」引用了行为词条：", affixId,
+					"（ActionKind != ModifyStat）—— 被动折叠只能引用 ModifyStat 词条。"));
+			}
 			if (!affixes.ContainsKey(affixId))
 			{
 				throw new ContentLoadException(string.Concat(
@@ -362,7 +425,10 @@ public sealed class ProgressionContentTable
 		string.Concat(path, " 的 ", table, " 第 ", index.ToString(CultureInfo.InvariantCulture), " 行");
 }
 
-/// <summary>一条词条：唯一原子效果 = 一项属性 + 一个值。</summary>
+/// <summary>
+/// 一条词条：唯一原子效果 = 一项属性 + 一个值。
+/// <para>只承载 <c>ModifyStat</c> 被动词条；行为词条在被解析时跳过、不构成本类实例。</para>
+/// </summary>
 public sealed class AffixContent
 {
 	internal AffixContent(string id, StatId statId, float value)

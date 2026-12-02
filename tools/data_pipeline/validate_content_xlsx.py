@@ -49,14 +49,14 @@ SHEETS_OF_FILE = {
     "characters.xlsx": ["Characters", "StatPacks", "SkillLoads", "Assemblies", "VariantAssembly",
                         "VisualPacks", "CameraPacks", "InputPacks", "Weapons", "_Meta"],
     # T144：词条（Affixes）是唯一原子效果；遗物 / 升级 / 装备只是词条组装（CONTENT_LAYERS.md）
-    "progression.xlsx": ["Affixes", "Relics", "LevelUps", "Equipments", "_Meta"],
+    "progression.xlsx": ["Affixes", "AffixLinks", "Relics", "LevelUps", "Equipments", "_Meta"],
 }
 
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
     "combat.xlsx": 2,
     "characters.xlsx": 6,
-    "progression.xlsx": 1,
+    "progression.xlsx": 2,
 }
 
 # ★ 外观包表（combat.xlsx 与 characters.xlsx **同名同构**，共用这一份列定义与同一套校验器）。
@@ -213,6 +213,10 @@ ENUMS: "dict[str, list[str]]" = {
     #   而表里 7 行真的写着 dash、运行期 `ContentSkillFactory.KindDash` 也真的实现了它。
     #   两者不一致不报错的原因见 `validate_skillloads` 里 Kind 那一段的注释。
     "SkillKind": ["data", "fire_projectile", "dash", "weapon_swap"],
+    # T130 词条系统（Affixes / AffixLinks）
+    "AffixTrigger": ["OnHit", "OnExpire", "Passive"],
+    "AffixAction": ["SpawnActor", "SpawnProjectile", "Heal", "Knockback", "ModifyStat"],
+    "AffixOwnerKind": ["Projectile", "Weapon"],
 }
 
 # 标签「组 → 轴」的唯一例外映射（其余情况下 Family 必须等于 Group）。
@@ -254,6 +258,10 @@ ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
     "SkillSlot":         {"SkillLoads"},
     # ★ t11 补上的那一格：Kind 列从此真的被 as_enum 读过。
     "SkillKind":         {"SkillLoads"},
+    # T130 词条系统
+    "AffixTrigger":      {"Affixes"},
+    "AffixAction":       {"Affixes"},
+    "AffixOwnerKind":    {"AffixLinks"},
 }
 
 # ② **不**走 `as_enum`、但确有专门校验路径的枚举族 → 说明为什么，并指明那条路径在哪。
@@ -2785,7 +2793,8 @@ SAME_NAME_OTHER_STRUCT: "dict[tuple[str, str, str], str]" = {
 # 名单是**判据的一部分**，写在代码里而不是靠人记（新增一类读取函数时改这里）。
 _KEY_ARG_FUNCS = (
     "Rule(", "Required(", "OptionalCell(", "Optional(",
-    "ParseIntCell(", "ParseFloatCell(", "ParseBoolCell(", "ParseEnumOrCell(",
+    "ParseIntCell(", "ParseFloatCell(", "ParseBoolCell(", "ParseEnumCell(",
+    "ParseEnumOrCell(",
     # `*CellOr` 是带缺省值的同名家族（`ParseIntCellOr(row, "ChainDepthLimit", 0)`），
     # 名字里含 `ParseIntCell` 但接的是 `Or(` 而不是 `( `，子串匹配对不上 —— 必须显式列出。
     "ParseIntCellOr(", "ParseFloatCellOr(", "ParseBoolCellOr(", "ParseEnumOrCellOr(",
@@ -2861,6 +2870,12 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
     ("characters.xlsx", "VisualPacks", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("characters.xlsx", "Assemblies", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("progression.xlsx", "Affixes", "DisplayKey"):
+        ("本地化 key：当前由编辑器/表校验使用，运行期尚未接线（不是漏填）", "图鉴/UI 接 DisplayKey 时移除"),
+    ("progression.xlsx", "Affixes", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("progression.xlsx", "AffixLinks", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
 
     # ── combat.xlsx 的配方/链式两列：`ContentBinder` 里只有**声明**，没有调用点 ──
@@ -3874,18 +3889,22 @@ def _split_affixes(v) -> "list[str]":
     return [p.strip() for p in _s(v).split(",") if p.strip()]
 
 
-def validate_progression(report: Report, affix_t: Table, relic_t: Table,
-                         levelup_t: Table, equip_t: Table,
-                         weapon_ids: "set[str] | dict[str, object]") -> None:
-    """progression.xlsx：词条是唯一原子效果，其余三表只做组装。
+def validate_progression(report: Report, affix_t: Table, affixlink_t: Table,
+                         relic_t: Table, levelup_t: Table, equip_t: Table,
+                         tag_ids: "set[str]", object_ids: "set[str]",
+                         weapon_ids: "set[str] | dict[str, object]",
+                         projectile_ids: "set[str]") -> None:
+    """progression.xlsx：一张统一词条表 + AffixLinks + 三个组装表。
 
-    检查口径（与 CONTENT_LAYERS.md 对齐）：
-      · AffixId 非空、格式合法、全表唯一；StatId 必须是 StatId 枚举成员；
-        Value 必须是有限浮点（as_float 已拒绝 NaN/Inf）。
-      · Relics / LevelUps / Equipments 的 Id 各自唯一；Affixes 里每个元素都必须命中 Affixes。
-      · Equipments.WeaponId 必须命中 combat.xlsx/Weapons.Id（外键闭合，不新增假武器）。
+    统一词条按 ActionKind 分两类，同一行只能属于一类：
+      · ModifyStat + Trigger=Passive：被动属性增量。StatId 必填、Value 必须是字面量数值、
+        Target/ConditionTags 必须为空、CooldownSeconds=0、MaxTriggers=-1。
+      · SpawnActor/SpawnProjectile/Heal/Knockback + Trigger=OnHit/OnExpire：行为词条。
+        StatId 必须为空；Spawn* 的 Target 必须闭合到 Objects；Value 用规则值；
+        CooldownSeconds>=0、MaxTriggers>=-1。
+    Relics/LevelUps/Equipments 与 AffixLinks 只能引用 ModifyStat 词条。
     """
-    affix_ids: "dict[str, int]" = {}
+    affix_kind: "dict[str, str]" = {}
     for row, cells in affix_t.rows:
         key = _s(affix_t.cell(cells, "AffixId"))
         if not key:
@@ -3893,17 +3912,174 @@ def validate_progression(report: Report, affix_t: Table, relic_t: Table,
                         "AffixId", "必填，不能为空")
             continue
         as_id(report, affix_t, row, "AffixId", key)
-        if key in affix_ids:
+        if key in affix_kind:
             report.cell(affix_t.file, affix_t.name, row, affix_t.col("AffixId"), key,
-                        "AffixId", f"AffixId 重复（第 {affix_ids[key]} 行已出现）")
-        else:
-            affix_ids[key] = row
-            report.ok()
-        as_enum(report, affix_t, row, "StatId", key,
-                affix_t.cell(cells, "StatId"), "StatId")
-        as_float(report, affix_t, row, "Value", key,
-                 affix_t.cell(cells, "Value"), required=True)
+                        "AffixId", "AffixId 重复")
+        affix_kind[key] = ""
 
+        as_string(report, affix_t, row, "DisplayKey", key, affix_t.cell(cells, "DisplayKey"))
+
+        action = as_enum(report, affix_t, row, "ActionKind", key,
+                         affix_t.cell(cells, "ActionKind"), "AffixAction")
+        trigger = as_enum(report, affix_t, row, "Trigger", key,
+                          affix_t.cell(cells, "Trigger"), "AffixTrigger")
+        stat_raw = _s(affix_t.cell(cells, "StatId"))
+        target = _s(affix_t.cell(cells, "Target"))
+        cond_raw = _s(affix_t.cell(cells, "ConditionTags"))
+
+        if action == "ModifyStat":
+            affix_kind[key] = "ModifyStat"
+            if trigger != "Passive":
+                report.cell(affix_t.file, affix_t.name, row, affix_t.col("Trigger"), key,
+                            "Trigger", "ActionKind=ModifyStat 的 Trigger 必须是 Passive")
+            if not stat_raw:
+                report.cell(affix_t.file, affix_t.name, row, affix_t.col("StatId"), key,
+                            "StatId", "ActionKind=ModifyStat 时 StatId 必填（且不能是 None）")
+            else:
+                as_enum(report, affix_t, row, "StatId", key, stat_raw, "StatId")
+            as_float(report, affix_t, row, "Value", key,
+                     affix_t.cell(cells, "Value"), required=True)
+            if target:
+                report.cell(affix_t.file, affix_t.name, row, affix_t.col("Target"), key,
+                            "Target", "ActionKind=ModifyStat 时 Target 必须为空")
+            if cond_raw:
+                report.cell(affix_t.file, affix_t.name, row, affix_t.col("ConditionTags"), key,
+                            "ConditionTags", "ActionKind=ModifyStat 时 ConditionTags 必须为空")
+            cd = as_float(report, affix_t, row, "CooldownSeconds", key,
+                          affix_t.cell(cells, "CooldownSeconds"), required=True)
+            if cd is not None and cd != 0:
+                report.cell(affix_t.file, affix_t.name, row, affix_t.col("CooldownSeconds"), key,
+                            "CooldownSeconds", f"ActionKind=ModifyStat 时冷却必须为 0，实际 {cd:g}")
+            elif cd is not None:
+                report.ok()
+            mt = as_int(report, affix_t, row, "MaxTriggers", key,
+                        affix_t.cell(cells, "MaxTriggers"), required=True)
+            if mt is not None and mt != -1:
+                report.cell(affix_t.file, affix_t.name, row, affix_t.col("MaxTriggers"), key,
+                            "MaxTriggers", f"ActionKind=ModifyStat 时 MaxTriggers 必须为 -1，实际 {mt}")
+            elif mt is not None:
+                report.ok()
+            as_int(report, affix_t, row, "Priority", key,
+                   affix_t.cell(cells, "Priority"), required=True)
+
+        elif action in ("SpawnActor", "SpawnProjectile", "Heal", "Knockback"):
+            affix_kind[key] = "Behavior"
+            if trigger not in ("OnHit", "OnExpire"):
+                report.cell(affix_t.file, affix_t.name, row, affix_t.col("Trigger"), key,
+                            "Trigger", "行为动作的 Trigger 必须是 OnHit 或 OnExpire")
+            if stat_raw:
+                report.cell(affix_t.file, affix_t.name, row, affix_t.col("StatId"), key,
+                            "StatId", "只有 ActionKind=ModifyStat 能填 StatId")
+            if cond_raw:
+                for tag in [p.strip() for p in cond_raw.split(",") if p.strip()]:
+                    if tag not in tag_ids:
+                        hint = _suggest(tag, tag_ids)
+                        report.cell(affix_t.file, affix_t.name, row, affix_t.col("ConditionTags"), key,
+                                    "ConditionTags",
+                                    f"条件标签「{tag}」不存在于 Tags 表"
+                                    + (f"（是否想写 {hint}?）" if hint else ""))
+                    else:
+                        report.ok()
+
+            value = affix_t.cell(cells, "Value")
+            if action in ("SpawnActor", "SpawnProjectile"):
+                if not target:
+                    report.cell(affix_t.file, affix_t.name, row, affix_t.col("Target"), key,
+                                "Target", f"ActionKind={action} 时 Target 必填，必须指向 Objects.Id")
+                elif target not in object_ids:
+                    hint = _suggest(target, object_ids)
+                    report.cell(affix_t.file, affix_t.name, row, affix_t.col("Target"), key,
+                                "Target", f"Target「{target}」不存在于 Objects.Id"
+                                + (f"（是否想写 {hint}?）" if hint else ""))
+                else:
+                    report.ok()
+                if not _blank(value):
+                    check_rule_cell(report, affix_t, row, "Value", key, value, tag_ids)
+            else:
+                if target:
+                    report.cell(affix_t.file, affix_t.name, row, affix_t.col("Target"), key,
+                                "Target", f"ActionKind={action} 时 Target 必须为空")
+                check_rule_cell(report, affix_t, row, "Value", key, value, tag_ids)
+
+            cd = as_float(report, affix_t, row, "CooldownSeconds", key,
+                          affix_t.cell(cells, "CooldownSeconds"), required=True)
+            if cd is not None and cd < 0:
+                report.cell(affix_t.file, affix_t.name, row, affix_t.col("CooldownSeconds"), key,
+                            "CooldownSeconds", f"冷却必须 >= 0（0 = 每次都触发），实际 {cd:g}")
+            elif cd is not None:
+                report.ok()
+            mt = as_int(report, affix_t, row, "MaxTriggers", key,
+                        affix_t.cell(cells, "MaxTriggers"), required=True)
+            if mt is not None and mt < -1:
+                report.cell(affix_t.file, affix_t.name, row, affix_t.col("MaxTriggers"), key,
+                            "MaxTriggers", f"必须 >= -1（-1 = 无限），实际 {mt}")
+            elif mt is not None:
+                report.ok()
+            as_int(report, affix_t, row, "Priority", key,
+                   affix_t.cell(cells, "Priority"), required=True)
+
+        as_string(report, affix_t, row, "Note", key, affix_t.cell(cells, "Note"))
+
+    # ── AffixLinks：宿主/槽位/词条外键；只能挂行为词条 ──
+    used: "dict[tuple[str, str, int], int]" = {}
+    counts: "dict[tuple[str, str], int]" = {}
+    for row, cells in affixlink_t.rows:
+        owner_id = _s(affixlink_t.cell(cells, "OwnerId"))
+        raw_kind = _s(affixlink_t.cell(cells, "OwnerKind"))
+        if not raw_kind:
+            report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("OwnerKind"), owner_id,
+                        "OwnerKind", "必填，不能为空")
+        owner_kind = as_enum(report, affixlink_t, row, "OwnerKind", "",
+                             affixlink_t.cell(cells, "OwnerKind"), "AffixOwnerKind")
+        if not owner_id:
+            report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("OwnerId"), "",
+                        "OwnerId", "必填，不能为空")
+        elif owner_kind == "Projectile" and owner_id not in projectile_ids:
+            hint = _suggest(owner_id, projectile_ids)
+            report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("OwnerId"), owner_id,
+                        "OwnerId", f"Projectile 宿主「{owner_id}」不存在于 Projectiles.Id"
+                        + (f"（是否想写 {hint}?）" if hint else ""))
+        elif owner_kind == "Weapon" and owner_id not in weapon_ids:
+            hint = _suggest(owner_id, weapon_ids)
+            report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("OwnerId"), owner_id,
+                        "OwnerId", f"Weapon 宿主「{owner_id}」不存在于 Weapons.Id"
+                        + (f"（是否想写 {hint}?）" if hint else ""))
+        elif owner_id:
+            report.ok()
+
+        slot = as_int(report, affixlink_t, row, "Slot", owner_id,
+                      affixlink_t.cell(cells, "Slot"), required=True)
+        if slot is not None:
+            if slot < 0 or slot > 3:
+                report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("Slot"), owner_id,
+                            "Slot", f"Slot 必须在 0..3（定长 4 槽），实际 {slot}")
+            key = (owner_kind or "", owner_id, slot)
+            if key in used:
+                report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("Slot"), owner_id,
+                            "Slot", f"同一宿主「{owner_id}」的 Slot {slot} 重复（第 {used[key]} 行已出现）")
+            else:
+                used[key] = row
+                report.ok()
+            ckey = (owner_kind or "", owner_id)
+            counts[ckey] = counts.get(ckey, 0) + 1
+
+        affix_id = _s(affixlink_t.cell(cells, "AffixId"))
+        if affix_id and affix_kind.get(affix_id) == "ModifyStat":
+            report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("AffixId"), affix_id,
+                        "AffixId",
+                        f"词条「{affix_id}」是 ModifyStat（被动属性增量），由数值折叠消费，"
+                        "不能挂到行为宿主（AffixLinks 只能指向行为词条）")
+        else:
+            as_ref(report, affixlink_t, row, "AffixId", owner_id,
+                   affixlink_t.cell(cells, "AffixId"), affix_kind, "Affixes", required=True)
+        as_string(report, affixlink_t, row, "Note", owner_id, affixlink_t.cell(cells, "Note"))
+
+    for (kind, owner), n in sorted(counts.items()):
+        if n > 4:
+            report.err(f"{affixlink_t.file}/{affixlink_t.name}",
+                       f"宿主 {kind}「{owner}」挂了 {n} 条词条，超过每 owner 最多 4 条")
+
+    # ── Relics / LevelUps / Equipments：只能引用 ModifyStat 词条 ──
     for t in (relic_t, levelup_t, equip_t):
         seen: "dict[str, int]" = {}
         for row, cells in t.rows:
@@ -3921,9 +4097,13 @@ def validate_progression(report: Report, affix_t: Table, relic_t: Table,
 
             affixes = _split_affixes(t.cell(cells, "Affixes"))
             for affix_id in affixes:
-                if affix_id not in affix_ids:
+                if affix_id not in affix_kind:
                     report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
                                 f"引用的词条「{affix_id}」在 Affixes.AffixId 里不存在")
+                elif affix_kind[affix_id] != "ModifyStat":
+                    report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
+                                f"词条「{affix_id}」是行为词条（ActionKind != ModifyStat），"
+                                "不能被遗物/升级/装备引用（被动折叠只接受 ModifyStat 词条）")
                 else:
                     report.ok()
 
@@ -3981,6 +4161,7 @@ def main(argv: "list[str]") -> int:
     # ── progression.xlsx（词条 → 遗物 / 升级 / 装备；列定义从生成器 import）──
     prog_cols = _load_pipeline_module(PIPELINE_DIR / "gen_progression_xlsx.py").COLUMNS
     affix_t = read_sheet(report, progression_path, "Affixes", prog_cols["Affixes"])
+    al_t = read_sheet(report, progression_path, "AffixLinks", prog_cols["AffixLinks"])
     relic_t = read_sheet(report, progression_path, "Relics", prog_cols["Relics"])
     levelup_t = read_sheet(report, progression_path, "LevelUps", prog_cols["LevelUps"])
     equip_t = read_sheet(report, progression_path, "Equipments", prog_cols["Equipments"])
@@ -4020,7 +4201,7 @@ def main(argv: "list[str]") -> int:
     chars_vp_ids, chars_no_model = validate_visual_packs(report, chars_vp_t)
 
     if any(t is None for t in (tags_t, obj_t, w_t, e_t, p_t, csp_t, ct_t, chsp_t, sl_t,
-                               affix_t, relic_t, levelup_t, equip_t)):
+                               affix_t, al_t, relic_t, levelup_t, equip_t)):
         return _finish(report)
 
     tags = validate_tags(report, tags_t)
@@ -4034,8 +4215,9 @@ def main(argv: "list[str]") -> int:
     effect_ids = validate_effects(report, e_t, obj_t, obj_tag_map, tag_group)
     weapon_ids = validate_weapons(report, w_t, obj_tag_map, tags, effect_ids)
     projectile_ids = validate_projectiles(report, p_t, obj_tag_map, tags)
-    # ★ T144：词条 → 遗物 / 升级 / 装备。Equipments.WeaponId 用上面刚建好的武器 id 集做外键闭合。
-    validate_progression(report, affix_t, relic_t, levelup_t, equip_t, weapon_ids)
+    # ★ T153：一张统一词条表（ModifyStat 被动折叠 + 行为动作），并校验两个消费者各自的引用侧。
+    validate_progression(report, affix_t, al_t, relic_t, levelup_t, equip_t,
+                         set(tags), set(obj_tag_map), weapon_ids, projectile_ids)
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
     combat_packs: "dict[str, dict[str, set[str]]]" = {}
@@ -4092,6 +4274,7 @@ def main(argv: "list[str]") -> int:
     # 新增一列也一样。_Meta / l10n 这类纯元数据表不在其中（它们不是玩法数据）。
     dead_scan_tables: "list[Table]" = [
         t for t in (tags_t, obj_t, w_t, e_t, p_t, csp_t, cvp_t,
+                    affix_t, al_t,
                     ct_t, chsp_t, sl_t, chars_vp_t, chars_cam_t, chars_w_t,
                     chars_asm_t, chars_va_t, chars_in_t)
         if t is not None

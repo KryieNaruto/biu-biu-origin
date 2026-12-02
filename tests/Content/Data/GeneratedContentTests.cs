@@ -265,6 +265,7 @@ namespace BiuBiuOrigin.Tests.Content.Data
 					 {
 						 ("characters", "characters.xlsx"),
 						 ("combat", "combat.xlsx"),
+						 ("progression", "progression.xlsx"),
 					 })
 			{
 				XlsxReader reader = XlsxReader.Open(XlsxPath(fileName));
@@ -292,6 +293,8 @@ namespace BiuBiuOrigin.Tests.Content.Data
 						 ("combat", "Weapons"),
 						 ("combat", "Projectiles"),
 						 ("combat", "Effects"),
+						 ("progression", "Affixes"),
+						 ("progression", "AffixLinks"),
 					 })
 			{
 				GeneratedContentSheet found = content.RequireSheet(document, sheet);
@@ -322,6 +325,7 @@ namespace BiuBiuOrigin.Tests.Content.Data
 					 {
 						 ("characters", "characters.xlsx"),
 						 ("combat", "combat.xlsx"),
+						 ("progression", "progression.xlsx"),
 					 })
 			{
 				Dictionary<string, string> meta = ReadMetaSheet(fileName);
@@ -368,7 +372,7 @@ namespace BiuBiuOrigin.Tests.Content.Data
 			{
 				GeneratedContentTests_Generate(second);
 
-				foreach (string name in new[] { "characters.json", "combat.json" })
+				foreach (string name in new[] { "characters.json", "combat.json", "progression.json" })
 				{
 					byte[] first = File.ReadAllBytes(Path.Combine(GeneratedDirectory, name));
 					byte[] again = File.ReadAllBytes(Path.Combine(second, name));

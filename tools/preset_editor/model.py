@@ -530,8 +530,8 @@ class WorkbookModel:
             self._restore(snapshot)
 
 
-#: progression.xlsx 的四张业务表（T144 生成）。
-PROGRESSION_SHEETS = ("Affixes", "Relics", "LevelUps", "Equipments")
+#: progression.xlsx 的五张业务表（T144 生成）。
+PROGRESSION_SHEETS = ("Affixes", "AffixLinks", "Relics", "LevelUps", "Equipments")
 
 
 def progression_selftest():

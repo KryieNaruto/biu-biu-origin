@@ -71,7 +71,10 @@ CATEGORIES = [
     {
         "id": "affixes",
         "title": "词条",
-        "sources": [{"file": "progression", "sheet": "Affixes"}],
+        "sources": [
+            {"file": "progression", "sheet": "Affixes"},
+            {"file": "progression", "sheet": "AffixLinks"},
+        ],
     },
     {
         "id": "relics",

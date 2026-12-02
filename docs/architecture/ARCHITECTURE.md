@@ -1,6 +1,8 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v128  最后更新: 2026-12-02（**规则值扁平化第 1/3 步（T147）**：`gen_combat_xlsx.py` 把 Weapons/Projectiles 的 29 处规则值表达式全部改成字面量（wstat→括号默认值、rand→首值、flags→0），列类型保持 `规则值`；重新生成 `combat.xlsx`。行为等价的依据：生产 `ForgeValueWorld.TryWeaponStat` 恒 false、`Flags` 恒 0、无随机源时 `rand` 返回首值。12/12 抽查逐项一致；build 0/0、test 819/819、校验 9860 项、守卫 errors=0）
+> 状态: v131  最后更新: 2026-12-02（**统一词条模型（T153）**：`progression.xlsx/Affixes` 成为唯一词条表，`ActionKind` 区分 `ModifyStat+Passive`（被动属性增量 → `ProgressionContentTable` + `AffixFold`）与 `SpawnActor/SpawnProjectile/Heal/Knockback+OnHit/OnExpire`（行为动作 → `ContentBinder` + `AffixTriggerSystem`）；`AffixLinks` 一并迁入。`combat.xlsx` 删除两张旧表；校验器统一建表期规则（两类交叉引用均报中文错误）；build 0/0、test 831/831、校验 9951 项、守卫 errors=0）
+> 上一版: v130  最后更新: 2026-12-02（**T130 词条内核**：`combat.xlsx` 新增 `Affixes`/`AffixLinks`，一行 = 触发事件 + 条件标签 + 动作 + 参数；首批 OnHit/OnExpire × SpawnActor/SpawnProjectile/Heal/Knockback。运行期由 `ProjectileExpireBuffer` + `AffixTriggerSystem` + `AffixActionExecutor` 单一路径执行；legacy `OnExpire*` 列在绑定期编译成词条。`Capability.Bullet` 补 `HitVolume`。实测 811 测试、校验器 9880 项、build 0/0、守卫 errors=0）
+> 上一版: v128  最后更新: 2026-12-02（**规则值扁平化第 1/3 步（T147）**：`gen_combat_xlsx.py` 把 Weapons/Projectiles 的 29 处规则值表达式全部改成字面量（wstat→括号默认值、rand→首值、flags→0），列类型保持 `规则值`；重新生成 `combat.xlsx`。行为等价的依据：生产 `ForgeValueWorld.TryWeaponStat` 恒 false、`Flags` 恒 0、无随机源时 `rand` 返回首值。12/12 抽查逐项一致；build 0/0、test 819/819、校验 9860 项、守卫 errors=0）
 > 上一版: v127  最后更新: 2026-12-02（**武器/子弹 预设→模型→场景全链路（T139–T141）**：① 5 个投射物外观包接真实模型（Coin / Gold Ingots / Arrow / Bomb / Mineral，Blender 22/22），投射物归一化改为**几何居中 + 箭矢绕 X +90° 指向 +Z**（人物/武器仍底面贴地）；② `FireProjectileSkill` 的外观槽位由武器契约 `ProjectileRef → Objects 槽位` 解析为 `ProjectileBase(4096)+槽位`，`CharacterSession.RegisterProjectileStyles` 用同一算法注册，解析不到才回退占位箭头 4095；③ 新增 `GreyboxArena --weapon-chain-probe` 实测 `weaponModels=5 projectileModels=11 damage=5 modelPath=res://assets/models/proj_bullet_small.glb ok=True`；build 0/0、test **814/814**、守卫 errors=0。**探针抓到真 bug**：`ProjectileContract.ObjectDefId` 是 Objects 槽位号不是哈希（与 `EffectContract` 相反），注册改用 `DefId` 解析；遗留语义不一致登记为 T151）
 > 上一版: v126  最后更新: 2026-12-02（**词条运行期折叠 + DamageMul 接线（T145）**：新增 `AffixEntry` / `AffixStatView` / `AffixFold`（`Final = Base + Σ词条增量`，空词条返回原视图）；`StatSnapshotTable` 增加 per-entity 词条容器与 `GrantAffixes`，授予时从原始数值包重 Compose 再叠加，技能侧经 `ViewOfActorId` 立即读到新值；`FireProjectileSkill` / `MeleeArcSystem` 显式乘 `StatId.DamageMul`（默认 1.0，此前该属性零读取方）。A/B 实测：删掉乘法行，集成用例期望 12 实际 10 当场变红；build 0/0、test **819/819**、守卫 errors=0）
 > 上一版: v125  最后更新: 2026-12-02（**分层内容模型定稿（T143）**：新增 `docs/architecture/CONTENT_LAYERS.md` 作为唯一真源——**词条 = `(StatId, +Value)` 是唯一原子效果**；局外人物 / 遗物 / 局内升级 / 装备四张系统表只是词条的组装；运行期 `Final = Base + Σ词条增量`。用户裁定「全砍」：T147 删 `ValueRef` 规则值、T148 删 `ObjectCapability` 能力位/熔炉/配方/簇，数值列回归 `float`、物件拆成类型化表。新增 `data/excel/progression.xlsx`；预设编辑器映射为八个页签）
@@ -2800,6 +2802,8 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-02 | v131 | **统一词条模型：一张 progression.Affixes + 两种 ActionKind（T153）** | 用户裁定「统一成一个词条模型」：T130 的事件词条与 T143–T147 的属性词条本是同一概念，却并存两套表/两条契约。① `progression.xlsx/Affixes` 扩为 12 列统一表：`ActionKind=ModifyStat + Trigger=Passive` 走 `ProgressionContentTable` + `AffixFold`；`SpawnActor/SpawnProjectile/Heal/Knockback + OnHit/OnExpire` 走 `ContentBinder` + `AffixTriggerSystem`，同一行只能属于一类。② `AffixLinks` 迁入 progression.xlsx；`combat.xlsx` 删除两张旧表（生成器同步）。③ 装配期分流：`ContentBinder.BindAffix` 跳过 `ModifyStat`、`BindAffixLink` 指向它即抛中文异常；`ProgressionContentTable` 反向跳过行为词条、`Relics/LevelUps/Equipments` 引用行为词条即抛。④ 校验器统一：两类字段闭合 + 两类交叉引用拒绝 + `Affixes`/`AffixLinks` 进死列扫描；progression schema 1→2。⑤ 编辑器词条页展示统一表（combat 侧旧表来源移除）。**验证**：新增 `UnifiedTable_ModifyStatFolds_BehaviorTriggers` 与 `AffixLinkToModifyStat_ThrowsChinese`；A/B 实测两条交叉引用均被校验器拒绝（中文错误）；build 0/0、test 831/831、校验 9951 项、守卫 errors=0。详见 §62 |
+| 2026-12-02 | v130 | **词条内核：Affixes/AffixLinks + 触发缓冲 + 4 动作（T130）** | 用户「子弹消失：弹出史莱姆；子弹碰撞：弹射/爆炸/回血」。① `combat.xlsx` 新增 `Affixes`（触发/条件/动作/参数/冷却/次数/优先级）与 `AffixLinks`（宿主 Projectile/Weapon + 0..3 定长槽）；② `ProjectileExpireBuffer` + `AffixTriggerSystem` + `AffixActionExecutor` 单一路径，首批 SpawnActor/SpawnProjectile/Heal/Knockback；③ legacy `OnExpire*` 绑定期编译成词条，寿终只生成一次；④ `Capability.Bullet` 补 `HitVolume`，修「内容路径子弹永远打不中」；⑤ `stat:` 接开火者数值包、缺后端显式抛；示例词条挂无武器引用的 `proj_bullet_501`。**验证**：`AffixTriggerTests` 8/8；811 测试、校验器 9880 项、build 0/0、守卫 errors=0。详见 §62 |
 | 2026-12-02 | v128 | **规则值扁平化第 1/3 步（T147）** | 用户裁定「全砍」后的第一步：`tools/data_pipeline/gen_combat_xlsx.py` 把 `Weapons`/`Projectiles` 数据行的 29 处表达式（wstat 19 / rand 9 / flags 1）改成字面量——`wstat:X(default)`→`default`、`flags:tag`→`0`、`rand:a+b`→`a`。**等价性依据**：生产路径 `ForgeValueWorld.TryWeaponStat` 恒 `false`（wstat 一直回落到括号默认值）、`Flags` 恒 `0`、无随机源时 `ValueResolver` 返回 `A`。列类型**保持 `规则值`**（数字字面量仍合法，校验强度不变）。`ContentBinderTests` 两条旧断言同步改为 `ValueSource.Literal`。**验证**：12/12 数值抽查与旧默认值一致；生成/校验（9860 项）/`--check` 全 exit 0；build 0/0、test **819/819**、守卫 errors=0。第 2 步 T152 改契约类型为 `float`，第 3 步 T153 删除解析器。 | `tools/data_pipeline/gen_combat_xlsx.py`、`data/excel/combat.xlsx`、`tests/Content/Data/ContentBinderTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-02 | v127 | **武器/子弹 预设→模型→场景全链路（T139–T141）** | 用户要求「开始走通武器和子弹 预设-模型-场景 整套链路，要包含逻辑」。① **数据/资产**：5 个投射物外观包填真实模型（Coin / Gold Ingots / Arrow / Bomb / Mineral），`normalize_models.py` 新增 `kind=projectile`——按最长边缩放后**几何居中**，`proj_arrow` 绕 X +90° 指向 +Z；人物/武器/怪物贴地口径不变。② **运行期**：`VisualSlotIds.ProjectileBase=4096`，`FireProjectileSkill` 按武器契约 `ProjectileRef→Objects 槽位` 写外观槽位（解析不到回退 4095），`CharacterSession.RegisterProjectileStyles` 用同一算法注册；每把投射物武器的 `ProjectileRef→Objects→VisualPack→ModelPath` 由用例钉住。③ **探针**：`GreyboxArena --weapon-chain-probe` 实测 `weaponModels=5 projectileModels=11 damage=5 modelPath=res://assets/models/proj_bullet_small.glb ok=True`；`--model-probe` 仍为 `actors=5 models=5 weaponViews=5 fallback=0 ok=True`。④ **探针抓到真 bug**：`ProjectileContract.ObjectDefId` 是 Objects 槽位号不是哈希（与 `EffectContract` 相反），照抄 effect 写法会让外观注册全落空（子弹静默回退箭头）；改用 `DefId` 解析，遗留语义不一致与内容工厂路径审计登记为 T151。build 0/0、test **814/814**、守卫 errors=0。详见 §54.9 | `scripts/skill/FireProjectileSkill.cs`、`scripts/core/ecs/components/OfficialComponents.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tools/art/normalize_models.py`、`tools/data_pipeline/gen_combat_xlsx.py`、`data/excel/combat.xlsx`、`tests/Combat/ProjectileVisibilityTests.cs`、`tests/Content/Data/VisualPackModelWiringTests.cs`、`tests/Content/Data/CombatContentParityTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-02 | v126 | **词条运行期折叠 + DamageMul 接线（T145）** | 词条从「数据表」接进运行期：① 新增 `scripts/core/Actors/AffixStatView.cs`——`AffixEntry(StatId, Delta)`、`AffixStatView`（`Get` 在原视图上线性叠加，`Has` 取并集，`GetLayerValue` 委托）、`AffixFold.Apply`（空输入返回 inner 本身，不包一层）。② `StatSnapshotTable` 记住每个实体的原始 `StatPackageIds`，新增 per-entity 词条列表与 `GrantAffixes`；授予时**从原始包重 Compose** 再叠加全部词条，同步 `_views`/`_viewsByActorId`，因此 `SessionSkillContext.StatsOf` 立刻可见。③ `CharacterSession` 暴露 `ProgressionContent`（可空注入）与 `GrantAffixesById`（未注入/未知 id 抛中文异常，不静默跳过）。④ **修死属性**：`StatId.DamageMul` 此前零运行期读取方；`FireProjectileSkill` 与 `MeleeArcSystem` 现在显式乘它（默认 1.0，无词条时行为不变）。**A/B 证据**：集成用例读运行期 `DamageProfile.Amount`，删掉 `damage *= casterStats?.Get(StatId.DamageMul) ?? 1f;` 后期望 12 / 实际 10 变红，还原后 819/819 全绿。契约同步：运行期容器是 `StatSnapshotTable` 的列表而非 ECS 组件（避免原型迁移）。 | `scripts/core/Actors/AffixStatView.cs`、`scripts/host/CharacterSession.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/combat/MeleeArcSystem.cs`、`tests/Content/AffixFoldTests.cs`、`tests/Combat/AffixDamageIntegrationTests.cs`、`tests/Combat/CombatChainRig.cs`、`docs/architecture/CONTENT_LAYERS.md`、`docs/tasks/BOARD.md`、`docs/architecture/ARCHITECTURE.md` |
@@ -9145,3 +9149,99 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 - 玩家的 0.6s 无敌帧会让敌方子弹在窗口内穿过玩家——这是防御机制，不是本次改动对象。
 - `HitDetectionSystem` 的「无敌目标不进候选集」语义没变；它现在只对玩家和显式配置了无敌帧的少数目标生效。
 - 敌人无敌帧归零会让快速武器对怪 DPS 明显上升；这是用户选择的取舍，后续平衡用怪物的 Hp / 抗性调，不回退成「吞子弹」。
+
+---
+
+## 62. 统一词条系统（progression.xlsx: Affixes / AffixLinks）
+
+> T130 落地行为词条，T153 把它与 T143–T147 的被动属性词条**统一成一张表**。
+> 目标：把「伤害 +20%」「子弹消失→弹史莱姆」「命中→回血/击退」收敛成**同一类可组合数据**，
+> 而不是两套并行契约、两套表。**一个词条表、一个概念**；表现层只做演出，逻辑只认词条。
+
+### 62.1 数据形状（统一表）
+
+`progression.xlsx/Affixes`（一行 = 一条词条，**只能属于一类**）：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| AffixId | string | 主键，小写下划线 |
+| DisplayKey | string | 本地化 key，可空 |
+| ActionKind | enum:AffixAction | `ModifyStat`（被动增量）/ `SpawnActor` / `SpawnProjectile` / `Heal` / `Knockback` |
+| Trigger | enum:AffixTrigger | `ModifyStat` 必须 `Passive`；行为动作必须 `OnHit` / `OnExpire` |
+| StatId | enum:StatId | 仅 `ModifyStat` 必填；行为动作留空 |
+| Value | 规则值 | `ModifyStat` 必须是字面量数值；Heal/Knockback 用字面量 / `stat:` / `wstat:` |
+| Target | string | 仅 Spawn* 必填 → `Objects.Id`；其余留空 |
+| ConditionTags | string | 行为动作的逗号分隔 TagId；`ModifyStat` 留空 |
+| CooldownSeconds | float | 行为动作 ≥0；`ModifyStat` 写 0 |
+| MaxTriggers | int | 行为动作 ≥-1；`ModifyStat` 写 -1 |
+| Priority | int | 同一事件按小值先执行；默认 0 |
+| Note | string | 备注（豁免死列检查） |
+
+`progression.xlsx/AffixLinks`（行为宿主 → 行为词条）：`OwnerKind`（`Projectile` / `Weapon`）+ `OwnerId`
+（combat 的 Projectiles.Id / Weapons.Id）+ `Slot`（0..3，同一宿主唯一）+ `AffixId` + `Note`。
+每个宿主**定长 4 槽**——ECS 组件里不允许变长集合，超过 4 条在绑定期报错。
+`AffixLinks` 只能指向**行为词条**；指向 `ModifyStat` 会在绑定期抛中文异常。
+
+被动词条**不挂宿主**：它们由 `Relics / LevelUps / Equipments`（及 `VariantAssembly.Affixes`）通过逗号列表引用，
+进入 `Final = Base + Σ词条增量` 的数值折叠。行为词条**不经过**这四个系统。
+
+### 62.2 运行期两条路径（按 ActionKind 过滤）
+
+```text
+被动：progression.Affixes(ActionKind=ModifyStat) → ProgressionContentTable.Affixes
+                                                   → StatSnapshotTable.GrantAffixes → AffixFold
+行为：progression.Affixes(ActionKind≠ModifyStat) → ContentBinder → ContentIndex
+      命中：HitDetectionSystem → HitBuffer ─┐
+      寿终：ProjectileMotionSystem → ProjectileExpireBuffer ─┤→ AffixTriggerSystem
+                                                             └→ AffixActionExecutor
+                                                                ├ SpawnActor / SpawnProjectile
+                                                                ├ Heal
+                                                                └ Knockback
+```
+
+- **装配期分流**：`ContentBinder.BindAffix` 遇到 `ModifyStat` 只记录 id（`_passiveAffixIds`）并返回 null，
+  不建 `AffixContract`；行为词条才进 `ContentIndex`。`ContentBinder.BindAffixLink` 见到被动词条即抛异常。
+- `ProgressionContentTable.ParseAffixes` 只把 `ModifyStat` 行进 `Affixes` 字典；行为词条跳过并记入
+  `behaviorAffixIds`，`Relics/LevelUps/Equipments.Affixes` 引用它时抛中文异常。
+- `AffixActionExecutor` 对 `ModifyStat` 显式抛异常（不去「默认分支」静默忽略）。
+- `AffixTriggerSystem` 在 `FixedUpdate`，排在 `ProjectileMotionSystem` / `DamageResolutionSystem` 之后；
+  命中用**游标**消费 `HitBuffer`（它在 Update 组才清空，一个渲染帧可能跑多个固定步），寿终缓冲每步清空。
+- 冷却与触发次数按 `(宿主实体, 槽位)` 记在定长状态表里；宿主死亡自动压缩掉。
+- 条件标签压成 2×32 位（当前 62 个 tag），超出在绑定期抛中文异常。
+- **legacy 编译**：`Projectiles.OnExpireProjectile/OnExpireActor` 在 `ContentBinder` 绑定期合成等价
+  `OnExpire` 词条；`ProjectileMotionSystem` 不再直接派生实体，`EcsObjectFactory.TrySpawnDeath` 仅保留为
+  测试兼容入口并委托同一执行器。一次寿终只生成一次（用例钉住）。
+
+### 62.3 数值求值与边界
+
+- `ModifyStat.Value` 是**增量**且必须是字面量；`DamageMul` 基底 1.0，`0.2` 即 +20%。
+- 行为 `Value` 的字面量 / `wstat:` 走 `ForgeValueWorld`；`stat:` 必须从**开火者**数值包读：
+  `AffixActionExecutor` 需要注入 `IActorStatReader`，`CharacterSession` 已注入；没有后端时**显式抛异常**，
+  不静默按 0（红线 15）。
+- 链深沿用旧语义：`chainDepth >= MaxChainDepth` 无条件拦截（`0` 也拦）；武器词条没有链深概念，
+  调用处传 `int.MaxValue` 作显式无限哨兵。
+- 寿终缓冲固定 512 条，溢出丢弃并计入 `DroppedCount`（`ProjectileMotionSystem.DroppedPending` 透出）；
+  热路径不扩容。
+- `Capability.Bullet` 包含 `HitVolume`：命中检测的子弹侧查询要求 `Hurtbox`，缺了它会出现
+  「子弹飞得正常但永远打不中且不报错」。带 `Hurtbox` ≠ 能挨打——子弹仍不带 `IncomingDamage`。
+
+### 62.4 种子与验收
+
+- 统一表种子 5 条：`affix_belief` / `affix_belief_ii`（`ModifyStat + Passive`），
+  `affix_expire_spawn_slime` / `affix_hit_heal_5` / `affix_hit_knock_3`（行为动作）。
+- 行为词条挂在 `proj_bullet_501`（`Weapons.ProjectileRef` 无任何武器引用它），不改变默认手枪/弓玩法；
+  `DefaultWeaponBullets_HaveNoSampleAffixes` 钉住 `bullet_101/102/103/201` 的 `AffixCount==0`。
+- `AffixTriggerTests` 8 条（行为侧）+ `ProgressionContentTests`（被动侧）+ T153 新增
+  `UnifiedTable_ModifyStatFolds_BehaviorTriggers`（两类同表、各自过滤）与
+  `AffixLinkToModifyStat_ThrowsChinese`（交叉引用被拒）。
+- 校验器对两类交叉引用都在建表期报中文错误：Relics/LevelUps/Equipments 引用行为词条、
+  AffixLinks 引用 ModifyStat。
+- 当前 831 测试、校验器 9951 项、build 0/0、守卫 errors=0。
+
+### 62.5 已知边界
+
+- 枚举刻意只收已实现成员：`OnKill/OnSpawn`、弹射/爆炸/中毒/击飞留给 T133；新增成员必须同时实现执行分支，
+  否则绑定期直接抛异常（规则5 §3.4-D）。
+- 条件语义是「任意一个 tag 命中」；需要「全部满足」时再加位集组合语义，不改表形状。
+- 武器词条（`OwnerKind=Weapon`）通道已通但暂无种子数据；技能/角色宿主留给后续。
+- `Affixes.DisplayKey` 运行期尚无读取方（图鉴/UI 接线前由死列豁免登记）。
