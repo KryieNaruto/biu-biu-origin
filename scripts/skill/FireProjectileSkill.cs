@@ -182,11 +182,15 @@ public sealed class FireProjectileSkill : ISkill
 		}
 		float range = ValueResolver.Resolve(contract.Range, in valueContext);
 		float damage = ValueResolver.Resolve(contract.Damage, in valueContext);
+		// 角色数值包（词条折叠后的最终值）：本技能内只取一次，伤害/暴击共用。
+		var casterStats = ctx.World.StatsOf(ctx.CasterActorId);
 		// 生成期伤害倍率（群潮强度）：缺组件视为 1，不改变现有实体。
 		if (world.TryGet<StatScale>(ctx.CasterEntity, out StatScale casterScale))
 		{
 			damage *= casterScale.DamageMul;
 		}
+		// 词条伤害倍率（CONTENT_LAYERS §4）：DamageMul 基底 1.0，无词条时乘 1 不改变现有行为。
+		damage *= casterStats?.Get(StatId.DamageMul) ?? 1f;
 		float knockback = ValueResolver.Resolve(contract.Knockback, in valueContext);
 
 		// 穿透次数来自**武器契约那一行**（combat.xlsx/Weapons.Pierce）。
@@ -216,8 +220,8 @@ public sealed class FireProjectileSkill : ISkill
 
 		IRandomProvider random = ctx.World.Random;
 		// 暴击率/倍率来自**角色数值包**（幸运/敏捷影响暴击是角色属性），契约只管武器本身的伤害。
-		float critChance = ctx.World.StatsOf(ctx.CasterActorId)?.Get(StatId.CritChance) ?? 0f;
-		float critMultiplier = ctx.World.StatsOf(ctx.CasterActorId)?.Get(StatId.CritMultiplier) ?? 1f;
+		float critChance = casterStats?.Get(StatId.CritChance) ?? 0f;
+		float critMultiplier = casterStats?.Get(StatId.CritMultiplier) ?? 1f;
 		bool critical = random is not null && critChance > 0f && random.NextFloat() < critChance;
 		// ★ T37：暴击倍率不在这里乘。骰子在这里掷一次并快照进 DamageProfile，
 		//   真正的相乘由命中结算的 CritSnapshotModifier 完成（§6.9）——

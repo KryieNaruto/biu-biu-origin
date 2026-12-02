@@ -71,7 +71,9 @@ public class CombatChainRig : IDisposable
 			weapons: new RigWeaponStatsSource(Content),
 			decor: null);
 
-		CastJob = new SkillCastSystem(Registry, new TestSkillContext(World, Commands));
+		// 技能侧的 StatsOf 与 AiIntentSource / DamageResolution 读同一本 Views：
+		// 换 Views[actor] 就等于换该角色的最终数值（词条叠加、视野收窄都靠这一点）。
+		CastJob = new SkillCastSystem(Registry, new TestSkillContext(World, Commands, ViewOfActorId));
 		Motion = CapabilityTestKit.NewMotionSystem(World);
 		Detection = new HitDetectionSystem(Hits);
 		Damage = new DamageResolutionSystem(Hits, DamageEvents, new MapStatReader(Views));
@@ -218,7 +220,7 @@ public class CombatChainRig : IDisposable
 		var ctx = new SkillContext(
 			actor.Index, actor, World.Get<Team>(actor).Value, ActorKind.Player,
 			SkillSlot.PrimaryAttack, direction, origin + direction, origin,
-			0f, 1000f, new TestSkillContext(World, Commands));
+			0f, 1000f, new TestSkillContext(World, Commands, ViewOfActorId));
 
 		SkillCastResult result = primary!.Cast(in ctx);
 		World.Commands.Flush();
@@ -303,6 +305,25 @@ public class CombatChainRig : IDisposable
 
 	public void Dispose() => World.Dispose();
 
+	/// <summary>
+	/// 按实体号取数值视图（技能契约里的 <c>CasterActorId</c> 只有 <c>Entity.Index</c>）。
+	/// <para>
+	/// 遍历 <see cref="Views"/> 匹配 Index：实体句柄是 (Index, generation)，而 ActorId 只带前一半。
+	/// 角色数量是个位数，线性扫描足够；这样也避免再维护一本可能与 <see cref="Views"/> 失配的旁路表。
+	/// </para>
+	/// </summary>
+	public IReadOnlyStatView? ViewOfActorId(int actorId)
+	{
+		foreach (KeyValuePair<Entity, IReadOnlyStatView> pair in Views)
+		{
+			if (pair.Key.Index == actorId)
+			{
+				return pair.Value;
+			}
+		}
+		return null;
+	}
+
 	/// <summary>固定步长（与宿主 FixedUpdate 一致；1/60 是帧率约定，不是玩法数值）。</summary>
 	private const float Dt = 1f / 60f;
 
@@ -351,10 +372,13 @@ public class CombatChainRig : IDisposable
 	/// <summary>技能上下文的最小实现（真实 <c>HostSkillContext</c> 在 host 层，测试不引用它）。</summary>
 	private sealed class TestSkillContext : ISkillContext
 	{
-		public TestSkillContext(World world, ICommandSink commands)
+		private readonly Func<int, IReadOnlyStatView?> _statsOf;
+
+		public TestSkillContext(World world, ICommandSink commands, Func<int, IReadOnlyStatView?>? statsOf = null)
 		{
 			Ecs = world;
 			Commands = commands;
+			_statsOf = statsOf ?? (_ => null);
 		}
 
 		public ICommandSink Commands { get; }
@@ -365,7 +389,11 @@ public class CombatChainRig : IDisposable
 
 		public float DeltaTime { get; set; } = Dt;
 
-		public IReadOnlyStatView? StatsOf(int actorId) => null;
+		/// <summary>
+		/// 属性读取转发：默认恒 <c>null</c>（与旧行为一致）；台架传入按 <c>Entity.Index</c> 查
+		/// <see cref="CombatChainRig.Views"/> 的实现，于是「换 Views[actor]」对开火技能立即可见。
+		/// </summary>
+		public IReadOnlyStatView? StatsOf(int actorId) => _statsOf(actorId);
 	}
 }
 

@@ -141,7 +141,7 @@ Final[stat] = Base[stat] + Σ(所有激活词条的 Value)
 | 遗物 | 获得时 | 本局结束（或丢失） |
 | 装备 `Affixes` | 穿戴时 | 卸下时 |
 
-- 运行期只有一个组件 `AffixStack`（定长 `unmanaged`，容量上限是结构常量），**不为四个系统各建一个组件**。
+- 运行期只有**一个词条容器**，不为四个系统各建一个：本轮落在 `StatSnapshotTable` 的 per-entity 列表（`List<AffixEntry>`），授予时重算一次视图。**不新增 ECS 组件、不做原型迁移**；等词条需要进存档或数量级上升时再升级为 `unmanaged` 组件。
 - 数值变化时重算一次，不在每帧求值。
 
 ---

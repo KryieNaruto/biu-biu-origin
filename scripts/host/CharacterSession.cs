@@ -960,6 +960,48 @@ public sealed class CharacterSession : IDisposable
 		return view is null ? float.NaN : view.Get(stat);
 	}
 
+	/// <summary>
+	/// progression 内容源（可空）。仅 <see cref="GrantAffixesById"/> 的 id 解析用它；
+	/// 未注入时其余功能照常，只有按 id 授予词条会明确抛错。
+	/// <para>由调用方注入而不是构造时加载 <c>data/generated/progression.json</c>：
+	/// 那会让所有不关心词条的既有测试因缺生成物而变红。</para>
+	/// </summary>
+	public ProgressionContentTable? ProgressionContent { get; set; }
+
+	/// <summary>给某个已出生实体追加已解析的词条（升级/遗物/装备的授予入口）。</summary>
+	public bool GrantAffixes(Entity owner, ReadOnlySpan<AffixEntry> affixes) => _stats.GrantAffixes(owner, affixes);
+
+	/// <summary>
+	/// 按词条 id 给实体追加词条。未注入 progression 内容源时抛
+	/// <see cref="InvalidOperationException"/>；未知 id 抛 <see cref="ArgumentException"/>（不静默跳过）。
+	/// </summary>
+	public bool GrantAffixesById(Entity owner, IEnumerable<string> affixIds)
+	{
+		if (affixIds is null)
+		{
+			throw new ArgumentNullException(nameof(affixIds));
+		}
+		if (ProgressionContent is null)
+		{
+			throw new InvalidOperationException(
+				"未注入 progression 内容源（CharacterSession.ProgressionContent 为 null），无法按 id 解析词条。"
+				+ "请先注入 ProgressionContentTable.Build()。");
+		}
+
+		var entries = new List<AffixEntry>();
+		foreach (string affixId in affixIds)
+		{
+			if (!ProgressionContent.TryGetAffix(affixId, out AffixContent affix))
+			{
+				throw new ArgumentException(
+					string.Concat("未知词条 id '", affixId, "'：progression.xlsx/Affixes 里没有这一行。"),
+					nameof(affixIds));
+			}
+			entries.Add(new AffixEntry(affix.StatId, affix.Value));
+		}
+		return _stats.GrantAffixes(owner, entries.ToArray());
+	}
+
 	private string PipelineNameList()
 	{
 		if (_pipeline is null)
@@ -2179,15 +2221,75 @@ internal sealed class StatSnapshotTable
 
 	private readonly Dictionary<int, Entity> _ownerOfDefinitionSlot = new Dictionary<int, Entity>();
 
+	/// <summary>
+	/// 每个实体绑定时的**原始数值包 id 组**。重算词条时必须从它重新 <c>Compose</c>，
+	/// 否则会丢掉 Base（绝对值层）—— 词条只是叠加在 Base 之上的增量。
+	/// </summary>
+	private readonly Dictionary<Entity, StatPackageIds> _ids = new Dictionary<Entity, StatPackageIds>();
+
+	/// <summary>每个实体当前累积的词条（局外人物 / 升级 / 遗物 / 装备共用这一个容器，见 CONTENT_LAYERS §4）。</summary>
+	private readonly Dictionary<Entity, List<AffixEntry>> _affixes = new Dictionary<Entity, List<AffixEntry>>();
+
 	public StatSnapshotTable(IStatPackageRepository packages) => _packages = packages;
 
-	/// <summary>登记一个实体的属性表（装配后由宿主调用；重复登记以最后一次为准）。</summary>
+	/// <summary>登记一个实体的属性表（装配后由宿主调用；重复登记以最后一次为准，词条清空）。</summary>
 	public void Bind(Entity owner, in StatPackageIds ids, int definitionSlot)
 	{
-		IReadOnlyStatView view = _packages.Compose(ids);
+		Bind(owner, ids, ReadOnlySpan<AffixEntry>.Empty, definitionSlot);
+	}
+
+	/// <summary>登记属性表并附带出生时已有的词条（如局外人物 <c>Affixes</c>）。</summary>
+	public void Bind(Entity owner, in StatPackageIds ids, ReadOnlySpan<AffixEntry> startingAffixes, int definitionSlot)
+	{
+		_ids[owner] = ids;
+		var list = new List<AffixEntry>(startingAffixes.Length);
+		for (int i = 0; i < startingAffixes.Length; i++)
+		{
+			list.Add(startingAffixes[i]);
+		}
+		_affixes[owner] = list;
+		Rebuild(owner);
+		_ownerOfDefinitionSlot[definitionSlot] = owner;
+	}
+
+	/// <summary>
+	/// 给已登记的实体追加词条并重算属性表（局内升级 / 遗物 / 装备的授予入口）。
+	/// 返回 <c>false</c> = 该实体尚未 <see cref="Bind"/>（没有 Base 可叠加）。
+	/// </summary>
+	public bool GrantAffixes(Entity owner, ReadOnlySpan<AffixEntry> affixes)
+	{
+		if (!_ids.TryGetValue(owner, out StatPackageIds _))
+		{
+			return false;
+		}
+		List<AffixEntry> list = _affixes[owner];
+		for (int i = 0; i < affixes.Length; i++)
+		{
+			list.Add(affixes[i]);
+		}
+		Rebuild(owner);
+		return true;
+	}
+
+	/// <summary>取某实体当前累积的词条（诊断/测试用）；未登记返回 <c>false</c>。</summary>
+	public bool TryGetAffixEntries(Entity owner, out IReadOnlyList<AffixEntry> entries)
+	{
+		if (_affixes.TryGetValue(owner, out List<AffixEntry>? list))
+		{
+			entries = list;
+			return true;
+		}
+		entries = Array.Empty<AffixEntry>();
+		return false;
+	}
+
+	/// <summary>用原始包 id + 累积词条重算视图，并同步两本索引。</summary>
+	private void Rebuild(Entity owner)
+	{
+		IReadOnlyStatView baseView = _packages.Compose(_ids[owner]);
+		IReadOnlyStatView view = AffixFold.Apply(baseView, _affixes[owner].ToArray());
 		_views[owner] = view;
 		_viewsByActorId[owner.Index] = view;
-		_ownerOfDefinitionSlot[definitionSlot] = owner;
 	}
 
 	/// <summary>按实体取属性表；未登记返回 <c>null</c>。</summary>
