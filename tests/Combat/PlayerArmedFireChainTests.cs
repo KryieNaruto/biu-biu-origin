@@ -230,6 +230,12 @@ public sealed class PlayerArmedFireChainTests
 		Assert.AreEqual(1, bullets.Count, "一次开火必须恰好产出一颗子弹（PelletsPerShot = 1）");
 		Entity bullet = bullets[0];
 
+		// 子弹出生在射手躯干高度：脚底 + Hurtbox.Height / 2（不是脚底）。
+		float shooterHeight = rig.World.Get<Hurtbox>(hero).Height;
+		float bulletY = rig.World.Get<Transform3>(bullet).Position.Y;
+		Assert.AreEqual(shooterHeight * 0.5f, bulletY, 1e-3f,
+			"子弹必须出生在射手躯干高度（脚底 + Height/2），否则 3D 胶囊的竖直维度不参与命中");
+
 		// ── 子弹的初值必须逐项来自数据行 ──
 		ProjectileMotion motion = rig.World.Get<ProjectileMotion>(bullet);
 		DamageProfile profile = rig.World.Get<DamageProfile>(bullet);

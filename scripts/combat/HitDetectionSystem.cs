@@ -35,6 +35,12 @@ namespace Game.Combat;
 /// 伤害由 <see cref="DamageResolutionSystem"/> 结算，特效由 <see cref="ImpactEventSystem"/> 处理。
 /// 这样"遍历中不允许结构变更"（J5）永远不会被违反。
 /// </para>
+/// <para>
+/// <b>几何口径（★ 扫掠球 × 竖直胶囊）</b>：子弹视为半径 <see cref="Hurtbox.Radius"/> 的球，
+/// 目标视为从脚底（<c>Transform3.Position</c>）到头顶（脚底 + <see cref="Hurtbox.Height"/>）的竖直胶囊。
+/// 判定用的是<b>本帧位移线段</b>（<c>PreviousPosition → Position</c>）与胶囊轴的最近距离，
+/// 因此高速子弹一帧跨过目标也不会穿隧漏判；命中记录的 <c>Position</c> 写接触点而非帧末位置。
+/// </para>
 /// </summary>
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
 [UpdateAfter(typeof(IncomingDamageSystem))]
@@ -153,12 +159,14 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 		{
 			Entity projectile = damages[i].Owner;
 			Vector3 position = transforms[i].Position;
+			// 上一帧位置：扫掠命中（CCD）的起点。推进系统在每步积分前写入，用于覆盖一帧跨过目标的穿隧。
+			Vector3 previous = motions[i].PreviousPosition;
 			float radius = hurtboxes[i].Radius;
 			TeamId team = World.TryGet(projectile, out Team bulletTeam) ? bulletTeam.Value : TeamId.Neutral;
 			Entity shooter = GetShooter(projectile);
 
 			int best = -1;
-			float bestDistanceSquared = 0f;
+			float bestFraction = float.PositiveInfinity;
 
 			for (int t = 0; t < _targetCount; t++)
 			{
@@ -183,29 +191,21 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 					continue;
 				}
 
-				// 竖直方向：胶囊近似 —— 命中体高的一半 + 子弹半径，避免子弹"从头顶飞过"却打中。
-				float verticalTolerance = target.Height * 0.5f + radius;
-				float dy = position.Y - target.Position.Y;
-				if (dy > verticalTolerance || dy < -verticalTolerance)
+				// 几何：扫掠球 × 竖直胶囊（脚底 → 头顶）。子弹本帧从 previous 直线移动到 position，
+				// 与「脚底抬高一个半径、顶到 height」构成的真胶囊求最近距离，覆盖高速子弹一帧跨过目标的穿隧。
+				if (!HitGeometry.SweptSphereHitsCapsule(
+						previous, position, radius,
+						target.Position, target.Radius, target.Height,
+						out float hitFraction))
 				{
 					continue;
 				}
 
-				// 水平方向：球-球。
-				float dx = position.X - target.Position.X;
-				float dz = position.Z - target.Position.Z;
-				float reach = radius + target.Radius;
-				float distanceSquared = dx * dx + dz * dz;
-				if (distanceSquared > reach * reach)
-				{
-					continue;
-				}
-
-				// 取最近的命中：一帧内子弹可能同时压到两个目标，选更近的那个。
-				if (best < 0 || distanceSquared < bestDistanceSquared)
+				// 取路径上最早碰到的目标：hitFraction 是扫掠线段上离胶囊轴最近的参数（0 = 上一帧位置）。
+				if (hitFraction < bestFraction)
 				{
 					best = t;
-					bestDistanceSquared = distanceSquared;
+					bestFraction = hitFraction;
 				}
 			}
 
@@ -229,7 +229,9 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 				shooter.IsNone ? -1 : shooter.Index,
 				shooter.IsNone ? 0 : shooter.Generation,
 				hit.Entity,
-				position,
+				// 接触点（路径上最早命中处），保留高度信息供后续爆头判定；
+				// 不要用帧末 position —— 它可能已经飞过目标。
+				Vector3.Lerp(previous, position, bestFraction),
 				damages[i].Amount,
 				damages[i].Critical,
 				damages[i].Type,

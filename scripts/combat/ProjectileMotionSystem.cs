@@ -182,6 +182,9 @@ public sealed class ProjectileMotionSystem : SystemBase
 			// 契约只在"到期后派生什么"时用得到；推进本身只依赖 ProjectileMotion（发射瞬间定死的快照）。
 			ProjectileContract? contract = TryContractOf(in motion);
 
+			// 积分前记录上一帧位置：命中判定用它做扫掠（CCD），防止高速子弹一帧跨过目标造成穿隧。
+			motion.PreviousPosition = transform.Position;
+
 			// ① 位置积分：位置真值只有 Transform3 一处（ECS.md §4.2）。
 			AdvanceMotion(ref motion, ref velocity, ref transform, _deltaTime);
 			_advanced++;

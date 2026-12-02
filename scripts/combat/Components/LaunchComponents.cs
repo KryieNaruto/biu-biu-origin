@@ -94,6 +94,13 @@ public struct ProjectileMotion
 	/// <summary>已飞行时长（秒；Wave / Spiral 的相位、Anchor 的淡出用它）。</summary>
 	public float Age;
 
+	/// <summary>
+	/// 本帧积分前的上一帧位置（世界坐标）。
+	/// <para>由 <c>ProjectileMotionSystem</c> 在推进前写入，命中判定用它做扫掠（CCD），
+	/// 防止高速子弹一帧跨过目标造成穿隧。唯一写入方：<c>ProjectileMotionSystem</c>。</para>
+	/// </summary>
+	public NVector3 PreviousPosition;
+
 	/// <summary>剩余穿透次数（命中系统消费后递减；<see cref="Infinite"/> = 无限）。</summary>
 	public int PierceLeft;
 

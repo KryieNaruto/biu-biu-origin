@@ -484,20 +484,30 @@ public sealed class FireProjectileSkill : ISkill
 		return _bulletTypes;
 	}
 
-	/// <summary>枪口位置：施放者位置 + 沿瞄准方向的枪口偏移（偏移来自武器数据；0 = 从身体中心出发）。</summary>
+	/// <summary>
+	/// 枪口位置：射手躯干高度 + 沿瞄准方向的枪口偏移。
+	/// <para>受击胶囊以脚底为原点，躯干中心 = 脚底 + Height/2。子弹从这里出生，
+	/// 命中判定的竖直胶囊（脚底→头顶）才真正参与几何求交；武器数据的 MuzzleOffset 叠加在躯干基点上。</para>
+	/// </summary>
 	private static Vector3 MuzzleOrigin(in SkillContext ctx, in MuzzleLaunch muzzle)
 	{
 		// 枪口偏移来自 MuzzleLaunch（装配期由武器行的 MuzzleOffset 列写进来，规则4：数值在表里）。
-		// 零向量 = 枪口就是实体原点（绝大多数枪如此，只有塔防/双管炮需要偏移）。
+		// 零向量 = 枪口就在躯干基点（绝大多数枪如此，只有塔防/双管炮需要偏移）。
 		// 偏移是在实体**朝向坐标系**里的：这里用施放者的 AimTarget.Direction 做基，没有就退回世界基。
+		Vector3 baseOrigin = ctx.Origin;
+		World? world = ctx.World.Ecs;
+		if (world is not null && world.TryGet<Hurtbox>(ctx.CasterEntity, out Hurtbox body) && body.Height > 0f)
+		{
+			baseOrigin += Vector3.UnitY * (body.Height * 0.5f); // arch-ok: 躯干中心 = 受击高度的一半（几何推导，不是玩法数值）
+		}
+
 		Vector3 offset = muzzle.Offset;
 		if (offset.LengthSquared() <= float.Epsilon)
 		{
-			return ctx.Origin;
+			return baseOrigin;
 		}
 
 		Vector3 forward = offset;
-		World? world = ctx.World.Ecs;
 		Vector3 forwardAxis = ctx.AimDirection;
 		if (world is not null && world.TryGet<AimTarget>(ctx.CasterEntity, out AimTarget aim)
 			&& aim.Direction.LengthSquared() > float.Epsilon)
@@ -513,7 +523,7 @@ public sealed class FireProjectileSkill : ISkill
 		Vector3 right = Vector3.Normalize(Vector3.Cross(up, forwardAxis));
 		Vector3 correctedUp = Vector3.Cross(forwardAxis, right);
 
-		return ctx.Origin
+		return baseOrigin
 			+ forwardAxis * forward.Z
 			+ right * forward.X
 			+ correctedUp * forward.Y;

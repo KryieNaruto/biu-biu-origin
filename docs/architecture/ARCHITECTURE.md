@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v108  最后更新: 2026-12-02（**T98 复查：击退方向翻转（人验「越打离我越近」）**：推离方向原先取「目标 − 子弹当前坐标」，子弹单帧位移 0.42m 与命中半径约 0.4m 同量级，下一帧常已越过目标 → 方向翻转。改为优先用子弹的 `ProjectileMotion.LaunchDirection`（枪口 → 目标），无弹道（近战/脚本）才退回位置差，发射方向为零时也退回位置差；俯视角压平 Y。`--hit-flash-probe` 新增 `away=True` 断言（位移必须远离玩家），并新增「子弹越过目标后仍沿发射方向推」回归用例；build 0/0、test 757/757、守卫 errors=0）
+> 状态: v109  最后更新: 2026-12-02（**§26.14 3D 命中几何（T103–T105）**：用户指出「视觉受击面积应是人物宽高，但子弹贴地，只有胶囊底面可命中」，并选定「真 3D」方案、要求顺带修高速子弹漏判。① 新增零 Godot 纯几何 `HitGeometry`：胶囊轴 = 脚底 + `(0,R,0)` → 脚底 + `(0,H−R,0)`，球-胶囊 / 扫掠球-胶囊 / 线段最近点；`HitDetectionSystem` 改为「子弹本帧位移线段 × 竖直胶囊」，修掉判定盒整体下移半个身高、头顶不可命中；② `ProjectileMotion` 新增 `PreviousPosition`（推进系统积分前写入），扫掠判定覆盖一帧跨过目标的穿隧；③ 子弹出生点抬到射手躯干 `脚底 + Hurtbox.Height/2`，竖直维度真正参与命中；④ `MeleeArcSystem` 高度门改为区间重叠；命中记录写接触点，为后续爆头保留高度。build 0/0、test 766/766（新增 9 例）、守卫 errors=0；灰盒 `--hit-flash-probe` `hits=8 drift=0.416 away=True ok=True`）
+> 上一版: v108  最后更新: 2026-12-02（**T98 复查：击退方向翻转（人验「越打离我越近」）**：推离方向原先取「目标 − 子弹当前坐标」，子弹单帧位移 0.42m 与命中半径约 0.4m 同量级，下一帧常已越过目标 → 方向翻转。改为优先用子弹的 `ProjectileMotion.LaunchDirection`（枪口 → 目标），无弹道（近战/脚本）才退回位置差，发射方向为零时也退回位置差；俯视角压平 Y。`--hit-flash-probe` 新增 `away=True` 断言（位移必须远离玩家），并新增「子弹越过目标后仍沿发射方向推」回归用例；build 0/0、test 757/757、守卫 errors=0）
 > 上一版: v107  最后更新: 2026-12-02（**§26.13 击退冲量公式（T97–T98）**：用户要求「击退距离和武器击退、怪物抗性、当时移速、武器伤害、暴击联动」。新增零 Godot 纯函数 `KnockbackFormula.Impulse` = 武器击退 × (1−抵抗) × (实际伤害/武器基伤) × (暴击 ? 暴击倍率 : 1)；受击系统 `velocity += push × 冲量`（动量叠加，不清零重设），新增 `KnockbackConsumedStep` 保证同一发命中只推一次（穿透弹不再每帧推）。训练假人抗性夹具改 0.75；`--hit-flash-probe` `hits=9 damage=9 flashViews=1 drift=0.521 ok=True`（灰盒）/ `drift=0.454`（训练房），`--walk` `dummyDrift=0.05m`；build 0/0、test 756/756、守卫 errors=0）
 > 上一版: v106  最后更新: 2026-12-02（**T100/T101 飘字重叠可读性 + 命中体积调试视图**：① 用户反馈「重叠是我要的，但重叠处糊在一起」——连续命中同点同轨迹、`Label3D` 又共用同一 `RenderPriority`，黑描边互相穿插成一块；改为按生成序号的**黄金角扇形错位**（`DamageNumberStaggerMeters` 默认 0.45m，与随机偏移叠加）+ 唯一 `RenderPriority`（`100 + id % 24`，图标 +1，≤127），重叠保留但每条可分辨。② 新增 `HurtboxDebugView`：角色亮绿半透明胶囊（脚底→头顶）、子弹橙红小球，Unshaded + `NoDepthTest` + `RenderPriority=127` 穿透模型常驻最前，`G` 键切换；headless `--hurtbox-debug-probe` 实测 `tracked=2 capsules=2 ok=True`，修复了材质优先级 200 越界报错。build 0/0、test 754/754、守卫 errors=0）
 > 上一版: v105  最后更新: 2026-12-02（**T94/T95 训练假人连续受击 + LoL 风格暴击图标**：① 用户报「10 发/秒只受一次伤害、其余子弹穿过去」——根因是 `Equipment` 是**差量层**，假人数值包里写 `HurtInvulnTime: 0f` 是空操作，仍继承英雄的 0.6s 无敌帧，`HitDetectionSystem` 把无敌目标整个排除出候选集，子弹因此穿透；改为按 Compose 后的基值求差量把无敌帧真正归零，并把假人血量提到 100000，`--hit-flash-probe` 1.5s 窗口命中 **3 → 9**、假人仍存活；② 暴击图标换成程序化 LoL 风格 12 齿爆裂星芒（白热核心 → 橙 → 深红 + 深色描边，128px），默认白色 `Modulate` 使用贴图原色；`--damage-number-probe` `fromDamage=10 icons=2 ok=True`；build 0/0、test 736/736、守卫 errors=0）
@@ -2704,10 +2705,52 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 ---
 
+### 26.14 3D 命中几何：扫掠球 × 竖直胶囊 + 躯干出生高度（2026-12-02 落地，T103–T105）
+
+**需求与术语**：用户指出「视觉受击面积应该是一个人物宽高，但子弹路径贴地，真正受击区域只有包围盒的圆形底面」。这不是单纯 bug，而是**碰撞降维**：3D 胶囊被一个水平运动平面切出一个圆盘。侧视游戏的「宽 × 高」hitbox 不能直接搬到俯视角；要让高度参与命中，必须让子弹在躯干高度飞行，并用真 3D 体积求交。用户选定**真 3D（方案 B）**，并要求顺带修高速子弹漏判（穿隧）。
+
+**唯一几何入口**：`scripts/combat/HitGeometry.cs`（零 Godot、零分配、纯函数）。胶囊约定与 `Hurtbox` 一致：`Transform3.Position` 是**脚底**，`Radius` 是半径，`Height` 是从脚底到头顶的总高度。
+
+| 函数 | 语义 |
+|---|---|
+| `CapsuleAxis(feet, R, H, out a, out b)` | 底球心 `feet+(0,R,0)`；顶球心 `feet+(0,max(H−R,R),0)`；`H ≤ 2R` 退化为球 |
+| `SphereHitsCapsule(point, r, feet, R, H)` | 点到轴线段距离 ≤ `r + R` |
+| `SweptSphereHitsCapsule(from, to, r, feet, R, H, out fraction)` | 子弹路径线段与胶囊轴线段最近距离 ≤ `r + R`；`fraction` = 路径上最近点参数，用于选最早命中与算接触点 |
+| `ClosestPointsSegments(...)` | Ericson 实心线段最近点；两线段退化/平行均不产生 NaN |
+
+**命中链路（`HitDetectionSystem`）**：
+
+1. `ProjectileMotionSystem` 在每步位置积分**之前**写 `ProjectileMotion.PreviousPosition = transform.Position`（唯一写入方）。
+2. 窄相位对每个目标做 `SweptSphereHitsCapsule(PreviousPosition, Position, 子弹半径, 目标脚底, 目标半径, 目标高度, out t)`。
+3. 多目标取 `t` 最小者（路径上最早碰到）。
+4. `HitRecord.Position` 写 `Lerp(PreviousPosition, Position, t)` = **接触点**，不再用帧末位置（高速弹可能已飞过目标）。接触点的 Y 保留下来，是后续爆头判定的高度基准。
+5. 删除了旧的「`|ΔY| ≤ Height/2 + r` 竖直门 + 水平圆」近似：它把判定盒整体下移了半个身高，头顶不可命中。
+
+**出生高度（`FireProjectileSkill.MuzzleOrigin`）**：子弹从 `ctx.Origin`（施放者脚底）抬高 `Hurtbox.Height * 0.5`（躯干中心，几何推导，不是玩法数值）；武器的 `MuzzleLaunch.Offset` 仍叠加在躯干基点上。没有 `Hurtbox` 的施放者保持原值。`SkillContext.Origin` 本身不变（仍是脚底，`SkillCastOriginTests` 钉住）。
+
+**近战高度门（`MeleeArcSystem`）**：近战扇形在 `origin.Y` 高度、判定厚度 `hitRadius`；目标胶囊的竖直区间是 `[脚底, 脚底+Height]`。两者**区间重叠**才算候选，水平射程/扇形角仍由原逻辑负责。不要用「球-胶囊」去替代这个门——近战原点在攻击者脚底，球-胶囊会把射程内但水平较远的目标误杀。
+
+**调试视图口径**：`HurtboxDebugView` 画的绿胶囊（中心 `脚底 + Height/2`、高 `Height`）与本次判定的几何体**完全一致**；以前它是「视觉盒」，判定是另一个下移半身的盒子，现在两者同一套数。
+
+**爆头前瞻（本轮不实现）**：命中记录已有接触点高度；但子弹始终在固定高度水平飞行，所以要先有**垂直瞄准**（或按武器/技能指定出膛高度），爆头才能成立。届时只需在结算侧读 `HitRecord.Position.Y − 目标脚底 Y` 与头部区间比较，不改几何层。
+
+**验证**：
+
+```
+[HitFlashProbe] done frames=90 hits=8 damage=8 flashViews=1 drift=0.416 away=True ok=True   # GreyboxArena
+```
+
+`dotnet build` 0/0、`dotnet test` **766/766**（新增 9 例：8 条几何 + 1 条 `PreviousPosition` 接线）、架构守卫 `errors=0`（50 条既有 GS005 warning，均为 UI 颜色字面量）。
+
+**扩展成本**：新增受击体形状 = 在 `HitGeometry` 加一个函数 + 命中判定换调用（≤2 个文件）；新增命中区域（爆头/弱点）= 结算侧读接触点，几何层 0 改动；换子弹出生高度策略 = 只改 `MuzzleOrigin` 一处。
+
+---
+
 ## 11. 变更日志
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|---|
+| 2026-12-02 | v109 | **3D 命中几何：扫掠球 × 竖直胶囊 + 躯干出生高度（T103–T105）** | 用户指出「视觉受击面积应是人物宽高，但子弹贴地导致只有胶囊底面可命中」。① 新增零 Godot `HitGeometry`（胶囊轴 = 脚底+R → 脚底+H−R；球-胶囊 / 扫掠球-胶囊 / 线段最近点）；`HitDetectionSystem` 改为扫掠球 × 竖直胶囊，删除下移半身的 ±Height/2 竖直门；② `ProjectileMotion.PreviousPosition` 由推进系统积分前写入，扫掠覆盖高速子弹穿隧；③ 子弹出生点抬到射手躯干 `脚底 + Hurtbox.Height/2`；④ 近战高度门改区间重叠；⑤ 命中记录写接触点，为爆头保留高度。build 0/0、test 766/766（新增 9 例）、守卫 errors=0；灰盒 `--hit-flash-probe` `hits=8 drift=0.416 away=True ok=True`。详见 §26.14。 |
 | 2026-12-02 | v108 | **T98 复查：击退方向翻转（人验「越打离我越近」）** | 推离方向原先取「目标 − 子弹当前坐标」；子弹单帧位移 0.42m 与命中半径约 0.4m 同量级，下一帧常已越过目标，位置差方向翻转。改为优先 `ProjectileMotion.LaunchDirection`（枪口 → 目标），无弹道/零方向才退回位置差，Y 压平。探针新增 `away=True`（位移必须远离玩家）+ 回归用例 `Knockback_PushesAlongLaunchDirection_EvenIfProjectileOvershoots`。实测 `--hit-flash-probe` 灰盒 `hits=8 drift=0.496 away=True ok=True` / 训练房 `hits=9 drift=0.562 away=True ok=True`；build 0/0、test 757/757、守卫 errors=0。 |
 | 2026-12-02 | v107 | **击退冲量公式：5 个输入联动 + 一次命中只推一次（T97–T98）** | 用户「击退距离应该要和武器的击退，怪物的击退抗性，怪物当时的移速，武器的伤害，暴击联动在一起」。新增 `KnockbackFormula.Impulse` = 武器击退 × (1−抵抗) × (实际伤害/武器基伤) × (暴击 ? 倍率 : 1)；`IncomingDamageSystem` 用 `velocity += push × 冲量`（动量叠加），新增 `KnockbackConsumedStep` 去重（穿透弹不再每帧推）；假人抗性夹具 0.75。实测灰盒/训练房 `--hit-flash-probe` `hits=9 drift=0.521/0.454 ok=True`、`--walk` `dummyDrift=0.05m`；build 0/0、test 756/756、守卫 errors=0。详见 §26.13。 |
 | 2026-12-02 | v106 | **T100/T101 飘字重叠可读性 + 命中体积调试视图** | 用户报「重叠是我要的效果，但重叠处糊在一起」+「显示碰撞包围盒范围，醒目一点」。① 飘字：连续命中同点同轨迹、所有 `Label3D` 共用同一 `RenderPriority`，黑描边互相穿插成块；改为黄金角扇形错位（`DamageNumberStaggerMeters` 默认 0.45m）+ 每条唯一 `RenderPriority`（`100 + id%24`，图标 +1，≤127）。② 新增 `HurtboxDebugView`：角色亮绿胶囊（脚底→头顶）、子弹橙红小球，Unshaded + NoDepthTest + `RenderPriority=127` 穿透模型，`G` 键切换；`--hurtbox-debug-probe` 实测 `tracked=2 capsules=2 ok=True`（并从 200 越界报错修正到 127）。build 0/0、test 754/754、守卫 errors=0。改动：`DamageNumberLayer.cs`、`GameViewOptions.cs`、`HurtboxDebugView.cs`（新建）、`TrainingRoomScene.cs`、本文档、`BOARD.md`。 |

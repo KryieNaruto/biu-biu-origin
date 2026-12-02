@@ -255,8 +255,11 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 					continue;
 				}
 
-				// 竖直方向：判定厚度（hitRadius）+ 目标高度的一半。
-				if (MathF.Abs(origin.Y - target.Position.Y) > target.Height * 0.5f + hitRadius)
+				// 竖直方向：近战扇形在 origin.Y 高度、判定厚度 hitRadius；目标胶囊从脚底到头顶。
+				// 两个竖直区间必须重叠，不做水平距离判断（水平由下面的射程 + 扇形角负责）。
+				float targetBottom = target.Position.Y;
+				float targetTop = target.Position.Y + target.Height;
+				if (origin.Y + hitRadius < targetBottom || origin.Y - hitRadius > targetTop)
 				{
 					continue;
 				}

@@ -177,6 +177,17 @@ public sealed class ProjectileMotionKindTests
 		Assert.AreEqual(0f, position.Z, 0.01f, "直线弹不应有 Z 偏移");
 	}
 
+	[TestMethod]
+	public void Motion_TracksPreviousPositionEachStep()
+	{
+		Rig rig = BuildRig(ProjectileMotionKind.Straight, speed: 10f);
+		Entity bullet = Fire(rig);
+		Step(rig, 1);
+		ProjectileMotion motion = rig.World.Get<ProjectileMotion>(bullet);
+		Assert.AreEqual(0f, motion.PreviousPosition.X, 1e-4f, "第一步的上一帧位置必须是出生点 X=0");
+		Assert.IsTrue(rig.World.Get<Transform3>(bullet).Position.X > 0.1f, "当前位置必须已经前进");
+	}
+
 	// ── Falling：重力让子弹下坠 ──
 
 	[TestMethod]
