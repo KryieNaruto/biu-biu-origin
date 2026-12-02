@@ -33,6 +33,10 @@ namespace Game.Host.Presentation;
 /// 本类检测到「鼠标从未进入窗口」或「射线求交失败」时<u>不更新</u>瞄准与回调，
 /// 而不是把方向写成零向量（零向量会让技能系统退化到 +Z，回放/截图会得到错误朝向）。
 /// </para>
+/// <para>
+/// <b>目标优先</b>：相机射线先与敌人受击胶囊求交，命中点带高度，因此可以瞄空中目标；
+/// 未命中才退回地面平面求交。这样「鼠标指到敌人」与「鼠标指到地面」是同一份世界点语义。
+/// </para>
 /// </summary>
 public sealed class CursorAimInputSource : IIntentSource
 {
@@ -57,6 +61,9 @@ public sealed class CursorAimInputSource : IIntentSource
 	/// <summary>视口提供者（每帧取一次；headless / 无窗口时返回 null）。</summary>
 	private readonly Func<Viewport?> _viewportProvider;
 
+	/// <summary>目标探针：相机射线 → 敌人身上的命中点（null = 没指到可命中目标）。</summary>
+	private readonly Func<Vector3, Vector3, float, Vector3?>? _targetProbe;
+
 	/// <summary>Q16 的 1.0（与 <see cref="InputIntent"/> 的定点约定一致）。</summary>
 	private const int FixedOne = 1 << 16; // arch-ok: Q16 定点表示法，不是玩法数值
 
@@ -80,6 +87,12 @@ public sealed class CursorAimInputSource : IIntentSource
 	/// </summary>
 	private NVector3? _forcedAim;
 
+	/// <summary>
+	/// 强制三维瞄准点（仅探针 / 测试用）：非 null 时本帧世界点就是它，且视为「命中了目标」。
+	/// 与 <see cref="_forcedAim"/>（只给方向）互斥使用；生产路径永不设置。
+	/// </summary>
+	private NVector3? _forcedPoint;
+
 	/// <summary class="sig">鼠标世界点变化回调（宿主在这里写 <c>AimTarget</c> / 移动准星）。</summary>
 	public event Action<Vector3>? WorldPointChanged;
 
@@ -88,11 +101,13 @@ public sealed class CursorAimInputSource : IIntentSource
 	/// <param name="cameraProvider">取当前相机（每帧调用一次；返回 null 表示暂无相机 → 本帧不更新瞄准）。</param>
 	/// <param name="viewportProvider">取视口（可用 <c>() =&gt; GetViewport()</c>；返回 null 表示无窗口）。</param>
 	/// <param name="inner">内层意图源；null = 新建默认的 <see cref="PlayerInputIntentSource"/>。</param>
+	/// <param name="targetProbe">目标探针：相机射线先与敌人受击胶囊求交，命中则返回其上的命中点；null = 直接退回地面平面。</param>
 	public CursorAimInputSource(
 		GameViewOptions options,
 		Func<Camera3D?> cameraProvider,
 		Func<Viewport?> viewportProvider,
-		IIntentSource? inner = null)
+		IIntentSource? inner = null,
+		Func<Vector3, Vector3, float, Vector3?>? targetProbe = null)
 	{
 		if (options is null)
 		{
@@ -101,6 +116,7 @@ public sealed class CursorAimInputSource : IIntentSource
 		_cameraProvider = cameraProvider ?? throw new ArgumentNullException(nameof(cameraProvider));
 		_viewportProvider = viewportProvider ?? throw new ArgumentNullException(nameof(viewportProvider));
 		_inner = inner ?? new PlayerInputIntentSource();
+		_targetProbe = targetProbe;
 		_planeHeight = options.AimPlaneHeight;
 		_rayMaxDistance = options.AimRayMaxDistance;
 		_minDistance = options.AimMinDistanceMeters;
@@ -112,6 +128,9 @@ public sealed class CursorAimInputSource : IIntentSource
 
 	/// <summary>这一帧是否算出了有效的鼠标世界点（headless / 射线未命中为 false）。</summary>
 	public bool HasWorldPoint => _hasWorldPoint;
+
+	/// <summary>本帧世界点是否来自「射线命中敌人」（false = 退回地面平面）。</summary>
+	public bool HasTargetHit { get; private set; }
 
 	/// <summary>最近一次的有效鼠标世界点（米）。<see cref="HasWorldPoint"/> 为 false 时是上一帧的旧值。</summary>
 	public Vector3 WorldPoint => new Vector3(_worldPoint.X, _worldPoint.Y, _worldPoint.Z);
@@ -135,6 +154,12 @@ public sealed class CursorAimInputSource : IIntentSource
 		NVector3 flat = new NVector3(direction.Value.X, 0f, direction.Value.Z);
 		_forcedAim = flat.LengthSquared() > 1e-6f ? NVector3.Normalize(flat) : null;
 		// arch-ok: 1e-6f 为零向量判定阈值，不是玩法数值
+	}
+
+	/// <summary>设置 / 清除强制三维瞄准点（仅探针 / 测试用）；传 null 恢复鼠标瞄准。</summary>
+	public void ForceAimPoint(NVector3? point)
+	{
+		_forcedPoint = point;
 	}
 
 	/// <summary>
@@ -198,6 +223,8 @@ public sealed class CursorAimInputSource : IIntentSource
 			player.Reset();
 		}
 		_hasWorldPoint = false;
+		HasTargetHit = false;
+		_forcedPoint = null;
 		_lastAim = new NVector3(1f, 0f, 0f);
 		_aimDirection = _lastAim;
 	}
@@ -208,6 +235,24 @@ public sealed class CursorAimInputSource : IIntentSource
 	/// </summary>
 	private void SampleWorldPoint()
 	{
+		HasTargetHit = false;
+		if (_forcedPoint is NVector3 forcedPoint)
+		{
+			_worldPoint = forcedPoint;
+			_hasWorldPoint = true;
+			HasTargetHit = true;
+			NVector3 flatDir = new NVector3(
+				forcedPoint.X - _playerPosition.X, 0f, forcedPoint.Z - _playerPosition.Z);
+			if (flatDir.LengthSquared() > _epsilon * _epsilon)
+			{
+				flatDir = NVector3.Normalize(flatDir);
+				_lastAim = flatDir;
+				_aimDirection = flatDir;
+			}
+			WorldPointChanged?.Invoke(new Vector3(forcedPoint.X, forcedPoint.Y, forcedPoint.Z));
+			return;
+		}
+
 		if (_forcedAim is NVector3 forced)
 		{
 			// 强制瞄准（探针/测试）必须同时合成世界点：弹道优先读 AimTarget.Point（由 WorldPointChanged 写入），
@@ -236,22 +281,34 @@ public sealed class CursorAimInputSource : IIntentSource
 		Vector3 origin = camera.ProjectRayOrigin(screen);
 		Vector3 direction = camera.ProjectRayNormal(screen);
 
-		// 与水平面 y = planeHeight 求交：t = (plane - origin.y) / direction.y。
-		// 正交俯视下 direction.y 通常接近 -1，远离 0；平行时（正交 + 恰好水平）没有唯一交点，视为失败。
-		float dy = direction.Y;
-		if (MathF.Abs(dy) <= RayParallelEpsilon)
+		Vector3 hit;
+		Vector3? targetHit = _targetProbe?.Invoke(origin, direction, _rayMaxDistance);
+		if (targetHit is Vector3 targetPoint)
 		{
-			_hasWorldPoint = false;
-			return;
+			hit = targetPoint;
+			HasTargetHit = true;
 		}
-		float t = (_planeHeight - origin.Y) / dy;
-		if (!(t > 0f) || t > _rayMaxDistance)
+		else
 		{
-			_hasWorldPoint = false;
-			return;
+			HasTargetHit = false;
+			// 与水平面 y = planeHeight 求交：t = (plane - origin.y) / direction.y。
+			// 正交俯视下 direction.y 通常接近 -1，远离 0；平行时（正交 + 恰好水平）没有唯一交点，视为失败。
+			float dy = direction.Y;
+			if (MathF.Abs(dy) <= RayParallelEpsilon)
+			{
+				_hasWorldPoint = false;
+				return;
+			}
+			float t = (_planeHeight - origin.Y) / dy;
+			if (!(t > 0f) || t > _rayMaxDistance)
+			{
+				_hasWorldPoint = false;
+				return;
+			}
+
+			hit = origin + direction * t;
 		}
 
-		Vector3 hit = origin + direction * t;
 		NVector3 world = new NVector3(hit.X, hit.Y, hit.Z);
 
 		// 方向：世界点 - 玩家（水平面）；两者过近时用「屏幕射线方向的水平分量」兜底，

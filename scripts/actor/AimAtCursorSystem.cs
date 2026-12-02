@@ -94,7 +94,8 @@ public sealed class AimAtCursorSystem : SystemBase, ISpanAction<AimTarget, Trans
 			Entity owner = aims[i].Owner;
 			Vector3 origin = transforms[i].Position;
 			Vector3 offset = aims[i].Point - origin;
-			offset.Y = 0f; // 俯视角：瞄准只在地面平面上，竖直分量交给"射线命中点"本身决定不了
+			// 瞄准点保留高度（不压平 Y）：空中目标点不能被压平，弹道要能向上打。
+			// Direction 只取水平分量供角色偏航（见下方），Point 原样参与三维距离夹取与弹道。
 
 			float range = _aimStats.AimRangeMeters(owner, _tuning.FallbackAimRangeMeters);
 			float lengthSquared = offset.LengthSquared();
@@ -115,7 +116,12 @@ public sealed class AimAtCursorSystem : SystemBase, ISpanAction<AimTarget, Trans
 				}
 			}
 
-			aims[i].Direction = Vector3.Normalize(offset);
+			Vector3 horizontal = new Vector3(offset.X, 0f, offset.Z);
+			if (horizontal.LengthSquared() > float.Epsilon)
+			{
+				aims[i].Direction = Vector3.Normalize(horizontal);
+			}
+			// 水平分量为零（目标正上方）时不改 Direction，沿用上一帧；但目标仍算作已消费。
 			// 消费掉"新鲜"标记：下一帧宿主必须重新写入，否则视为没有瞄准。
 			// 这样"宿主停止写"与"宿主写了同一个点"在数据上是可区分的（前者保持、后者更新）。
 			aims[i].HasTarget = false;

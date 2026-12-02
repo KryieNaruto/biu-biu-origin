@@ -164,6 +164,18 @@ public sealed class CharacterSession : IDisposable
 	private Query _appearanceQuery = null!;
 	/// <summary>怪物调试查询（首次采集时建立，之后每帧复用，避免反复构造查询）。</summary>
 	private Query? _monsterDebugQuery;
+	/// <summary>「可受击目标」查询：光标射线找最近的敌对胶囊（首次建立后复用）。</summary>
+	private Query? _aimTargetQuery;
+	/// <summary>目标探针的缓存委托（避免每帧新建闭包）。</summary>
+	private SpanAction<IncomingDamage, Hurtbox, Team, Transform3>? _aimTargetAction;
+	/// <summary>本帧探针输入（委托不带参数，读这些字段）。</summary>
+	private System.Numerics.Vector3 _aimRayOrigin;
+	private System.Numerics.Vector3 _aimRayDirection;
+	private float _aimRayMaxDistance;
+	/// <summary>本帧探针输出。</summary>
+	private System.Numerics.Vector3 _aimHitPoint;
+	private float _aimHitFraction;
+	private TeamId _aimProbeTeam;
 	/// <summary>「WeaponState + Transform3」查询：近战挥击面片据此找出判定窗口内的攻击者（首次建立后复用）。</summary>
 	private Query? _meleeSwingQuery;
 	/// <summary>近战挥击表现的确定性随机源（结构性种子，不是玩法数值）。</summary>
@@ -303,7 +315,8 @@ public sealed class CharacterSession : IDisposable
 			_viewOptions,
 			_cameraProvider.GetCamera,
 			_cameraProvider.GetViewport,
-			InputIntentSource);
+			InputIntentSource,
+			ProbeAimTarget);
 		_intentSystem = new ActorIntentSystem(_cursorAim, new AiIntentSource(world, _statReader), NullIntentSource.Instance);
 
 		// ④ ECS 系统：按变体声明的模块拼进管线（本方法结束时管线已经 Build 过）。
@@ -498,6 +511,12 @@ public sealed class CharacterSession : IDisposable
 	public void ForceAimDirection(System.Numerics.Vector3? direction)
 	{
 		_cursorAim?.ForceAimDirection(direction);
+	}
+
+	/// <summary>强制一个三维瞄准点（仅探针 / 测试）；null = 恢复鼠标瞄准。生产路径不调用。</summary>
+	public void ForceAimPoint(System.Numerics.Vector3? point)
+	{
+		_cursorAim?.ForceAimPoint(point);
 	}
 
 	/// <summary>已装配的模块名（日志用：证明"系统是按模块拼上去的"）。</summary>
@@ -1056,9 +1075,18 @@ public sealed class CharacterSession : IDisposable
 		if (_cursorAim is not null && _cursorAim.HasWorldPoint
 			&& !_player.Equals(Entity.None) && _world.Has<AimTarget>(_player))
 		{
+			// 命中敌人：点就是胶囊上的命中点（带高度，弹道可向上）；
+			// 没命中敌人：点抬到射手躯干高度，让地面弹道保持水平（成群怪可穿透）。
+			Godot.Vector3 aimPoint = _cursorAim.WorldPoint;
+			if (!_cursorAim.HasTargetHit)
+			{
+				aimPoint.Y = PlayerTorsoHeight();
+			}
+
 			AimTarget aim = _world.Get<AimTarget>(_player);
-			aim.Point = ToNumerics(_cursorAim.WorldPoint);
+			aim.Point = ToNumerics(aimPoint);
 			aim.HasTarget = true;
+			aim.PointIsTarget = true;
 			_world.Set(_player, aim);
 		}
 
@@ -1337,6 +1365,17 @@ public sealed class CharacterSession : IDisposable
 	/// <summary>玩家位置（Godot 侧表示，供表现层使用）。</summary>
 	private Godot.Vector3 PlayerPositionGodot() => ToGodot(PlayerPosition());
 
+	/// <summary>射手躯干中心高度（脚底 + 受击高度/2；没有 Hurtbox 时就是脚底）。</summary>
+	private float PlayerTorsoHeight()
+	{
+		float y = PlayerPositionGodot().Y;
+		if (!_player.IsNone && _world.TryGet<Hurtbox>(_player, out Hurtbox body) && body.Height > 0f)
+		{
+			y += body.Height * 0.5f; // arch-ok: 躯干中心 = 受击高度的一半（几何推导，不是玩法数值）
+		}
+		return y;
+	}
+
 	/// <summary>玩家世界的当前位置（Godot 坐标，截图与调试面板用）。</summary>
 	public Godot.Vector3 PlayerWorldPosition() => PlayerPositionGodot();
 
@@ -1408,6 +1447,72 @@ public sealed class CharacterSession : IDisposable
 
 	/// <summary>俯视跟随相机当前是否被外部停用。</summary>
 	public bool IsFollowCameraSuspended => _followCameraSuspended;
+
+	/// <summary>
+	/// 光标射线 → 最近的敌对受击胶囊上的瞄准点；没有命中返回 null（调用方退回地面平面）。
+	/// 只读世界、不写组件。
+	/// </summary>
+	private Godot.Vector3? ProbeAimTarget(Godot.Vector3 origin, Godot.Vector3 direction, float maxDistance)
+	{
+		if (_player.IsNone || !_world.TryGet<Team>(_player, out Team playerTeam))
+		{
+			return null;
+		}
+
+		_aimRayOrigin = new System.Numerics.Vector3(origin.X, origin.Y, origin.Z);
+		_aimRayDirection = new System.Numerics.Vector3(direction.X, direction.Y, direction.Z);
+		_aimRayMaxDistance = maxDistance;
+		_aimHitFraction = float.PositiveInfinity;
+		_aimProbeTeam = playerTeam.Value;
+
+		// 四列查询超出内核的 3 元泛型重载，走显式组件表（与 HitDetectionSystem 同一写法）。
+		Query query = _aimTargetQuery ??= _world.Query(new[]
+		{
+			_world.Register<IncomingDamage>(),
+			_world.Register<Hurtbox>(),
+			_world.Register<Team>(),
+			_world.Register<Transform3>(),
+		});
+		_aimTargetAction ??= ProbeAimTargets;
+		query.ForEach(_aimTargetAction);
+
+		return _aimHitFraction < float.PositiveInfinity
+			? new Godot.Vector3(_aimHitPoint.X, _aimHitPoint.Y, _aimHitPoint.Z)
+			: null;
+	}
+
+	private void ProbeAimTargets(
+		Span<IncomingDamage> incoming,
+		Span<Hurtbox> hurtboxes,
+		Span<Team> teams,
+		Span<Transform3> transforms)
+	{
+		for (int i = 0; i < incoming.Length; i++)
+		{
+			if (incoming[i].InvulnerableRemaining > 0f)
+			{
+				continue;
+			}
+			if (!_aimProbeTeam.IsHostileTo(teams[i].Value))
+			{
+				continue;
+			}
+
+			System.Numerics.Vector3 feet = transforms[i].Position;
+			if (!AimRaycast.TryGetAimPoint(
+					_aimRayOrigin, _aimRayDirection, _aimRayMaxDistance,
+					feet, hurtboxes[i].Radius, hurtboxes[i].Height,
+					out System.Numerics.Vector3 point, out float fraction))
+			{
+				continue;
+			}
+			if (fraction < _aimHitFraction)
+			{
+				_aimHitFraction = fraction;
+				_aimHitPoint = point;
+			}
+		}
+	}
 
 	private void OnWorldPointChanged(Godot.Vector3 point)
 	{
