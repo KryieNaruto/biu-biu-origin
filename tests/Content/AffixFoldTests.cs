@@ -88,8 +88,8 @@ namespace BiuBiuOrigin.Tests.Content
 
 			IReadOnlyStatView amplified = AffixFold.Apply(baseline, new[]
 			{
-				new AffixEntry(StatId.DamageMul, 0.2f),
-				new AffixEntry(StatId.DamageBonusMul, 0.3f),
+				new AffixEntry(StatId.DamageMul, 0.2f, amplifiesDamage: true),
+				new AffixEntry(StatId.DamageBonusMul, 0.3f, amplifiesDamage: true),
 			});
 			Assert.AreEqual(1.26f, amplified.Get(StatId.DamageMul), Tolerance,
 				"0.2 的增量应被放大为 0.26（只放大增量，不放大 Base 1.0）");
@@ -110,9 +110,9 @@ namespace BiuBiuOrigin.Tests.Content
 
 			IReadOnlyStatView folded = AffixFold.Apply(baseline, new[]
 			{
-				new AffixEntry(StatId.CritChance, 0.1f),
-				new AffixEntry(StatId.CritMultiplier, 0.5f),
-				new AffixEntry(StatId.DamageBonusMul, 0.3f),
+				new AffixEntry(StatId.CritChance, 0.1f, amplifiesDamage: true),
+				new AffixEntry(StatId.CritMultiplier, 0.5f, amplifiesDamage: true),
+				new AffixEntry(StatId.DamageBonusMul, 0.3f, amplifiesDamage: true),
 			});
 
 			Assert.AreEqual(0.13f, folded.Get(StatId.CritChance), Tolerance);
@@ -127,11 +127,50 @@ namespace BiuBiuOrigin.Tests.Content
 
 			IReadOnlyStatView folded = AffixFold.Apply(baseline, new[]
 			{
-				new AffixEntry(StatId.DamageMul, 0.2f),
-				new AffixEntry(StatId.DamageBonusMul, 0.3f),
+				new AffixEntry(StatId.DamageMul, 0.2f, amplifiesDamage: true),
+				new AffixEntry(StatId.DamageBonusMul, 0.3f, amplifiesDamage: true),
 			});
 
 			Assert.AreEqual(1.26f, folded.Get(StatId.DamageMul), Tolerance);
+		}
+
+		/// <summary>⑧ 白名单已删除：未打增伤标签的词条增量**不得**被放大。</summary>
+		[TestMethod]
+		public void DamageBonusMul_DoesNotAmplifyUntaggedAffixes()
+		{
+			IReadOnlyStatView baseline = new FixedStatView(
+				(StatId.DamageMul, 1.0f),
+				(StatId.DamageBonusMul, 1.0f));
+
+			IReadOnlyStatView folded = AffixFold.Apply(baseline, new[]
+			{
+				new AffixEntry(StatId.DamageMul, 0.2f), // 未打标
+				new AffixEntry(StatId.DamageBonusMul, 0.3f, amplifiesDamage: true),
+			});
+
+			Assert.AreEqual(1.2f, folded.Get(StatId.DamageMul), Tolerance,
+				"没有增伤标签的增量必须保持纯加法（这正是删除 StatId 白名单后的行为）");
+			Assert.AreEqual(1.3f, folded.Get(StatId.DamageBonusMul), Tolerance,
+				"放大器自身不放大自己");
+		}
+
+		/// <summary>⑨ 同一属性上打标/未打标的增量可以共存：只放大打标的那部分。</summary>
+		[TestMethod]
+		public void DamageBonusMul_AmplifiesTaggedDeltaOnly()
+		{
+			IReadOnlyStatView baseline = new FixedStatView(
+				(StatId.DamageMul, 1.0f),
+				(StatId.DamageBonusMul, 1.0f));
+
+			IReadOnlyStatView folded = AffixFold.Apply(baseline, new[]
+			{
+				new AffixEntry(StatId.DamageMul, 0.1f, amplifiesDamage: true),
+				new AffixEntry(StatId.DamageMul, 0.2f), // 未打标
+				new AffixEntry(StatId.DamageBonusMul, 0.3f, amplifiesDamage: true),
+			});
+
+			// 1.0 + 0.1×1.3 + 0.2 = 1.33
+			Assert.AreEqual(1.33f, folded.Get(StatId.DamageMul), Tolerance);
 		}
 
 		/// <summary>④ 默认（无词条）不改变伤害；+0.2 → ×1.2。对应两处运行期乘法链。</summary>

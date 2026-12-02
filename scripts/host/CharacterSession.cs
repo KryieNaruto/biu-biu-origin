@@ -1198,7 +1198,7 @@ public sealed class CharacterSession : IDisposable
 					string.Concat("未知词条 id '", affixId, "'：progression.xlsx/Affixes 里没有这一行。"),
 					nameof(affixIds));
 			}
-			entries.Add(new AffixEntry(affix.StatId, affix.Value));
+			entries.Add(new AffixEntry(affix.StatId, affix.Value, affix.AmplifiesDamage));
 		}
 		return entries;
 	}

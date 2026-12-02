@@ -17,11 +17,19 @@ public readonly struct AffixEntry
 	/// <summary>增量（倍率型按比例，其余按绝对值）。</summary>
 	public readonly float Delta;
 
+	/// <summary>
+	/// 是否属于「增伤类」词条：由数据侧 <c>progression.xlsx/Affixes.Tags</c> 是否含
+	/// <c>tag.affix_damage</c> 决定（见 <c>AffixContent.AmplifiesDamage</c>）。
+	/// <para>这是**唯一的增伤分类入口**——不再按 StatId 猜「哪些属性算增伤」。</para>
+	/// </summary>
+	public readonly bool AmplifiesDamage;
+
 	/// <summary>构造一条词条。</summary>
-	public AffixEntry(StatId stat, float delta)
+	public AffixEntry(StatId stat, float delta, bool amplifiesDamage = false)
 	{
 		Stat = stat;
 		Delta = delta;
+		AmplifiesDamage = amplifiesDamage;
 	}
 }
 
@@ -60,24 +68,34 @@ public sealed class AffixStatView : IReadOnlyStatView
 	{
 		float value = _inner.Get(id);
 		float bonus = 0f;
+		float amplifiable = 0f;
 		for (int i = 0; i < _affixes.Length; i++)
 		{
-			if (_affixes[i].Stat == id)
+			if (_affixes[i].Stat != id)
 			{
-				bonus += _affixes[i].Delta;
+				continue;
+			}
+			bonus += _affixes[i].Delta;
+			if (_affixes[i].AmplifiesDamage)
+			{
+				amplifiable += _affixes[i].Delta;
 			}
 		}
-		// 「增伤放大」（StatId.DamageBonusMul）：只放大**词条增量**，不放大 Base。
-		// 没有放大词条时 Amplifier 恒为 1，且不会多读一次 inner —— 旧行为逐字节不变。
-		if (bonus != 0f && id.IsDamageBonusStat())
+		// 「增伤放大」只作用于打了增伤标签的词条增量：
+		//   最终增量 = 未打标增量 + 打标增量 × 放大倍率。
+		// 放大器自身（StatId.DamageBonusMul）不放大自己——它通常也带增伤标签，
+		// 若参与放大，1.0 + 0.3 会变成 1.39，这是必须显式挡掉的结构性例外。
+		if (id != StatId.DamageBonusMul && amplifiable != 0f)
 		{
-			bonus *= DamageBonusAmplifier();
+			bonus += amplifiable * (DamageBonusAmplifier() - 1f);
 		}
 		return value + bonus;
 	}
 
 	/// <summary>
 	/// 「增伤放大」倍率：本视图里 <see cref="StatId.DamageBonusMul"/> 词条的折叠值。
+	/// <para>本视图内所有带 <c>tag.affix_damage</c> 的条目增量由它放大（<see cref="AffixEntry.AmplifiesDamage"/>）；
+	/// 未打标的增量保持纯加法。</para>
 	/// <para>没有这条词条时返回 1（不读 inner）：保证「没授予放大词条 ⇒ 行为与以前完全相同」。</para>
 	/// <para>基底从 inner 读（固定面保证 Base=1.0）；手搓的测试视图可能没有这一项，
 	/// <c>Get</c> 会返回 0 —— 这里按 1.0 兜底，否则会把所有增伤乘成 0。</para>

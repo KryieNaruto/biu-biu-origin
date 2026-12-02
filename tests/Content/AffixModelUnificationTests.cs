@@ -44,7 +44,7 @@ namespace BiuBiuOrigin.Tests.Content
 			var view = new FixedView();
 			IReadOnlyStatView folded = AffixFold.Apply(
 				view,
-				new[] { new AffixEntry(belief.StatId, belief.Value) });
+				new[] { new AffixEntry(belief.StatId, belief.Value, belief.AmplifiesDamage) });
 
 			Assert.AreEqual(1.2f, folded.Get(StatId.DamageMul), Tolerance);
 		}

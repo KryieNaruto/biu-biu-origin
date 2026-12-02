@@ -474,12 +474,20 @@ public sealed class ProgressionContentTable
 /// </summary>
 public sealed class AffixContent
 {
+	/// <summary>
+	/// 「增伤类」标签 id —— **唯一的增伤分类入口**（替代旧的 StatId 白名单）。
+	/// <para>标签本身在 combat.xlsx/Tags（TagIndex=62，Logic/Ability 轴）；这里只做一次字符串匹配，
+	/// 不维护第二份属性名单。</para>
+	/// </summary>
+	public const string DamageBonusTag = "tag.affix_damage";
+
 	internal AffixContent(string id, StatId statId, float value, string[] tags)
 	{
 		Id = id;
 		StatId = statId;
 		Value = value;
 		Tags = tags;
+		AmplifiesDamage = Array.IndexOf(tags, DamageBonusTag) >= 0;
 	}
 
 	/// <summary>词条 id（= progression.xlsx/Affixes.AffixId）。</summary>
@@ -493,6 +501,9 @@ public sealed class AffixContent
 
 	/// <summary>流派分类标签（= progression.xlsx/Affixes.Tags，逗号分隔的 TagId；无标签为空数组）。</summary>
 	public string[] Tags { get; }
+
+	/// <summary>是否「增伤类」：<see cref="Tags"/> 含 <see cref="DamageBonusTag"/>。决定增量是否被 DamageBonusMul 放大。</summary>
+	public bool AmplifiesDamage { get; }
 }
 
 /// <summary>一个遗物：若干词条的组装。</summary>

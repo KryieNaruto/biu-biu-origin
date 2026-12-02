@@ -1560,7 +1560,7 @@ public sealed class CharacterContentSet
 					owner, " 引用了「", affixId,
 					"」，但 progression.xlsx/Affixes 里没有这一行（外键断链）。"));
 			}
-			entries.Add(new AffixEntry(affix.StatId, affix.Value));
+			entries.Add(new AffixEntry(affix.StatId, affix.Value, affix.AmplifiesDamage));
 		}
 	}
 

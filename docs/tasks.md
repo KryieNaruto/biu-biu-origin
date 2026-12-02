@@ -91,7 +91,9 @@
 | T180 | 新增「增伤放大」属性与词条：所有增伤类效果 +30%（折叠层） | done | — | damage-amp-t180 | e2b82a5 |
 | T181 | 伤害链路端到端：增伤放大词条经开火真实抬高子弹伤害 | done | — | damage-amp-t181 | ac2acbb |
 | T182 | 词条标签：Affixes 加 Tags 列 + tag.affix_damage（流派分类基础） | done | — | affix-tags-t182 | c3a03bd |
+| T183 | 增伤放大改为标签驱动，删除 StatId 白名单 | done | — | affix-tag-amp-t183 | db98c65 |
 | T19 | 武器触发节奏接入技能开火链路（Auto / Semi / Charge 真正生效） | done | — | weapon-trigger-gate | e031176 |
+| T190 | 子弹穿透耗尽后立即消失（视觉不再穿过敌人） | review | — | bullet-pierce-despawn-t190 | — |
 | T2 | `MapTileSpawnSystem` 把 `DungeonMap` 变成 ECS 实体 | done | — | dungeon-ecs-spawn | cb98b71 |
 | T20 | 清掉「武器自己开火」死路 | done | — | weapon-dead-path | 3eda0cb |
 | T21 | 操作接入 ECS + 三处方向缺陷（W/S 反、屏幕上方取错轴、朝向偏 90°） | done | — | input-debug | 1b8ceb1 |
@@ -178,5 +180,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 14 / doing 0 / review 13 / done 143
+统计：todo 14 / doing 0 / review 14 / done 144
 分类：T todo 14
