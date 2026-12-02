@@ -69,7 +69,7 @@ public sealed class ProjectileMotionKindTests
 
 		var world = new World(chunkCapacity: 64);
 		var registry = new ContentRegistry(index);
-		var spawner = new ContentSpawner(world, index, Random);
+		var spawner = new ContentSpawner(world, index);
 		var factory = new EcsObjectFactory(spawner, index, registry, Random);
 		var advance = new ProjectileMotionSystem(index, factory);
 

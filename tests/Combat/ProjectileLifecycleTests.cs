@@ -268,7 +268,7 @@ public sealed class ProjectileLifecycleTests
 		var emptyIndex = new ContentIndex { Name = "lifecycle-test" };
 		var registry = new ContentRegistry(emptyIndex);
 		var factory = new Game.Combat.Factory.EcsObjectFactory(
-			new Game.Combat.Factory.ContentSpawner(world, emptyIndex, Random), emptyIndex, registry, Random);
+			new Game.Combat.Factory.ContentSpawner(world, emptyIndex), emptyIndex, registry, Random);
 		return new ProjectileMotionSystem(emptyIndex, factory);
 	}
 }

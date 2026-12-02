@@ -113,7 +113,7 @@ public readonly struct ForgeResult
 /// <item><b>viable 优先</b>：命中候选里 viable（<see cref="ForgeCandidate.ViableCount"/> &gt; 0）的优先胜出，
 ///   一个 viable 都没有 → <see cref="ForgeOutcome.Rejected"/>（"配方对得上但现在发不出来"）；</item>
 /// <item><b>权重加权随机</b>：viable 候选之间按 <see cref="ForgeCandidate.Weight"/> 加权抽签，
-///   随机源来自 <see cref="ValueContext"/>（同 seed 同结果）。</item>
+///   随机源由调用方以 <see cref="IRandomProvider"/> 传入（同 seed 同结果）。</item>
 /// </list>
 /// </summary>
 public static class ForgeRules
@@ -129,10 +129,10 @@ public static class ForgeRules
 	/// </summary>
 	/// <param name="recipeTag">配方：8 字符 tag 编码成的 64 位整数（编码方式由数据层决定，这里只认 ulong）。</param>
 	/// <param name="candidates">候选（扁平数组的一段，调用方用 <c>ReadOnlySpan</c> 给出，**不复制**）。</param>
-	/// <param name="ctx">求值环境（随机源从它取；同 seed 同结果）。</param>
+	/// <param name="random">随机源（同 seed 同结果）；为 <c>null</c> 时退化为第一个 viable 命中。</param>
 	/// <param name="result">判定结果（含 Perf 命中率，调用方自行决定写到哪）。</param>
 	/// <returns>选中的 def 槽位号；没选中返回 <see cref="NoneDefId"/>。</returns>
-	public static int Evaluate(ulong recipeTag, ReadOnlySpan<ForgeCandidate> candidates, in ValueContext ctx, out ForgeResult result)
+	public static int Evaluate(ulong recipeTag, ReadOnlySpan<ForgeCandidate> candidates, IRandomProvider? random, out ForgeResult result)
 	{
 		// 配方只用到低 32 位做位与：候选的 TagMask 是 int（32 个 tag 位，见 ContentBitLimits.TagBits）。
 		// 高 32 位留给数据层做「配方版本 / 强度档位」等扩展，本规则不解释它。
@@ -189,7 +189,6 @@ public static class ForgeRules
 		}
 
 		// ── 第二遍：在 viable 命中候选里按权重抽签 ──
-		IRandomProvider? random = ValueResolver.RandomOf(in ctx);
 		int picked = Pick(ref candidates, recipeMask, viableWeight, random);
 
 		int selected = picked >= 0 ? picked : FirstViable(ref candidates, recipeMask);
@@ -216,7 +215,7 @@ public static class ForgeRules
 	/// <param name="tagMasks">与 <paramref name="defIds"/> 等长的标签掩码（取自位矩阵的行）。</param>
 	/// <param name="weights">与 <paramref name="defIds"/> 等长的权重（全 1 时退化为等概率随机挑）。</param>
 	/// <param name="viableCounts">与 <paramref name="defIds"/> 等长的静态可用数（&gt;0 才可被选中）。</param>
-	/// <param name="ctx">求值环境（随机源从它取）。</param>
+	/// <param name="random">随机源（同 seed 同结果）；为 <c>null</c> 时退化为第一个 viable 命中。</param>
 	/// <param name="result">判定结果。</param>
 	/// <returns>选中的 def 槽位号；没选中返回 <see cref="NoneDefId"/>。</returns>
 	public static int Evaluate(
@@ -225,7 +224,7 @@ public static class ForgeRules
 		ReadOnlySpan<int> tagMasks,
 		ReadOnlySpan<float> weights,
 		ReadOnlySpan<int> viableCounts,
-		in ValueContext ctx,
+		IRandomProvider? random,
 		out ForgeResult result)
 	{
 		int recipeMask = (int)recipeTag;
@@ -272,7 +271,6 @@ public static class ForgeRules
 			return NoneDefId;
 		}
 
-		IRandomProvider? random = ValueResolver.RandomOf(in ctx);
 		int picked = PickFlat(defIds, tagMasks, weights, viableCounts, count, recipeMask, viableWeight, random);
 		if (picked < 0)
 		{

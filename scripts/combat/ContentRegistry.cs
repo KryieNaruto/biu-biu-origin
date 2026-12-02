@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Core;
 using Game.Core.Content;
 
 namespace Game.Combat;
@@ -470,9 +471,8 @@ public sealed class ContentRegistry
 	/// 解析：返回该槽位当前生效的 def 值。
 	/// <para><b>这就是热路径</b>：一次边界检查 + 一次数组读。没有字典、没有字符串、没有分配。</para>
 	/// </summary>
-	public int Resolve(int slotId, in ValueContext ctx)
+	public int Resolve(int slotId)
 	{
-		_ = ctx; // 当前槽位是"静态绑定 + 熔炉派生"的，与求值上下文无关；保留参数是为了将来支持"按上下文切换槽位"。
 		if ((uint)slotId >= (uint)_effective.Length)
 		{
 			return NoDef;
@@ -488,10 +488,10 @@ public sealed class ContentRegistry
 	/// </para>
 	/// </summary>
 	/// <param name="slotId">槽位号。</param>
-	/// <param name="ctx">求值上下文（随机源从这里取）。</param>
+	/// <param name="random">随机源（同 seed 同结果）。</param>
 	/// <param name="recipeTag">配方 tag（8 字符编码成 ulong，由数据层决定编码）。</param>
 	/// <param name="result">熔炉判定结果（含 Perf）。</param>
-	public int ResolveWithRegister(int slotId, in ValueContext ctx, ulong recipeTag, out ForgeResult result)
+	public int ResolveWithRegister(int slotId, IRandomProvider? random, ulong recipeTag, out ForgeResult result)
 	{
 		RegisterSlot? slot = GetSlot(slotId);
 		if (slot is null)
@@ -500,11 +500,11 @@ public sealed class ContentRegistry
 			return NoDef;
 		}
 
-		int selected = ForgeRules.Evaluate(recipeTag, slot.Candidates, in ctx, out result);
+		int selected = ForgeRules.Evaluate(recipeTag, slot.Candidates, random, out result);
 		if (selected < 0)
 		{
 			// 熔炉没选中：保留当前生效值（不把槽位打成空）。
-			return Resolve(slotId, in ctx);
+			return Resolve(slotId);
 		}
 		slot.ForgedDefId = selected;
 		slot.BoundDefId = selected;

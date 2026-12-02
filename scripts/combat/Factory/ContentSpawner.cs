@@ -38,16 +38,10 @@ public sealed class ContentSpawner
 	/// <summary>构造。</summary>
 	/// <param name="world">目标世界。</param>
 	/// <param name="index">内容表（契约与物件原型）。</param>
-	/// <param name="random">随机源。T152 起规则层已扁平化，本类不再读它；保留形参仅为调用方签名兼容（T153 收口时删除）。</param>
-	/// <param name="statQuery">按数值包取属性的后端。T152 起规则层已扁平化，本类不再读它；保留形参仅为调用方签名兼容（T153 收口时连同 <see cref="ForgeValueWorld"/> 一并删除）。</param>
-	public ContentSpawner(World world, ContentIndex index, IRandomProvider random, ForgeValueWorld.StatQuery? statQuery = null)
+	public ContentSpawner(World world, ContentIndex index)
 	{
 		_world = world ?? throw new System.ArgumentNullException(nameof(world));
 		_index = index ?? throw new System.ArgumentNullException(nameof(index));
-		if (random is null)
-		{
-			throw new System.ArgumentNullException(nameof(random));
-		}
 		_assembler = new CapabilityAssembler(world);
 	}
 
@@ -100,7 +94,7 @@ public sealed class ContentSpawner
 		// 是谁打的（SpawnTrace.Source）；sourceWeapon 是"子弹继承武器属性"要用的武器实体，两者不同。
 		init.Source = source;
 
-		// 运动学：发射瞬间定一次（rand: 类规则若每步重算，弹道会逐帧漂移）。
+		// 运动学：发射瞬间定一次（若每步重算，弹道会逐帧漂移）。
 		init.Motion = new ProjectileMotion
 		{
 			Mode = contract.Motion,

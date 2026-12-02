@@ -5,7 +5,7 @@
 
 做什么:
   · 把 data/excel/*.xlsx 里所有 Sheet 按「四行表头 + #data 标记行」读进来；
-  · 表结构 / 类型 / 枚举 / 外键 / 能力位一致 / Tags 位阵 / 规则值语法 / StatPacks / 引用回环 逐项检查；
+  · 表结构 / 类型 / 枚举 / 外键 / 能力位一致 / Tags 位阵 / 数值范围 / StatPacks / 引用回环 逐项检查；
   · 任何一条失败：打印**全部**中文错误（源文件 / Sheet / 行列 / 期望 / 实际），exit 1；
   · 全部通过：打印一行 `OK: <n> 项检查通过`，exit 0。
 
@@ -15,7 +15,7 @@
 
 设计约束:
   · 列清单从 gen_combat_xlsx.py import（唯一来源），生成器改列 → 校验器自动跟上；
-  · 规则值是字符串，这里做**真解析**（正则 + 数值 + StatId/TagId 存在性 + 合理范围），不是只判非空；
+  · 数值列在 T152 已扁平化为 float：这里按 float 解析并做**合理范围**检查（RULE_RANGES），不是只判非空；
   · 所有错误收集完再以退出码 1 结束；不抛栈。
 """
 from __future__ import annotations
@@ -366,28 +366,17 @@ STAT_IDS = set(STAT_ID_VALUES)
 #   回填之后 `ENUMS["StatId"] is STAT_IDS`，物理上不可能不一致。
 ENUMS["StatId"] = sorted(STAT_IDS)
 
-RULE_LITERAL_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
-RULE_STAT_RE = re.compile(r"^stat:([A-Za-z][A-Za-z0-9_]*)(?:([+-])(\d+(?:\.\d+)?)(%?))?$")
-RULE_WSTAT_RE = re.compile(
-    r"^wstat:([A-Za-z][A-Za-z0-9_]*)(?:([+-])(\d+(?:\.\d+)?)(%?))?(?:\((-?\d+(?:\.\d+)?)\))?$")
-RULE_FLAGS_RE = re.compile(r"^flags:([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){0,2})$")
-RULE_BARE_RE = re.compile(r"^(chain:depth|chain:count|viable:count|perf)$")
-RULE_RAND_RANGE_RE = re.compile(r"^rand:(-?\d+(?:\.\d+)?)~(-?\d+(?:\.\d+)?)$")
-RULE_RAND_SCALE_RE = re.compile(r"^rand:(-?\d+(?:\.\d+)?)\+(\d+(?:\.\d+)?)$")
-
-# 规则值列的合理范围：(最小, 最大, 允许等于最小, 允许等于最大, 单位)
-# 只对「能算出典型值」的形态检查（字面量 / rand），stat:/wstat:/flags: 运行期才知道。
+# 数值列的合理范围：(最小, 最大, 允许等于最小, 允许等于最大, 单位)
+# 交由 check_float_range 对已解析成 float 的列做工程口径检查。
 RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
     "FireInterval": (0.0, 60.0, False, True, " 秒"),
     "BaseDamage": (-1000.0, 100000.0, True, True, " 点"),
     "ProjectileSpeed": (0.0, 1000.0, True, True, " 米/秒"),
     "Range": (0.0, 500.0, True, True, " 米"),
     "SpreadDeg": (0.0, 360.0, True, True, " 度"),
-    "Count": (0.0, 100.0, True, True, " 个"),
     "Pierce": (0.0, 100.0, True, True, " 次"),
     "Bounce": (0.0, 100.0, True, True, " 次"),
     "Knockback": (0.0, 1000.0, True, True, " 米/秒"),
-    "Recoil": (-100.0, 100.0, True, True, " 米"),
     "HitRadius": (0.0, 50.0, True, True, " 米"),
     "Lifetime": (0.0, 120.0, False, True, " 秒"),
     "ChargeTime": (0.0, 30.0, True, True, " 秒"),
@@ -746,117 +735,6 @@ def as_ref(report: Report, t: Table, row: int, field: str, key: str, v,
     report.cell(t.file, t.name, row, t.col(field), key, field,
                 f"引用的「{s}」在 {target_name} 里不存在" + (f"（是否想写 {hint}?）" if hint else ""))
     return s
-
-
-# ── 规则值解析 ──────────────────────────────────────────────────────────────
-
-def parse_rule_value(text: str):
-    """真解析一条规则值。返回 (错误说明, 形态)。错误说明为空串 = 合法。"""
-    if RULE_LITERAL_RE.match(text):
-        return "", "literal"
-
-    m = RULE_STAT_RE.match(text)
-    if m:
-        stat, sign, amount, pct = m.groups()
-        if stat not in STAT_IDS:
-            hint = _suggest(stat, STAT_IDS)
-            return f"stat: 后面的「{stat}」不是已知 StatId" + (f"（是否想写 {hint}?）" if hint else ""), "stat"
-        if sign and not pct:
-            return (f"stat: 的 ± 是**百分比层**，必须带 %：写 stat:{stat}{sign}{amount}%"
-                    f"（想要绝对值请写数字字面量）"), "stat"
-        return "", "stat"
-
-    m = RULE_WSTAT_RE.match(text)
-    if m:
-        stat, sign, amount, pct, _default = m.groups()
-        if stat not in STAT_IDS:
-            hint = _suggest(stat, STAT_IDS)
-            return f"wstat: 后面的「{stat}」不是已知 StatId" + (f"（是否想写 {hint}?）" if hint else ""), "wstat"
-        if sign and not pct:
-            return f"wstat: 的 ± 加成必须带 %（如 wstat:WeaponDamage+20%）", "wstat"
-        return "", "wstat"
-
-    m = RULE_FLAGS_RE.match(text)
-    if m:
-        return "", "flags"
-
-    if RULE_BARE_RE.match(text):
-        return "", "bare"
-
-    m = RULE_RAND_SCALE_RE.match(text)
-    if m:
-        base, frac = float(m.group(1)), float(m.group(2))
-        if not (0.0 <= frac <= 1.0):
-            return (f"rand:a+b 的 b 是抖动比例（0~1），{frac:g} 非法；"
-                    f"「基础值 ±50%」请写 rand:{m.group(1)}+0.5，"
-                    f"「a 到 b 的均匀区间」请写 rand:a~b"), "rand_scale"
-        return "", "rand_scale"
-
-    m = RULE_RAND_RANGE_RE.match(text)
-    if m:
-        lo, hi = float(m.group(1)), float(m.group(2))
-        if hi < lo:
-            return f"rand:a~b 要求 a<=b（实际 {lo:g}~{hi:g}）", "rand_range"
-        return "", "rand_range"
-
-    return (f"无法解析的规则值「{text}」；合法写法：12.5 / -5 / stat:MoveSpeed / "
-            f"stat:Damage+20% / wstat:WeaponDamage(5) / flags:pierce / chain:depth / "
-            f"chain:count / viable:count / perf / rand:2~3 / rand:10+0.5"), ""
-
-
-def estimate_rule_value(text: str):
-    """规则值的「典型值」（范围检查用）：字面量取字面量，rand 取上界，其余返回 None。"""
-    if RULE_LITERAL_RE.match(text):
-        return float(text)
-    m = RULE_RAND_SCALE_RE.match(text)
-    if m:
-        base, frac = float(m.group(1)), float(m.group(2))
-        return base * (1.0 + frac) if base >= 0 else base * (1.0 - frac)
-    m = RULE_RAND_RANGE_RE.match(text)
-    if m:
-        return float(m.group(2))
-    return None
-
-
-def check_rule_cell(report: Report, t: Table, row: int, field: str, key: str, v,
-                    tags: "set[str] | None") -> str:
-    """校验一格规则值。返回形态名（空串 = 不合法）。"""
-    col = t.col(field)
-    if _blank(v):
-        report.cell(t.file, t.name, row, col, key, field,
-                    "规则值列不能为空；「没有效果」请显式写 0（空 = 未填，0 = 明确为零，语义不同）")
-        return ""
-    text = _s(v)
-    err, kind = parse_rule_value(text)
-    if err:
-        report.cell(t.file, t.name, row, col, key, field, err)
-        return ""
-    report.ok()
-
-    if kind == "flags" and tags is not None:
-        tag = text[len("flags:"):]
-        if tag not in tags:
-            hint = _suggest(tag, tags)
-            report.cell(t.file, t.name, row, col, key, field,
-                        f"flags: 后面的「{tag}」不是 Tags 表里的 TagId"
-                        + (f"（是否想写 {hint}?）" if hint else ""))
-            return ""
-        report.ok()
-
-    est = estimate_rule_value(text)
-    rng = RULE_RANGES.get(field)
-    if est is not None and rng is not None:
-        lo, hi, allow_lo, allow_hi, unit = rng
-        bad = (est < lo or est > hi or (est == lo and not allow_lo)
-               or (est == hi and not allow_hi))
-        if bad:
-            lo_txt = ("[" if allow_lo else "(") + f"{lo:g}"
-            hi_txt = f"{hi:g}" + ("]" if allow_hi else ")")
-            report.cell(t.file, t.name, row, col, key, field,
-                        f"典型值 {est:g}{unit} 超出合理范围 {lo_txt}, {hi_txt}（原文「{text}」）")
-            return ""
-        report.ok()
-    return kind
 
 
 def check_recipe(report: Report, t: Table, row: int, key: str, field: str, v,
@@ -1334,13 +1212,6 @@ def _suggest_similar_asset(model_path: str) -> str:
     return ""
 
 
-
-    try:
-        return int(v)
-    except (TypeError, ValueError):
-        return default
-
-
 def _int_or(v, default: int) -> int:
     try:
         return int(v)
@@ -1528,8 +1399,8 @@ def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
         delivery = as_enum(report, t, row, "Delivery", key, t.cell(cells, "Delivery"), "WeaponDelivery")
         weapon_floats = {}
         for f in ("FireInterval", "BaseDamage", "ProjectileSpeed", "Range", "SpreadDeg",
-                  "Count", "Pierce", "Bounce", "Knockback", "Recoil", "HitRadius",
-                  "Lifetime", "ChargeTime", "WindupTime", "ActiveTime", "RecoveryTime"):
+                  "Pierce", "Bounce", "Knockback", "HitRadius",
+                  "ChargeTime", "WindupTime", "ActiveTime", "RecoveryTime"):
             value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
             check_float_range(report, t, row, f, key, value)
             weapon_floats[f] = value
@@ -2880,13 +2751,6 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("characters.xlsx", "Assemblies", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
-
-    # ── combat.xlsx/Weapons.Recoil：读取方在 T152 被删除 ──
-    # `WeaponContract.Recoil` 全仓零读取（只有 ContentBinder 写入），T152 按「零读取方死字段」删除。
-    # 列本身保留到数据清理任务一起删，避免本轮同时改生成器行宽（16 列 × 8 行）。
-    ("combat.xlsx", "Weapons", "Recoil"):
-        ("运行期字段 `WeaponContract.Recoil` 已在 T152 删除；本列当前无读取方",
-         "T153 收口规则层后删除该列（生成器 COLUMNS + 数据行同步）"),
 
     # ── combat.xlsx 的配方/链式两列：`ContentBinder` 里只有**声明**，没有调用点 ──
     # 实测：`ParseRecipeList` 与 `RecipeOf` 在全仓 **0 个调用方**（含 `RecipeOf` 自己也没人调）。

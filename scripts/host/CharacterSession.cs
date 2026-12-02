@@ -793,9 +793,9 @@ public sealed class CharacterSession : IDisposable
 			{
 				ContentRegistry registry = new ContentRegistry(_combatContent.Index);
 				// 战斗内容求值用的随机源：与会话同一个（同 seed 同结果，R9）。
-				// 现阶段只有"契约里的 rand: 规则值"会用到它；用确定性源而不是 system random。
+				// 熔炉在簇内按权重抽签时用它；用确定性源而不是 system random。
 				IRandomProvider combatRandom = new DeterministicRandom(CombatContentSeed);
-				ContentSpawner spawner = new ContentSpawner(world, _combatContent.Index, combatRandom);
+				ContentSpawner spawner = new ContentSpawner(world, _combatContent.Index);
 				_spawner = spawner;
 				EcsObjectFactory factory = new EcsObjectFactory(spawner, _combatContent.Index, registry, combatRandom);
 				_projectileMotion = new ProjectileMotionSystem(_combatContent.Index, factory);

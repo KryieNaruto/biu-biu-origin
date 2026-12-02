@@ -34,11 +34,8 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 		// 共享夹具：一套最小的"武器 → 子弹"内容表
 		// ─────────────────────────────────────────────────────────────
 
-		/// <summary>固定随机源（数值规则里只有 <c>rand:</c> 会用到它，本夹具全部走字面量）。</summary>
+		/// <summary>固定随机源（熔炉的加权选择读它；恒 0.5 让落点可手算）。</summary>
 		private static readonly FakeRandom Random = new FakeRandom(0.5f);
-
-		/// <summary>熔炉 / 寄存器共用的求值上下文（全中性世界 + 固定随机）。</summary>
-		private static ValueContext Ctx() => new ValueContext(FakeCombatWorld.Instance, default, Random);
 
 		/// <summary>建一份内容表：手枪 + 手枪子弹（+ 可选：怪物、爆炸子弹）。</summary>
 		private static ContentIndex BuildIndex(bool withMonster = false, bool withExplosion = false)
@@ -134,7 +131,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 		{
 			var world = new World(chunkCapacity: 64);
 			var registry = new ContentRegistry(index);
-			var spawner = new ContentSpawner(world, index, Random);
+			var spawner = new ContentSpawner(world, index);
 			var factory = new EcsObjectFactory(spawner, index, registry, Random);
 
 			int weaponSlotId = index.WeaponSlotOf("weapon_pistol");
@@ -184,11 +181,8 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			int slotId = registry.SlotIdOf("slot.primary");
 			Assert.IsTrue(slotId >= 0, "声明的槽位必须能按 key 查回");
 
-			var world = FakeCombatWorld.Instance;
-			var ctx = new ValueContext(world, default, Random);
-
 			int pistolWeapon = index.WeaponSlotOf("weapon_pistol");
-			Assert.AreEqual(pistolWeapon, registry.Resolve(slotId, in ctx), "没绑定时解析出默认绑定");
+			Assert.AreEqual(pistolWeapon, registry.Resolve(slotId), "没绑定时解析出默认绑定");
 
 			// 绑一把"别的"东西（同一簇的第二把枪：簇内互换正是熔炉的语义）。
 			var rifleContract = new WeaponContract(
@@ -206,12 +200,12 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			int rifleSlot = index.WeaponSlotOf("weapon_rifle");
 
 			Assert.IsTrue(registry.TryBind(slotId, rifleSlot), "簇内的 def 必须允许绑定");
-			Assert.AreEqual(rifleSlot, registry.Resolve(slotId, in ctx), "绑定后解析出绑定值");
+			Assert.AreEqual(rifleSlot, registry.Resolve(slotId), "绑定后解析出绑定值");
 
 			// Purge（generation 回收）：一次射击 / 一段过程结束后，槽位回到默认绑定。
 			// 为什么要有它：熔炉写的是"这一次"的选择；不回收的话，上一次的临时状态会污染下一次。
 			registry.Purge(generation: 1);
-			Assert.AreEqual(pistolWeapon, registry.Resolve(slotId, in ctx), "Purge 后必须回到默认绑定");
+			Assert.AreEqual(pistolWeapon, registry.Resolve(slotId), "Purge 后必须回到默认绑定");
 
 			// 簇外的东西绑不进去（否则"同簇互换"这个不变式就没意义了）。
 			int monsterSlot = index.ObjectSlotOf("monster_grunt");
@@ -230,7 +224,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				new ForgeCandidate(defId: 7, tagMask: 0b0011, weight: 1f, viableCount: 1),
 			};
 
-			int selected = ForgeRules.Evaluate(0b0001UL, candidates, Ctx(), out ForgeResult result);
+			int selected = ForgeRules.Evaluate(0b0001UL, candidates, Random, out ForgeResult result);
 
 			Assert.AreEqual(7, selected);
 			Assert.AreEqual(ForgeOutcome.Matched, result.Outcome);
@@ -252,7 +246,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				new ForgeCandidate(defId: 12, tagMask: 0b0001, weight: 0.2f, viableCount: 0),
 			};
 
-			int selected = ForgeRules.Evaluate(0b0001UL, candidates, Ctx(), out ForgeResult result);
+			int selected = ForgeRules.Evaluate(0b0001UL, candidates, Random, out ForgeResult result);
 
 			Assert.AreEqual(11, selected, "只有 viableCount>0 的那一个可以被选中");
 			Assert.AreEqual(ForgeOutcome.Matched, result.Outcome);
@@ -266,7 +260,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				new ForgeCandidate(defId: 10, tagMask: 0b0010, weight: 1f, viableCount: 1),
 			};
 
-			int selected = ForgeRules.Evaluate(0b0001UL, candidates, Ctx(), out ForgeResult result);
+			int selected = ForgeRules.Evaluate(0b0001UL, candidates, Random, out ForgeResult result);
 
 			// 选不出来必须诚实返回 -1 + NoMatch：调用方据此回落到"槽位当前绑定"，
 			// 绝不能悄悄选第一个候选（那会让"配方没配"变成"配方配了但行为怪"）。
@@ -308,8 +302,8 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				new ForgeCandidate(12, 0b0010, 1f, 1),
 			};
 
-			int flat = ForgeRules.Evaluate(0b0001UL, defIds, tagMasks, weights, viable, Ctx(), out ForgeResult flatResult);
-			int span = ForgeRules.Evaluate(0b0001UL, asStructs, Ctx(), out ForgeResult spanResult);
+			int flat = ForgeRules.Evaluate(0b0001UL, defIds, tagMasks, weights, viable, Random, out ForgeResult flatResult);
+			int span = ForgeRules.Evaluate(0b0001UL, asStructs, Random, out ForgeResult spanResult);
 
 			Assert.AreEqual(span, flat, "扁平重载与结构体重载必须选出同一个 def");
 			Assert.AreEqual(spanResult.Outcome, flatResult.Outcome);
@@ -328,8 +322,8 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			float[] weights = { 1f, 1f, 1f };
 			int[] viable = { 1, 1, 1 };
 
-			// FakeCombatWorld 的随机源恒返回 0.5 → roll = 0.5 * 3 = 1.5，落在第二段 [1,2)
-			int picked = ForgeRules.Evaluate(0b0001UL, defIds, tagMasks, weights, viable, Ctx(), out ForgeResult result);
+			// FakeRandom 恒返回 0.5 → roll = 0.5 * 3 = 1.5，落在第二段 [1,2)
+			int picked = ForgeRules.Evaluate(0b0001UL, defIds, tagMasks, weights, viable, Random, out ForgeResult result);
 
 			Assert.AreEqual(21, picked, "等权重退化成均匀随机：roll=1.5 落在第二段");
 			Assert.AreEqual(ForgeOutcome.Matched, result.Outcome);
@@ -346,7 +340,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			float[] weights = { 1f, 1f, 1f };
 			int[] viable = { 1, 1, 1 };
 
-			int picked = ForgeRules.Evaluate(0b0001UL, defIds, tagMasks, weights, viable, Ctx(), out ForgeResult result);
+			int picked = ForgeRules.Evaluate(0b0001UL, defIds, tagMasks, weights, viable, Random, out ForgeResult result);
 
 			Assert.IsTrue(picked == 30 || picked == 31, "只能在前两个候选里选，实际：" + picked);
 			Assert.AreEqual(2, result.MatchedCount, "命中数只按最短长度统计");
@@ -402,7 +396,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			Assert.AreEqual(1f, slot.Candidates[0].Weight, 1e-5f, "权重原样保留（全 1）");
 
 			// 熔炉能直接吃这批候选：两者都命中且 viable → 随机挑一个（FakeRandom 恒 0.5 → roll=1.0，落在第二段）
-			int picked = registry.ResolveWithRegister(slotId, Ctx(), recipeTag: 0b0001UL, out ForgeResult result);
+			int picked = registry.ResolveWithRegister(slotId, Random, recipeTag: 0b0001UL, out ForgeResult result);
 			Assert.AreEqual(ForgeOutcome.Matched, result.Outcome);
 			Assert.IsTrue(picked == index.WeaponSlotOf("weapon_pistol") || picked == index.WeaponSlotOf("weapon_rifle"),
 				"必须从这两个簇成员里选");
@@ -410,7 +404,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			// 回收后回到装配期初始值
 			registry.Purge(1);
 			Assert.AreEqual(index.WeaponSlotOf("weapon_pistol"),
-				registry.Resolve(slotId, Ctx()), "Purge 后回到默认绑定");
+				registry.Resolve(slotId), "Purge 后回到默认绑定");
 		}
 
 		// ─────────────────────────────────────────────────────────────
@@ -429,14 +423,14 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 
 			for (int i = 0; i < 100; i++)
 			{
-				ForgeRules.Evaluate(0b0001UL, defIds, tagMasks, weights, viable, Ctx(), out _);
+				ForgeRules.Evaluate(0b0001UL, defIds, tagMasks, weights, viable, Random, out _);
 			}
 
 			long before = GC.GetAllocatedBytesForCurrentThread();
 			int sink = 0;
 			for (int i = 0; i < 1000; i++)
 			{
-				sink += ForgeRules.Evaluate(0b0001UL, defIds, tagMasks, weights, viable, Ctx(), out _);
+				sink += ForgeRules.Evaluate(0b0001UL, defIds, tagMasks, weights, viable, Random, out _);
 			}
 			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
@@ -457,14 +451,14 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			// 预热：JIT、静态初始化、首次查表缓存都在跑前面，不计入断言。
 			for (int i = 0; i < 100; i++)
 			{
-				ForgeRules.Evaluate(0b0001UL, candidates, Ctx(), out _);
+				ForgeRules.Evaluate(0b0001UL, candidates, Random, out _);
 			}
 
 			long before = GC.GetAllocatedBytesForCurrentThread();
 			int sink = 0;
 			for (int i = 0; i < 1000; i++)
 			{
-				sink += ForgeRules.Evaluate(0b0001UL, candidates, Ctx(), out _);
+				sink += ForgeRules.Evaluate(0b0001UL, candidates, Random, out _);
 			}
 			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 

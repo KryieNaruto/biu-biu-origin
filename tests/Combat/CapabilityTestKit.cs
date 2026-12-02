@@ -44,7 +44,7 @@ internal static class CapabilityTestKit
 	{
 		ContentIndex index = EmptyIndex("motion-test");
 		var registry = new ContentRegistry(index);
-		var spawner = new ContentSpawner(world, index, FixedRandom.Instance);
+		var spawner = new ContentSpawner(world, index);
 		var factory = new EcsObjectFactory(spawner, index, registry, FixedRandom.Instance);
 		return new ProjectileMotionSystem(index, factory);
 	}
