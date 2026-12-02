@@ -18,6 +18,7 @@
     sceneDirty: new Map(), // path -> value（地牢生成配置）
     tileDirty: new Map(),  // path -> value（地块/物件外观）
     metaByKey: new Map(),  // 单元格 key -> {label, description, details}，悬浮窗查询用
+    selectedRow: null,     // {key: <source 唯一键>, row: <行号>}，用于整行高亮
     saving: false
   };
 
@@ -858,6 +859,11 @@
     rows.forEach(function (rowObj) {
       var tr = document.createElement('tr');
       tr.dataset.row = String(rowObj.row);
+      tr.addEventListener('click', function () {
+        // 行选中与单元格编辑同时发生（不阻止冒泡）。
+        state.selectedRow = { key: sourceKey(source), row: rowObj.row };
+        applyRowSelection(tbody, source);
+      });
       var numCell = document.createElement('th');
       numCell.className = 'row-num';
       numCell.textContent = String(rowObj.row);
@@ -868,7 +874,17 @@
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
+    applyRowSelection(tbody, source);
     els.tableWrap.appendChild(table);
+  }
+
+  function applyRowSelection(tbody, source) {
+    var rows = tbody.querySelectorAll('tr.row-selected');
+    for (var i = 0; i < rows.length; i++) rows[i].classList.remove('row-selected');
+    var sel = state.selectedRow;
+    if (!sel || sel.key !== sourceKey(source)) return;
+    var target = tbody.querySelector('tr[data-row="' + sel.row + '"]');
+    if (target) target.classList.add('row-selected');
   }
 
   function buildHeaderCell(col) {
@@ -1453,6 +1469,10 @@
 
   function cellKey(source, row, column) {
     return (source.file || '') + '|' + (source.sheet || '') + '|' + row + '|' + column;
+  }
+
+  function sourceKey(source) {
+    return (source.file || '') + '/' + (source.sheet || '');
   }
 
   function valueToText(value) {
