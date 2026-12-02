@@ -224,6 +224,15 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 			// 各自对 PierceLeft 的 0 做不同推理。现在调用点只有这一行，改一处必须同时看另一处。
 			ConsumeHit(ref motions[i], hit.Entity);
 
+			// ★ 穿透耗尽即置死：否则子弹会带着"已经打不动任何人"的状态飞完剩余射程与寿命，
+			//   表现层看起来就是「穿过了后面的敌人却没造成伤害」。
+			//   走命令缓冲（J5：chunk 遍历中不得结构变更）；死因 Despawned = 主动回收，
+			//   TransientReclaimSystem 对「非 Damaged 死因 + 带 Lifespan」的实体当帧回收。
+			if (motions[i].PierceSpent)
+			{
+				DeathResolution.KillDeferred(World.Commands, projectile, DeathCause.Despawned, Entity.None);
+			}
+
 			_hits.Add(new HitRecord(
 				projectile,
 				shooter.IsNone ? -1 : shooter.Index,
