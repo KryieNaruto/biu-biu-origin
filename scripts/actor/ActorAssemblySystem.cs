@@ -45,19 +45,32 @@ public readonly struct ActorSpawnRequest
 	/// </summary>
 	public readonly WeaponStats? WeaponOverride;
 
+	/// <summary>
+	/// 是否属于群潮（<c>true</c> = 装配成功后额外挂 <see cref="HordeTag"/>）。
+	/// <para>默认 <c>false</c>：普通刷怪/夺舍/重生不带这个标记，行为与之前完全一致。</para>
+	/// </summary>
+	public readonly bool IsHorde;
+
+	/// <summary>群潮强度倍率（仅在 <see cref="IsHorde"/> 为 <c>true</c> 时写入 <see cref="HordeTag.Power"/>）。</summary>
+	public readonly float HordePower;
+
 	/// <summary>构造。</summary>
 	public ActorSpawnRequest(
 		int definitionSlot,
 		System.Numerics.Vector3 position,
 		TeamId? teamOverride = null,
 		ControlScheme? controlOverride = null,
-		WeaponStats? weaponOverride = null)
+		WeaponStats? weaponOverride = null,
+		bool isHorde = false,
+		float hordePower = 1f)
 	{
 		DefinitionSlot = definitionSlot;
 		Position = position;
 		TeamOverride = teamOverride;
 		ControlOverride = controlOverride;
 		WeaponOverride = weaponOverride;
+		IsHorde = isHorde;
+		HordePower = hordePower;
 	}
 }
 
@@ -366,6 +379,13 @@ public sealed class ActorAssemblySystem : SystemBase
 		{
 			// 能力组合不支持 ⇒ 装配器已计数并写明原因；不生成半成品实体。
 			return Entity.None;
+		}
+
+		// 群潮标记走命令缓冲：本帧末提交时 Create 已先执行、Set 后执行，于是新实体活着才挂标记。
+		// 刻意不做成能力位（见 HordeTag 注释）：它不改变组件集合，只是生成期事实。
+		if (request.IsHorde)
+		{
+			World.Commands.Set(entity, new HordeTag { Entity = entity, Power = request.HordePower });
 		}
 		return entity;
 	}
