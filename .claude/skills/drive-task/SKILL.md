@@ -55,12 +55,21 @@ description: 输入需求后自动拆解为 3~7 个可独立验收的任务、�
 
 ### 3. 写看板
 
-编辑 `docs/tasks/BOARD.md`，按表追加行：
+编辑 `docs/tasks/BOARD.md`，每个任务写两处：
 
-| ID | 标题 | 验收标准 | 来源 | 状态 | 会话 / 所有者 |
-|---|---|---|---|---|---|
+1. **状态小表**：在对应状态分组（`进行中` / `待人验` / `待开工`）的表格里追加一行短字段：
+   `| ID | 标题 | 依赖 | 会话 |`
+2. **任务详情**：在「任务详情」里追加同名小节，长文本只放这里：
 
-状态只用：`todo` / `doing` / `review` / `done`。
+```markdown
+### T123 · 标题
+- **依赖**：T120 · **会话**：session-name / Claude
+- **来源**：ARCHITECTURE §x / 用户原话
+- **验收**：一条可执行、可判定的标准
+- **备注**：阻塞原因 / 证据
+```
+
+状态只用：`todo` / `doing` / `review` / `done`。表格里**不许**写验收标准/备注长文本。
 看板改动随任务提交一起合并，**不要**在 main 上直接改。
 
 ### 4. 确认并申领
@@ -125,7 +134,7 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj
 - 推送/拉取失败：停下如实上报；禁止强推，禁止在 Windows 侧覆盖本地改动。
 - Windows 检出：`E:\workspace\myspace\godot_game\biu-biu-origin`（WSL 侧 `/mnt/e/...`；访问要带 `-c safe.directory='*'`）。
 
-看板状态：先置 `review`；全部检验点通过后置 `done`。
+看板状态：先置 `review`；全部检验点通过后置 `done` —— 同时把该任务的状态表行与详情小节**整节搬到 `docs/tasks/ARCHIVE.md`**，BOARD 里不留 `done`。
 **没有人工检验点的任务**，自动核验通过即可置 `done`，不必停下等人。
 
 ### 8. 回报（固定格式）
