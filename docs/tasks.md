@@ -94,7 +94,7 @@
 | T183 | 增伤放大改为标签驱动，删除 StatId 白名单 | done | — | affix-tag-amp-t183 | db98c65 |
 | T19 | 武器触发节奏接入技能开火链路（Auto / Semi / Charge 真正生效） | done | — | weapon-trigger-gate | e031176 |
 | T190 | 子弹穿透耗尽后立即消失（视觉不再穿过敌人） | review | — | bullet-pierce-despawn-t190 | — |
-| T191 | 删战斗侧死表/死列：combat.StatPacks + Objects.StatPacks/RenderId | doing | — | preset-slim-t183 | — |
+| T191 | 删战斗侧死表/死列：combat.StatPacks + Objects.StatPacks/RenderId | done | — | preset-slim-t183 | 4435d3e |
 | T192 | 公共美术面：单张 ArtPacks（模型/动画/击中/销毁） | todo | — |  | — |
 | T193 | 武器单一真源：删 characters.xlsx/Weapons | todo | — |  | — |
 | T194 | 子弹表收缩：删零生产读取列 | todo | — |  | — |
@@ -187,5 +187,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 20 / doing 1 / review 14 / done 144
-分类：T todo 20 / doing 1
+统计：todo 20 / doing 0 / review 14 / done 145
+分类：T todo 20
