@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v120  最后更新: 2026-12-02（**预设编辑器交付（T117）**：`./tools/preset_editor/start.sh` 默认绑 `0.0.0.0:8765` （Windows 浏览器访问 WSL 的 127.0.0.1 不通）；`publish_and_build.sh` 新增数据闸门（校验→生成，exit 5）与「生成物同步到 Windows 检出」；AGENTS 白名单/索引、架构守卫 ignore 登记。编辑器功能 T111–T116 全部合入 main）
+> 状态: v121  最后更新: 2026-12-02（**瞄准探针口径 + 技能子弹内容槽位（T120 修复）**：① `AimRaycast` 命中后取胶囊轴中点（躯干中心），地面目标保持平飞、空中目标向上；② `--aim-ray-probe` 按 `LaunchDirection.Y` 区分空中/地面弹，不依赖阶段切换时序；③ 修 `FireProjectileSkill` 未写 `ContentSlot` 导致每发子弹寿终额外派生追踪箭（默认 0 撞合法槽位 0）。实测 `sky hpDrop=42.46 bulletMaxY=16.46 ok=True` / `ground hpDrop=50.95 bulletMaxY=0.90 ok=True`；build 0/0、test 780/780、守卫 errors=0）
+> 上一版: v120  最后更新: 2026-12-02（**预设编辑器交付（T117）**：`./tools/preset_editor/start.sh` 默认绑 `0.0.0.0:8765` （Windows 浏览器访问 WSL 的 127.0.0.1 不通）；`publish_and_build.sh` 新增数据闸门（校验→生成，exit 5）与「生成物同步到 Windows 检出」；AGENTS 白名单/索引、架构守卫 ignore 登记。编辑器功能 T111–T116 全部合入 main）
 > 上一版: v119  最后更新: 2026-12-02（**瞄准射线与三维弹道（T118–T120）**：光标从「方向」改为「相机射线落点」——先与敌对受击胶囊求交，命中点带高度；未命中才退回地面平面。`AimTarget.PointIsTarget` 区分真实世界点与只有方向；`FireProjectileSkill` 用「枪口→Point」三维方向；地面点抬到射手躯干高度保持平飞，穿透仍由武器 `Pierce` 决定。训练房 `--aim-ray-probe` 实测 `sky hpDrop=42.46 bulletMaxY=16.46 ok=True` / `ground hpDrop=50.95 bulletMaxY=0.90 ok=True`。build 0/0、test 778/778、守卫 errors=0）
 > 上一版: v118  最后更新: 2026-12-02（**场景外观编辑（T116）**：`config/tile_catalog.json` 在编辑器场景页可递归编辑（10 组/117 字段，rules/propRules/每个 model 全覆盖）；颜色校验 `#RRGGBB(AA)`，非法值拒绝且文件不变。A/B 实测：改 Floor 模型 height 0.06→0.3 后 headless `buckets` 13→21（正式场景颜色由 RoomStyleTilePalette 兜底，height/sunken/weight 仍由本表决定））
 > 上一版: v117  最后更新: 2026-12-02（**combat 运行期改读生成物（T115）**：删除 239 行 C# 静态镜像 `CombatContentTableData`，`CombatContentTable.Build()` 改为 `GeneratedContentSet.Load` + `RequireSheet("combat", …)`；parity 用例改成「生成物 ↔ 真 xlsx 多重集」+「两边绑定结果按 Id 对齐」。A/B 实测：改 `combat.xlsx/Weapons.smg_102.BaseDamage` 6→26 后怪物开火探针 `damageSum` 15.28→44.15）
@@ -2761,6 +2762,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-02 | v121 | **瞄准探针口径 + 技能子弹内容槽位（T120 修复）** | ① `AimRaycast.TryGetAimPoint` 命中后返回胶囊轴中点（躯干中心），不再返回射线擦过的顶部/边缘 —— 俯视射线常擦头顶，旧实现会把地面目标瞄高、长射程下弹道抬头。② `--aim-ray-probe` 统计改为按 `LaunchDirection.Y > 0.25` 区分空中/地面弹，不再依赖「切换阶段时哪些子弹还在飞」的时序。③ **真实玩法 bug**：`FireProjectileSkill` 把 `ContentSlot` 放进组件清单却从未写值，默认全 0 被 `TryContractOf` 当成合法槽位 0（`arrow_202`），每发技能子弹寿终额外派生一枚 `bullet_201` 追踪箭；修为显式写 `NoSlot/NoSlot/None` 哨兵，并新增 `SkillBullet_ExplicitlyHasNoContentContract` 钉住。实测 `sky hpDrop=42.46 bulletMaxY=16.46 ok=True` / `ground hpDrop=50.95 bulletMaxY=0.90 ok=True`、`RayGrazesHead_AimsAtCapsuleCenter` 通过；build 0/0、test 780/780、守卫 errors=0。详见 §59.3/§59.8 |
 | 2026-12-02 | v120 | **预设编辑器交付：启动/发布/白名单（T117）** | ① `start.sh` 默认 `--host 0.0.0.0`（实测 Windows Chrome 访问 WSL 的 127.0.0.1 不通、0.0.0.0 可以）；README 写明启动、五页签覆盖与数据生效链路。② `publish_and_build.sh`：预检后新增数据闸门（`validate_content_xlsx.py` → `gen_content_json.py`，失败 exit 5，并校验两份生成物存在）；Windows 拉取成功且 HEAD 一致后，把 `data/generated/*.json` 同步到 Windows 检出再编译（Windows 无 openpyxl，不能就地生成）。末行 `[publish] ok commit=… windows=… build=ok` 不变。③ `AGENTS.md` §0/§4/§5/§9/§10 登记编辑器；`config/architecture-rules.json` 的 ignore 增加 `tools/preset_editor/**`。④ `PRESET_EDITOR.md` 补启动/工作流/已验证范围/非目标（l10n、增删行、tile 颜色调色板兜底、运行期行号）。**验证**：编辑器 `--selftest` 五项全绿；build 0/0、test 770/770、守卫 errors=0；`publish_and_build.sh` 末行证据见任务回报。 |
 | 2026-12-02 | v119 | **瞄准射线与三维弹道（T118–T120）** | 用户「鼠标代表的不能只是射击方向…天空的敌人完全攻击不到」。① 新增 `Game.Combat.AimRaycast`：相机射线 × 竖直受击胶囊（复用 `HitGeometry`），返回胶囊轴上的瞄准点与射线参数。② `CursorAimInputSource` 在平面求交前先调目标探针；宿主 `CharacterSession` 用 `Query<IncomingDamage,Hurtbox,Team,Transform3>` 取最近的敌对、非无敌胶囊并写进 `AimTarget.Point`；未命中敌人时把地面点抬到射手躯干高度。③ `AimTarget` 新增 `PointIsTarget`；`AimAtCursorSystem` 不再压平 `Point.Y`（Direction 只取水平分量）；`FireProjectileSkill` 用「枪口→Point」三维方向。④ 训练房新增高空假人（`--sky-dummy`）与 `--aim-ray-probe`：实测 `sky hpDrop=42.46 bulletMaxY=16.46 ok=True` / `ground hpDrop=50.95 bulletMaxY=0.90 ok=True`。build 0/0、test 778/778、守卫 errors=0。详见 §59 |
 | 2026-12-02 | v118 | **场景外观编辑：tile_catalog 递归表单（T116）** | ① `scene.py` 新增 `load_tile_form()`：递归摊平 `rules/propRules/models`，对象→字段、数组→卡片，路径 `rules[0].models[0].color`；10 组/117 字段，不手写字段清单。② `apply_tile_edits`：路径解析支持 `a.b[0].c[1].d`；颜色强制 `#RRGGBB/#RRGGBBAA` 并大写；数值非负（`variant=-1` 例外）；`_` 说明字段与 `schemaVersion` 只读；原子写。③ `/api/save` 支持 `tileEdits`，固定顺序 场景→地块→xlsx，任意后续失败还原前面已写文件。④ UI：场景页 tile_catalog 由 `<pre>` 只读改为递归表单，颜色用文本框（兼容 8 位 alpha）。**验证**：`--selftest` 五项全绿（新增 `tiles=ok`）；改 Floor 模型 `height` 0.06→0.3 后 headless `buckets` 13→21、随后逐字节还原；非法颜色 `red` 返回中文错误且 sha256 不变；build 0/0、test 770/770、守卫 errors=0。**边界**：正式场景的 tile **颜色**由 `RoomStyleTilePalette` 注入兜底，编辑器改 color 只影响无调色板注入的路径；height/sunken/weight 与 propRules 仍然生效。 |
@@ -8980,7 +8982,7 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 鼠标屏幕点
   → Camera3D.ProjectRayOrigin/Normal（正交俯视；宿主持有唯一引擎边界）
   → CharacterSession.ProbeAimTarget：Query<IncomingDamage,Hurtbox,Team,Transform3>
-        取敌对、非无敌、射线最近命中的胶囊 → AimRaycast.TryGetAimPoint → 胶囊轴上的点
+        取敌对、非无敌、射线最近命中的胶囊 → AimRaycast.TryGetAimPoint → 胶囊轴中点（躯干中心）
   → CursorAimInputSource：命中敌人则 WorldPoint = 命中点；否则与 y=AimPlaneHeight 求交
   → CharacterSession 写 AimTarget { Point, PointIsTarget = true }
         （没命中敌人时 Point.Y 抬到射手躯干高度 → 地面弹道保持水平）
@@ -8989,13 +8991,14 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
   → ProjectileMotionSystem / HitDetectionSystem：原本就是三维积分 + 扫掠球 × 胶囊
 ```
 
-### 59.3 两个契约
+### 59.3 三个契约
 - **`AimTarget.PointIsTarget`**（默认 false）：true = `Point` 是真实世界瞄准点，弹道取「枪口 → Point」；false = 只有 `Direction` 有意义（AI 写的是「脚下 + 单位方向」的 1 米点，直接当弹道点会向下偏几十度）。AI / 旧调用方行为不变。
-- **地面点抬到躯干高度**：射线与地面的交点在 `AimPlaneHeight`（0.6m），枪口在躯干（约 1m）。若直接用它，地面弹道会向下扎；宿主把 `Point.Y` 抬到射手 `Hurtbox.Height/2`，方向即水平，成群地面怪仍按武器 `Pierce` 穿透。
+- **瞄准点取胶囊轴中点**：射线只负责「选中哪个目标」；命中后 `AimRaycast` 返回胶囊轴中点（躯干中心），不返回射线擦过的顶部/边缘。否则俯视射线通常擦到头顶，地面目标会被瞄高，长射程下弹道抬头；取中心后地面目标天然平飞、空中目标仍然向上。
+- **地面点抬到躯干高度**：射线没有命中敌人时，与地面的交点在 `AimPlaneHeight`（0.6m），枪口在躯干（约 1m）。若直接用它，地面弹道会向下扎；宿主把 `Point.Y` 抬到射手 `Hurtbox.Height/2`，方向即水平，成群地面怪仍按武器 `Pierce` 穿透。
 
 ### 59.4 取舍：不需要在「穿地面」与「打空中」之间二选一
 - 光标指地面 → 射线不命中敌人（或命中地面敌人）→ 弹道水平 → 穿透由武器数据 `Pierce` 决定；
-- 光标指空中敌人 → 射线命中它的胶囊 → 弹道从枪口指向命中点，向上；
+- 光标指空中敌人 → 射线命中它的胶囊 → 弹道从枪口指向躯干中心，向上；
 - 两者是**每一发按落点决定**的，不是角色/武器上的二选一开关。空中敌人挡在地面人群屏幕上方时，把光标移开它即可回到水平弹道。
 
 ### 59.5 训练房高空假人与运行时探针
@@ -9013,7 +9016,12 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 
 ### 59.7 已知边界（如实登记）
 - **没有墙体遮挡**：瞄准射线只做「胶囊求交」，不做地形/墙体遮挡；子弹本身也还没有墙体碰撞。隔着墙指敌人仍会瞄到它。
-- **没有额外瞄准吸附**：命中判据就是受击胶囊本身（半径来自数据），光标必须落在敌人身上；没有屏幕空间磁性吸附。需要时再加一层候选评分，不改本链路。
+- **没有屏幕空间磁性吸附**：命中判据就是受击胶囊本身（半径来自数据），光标必须真的落在敌人身上；命中后瞄准点固定取躯干中心，不做逐帧跟随/候选评分。需要时再加一层候选评分，不改本链路。
 - **近战不受影响**：`FireProjectileSkill` 在 `Delivery=Melee` 时提前返回，仍走 `AimTarget.Direction` 的水平朝向。
 - **headless 鼠标不可用**：`--aim-ray-probe` 用 `Camera3D.UnprojectPosition` 合成屏幕点，验证的是相机射线 + 胶囊求交，不覆盖「真实鼠标坐标」这一层；后者由人验覆盖。
-- **探针统计口径**：地面阶段会忽略进入该阶段前已在飞的子弹（`_aimRayProbeIgnoredBullets`），否则空中穿透弹继续飞到 16m 会污染地面 `bulletMaxY`。
+- **探针统计口径**：按发射方向的 Y 分量区分空中弹/地面弹（`LaunchDirection.Y > 0.25` 计入空中阶段，否则计入地面阶段），不依赖「切换阶段时哪些子弹还在飞」的时序；否则空中穿透弹继续飞到 16m+ 会污染地面 `bulletMaxY`。
+
+### 59.8 顺手修掉的真实缺陷（运行时探针发现）
+`FireProjectileSkill` 创建的子弹把 `ContentSlot` 放进组件清单却**从未写值**，默认全 0 被 `ProjectileMotionSystem.TryContractOf` 当成合法槽位 0（`arrow_202`），于是每发技能子弹寿终都额外派生一枚 `bullet_201` 追踪箭。探针的地面 `bulletMaxY` 因此被抬到 3m，看起来像「地面弹道抬头」，实际是派生弹污染。
+
+修复：技能子弹显式写 `ObjectSlot = ContentSlot.NoSlot`、`ContractSlot = ContentSlot.NoSlot`、`ContractKind = Capability.None`（红线 15：默认值不能兼作合法取值）。`SkillBullet_ExplicitlyHasNoContentContract` 钉住三项哨兵值；`--aim-ray-probe` 的 `ground bulletMaxY` 从 3.01 回到 0.90。

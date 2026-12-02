@@ -429,6 +429,16 @@ public sealed class FireProjectileSkill : ISkill
 		world.Commands.Set(entity, hurtbox);
 		world.Commands.Set(entity, team);
 
+		// ★ 显式标记「无内容契约」：技能路径只消费武器契约的数值，寿终不派生任何东西。
+		//   不写这一行时 ContentSlot 默认全 0，会被 ProjectileMotionSystem 当成合法槽位 0，
+		//   每发子弹寿终都额外派生一枚追踪箭（红线 15：默认值不能兼作合法取值）。
+		world.Commands.Set(entity, new ContentSlot
+		{
+			ObjectSlot = ContentSlot.NoSlot,
+			ContractSlot = ContentSlot.NoSlot,
+			ContractKind = Capability.None,
+		});
+
 		// 可见性：技能直接造的子弹不经过内容工厂，必须自己带上 View + ViewAppearance。
 		// 少了这两样，VisualBridge 按 <View> 租节点时永远轮不到它 —— 子弹在 ECS 里飞、画面上什么都没有，
 		// 而且没有任何报错（T33 的根因）。槽位用宿主约定的占位外观（细长箭头）。
