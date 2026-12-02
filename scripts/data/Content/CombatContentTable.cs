@@ -1,38 +1,45 @@
 using System;
+using System.Collections.Generic;
 using Game.Core.Content;
 
 namespace Game.Data.Content;
 
 /// <summary>
-/// <b>combat 内容源的运行期唯一入口</b>：把四张表的 C# 镜像绑成 <see cref="ContentSet"/>，
-/// 并在同一个对象里把 <see cref="ContentIndex"/> 建好注册完（ARCHITECTURE §26.11 A'）。
+/// <b>combat 内容源的运行期唯一入口</b>：从 <c>data/generated/combat.json</c> 读出五张表，
+/// 绑成 <see cref="ContentSet"/>，并在同一个对象里把 <see cref="ContentIndex"/> 建好注册完
+/// （ARCHITECTURE §26.11 A'）。
+/// <para>
+/// <b>唯一来源 = <c>data/generated/combat.json</c></b>（由 <c>data/excel/combat.xlsx</c> 经
+/// <c>tools/data_pipeline/gen_content_json.py</c> 派生）。运行期不读 <c>.xlsx</c>（ARCH §4.8 第 1 条），
+/// 也不持有任何内置副本 —— 数据只有一条链：xlsx → 生成物 → 本类。
+/// </para>
+/// <para>
+/// <b>行号是生成物行序</b>：生成器按整行字典序排序后落盘，因此 <see cref="ContentRow.RowNumber"/>
+/// 与 Excel 物理行号不对应。绑定器报错里的「第 N 行」只能用于定位生成物，真实单元格定位由
+/// 编辑器 / 校验器负责（<c>validate_content_xlsx.py</c> 会直接报 Excel 行号）。
+/// </para>
 /// <para>
 /// <b>为什么放在 <c>scripts/data/Content/</c> 而不是 <c>scripts/host/</c></b>：
 /// <c>tests/BiuBiuOrigin.Tests.csproj</c> **不编译 <c>scripts/host/**</c>**，
-/// 放进 host 就等于"抽了但一行都测不到" —— 本轮已经因此出过两次"数据对、接线错、测试全绿"的事故
-/// （见 captain 的阻断确认）。本文件不 <c>using Godot</c>，是纯数据，测试工程直接编译。
+/// 放进 host 就等于"抽了但一行都测不到"。本文件不 <c>using Godot</c>，是纯数据，测试工程直接编译。
 /// </para>
 /// <para>
-/// <b>为什么是"内置镜像"而不是读 xlsx</b>：ARCH §4.8 第 1 条明文「运行期代码不得读取 <c>.xlsx</c>」，
-/// 而 <c>data/generated/</c> 至今不存在（ARCH §4.1 现状）。所以运行期只能像
-/// <c>CharacterContentSet</c> 那样持有一份内置副本；它与真表的**逐单元格一致性**由
-/// <c>CombatContentParityTests</c> 钉住 —— 只改 xlsx 不改镜像，用例当场红。
-/// 等 <c>xlsx → data/generated/</c> 生成器落地后，本类换成"读生成物"即可，调用方一行不改
-/// （§4.9 已登记该欠账）。
-/// </para>
-/// <para>
-/// <b>失败怎么办</b>（captain 裁定 3）：<see cref="Build"/> 遇到数据错误**抛 <see cref="ContentException"/>**，
-/// 不降级、不"少注册几个物件"。数据错误必须当场炸给改表的人，而不是让它在运行期表现为"某颗子弹不存在"。
+/// <b>失败怎么办</b>（captain 裁定 3）：生成物缺失 / 版本不符 / 数据错误一律**抛**
+/// （<see cref="ContentLoadException"/> / <see cref="ContentException"/>），
+/// 不降级、不"少注册几个物件"。数据错误必须当场炸给改表的人。
 /// </para>
 /// </summary>
 public sealed class CombatContentTable
 {
+	/// <summary>combat 生成物文件名主干（<c>combat.json</c>），也是 <c>RequireSheet</c> 的文档名。</summary>
+	private const string DocumentName = "combat";
+
 	private readonly ContentSet _set;
 
 	private CombatContentTable(ContentSet set)
 	{
 		_set = set;
-		Index = new ContentIndex { Name = "combat" };
+		Index = new ContentIndex { Name = DocumentName };
 		// 编址必须**完整**：物件、武器、子弹各自建索引之后，装配期才能把 ContentRef 翻译成槽位号。
 		// 顺序有意义：物件先登记（物件会顺手登记它携带的契约），再把"没有物件引用"的契约补登记
 		// —— 这段顺序与 ContentBinder 内部的收口逻辑一致，这里只是把结果搬进运行期索引。
@@ -77,28 +84,70 @@ public sealed class CombatContentTable
 	public ContentSet Set => _set;
 
 	/// <summary>
-	/// 构建运行期内容源（**唯一创建点**）。数据错误抛 <see cref="ContentException"/>。
+	/// 构建运行期内容源（**唯一创建点**）：从默认生成物目录 <c>&lt;仓库根&gt;/data/generated</c> 加载。
+	/// 生成物缺失抛带中文指引的 <see cref="ContentLoadException"/>；数据错误抛 <see cref="ContentException"/>。
 	/// </summary>
 	public static CombatContentTable Build()
 	{
+		GeneratedContentSet generated = GeneratedContentSet.Load(GeneratedContentSet.DefaultDirectory());
+		return Build(generated);
+	}
+
+	/// <summary>
+	/// 从已加载的生成物构建（测试与宿主可以显式指定目录，避免依赖 <see cref="GeneratedContentSet.DefaultDirectory"/>）。
+	/// </summary>
+	public static CombatContentTable Build(GeneratedContentSet generated)
+	{
+		if (generated is null)
+		{
+			throw new ArgumentNullException(nameof(generated), "combat 生成物不能为 null。");
+		}
+
 		ContentSet set = ContentBinder.BuildFrom(
-			Table("Tags", CombatContentTableData.TagsColumns, CombatContentTableData.TagsRows),
-			Table("Objects", CombatContentTableData.ObjectsColumns, CombatContentTableData.ObjectsRows),
-			Table("Weapons", CombatContentTableData.WeaponsColumns, CombatContentTableData.WeaponsRows),
-			Table("Projectiles", CombatContentTableData.ProjectilesColumns, CombatContentTableData.ProjectilesRows),
-			effects: Table("Effects", CombatContentTableData.EffectsColumns, CombatContentTableData.EffectsRows));
+			Table(generated.RequireSheet(DocumentName, "Tags")),
+			Table(generated.RequireSheet(DocumentName, "Objects")),
+			Table(generated.RequireSheet(DocumentName, "Weapons")),
+			Table(generated.RequireSheet(DocumentName, "Projectiles")),
+			effects: Table(generated.RequireSheet(DocumentName, "Effects")));
 		return new CombatContentTable(set);
 	}
 
 	/// <summary>
-	/// 把一份「列名 + 字符串行」的镜像数据包成 <see cref="ContentTable"/>（行号从 5 起，与 Excel 的真实行号对齐）。
-	/// <para>行号对齐很关键：绑定器报错会带上「第 N 行」，那 N 必须就是策划在 Excel 里看到的行号。</para>
+	/// 把生成物里的一张表包成 <see cref="ContentTable"/>：列序照搬生成物，单元格取
+	/// <see cref="GeneratedContentRow.String"/>（空值统一成 <see cref="string.Empty"/>），
+	/// 行号按生成物行序从 <see cref="FirstDataRow"/> 起连续编号。
+	/// </summary>
+	internal static ContentTable Table(GeneratedContentSheet sheet)
+	{
+		if (sheet is null)
+		{
+			throw new ArgumentNullException(nameof(sheet), "生成物的表不能为 null。");
+		}
+
+		IReadOnlyList<string> columns = sheet.Columns;
+		var contentRows = new ContentRow[sheet.Count];
+		for (int r = 0; r < sheet.Count; r++)
+		{
+			var map = new Dictionary<string, string>(columns.Count, StringComparer.Ordinal);
+			for (int c = 0; c < columns.Count; c++)
+			{
+				string column = columns[c];
+				map[column] = sheet.Rows[r].String(column) ?? string.Empty;
+			}
+			contentRows[r] = new ContentRow(sheet.Name, r + FirstDataRow, map);
+		}
+		return new ContentTable(sheet.Name, columns, contentRows);
+	}
+
+	/// <summary>
+	/// 把一份「列名 + 字符串行」的原始数据包成 <see cref="ContentTable"/>（行号从 6 起）。
+	/// <para>保留给测试里直接喂字符串行的场景；运行期走生成物重载。</para>
 	/// </summary>
 	internal static ContentTable Table(string name, string[] columns, string[][] rows)
 	{
 		if (columns is null || rows is null)
 		{
-			throw new ArgumentNullException(nameof(columns), "镜像数据的列定义与行数据都不能为 null。");
+			throw new ArgumentNullException(nameof(columns), "combat 表的列定义与行数据都不能为 null。");
 		}
 
 		var contentRows = new ContentRow[rows.Length];
@@ -108,10 +157,10 @@ public sealed class CombatContentTable
 			if (cells.Length != columns.Length)
 			{
 				throw new ContentException(string.Concat(
-					"combat 镜像表 '", name, "' 第 ", (r + FirstDataRow).ToString(),
+					"combat 表 '", name, "' 第 ", (r + FirstDataRow).ToString(),
 					" 行的列数（", cells.Length.ToString(), "）与表头（", columns.Length.ToString(), "）不一致。"));
 			}
-			var map = new System.Collections.Generic.Dictionary<string, string>(columns.Length, StringComparer.Ordinal);
+			var map = new Dictionary<string, string>(columns.Length, StringComparer.Ordinal);
 			for (int c = 0; c < columns.Length; c++)
 			{
 				map[columns[c]] = cells[c];
@@ -121,6 +170,6 @@ public sealed class CombatContentTable
 		return new ContentTable(name, columns, contentRows);
 	}
 
-	/// <summary>Excel 第一个数据行（四行表头 + <c>#data</c> 标记之后）。</summary>
+	/// <summary>数据行的起始编号（四行表头 + <c>#data</c> 标记之后）。</summary>
 	internal const int FirstDataRow = 6; // arch-ok: 表结构常量（Excel 行号偏移），不是玩法数值
 }
