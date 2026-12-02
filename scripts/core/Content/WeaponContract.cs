@@ -10,7 +10,7 @@ namespace Game.Core.Content;
 /// </summary>
 public enum WeaponTrigger : byte
 {
-	/// <summary>按住即持续开火（射速由 FireDelay 规则给）。</summary>
+	/// <summary>按住即持续开火（射速由 FireDelay 给）。</summary>
 	Auto = 0,
 
 	/// <summary>点击一次发一次（受 FireDelay 门控）。</summary>
@@ -68,15 +68,10 @@ public enum WeaponDelivery : byte
 /// <summary>
 /// <b>武器契约</b>：一把武器的一切「可配置行为」。
 /// <para>
-/// <b>为什么所有数值都是 <see cref="ValueSet"/> 而不是 float</b>：
+/// <b>数值一律是 float</b>：T147 已把 <c>combat.xlsx</c> 的数值列扁平化成字面量，
+/// 运行期不再需要穿过 <see cref="ValueSet"/> 求值。规则层（数值包 / 词条 / 熔炉）由 T153 统一收口，
+/// 本类型当前只承载绑定后的最终数字。
 /// </para>
-/// <list type="bullet">
-/// <item>子弹要「继承武器属性」—— <see cref="ValueSource.WeaponStat"/> 只能从武器身上读到属性，
-/// 所以武器伤害必须能解析成"一个可被引用的数"，而不是一个死掉的常量；</item>
-/// <item>熔炉派生（同一把枪改出十种变体）靠的就是「同一条规则 × 不同的数值包」，
-/// 规则留在表里才能被组合；</item>
-/// <item>词条（+20% 射速）也走同一套层叠公式，于是武器契约与物件契约不需要两套数值系统。</item>
-/// </list>
 /// <para>
 /// <b>纪律</b>：本类型是纯粹的数据行（无行为方法）。开火时机、弹道、命中结算分别属于
 /// 武器系统、弹道系统、战斗系统，它们只读这里，不往这里写。
@@ -104,26 +99,18 @@ public sealed class WeaponContract
 		in ContentRef impactEffect = default,
 		ObjectBitMatrix? projectileMatrix = null,
 		ObjectBitMatrix? weaponMatrix = null,
-		in ValueSet fireDelay = default,
-		in ValueSet damage = default,
-		in ValueSet speed = default,
-		in ValueSet range = default,
-		in ValueSet spreadDegrees = default,
-		in ValueSet count = default,
-		in ValueSet hitRadius = default,
-		in ValueSet lifetime = default,
-		in ValueSet knockback = default,
-		in ValueSet pierce = default,
-		in ValueSet recoil = default,
-		in ValueSet chargeTime = default,
-		in ValueSet aimOffset = default,
-		in ValueRotation muzzleRotation = default,
-		in ValueSet burstCount = default,
-		in ValueSet burstInterval = default,
-		in ValueSet damageFalloff = default,
-		in ValueSet windupTime = default,
-		in ValueSet activeTime = default,
-		in ValueSet recoveryTime = default)
+		float fireDelay = 0f,
+		float damage = 0f,
+		float speed = 0f,
+		float range = 0f,
+		float spreadDegrees = 0f,
+		float hitRadius = 0f,
+		float knockback = 0f,
+		float pierce = 0f,
+		float chargeTime = 0f,
+		float windupTime = 0f,
+		float activeTime = 0f,
+		float recoveryTime = 0f)
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
@@ -149,18 +136,10 @@ public sealed class WeaponContract
 		Speed = speed;
 		Range = range;
 		SpreadDegrees = spreadDegrees;
-		Count = count;
 		HitRadius = hitRadius;
-		Lifetime = lifetime;
 		Knockback = knockback;
 		Pierce = pierce;
-		Recoil = recoil;
 		ChargeTime = chargeTime;
-		AimOffset = aimOffset;
-		MuzzleRotation = muzzleRotation;
-		BurstCount = burstCount;
-		BurstInterval = burstInterval;
-		DamageFalloff = damageFalloff;
 		WindupTime = windupTime;
 		ActiveTime = activeTime;
 		RecoveryTime = recoveryTime;
@@ -185,8 +164,7 @@ public sealed class WeaponContract
 	public WeaponAimKind Aim { get; }
 
 	/// <summary>
-	/// 一次发射的弹数：0 = 单发（数量由 <see cref="Count"/> 规则给）；&gt;0 = 固定枚数（表里直接写死的档位）。
-	/// <para>为什么要两个来源：固定枚数便于策划做"双管 / 三连发"这类硬档位，而规则数量用于"词条 +1"的动态叠加。</para>
+	/// 一次发射的弹数：0 = 单发；&gt;0 = 固定枚数（表里直接写死的档位，便于策划做"双管 / 三连发"）。
 	/// </summary>
 	public int MultiProjectile { get; }
 
@@ -200,7 +178,7 @@ public sealed class WeaponContract
 	/// </summary>
 	public TeamId TeamLayer { get; }
 
-	/// <summary>子弹是否继承发射武器的数值（决定 <see cref="ValueSource.WeaponStat"/> 规则有没有值）。</summary>
+	/// <summary>子弹是否继承发射武器的数值（决定武器的数值包加成是否作用到子弹上）。</summary>
 	public bool InheritWeaponStats { get; }
 
 	/// <summary>熔炉链深上限（防止"子弹射子弹"无限递归；0 = 不限制，由数据负责）。</summary>
@@ -231,64 +209,40 @@ public sealed class WeaponContract
 	public ObjectBitMatrix? WeaponMatrix { get; }
 
 	/// <summary>开火间隔（秒）。这是"射速"的唯一来源，代码里不出现任何射速常量。</summary>
-	public ValueSet FireDelay { get; }
+	public float FireDelay { get; }
 
-	/// <summary>单发伤害（通常是 <c>WeaponStat(WeaponDamage)</c> × 系数，或对 Stat.Damage 的百分比）。</summary>
-	public ValueSet Damage { get; }
+	/// <summary>单发伤害。</summary>
+	public float Damage { get; }
 
 	/// <summary>投射物初速（米/秒）。</summary>
-	public ValueSet Speed { get; }
+	public float Speed { get; }
 
 	/// <summary>有效射程（超过后由 Expire 规则处理）。</summary>
-	public ValueSet Range { get; }
+	public float Range { get; }
 
 	/// <summary>散布角度（度）。</summary>
-	public ValueSet SpreadDegrees { get; }
-
-	/// <summary>弹数（多发射击 / 环形弹幕）。</summary>
-	public ValueSet Count { get; }
+	public float SpreadDegrees { get; }
 
 	/// <summary>命中判定半径（投射物半径 / 近战判定厚度）。</summary>
-	public ValueSet HitRadius { get; }
-
-	/// <summary>投射物存活时长（秒）。</summary>
-	public ValueSet Lifetime { get; }
+	public float HitRadius { get; }
 
 	/// <summary>击退力度（传给受击方，具体位移由移动系统按质量换算）。</summary>
-	public ValueSet Knockback { get; }
+	public float Knockback { get; }
 
 	/// <summary>穿透次数（穿过 N 个目标后才结束）。</summary>
-	public ValueSet Pierce { get; }
-
-	/// <summary>后坐力（对发射者的反冲，手感层）。</summary>
-	public ValueSet Recoil { get; }
+	public float Pierce { get; }
 
 	/// <summary>蓄力时间（仅 <see cref="WeaponTrigger.Charge"/> 有效）。</summary>
-	public ValueSet ChargeTime { get; }
+	public float ChargeTime { get; }
 
 	/// <summary>前摇时长（秒，来自 combat.xlsx/Weapons.WindupTime；0 = 瞬发）。</summary>
-	public ValueSet WindupTime { get; }
+	public float WindupTime { get; }
 
 	/// <summary>判定窗口时长（秒；近战用它做挥击判定窗口，必须 &gt; 0；远程通常 0 = 当帧结算）。</summary>
-	public ValueSet ActiveTime { get; }
+	public float ActiveTime { get; }
 
 	/// <summary>后摇时长（秒；0 = 无后摇）。</summary>
-	public ValueSet RecoveryTime { get; }
-
-	/// <summary>枪口偏移（在朝向坐标系里的位置，用作发射点；塔防 / 双管炮用）。</summary>
-	public ValueSet AimOffset { get; }
-
-	/// <summary>枪口朝向偏移（四元数各分量一条规则；「枪口斜 15°」这类挂点细节进表）。</summary>
-	public ValueRotation MuzzleRotation { get; }
-
-	/// <summary>连发次数（仅 <see cref="WeaponTrigger.Burst"/> 有效）。</summary>
-	public ValueSet BurstCount { get; }
-
-	/// <summary>连发间隔（秒）。</summary>
-	public ValueSet BurstInterval { get; }
-
-	/// <summary>伤害随距离的衰减曲线（倍率规则；空 = 不衰减）。</summary>
-	public ValueSet DamageFalloff { get; }
+	public float RecoveryTime { get; }
 
 	/// <inheritdoc />
 	public override string ToString() =>

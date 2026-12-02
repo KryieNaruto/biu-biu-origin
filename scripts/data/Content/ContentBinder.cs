@@ -879,22 +879,19 @@ public sealed class ContentBinder
 			projectile: ResolveRef(row, "ProjectileRef", RefDomain.Objects),
 			actor: ResolveRef(row, "ActorRef", RefDomain.Objects),
 			effect: ResolveRef(row, "EffectRef", RefDomain.Objects),
-			fireDelay: Rule(row, "FireInterval"),
-			damage: Rule(row, "BaseDamage"),
-			speed: Rule(row, "ProjectileSpeed"),
-			range: Rule(row, "Range"),
-			spreadDegrees: Rule(row, "SpreadDeg"),
-			count: Rule(row, "Count"),
-			hitRadius: Rule(row, "HitRadius"),
-			lifetime: Rule(row, "Lifetime"),
-			knockback: Rule(row, "Knockback"),
-			pierce: Rule(row, "Pierce"),
-			recoil: Rule(row, "Recoil"),
-			chargeTime: Rule(row, "ChargeTime"),
+			fireDelay: ParseFloatCell(row, "FireInterval"),
+			damage: ParseFloatCell(row, "BaseDamage"),
+			speed: ParseFloatCell(row, "ProjectileSpeed"),
+			range: ParseFloatCell(row, "Range"),
+			spreadDegrees: ParseFloatCell(row, "SpreadDeg"),
+			hitRadius: ParseFloatCell(row, "HitRadius"),
+			knockback: ParseFloatCell(row, "Knockback"),
+			pierce: ParseFloatCell(row, "Pierce"),
+			chargeTime: ParseFloatCell(row, "ChargeTime"),
 			// 三段时序列是可选列：缺列 = 0（瞬发），由校验器保证真表必填。
-			windupTime: Rule(row, "WindupTime"),
-			activeTime: Rule(row, "ActiveTime"),
-			recoveryTime: Rule(row, "RecoveryTime"),
+			windupTime: ParseFloatCell(row, "WindupTime"),
+			activeTime: ParseFloatCell(row, "ActiveTime"),
+			recoveryTime: ParseFloatCell(row, "RecoveryTime"),
 			// 命中特效是可选列（老表没有它）：缺列 → Empty，不报错；有值就必须指向 Effects.Id。
 			//
 			// 未传 Effects 表的绑定（与 packages: null 同类的「本次绑定不消费该表」约定，
@@ -932,14 +929,14 @@ public sealed class ContentBinder
 			onHitActor: ResolveRef(row, "OnHitActor", RefDomain.Objects),
 			onExpireProjectile: ResolveRef(row, "OnExpireProjectile", RefDomain.Objects),
 			onExpireActor: ResolveRef(row, "OnExpireActor", RefDomain.Objects),
-			speed: Rule(row, "Speed"),
-			radius: Rule(row, "Radius"),
-			lifetime: Rule(row, "Lifetime"),
-			damage: Rule(row, "Damage"),
-			pierce: Rule(row, "Pierce"),
-			bounce: Rule(row, "Bounce"),
-			gravity: Rule(row, "Gravity"),
-			homingTurn: Rule(row, "HomingTurn"));
+			speed: ParseFloatCell(row, "Speed"),
+			radius: ParseFloatCell(row, "Radius"),
+			lifetime: ParseFloatCell(row, "Lifetime"),
+			damage: ParseFloatCell(row, "Damage"),
+			pierce: ParseFloatCell(row, "Pierce"),
+			bounce: ParseFloatCell(row, "Bounce"),
+			gravity: ParseFloatCell(row, "Gravity"),
+			homingTurn: ParseFloatCell(row, "HomingTurn"));
 	}
 
 	/// <summary>绑定 Effects 表的一行（ObjectId → Objects.Id；三个表现数值直接来自表）。</summary>
@@ -1433,22 +1430,6 @@ public sealed class ContentBinder
 	{
 		string text = row.Get(column).Trim();
 		return text.Length == 0 ? fallback : ParseEnumCell<TEnum>(row, column);
-	}
-
-	/// <summary>
-	/// 读一格规则值。空单元格 = 空 <see cref="ValueSet"/>（求出 0），不报错：
-	/// 物件表里大量列本来就留空（如特效物件的 StatPacks），把"留空"判成错误会让装配无法进行。
-	/// 但**武器 / 子弹的数值列**留空会被校验器挡下，所以这里不必重复报。
-	/// </summary>
-	private ValueSet Rule(ContentRow row, string column)
-	{
-		string text = row.Get(column).Trim();
-		if (text.Length == 0)
-		{
-			return ValueSet.Empty;
-		}
-		ValueRef value = ValueRefParser.Parse(text, _rules, row.WhereOf(column));
-		return ValueSet.From(value);
 	}
 
 	private StatPackageIds ParseStatPacksColumn(ContentRow row)

@@ -401,11 +401,6 @@ RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
     "HomingTurn": (0.0, 3600.0, True, True, " 度/秒"),
 }
 
-WEAPON_RULE_FIELDS = ["FireInterval", "BaseDamage", "ProjectileSpeed", "Range", "SpreadDeg",
-                      "Count", "Pierce", "Bounce", "Knockback", "Recoil", "HitRadius",
-                      "Lifetime", "ChargeTime", "WindupTime", "ActiveTime", "RecoveryTime"]
-PROJECTILE_RULE_FIELDS = ["Speed", "Radius", "Lifetime", "Damage", "Pierce", "Bounce",
-                          "Gravity", "HomingTurn"]
 ID_RE = re.compile(r"^[a-z][a-z0-9_.]{1,47}$")       # 表内业务 Id（Objects/Weapons/… 允许带点）
 TAG_ID_RE = re.compile(r"^tag\.[a-z][a-z0-9_]*$")      # Tags.TagId 必须带 `tag.` 前缀
 PACK_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,47}$")     # 数值包 id（与 characters.xlsx 口径一致）
@@ -643,6 +638,23 @@ def as_float(report: Report, t: Table, row: int, field: str, key: str, v, requir
         return float(s)
     report.cell(t.file, t.name, row, col, key, field, f"期望浮点，实际 {v!r}")
     return None
+
+
+def check_float_range(report: Report, t: Table, row: int, field: str, key: str, value) -> None:
+    """数值列解析成 float 后再查一次 RULE_RANGES 的合理范围（工程口径，不随规则层删除）。"""
+    rng = RULE_RANGES.get(field)
+    if value is None or rng is None:
+        return
+    lo, hi, allow_lo, allow_hi, unit = rng
+    bad = (value < lo or value > hi or (value == lo and not allow_lo)
+           or (value == hi and not allow_hi))
+    if bad:
+        lo_txt = ("[" if allow_lo else "(") + f"{lo:g}"
+        hi_txt = f"{hi:g}" + ("]" if allow_hi else ")")
+        report.cell(t.file, t.name, row, t.col(field), key, field,
+                    f"值 {value:g}{unit} 超出合理范围 {lo_txt}, {hi_txt}")
+    else:
+        report.ok()
 
 
 def as_bool(report: Report, t: Table, row: int, field: str, key: str, v):
@@ -1514,21 +1526,20 @@ def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
 
         as_enum(report, t, row, "Trigger", key, t.cell(cells, "Trigger"), "WeaponTrigger")
         delivery = as_enum(report, t, row, "Delivery", key, t.cell(cells, "Delivery"), "WeaponDelivery")
-        # ★ attack-timeline：近战必须有判定窗口（前摇结束后要有判定窗口产出命中）。
-        #   非浮点字面量（stat:/wstat: 等）与空串不在这里报，交给下面的 check_rule_cell。
-        if delivery == "Melee":
-            try:
-                active_value = float(_s(t.cell(cells, "ActiveTime")))
-            except (TypeError, ValueError):
-                pass
-            else:
-                if active_value <= 0:
-                    report.cell(t.file, t.name, row, t.col("ActiveTime"), key, "ActiveTime",
-                                "Delivery=Melee 时判定窗口必须 > 0（前摇结束后要有判定窗口产出命中）")
+        weapon_floats = {}
+        for f in ("FireInterval", "BaseDamage", "ProjectileSpeed", "Range", "SpreadDeg",
+                  "Count", "Pierce", "Bounce", "Knockback", "Recoil", "HitRadius",
+                  "Lifetime", "ChargeTime", "WindupTime", "ActiveTime", "RecoveryTime"):
+            value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
+            check_float_range(report, t, row, f, key, value)
+            weapon_floats[f] = value
         as_enum(report, t, row, "Aim", key, t.cell(cells, "Aim"), "WeaponAimKind")
 
-        for f in WEAPON_RULE_FIELDS:
-            check_rule_cell(report, t, row, f, key, t.cell(cells, f), tags)
+        # ★ attack-timeline：近战必须有判定窗口（前摇结束后要有判定窗口产出命中）。
+        active_value = weapon_floats.get("ActiveTime")
+        if delivery == "Melee" and active_value is not None and active_value <= 0:
+            report.cell(t.file, t.name, row, t.col("ActiveTime"), key, "ActiveTime",
+                        "Delivery=Melee 时判定窗口必须 > 0（前摇结束后要有判定窗口产出命中）")
 
         pref = as_ref(report, t, row, "ProjectileRef", key, t.cell(cells, "ProjectileRef"), obj_tags,
                       "Objects")
@@ -1600,8 +1611,10 @@ def validate_projectiles(report: Report, t: Table, obj_tags: "dict[str, list[str
                 "ProjectileHitPolicy")
         as_enum(report, t, row, "OnExpire", key, t.cell(cells, "OnExpire"), "ProjectileDeath")
 
-        for f in PROJECTILE_RULE_FIELDS:
-            check_rule_cell(report, t, row, f, key, t.cell(cells, f), tags)
+        for f in ("Speed", "Radius", "Lifetime", "Damage", "Pierce", "Bounce",
+                  "Gravity", "HomingTurn"):
+            value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
+            check_float_range(report, t, row, f, key, value)
 
         for f in ("OnHitProjectile", "OnHitActor", "OnExpireProjectile", "OnExpireActor"):
             as_ref(report, t, row, f, key, t.cell(cells, f), obj_tags, "Objects")
@@ -2867,6 +2880,13 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("characters.xlsx", "Assemblies", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+
+    # ── combat.xlsx/Weapons.Recoil：读取方在 T152 被删除 ──
+    # `WeaponContract.Recoil` 全仓零读取（只有 ContentBinder 写入），T152 按「零读取方死字段」删除。
+    # 列本身保留到数据清理任务一起删，避免本轮同时改生成器行宽（16 列 × 8 行）。
+    ("combat.xlsx", "Weapons", "Recoil"):
+        ("运行期字段 `WeaponContract.Recoil` 已在 T152 删除；本列当前无读取方",
+         "T153 收口规则层后删除该列（生成器 COLUMNS + 数据行同步）"),
 
     # ── combat.xlsx 的配方/链式两列：`ContentBinder` 里只有**声明**，没有调用点 ──
     # 实测：`ParseRecipeList` 与 `RecipeOf` 在全仓 **0 个调用方**（含 `RecipeOf` 自己也没人调）。

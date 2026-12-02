@@ -75,10 +75,10 @@ public sealed class MeleeArcTests
 			objectDefId: ContentHash.Fnv1a32("weapon_melee_under_test"),
 			delivery: WeaponDelivery.Melee,
 			damageType: DamageType.Kinetic,
-			damage: ValueSet.From(ValueRef.Literal(24f)),
-			range: ValueSet.From(ValueRef.Literal(2.4f)),
-			spreadDegrees: ValueSet.From(ValueRef.Literal(10f)),
-			hitRadius: ValueSet.From(ValueRef.Literal(1.2f)));
+			damage: 24f,
+			range: 2.4f,
+			spreadDegrees: 10f,
+			hitRadius: 1.2f);
 
 		index.RegisterObject(new ObjectArchetype(
 			"weapon_melee_under_test", ObjectCapability.Weapon, weaponContract: weapon));

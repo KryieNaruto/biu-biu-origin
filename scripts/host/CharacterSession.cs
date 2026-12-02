@@ -443,12 +443,8 @@ public sealed class CharacterSession : IDisposable
 						continue;
 					}
 
-					var valueWorld = new Game.Combat.ForgeValueWorld(
-						_combatContent.Index, registry: null!, chainDepth: 0, chainCount: 0, viableCount: 1,
-						random: _meleeVisualRandom);
-					var valueContext = new Game.Core.Content.ValueContext(valueWorld, default, _meleeVisualRandom);
-					float range = Game.Core.Content.ValueResolver.Resolve(contract.Range, in valueContext);
-					float spread = Game.Core.Content.ValueResolver.Resolve(contract.SpreadDegrees, in valueContext);
+					float range = contract.Range;
+					float spread = contract.SpreadDegrees;
 					// 可见宽度下限 0.3m：散布为 0 的近战也不至于退化成一条看不见的线。
 					float width = MathF.Max(0.3f, 2f * range * MathF.Tan(spread * MathF.PI / 360f)); // arch-ok: 占位面片表现参数（最小可见宽度）
 

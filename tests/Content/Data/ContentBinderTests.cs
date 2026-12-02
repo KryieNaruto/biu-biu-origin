@@ -118,16 +118,15 @@ public sealed class ContentBinderTests
 	}
 
 	// ─────────────────────────────────────────────────────────────
-	// 4. 契约：武器把数值列解析成 ValueRef（而不是数字）
+	// 4. 契约：武器把数值列解析成 float
 	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
 	/// T147 数据扁平化后真表无规则值表达式：<c>pistol_101</c> 的 FireInterval / BaseDamage / SpreadDeg
-	/// 都是字面量，应绑成 <see cref="ValueSource.Literal"/> 并保留原值。
-	/// 解析器能力用例在 T153 删除解析器时一并处理。
+	/// 都是字面量，应直接绑成 float 并保留原值。
 	/// </summary>
 	[TestMethod]
-	public void WeaponContract_BindsFlattenedLiteralNumbers()
+	public void WeaponContract_BindsFlattenedNumbersAsFloats()
 	{
 		ContentSet set = BuildRealSet();
 		int slot = set.Index.WeaponSlotOf("pistol_101");
@@ -135,34 +134,25 @@ public sealed class ContentBinderTests
 		WeaponContract pistol = set.Index.GetWeapon(slot);
 
 		Assert.AreEqual("pistol_101", pistol.DefId, "武器 DefId 应与表里 Id 一致。");
-		Assert.AreEqual(ValueSource.Literal, pistol.Damage[0].Source, "T147 扁平化后 BaseDamage 应为字面量。");
-		Assert.AreEqual(10f, pistol.Damage[0].A, "BaseDamage 字面量 10 应保留原值。");
-		Assert.AreEqual(ValueSource.Literal, pistol.FireDelay[0].Source, "T147 扁平化后 FireInterval 应为字面量。");
-		Assert.AreEqual(0.12f, pistol.FireDelay[0].A, "FireInterval 字面量 0.12 应保留原值。");
-		// T147 数据扁平化后真表无规则值表达式；解析器能力用例在 T153 删除解析器时一并处理。
-		Assert.AreEqual(ValueSource.Literal, pistol.SpreadDegrees[0].Source, "T147 扁平化后 SpreadDeg 应为字面量。");
-		Assert.AreEqual(2f, pistol.SpreadDegrees[0].A, "SpreadDeg 字面量 2 应保留原值。");
+		Assert.AreEqual(10f, pistol.Damage, "BaseDamage 字面量 10 应保留原值。");
+		Assert.AreEqual(0.12f, pistol.FireDelay, "FireInterval 字面量 0.12 应保留原值。");
+		Assert.AreEqual(2f, pistol.SpreadDegrees, "SpreadDeg 字面量 2 应保留原值。");
 
 		// 冲锋枪的 BaseDamage 是裸字面量 6。
 		WeaponContract smg = set.Index.GetWeapon(set.Index.WeaponSlotOf("smg_102"));
-		Assert.AreEqual(ValueSource.Literal, smg.Damage[0].Source, "smg_102 的 BaseDamage '6' 应绑成字面量。");
-		Assert.AreEqual(6f, smg.Damage[0].A, "BaseDamage 字面量应保留原值。");
+		Assert.AreEqual(6f, smg.Damage, "smg_102 的 BaseDamage '6' 应保留原值。");
 	}
 
 	/// <summary>
-	/// T147 数据扁平化后 <c>orb_501.BaseDamage</c> 是字面量 0（原 <c>flags:tag.split</c> 生产恒 0），
-	/// 应绑成 <see cref="ValueSource.Literal"/> 并保留 0。
-	/// 解析器能力用例在 T153 删除解析器时一并处理。
+	/// T147 数据扁平化后 <c>orb_501.BaseDamage</c> 是字面量 0（原 <c>flags:tag.split</c> 生产恒 0）。
 	/// </summary>
 	[TestMethod]
-	public void WeaponContract_BindsFlattenedOrbDamageAsLiteral()
+	public void WeaponContract_BindsFlattenedOrbDamageAsZero()
 	{
 		ContentSet set = BuildRealSet();
 		WeaponContract orb = set.Index.GetWeapon(set.Index.WeaponSlotOf("orb_501"));
-		ValueRef damage = orb.Damage[0];
 
-		Assert.AreEqual(ValueSource.Literal, damage.Source, "T147 扁平化后 orb_501 伤害应为字面量。");
-		Assert.AreEqual(0f, damage.A, "扁平化后的字面量 0 应保留原值。");
+		Assert.AreEqual(0f, orb.Damage, "扁平化后的字面量 0 应保留原值。");
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -275,8 +265,8 @@ public sealed class ContentBinderTests
 		ContentSet before = ContentBinder.BuildFrom(tags, objects, ReadTable(reader, "Weapons"), projectiles, packs, packages: null);
 		ContentSet after = ContentBinder.BuildFrom(tags, objects, edited, projectiles, packs, packages: null);
 
-		float damageBefore = before.Index.GetWeapon(before.Index.WeaponSlotOf("smg_102")).Damage[0].A;
-		float damageAfter = after.Index.GetWeapon(after.Index.WeaponSlotOf("smg_102")).Damage[0].A;
+		float damageBefore = before.Index.GetWeapon(before.Index.WeaponSlotOf("smg_102")).Damage;
+		float damageAfter = after.Index.GetWeapon(after.Index.WeaponSlotOf("smg_102")).Damage;
 
 		Assert.AreEqual(6f, damageBefore, "改表前 smg_102 的 BaseDamage 应为 6。");
 		Assert.AreEqual(42f, damageAfter, "改表后 smg_102 的 BaseDamage 应为 42（绑定器必须读表而不是读常量）。");

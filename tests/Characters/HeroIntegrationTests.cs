@@ -569,10 +569,10 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.AreEqual(row.CombatWeaponId, contract!.DefId,
 				"查到的契约必须正是 Weapons.CombatWeaponId 指向的那一行（关联没有走样）");
 
-			Assert.IsGreaterThan(0f, contract.Damage.Count, $"'{variantId}' 的武器契约必须配了伤害规则");
-			Assert.IsGreaterThan(0, contract.Speed.Count, $"'{variantId}' 的武器契约必须配了弹速规则");
-			Assert.IsGreaterThan(0, contract.Range.Count, $"'{variantId}' 的武器契约必须配了射程规则");
-			Assert.IsGreaterThan(0, contract.FireDelay.Count, $"'{variantId}' 的武器契约必须配了射击间隔规则");
+			Assert.IsGreaterThan(0f, contract.Damage, $"'{variantId}' 的武器契约必须配了伤害规则");
+			Assert.IsGreaterThan(0f, contract.Speed, $"'{variantId}' 的武器契约必须配了弹速规则");
+			Assert.IsGreaterThan(0f, contract.Range, $"'{variantId}' 的武器契约必须配了射程规则");
+			Assert.IsGreaterThan(0f, contract.FireDelay, $"'{variantId}' 的武器契约必须配了射击间隔规则");
 		}
 
 		[TestMethod]
@@ -988,16 +988,9 @@ namespace BiuBiuOrigin.Tests.Characters
 				? found
 				: throw new AssertFailedException($"'{heroVariant.Id}' 的武器行 '{heroWeapon.Id}' 必须能查到 combat 契约");
 
-			var valueCtx = new Game.Core.Content.ValueContext(
-				new ForgeValueWorld(Game.Data.Content.CombatContentTable.Build().Index, registry: null!,
-					chainDepth: 0, chainCount: 0, viableCount: 1,
-					random: new Game.Core.Randomness.DeterministicRandom(0)),
-				default,
-				new Game.Core.Randomness.DeterministicRandom(0));
-
-			float contractSpeed = Game.Core.Content.ValueResolver.Resolve(contract.Speed, in valueCtx);
-			float contractRange = Game.Core.Content.ValueResolver.Resolve(contract.Range, in valueCtx);
-			float contractDamage = Game.Core.Content.ValueResolver.Resolve(contract.Damage, in valueCtx);
+			float contractSpeed = contract.Speed;
+			float contractRange = contract.Range;
+			float contractDamage = contract.Damage;
 
 			// ① 弹速/射程必须同时来自**同一份契约** —— 用比值而非绝对值（避开暴击浮点等差异）。
 			Assert.AreEqual(contractRange / contractSpeed,

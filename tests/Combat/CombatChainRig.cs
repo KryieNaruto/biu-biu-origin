@@ -434,13 +434,12 @@ public static class CombatChainReadings
 		CharacterSkillSpec? row = content.SkillRowOf(definition.SkillLoadoutId, PrimarySlotNumber);
 		Assert.IsNotNull(row, $"角色 '{definitionId}' 的技能包 '{definition.SkillLoadoutId}' 必须配左键行");
 
-		var ctx = new ValueContext();
 		return new WeaponReading(
-			ValueResolver.Resolve(contract!.Damage, in ctx),
-			ValueResolver.Resolve(contract.Speed, in ctx),
-			ValueResolver.Resolve(contract.Range, in ctx),
-			ValueResolver.Resolve(contract.HitRadius, in ctx),
-			(int)ValueResolver.Resolve(contract.Pierce, in ctx),
+			contract!.Damage,
+			contract.Speed,
+			contract.Range,
+			contract.HitRadius,
+			(int)contract.Pierce,
 			weapon.ShotCooldown,
 			row?.CooldownSeconds ?? 0f,
 			row is null || string.IsNullOrEmpty(row.Value.ProjectileId),
