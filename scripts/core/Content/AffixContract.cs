@@ -71,8 +71,8 @@ public readonly struct AffixContract
 	/// <summary>Spawn* 的目标物件槽位（ContentIndex.NoneSlot = 无）。</summary>
 	public readonly int TargetObjectSlot;
 
-	/// <summary>Heal / Knockback 的数值规则；Spawn* 未使用。</summary>
-	public readonly ValueRef Value;
+	/// <summary>Heal / Knockback 的数值；Spawn* 未使用。规则值层已在 T162 删除，这里直接是 float。</summary>
+	public readonly float Value;
 
 	/// <summary>冷却秒数（0 = 每次都触发）。</summary>
 	public readonly float CooldownSeconds;
@@ -98,7 +98,7 @@ public readonly struct AffixContract
 		AffixTrigger trigger,
 		AffixAction actionKind,
 		int targetObjectSlot,
-		in ValueRef value,
+		float value,
 		float cooldownSeconds,
 		int maxTriggers,
 		int priority,

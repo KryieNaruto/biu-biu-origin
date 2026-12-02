@@ -19,20 +19,17 @@ public sealed class AffixActionExecutor
 	private readonly ContentIndex _index;
 	private readonly ContentSpawner _spawner;
 	private readonly ObjectBitMatrix? _objectTags;
-	private readonly IActorStatReader? _statReader;
 
 	public AffixActionExecutor(
 		World world,
 		ContentIndex index,
 		ContentSpawner spawner,
-		ObjectBitMatrix? objectTags,
-		IActorStatReader? statReader = null)
+		ObjectBitMatrix? objectTags)
 	{
 		_world = world ?? throw new ArgumentNullException(nameof(world));
 		_index = index ?? throw new ArgumentNullException(nameof(index));
 		_spawner = spawner ?? throw new ArgumentNullException(nameof(spawner));
 		_objectTags = objectTags;
-		_statReader = statReader;
 	}
 
 	/// <summary>
@@ -140,7 +137,7 @@ public sealed class AffixActionExecutor
 					MissingHealTargetCount++;
 					return false;
 				}
-				float amount = ResolveValue(in affix, chainDepth, source);
+				float amount = affix.Value;
 				if (amount <= 0f)
 				{
 					return false;
@@ -157,7 +154,7 @@ public sealed class AffixActionExecutor
 					MissingKnockbackTargetCount++;
 					return false;
 				}
-				float amount = ResolveValue(in affix, chainDepth, source);
+				float amount = affix.Value;
 				if (amount <= 0f)
 				{
 					return false;
@@ -194,23 +191,4 @@ public sealed class AffixActionExecutor
 		}
 	}
 
-	private float ResolveValue(in AffixContract affix, int chainDepth, Entity source)
-	{
-		// stat: 必须从开火者数值包读真实值。没有注入读取后端 = 不能静默成 0（红线 15），当场炸。
-		if (affix.Value.Source == ValueSource.Stat)
-		{
-			if (_statReader is null)
-			{
-				throw new GameEcsException(
-					"词条 Value 使用了 stat:...，但 AffixActionExecutor 没有注入 IActorStatReader；"
-					+ "请由宿主注入开火者数值读取后端（CharacterSession 已注入），不要静默按 0 处理。");
-			}
-			float statValue = _statReader.Read(source, affix.Value.StatValue, 0f);
-			return statValue * (affix.Value.A == 0f ? 1f : affix.Value.A);
-		}
-
-		var world = new ForgeValueWorld(_index, registry: null!, chainDepth, 0, 1, _spawner.Random);
-		var ctx = new ValueContext(world, default, _spawner.Random);
-		return ValueResolver.Resolve(in affix.Value, in ctx);
 	}
-}

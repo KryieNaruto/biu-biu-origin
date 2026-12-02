@@ -128,9 +128,9 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 			ref ActorIntent intent = ref intents[i];
 
 			// 三段时序的时长全部来自契约（代码里不出现任何节奏常量）。
-			float windup = WeaponValues.ResolveWindupTime(_index, contract, in weapon);
-			float active = WeaponValues.ResolveActiveTime(_index, contract, in weapon);
-			float recovery = WeaponValues.ResolveRecoveryTime(_index, contract, in weapon);
+			float windup = contract.WindupTime;
+			float active = contract.ActiveTime;
+			float recovery = contract.RecoveryTime;
 
 			// —— 先推进已有时序，再考虑起手 ——
 			// 顺序理由：若在起手当帧先推进，会把本帧 dt 从刚写入的 PhaseRemaining 里吃掉，
@@ -177,8 +177,8 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 			bool pressed = (intent.PressedMask & fireBit) != 0;
 			bool held = (intent.HeldMask & fireBit) != 0;
 
-			float fireInterval = WeaponValues.ResolveFireInterval(_index, contract, in weapon);
-			float chargeTime = WeaponValues.ResolveChargeTime(_index, contract, in weapon);
+			float fireInterval = contract.FireDelay;
+			float chargeTime = contract.ChargeTime;
 			bool isCharging = weapon.ChargeElapsed > 0f;
 			int ammo = weapon.AmmoMax == WeaponState.AmmoUnlimited ? -1 : weapon.AmmoCurrent;
 

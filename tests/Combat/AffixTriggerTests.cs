@@ -47,7 +47,7 @@ public sealed class AffixTriggerTests
 	{
 		using var world = new World(chunkCapacity: 64);
 		CombatContentTable content = CombatContentTable.Build();
-		var spawner = new ContentSpawner(world, content.Index, Random);
+		var spawner = new ContentSpawner(world, content.Index);
 		var expires = new ProjectileExpireBuffer();
 		var pipeline = new SystemPipeline(world);
 		pipeline.Add(new LifespanSystem(), 0);
@@ -88,7 +88,7 @@ public sealed class AffixTriggerTests
 	{
 		using var world = new World(chunkCapacity: 64);
 		CombatContentTable content = CombatContentTable.Build();
-		var spawner = new ContentSpawner(world, content.Index, Random);
+		var spawner = new ContentSpawner(world, content.Index);
 		var expires = new ProjectileExpireBuffer();
 		var pipeline = new SystemPipeline(world);
 		pipeline.Add(new LifespanSystem(), 0);
@@ -130,7 +130,7 @@ public sealed class AffixTriggerTests
 	{
 		using var world = new World(chunkCapacity: 64);
 		CombatContentTable content = CombatContentTable.Build();
-		var spawner = new ContentSpawner(world, content.Index, Random);
+		var spawner = new ContentSpawner(world, content.Index);
 		var hits = new HitBuffer();
 		var expires = new ProjectileExpireBuffer();
 		var pipeline = new SystemPipeline(world);
@@ -174,7 +174,7 @@ public sealed class AffixTriggerTests
 	{
 		using var world = new World(chunkCapacity: 64);
 		CombatContentTable content = CombatContentTable.Build();
-		var spawner = new ContentSpawner(world, content.Index, Random);
+		var spawner = new ContentSpawner(world, content.Index);
 		var hits = new HitBuffer();
 		var expires = new ProjectileExpireBuffer();
 		var pipeline = new SystemPipeline(world);
@@ -251,7 +251,7 @@ public sealed class AffixTriggerTests
 	{
 		using var world = new World(chunkCapacity: 64);
 		CombatContentTable content = CombatContentTable.Build();
-		var spawner = new ContentSpawner(world, content.Index, Random);
+		var spawner = new ContentSpawner(world, content.Index);
 		var expires = new ProjectileExpireBuffer();
 		var pipeline = new SystemPipeline(world);
 		pipeline.Add(new LifespanSystem(), 0);
@@ -291,14 +291,14 @@ public sealed class AffixTriggerTests
 	}
 
 	// ─────────────────────────────────────────────────────────────
-	// ⑦ stat: 必须走真实数值后端；没有后端时显式抛，不许静默 0
+	// ⑦ Heal 的数值直接来自 AffixContract.Value（规则值层已在 T162 删除）
 	// ─────────────────────────────────────────────────────────────
 	[TestMethod]
-	public void StatValue_UsesInjectedStatReader_AndThrowsWithoutBackend()
+	public void LiteralValue_HealsShooterDirectly()
 	{
 		using var world = new World(chunkCapacity: 64);
 		var index = new ContentIndex { Name = "affix-stat-test" };
-		var spawner = new ContentSpawner(world, index, Random);
+		var spawner = new ContentSpawner(world, index);
 		Entity caster = world.Create(
 			new Transform3 { Position = Vector3.Zero, Rotation = Quaternion.Identity, Scale = Vector3.One },
 			new Health { Current = 10f, Max = 100f });
@@ -310,7 +310,7 @@ public sealed class AffixTriggerTests
 			trigger: AffixTrigger.OnHit,
 			actionKind: AffixAction.Heal,
 			targetObjectSlot: ContentIndex.NoneSlot,
-			value: ValueRef.OfStat(StatId.Strength),
+			value: 7f,
 			cooldownSeconds: 0f,
 			maxTriggers: -1,
 			priority: 0,
@@ -318,26 +318,13 @@ public sealed class AffixTriggerTests
 			conditionMask1: 0,
 			hasConditions: false);
 
-		var withBackend = new AffixActionExecutor(
-			world, index, spawner, objectTags: null, statReader: new SevenStatReader());
-		Assert.IsTrue(withBackend.Execute(
+		var executor = new AffixActionExecutor(world, index, spawner, objectTags: null);
+		Assert.IsTrue(executor.Execute(
 			in affix, Entity.None, caster, Entity.None, Vector3.Zero, Vector3.UnitZ, TeamId.Player,
 			0, int.MaxValue, DamageType.Kinetic, Entity.None, out _),
-			"注入数值后端后 Heal 必须成功");
+			"Value 直接是 float，Heal 必须成功");
 		Assert.AreEqual(17f, world.Get<Health>(caster).Current, 1e-4f,
-			"stat:Strength 必须读到后端返回的 7（10 + 7 = 17），不能静默成 0");
-
-		var noBackend = new AffixActionExecutor(world, index, spawner, objectTags: null);
-		Assert.ThrowsExactly<GameEcsException>(() => noBackend.Execute(
-			in affix, Entity.None, caster, Entity.None, Vector3.Zero, Vector3.UnitZ, TeamId.Player,
-			0, int.MaxValue, DamageType.Kinetic, Entity.None, out _),
-			"没有数值后端时 stat: 必须显式抛中文异常，而不是静默按 0 处理");
-	}
-
-	private sealed class SevenStatReader : IActorStatReader
-	{
-		public float Read(Entity entity, StatId stat, float fallback) => 7f;
-		public bool HasStats(Entity entity) => true;
+			"value=7 必须给开火者 +7 HP（10 + 7 = 17）");
 	}
 
 	// ─────────────────────────────────────────────────────────────

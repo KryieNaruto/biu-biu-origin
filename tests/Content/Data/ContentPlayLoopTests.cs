@@ -319,7 +319,7 @@ public sealed class ContentPlayLoopTests
 	{
 		var world = new World(chunkCapacity: 64);
 		var registry = new ContentRegistry(set.Index);
-		var spawner = new ContentSpawner(world, set.Index, Random);
+		var spawner = new ContentSpawner(world, set.Index);
 		var factory = new EcsObjectFactory(spawner, set.Index, registry, Random);
 
 		// 声明一个主武器槽位并绑到表里的第一把武器：工厂需要一个"默认武器"才能处理

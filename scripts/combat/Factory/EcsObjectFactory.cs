@@ -255,7 +255,7 @@ public sealed class EcsObjectFactory : IObjectFactory
 			trigger: AffixTrigger.OnExpire,
 			actionKind: action,
 			targetObjectSlot: targetSlot,
-			value: ValueRef.Literal(0f),
+			value: 0f,
 			cooldownSeconds: 0f,
 			maxTriggers: 1,
 			priority: 0,

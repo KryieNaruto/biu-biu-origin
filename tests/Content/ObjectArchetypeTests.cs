@@ -134,13 +134,8 @@ namespace BiuBiuOrigin.Tests.Content
 			Assert.IsFalse(matrix.Has(rowBullet, Rules.TagOf("ice")));
 			Assert.IsFalse(matrix.Has(rowWeapon, Rules.TagOf("inherit_weapon")), "武器行没勾继承位");
 
-			// 同一条 Flag 规则换一个 tag 就能表达完全不同的玩法，不需要新代码。
-			var world = new FakeValueWorld { TagCountValue = matrix.TagCount };
-			world.SetFlags((byte)Rules.TagOf("fire"), matrix.Mask(rowBullet, Rules.TagOf("fire")));
-			var ctx = new ValueContext(world, new StatPackageIds("living_bullet_base"), new FakeRandom(0f));
-
-			Assert.AreEqual(1f, ctx.Resolve(ValueRef.Flag(ValueSource.Flags, (byte)Rules.TagOf("fire"))),
-				"位矩阵勾了就求出 1：规则端只认 tag id");
+			// 位矩阵本身只认 tag id：同一位在另一行勾上就是完全不同的玩法，不需要新代码。
+			Assert.IsTrue(matrix.Has(rowWeapon, Rules.TagOf("fire")), "同一 tag id 可在多行同时命中");
 		}
 
 		[TestMethod]

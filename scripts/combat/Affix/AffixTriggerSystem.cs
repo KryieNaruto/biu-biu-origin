@@ -42,13 +42,12 @@ public sealed class AffixTriggerSystem : SystemBase
 		ObjectBitMatrix objectTags,
 		HitBuffer hits,
 		ProjectileExpireBuffer expires,
-		ContentSpawner spawner,
-		IActorStatReader? statReader = null)
+		ContentSpawner spawner)
 	{
 		_index = index ?? throw new ArgumentNullException(nameof(index));
 		_hits = hits ?? throw new ArgumentNullException(nameof(hits));
 		_expires = expires ?? throw new ArgumentNullException(nameof(expires));
-		_executor = new AffixActionExecutor(WorldOrThrow(spawner), index, spawner, objectTags, statReader);
+		_executor = new AffixActionExecutor(WorldOrThrow(spawner), index, spawner, objectTags);
 	}
 
 	/// <summary>spawner 必须已绑定世界（ContentSpawner 构造时已注入）。</summary>

@@ -96,15 +96,13 @@ namespace BiuBiuOrigin.Tests.Content
 		}
 
 		[TestMethod]
-		public void WeaponStats_AreReferencableFromWeaponStatRules()
+		public void WeaponStats_UseDedicatedMembersNotBaseDamage()
 		{
-			// 「子弹具有武器属性」在代码层的样子：投射物 Def 的规则直接引用武器身上的 StatId。
-			var rule = Game.Core.Content.ValueRef.OfWeaponStat(StatId.WeaponDamage, percent: false, a: 1f);
-			Assert.AreEqual(StatId.WeaponDamage, rule.StatValue, "规则携带的属性必须就是武器数值本身");
-			Assert.IsTrue(rule.IsStatRef);
-
-			var percentRule = Game.Core.Content.ValueRef.OfWeaponStat(StatId.WeaponFireRate, percent: true);
-			Assert.AreEqual(1, percentRule.Percent, "百分比规则落在倍率段");
+			// 规则值层已在 T162 删除；仍要钉住的是「武器数值有独立成员」——
+			// 若复用 StatId.Damage，存盘与 Excel 映射会把"角色伤害"和"武器伤害"静默合并成同一个号。
+			Assert.AreNotEqual((int)StatId.Damage, (int)StatId.WeaponDamage);
+			Assert.IsTrue(StatId.WeaponDamage.IsAppendZone());
+			Assert.IsTrue(StatId.WeaponFireRate.IsAppendZone());
 		}
 
 		private static IEnumerable<StatId> AllNewStats()

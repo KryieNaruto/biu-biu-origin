@@ -35,34 +35,21 @@ public sealed class ContentSpawner
 	private readonly ContentIndex _index;
 	private readonly CapabilityAssembler _assembler;
 
-	/// <summary>随机源：词条规则值（stat:/rand）求值仍需它；T152 的契约数值已扁平化。</summary>
-	private readonly IRandomProvider _random;
-
 	/// <summary>构造。</summary>
 	/// <param name="world">目标世界。</param>
 	/// <param name="index">内容表（契约与物件原型）。</param>
-	/// <param name="random">随机源（词条规则值求值用）。</param>
-	/// <param name="statQuery">按数值包取属性的后端。T152 起规则层已扁平化，本类不再读它；保留形参仅为调用方签名兼容（T153 收口时连同 <see cref="ForgeValueWorld"/> 一并删除）。</param>
-	public ContentSpawner(World world, ContentIndex index, IRandomProvider random, ForgeValueWorld.StatQuery? statQuery = null)
+	public ContentSpawner(World world, ContentIndex index)
 	{
 		_world = world ?? throw new System.ArgumentNullException(nameof(world));
 		_index = index ?? throw new System.ArgumentNullException(nameof(index));
-		if (random is null)
-		{
-			throw new System.ArgumentNullException(nameof(random));
-		}
-		_random = random;
 		_assembler = new CapabilityAssembler(world);
 	}
 
 	/// <summary>内容表。</summary>
 	public ContentIndex Index => _index;
 
-	/// <summary>目标世界（词条执行器需要按实体读写组件）。</summary>
+	/// <summary>目标世界（词条执行器/触发系统从这里取）。</summary>
 	public World World => _world;
-
-	/// <summary>随机源（词条规则值求值用）。</summary>
-	public IRandomProvider Random => _random;
 
 	/// <summary>能力装配器（审计/诊断/用例从这里读）。</summary>
 	public CapabilityAssembler Assembler => _assembler;
@@ -110,7 +97,7 @@ public sealed class ContentSpawner
 		// 是谁打的（SpawnTrace.Source）；sourceWeapon 是"子弹继承武器属性"要用的武器实体，两者不同。
 		init.Source = source;
 
-		// 运动学：发射瞬间定一次（rand: 类规则若每步重算，弹道会逐帧漂移）。
+		// 运动学：发射瞬间定一次（若每步重算，弹道会逐帧漂移）。
 		init.Motion = new ProjectileMotion
 		{
 			Mode = contract.Motion,

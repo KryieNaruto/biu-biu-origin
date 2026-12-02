@@ -10,9 +10,9 @@
 Sheets（Sheet 名 = 表名，见 docs/architecture/ARCHITECTURE.md §4.3）:
   Tags        位矩阵的列定义 = 「属性/标签字典」（TagId / TagIndex / Category / Group / BitMask）
   Objects     唯一的「物体原型」表：人物 / 怪物 / 武器 / 子弹都在这里（这就是「同源」）
-  Weapons     武器契约：怎么发射、发射什么、命中干什么（数值 = 规则值，可引用 stat / wstat / flags…）
+  Weapons     武器契约：怎么发射、发射什么、命中干什么（时序/伤害等数值均为 float 列）
   Effects     命中特效契约：存活时长 / 顿帧 / 震屏强度（被 Weapons.ImpactEffect 按行引用）
-  Projectiles 子弹契约：怎么飞、打到什么、死去变成什么（数值同样是规则值）
+  Projectiles 子弹契约：怎么飞、打到什么、死去变成什么（数值同样为 float 列）
   StatPacks   补齐 Objects 引用到的武器/子弹数值包（与 characters.xlsx 的 StatPacks 同构同列）
   _Meta       SchemaVersion / Owner / Source / Updated
 
@@ -22,7 +22,7 @@ Sheets（Sheet 名 = 表名，见 docs/architecture/ARCHITECTURE.md §4.3）:
     因此「谁引用谁」是**任意有向图**，不允许回环（校验器会查），但环以外的组合随便拼。
   · Weapons.ProjectileRef / Projectiles.OnHit* 指向的是 **Objects.Id**（不是 Weapons.Id / 自己的 Id），
     因为运行时拿到的永远是物体原型；Weapons/Projectiles 两张表只是「契约叠加」。
-  · 规则值列（见 README「规则值语法」）是字符串，统一由 validate_content_xlsx.py 真解析。
+  · Weapons/Projectiles 的数值列已扁平化为 float（T152）；规则值语法与其求值环境已在 T153 删除。
   · VisualPacks.AnimClips 是「**规范动画状态 → 模型里的动画片段名**」的映射，写 `state=clip`、
     逗号分隔，合法状态键只有 idle/walk/run/attack/hurt/dead。空 = 按状态同名匹配。
     片段名**允许只写骨骼前缀之后的尾巴**（如 `Idle`、`Idle_Atta`）：运行期与构建期都按
@@ -107,13 +107,10 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("ProjectileSpeed", "float", "弹速", "米/秒"),
         ("Range", "float", "射程", "米"),
         ("SpreadDeg", "float", "散布角", "度"),
-        ("Count", "float", "单次发射数", "数字"),
         ("Pierce", "float", "穿透", "数字"),
         ("Bounce", "float", "弹跳", "数字"),
         ("Knockback", "float", "击退", "数字"),
-        ("Recoil", "float", "后坐力", "数字"),
         ("HitRadius", "float", "命中半径", "米"),
-        ("Lifetime", "float", "存活时长", "秒"),
         ("ChargeTime", "float", "蓄力时长", "秒，0 = 不蓄力"),
         ("WindupTime", "float", "前摇时长", "秒，0 = 瞬发"),
         ("ActiveTime", "float", "判定窗口", "秒，近战必须 > 0"),
@@ -436,55 +433,55 @@ VISUAL_PACKS: list[list] = [
 ]
 
 # 每行：Id, ObjectId, Trigger, Delivery, Aim, FireInterval, BaseDamage, ProjectileSpeed, Range,
-#       SpreadDeg, Count, Pierce, Bounce, Knockback, Recoil, HitRadius, Lifetime, ChargeTime, WindupTime, ActiveTime, RecoveryTime,
+#       SpreadDeg, Pierce, Bounce, Knockback, HitRadius, ChargeTime, WindupTime, ActiveTime, RecoveryTime,
 #       ProjectileRef, ActorRef, EffectRef, DamageType, TeamLayer, InheritWeaponStats,
 #       ChainDepthLimit, ChainShrink, Recipe, Note, ImpactEffect
 WEAPONS: list[list] = [
     ["pistol_101", "pistol_101", "Semi", "Projectile", "AimPoint",
      "0.12", "10",
      "25", "18",
-     "2", "1", "0", "0", "2", "1", "0.05", "2.0", "0", "0.02", "0", "0.05",
+     "2", "0", "0", "2", "0.05", "0", "0.02", "0", "0.05",
      "bullet_101", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", 2, 0.85,
      "tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|tag.pistol",
      "玩家左键：点射（全部数值走武器数值包，改表即改手感）", "fx_impact_light"],
     ["smg_102", "smg_102", "Auto", "Projectile", "RandomSpread",
-     "0.06", "6", "22", "16", "3", "1", "2", "0", "0.5", "1", "0.5", "0.04", "1.2", "0.015", "0", "0.03",
+     "0.06", "6", "22", "16", "3", "2", "0", "0.5", "0.5", "1.2", "0.015", "0", "0.03",
      "bullet_102", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", 2, 0.80,
      "tag.rifle|tag.rifle|tag.kinetic|tag.split|tag.pierce|tag.kinetic|tag.bounce|tag.rifle",
      "冲锋枪：扫射 + 穿透 2", "fx_impact_light"],
     ["bow_201", "bow_201", "Charge", "Projectile", "AimLock",
-     "1.0", "18", "30", "20", "0", "1", "0", "0", "5", "1", "0", "0.07", "3.0", "0.20", "0", "0.30",
+     "1.0", "18", "30", "20", "0", "0", "0", "5", "0", "3.0", "0.20", "0", "0.30",
      "bullet_201", "", "", "Kinetic", "Enemy", "FALSE", 3, 0.75,
      "tag.bow|tag.bow|tag.homing|tag.chain|tag.homing|tag.bow|tag.pierce|tag.homing",
      "弓：蓄力 + 追踪，子弹继承弓的数值", "fx_impact_light"],
     ["club_401", "club_401", "Semi", "Melee", "Forward",
-     "1.6", "24", "0", "2.4", "10", "1", "0", "0", "8", "2", "1.2", "0.25", "0", "0.35", "0.15", "0.45",
+     "1.6", "24", "0", "2.4", "10", "0", "0", "8", "1.2", "0", "0.35", "0.15", "0.45",
      "", "", "fx_hit_spark", "Kinetic", "Enemy", "FALSE", 1, 1.0,
      "", "食人魔大棒：近战挥击（不发射子弹，Recipe 空 = 不进熔炉）", "fx_impact_heavy"],
     ["orb_501", "orb_501", "Semi", "SpawnActor", "AimPoint",
      "2.2", "0",  # T147 保留现状：flags:tag.split 生产恒 0（见 BOARD T147 备注）
-     "12", "22", "0", "1", "0", "0", "0", "0", "0.8", "8.0", "0", "0.30", "0", "0.40",
+     "12", "22", "0", "0", "0", "0", "0.8", "0", "0.30", "0", "0.40",
      "", "slime_401", "", "Energy", "Enemy", "FALSE", 2, 0.9,
      "tag.energy|tag.energy|tag.summon|tag.split|tag.summon|tag.energy|tag.summon|tag.energy",
      "法球：伤害 = 是否带 tag.split（位矩阵 → 数值），投送方式 = 直接生成怪物", ""],
     ["revolver_103", "revolver_103", "Semi", "Projectile", "AimPoint",
      "0.55", "22",
      "32", "22",
-     "1", "1", "0", "0", "3", "2", "0.06", "2.4", "0", "0.05", "0", "0.15",
+     "1", "0", "0", "3", "0.06", "0", "0.05", "0", "0.15",
      "bullet_103", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", 2, 0.85,
      "tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|tag.pistol",
      "左轮：同簇 weapon_gun 的稀有变体（权重 0.6）", "fx_impact_heavy"],
     ["rifle_202", "rifle_202", "Auto", "Projectile", "RandomSpread",
      "0.14", "12",
      "28", "24",
-     "2", "1", "0", "0", "1", "1", "0.05", "2.0", "0", "0.03", "0", "0.05",
+     "2", "0", "0", "1", "0.05", "0", "0.03", "0", "0.05",
      "bullet_102", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", 2, 0.85,
      "tag.rifle|tag.rifle|tag.kinetic|tag.pierce|tag.kinetic|tag.rifle|tag.kinetic|tag.rifle",
      "突击步枪：同簇 weapon_rifle 的常见变体（权重 2.5）", "fx_impact_light"],
     ["sniper_203", "sniper_203", "Charge", "Projectile", "AimLock",
      "1.4", "40",
      "45", "40",
-     "0", "1", "3", "0", "4", "3", "0.06", "2.6", "1.2", "0.20", "0", "0.30",
+     "0", "3", "0", "4", "0.06", "1.2", "0.20", "0", "0.30",
      "bullet_103", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", 2, 0.85,
      "tag.rifle|tag.rifle|tag.kinetic|tag.pierce|tag.kinetic|tag.rifle|tag.kinetic|tag.rifle",
      "狙击枪：同簇 weapon_rifle 的稀有变体（权重 0.5）", "fx_impact_heavy"],

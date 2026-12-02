@@ -20,7 +20,7 @@ namespace Game.Data.Content;
 /// <item>行里保留 <see cref="RowNumber"/>（Excel 真实行号）：任何解析错误都能直接报回单元格。</item>
 /// </list>
 /// <para>
-/// 单元格一律是字符串：类型解释（float / bool / enum / 规则值）属于绑定器，不属于读表器 ——
+/// 单元格一律是字符串：类型解释（float / bool / enum）属于绑定器，不属于读表器 ——
 /// 「读」与「解释」的边界清晰，换 csv / json 也不用改 <see cref="ContentBinder"/>。
 /// </para>
 /// </summary>
@@ -221,8 +221,8 @@ public sealed class ContentSet
 /// 静静写进 Def，表现为"这把枪打不出子弹"这种零报错的线上 bug。宁可装配期抛 <see cref="ContentException"/>。
 /// </para>
 /// <para>
-/// <b>热路径纪律</b>：装配期允许字符串解析与分配；产出的 Def 里所有数值都是 <see cref="ValueRef"/>
-/// （定长值类型）、所有交叉引用都是 int 槽位 / 哈希，运行期读取只剩数组下标与一次 switch。
+/// <b>热路径纪律</b>：装配期允许字符串解析与分配；产出的 Def 里所有数值都是 <c>float</c>、
+/// 所有交叉引用都是 int 槽位 / 哈希，运行期读取只剩数组下标与一次 switch。
 /// </para>
 /// </summary>
 public sealed class ContentBinder
@@ -273,7 +273,7 @@ public sealed class ContentBinder
 	private static readonly string[] WeaponColumns =
 	{
 		"Id", "ObjectId", "Trigger", "Delivery", "Aim", "FireInterval", "BaseDamage", "ProjectileSpeed", "Range",
-		"SpreadDeg", "Count", "Pierce", "Bounce", "Knockback", "Recoil", "HitRadius", "Lifetime", "ChargeTime",
+		"SpreadDeg", "Pierce", "Bounce", "Knockback", "HitRadius", "ChargeTime",
 		"ProjectileRef", "ActorRef", "EffectRef", "DamageType", "TeamLayer", "InheritWeaponStats",
 		"ChainDepthLimit", "ChainShrink", "Recipe",
 	};
@@ -1103,10 +1103,8 @@ public sealed class ContentBinder
 			targetSlot = ObjectSlotOf(row, "Target");
 		}
 
-		string valueText = row.Get("Value").Trim();
-		ValueRef value = valueText.Length == 0
-			? ValueRef.Literal(0f)
-			: ValueRefParser.Parse(valueText, _rules, row.WhereOf("Value"));
+		// 规则值层已在 T162 删除：Value 直接是 float。空单元格容忍为 0，非法文本报中文错误（与 ParseFloatCellOr 一致）。
+		float value = ParseFloatCellOr(row, "Value", 0f);
 
 		float cooldown = ParseFloatCellOr(row, "CooldownSeconds", 0f);
 		if (cooldown < 0f)
@@ -1153,7 +1151,7 @@ public sealed class ContentBinder
 			trigger: trigger,
 			actionKind: action,
 			targetObjectSlot: targetSlot,
-			value: in value,
+			value: value,
 			cooldownSeconds: cooldown,
 			maxTriggers: maxTriggers,
 			priority: priority,
@@ -1273,7 +1271,7 @@ public sealed class ContentBinder
 				trigger: AffixTrigger.OnExpire,
 				actionKind: action,
 				targetObjectSlot: targetSlot,
-				value: ValueRef.Literal(0f),
+				value: 0f,
 				cooldownSeconds: 0f,
 				maxTriggers: 1,
 				priority: 0,
@@ -1831,22 +1829,6 @@ public sealed class ContentBinder
 	{
 		string text = row.Get(column).Trim();
 		return text.Length == 0 ? fallback : ParseEnumCell<TEnum>(row, column);
-	}
-
-	/// <summary>
-	/// 读一格规则值。空单元格 = 空 <see cref="ValueSet"/>（求出 0），不报错：
-	/// 物件表里大量列本来就留空（如特效物件的 StatPacks），把"留空"判成错误会让装配无法进行。
-	/// 但**武器 / 子弹的数值列**留空会被校验器挡下，所以这里不必重复报。
-	/// </summary>
-	private ValueSet Rule(ContentRow row, string column)
-	{
-		string text = row.Get(column).Trim();
-		if (text.Length == 0)
-		{
-			return ValueSet.Empty;
-		}
-		ValueRef value = ValueRefParser.Parse(text, _rules, row.WhereOf(column));
-		return ValueSet.From(value);
 	}
 
 	private StatPackageIds ParseStatPacksColumn(ContentRow row)

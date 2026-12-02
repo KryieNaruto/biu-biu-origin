@@ -34,8 +34,6 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 		/// <summary>特效物件的视觉槽位。</summary>
 		private const int EffectVisualSlot = 9;
 
-		private static readonly FakeRandom Random = new FakeRandom(0.5f);
-
 		/// <summary>
 		/// 一份最小内容表：一颗子弹 + 一个怪物 + 一个特效，每个都**显式带视觉槽位**。
 		/// <para>刻意不带武器：本组用例只关心「造出来有没有视觉」，与开火链路无关。</para>
@@ -86,7 +84,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 		{
 			ContentIndex index = BuildIndex();
 			var world = new World(chunkCapacity: 64);
-			var spawner = new ContentSpawner(world, index, Random);
+			var spawner = new ContentSpawner(world, index);
 			return (world, index, spawner);
 		}
 
@@ -164,7 +162,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 					radius: 0.1f)));
 
 			var world = new World(chunkCapacity: 64);
-			var spawner = new ContentSpawner(world, index, Random);
+			var spawner = new ContentSpawner(world, index);
 
 			Assert.IsTrue(spawner.TrySpawnActor(
 				index.ObjectSlotOf("monster_blank"), NVector3.Zero, TeamId.Enemy, out Entity monster));
