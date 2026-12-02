@@ -5,7 +5,8 @@
 xlsx 由本脚本生成、由策划直接改（改完重跑 gen_content_json.py）。
 
 Sheets:
-  Affixes     词条：一条 = (StatId, Value)，即「某项属性 +N / +N%」
+  Affixes     统一词条：ModifyStat 被动属性增量 或 行为动作（触发事件+条件+动作）
+  AffixLinks  行为词条 → 宿主
   Relics      局内遗物：一行 = 一个遗物，引用若干词条
   LevelUps    局内升级奖励：一行 = 一个候选，引用若干词条 + 权重
   Equipments  局外装备：一行 = 一件装备，绑定一把武器 + 若干词条
@@ -30,7 +31,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 ROOT = Path(__file__).resolve().parents[2] / "data" / "excel"
 OUT = ROOT / "progression.xlsx"
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -40,10 +41,25 @@ TYPE_FILL = PatternFill("solid", fgColor="F2F2F2")
 # 所以「列定义」只有这一份，生成器与校验器不会漂移。
 COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     "Affixes": [
-        ("AffixId", "string", "词条id", "小写下划线，全局唯一；被 Relics/LevelUps/Equipments.Affixes 引用"),
+        ("AffixId", "string", "词条id", "小写下划线，全局唯一；被 Relics/LevelUps/Equipments.Affixes 与 AffixLinks.AffixId 引用"),
         ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
-        ("StatId", "enum:StatId", "属性id", "必须存在于 StatId 枚举；一条词条只改一项属性"),
-        ("Value", "float", "值", "倍率型（Mul 结尾）按比例，其余按绝对值；必须有限"),
+        ("ActionKind", "enum:AffixAction", "动作类型", "ModifyStat=被动属性增量（走数值折叠）；SpawnActor/SpawnProjectile/Heal/Knockback=事件行为（走触发系统）。同一行只能属于一类"),
+        ("Trigger", "enum:AffixTrigger", "触发事件", "ModifyStat 必须是 Passive；行为动作必须是 OnHit/OnExpire"),
+        ("StatId", "enum:StatId", "属性id", "仅 ActionKind=ModifyStat 必填；其余留空"),
+        ("Value", "规则值", "值", "ModifyStat 必须是字面量数值；Heal/Knockback 允许字面量/stat:/wstat:"),
+        ("Target", "string", "目标物件", "Spawn* 必填，指向 combat.xlsx/Objects.Id；其余留空"),
+        ("ConditionTags", "string", "条件标签", "逗号分隔 TagId，空=无条件；ModifyStat 留空"),
+        ("CooldownSeconds", "float", "冷却秒", ">=0；0=每次都触发；ModifyStat 写 0"),
+        ("MaxTriggers", "int", "最大触发次数", ">=-1；-1=无限；ModifyStat 写 -1"),
+        ("Priority", "int", "优先级", "同一事件按此排序；默认 0"),
+        ("Note", "string", "备注", "人读说明"),
+    ],
+    # 行为词条挂在哪个宿主上（被动 ModifyStat 词条不挂宿主，由 Relics/LevelUps/Equipments 引用）
+    "AffixLinks": [
+        ("OwnerKind", "enum:AffixOwnerKind", "宿主类型", "Projectile / Weapon"),
+        ("OwnerId", "string", "宿主id", "Projectile→combat.xlsx/Projectiles.Id；Weapon→combat.xlsx/Weapons.Id"),
+        ("Slot", "int", "槽位", "0..3，同一 owner 内唯一；每个 owner 最多 4 条"),
+        ("AffixId", "string", "词条id", "指向 Affixes.AffixId；必须是行为类词条（不能挂 ModifyStat）"),
         ("Note", "string", "备注", "人读说明"),
     ],
     "Relics": [
@@ -103,8 +119,22 @@ def main(out: "Path | None" = None) -> int:
         "Affixes",
         COLUMNS["Affixes"],
         [
-            ["affix_belief", "affix.belief", "DamageMul", 0.2, "信念：伤害 +20%"],
-            ["affix_belief_ii", "affix.belief_ii", "DamageMul", 0.5, "信念 II：伤害 +50%"],
+            ["affix_belief", "affix.belief", "ModifyStat", "Passive", "DamageMul", 0.2, "", "", 0, -1, 0, "信念：伤害 +20%（被动折叠）"],
+            ["affix_belief_ii", "affix.belief_ii", "ModifyStat", "Passive", "DamageMul", 0.5, "", "", 0, -1, 0, "信念 II：伤害 +50%（被动折叠）"],
+            ["affix_expire_spawn_slime", "", "SpawnActor", "OnExpire", "", 0, "slime_401", "", 0, 1, 0, "追踪箭寿终时孵化一只史莱姆（A/B 种子）"],
+            ["affix_hit_heal_5", "", "Heal", "OnHit", "", 5, "", "", 0, -1, 0, "命中后给开火者回 5 点血"],
+            ["affix_hit_knock_3", "", "Knockback", "OnHit", "", 3, "", "", 0, -1, 0, "命中后给目标水平冲量 3"],
+        ],
+    )
+
+    sheet(
+        wb,
+        "AffixLinks",
+        COLUMNS["AffixLinks"],
+        [
+            ["Projectile", "proj_bullet_501", 0, "affix_hit_heal_5", "能量弹命中回复开火者 5 点血"],
+            ["Projectile", "proj_bullet_501", 1, "affix_hit_knock_3", "能量弹命中推开目标"],
+            ["Projectile", "proj_bullet_501", 2, "affix_expire_spawn_slime", "能量弹寿终孵化史莱姆"],
         ],
     )
 

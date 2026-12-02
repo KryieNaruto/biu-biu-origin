@@ -25,9 +25,11 @@
 4. 只追加/修改自己任务的行与小节，不整理别人的（减少合并冲突）。
 5. 表格里只写短字段；验收标准 / 来源 / 备注一律写在「任务详情」小节里。
 
-## 进行中（0）
+## 进行中（1）
 
-_（空）_
+| ID | 标题 | 依赖 | 会话 |
+|---|---|---|---|
+| T153 | 统一词条模型：progression.Affixes 一张表 + 两种动作 | T130,T144 | preset-unified-affix-t153 / Claude |
 
 ## 待人验（9）
 
@@ -43,7 +45,7 @@ _（空）_
 | T145 | 运行期：词条折叠 + DamageMul 接线 | T144 | preset-affix-fold-t145 / Claude |
 | T128 | 文档 + 发布 + 人验：群潮流程 | T127 | horde-flow-t128 / Claude |
 
-## 待开工（17）
+## 待开工（16）
 
 | ID | 标题 | 依赖 | 会话 |
 |---|---|---|---|
@@ -54,7 +56,6 @@ _（空）_
 | T55 | 命中缓冲跨固定步重放 + HUD 护甲公式分叉 | — | — |
 | T56 | 无读取方数据列 / 死代码清理（或接线） | combat-prereq（先落地 ImpactEffect） | — |
 | T86 | （可选）连续移动混合：AnimationTree BlendSpace1D | T85 | — |
-| T130 | 词条内核：Affixes/AffixLinks 表 + 触发缓冲 + 4 动作 | T129 | — |
 | T133 | 词条动作扩展：弹射/爆炸/中毒/击飞 | T130 | — |
 | T134 | 技能独立表 Skills + 技能页 | T129,T130 | — |
 | T135 | 新增实体（模板克隆） | T132,T134 | — |
@@ -154,11 +155,6 @@ _（空）_
 - **备注**：ARCHITECTURE v129 §61 已写（含探针实测）；build 0/0、test 821/821、守卫 errors=0；`--horde-probe` 5 检查点全 ok=True；待人验「打开 HordeSim2D 看绿/红点与曲线增长」
 - **验收**：① `ARCHITECTURE.md` 就地新增群潮章节（三条曲线语义 / 离屏环带 / 视图门控 / 2D 缩略图底座）+ 变更日志一行 + 刷新时间戳；② `./tools/publish_and_build.sh` 末行 `[publish] ok commit=… windows=… build=ok`；③ 人验：打开 HordeSim2D，绿点被红点群从屏幕外涌入包围，红点随时间变大变红，HUD 数值按曲线上升
 
-### T130 · 词条内核：Affixes/AffixLinks 表 + 触发缓冲 + 4 动作
-- **依赖**：T129
-- **来源**：用户「子弹消失：弹出史莱姆；子弹碰撞：弹射/爆炸/回血」；rules/06 Affix 规格
-- **验收**：① 新 `Affixes`（事件/条件/动作/参数/冷却/次数/优先级）与 `AffixLinks`（OwnerKind/OwnerId/Slot/AffixId）两张表，进生成物与运行期索引；② 新 `TriggerBuffer`（Hit/Expire/Kill）+ `AffixTriggerSystem`，动作首批：SpawnActor/SpawnProjectile/Heal/Knockback；③ 现有 `OnExpire*` 列在加载期编译成词条，运行期只保留一条执行路径；④ headless：子弹消失→史莱姆、命中回血两条 A/B；单测/守卫绿
-
 ### T133 · 词条动作扩展：弹射/爆炸/中毒/击飞
 - **依赖**：T130
 - **来源**：用户「弹射；爆炸；中毒；击飞」
@@ -207,3 +203,8 @@ _（空）_
 - **来源**：T141 探针发现（`RegisterProjectileStyles` 曾因此注册全落空、子弹模型为 0）
 - **验收**：① `WeaponContract/ProjectileContract/ObjectDefId` 的字段注释与实际语义一致，或统一成同一种口径；② 审计 `ContentSpawner` / `ContentRegistry` 里对 weapon/projectile 调用 `ObjectSlotOfHash(contract.ObjectDefId)` 的路径，用探针或单测证明内容工厂路径能解析到 Objects；③ 若确认是潜伏缺陷，修成与 EffectContract 同一口径并补回归用例
 - **备注**：当前技能路径已用 `DefId` 绕开；本条专清字段语义与内容工厂路径
+
+### T153 · 统一词条模型：progression.Affixes 一张表 + 两种动作
+- **依赖**：T130,T144 · **会话**：preset-unified-affix-t153 / Claude
+- **来源**：用户裁定「统一成一个词条模型」（T130 的事件词条与 T143–T147 的属性词条是同一概念的两套并行契约）；CONTENT_LAYERS
+- **验收**：① `progression.xlsx/Affixes` 扩为统一表（AffixId/DisplayKey/ActionKind/Trigger/StatId/Value/Target/ConditionTags/CooldownSeconds/MaxTriggers/Priority/Note），`AffixLinks` 一并迁入；② `ActionKind=ModifyStat` 走 T145 数值折叠，`SpawnActor/SpawnProjectile/Heal/Knockback` 走 T130 触发系统，两类消费者各自过滤；③ `combat.xlsx` 删除两张旧表，生成器/绑定器/编辑器同步；④ 校验器拒绝「Relics/LevelUps/Equipments/AffixLinks 引用行为词条」与「行为字段缺闭合」；⑤ 新增用例覆盖两类词条共存与交叉引用被拒；build 0/0、test 全绿、守卫 errors=0、校验 > 9880 项、`gen_content_json.py --check` exit 0

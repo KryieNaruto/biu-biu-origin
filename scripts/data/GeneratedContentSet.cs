@@ -62,6 +62,7 @@ public static class GeneratedContentSchema
 		{
 			{ "characters", 6 },
 			{ "combat", 2 },
+			{ "progression", 2 },
 		};
 }
 
@@ -226,7 +227,7 @@ public sealed class GeneratedContentSheet
 public sealed class GeneratedContentSet
 {
 	/// <summary>文件名主干 → 期望表结构版本（见 <see cref="GeneratedContentSchema"/>）。</summary>
-	private static readonly string[] KnownDocuments = { "characters", "combat" };
+	private static readonly string[] KnownDocuments = { "characters", "combat", "progression" };
 
 	private readonly Dictionary<string, Dictionary<string, GeneratedContentSheet>> _documents;
 
@@ -256,7 +257,7 @@ public sealed class GeneratedContentSet
 		{
 			throw new ContentLoadException(string.Concat(
 				"生成物「", documentName, "」没有加载。已加载：", DescribeDocuments(),
-				"。期望的文件名主干：characters / combat。"));
+				"。期望的文件名主干：characters / combat / progression。"));
 		}
 		return new List<string>(sheets.Keys).AsReadOnly();
 	}
@@ -308,7 +309,8 @@ public sealed class GeneratedContentSet
 	}
 
 	/// <summary>
-	/// **加载入口**：读 <paramref name="directory"/> 下的 <c>characters.json</c> / <c>combat.json</c>。
+	/// **加载入口**：读 <paramref name="directory"/> 下的 <c>characters.json</c> / <c>combat.json</c> /
+	/// <c>progression.json</c>。
 	/// <para>
 	/// 失败语义（ARCHITECTURE §4.10 的 D4~D6）：
 	/// <list type="bullet">

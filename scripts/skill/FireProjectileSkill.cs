@@ -152,6 +152,13 @@ public sealed class FireProjectileSkill : ISkill
 			return SkillCastResult.Fail(SkillCastFailure.TargetInvalid);
 		}
 
+		// 这颗子弹在内容表里的真实契约：写在 ContentSlot 上，词条/到期派生才能找到它。
+		// 注意不能用技能行的 ProjectileId 字符串（那是表现层旧 id），契约的唯一真源是 WeaponContract.Projectile。
+		int projectileContractSlot = _content!.Index.ProjectileSlotOf(contract.Projectile);
+		int projectileObjectSlot = projectileContractSlot >= 0
+			? _content.Index.ObjectSlotOf(contract.Projectile)
+			: Game.Combat.ContentSlot.NoSlot;
+
 		// ★ T64（Q 切武器）：近战判定改看**契约的 Delivery**，不再看技能行的 ProjectileId 是否为空。
 		//   切到大锤这类近战武器时，技能行仍是同一份数据，靠字符串猜"是不是近战"会猜错。
 		if (contract.Delivery == WeaponDelivery.Melee)
@@ -238,7 +245,7 @@ public sealed class FireProjectileSkill : ISkill
 		{
 			Vector3 shotDirection = ApplySpread(direction, spread, random);
 			SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, shotDirection, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius, contract.DamageType,
-				effectSlot, hitStopMs, shakeIntensity);
+				effectSlot, hitStopMs, shakeIntensity, projectileContractSlot, projectileObjectSlot);
 		}
 
 		LastCastSpawned = true;
@@ -366,7 +373,9 @@ public sealed class FireProjectileSkill : ISkill
 		DamageType damageType,
 		int effectSlot,
 		float hitStopMs,
-		float shakeIntensity)
+		float shakeIntensity,
+		int projectileContractSlot,
+		int projectileObjectSlot)
 	{
 		Quaternion rotation = MoveAimSystem.LookTowards(direction);
 		var at = new SpawnPoint(origin, rotation);
@@ -454,14 +463,13 @@ public sealed class FireProjectileSkill : ISkill
 		world.Commands.Set(entity, hurtbox);
 		world.Commands.Set(entity, team);
 
-		// ★ 显式标记「无内容契约」：技能路径只消费武器契约的数值，寿终不派生任何东西。
-		//   不写这一行时 ContentSlot 默认全 0，会被 ProjectileMotionSystem 当成合法槽位 0，
-		//   每发子弹寿终都额外派生一枚追踪箭（红线 15：默认值不能兼作合法取值）。
+		// 技能发射的子弹也记录它对应的内容契约：词条（OnHit/OnExpire）与到期派生都靠它查表。
+		// 查不到契约时显式写 NoSlot（不能留默认 0：0 是合法槽位，红线 15）。
 		world.Commands.Set(entity, new ContentSlot
 		{
-			ObjectSlot = ContentSlot.NoSlot,
-			ContractSlot = ContentSlot.NoSlot,
-			ContractKind = Capability.None,
+			ObjectSlot = projectileObjectSlot,
+			ContractSlot = projectileContractSlot,
+			ContractKind = projectileContractSlot >= 0 ? Capability.ProjectileMotion : Capability.None,
 		});
 
 		// 可见性：技能直接造的子弹不经过内容工厂，必须自己带上 View + ViewAppearance。

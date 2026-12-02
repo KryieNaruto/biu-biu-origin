@@ -68,10 +68,7 @@ public sealed class ProjectileMotionKindTests
 		index.RegisterObject(new ObjectArchetype("proj_under_test", ObjectCapability.Projectile, projectileContract: contract));
 
 		var world = new World(chunkCapacity: 64);
-		var registry = new ContentRegistry(index);
-		var spawner = new ContentSpawner(world, index, Random);
-		var factory = new EcsObjectFactory(spawner, index, registry, Random);
-		var advance = new ProjectileMotionSystem(index, factory);
+		var advance = new ProjectileMotionSystem(index, new ProjectileExpireBuffer());
 
 		var pipeline = new SystemPipeline(world);
 		pipeline.Add(advance, 0);

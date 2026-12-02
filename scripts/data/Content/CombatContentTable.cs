@@ -14,6 +14,10 @@ namespace Game.Data.Content;
 /// 也不持有任何内置副本 —— 数据只有一条链：xlsx → 生成物 → 本类。
 /// </para>
 /// <para>
+/// 例外：词条（<c>Affixes</c> / <c>AffixLinks</c>）来自 <c>progression</c> 生成物（<c>progression.xlsx</c>），
+/// 其余表（Tags / Objects / Weapons / Projectiles / Effects）来自 combat。
+/// </para>
+/// <para>
 /// <b>行号是生成物行序</b>：生成器按整行字典序排序后落盘，因此 <see cref="ContentRow.RowNumber"/>
 /// 与 Excel 物理行号不对应。绑定器报错里的「第 N 行」只能用于定位生成物，真实单元格定位由
 /// 编辑器 / 校验器负责（<c>validate_content_xlsx.py</c> 会直接报 Excel 行号）。
@@ -33,6 +37,9 @@ public sealed class CombatContentTable
 {
 	/// <summary>combat 生成物文件名主干（<c>combat.json</c>），也是 <c>RequireSheet</c> 的文档名。</summary>
 	private const string DocumentName = "combat";
+
+	/// <summary>progression 生成物文件名主干：词条表已统一迁到这里。</summary>
+	private const string ProgressionDocumentName = "progression";
 
 	private readonly ContentSet _set;
 
@@ -75,6 +82,16 @@ public sealed class CombatContentTable
 				Index.RegisterEffect(effect);
 			}
 		}
+
+		// 词条也必须复制进运行期索引：CombatContentTable.Index 是新对象，不是 set.Index 的别名。
+		for (int i = 0; i < set.Index.AffixCount; i++)
+		{
+			AffixContract? affix = set.Index.GetAffix(i);
+			if (affix is not null)
+			{
+				Index.RegisterAffix(set.Index.AffixIdOf(i), affix.Value);
+			}
+		}
 	}
 
 	/// <summary>运行期内容索引（物件 / 武器 / 子弹 / 命中特效四张编址表，热路径只做数组下标）。</summary>
@@ -108,7 +125,9 @@ public sealed class CombatContentTable
 			Table(generated.RequireSheet(DocumentName, "Objects")),
 			Table(generated.RequireSheet(DocumentName, "Weapons")),
 			Table(generated.RequireSheet(DocumentName, "Projectiles")),
-			effects: Table(generated.RequireSheet(DocumentName, "Effects")));
+			effects: Table(generated.RequireSheet(DocumentName, "Effects")),
+			affixes: Table(generated.RequireSheet(ProgressionDocumentName, "Affixes")),
+			affixLinks: Table(generated.RequireSheet(ProgressionDocumentName, "AffixLinks")));
 		return new CombatContentTable(set);
 	}
 

@@ -36,6 +36,7 @@ public sealed class EcsObjectFactory : IObjectFactory
 	private readonly ContentRegistry _registry;
 	private readonly ContentSpawner _spawner;
 	private readonly IRandomProvider _random;
+	private readonly AffixActionExecutor _affixExecutor;
 
 	private int _castCount;
 	private int _rejectCount;
@@ -51,6 +52,7 @@ public sealed class EcsObjectFactory : IObjectFactory
 		_index = index ?? throw new System.ArgumentNullException(nameof(index));
 		_registry = registry ?? throw new System.ArgumentNullException(nameof(registry));
 		_random = random ?? throw new System.ArgumentNullException(nameof(random));
+		_affixExecutor = new AffixActionExecutor(spawner.World, index, spawner, objectTags: null);
 	}
 
 	/// <inheritdoc />
@@ -131,19 +133,11 @@ public sealed class EcsObjectFactory : IObjectFactory
 	}
 
 	/// <summary>
-	/// 子弹到期时按契约派生下一段（<see cref="ProjectileDeath.SpawnProjectile"/> / <see cref="ProjectileDeath.SpawnActor"/>）。
+	/// 子弹到期时按契约派生下一段（OnExpire 词条）。
 	/// <para><b>为什么这个方法属于工厂而不是弹道系统</b>：弹道系统只该回答"到期了"，
 	/// "到期后变成什么"是内容问题；把它留在工厂里，弹道系统就不需要知道子弹能变成怪物。</para>
+	/// <para>动作执行委托给 <see cref="AffixActionExecutor"/>，与 <see cref="AffixTriggerSystem"/> 共用同一段实现。</para>
 	/// </summary>
-	/// <param name="deathContract">到期子弹的契约。</param>
-	/// <param name="position">到期位置。</param>
-	/// <param name="direction">到期时的飞行方向。</param>
-	/// <param name="team">阵营。</param>
-	/// <param name="state">到期子弹的运动学（取链深）。</param>
-	/// <param name="source">原始发射者（派生出的产物记得是谁打的）。</param>
-	/// <param name="sourceWeapon">链上的武器实体（可空）。</param>
-	/// <param name="damageType">链上一段的伤害类型（派生子弹继承它：子弹分裂不会把能量弹变成物理弹）。</param>
-	/// <param name="produced">派生出的实体。</param>
 	public bool TrySpawnDeath(
 		ProjectileContract deathContract,
 		in NVector3 position,
@@ -156,87 +150,119 @@ public sealed class EcsObjectFactory : IObjectFactory
 		out Entity produced)
 	{
 		produced = Entity.None;
-		switch (deathContract.OnExpire)
+		if (deathContract is null)
 		{
-			case ProjectileDeath.SpawnProjectile:
-			{
-				// 链深到顶就停：防止"子弹分裂子弹"无限递归（数据里 maxChainDepth 是唯一的刹车）。
-				if (state.ChainDepth >= deathContract.MaxChainDepth)
-				{
-					_rejectCount++;
-					return false;
-				}
-				int slot = _index.ProjectileSlotOf(deathContract.OnExpireProjectile);
-				bool ok = _spawner.TrySpawnProjectile(
-					slot, in position, in direction, team, source, sourceWeapon,
-					state.ChainDepth + 1, DamageScaleOf(null), damageType, out produced);
-				if (ok)
-				{
-					_castCount++;
-				}
-				else
-				{
-					_rejectCount++;
-				}
-				return ok;
-			}
+			_rejectCount++;
+			return false;
+		}
 
-			case ProjectileDeath.SpawnActor:
+		bool any = false;
+
+		// 正式路径：绑定期已经把 legacy 列编译成词条槽位，这里只走词条执行器。
+		for (int i = 0; i < AffixContract.MaxSlotsPerOwner; i++)
+		{
+			int affixSlot = deathContract.AffixSlot(i);
+			if (affixSlot < 0)
 			{
-				if (state.ChainDepth >= deathContract.MaxChainDepth)
+				continue;
+			}
+			AffixContract? found = _index.GetAffix(affixSlot);
+			if (found is null || found.Value.Trigger != AffixTrigger.OnExpire)
+			{
+				continue;
+			}
+			AffixContract affix = found.Value;
+			if (ExecuteDeathAffix(in affix, deathContract, in position, in direction, team, in state, source, sourceWeapon, damageType, out Entity one))
+			{
+				if (!any)
 				{
-					_rejectCount++;
-					return false;
+					produced = one;
 				}
-				int slot = _index.ObjectSlotOf(deathContract.OnExpireActor);
-				bool ok = _spawner.TrySpawnActor(slot, in position, team, out produced);
-				if (ok)
-				{
-					_castCount++;
-				}
-				else
-				{
-					_rejectCount++;
-				}
-				return ok;
-			}
-
-			case ProjectileDeath.SpawnEffect:
-			{
-				// 特效表本轮未接（特效物件没有独立的表，需要与渲染层协商一个 effect 表）。
-				// 显式拒绝并计数，**不静默吞掉**（规则5 §3.4-D）。
-				_rejectCount++;
-				return false;
-			}
-
-			case ProjectileDeath.Explode:
-			{
-				// 范围爆炸结算属于"命中/范围判定"系统（本轮明确不做，见 ARCH §26.9）。
-				// 这里显式拒绝并计数，而不是让它落进一个什么都做的 default。
-				_rejectCount++;
-				return false;
-			}
-
-			case ProjectileDeath.Inherit:
-			{
-				// 「继承发射者的消亡行为」需要链上的来源武器契约（SourceWeapon → WeaponContract → Projectile），
-				// 而本条路径只拿到子弹契约本身。显式拒绝，不猜。
-				_rejectCount++;
-				return false;
-			}
-
-			default:
-			{
-				// ★ 规则5 §3.4-D / 红线 14：**不许**用 `default: return false;` 把"未实现"伪装成
-				// "业务上不该发生"。`ProjectileDeath` 每加一个成员，这里就多一个必须面对的选择：
-				// 实现它，或显式拒绝并计数。静默落进 default 会让"数据里配了到期行为、运行期什么都没发生"
-				// 变成一件查不出原因的事 —— 这正是本仓库反复踩到的那类静默失效。
-				throw new GameEcsException(string.Concat(
-					"ProjectileDeath.", deathContract.OnExpire.ToString(),
-					" 尚未在 EcsObjectFactory.TrySpawnDeath 里实现分支。",
-					"请实现它，或在 switch 里显式拒绝并计数 —— 不要让它落进 default。"));
+				any = true;
 			}
 		}
+
+		if (any)
+		{
+			_castCount++;
+			return true;
+		}
+
+		// 兼容路径：手搓契约（单测）没有绑定期槽位，按 legacy 列临时合成一条等价词条，
+		// 仍然走同一个执行器 —— 不复制第二套派生逻辑。
+		if (deathContract.AffixCount == 0)
+		{
+			if (TrySynthesizeLegacy(in deathContract, out AffixContract legacy)
+				&& ExecuteDeathAffix(in legacy, deathContract, in position, in direction, team, in state, source, sourceWeapon, damageType, out produced))
+			{
+				_castCount++;
+				return true;
+			}
+		}
+
+		_rejectCount++;
+		produced = Entity.None;
+		return false;
+	}
+
+	private bool ExecuteDeathAffix(
+		in AffixContract affix,
+		ProjectileContract deathContract,
+		in NVector3 position,
+		in NVector3 direction,
+		TeamId team,
+		in ProjectileMotion state,
+		Entity source,
+		Entity sourceWeapon,
+		DamageType damageType,
+		out Entity produced) =>
+		_affixExecutor.Execute(in affix, Entity.None, source, sourceWeapon, in position, in direction, team,
+			state.ChainDepth, deathContract.MaxChainDepth, damageType, Entity.None, out produced);
+
+	private bool TrySynthesizeLegacy(in ProjectileContract deathContract, out AffixContract affix)
+	{
+		affix = default;
+		AffixAction action;
+		ContentRef target;
+		if (deathContract.OnExpire == ProjectileDeath.SpawnProjectile)
+		{
+			action = AffixAction.SpawnProjectile;
+			target = deathContract.OnExpireProjectile;
+		}
+		else if (deathContract.OnExpire == ProjectileDeath.SpawnActor)
+		{
+			action = AffixAction.SpawnActor;
+			target = deathContract.OnExpireActor;
+		}
+		else
+		{
+			return false;
+		}
+
+		if (target.IsEmpty)
+		{
+			return false;
+		}
+		int targetSlot = _index.ObjectSlotOf(in target);
+		if (targetSlot < 0)
+		{
+			return false;
+		}
+
+		affix = new AffixContract(
+			id: 0,
+			defHash: 0,
+			trigger: AffixTrigger.OnExpire,
+			actionKind: action,
+			targetObjectSlot: targetSlot,
+			value: ValueRef.Literal(0f),
+			cooldownSeconds: 0f,
+			maxTriggers: 1,
+			priority: 0,
+			conditionMask0: 0,
+			conditionMask1: 0,
+			hasConditions: false);
+		return true;
 	}
 
 	/// <summary>寄存器（熔炉派生的槽位写回方）。</summary>

@@ -569,10 +569,10 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 		public void ProjectileMotion_IntegratesPosition_AndCountsExpiry()
 		{
 			var index = BuildIndex();
-			var (world, _, _, factory) = BuildRig(index);
+			var (world, _, _, _) = BuildRig(index);
 
 			int bulletSlot = index.ProjectileSlotOf("bullet_pistol");
-			var projector = new ProjectileMotionSystem(index, factory);
+			var projector = new ProjectileMotionSystem(index, new ProjectileExpireBuffer());
 			var pipeline = new SystemPipeline(world);
 			pipeline.Add(new LifespanSystem(), 0);
 			pipeline.Add(projector, 1);

@@ -99,6 +99,9 @@ public sealed class CharacterSession : IDisposable
 	/// <summary>子弹推进（仅在注入了 combat 内容源时注册；见 Install 的 ⑤）。</summary>
 	private ProjectileMotionSystem? _projectileMotion;
 
+	private ProjectileExpireBuffer? _projectileExpires;
+	private AffixTriggerSystem? _affixTrigger;
+
 	/// <summary>武器触发门控（把 Trigger/FireDelay/ChargeTime 兑现成开火授权；仅在注入 combat 内容源时注册）。</summary>
 	private WeaponTriggerSystem? _weaponTrigger;
 
@@ -791,15 +794,25 @@ public sealed class CharacterSession : IDisposable
 			//   没有内容源就不注册，并**显式告警** —— 绝不静默少一个系统（那正是本轮缺陷的形状）。
 			if (_combatContent is not null)
 			{
-				ContentRegistry registry = new ContentRegistry(_combatContent.Index);
 				// 战斗内容求值用的随机源：与会话同一个（同 seed 同结果，R9）。
 				// 现阶段只有"契约里的 rand: 规则值"会用到它；用确定性源而不是 system random。
 				IRandomProvider combatRandom = new DeterministicRandom(CombatContentSeed);
 				ContentSpawner spawner = new ContentSpawner(world, _combatContent.Index, combatRandom);
 				_spawner = spawner;
-				EcsObjectFactory factory = new EcsObjectFactory(spawner, _combatContent.Index, registry, combatRandom);
-				_projectileMotion = new ProjectileMotionSystem(_combatContent.Index, factory);
+				_projectileExpires = new ProjectileExpireBuffer();
+				_projectileMotion = new ProjectileMotionSystem(_combatContent.Index, _projectileExpires);
 				pipeline.AddModule(CharacterModules.Fire, _projectileMotion);
+
+				// 词条触发：消费命中缓冲（OnHit）与寿终缓冲（OnExpire）。
+				// 条件标签匹配需要物件 × 标签位矩阵，来自已绑定好的内容集。
+				_affixTrigger = new AffixTriggerSystem(
+					_combatContent.Index,
+					_combatContent.ObjectTags,
+					hits,
+					_projectileExpires,
+					spawner,
+					_statReader);
+				pipeline.AddModule(CharacterModules.Fire, _affixTrigger);
 
 				// 武器触发门控：每帧按 Trigger/FireDelay/ChargeTime 算 FireRequested，
 				// 由 SkillCastSystem 在本帧把它翻译成一次左键施放（射速节奏的真源从测试路径转入正式管线）。

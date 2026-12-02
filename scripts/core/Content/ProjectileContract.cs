@@ -138,7 +138,12 @@ public sealed class ProjectileContract
 		float pierce = 0f,
 		float bounce = 0f,
 		float gravity = 0f,
-		float homingTurn = 0f)
+		float homingTurn = 0f,
+		int affixSlot0 = ContentIndex.NoneSlot,
+		int affixSlot1 = ContentIndex.NoneSlot,
+		int affixSlot2 = ContentIndex.NoneSlot,
+		int affixSlot3 = ContentIndex.NoneSlot,
+		int affixCount = 0)
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
@@ -161,6 +166,12 @@ public sealed class ProjectileContract
 		Bounce = bounce;
 		Gravity = gravity;
 		HomingTurn = homingTurn;
+
+		AffixSlot0 = affixSlot0;
+		AffixSlot1 = affixSlot1;
+		AffixSlot2 = affixSlot2;
+		AffixSlot3 = affixSlot3;
+		AffixCount = affixCount;
 	}
 
 	/// <summary>投射物数字 id（仓库槽位 / 存档用）。</summary>
@@ -222,6 +233,31 @@ public sealed class ProjectileContract
 
 	/// <summary>追踪转速（Homing 运动用，度/秒）。</summary>
 	public float HomingTurn { get; }
+
+	/// <summary>本投射物挂的词条数量（0..4）。</summary>
+	public int AffixCount { get; }
+
+	/// <summary>词条槽位 0（ContentIndex.NoneSlot = 空）。</summary>
+	public int AffixSlot0 { get; }
+
+	/// <summary>词条槽位 1。</summary>
+	public int AffixSlot1 { get; }
+
+	/// <summary>词条槽位 2。</summary>
+	public int AffixSlot2 { get; }
+
+	/// <summary>词条槽位 3。</summary>
+	public int AffixSlot3 { get; }
+
+	/// <summary>按序号取词条槽位；越界返回 <see cref="ContentIndex.NoneSlot"/>。</summary>
+	public int AffixSlot(int index) => index switch
+	{
+		0 => AffixSlot0,
+		1 => AffixSlot1,
+		2 => AffixSlot2,
+		3 => AffixSlot3,
+		_ => ContentIndex.NoneSlot,
+	};
 
 	/// <inheritdoc />
 	public override string ToString() =>
