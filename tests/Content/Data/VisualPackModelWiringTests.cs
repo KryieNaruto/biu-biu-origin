@@ -22,13 +22,15 @@ public sealed class VisualPackModelWiringTests
 	private const string XlsxFileCombat = "combat.xlsx";
 	private const string XlsxFileCharacters = "characters.xlsx";
 
-	/// <summary>combat 侧有模型的 14 个包（6 个 actor + 8 个武器）。</summary>
+	/// <summary>combat 侧有模型的 19 个包（6 个 actor + 8 个武器 + 5 个投射物）。</summary>
 	private static readonly string[] CombatModelIds =
 	{
 		"vp_hero_humanoid", "vp_goblin_humanoid", "vp_npc_merchant", "vp_ogre_turret",
 		"vp_slime_skull", "vp_slime_bomb",
 		"vp_weapon_pistol", "vp_weapon_smg", "vp_weapon_revolver", "vp_weapon_bow",
 		"vp_weapon_rifle", "vp_weapon_sniper", "vp_weapon_club", "vp_weapon_orb",
+		"vp_proj_bullet_small", "vp_proj_bullet_heavy", "vp_proj_arrow",
+		"vp_proj_bomb", "vp_proj_energy",
 	};
 
 	/// <summary>characters 侧引用同一人物模型的 5 个变体包。</summary>
@@ -38,12 +40,10 @@ public sealed class VisualPackModelWiringTests
 		"lit_test_hero_lucky", "lit_test_hero_elemental",
 	};
 
-	/// <summary>combat 侧刻意保持白模的包：vp_none + 5 个投射物。</summary>
+	/// <summary>combat 侧刻意保持白模的包：只剩 vp_none（5 个投射物已接真实模型）。</summary>
 	private static readonly string[] CombatEmptyIds =
 	{
 		"vp_none",
-		"vp_proj_bullet_small", "vp_proj_bullet_heavy", "vp_proj_arrow",
-		"vp_proj_bomb", "vp_proj_energy",
 	};
 
 	/// <summary>仓库根（从测试程序集目录向上找带 <c>BiuBiuOrigin.csproj</c> 的那层）。</summary>
@@ -108,7 +108,7 @@ public sealed class VisualPackModelWiringTests
 	{
 		var problems = new List<string>();
 
-		// ① combat：vp_none 与 5 个投射物包必须仍然没有模型。
+		// ① combat：只有 vp_none 必须保持没有模型（5 个投射物包已接真实模型）。
 		VisualPackSheet combat = VisualPackSheet.Read(XlsxFileCombat);
 		foreach (string id in CombatEmptyIds)
 		{
@@ -147,7 +147,7 @@ public sealed class VisualPackModelWiringTests
 		}
 
 		Assert.AreEqual(0, problems.Count,
-			"白模包必须保持为空，但有 " + problems.Count.ToString(CultureInfo.InvariantCulture) + " 处不符：\n  "
+			"白模包必须保持为空（combat 侧只有 vp_none，characters 侧仅期望集合外），但有 " + problems.Count.ToString(CultureInfo.InvariantCulture) + " 处不符：\n  "
 			+ string.Join("\n  ", problems));
 	}
 
