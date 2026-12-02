@@ -26,6 +26,12 @@ CATEGORIES = [
         "sources": [{"file": "characters", "sheet": name} for name in _CHARACTERS_SHEETS],
     },
     {
+        "id": "scene",
+        "title": "场景",
+        # file 以 json: 前缀标记「不是 xlsx 真表」，coverage() 不计入。
+        "sources": [{"file": "json:tile_catalog", "sheet": "tile_catalog"}],
+    },
+    {
         "id": "monsters",
         "title": "怪物",
         # 含 _Meta 只为「来源表切换」能覆盖 combat 的全部 Sheet，不参与怪物筛选。
@@ -51,12 +57,6 @@ CATEGORIES = [
             {"file": "combat", "sheet": "Effects"},
             {"file": "combat", "sheet": "Objects"},
         ],
-    },
-    {
-        "id": "scene",
-        "title": "场景",
-        # file 以 json: 前缀标记「不是 xlsx 真表」，coverage() 不计入。
-        "sources": [{"file": "json:tile_catalog", "sheet": "tile_catalog"}],
     },
 ]
 
