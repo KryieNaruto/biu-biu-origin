@@ -23,7 +23,7 @@ public interface IContentWorld
 	/// <summary>已注册的物件原型数。</summary>
 	int Count { get; }
 
-	/// <summary>位矩阵列头（tag 名 ↔ tag id）；tag 总数必须与各矩阵的 <see cref="ObjectBitMatrix.TagCount"/> 一致。</summary>
+	/// <summary>标签网格列头（tag 名 ↔ tag id）；tag 总数必须与各网格的 <see cref="ObjectTagGrid.TagCount"/> 一致。</summary>
 	ContentRules Rules { get; }
 
 	/// <summary>按定义 id 的稳定哈希取物件（热路径入口；<see cref="ContentRef.DefId"/> 直接喂进来）。不存在返回 <c>null</c>。</summary>
@@ -43,16 +43,10 @@ public interface IContentWorld
 
 	/// <summary>取物件携带的投射物契约；缺失返回 <c>null</c>。</summary>
 	ProjectileContract? ProjectileOf(in ObjectArchetype archetype);
-
-	/// <summary>
-	/// 枚举同一族（<see cref="ObjectArchetype.ClusterSlot"/>）的全部原型 —— 熔炉「可替换簇」的候选集。
-	/// 无此族时返回空序列（不返回 <c>null</c>，调用方不必写判空）。
-	/// </summary>
-	IReadOnlyList<ObjectArchetype> ClusterOf(int clusterSlot);
 }
 
 /// <summary>
-/// 内容仓库的**只读内存实现**：直接持有一份数组 + 三张字典。
+/// 内容仓库的**只读内存实现**：直接持有一份数组 + 四张字典。
 /// <para>
 /// <b>为什么这个实现放在 Core 里而不是数据层</b>：它只依赖 <see cref="ObjectArchetype"/> 这些纯数据契约，
 /// 0 行引擎代码，也不碰 Excel —— 于是数据层的加载器、测试里的手工内容、以及未来的生成物加载器
@@ -68,7 +62,6 @@ public sealed class ReadOnlyContentWorld : IContentWorld
 	private readonly Dictionary<int, int> _slotByHash = new Dictionary<int, int>();
 	private readonly Dictionary<string, int> _slotById = new Dictionary<string, int>(System.StringComparer.Ordinal);
 	private readonly Dictionary<string, int> _slotByName = new Dictionary<string, int>(System.StringComparer.Ordinal);
-	private readonly Dictionary<int, List<ObjectArchetype>> _clusters = new Dictionary<int, List<ObjectArchetype>>();
 
 	/// <summary>构造一个空仓库（需要先给 tag 列头）。</summary>
 	public ReadOnlyContentWorld(ContentRules rules)
@@ -79,7 +72,7 @@ public sealed class ReadOnlyContentWorld : IContentWorld
 	/// <summary>已注册的物件原型数。</summary>
 	public int Count => _archetypes.Count;
 
-	/// <summary>位矩阵列头。</summary>
+	/// <summary>标签网格列头。</summary>
 	public ContentRules Rules { get; }
 
 	/// <summary>注册一个物件原型，返回它的槽位号（同 id / 同哈希重复注册抛异常：数据错误必须当场炸）。</summary>
@@ -103,15 +96,6 @@ public sealed class ReadOnlyContentWorld : IContentWorld
 		if (archetype.DisplayKey.Length > 0 && !_slotByName.ContainsKey(archetype.DisplayKey))
 		{
 			_slotByName.Add(archetype.DisplayKey, slot);
-		}
-		if (archetype.ClusterSlot != ObjectArchetype.NoCluster)
-		{
-			if (!_clusters.TryGetValue(archetype.ClusterSlot, out List<ObjectArchetype>? members))
-			{
-				members = new List<ObjectArchetype>();
-				_clusters.Add(archetype.ClusterSlot, members);
-			}
-			members.Add(archetype);
 		}
 		return slot;
 	}
@@ -150,10 +134,4 @@ public sealed class ReadOnlyContentWorld : IContentWorld
 	/// <inheritdoc />
 	public ProjectileContract? ProjectileOf(in ObjectArchetype archetype) =>
 		archetype.HasCapability(ObjectCapability.Projectile) ? archetype.ProjectileContract : null;
-
-	/// <inheritdoc />
-	public IReadOnlyList<ObjectArchetype> ClusterOf(int clusterSlot) =>
-		_clusters.TryGetValue(clusterSlot, out List<ObjectArchetype>? members)
-			? (IReadOnlyList<ObjectArchetype>)members
-			: System.Array.Empty<ObjectArchetype>();
 }

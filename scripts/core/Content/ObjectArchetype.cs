@@ -54,7 +54,7 @@ public enum ObjectCapability : ushort
 /// <item>Def 是 Excel 生成物，可能互相引用成环（子弹射出物体、物体再发射子弹）——
 /// 直接持有对象引用会让加载期构造出环并阻断热重载与循环引用检测；</item>
 /// <item>引用必须是可存档、可比较、可进 ECS 组件的（J2：组件只能放 int），所以用 <see cref="DefId"/>；</item>
-/// <item><see cref="Weight"/> 让「熔炉随机挑一个子弹」变成<b>数据</b>：权重是策划在表里填的，
+/// <item><see cref="Weight"/> 让「按权重挑一个子弹」变成<b>数据</b>：权重是策划在表里填的，
 /// 随机选择的实现只需要读它，不需要知道子弹的类别。</item>
 /// </list>
 /// <para>
@@ -74,7 +74,7 @@ public readonly struct ContentRef : IEquatable<ContentRef>
 	/// <summary>目标 Def 的稳定哈希（= <see cref="ObjectArchetype.IdHash"/>）。</summary>
 	public readonly int DefId;
 
-	/// <summary>随机选择权重（熔炉组合时按它抽；≤0 表示「不参与随机，只能被显式指定」）。</summary>
+	/// <summary>随机选择权重（按权重选择时用；≤0 表示「不参与随机，只能被显式指定」）。</summary>
 	public readonly float Weight;
 
 	/// <summary>目标 Def 的字符串主键（仅调试与表校验用；解析走 <see cref="DefId"/>）。</summary>
@@ -168,22 +168,19 @@ public static class ContentHash
 /// <b>为什么人物、怪物、武器、子弹共用同一个类型</b>：
 /// </para>
 /// <list type="bullet">
-/// <item>玩法上它们本来就互相转化：子弹可以带武器属性、武器可以射出怪物、子弹自己也可以是怪物、
-/// 怪物可以被熔炉折成武器。用四个类 + 继承，每多一种转化就要加一组 <c>is/as</c>；</item>
-/// <item>用「同一个结构 + 能力位 + 标签 + 位矩阵」后，任何一种组合都是表的取值，
+/// <item>玩法上它们本来就互相转化：子弹可以带武器属性、武器可以射出怪物、子弹自己也可以是怪物。
+/// 用四个类 + 继承，每多一种转化就要加一组 <c>is/as</c>；</item>
+/// <item>用「同一个结构 + 能力位 + 标签 + 标签网格」后，任何一种组合都是表的取值，
 /// 系统侧只问「你有哪几个位」，于是「新增一种物件」= Excel 一行（规则7）；</item>
 /// <item>数值全部走同一套五层数值包（规则6），所以「怪物被夺舍成玩家」「子弹继承武器伤害」都是换包 / 读包，不是换类型。</item>
 /// </list>
 /// <para>
 /// <b>只放数据</b>（规则：Def 是纯数据契约，不许有行为方法）：这里既没有 <c>Tick</c> 也没有 <c>switch</c>，
-/// 组合逻辑全部体现在字段形状（能力位 / 子引用 / 位矩阵）里，由系统族与规则解释器消费。
+/// 组合逻辑全部体现在字段形状（能力位 / 子引用 / 标签网格）里，由系统族与规则解释器消费。
 /// </para>
 /// </summary>
 public sealed class ObjectArchetype
 {
-	/// <summary>族槽位「无」。用 -1 与各 Registry 的 <c>NoneSlot</c> 保持一致。</summary>
-	public const int NoCluster = -1;
-
 	/// <summary>
 	/// 视觉槽位「未解析」：内容表没填 <c>VisualPack</c> 时用 -1，<b>不能用 0</b>。
 	/// <para>
@@ -199,9 +196,6 @@ public sealed class ObjectArchetype
 	public ObjectArchetype(
 		string id,
 		ObjectCapability capabilities = ObjectCapability.None,
-		int clusterSlot = NoCluster,
-		bool isAuthoritative = true,
-		bool isAdaptive = false,
 		in StatPackageIds stats = default,
 		string renderId = "",
 		float radius = 0f,
@@ -210,12 +204,10 @@ public sealed class ObjectArchetype
 		in ContentRef projectile = default,
 		in ContentRef actor = default,
 		in ContentRef effect = default,
-		int tags = 0,
 		string displayKey = "",
 		int visualSlot = UnresolvedVisualSlot,
 		WeaponContract? weaponContract = null,
 		ProjectileContract? projectileContract = null,
-		ObjectBitMatrix? bitMatrix = null,
 		string hitboxAnchor = "",
 		string visualPackId = "")
 	{
@@ -228,9 +220,6 @@ public sealed class ObjectArchetype
 		IdHash = ContentHash.Fnv1a32(id);
 		DisplayKey = displayKey ?? string.Empty;
 		Capabilities = capabilities;
-		ClusterSlot = clusterSlot;
-		IsAuthoritative = isAuthoritative;
-		IsAdaptive = isAdaptive;
 		Stats = stats;
 		RenderId = renderId ?? string.Empty;
 		Radius = radius;
@@ -239,12 +228,10 @@ public sealed class ObjectArchetype
 		Projectile = projectile;
 		Actor = actor;
 		Effect = effect;
-		Tags = tags;
 		VisualSlot = visualSlot;
 		VisualPackId = visualPackId ?? string.Empty;
 		WeaponContract = weaponContract;
 		ProjectileContract = projectileContract;
-		BitMatrix = bitMatrix;
 		HitboxAnchor = hitboxAnchor ?? string.Empty;
 	}
 
@@ -260,25 +247,7 @@ public sealed class ObjectArchetype
 	/// <summary>能力位：这个 Def 能扮演哪些角色（可同时是武器 + 发射器 + 子弹）。</summary>
 	public ObjectCapability Capabilities { get; }
 
-	/// <summary>
-	/// 族 / 可替换簇：同一簇的原型可以被熔炉互换（"把手枪换成步枪"= 同一个簇内换行）。
-	/// <see cref="NoCluster"/> = 不参与互换。
-	/// </summary>
-	public int ClusterSlot { get; }
-
-	/// <summary>
-	/// 是否**权威**物件：权威 = 真实存在、占实体槽、可被存档的物体；
-	/// 非权威 = 由熔炉按配方生成 / 派生出来的物体（例如喷出的弹幕、临时召唤），可以不入存档、可被批量回收。
-	/// </summary>
-	public bool IsAuthoritative { get; }
-
-	/// <summary>
-	/// 是否**自适应模板**：表里缺的字段按同簇 / 默认推导（给策划「只填三列就能试玩」的自由），
-	/// 而不是报数据错误。自适应 = 可以运行，但校验器会把它标成「待补全」。
-	/// </summary>
-	public bool IsAdaptive { get; }
-
-	/// <summary>数值包组合（五层）：人物 / 怪物 / 武器 / 子弹走同一套（规则6）。</summary>
+	/// <summary>数值包组合（两层）：人物 / 怪物 / 武器 / 子弹走同一套（规则6）。</summary>
 	public StatPackageIds Stats { get; }
 
 	/// <summary>
@@ -329,9 +298,6 @@ public sealed class ObjectArchetype
 	/// <summary>子物件引用：它的表现特效（命中 / 销毁 / 拾取）。</summary>
 	public ContentRef Effect { get; }
 
-	/// <summary>标签位集（tag id → bit；tag 名字见 <see cref="ContentRules.TagNames"/>）。代码里不出现任何具体 tag。</summary>
-	public int Tags { get; }
-
 	/// <summary>视图槽位号（表现层选模型用，与 <see cref="RenderId"/> 二选一或并用）。</summary>
 	public int VisualSlot { get; }
 
@@ -340,9 +306,6 @@ public sealed class ObjectArchetype
 
 	/// <summary>投射物契约（<see cref="ObjectCapability.Projectile"/> 位有效时才有意义；否则为 <c>null</c>）。</summary>
 	public ProjectileContract? ProjectileContract { get; }
-
-	/// <summary>该物件自己的位矩阵行（属性 × 标签网格；空 = 没有额外组合规则）。</summary>
-	public ObjectBitMatrix? BitMatrix { get; }
 
 	/// <summary>
 	/// 受击盒锚点（骨骼 / 挂点名，空 = 用物件原点）：命中的是"手里那把枪的枪管"还是"身体"，
@@ -353,22 +316,7 @@ public sealed class ObjectArchetype
 	/// <summary>是否具备某个能力位（系统族只用这一句做筛选，不写 <c>switch(type)</c>）。</summary>
 	public bool HasCapability(ObjectCapability capability) => (Capabilities & capability) == capability;
 
-	/// <summary>是否有某个标签（tag 来自 <see cref="ContentRules.TagOf"/>；越界 tag 恒为 false）。</summary>
-	public bool HasTag(int tag) => tag >= 0 && tag < ContentBitLimits.TagBits && (Tags & (1 << tag)) != 0;
-
 	/// <inheritdoc />
 	public override string ToString() =>
-		string.Concat("Archetype(", Id, ", ", Capabilities.ToString(), ", cluster=", ClusterSlot.ToString(), ")");
-}
-
-/// <summary>
-/// 物件标签位集的**布局常量**（不是游戏数值，也不含任何具体 tag）：
-/// 一个 <see cref="ObjectArchetype.Tags"/> 是 32 位，能表达的标签上限就是 32。
-/// <para>为什么不用 <c>long</c>：位矩阵一行 32 个 tag 已经够一张表的列宽；
-/// 需要更多时应当<b>拆表</b>（按族拆成多张位矩阵），而不是把单个字段撑宽 —— 撑宽会让存档与 C++ 侧布局一起变。</para>
-/// </summary>
-public static class ContentBitLimits
-{
-	/// <summary>物件标签位集的位宽（32）。</summary>
-	public const int TagBits = 32;
+		string.Concat("Archetype(", Id, ", ", Capabilities.ToString(), ")");
 }

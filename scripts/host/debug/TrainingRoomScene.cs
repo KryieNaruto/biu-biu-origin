@@ -789,28 +789,6 @@ public partial class TrainingRoomScene : Node3D
 			content.Loadouts.Register(new SkillLoadout(DummyVariantId));
 		}
 
-		// 训练假人的专属 Equipment 层。**关键：Equipment 是差量层**（Base 才是绝对值，
-		// 其余层按 Delta 相加），所以「写 0」不会关掉基值 —— 必须写成「减去基值」才能真的归零。
-		// 这里：无敌帧取负基值 → 命中不再被无敌帧过滤（否则 10 发/秒的子弹大部分直接穿过去）；
-		// 血量按目标值求差；击退抗性取夹具值 0.75（能看见小幅后退）；闪白保留基值（所以不写这一项，写了反而会把它改掉）。
-		// 受击仍掉血/闪白；这是 debug 夹具参数，不是玩法数值。
-		const string dummyEquipmentPackId = "test_dummy_equipment";
-		if (content.StatPacks.Find(dummyEquipmentPackId) is null)
-		{
-			IReadOnlyStatView heroStats = content.StatPacks.Compose(
-				new StatPackageIds(hero.Variant.BasePackageId, growth: hero.Variant.GrowthPackageId));
-			content.StatPacks.Register(new StatPackageLayer(
-				dummyEquipmentPackId,
-				StatLayer.Equipment,
-				new System.Collections.Generic.KeyValuePair<StatId, float>[]
-				{
-					new(StatId.Hp, DummyMaxHealth - heroStats.Get(StatId.Hp)),
-					new(StatId.HpMax, DummyMaxHealth - heroStats.Get(StatId.HpMax)),
-					new(StatId.HurtInvulnTime, -heroStats.Get(StatId.HurtInvulnTime)),
-					new(StatId.KnockbackResist, DummyKnockbackResistance - heroStats.Get(StatId.KnockbackResist)),
-				}));
-		}
-
 		content.Assemblies.RegisterVisualPack(
 			new CharacterVisualPack(DummyVisualPackId, string.Empty, 1f, 100, 0, DummyColorHex, string.Empty));
 		// 假人跟玩家共用同一套受击盒尺寸（同一行变体度量，不在这里另写数）。
@@ -820,7 +798,7 @@ public partial class TrainingRoomScene : Node3D
 			ActorKind.Monster,
 			TeamId.Enemy,
 			ControlScheme.Script,
-			new StatPackageIds(hero.Variant.BasePackageId, growth: hero.Variant.GrowthPackageId, equipment: dummyEquipmentPackId),
+			new StatPackageIds(hero.Variant.BasePackageId, growth: hero.Variant.GrowthPackageId),
 			DummyVariantId,
 			heroVariantDefinition.HitRadius,
 			heroVariantDefinition.HitHeight,
@@ -837,7 +815,7 @@ public partial class TrainingRoomScene : Node3D
 			definitionId: DummyVariantId,
 			basePackageId: hero.Variant.BasePackageId,
 			growthPackageId: hero.Variant.GrowthPackageId,
-			equipmentPackageId: dummyEquipmentPackId,
+			equipmentPackageId: string.Empty,
 			loadoutId: DummyVariantId,
 			weaponRowId: string.Empty,
 			visualPackId: DummyVisualPackId,

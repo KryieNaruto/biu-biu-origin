@@ -5,22 +5,26 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace BiuBiuOrigin.Tests.Content
 {
 	/// <summary>
-	/// 位矩阵与 tag 列头的用例组。
+	/// 位网格与 tag 列头的用例组。
 	/// <para>
-	/// 为什么值得单独钉住：位矩阵是「属性 × 标签」组合的唯一载体，它一旦错位一位，
+	/// 为什么值得单独钉住：位网格是「属性 × 标签」组合的唯一载体，它一旦错位一位，
 	/// 表现就是「某些武器加成一会让伤害翻倍、某些组合莫名不生效」—— 这种错位不会崩溃，
 	/// 只会让策划怀疑自己填的表。<c>tag 数不是 32 整数倍</c>时最容易错位，所以必须有边界用例。
 	/// </para>
+	/// <para>
+	/// 文件名沿用旧名，类名已随类型改名：位网格现在叫
+	/// <see cref="ObjectTagGrid"/>，因为它只承载「物件 × 标签」这一件事。
+	/// </para>
 	/// </summary>
 	[TestClass]
-	public sealed class ObjectBitMatrixTests
+	public sealed class ObjectTagGridTests
 	{
 		[TestMethod]
 		public void Mask_ReturnsTheWholeWordOfThatTag()
 		{
 			// 小端位序：tag t ↔ word t>>5，bit t&31。
 			// 2 行 × 3 tag → 每行 1 个 word，共 2 个 int。行 0 = 0b101（tag0 + tag2），行 1 = 0。
-			var matrix = new ObjectBitMatrix(rowCount: 2, tagCount: 3, packedBits: new[] { 0b101, 0 });
+			var matrix = new ObjectTagGrid(rowCount: 2, tagCount: 3, packedBits: new[] { 0b101, 0 });
 
 			Assert.AreEqual(1, matrix.WordCount, "3 个 tag 只需要 1 个 word");
 			Assert.AreEqual(0b101, matrix.Mask(0, 0), "tag0 所在 word 的整段掩码");
@@ -38,15 +42,15 @@ namespace BiuBiuOrigin.Tests.Content
 		{
 			// 边界：tag 数 33（= 32 + 1）→ 2 word/行，最后一行只用到 1 个 bit。
 			var packed = new int[2 * 2];
-			var matrix = new ObjectBitMatrix(rowCount: 2, tagCount: 33, packedBits: packed);
+			var matrix = new ObjectTagGrid(rowCount: 2, tagCount: 33, packedBits: packed);
 
 			Assert.AreEqual(2, matrix.WordCount, "ceil(33 / 32) = 2");
 
-			matrix = new ObjectBitMatrix(rowCount: 2, tagCount: 33);
+			matrix = new ObjectTagGrid(rowCount: 2, tagCount: 33);
 			matrix.Set(0, 0);   // 第一个 word 的 bit0
 			matrix.Set(0, 32);  // 第二个 word 的 bit0
 			matrix.Set(1, 31);  // 第二个 word 的 bit31（第一个 word 的最后一位）
-			ObjectBitMatrix frozen = matrix.Build();
+			ObjectTagGrid frozen = matrix.Build();
 
 			Assert.AreEqual(0b1, frozen.Mask(0, 0), "tag0 → word0");
 			Assert.AreEqual(0b1, frozen.Mask(0, 32), "tag32 → word1（不是 word0）");
@@ -70,7 +74,7 @@ namespace BiuBiuOrigin.Tests.Content
 			bool threw = false;
 			try
 			{
-				_ = new ObjectBitMatrix(rowCount: 3, tagCount: 33, packedBits: new int[4]);
+				_ = new ObjectTagGrid(rowCount: 3, tagCount: 33, packedBits: new int[4]);
 			}
 			catch (ArgumentException)
 			{
@@ -83,9 +87,9 @@ namespace BiuBiuOrigin.Tests.Content
 		public void Build_FreezesTheMatrix()
 		{
 			// 运行期改矩阵 = 绕开 Excel 真源改玩法数据，必须禁止。
-			var building = new ObjectBitMatrix(1, 2);
+			var building = new ObjectTagGrid(1, 2);
 			building.Set(0, 1);
-			ObjectBitMatrix frozen = building.Build();
+			ObjectTagGrid frozen = building.Build();
 
 			Assert.IsTrue(frozen.Has(0, 1), "冻结前勾的位要带过去");
 
@@ -108,7 +112,7 @@ namespace BiuBiuOrigin.Tests.Content
 		[TestMethod]
 		public void CopyRowTo_CopiesOneRowForTheBatchSolver()
 		{
-			var matrix = new ObjectBitMatrix(2, 33, new[] { 0b1, 0b10, 0b100, 0b1000 });
+			var matrix = new ObjectTagGrid(2, 33, new[] { 0b1, 0b10, 0b100, 0b1000 });
 			var buffer = new int[2];
 			matrix.CopyRowTo(1, buffer);
 

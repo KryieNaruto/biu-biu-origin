@@ -33,7 +33,6 @@ namespace Game.Combat.Factory;
 public sealed class EcsObjectFactory : IObjectFactory
 {
 	private readonly ContentIndex _index;
-	private readonly ContentRegistry _registry;
 	private readonly ContentSpawner _spawner;
 	private readonly IRandomProvider _random;
 	private readonly AffixActionExecutor _affixExecutor;
@@ -44,13 +43,11 @@ public sealed class EcsObjectFactory : IObjectFactory
 	/// <summary>构造。</summary>
 	/// <param name="spawner">真正建实体的那层（三种产物各一个方法）。</param>
 	/// <param name="index">内容表。</param>
-	/// <param name="registry">寄存器（熔炉派生时写回槽位）。</param>
 	/// <param name="random">随机源。</param>
-	public EcsObjectFactory(ContentSpawner spawner, ContentIndex index, ContentRegistry registry, IRandomProvider random)
+	public EcsObjectFactory(ContentSpawner spawner, ContentIndex index, IRandomProvider random)
 	{
 		_spawner = spawner ?? throw new System.ArgumentNullException(nameof(spawner));
 		_index = index ?? throw new System.ArgumentNullException(nameof(index));
-		_registry = registry ?? throw new System.ArgumentNullException(nameof(registry));
 		_random = random ?? throw new System.ArgumentNullException(nameof(random));
 		_affixExecutor = new AffixActionExecutor(spawner.World, index, spawner, objectTags: null);
 	}
@@ -264,9 +261,6 @@ public sealed class EcsObjectFactory : IObjectFactory
 			hasConditions: false);
 		return true;
 	}
-
-	/// <summary>寄存器（熔炉派生的槽位写回方）。</summary>
-	public ContentRegistry Registry => _registry;
 
 	/// <summary>随机源（工厂内的随机求值用）。</summary>
 	public IRandomProvider Random => _random;

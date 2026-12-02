@@ -114,11 +114,11 @@ public struct Health
 }
 
 /// <summary>
-/// 数值包槽位：把「实体 → StatPackage 的哪一层」的引用压成 5 个 int（规则6 的接缝，见 ECS.md 第 4.3 节）。
+/// 数值包槽位：把「实体 → StatPackage 的哪一层」的引用压成 2 个 int（规则6 的接缝，见 ECS.md 第 4.3 节）。
 /// <para>
-/// <b>为什么是 5 个具名槽位而不是 <c>int[]</c> 或 <c>StatPackage</c> 引用</b>：
-/// 引用会让组件失去 <c>unmanaged</c>（J2 一票否决）。5 个槽位正好覆盖规则6 的分层
-/// （基础 / 成长 / 装备 / Buff / 临时），且每个都是 int——数值系统可以按「槽位 + 索引」查表，
+/// <b>为什么是 2 个具名槽位而不是 <c>int[]</c> 或 <c>StatPackage</c> 引用</b>：
+/// 引用会让组件失去 <c>unmanaged</c>（J2 一票否决）。2 个槽位正好覆盖现行的规则6 分层
+/// （基础 / 成长），且每个都是 int——数值系统可以按「槽位 + 索引」查表，
 /// 不需要实体持有任何托管对象。
 /// </para>
 /// <para>
@@ -135,15 +135,6 @@ public struct StatLayerSlots
 
 	/// <summary>成长层（等级 / 品质成长）槽位 id。</summary>
 	public int GrowthId;
-
-	/// <summary>装备层槽位 id。</summary>
-	public int EquipmentId;
-
-	/// <summary>Buff 层槽位 id（词条、临时增益）。</summary>
-	public int BuffId;
-
-	/// <summary>临时层槽位 id（本帧结算用的修饰，帧末清空）。</summary>
-	public int TemporaryId;
 }
 
 /// <summary>

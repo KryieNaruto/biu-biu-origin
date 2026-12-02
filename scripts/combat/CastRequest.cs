@@ -31,7 +31,7 @@ public readonly struct CastRequest
 	/// <summary>技能槽位（五个固定槽之一；只作诊断与冷却归属，不影响选物）。</summary>
 	public readonly SkillSlot Slot;
 
-	/// <summary>武器寄存器槽位号（<see cref="ContentRegistry.DeclareSlot"/> 返回的那个 int；&lt; 0 表示不指定，走默认武器）。</summary>
+	/// <summary>武器寄存器槽位号（&lt; 0 表示不指定，走默认武器）。</summary>
 	public readonly int WeaponSlotId;
 
 	/// <summary>配方 tag 下标（&lt; 0 表示没有配方，直接按武器契约默认产物铸造）。</summary>

@@ -115,7 +115,7 @@ namespace BiuBiuOrigin.Tests.Characters
 				{
 					throw new FormatException(
 						"characters.xlsx/StatPacks 第" + excelRow.ToString(CultureInfo.InvariantCulture)
-						+ "行 Layer 无法解析：「" + layerText + "」；应为 Base/Growth/Equipment/Buff/Temporary。");
+						+ "行 Layer 无法解析：「" + layerText + "」；应为 Base/Growth。");
 				}
 				if (!Enum.TryParse(statText, ignoreCase: false, out StatId stat) || !Enum.IsDefined(typeof(StatId), stat))
 				{
@@ -214,8 +214,7 @@ namespace BiuBiuOrigin.Tests.Characters
 
 				var packages = new StatPackageIds(
 					Cell(line, col, "BasePackage").Trim(),
-					NullIfBlank(Cell(line, col, "GrowthPackage")) ?? string.Empty,
-					NullIfBlank(Cell(line, col, "EquipmentPackage")) ?? string.Empty);
+					NullIfBlank(Cell(line, col, "GrowthPackage")) ?? string.Empty);
 
 				set.RegisterCharacterRow(
 					id,

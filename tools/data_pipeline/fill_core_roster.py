@@ -427,7 +427,6 @@ def main() -> int:
     for obj_id, tags, radius, height, note in HERO_PROJECTILE_OBJECTS:
         _upsert(obj_ws, "Id", obj_id, {
             "DisplayKey": f"proj.{obj_id}", "Tags": tags,
-            "ClusterWeight": 1,          # 必填：不配簇时权重仍须显式给
             "Radius": radius, "Height": height, "Note": note,
         })
     print(f"[ok] Objects: 写入 {len(HERO_PROJECTILE_OBJECTS)} 颗人物子弹")

@@ -231,7 +231,6 @@ public sealed class ContentPlayLoopTests
 	{
 		public World World = null!;
 		public ContentIndex Index = null!;
-		public ContentRegistry Registry = null!;
 		public EcsObjectFactory Factory = null!;
 	}
 
@@ -314,25 +313,17 @@ public sealed class ContentPlayLoopTests
 		throw new InvalidOperationException("找不到 data/excel/combat.xlsx —— 测试需从仓库根运行。");
 	}
 
-	/// <summary>把内容集接成一套可铸造的世界：世界 + 寄存器 + 工厂。</summary>
+	/// <summary>把内容集接成一套可铸造的世界：世界 + 工厂。</summary>
 	private static Rig BuildRig(ContentSet set)
 	{
 		var world = new World(chunkCapacity: 64);
-		var registry = new ContentRegistry(set.Index);
 		var spawner = new ContentSpawner(world, set.Index);
-		var factory = new EcsObjectFactory(spawner, set.Index, registry, Random);
-
-		// 声明一个主武器槽位并绑到表里的第一把武器：工厂需要一个"默认武器"才能处理
-		// 未指定 WeaponSlotId 的请求。
-		int firstWeapon = set.Index.WeaponSlotOf("orb_501");
-		registry.DeclareSlot("slot.primary", clusterSlot: ObjectArchetype.NoCluster,
-			defSpace: ContentSpace.Weapon, defaultDefId: firstWeapon);
+		var factory = new EcsObjectFactory(spawner, set.Index, Random);
 
 		return new Rig
 		{
 			World = world,
 			Index = set.Index,
-			Registry = registry,
 			Factory = factory,
 		};
 	}

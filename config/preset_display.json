@@ -54,10 +54,7 @@
   },
   "layers": {
     "Base": "基础",
-    "Growth": "成长",
-    "Equipment": "装备",
-    "Buff": "增益",
-    "Temporary": "临时"
+    "Growth": "成长"
   },
   "slots": {
     "Dash": "冲刺",
@@ -158,10 +155,7 @@
     },
     "StatLayer": {
       "Base": "基础",
-      "Growth": "成长",
-      "Equipment": "装备",
-      "Buff": "增益",
-      "Temporary": "临时"
+      "Growth": "成长"
     },
     "SkillSlot": {
       "Dash": "冲刺",

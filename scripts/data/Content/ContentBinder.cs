@@ -85,85 +85,37 @@ public sealed class ContentTable
 }
 
 /// <summary>
-/// 一个「可替换簇」的**平铺候选表**：熔炉在同一簇内换枪时，热路径只做数组下标。
-/// <para>
-/// <b>为什么预先摊平</b>：熔炉每次开炉都要"在簇内按权重抽一个候选"。若候选集是
-/// <c>Dictionary&lt;string, List&lt;对象&gt;&gt;</c>，每次开炉都要分配 + 哈希字符串；
-/// 摊平后候选就是三条等长数组（槽位号 / 权重 / 静态可用数），开炉只做一次前缀和扫描。
-/// </para>
-/// </summary>
-public sealed class ClusterCandidates
-{
-	/// <summary>构造。</summary>
-	public ClusterCandidates(string cluster, int[] objectSlots, float[] weights, int[] viableCounts)
-	{
-		Cluster = cluster ?? string.Empty;
-		ObjectSlots = objectSlots ?? Array.Empty<int>();
-		Weights = weights ?? Array.Empty<float>();
-		ViableCounts = viableCounts ?? Array.Empty<int>();
-	}
-
-	/// <summary>簇名（Excel <c>Objects.Cluster</c> 原文；<see cref="ObjectArchetype.ClusterSlot"/> 是它的稳定编号）。</summary>
-	public string Cluster { get; }
-
-	/// <summary>候选物件的槽位号（扁平，按表内行序稳定）。</summary>
-	public int[] ObjectSlots { get; }
-
-	/// <summary>候选权重（与 <see cref="ObjectSlots"/> 等长）。</summary>
-	public float[] Weights { get; }
-
-	/// <summary>每个候选的静态可用数（与 <see cref="ObjectSlots"/> 等长）。</summary>
-	public int[] ViableCounts { get; }
-
-	/// <summary>候选数（三条数组等长）。</summary>
-	public int Count => ObjectSlots.Length;
-
-	/// <inheritdoc />
-	public override string ToString() =>
-		string.Concat("Cluster(", Cluster, ", n=", Count.ToString(CultureInfo.InvariantCulture), ")");
-}
-
-/// <summary>
 /// 内容装配器的产物：运行期真正被系统族读取的那一组对象。
 /// <para>
 /// 它把三张表编址后的 <see cref="ContentIndex"/>（热路径唯一入口）与几份"装配期算好、运行期只读"的
-/// 辅助结构（标签矩阵、配方字、熔炉候选表）打成一包 —— 系统只拿这一个对象，
+/// 辅助结构（标签网格、子弹物件索引）打成一包 —— 系统只拿这一个对象，
 /// 不需要知道"表"长什么样（规则7：换数据来源不动系统）。
 /// </para>
 /// <para>
 /// <b>为什么这里既放 <see cref="Index"/> 又放 <see cref="ObjectTags"/></b>：<see cref="ContentIndex"/>
-/// 负责"槽位 → 契约"，位矩阵负责"这一行勾了哪些 tag"。两者都以物件槽位号为行号，
+/// 负责"槽位 → 契约"，标签网格负责"这一行勾了哪些 tag"。两者都以物件槽位号为行号，
 /// 于是"第 7 个物件的武器伤害加成"= <c>Index.GetObject(7)</c> + <c>ObjectTags.Mask(7, tag)</c>，
 /// 全程数组下标、零字典、零字符串。
 /// </para>
 /// </summary>
 public sealed class ContentSet
 {
-	private readonly Dictionary<string, int> _clusterSlotByName;
-	private readonly ClusterCandidates?[] _clustersBySlot;
-
 	/// <summary>构造（只由 <see cref="ContentBinder"/> 调用；外部自己拼容易漏掉某份辅助表）。</summary>
 	public ContentSet(
 		ContentRules rules,
 		ContentIndex index,
 		StatPackageRepository? statPacks,
-		ObjectBitMatrix objectTags,
-		ContentIndex? projectileObjects,
-		IReadOnlyList<ClusterCandidates> clusters,
-		Dictionary<string, int> clusterSlotByName,
-		ClusterCandidates?[] clustersBySlot)
+		ObjectTagGrid objectTags,
+		ContentIndex? projectileObjects)
 	{
 		Rules = rules ?? throw new ArgumentNullException(nameof(rules));
 		Index = index ?? throw new ArgumentNullException(nameof(index));
 		StatPacks = statPacks;
 		ObjectTags = objectTags ?? throw new ArgumentNullException(nameof(objectTags));
 		ProjectileObjects = projectileObjects;
-		Clusters = clusters ?? Array.Empty<ClusterCandidates>();
-		_clusterSlotByName = clusterSlotByName ?? new Dictionary<string, int>(StringComparer.Ordinal);
-		_clustersBySlot = clustersBySlot ?? Array.Empty<ClusterCandidates?>();
 	}
 
-	/// <summary>位矩阵列头（tag 名 ↔ tag 下标）。</summary>
+	/// <summary>标签网格的列头（tag 名 ↔ tag 下标）。</summary>
 	public ContentRules Rules { get; }
 
 	/// <summary>编址后的内容表：热路径查物件 / 武器 / 子弹的唯一入口。</summary>
@@ -172,28 +124,15 @@ public sealed class ContentSet
 	/// <summary>本文件 StatPacks 表注册出来的数值包仓库（调用方负责与 characters.xlsx 的仓库合并）。</summary>
 	public StatPackageRepository? StatPacks { get; }
 
-	/// <summary>物件 × 标签位矩阵（行号 = <see cref="ContentIndex"/> 里的物件槽位号）。</summary>
-	public ObjectBitMatrix ObjectTags { get; }
+	/// <summary>物件 × 标签位网格（行号 = <see cref="ContentIndex"/> 里的物件槽位号）。</summary>
+	public ObjectTagGrid ObjectTags { get; }
 
-	/// <summary>子弹物件 id → 物件槽位号（熔炉/分裂按 <see cref="ContentRef"/> 找子弹那一行时用）。</summary>
+	/// <summary>子弹物件 id → 物件槽位号（按 <see cref="ContentRef"/> 找子弹那一行时用）。</summary>
 	/// <remarks>
 	/// 子弹表的 <c>ObjectId</c> 指向的是「Objects 里的子弹物件」，而不是子弹契约本身；
-	/// 于是"这颗子弹那行的位矩阵"必须先经过这层翻译。翻译在装配期做完，运行期只查数组。
+	/// 于是"这颗子弹那行的标签网格"必须先经过这层翻译。翻译在装配期做完，运行期只查数组。
 	/// </remarks>
 	public ContentIndex? ProjectileObjects { get; }
-
-	/// <summary>全部簇的候选表（按簇名首次出现顺序）。</summary>
-	public IReadOnlyList<ClusterCandidates> Clusters { get; }
-
-	/// <summary>按簇名取稳定簇编号（= <see cref="ObjectArchetype.ClusterSlot"/>）；未登记返回 <see cref="ObjectArchetype.NoCluster"/>。</summary>
-	public int ClusterSlotOf(string cluster) =>
-		!string.IsNullOrEmpty(cluster) && _clusterSlotByName.TryGetValue(cluster, out int slot)
-			? slot
-			: ObjectArchetype.NoCluster;
-
-	/// <summary>按簇编号取候选表（热路径：一次数组下标）；越界返回 <c>null</c>。</summary>
-	public ClusterCandidates? CandidatesOf(int clusterSlot) =>
-		clusterSlot >= 0 && clusterSlot < _clustersBySlot.Length ? _clustersBySlot[clusterSlot] : null;
 
 	/// <inheritdoc />
 	public override string ToString() =>
@@ -239,29 +178,13 @@ public sealed class ContentBinder
 	/// <summary>Objects 表必需列。</summary>
 	private static readonly string[] ObjectColumns =
 	{
-		"Id", "DisplayKey", "Tags", "Cluster", "StatPacks", "Weapon", "Projectile", "Actor", "Effect",
+		"Id", "DisplayKey", "Tags", "StatPacks", "Weapon", "Projectile", "Actor", "Effect",
 		"RenderId", "Radius", "Height",
 	};
 
 	/// <summary>
-	/// Objects 表的<b>可选</b>列 <c>ClusterWeight</c>（熔炉在簇内抽候选的权重）。
-	/// <para>
-	/// <b>为什么是可选而不是必需</b>：这一列是后加的。已有表（以及任何别人手里的一份旧表）没有它时，
-	/// 绑定器必须仍然能跑 —— 缺列 = 同簇等概率（<see cref="ClusterWeightDefault"/>），
-	/// 而不是让整张表因为"少一列"装配失败。加列则立即生效，属于纯数据驱动的增量。
-	/// </para>
-	/// </summary>
-	private const string ClusterWeightColumn = "ClusterWeight";
-
-	/// <summary>
-	/// 缺省熔炉权重 1：一个候选与别人"一样常被抽到"。
-	/// 这是<b>表格式缺省值</b>（docs/rules/04 §5.2「空单元格 = 取默认值」），不是玩法数值。
-	/// </summary>
-	private const float ClusterWeightDefault = 1f;
-
-	/// <summary>
 	/// Objects 表的<b>可选</b>列 <c>VisualPack</c>：外观包 id（指向任一 xlsx 的 <c>VisualPacks.Id</c>）。
-	/// <para>与 <see cref="ClusterWeightColumn"/> 同款处理：缺列 = 没有外观包（白模），不是装配失败。</para>
+	/// <para>缺列 = 没有外观包（白模），不是装配失败。</para>
 	/// <para>
 	/// <b>模型只有这一条路</b>：2026-11-09 删除了并存的 <c>AssetPath</c> / <c>AssetAnim</c> 旁路列。
 	/// 一个物件的外观 = 一个包，「包里有模型 / 包里没模型（特效）/ 没有包」三态清晰可分。
@@ -275,7 +198,7 @@ public sealed class ContentBinder
 		"Id", "ObjectId", "Trigger", "Delivery", "Aim", "FireInterval", "BaseDamage", "ProjectileSpeed", "Range",
 		"SpreadDeg", "Pierce", "Bounce", "Knockback", "HitRadius", "ChargeTime",
 		"ProjectileRef", "ActorRef", "EffectRef", "DamageType", "TeamLayer", "InheritWeaponStats",
-		"ChainDepthLimit", "ChainShrink", "Recipe",
+		"ChainDepthLimit", "ChainShrink",
 	};
 
 	/// <summary>Projectiles 表必需列。</summary>
@@ -283,7 +206,7 @@ public sealed class ContentBinder
 	{
 		"Id", "ObjectId", "Motion", "HitPolicy", "OnExpire", "Speed", "Radius", "Lifetime", "Damage", "Pierce",
 		"Bounce", "Gravity", "HomingTurn", "OnHitProjectile", "OnHitActor", "OnExpireProjectile", "OnExpireActor",
-		"MaxChainDepth", "Recipe",
+		"MaxChainDepth",
 	};
 
 	/// <summary>Affixes 表必需列。</summary>
@@ -308,48 +231,30 @@ public sealed class ContentBinder
 	/// <summary>StatPacks 表必需列。</summary>
 	private static readonly string[] StatPackColumns = { "PackId", "Layer", "StatId", "Value" };
 
-	/// <summary>五层数值包在 <c>StatPacks</c> 列里的分隔符（<c>Base;Growth;Equipment;Buff;Temporary</c>）。</summary>
+	/// <summary>两层数值包在 <c>StatPacks</c> 列里的分隔符（<c>Base;Growth</c>）。</summary>
 	private const char PackSeparator = ';';
 
 	/// <summary>Tags / 引用列表列的分隔符。</summary>
 	private const char ListSeparator = ',';
 
-	/// <summary>Recipe 列的连接符（8 个 TagId 用 <c>.</c> 连接 = 一个 64 位配方字）。</summary>
-	private const char RecipeSeparator = '.';
-
 	/// <summary>
-	/// 五层数值包的层数（Base/Growth/Equipment/Buff/Temporary）。
+	/// 两层数值包的层数（Base/Growth）。
 	/// 这是 <c>StatPacks</c> 列的**格式约定**（docs/rules/04 §5.4），不是游戏数值。
 	/// </summary>
-	private const int PackLayerCount = 5; // arch-ok: StatPacks 列格式固定 5 层，规则4 规定的表格式
+	private const int PackLayerCount = 2; // arch-ok: StatPacks 列格式固定 2 层，规则4 规定的表格式
 
 	/// <summary>
-	/// <c>StatPacks</c> 列里五段在 <see cref="StatLayer"/> 顺序下的位置。
-	/// 数值等于层号（Base=0 … Temporary=4），命名后与枚举顺序的绑定关系显式可见。
+	/// <c>StatPacks</c> 列里两段在 <see cref="StatLayer"/> 顺序下的位置。
+	/// 数值等于层号（Base=0 / Growth=1），命名后与枚举顺序的绑定关系显式可见。
 	/// </summary>
 	private const int BaseLayerIndex = 0;
 
 	/// <summary>第 2 段 = Growth。</summary>
 	private const int GrowthLayerIndex = 1;
 
-	/// <summary>第 3 段 = Equipment。</summary>
-	private const int EquipmentLayerIndex = 2; // arch-ok: StatPacks 列第 3 段位置（= StatLayer.Equipment 层号）
-
-	/// <summary>第 4 段 = Buff。</summary>
-	private const int BuffLayerIndex = 3; // arch-ok: StatPacks 列第 4 段位置（= StatLayer.Buff 层号）
-
-	/// <summary>第 5 段 = Temporary。</summary>
-	private const int TemporaryLayerIndex = 4; // arch-ok: StatPacks 列第 5 段位置（= StatLayer.Temporary 层号）
-
-	/// <summary>配方字的位宽（Tags 表 <c>BitMask</c> 列取值域 0..63）。表列定义，不是游戏数值。</summary>
-	private const int RecipeBits = 64; // arch-ok: 配方字位宽，表列定义
-
 	private readonly ContentRules _rules;
 	private readonly IStatPackageRepository? _packages;
 	private readonly Dictionary<string, int> _tagIndexById;
-
-	// tag 下标 → 配方位（-1 = 不进配方字）
-	private readonly int[] _tagBitMask;
 
 	// 槽位号（按表内行序稳定发号）
 	private readonly Dictionary<string, int> _objectSlotById = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -372,9 +277,6 @@ public sealed class ContentBinder
 	// 此时 Weapons.ImpactEffect 一律取 default（跳过外键解析）；生产路径必须传表。
 	private bool _hasEffectsTable;
 
-	// 物件槽位 → 熔炉候选权重（来自 Objects.ClusterWeight 列；列缺失时全部为 ClusterWeightDefault）
-	private float[] _clusterWeightBySlot = Array.Empty<float>();
-
 	// 物件 id → 它的子弹契约（由 Projectiles.ObjectId 反向索引而来；物件行上的 Projectile 列指向 Objects.Id）
 	private readonly Dictionary<string, ProjectileContract> _projectileContractByObjectId = new Dictionary<string, ProjectileContract>(StringComparer.Ordinal);
 
@@ -394,10 +296,6 @@ public sealed class ContentBinder
 	private static readonly int[] NoAffixSlots =
 		{ ContentIndex.NoneSlot, ContentIndex.NoneSlot, ContentIndex.NoneSlot, ContentIndex.NoneSlot };
 
-	// 簇编号（按表中首次出现顺序稳定发号）
-	private readonly Dictionary<string, int> _clusterSlotByName = new Dictionary<string, int>(StringComparer.Ordinal);
-	private readonly List<string> _clusterNames = new List<string>();
-
 	private StatPackageRepository? _packs;
 
 	private ContentBinder(ContentRules rules, IStatPackageRepository? packages)
@@ -405,7 +303,6 @@ public sealed class ContentBinder
 		_rules = rules ?? throw new ArgumentNullException(nameof(rules));
 		_packages = packages;
 		_tagIndexById = new Dictionary<string, int>(_rules.TagCount, StringComparer.Ordinal);
-		_tagBitMask = new int[_rules.TagCount];
 		for (int i = 0; i < _rules.TagCount; i++)
 		{
 			string name = _rules.NameOf(i);
@@ -413,7 +310,6 @@ public sealed class ContentBinder
 			{
 				_tagIndexById.Add(name, i);
 			}
-			_tagBitMask[i] = -1;
 		}
 	}
 
@@ -541,58 +437,9 @@ public sealed class ContentBinder
 	{
 		ContentRules rules = LoadRules(tags);
 		var binder = new ContentBinder(rules, packages);
-		binder.LoadTagMasks(tags);
 		binder.LoadTagGroups(tags);
 		StatPackageRepository? packs = statPacks is null ? null : binder.BindStatPacks(statPacks);
 		return binder.BindAll(objects, weapons, projectiles, packs, effects, affixes, affixLinks);
-	}
-
-	// ─────────────────────────────────────────────────────────────
-	// Tags 表的 BitMask 列（配方字用）
-	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>tag 名 → 配方位（-1 = 不进配方字）；未登记的 tag 返回 <see cref="int.MinValue"/>。</summary>
-	public int BitMaskOf(string tagId) =>
-		_tagIndexById.TryGetValue(tagId, out int index) ? _tagBitMask[index] : int.MinValue;
-
-	/// <summary>
-	/// 读 Tags 表的 <c>BitMask</c> 列：每个 TagId 在 64 位配方字里占一位（-1 = 不进配方字）。
-	/// <para>
-	/// <b>为什么配方字是 64 位而不是"一串 tag 名"</b>：熔炉要判断"两件东西能不能熔在一起"，
-	/// 压成 <c>ulong</c> 后判定就是一次 <c>&amp;</c>，而字符串比较要哈希 + 分支。
-	/// </para>
-	/// </summary>
-	public void LoadTagMasks(ContentTable tags)
-	{
-		EnsureColumns(tags, TagColumns);
-		var used = new bool[RecipeBits];
-		for (int r = 0; r < tags.Rows.Count; r++)
-		{
-			ContentRow row = tags.Rows[r];
-			string id = Required(row, "TagId");
-			int bit = ParseIntCell(row, "BitMask");
-			int index = TagIndexOf(id, row, "TagId");
-
-			if (bit == -1)
-			{
-				_tagBitMask[index] = -1;
-				continue;
-			}
-			if (bit < 0 || bit >= RecipeBits)
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf("BitMask"), "：配方位必须在 0..", (RecipeBits - 1).ToString(CultureInfo.InvariantCulture),
-					" 之间或 -1（不进配方），实际 ", bit.ToString(CultureInfo.InvariantCulture), "。"));
-			}
-			if (used[bit])
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf("BitMask"), "：配方位 ", bit.ToString(CultureInfo.InvariantCulture),
-					" 已被占用（一个配方位只能属于一个 tag，否则熔炉匹配会误判）。"));
-			}
-			used[bit] = true;
-			_tagBitMask[index] = bit;
-		}
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -776,7 +623,6 @@ public sealed class ContentBinder
 
 		string id = Required(row, "Id");
 		string displayKey = row.Get("DisplayKey").Trim();
-		int clusterSlot = ClusterSlotOf(row.Get("Cluster").Trim());
 
 		// 能力位 = 「挂了哪几类契约」+ 「ObjectKind 标签」。具体 tag 名不出现（规则7）。
 		ObjectCapability capability = ObjectCapability.None;
@@ -841,7 +687,6 @@ public sealed class ContentBinder
 		return new ObjectArchetype(
 			id: id,
 			capabilities: capability,
-			clusterSlot: clusterSlot,
 			stats: packIds,
 			renderId: row.Get("RenderId").Trim(),
 			radius: ParseFloatCellOr(row, "Radius", 0f),
@@ -1451,29 +1296,21 @@ public sealed class ContentBinder
 			}
 		}
 
-		// 阶段二 B：物件按行号顺序绑定；行号 = 槽位号，位矩阵逐行填。
+		// 阶段二 B：物件按行号顺序绑定；行号 = 槽位号，标签网格逐行填。
 		var archetypes = new List<ObjectArchetype>(_objectRows.Count);
-		var tagBuilder = new ObjectBitMatrix(_objectRows.Count, _rules.TagCount);
-		_clusterWeightBySlot = new float[_objectRows.Count];
-		bool hasWeightColumn = HasColumn(objects, ClusterWeightColumn);
+		var tagBuilder = new ObjectTagGrid(_objectRows.Count, _rules.TagCount);
 		for (int i = 0; i < _objectRows.Count; i++)
 		{
 			ContentRow row = _objectRows[i];
 			ObjectArchetype archetype = BindObject(row);
 			archetypes.Add(archetype);
 
-			// 熔炉权重：有列就按列读（空格子 = 缺省 1），没列就恒为缺省 1 —— 两条路径最终都写满整个数组，
-			// 于是 BuildClusters 不必再判空（热路径少一个分支）。
-			_clusterWeightBySlot[i] = hasWeightColumn
-				? ParseFloatCellOr(row, ClusterWeightColumn, ClusterWeightDefault)
-				: ClusterWeightDefault;
-
 			foreach (string tagId in SplitList(row.Get("Tags")))
 			{
 				tagBuilder.Set(i, TagIndexOf(tagId, row, "Tags"));
 			}
 		}
-		ObjectBitMatrix objectTags = tagBuilder.Build();
+		ObjectTagGrid objectTags = tagBuilder.Build();
 
 		var index = new ContentIndex { Name = objects.Name };
 		for (int i = 0; i < _affixContracts.Count; i++)
@@ -1520,63 +1357,8 @@ public sealed class ContentBinder
 			index.RegisterEffect(effect);
 		}
 
-		(List<ClusterCandidates> clusters, ClusterCandidates?[] bySlot) = BuildClusters(archetypes, index);
-
-		return new ContentSet(_rules, index, packs, objectTags, projectileObjects, clusters, _clusterSlotByName, bySlot);
+		return new ContentSet(_rules, index, packs, objectTags, projectileObjects);
 	}
-
-	// ─────────────────────────────────────────────────────────────
-	// 熔炉候选表（按 Cluster 分组 + 扁平数组）
-	// ─────────────────────────────────────────────────────────────
-
-	private (List<ClusterCandidates> Clusters, ClusterCandidates?[] BySlot) BuildClusters(
-		IReadOnlyList<ObjectArchetype> archetypes, ContentIndex index)
-	{
-		var members = new List<List<int>>(_clusterNames.Count);
-		for (int i = 0; i < _clusterNames.Count; i++)
-		{
-			members.Add(new List<int>());
-		}
-
-		for (int i = 0; i < archetypes.Count; i++)
-		{
-			int clusterSlot = archetypes[i].ClusterSlot;
-			if (clusterSlot >= 0 && clusterSlot < members.Count)
-			{
-				members[clusterSlot].Add(index.ObjectSlotOf(archetypes[i].Id));
-			}
-		}
-
-		var flat = new List<ClusterCandidates>(_clusterNames.Count);
-		var bySlot = new ClusterCandidates?[_clusterNames.Count];
-		for (int i = 0; i < _clusterNames.Count; i++)
-		{
-			List<int> list = members[i];
-			var slots = new int[list.Count];
-			var weights = new float[list.Count];
-			var viable = new int[list.Count];
-			for (int c = 0; c < list.Count; c++)
-			{
-				slots[c] = list[c];
-				// 权重来自 Objects.ClusterWeight 列（按物件槽位查回）。列缺失时该槽位记的是
-				// ClusterWeightDefault，于是旧表仍然可用 ——「同簇等概率」是最不会出错的缺省。
-				weights[c] = ClusterWeightOf(list[c]);
-				// 静态可用数 = 同簇成员数。运行时若某候选被锁定，由熔炉系统在它自己的 int[] 上减，
-				// 不改这份只读表（表是装配期产物，运行期可变状态不进表）。
-				viable[c] = list.Count;
-			}
-			var candidates = new ClusterCandidates(_clusterNames[i], slots, weights, viable);
-			flat.Add(candidates);
-			bySlot[i] = candidates;
-		}
-		return (flat, bySlot);
-	}
-
-	/// <summary>按物件槽位取熔炉权重；未记录（列缺失）返回 <see cref="ClusterWeightDefault"/>。</summary>
-	private float ClusterWeightOf(int objectSlot) =>
-		objectSlot >= 0 && objectSlot < _clusterWeightBySlot.Length
-			? _clusterWeightBySlot[objectSlot]
-			: ClusterWeightDefault;
 
 	// ─────────────────────────────────────────────────────────────
 	// 能力位：标签组 → ObjectCapability
@@ -1843,19 +1625,15 @@ public sealed class ContentBinder
 		if (parts.Length != PackLayerCount)
 		{
 			throw new ContentException(string.Concat(
-				row.WhereOf("StatPacks"), "：五层格式 Base;Growth;Equipment;Buff;Temporary 必须是 ",
+				row.WhereOf("StatPacks"), "：两层格式 Base;Growth 必须是 ",
 				PackLayerCount.ToString(CultureInfo.InvariantCulture), " 段，实际 ",
 				parts.Length.ToString(CultureInfo.InvariantCulture), " 段（'", text, "'）。"));
 		}
 
-		// 逐段取五层：用语义命名的常量而不是 0..4 魔法下标 —— 下标本身就是 StatLayer 的层号，
-		// 写成名字后与 StatLayer.Base/Growth/... 的对应关系一眼可查（顺序写反 = 角色的成长值变成装备值）。
+		// 逐段取两层：用语义命名的常量而不是魔法下标 —— 下标本身就是 StatLayer 的层号。
 		var ids = new StatPackageIds(
 			parts[BaseLayerIndex].Trim(),
-			parts[GrowthLayerIndex].Trim(),
-			parts[EquipmentLayerIndex].Trim(),
-			parts[BuffLayerIndex].Trim(),
-			parts[TemporaryLayerIndex].Trim());
+			parts[GrowthLayerIndex].Trim());
 
 		if (_packages is not null)
 		{
@@ -1965,86 +1743,6 @@ public sealed class ContentBinder
 			row.WhereOf(column), "：引用的 id '", target, "' 在 ", targetTable, " 表的 ", targetColumn,
 			" 列里不存在（", row.Table, '.', column, " → ", targetTable, '.', targetColumn, " 外键缺失）。"));
 
-	// ─────────────────────────────────────────────────────────────
-	// 每个物件一行的位矩阵数据（ObjectArchetype.Tags）
-	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>
-	/// 把 Tags 列的 TagId 列表压成 <c>int[]</c>（小端位序：tag t 在 word[t/32] 的 bit[t%32]）。
-	/// <para>行数 = Objects 行数、列数 = TagCount，与 <see cref="ObjectBitMatrix"/> 同一布局。</para>
-	/// </summary>
-	private int[] PackTagBits(ContentRow row)
-	{
-		int words = WordCountOf(_rules.TagCount);
-		if (words == 0)
-		{
-			return Array.Empty<int>();
-		}
-		int[] bits = new int[words];
-		foreach (string tagId in SplitList(row.Get("Tags")))
-		{
-			int tag = TagIndexOf(tagId, row, "Tags");
-			bits[tag / ObjectBitMatrix.BitsPerWord] |= 1 << (tag % ObjectBitMatrix.BitsPerWord);
-		}
-		return bits;
-	}
-
-	private static int WordCountOf(int tagCount) =>
-		(tagCount + ObjectBitMatrix.BitsPerWord - 1) / ObjectBitMatrix.BitsPerWord;
-
-	/// <summary>Recipe 列（<c>a.b.c</c>）→ 64 位配方字；<c>-1</c> 位的 tag 不允许出现在配方里。</summary>
-	private ulong ParseRecipeList(ContentRow row, string column)
-	{
-		string text = row.Get(column).Trim();
-		if (text.Length == 0)
-		{
-			return 0UL;
-		}
-		ulong recipe = 0UL;
-		string[] parts = text.Split(RecipeSeparator);
-		for (int i = 0; i < parts.Length; i++)
-		{
-			string tagId = parts[i].Trim();
-			if (tagId.Length == 0)
-			{
-				continue;
-			}
-			int bit = BitMaskOf(tagId);
-			if (bit == int.MinValue)
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf(column), "：tag '", tagId, "' 不存在于 Tags 表。"));
-			}
-			if (bit < 0)
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf(column), "：tag '", tagId, "' 的 BitMask 是 -1（不进配方字），不能出现在 Recipe 列。"));
-			}
-			recipe |= 1UL << bit;
-		}
-		return recipe;
-	}
-
-	/// <summary>Tags 列（<c>a,b,c</c>）→ 位或的配方字（只看有配方位的 tag）。</summary>
-	private ulong RecipeOf(ContentRow row)
-	{
-		ulong recipe = 0UL;
-		foreach (string tagId in SplitList(row.Get("Tags")))
-		{
-			int bit = BitMaskOf(tagId);
-			if (bit == int.MinValue)
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf("Tags"), "：tag '", tagId, "' 不存在于 Tags 表。"));
-			}
-			if (bit >= 0)
-			{
-				recipe |= 1UL << bit;
-			}
-		}
-		return recipe;
-	}
-
 	private int TagIndexOf(string tagId, ContentRow row, string column)
 	{
 		if (_tagIndexById.TryGetValue(tagId, out int index))
@@ -2053,21 +1751,6 @@ public sealed class ContentBinder
 		}
 		throw new ContentException(string.Concat(
 			row.WhereOf(column), "：tag '", tagId, "' 不存在于 Tags 表（该列必须写 Tags 表的 TagId）。"));
-	}
-
-	private int ClusterSlotOf(string cluster)
-	{
-		if (cluster.Length == 0)
-		{
-			return ObjectArchetype.NoCluster;
-		}
-		if (!_clusterSlotByName.TryGetValue(cluster, out int slot))
-		{
-			slot = _clusterNames.Count;
-			_clusterSlotByName.Add(cluster, slot);
-			_clusterNames.Add(cluster);
-		}
-		return slot;
 	}
 
 	private static int SlotIn(List<ContentRow> rows, ContentRow row, string table)

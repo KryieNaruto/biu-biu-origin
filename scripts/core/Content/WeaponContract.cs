@@ -69,7 +69,7 @@ public enum WeaponDelivery : byte
 /// <b>武器契约</b>：一把武器的一切「可配置行为」。
 /// <para>
 /// <b>数值一律是 float</b>：T147 已把 <c>combat.xlsx</c> 的数值列扁平化成字面量，
-/// 运行期不再需要穿过 <see cref="ValueSet"/> 求值。规则层（数值包 / 词条 / 熔炉）由 T153 统一收口，
+/// 运行期不再需要穿过 <see cref="ValueSet"/> 求值。规则层（数值包 / 词条）由 T153 统一收口，
 /// 本类型当前只承载绑定后的最终数字。
 /// </para>
 /// <para>
@@ -97,8 +97,6 @@ public sealed class WeaponContract
 		in ContentRef actor = default,
 		in ContentRef effect = default,
 		in ContentRef impactEffect = default,
-		ObjectBitMatrix? projectileMatrix = null,
-		ObjectBitMatrix? weaponMatrix = null,
 		float fireDelay = 0f,
 		float damage = 0f,
 		float speed = 0f,
@@ -133,8 +131,6 @@ public sealed class WeaponContract
 		Actor = actor;
 		Effect = effect;
 		ImpactEffect = impactEffect;
-		ProjectileMatrix = projectileMatrix;
-		WeaponMatrix = weaponMatrix;
 
 		FireDelay = fireDelay;
 		Damage = damage;
@@ -192,10 +188,10 @@ public sealed class WeaponContract
 	/// <summary>子弹是否继承发射武器的数值（决定武器的数值包加成是否作用到子弹上）。</summary>
 	public bool InheritWeaponStats { get; }
 
-	/// <summary>熔炉链深上限（防止"子弹射子弹"无限递归；0 = 不限制，由数据负责）。</summary>
+	/// <summary>派生链深上限（防止"子弹射子弹"无限递归；0 = 不限制，由数据负责）。</summary>
 	public int ChainDepthLimit { get; }
 
-	/// <summary>每层熔炉衰减比例（0.1 = 每派生一层，数值乘 0.9）。</summary>
+	/// <summary>每层派生衰减比例（0.1 = 每派生一层，数值乘 0.9）。</summary>
 	public float ChainShrink { get; }
 
 	/// <summary>子引用：发射的投射物。</summary>
@@ -209,15 +205,6 @@ public sealed class WeaponContract
 
 	/// <summary>命中特效（指向 <c>Effects</c> 表；空引用 = 该武器不产生命中特效）。开火时解析并快照，命中阶段不查表。</summary>
 	public ContentRef ImpactEffect { get; }
-
-	/// <summary>
-	/// 投射物位矩阵（子弹继承武器属性就靠它：子弹那一行的勾选决定它吃哪些武器加成）。
-	/// 是「投射物 × 标签」的整张网格；某一行是哪颗子弹由 <see cref="Projectile"/> 的 <see cref="ContentRef.DefId"/> 决定。
-	/// </summary>
-	public ObjectBitMatrix? ProjectileMatrix { get; }
-
-	/// <summary>武器自身位矩阵（武器 × 标签）。</summary>
-	public ObjectBitMatrix? WeaponMatrix { get; }
 
 	/// <summary>开火间隔（秒）。这是"射速"的唯一来源，代码里不出现任何射速常量。</summary>
 	public float FireDelay { get; }

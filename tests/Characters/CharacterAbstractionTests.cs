@@ -265,11 +265,10 @@ namespace BiuBiuOrigin.Tests.Characters
 			repo.Register(BaseLayer("base", hp: 100f, mana: 40f, armor: 5f));
 			repo.Register(DeltaLayer("growth", StatLayer.Growth,
 				new KeyValuePair<StatId, float>(StatId.HpMax, 20f),
+				new KeyValuePair<StatId, float>(StatId.Armor, 4f),
 				new KeyValuePair<StatId, float>(StatId.Strength, 3f)));
-			repo.Register(DeltaLayer("equip", StatLayer.Equipment,
-				new KeyValuePair<StatId, float>(StatId.Armor, 4f)));
 
-			IReadOnlyStatView view = repo.Compose(new StatPackageIds("base", growth: "growth", equipment: "equip"));
+			IReadOnlyStatView view = repo.Compose(new StatPackageIds("base", growth: "growth"));
 
 			Assert.AreEqual(120f, view.Get(StatId.HpMax), "Base 100 + 成长差量 20；Base 不能被差量层覆盖掉");
 			Assert.AreEqual(100f, view.GetLayerValue(StatLayer.Base, StatId.HpMax), "单层读取仍能拿到 Base 原值");
@@ -284,7 +283,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		{
 			var repo = new StatPackageRepository();
 			repo.Register(BaseLayer("base", hp: 10f, mana: 0f, armor: 0f));
-			IReadOnlyStatView view = repo.Compose(new StatPackageIds("base", buff: "not_registered_layer"));
+			IReadOnlyStatView view = repo.Compose(new StatPackageIds("base", growth: "not_registered_layer"));
 			Assert.AreEqual(10f, view.Get(StatId.HpMax));
 		}
 

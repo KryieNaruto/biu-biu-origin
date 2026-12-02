@@ -18,13 +18,13 @@ public sealed class AffixActionExecutor
 	private readonly World _world;
 	private readonly ContentIndex _index;
 	private readonly ContentSpawner _spawner;
-	private readonly ObjectBitMatrix? _objectTags;
+	private readonly ObjectTagGrid? _objectTags;
 
 	public AffixActionExecutor(
 		World world,
 		ContentIndex index,
 		ContentSpawner spawner,
-		ObjectBitMatrix? objectTags)
+		ObjectTagGrid? objectTags)
 	{
 		_world = world ?? throw new ArgumentNullException(nameof(world));
 		_index = index ?? throw new ArgumentNullException(nameof(index));

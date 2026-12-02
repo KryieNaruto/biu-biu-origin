@@ -112,7 +112,7 @@ public sealed class ActorDefinition
 }
 
 /// <summary>
-/// 数值包的**槽位引用组**：一个角色由 5 层包组合而成，这里只记 id。
+/// 数值包的**槽位引用组**：一个角色由 2 层包组合而成，这里只记 id。
 /// <para>
 /// <b>为什么不直接持有 <c>StatPackage</c></b>：角色定义是只读配置（Excel 生成物），
 /// 而数值包在运行期会被 <c>With()</c> 逐层替换（Buff 到期、装备、夺舍）。
@@ -128,33 +128,18 @@ public readonly struct StatPackageIds : IEquatable<StatPackageIds>
 	/// <summary>成长层包 id（空 = 无）。</summary>
 	public readonly string Growth;
 
-	/// <summary>装备层包 id（空 = 无）。</summary>
-	public readonly string Equipment;
-
-	/// <summary>Buff 层包 id（空 = 无）。</summary>
-	public readonly string Buff;
-
-	/// <summary>临时层包 id（空 = 无）。</summary>
-	public readonly string Temporary;
-
 	/// <summary>构造一个包引用组。</summary>
-	public StatPackageIds(string baseId, string growth = "", string equipment = "", string buff = "", string temporary = "")
+	public StatPackageIds(string baseId, string growth = "")
 	{
 		Base = baseId ?? string.Empty;
 		Growth = growth ?? string.Empty;
-		Equipment = equipment ?? string.Empty;
-		Buff = buff ?? string.Empty;
-		Temporary = temporary ?? string.Empty;
 	}
 
-	/// <summary>按层取包 id；<see cref="StatLayer"/> 不在 0..4 范围返回空串。</summary>
+	/// <summary>按层取包 id；<see cref="StatLayer"/> 不在 0..1 范围返回空串。</summary>
 	public string IdOf(StatLayer layer) => layer switch
 	{
 		StatLayer.Base => Base,
 		StatLayer.Growth => Growth,
-		StatLayer.Equipment => Equipment,
-		StatLayer.Buff => Buff,
-		StatLayer.Temporary => Temporary,
 		_ => string.Empty,
 	};
 
@@ -163,25 +148,20 @@ public readonly struct StatPackageIds : IEquatable<StatPackageIds>
 	{
 		return layer switch
 		{
-			StatLayer.Base => new StatPackageIds(packageId, Growth, Equipment, Buff, Temporary),
-			StatLayer.Growth => new StatPackageIds(Base, packageId, Equipment, Buff, Temporary),
-			StatLayer.Equipment => new StatPackageIds(Base, Growth, packageId, Buff, Temporary),
-			StatLayer.Buff => new StatPackageIds(Base, Growth, Equipment, packageId, Temporary),
-			StatLayer.Temporary => new StatPackageIds(Base, Growth, Equipment, Buff, packageId),
+			StatLayer.Base => new StatPackageIds(packageId, Growth),
+			StatLayer.Growth => new StatPackageIds(Base, packageId),
 			_ => this,
 		};
 	}
 
 	/// <inheritdoc />
-	public bool Equals(StatPackageIds other) =>
-		Base == other.Base && Growth == other.Growth && Equipment == other.Equipment
-		&& Buff == other.Buff && Temporary == other.Temporary;
+	public bool Equals(StatPackageIds other) => Base == other.Base && Growth == other.Growth;
 
 	/// <inheritdoc />
 	public override bool Equals(object? obj) => obj is StatPackageIds other && Equals(other);
 
 	/// <inheritdoc />
-	public override int GetHashCode() => HashCode.Combine(Base, Growth, Equipment, Buff, Temporary);
+	public override int GetHashCode() => HashCode.Combine(Base, Growth);
 
 	/// <summary>值相等。</summary>
 	public static bool operator ==(StatPackageIds a, StatPackageIds b) => a.Equals(b);
@@ -202,6 +182,6 @@ public interface IStatPackageRepository
 	/// <summary>按 id 取一个包/层栈视图；不存在返回 <c>false</c>。</summary>
 	bool TryGet(string packageId, out IReadOnlyStatView view);
 
-	/// <summary>构建一个「由 5 层包 id 组成」的合成视图（Fold 之后的 Final）。</summary>
+	/// <summary>构建一个「由 2 层包 id 组成」的合成视图（Fold 之后的 Final）。</summary>
 	IReadOnlyStatView Compose(in StatPackageIds ids);
 }
