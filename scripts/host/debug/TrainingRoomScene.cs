@@ -29,9 +29,10 @@ namespace Game.Host.Debug;
 /// 这里 0 行玩法逻辑——所以调移动速度、伤害、血量仍然是改表，不是改这里。
 /// </para>
 /// <para>
-/// <b>假人是真角色</b>（2026-11-11 起）：它和玩家走同一条出生路径 —— 先在内容集里登记一行
-/// 「测试假人」变体（<see cref="RegisterDummyVariant"/>），再往<b>玩家所在的那个世界</b>的装配队列
-/// 里塞一个生成请求（<see cref="CharacterSession.EnqueueSpawn"/>），阵营覆盖成 <see cref="TeamId.Enemy"/>。
+/// <b>假人是真角色</b>（2026-11-11 起）：它和玩家走同一条出生路径 —— 内容集里已有一行
+/// 「训练假人」变体（<see cref="DummyVariantId"/>，数据来自 <c>characters.xlsx</c>），
+/// 这里只往<b>玩家所在的那个世界</b>的装配队列里塞一个生成请求
+/// （<see cref="CharacterSession.EnqueueSpawn"/>），阵营覆盖成 <see cref="TeamId.Enemy"/>。
 /// 宿主从不直接 <c>World.Create</c>（J5），也不拼第二条管线。
 /// </para>
 /// <para>
@@ -65,14 +66,6 @@ public partial class TrainingRoomScene : Node3D
 	/// 这里只是「选哪一行」，与 <see cref="HeroVariantId"/> 同性质。
 	/// </summary>
 	public const string DummyVariantId = "test_dummy";
-
-	/// <summary>假人的外观包 id（灰色白模，与玩家的蓝色胶囊一眼区分）。</summary>
-	public const string DummyVisualPackId = "dummy_gray";
-
-	/// <summary>训练假人的血量夹具值（打得久，方便看连续伤害飘字/受击反馈；不是玩法数值）。</summary>
-	private const float DummyMaxHealth = 100000f; // arch-ok: 训练假人调试夹具参数（debug fixture），不是玩法数值
-
-	private const float DummyKnockbackResistance = 0.75f; // arch-ok: 训练假人调试夹具参数（debug fixture），留出可见但不夸张的击退
 
 	/// <summary>挂在本会话视图池里的角色数（玩家 + 假人）：自检判定「两个都分到视图」用。</summary>
 	private const int ActorCount = 2; // arch-ok: 结构计数（玩家+假人），自检断言用，非玩法数值
@@ -477,7 +470,6 @@ public partial class TrainingRoomScene : Node3D
 		// 缺文件 / 版本不符抛 ContentLoadException（中文 + 怎么生成），场景直接起不来
 		// —— 不拿空内容集跑出一个「人不会动、枪不出弹」的假场景（红线 15）。
 		CharacterContentSet content = CharacterContentSet.BuildFromGeneratedFiles();
-		RegisterDummyVariant(content);
 
 		// 相机不开装置接管：本场景的 MainCamera 在 .tscn 里按房间尺寸摆好（见 FrameCameraToRoom），
 		// CharacterSession 只读它做「鼠标 → 世界点」的换算。HUD 照建（复用同一个 HeroHudPanel）。
@@ -757,72 +749,6 @@ public partial class TrainingRoomScene : Node3D
 		{
 			_selfCheckFrames = selfCheckDelayFrames;
 		}
-	}
-
-	/// <summary>
-	/// 在内容集里登记「测试假人」这一行：角色定义 + 变体 + 灰度白模外观。
-	/// <para>
-	/// 假人<b>复用</b>默认人物（<c>first_hero</c>）已有的数值包（<c>first_hero_base</c>）与受击盒尺寸 ——
-	/// 它不是一套新角色，只是同一套东西换了一个阵营。
-	/// 真正「假人该有多少血」要调的时候，换 <c>basePackageId</c> 指向一个专门的数值包即可（改数据，不改这里）。
-	/// </para>
-	/// <para>
-	/// <b>为什么不给武器行</b>：假人只站着被打，拿枪反而会在准星方向空射（它没有输入源）。
-	/// 空武器行 = <c>WeaponStats</c> 全零，装配路径本来就允许（"没有武器的角色也合法"）。
-	/// 现在假人有<b>专属空技能包</b> + <c>ControlScheme.Script</c>，所以既不会被反推出武器
-	/// （<c>pistol_basic</c>），也不会被 AI 驱动移动/开火 —— 只挨打闪白。
-	/// </para>
-	/// </summary>
-	/// <exception cref="InvalidOperationException">内置内容集没有 <c>first_hero</c>（说明装配表被改坏了）。</exception>
-	private static void RegisterDummyVariant(CharacterContentSet content)
-	{
-		CharacterAssemblyOf<SkillLoadout> hero = content.Assemblies.Get(CharacterContentSet.HeroDefaultVariantId);
-		ActorDefinition? heroVariantDefinition = content.Definitions.Get(content.Definitions.SlotOf(hero.Variant.DefinitionId));
-		if (heroVariantDefinition is null)
-		{
-			throw new InvalidOperationException("内容集里找不到测试人物的角色定义，假人无法复用它的受击盒尺寸。");
-		}
-
-		// 假人不带任何技能/武器：专属空技能包。Resolve() 会校验 SkillLoadout 外键，所以不能直接留空 id。
-		if (content.Loadouts.SlotOf(DummyVariantId) == SkillLoadoutRegistry.NoneSlot)
-		{
-			content.Loadouts.Register(new SkillLoadout(DummyVariantId));
-		}
-
-		content.Assemblies.RegisterVisualPack(
-			new CharacterVisualPack(DummyVisualPackId, string.Empty, 1f, 100, 0, DummyColorHex, string.Empty));
-		// 假人跟玩家共用同一套受击盒尺寸（同一行变体度量，不在这里另写数）。
-		content.Definitions.Register(new ActorDefinition(
-			DummyVariantId,
-			string.Concat("actor.", DummyVariantId),
-			ActorKind.Monster,
-			TeamId.Enemy,
-			ControlScheme.Script,
-			new StatPackageIds(hero.Variant.BasePackageId, growth: hero.Variant.GrowthPackageId),
-			DummyVariantId,
-			heroVariantDefinition.HitRadius,
-			heroVariantDefinition.HitHeight,
-			heroVariantDefinition.VisualSlot));
-
-		// 先登记装配（假人单独一族，模块只留移动/瞄准：不掉血就不会有别的行为），再挂变体，最后重解一次。
-		// 「加一个装配 = 一行数据」——不是新写一个类（规则7）。
-		content.Assemblies.RegisterAssembly(new CharacterAssemblySpec(
-			DummyVariantId, "训练房假人", new CharacterModuleSet(new[] { "move_standard", "aim_cursor" }), null));
-		content.Assemblies.RegisterVariant(DummyVariantId, new CharacterVariantSpec(
-			id: DummyVariantId,
-			displayName: "训练假人",
-			variantTag: "测试对象",
-			definitionId: DummyVariantId,
-			basePackageId: hero.Variant.BasePackageId,
-			growthPackageId: hero.Variant.GrowthPackageId,
-			equipmentPackageId: string.Empty,
-			loadoutId: DummyVariantId,
-			weaponRowId: string.Empty,
-			visualPackId: DummyVisualPackId,
-			cameraPackId: hero.Variant.CameraPackId,
-			inputPackId: hero.Variant.InputPackId,
-			modules: CharacterModuleSet.Empty));
-		content.Assemblies.Resolve(content);
 	}
 
 	/// <summary>
@@ -3713,9 +3639,6 @@ public partial class TrainingRoomScene : Node3D
 			Metallic = 0f,
 		};
 	}
-
-	/// <summary>假人配色（中灰，跟房间冷灰、玩家蓝都拉开，一眼能分出「这不是墙、也不是我」）。</summary>
-	private const string DummyColorHex = "#B8B8B8"; // arch-ok: 表现参数（假人白模配色），非玩法数值
 
 	// ─────────────────────────────────────────────────────────────
 	// 自检

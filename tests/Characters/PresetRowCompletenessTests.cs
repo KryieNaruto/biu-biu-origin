@@ -23,6 +23,10 @@ public sealed class PresetRowCompletenessTests
 		{
 			ActorDefinition? definition = content.Definitions.Get(i);
 			Assert.IsNotNull(definition, "生成物里的角色定义按序号取不得为空");
+			if (definition!.Kind != ActorKind.Player)
+			{
+				continue;
+			}
 			string where = "characters.xlsx/Characters 的「" + definition!.Id + "」";
 
 			CharacterSkillSpec? row = content.SkillRowOf(

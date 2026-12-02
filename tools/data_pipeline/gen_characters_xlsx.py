@@ -98,21 +98,20 @@ def main(out: "Path | None" = None) -> int:
         [
             ["first_hero", "char.first_hero", "Player", "Player", "PlayerInput",
              "first_hero_base", "first_hero_growth", "", "first_hero_kit", 0.45, 1.8, 1],
+            ["test_dummy", "char.training_dummy", "Monster", "Enemy", "Script",
+             "dummy_base", "", "", "dummy_kit", 0.45, 1.8, 1],
         ],
     )
 
     # ─────────────────────────────── StatPacks ───────────────────────────────
-    sheet(
-        wb,
-        "StatPacks",
-        [
-            ("PackId", "string", "数值包id", "同一 PackId 的多行 = 同一层的多个数值"),
-            ("Layer", "enum:StatLayer", "层", "Base/Growth；Base 是绝对值，Growth 是差量"),
-            ("StatId", "enum:StatId", "属性id", "必须存在于 StatId 枚举；号段规则见 docs/rules/05"),
-            ("Value", "float", "值", "倍率型(以 Mul 结尾)默认 1.0"),
-        ],
-        [
-            # ★ T129 固定面：每个角色数值包都写满 57 个 StatId（缺省值写 0 / 1），
+    stat_pack_columns = [
+        ("PackId", "string", "数值包id", "同一 PackId 的多行 = 同一层的多个数值"),
+        ("Layer", "enum:StatLayer", "层", "Base/Growth；Base 是绝对值，Growth 是差量"),
+        ("StatId", "enum:StatId", "属性id", "必须存在于 StatId 枚举；号段规则见 docs/rules/05"),
+        ("Value", "float", "值", "倍率型(以 Mul 结尾)默认 1.0"),
+    ]
+    stat_pack_data = [
+        # ★ T129 固定面：每个角色数值包都写满 57 个 StatId（缺省值写 0 / 1），
             #   这样「没配」与「配成 0」不再混为一谈（红线 15）。
             # ── first_hero_base（Base 绝对值）──
             ["first_hero_base", "Base", "AiAimHeight", 0],
@@ -230,8 +229,21 @@ def main(out: "Path | None" = None) -> int:
             ["first_hero_growth", "Growth", "WeaponRange", 0],
             ["first_hero_growth", "Growth", "WeaponRecoil", 0],
             ["first_hero_growth", "Growth", "WeaponSpread", 0],
-        ],
-    )
+    ]
+    # dummy_base = first_hero_base 的克隆：只覆盖假人需要的 5 项，其余与 first_hero_base 一致。
+    _dummy_overrides = {
+        "Hp": 100000,
+        "HpMax": 100000,
+        "HurtInvulnTime": 0,
+        "KnockbackResist": 1,
+        "MoveSpeed": 0,
+    }
+    for _pack, _layer, _stat, _value in tuple(stat_pack_data):
+        if _pack == "first_hero_base" and _layer == "Base":
+            stat_pack_data.append(
+                ["dummy_base", _layer, _stat, _dummy_overrides.get(_stat, _value)]
+            )
+    sheet(wb, "StatPacks", stat_pack_columns, stat_pack_data)
 
     # ─────────────────────────────── SkillLoads ───────────────────────────────
     # 槽位号：1=Dash 2=PrimaryAttack 3=WeaponSwap 4=Signature 5=Interact
@@ -255,6 +267,11 @@ def main(out: "Path | None" = None) -> int:
             ["first_hero_kit", "WeaponSwap", 1202, 1.0, 0, "weapon_swap", "", "", "切换武器（Q）"],
             ["first_hero_kit", "Signature", 1309, 12.0, 25, "data", "", "", "角色独有技能（R）"],
             ["first_hero_kit", "Interact", 1402, 1.0, 0, "data", "", "", "交互（F）"],
+            ["dummy_kit", "Dash", 1009, 0, 0, "data", "", "", "假人无技能"],
+            ["dummy_kit", "PrimaryAttack", 1119, 0, 0, "data", "", "", "假人无技能"],
+            ["dummy_kit", "WeaponSwap", 1219, 0, 0, "data", "", "", "假人无技能"],
+            ["dummy_kit", "Signature", 1319, 0, 0, "data", "", "", "假人无技能"],
+            ["dummy_kit", "Interact", 1419, 0, 0, "data", "", "", "假人无技能"],
         ],
     )
 
@@ -269,6 +286,7 @@ def main(out: "Path | None" = None) -> int:
         ],
         [
             ["hero", "测试人物装配", "move_standard,aim_cursor,fire_primary,input_cursor,camera_ortho_topdown,hud_character"],
+            ["dummy", "训练假人", "move_standard,aim_cursor"],
         ],
     )
 
@@ -299,6 +317,8 @@ def main(out: "Path | None" = None) -> int:
             ["first_hero", "hero", "初代勇者", "变体 · 标准", "first_hero_base", "first_hero_kit",
              "first_hero_growth", "", "ak47", "lit_test_hero", "follow_std", "pad_std", "",
              "affix_belief", "equip_ak47"],
+            ["test_dummy", "dummy", "训练假人", "测试对象", "dummy_base", "dummy_kit",
+             "", "", "", "vp_dummy", "follow_std", "pad_std", "", "", ""],
         ],
     )
 
@@ -321,6 +341,8 @@ def main(out: "Path | None" = None) -> int:
             ["lit_test_hero", "res://assets/models/hero_humanoid.glb", 1.0, None,
              "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
              "标准变体：hero_humanoid（1.8m）"],
+            ["vp_dummy", "res://assets/models/hero_humanoid.glb", 1.0, None, "",
+             "训练假人（白模，不染色）"],
         ],
     )
 

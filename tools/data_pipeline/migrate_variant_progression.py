@@ -67,6 +67,7 @@ WEAPON_TO_EQUIPMENT: "dict[str, str]" = {}
 # （Tags 表 62 条标签未删，校验器要求每个 TagId 都有中文名）。
 L10N_KEEP_KEYS = {
     "char.first_hero",
+    "char.training_dummy",
     "equip.ak47",
     "affix.belief",
     "affix.belief_ii",

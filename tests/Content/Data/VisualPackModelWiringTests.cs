@@ -28,10 +28,10 @@ public sealed class VisualPackModelWiringTests
 		"vp_weapon_rifle", "vp_proj_bullet_small",
 	};
 
-	/// <summary>characters 侧引用人物模型的唯一个包。</summary>
+	/// <summary>characters 侧引用真实模型的包。</summary>
 	private static readonly string[] CharacterModelIds =
 	{
-		"lit_test_hero",
+		"lit_test_hero", "vp_dummy",
 	};
 
 	/// <summary>combat 侧刻意保持白模的包：只剩 vp_none。</summary>

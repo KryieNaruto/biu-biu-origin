@@ -61,6 +61,7 @@ OBJECTS = [
     ("actor.slime_401",           "分裂史莱姆"),
     ("actor.slime_402",           "爆裂史莱姆"),
     ("actor.slime_403",           "自爆史莱姆"),
+    ("char.training_dummy",       "训练假人"),
     # 武器
     ("item.pistol_101",           "制式手枪"),
     ("item.smg_102",              "速射手枪"),
@@ -240,7 +241,7 @@ def main() -> int:
     ws.append(["★ 唯一真源：图鉴与游戏 UI 都读这里。前缀 actor./item./proj./fx./tag. 或枚举名",
                "★ 直接把中文写在这里，改完重跑 gen_codex.py 即可看到",
                "留空即可；只在语义容易误解时填"])
-    ws.append([])  # 第 5 行：#data 标记行（Python 生成时不需要，保留占位对齐）
+    ws.append(["#data"])  # 第 5 行：#data 数据起始标记
 
     row = len(COLUMNS) and 6
     for key, zh in OBJECTS:

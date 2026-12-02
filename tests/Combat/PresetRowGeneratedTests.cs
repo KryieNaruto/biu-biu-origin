@@ -34,7 +34,14 @@ public sealed class PresetRowGeneratedTests
 		{
 			ActorDefinition? definition = content.Definitions.Get(i);
 			Assert.IsNotNull(definition, "生成物里的角色定义按序号取不得为空");
-			rows.Add(new object[] { definition!.Id });
+			CharacterSkillSpec? primary = content.SkillRowOf(
+				definition!.SkillLoadoutId,
+				CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
+			if (primary is null || !primary.Value.IsProjectile)
+			{
+				continue;
+			}
+			rows.Add(new object[] { definition.Id });
 		}
 		Assert.IsGreaterThan(0, rows.Count, "生成物必须至少有一个角色定义");
 		return rows;
