@@ -236,6 +236,35 @@ public partial class TrainingRoomScene : Node3D
 	private const int MonsterAnimProbeSampleFrames = 180;     // arch-ok: 探针时序
 	private const int MonsterAnimProbeMaxWaitFrames = 120;    // arch-ok: 探针时序
 
+	/// <summary>--monster-combat-probe：怪物武器契约 → 开火 → 伤害（双向）的端到端探针。</summary>
+	private bool _monsterCombatProbeRequested;
+	private int _monsterCombatProbeFrames;
+	private bool _monsterCombatArmed;
+	private bool _monsterCombatSubscribed;
+	private Game.Core.Events.EventBus.SubscriptionToken _monsterCombatToken;
+	private readonly System.Collections.Generic.List<Entity> _monsterCombatMonsters = new();
+	private readonly System.Collections.Generic.HashSet<Entity> _monsterCombatSeenShots = new();
+	private readonly System.Collections.Generic.HashSet<Entity> _monsterCombatRangedShooters = new();
+	private readonly System.Collections.Generic.Dictionary<Entity, float> _monsterCombatLastRaw = new();
+	private readonly System.Collections.Generic.Dictionary<Entity, bool> _monsterCombatLastCrit = new();
+	private readonly System.Collections.Generic.Dictionary<Entity, float> _monsterCombatLastCritMul = new();
+	private Entity _monsterCombatPlayer = Entity.None;
+	private int _monsterCombatEnemyShots;
+	private int _monsterCombatDamageEvents;
+	private int _monsterCombatDamageMatched;
+	private float _monsterCombatRatioMin = float.MaxValue;
+	private float _monsterCombatRatioMax = float.MinValue;
+	private float _monsterCombatDamageSum;
+	private float _monsterCombatPlayerHpStart;
+	private float _monsterCombatMonsterHpStart;
+	private int _monsterCombatMonsterHits;
+	private const int MonsterCombatProbeExpectedMonsters = 4; // arch-ok: 结构计数（灰盒四怪）
+	private const int MonsterCombatProbeWarmupFrames = 45;    // arch-ok: 探针时序
+	private const int MonsterCombatProbeSampleFrames = 300;   // arch-ok: 探针时序
+	private const int MonsterCombatProbeMaxWaitFrames = 120;  // arch-ok: 探针时序
+	private int _monsterCombatArmedCount;
+	private int _monsterCombatWeaponViews;
+
 	/// <summary>--ghost-probe：验证「死弹回收 + 首帧位置正确」（弹道残影回归探针）。</summary>
 	private bool _ghostProbeRequested;
 	private int _ghostProbeFrames;
@@ -392,6 +421,7 @@ public partial class TrainingRoomScene : Node3D
 		_feedbackProbeRequested = HasCommandLineFlag("--feedback-probe");
 		_animProbeRequested = HasCommandLineFlag("--anim-probe");
 		_monsterAnimProbeRequested = HasCommandLineFlag("--monster-anim-probe");
+		_monsterCombatProbeRequested = HasCommandLineFlag("--monster-combat-probe");
 		_ghostProbeRequested = HasCommandLineFlag("--ghost-probe");
 		_smoothProbeRequested = HasCommandLineFlag("--smooth-probe");
 		_skillProbeRequested = HasCommandLineFlag("--skill-probe");
@@ -1671,6 +1701,272 @@ public partial class TrainingRoomScene : Node3D
 		}
 	}
 
+	/// <summary>--monster-combat-probe 的伤害事件订阅：只做统计，不改任何状态。</summary>
+	private void OnMonsterCombatDamage(Game.Core.Events.DamageApplied e)
+	{
+		if (_monsterCombatPlayer.IsNone)
+		{
+			return;
+		}
+		Entity source = e.Source.Id;
+		Entity target = e.Target.Id;
+		if (target == _monsterCombatPlayer && _monsterCombatMonsters.Contains(source))
+		{
+			if (e.Amount <= 0f)
+			{
+				return;
+			}
+			_monsterCombatDamageEvents++;
+			_monsterCombatDamageSum += e.Amount;
+			// 只用「这个射手最近一发子弹」的原始伤害快照来核对：
+			// final = raw × (暴击倍率) × 目标减伤；同一目标的减伤比例必须恒定。
+			if (_monsterCombatLastRaw.TryGetValue(source, out float raw) && raw > 0f)
+			{
+				bool crit = _monsterCombatLastCrit.TryGetValue(source, out bool c) && c;
+				float mul = crit && _monsterCombatLastCritMul.TryGetValue(source, out float m) ? m : 1f;
+				float ratio = e.Amount / (raw * mul);
+				if (ratio < _monsterCombatRatioMin) { _monsterCombatRatioMin = ratio; }
+				if (ratio > _monsterCombatRatioMax) { _monsterCombatRatioMax = ratio; }
+				_monsterCombatDamageMatched++;
+			}
+		}
+		else if (source == _monsterCombatPlayer && _monsterCombatMonsters.Contains(target))
+		{
+			if (e.Amount > 0f)
+			{
+				_monsterCombatMonsterHits++;
+			}
+		}
+	}
+
+	/// <summary>
+	/// 怪物战斗链路探针：等四只怪出生后，逐帧记录敌方子弹的伤害快照（谁打的、原始伤害），
+	/// 同时让玩家瞄准最近的怪物开火；结束时核对四件事：
+	/// ① 每只怪都有武器契约、武器模型可见；② 敌方真的开火；③ 玩家掉血且每一击都来自怪物、
+	/// 最终伤害 = 原始伤害 × 一个恒定减伤比例（同一目标）；④ 玩家也把怪物打掉血。
+	/// </summary>
+	private void TickMonsterCombatProbe()
+	{
+		if (_character is null || _world is null)
+		{
+			_monsterCombatProbeRequested = false;
+			return;
+		}
+
+		int f = _monsterCombatProbeFrames++;
+		_monsterCombatMonsters.Clear();
+		Query enemies = _world.Query<Team, ActorIdentity>();
+		enemies.ForEach<Team, ActorIdentity>((Span<Team> teams, Span<ActorIdentity> identities) =>
+		{
+			for (int i = 0; i < teams.Length; i++)
+			{
+				if (teams[i].Value == TeamId.Enemy)
+				{
+					_monsterCombatMonsters.Add(identities[i].Owner);
+				}
+			}
+		});
+
+		int monsters = _monsterCombatMonsters.Count;
+		Entity player = _character.Player;
+		if (!_monsterCombatArmed)
+		{
+			if (f < MonsterCombatProbeWarmupFrames || monsters < MonsterCombatProbeExpectedMonsters)
+			{
+				if (f > MonsterCombatProbeWarmupFrames + MonsterCombatProbeMaxWaitFrames)
+				{
+					GD.Print("[MonsterCombatProbe] monsters=", monsters, " ok=False reason=wait-timeout");
+					_monsterCombatProbeRequested = false;
+					GetTree().Quit(1);
+				}
+				return;
+			}
+
+			_monsterCombatArmed = true;
+			_monsterCombatPlayer = player;
+			_monsterCombatArmedCount = 0;
+			if (_world.TryGet(player, out Health playerHealth))
+			{
+				_monsterCombatPlayerHpStart = playerHealth.Current;
+			}
+			for (int i = 0; i < _monsterCombatMonsters.Count; i++)
+			{
+				Entity monster = _monsterCombatMonsters[i];
+				if (_world.TryGet(monster, out Health monsterHealth))
+				{
+					_monsterCombatMonsterHpStart += monsterHealth.Current;
+				}
+				if (_world.TryGet(monster, out WeaponState weapon) && weapon.ContractSlot >= 0)
+				{
+					_monsterCombatArmedCount++;
+				}
+			}
+			_monsterCombatWeaponViews = _character.WeaponViewCount;
+			_monsterCombatToken = _events!.Bus.Subscribe<Game.Core.Events.DamageApplied>(OnMonsterCombatDamage);
+			_monsterCombatSubscribed = true;
+		}
+
+		// ① 逐帧采样新出现的敌方子弹：记录射手与原始伤害快照。
+		_world.Query<Game.Combat.ProjectileMotion, Game.Combat.SpawnTrace, Game.Combat.DamageProfile>()
+			.ForEach<Game.Combat.ProjectileMotion, Game.Combat.SpawnTrace, Game.Combat.DamageProfile>(
+				(Span<Game.Combat.ProjectileMotion> _, Span<Game.Combat.SpawnTrace> traces, Span<Game.Combat.DamageProfile> profiles) =>
+				{
+					for (int i = 0; i < profiles.Length; i++)
+					{
+						Entity projectile = profiles[i].Owner;
+						if (!_monsterCombatSeenShots.Add(projectile))
+						{
+							continue;
+						}
+						Entity shooter = traces[i].Source;
+						if (!_monsterCombatMonsters.Contains(shooter))
+						{
+							continue;
+						}
+						_monsterCombatEnemyShots++;
+						_monsterCombatRangedShooters.Add(shooter);
+						_monsterCombatLastRaw[shooter] = profiles[i].Amount;
+						_monsterCombatLastCrit[shooter] = profiles[i].Critical;
+						_monsterCombatLastCritMul[shooter] = profiles[i].CriticalMultiplier;
+					}
+				});
+
+		// ② 玩家瞄准最近的活怪物开火（打到谁不重要，要证明「玩家 → 怪物」这一向也通）。
+		Entity target = Entity.None;
+		float best = float.MaxValue;
+		if (_world.TryGet(player, out Transform3 playerTransform))
+		{
+			for (int i = 0; i < _monsterCombatMonsters.Count; i++)
+			{
+				Entity monster = _monsterCombatMonsters[i];
+				if (!_world.TryGet(monster, out Health health) || health.Current <= 0f
+					|| !_world.TryGet(monster, out Transform3 monsterTransform))
+				{
+					continue;
+				}
+				float d = (monsterTransform.Position - playerTransform.Position).LengthSquared();
+				if (d < best)
+				{
+					best = d;
+					target = monster;
+				}
+			}
+			if (!target.IsNone && _world.TryGet(target, out Transform3 targetTransform))
+			{
+				float aimHeight = _world.TryGet(target, out Hurtbox box) ? box.Height * 0.5f : 0f;
+				System.Numerics.Vector3 aim = targetTransform.Position
+					+ new System.Numerics.Vector3(0f, aimHeight, 0f) - playerTransform.Position;
+				if (aim.LengthSquared() > 1e-6f)
+				{
+					aim = System.Numerics.Vector3.Normalize(aim);
+					_character.InputIntentSource.ForceAimAndPrimary(new Vector3(aim.X, aim.Y, aim.Z));
+					_character.ForceAimDirection(aim);
+				}
+			}
+		}
+
+		if (f >= MonsterCombatProbeWarmupFrames + MonsterCombatProbeSampleFrames)
+		{
+			FinishMonsterCombatProbe();
+		}
+	}
+
+	/// <summary>收尾：读回血量/契约/武器视图，算判据并退出。</summary>
+	private void FinishMonsterCombatProbe()
+	{
+		if (_world is null || _character is null)
+		{
+			return;
+		}
+		if (_monsterCombatSubscribed)
+		{
+			_events!.Bus.Unsubscribe(_monsterCombatToken);
+			_monsterCombatSubscribed = false;
+		}
+		_character.StopSmokeFire();
+		_character.ForceAimDirection(null);
+
+		int armed = _monsterCombatArmedCount;
+		float monsterHpEnd = 0f;
+		for (int i = 0; i < _monsterCombatMonsters.Count; i++)
+		{
+			// 已死并回收的怪物查不到 Health：按 0 计，drop 才会把击杀算进去。
+			if (_world.TryGet(_monsterCombatMonsters[i], out Health health))
+			{
+				monsterHpEnd += health.Current;
+			}
+		}
+
+		float playerHpEnd = 0f;
+		if (_world.TryGet(_monsterCombatPlayer, out Health playerHealth))
+		{
+			playerHpEnd = playerHealth.Current;
+		}
+		float playerDrop = _monsterCombatPlayerHpStart - playerHpEnd;
+		float monsterDrop = _monsterCombatMonsterHpStart - monsterHpEnd;
+		float ratioSpread = _monsterCombatDamageMatched > 0 ? _monsterCombatRatioMax - _monsterCombatRatioMin : float.MaxValue;
+		bool damageMatchesContract = _monsterCombatDamageMatched > 0 && ratioSpread <= 0.05f;
+		bool hpAccounting = System.MathF.Abs(playerDrop - _monsterCombatDamageSum) <= 0.5f;
+		int weaponViews = _monsterCombatWeaponViews;
+
+		bool ok = _monsterCombatArmedCount >= MonsterCombatProbeExpectedMonsters
+			&& armed >= 3
+			&& weaponViews >= armed
+			&& _monsterCombatEnemyShots > 0
+			&& _monsterCombatRangedShooters.Count >= 2
+			&& damageMatchesContract
+			&& playerDrop > 0f
+			&& _monsterCombatMonsterHits > 0
+			&& monsterDrop > 0f
+			&& hpAccounting;
+
+		if (!ok)
+		{
+			// 诊断只在失败时打印：怪物子弹已开火但玩家不掉血时，把双方的位姿/瞄准/受击窗口打出来。
+			if (_world.TryGet(_monsterCombatPlayer, out Transform3 debugPlayer) && _world.TryGet(_monsterCombatPlayer, out IncomingDamage debugIncoming))
+			{
+				GD.Print("[MonsterCombatProbe] debug playerPos=", debugPlayer.Position,
+					" invuln=", debugIncoming.InvulnerableRemaining.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+					" hp=", playerHpEnd.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+					" feedbackHits=", _character.Feedback?.HitCount ?? 0,
+					" feedbackDamage=", _character.Feedback?.DamageCount ?? 0);
+			}
+			for (int i = 0; i < _monsterCombatMonsters.Count; i++)
+			{
+				Entity monster = _monsterCombatMonsters[i];
+				if (_world.TryGet(monster, out Transform3 debugMonster) && _world.TryGet(monster, out AimTarget debugAim))
+				{
+					bool hasIntent = _world.TryGet(monster, out ActorIntent debugIntent);
+					bool hasIdentity = _world.TryGet(monster, out ActorIdentity debugIdentity);
+					GD.Print("[MonsterCombatProbe] debug monster=", monster.Index,
+						" pos=", debugMonster.Position,
+						" aim=", debugAim.Direction,
+						" hasTarget=", debugAim.HasTarget,
+						" intent=", hasIntent ? new System.Numerics.Vector3(debugIntent.AimX, debugIntent.AimY, debugIntent.AimZ) : System.Numerics.Vector3.Zero,
+						" control=", hasIdentity ? debugIdentity.Control.ToString() : "n/a",
+						" raw=", _monsterCombatLastRaw.TryGetValue(monster, out float r) ? r.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) : "n/a");
+				}
+			}
+		}
+
+		GD.Print("[MonsterCombatProbe] monsters=", _monsterCombatArmedCount,
+			" armedMonsters=", armed,
+			" weaponViews=", weaponViews,
+			" enemyShots=", _monsterCombatEnemyShots,
+			" rangedShooters=", _monsterCombatRangedShooters.Count,
+			" damageMatched=", _monsterCombatDamageMatched,
+			" ratioSpread=", ratioSpread.ToString("F4", System.Globalization.CultureInfo.InvariantCulture),
+			" damageMatchesContract=", damageMatchesContract,
+			" playerHpDrop=", playerDrop.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+			" damageSum=", _monsterCombatDamageSum.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+			" hpAccounting=", hpAccounting,
+			" monsterHpDrop=", monsterDrop.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+			" monsterHits=", _monsterCombatMonsterHits,
+			" ok=", ok);
+		_monsterCombatProbeRequested = false;
+		GetTree().Quit(ok ? 0 : 1);
+	}
+
 	/// <summary>
 	/// 弹道残影回归探针：按住左键打几发 → 等子弹全部到期 → 断言
 	/// ① 场上没有存活抛射物实体；② 视图池租用数回落到开火前基线；③ 子弹视图出现的第一帧就位于实体位置；
@@ -2601,7 +2897,7 @@ public partial class TrainingRoomScene : Node3D
 			// ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
 			// 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
 			float tickDelta = _smoothProbeRequested ? 1f / 144f
-				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested || _monsterAnimProbeRequested || _damageNumberProbeRequested || _damageNumberShotRequested ? 1f / 60f
+				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested || _monsterAnimProbeRequested || _monsterCombatProbeRequested || _damageNumberProbeRequested || _damageNumberShotRequested ? 1f / 60f
 				: (float)delta;
 			_character.Tick(tickDelta);
 			// 飘字与会话共用同一个步长：headless 下渲染 delta 不可信，探针才能按固定时间轴断言。
@@ -2662,6 +2958,11 @@ public partial class TrainingRoomScene : Node3D
 		if (_monsterAnimProbeRequested && _character is not null && !_character.Player.IsNone)
 		{
 			TickMonsterAnimProbe();
+		}
+
+		if (_monsterCombatProbeRequested && _character is not null && !_character.Player.IsNone)
+		{
+			TickMonsterCombatProbe();
 		}
 
 		if (_ghostProbeRequested && _character is not null && !_character.Player.IsNone)

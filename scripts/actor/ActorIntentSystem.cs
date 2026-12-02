@@ -141,6 +141,25 @@ public sealed class ActorIntentSystem : SystemBase, ISpanAction<ActorIdentity, A
 					MemoryRemaining = hasTarget ? memoryRemaining : 0f,
 				});
 			}
+
+			// ★ 2026-12-02（T109）：AI 的瞄准也必须落成 AimTarget。
+			//   射击（FireProjectileSkill）与转向（MoveAimSystem）读的都是 AimTarget.Direction；
+			//   只写 ActorIntent 会让怪物的 AimTarget 一直停在出生时的 +Z —— 表现是
+			//   「怪物开火了，但所有子弹都朝 +Z 飞，玩家一滴血不掉」。
+			//   HasTarget 写 false：AimAtCursorSystem 因此不会用 Point 重算/压平方向，
+			//   而是保留这里写进去的三维方向（与玩家宿主每帧写 Point 的路径互不干扰）。
+			if (control == ControlScheme.Ai
+				&& (intent[i].AimX != 0f || intent[i].AimY != 0f || intent[i].AimZ != 0f)
+				&& World.Has<AimTarget>(entity))
+			{
+				System.Numerics.Vector3 aiAim = IntentRules.AimOrFallback(intent[i].AimX, intent[i].AimY, intent[i].AimZ);
+				World.Set(entity, new AimTarget
+				{
+					Point = transform[i].Position + aiAim,
+					Direction = aiAim,
+					HasTarget = false,
+				});
+			}
 			PolledCount++;
 		}
 	}
