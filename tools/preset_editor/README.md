@@ -1,7 +1,9 @@
 # 预设编辑器（tools/preset_editor）
 
-浏览器里集中调整 `data/excel/characters.xlsx` 与 `data/excel/combat.xlsx` 的全部预设参数。
-真源仍是这两份 xlsx：编辑器只负责「读表 → 改单元格 → 校验 → 重新生成」，不引入第二份数据。
+浏览器里集中调整 `data/excel/characters.xlsx`、`data/excel/combat.xlsx` 与
+`data/excel/progression.xlsx` 的全部预设参数。
+真源仍是这些 xlsx：编辑器只负责「读表 → 改单元格 → 校验 → 重新生成」，不引入第二份数据。
+`progression.xlsx` 由 T144 生成；**文件缺失时对应页签显示「表未生成（等待 T144）」**，其余页签照常可用。
 
 当前为 **T111 底座**：模型、原子保存、五页签分组、健康检查与占位页。完整编辑界面在 T112。
 
@@ -43,12 +45,13 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ## UI
 
-页面按五个页签组织：**人物 / 场景 / 怪物 / 武器 / 子弹**。页签与来源表由
+页面按常规页签组织：**人物 / 怪物 / 武器 / 子弹 / 技能 / 词条 / 遗物 / 升级 / 装备**；
+「高级模式」勾选后追加**场景**与各页签的**原始 sheet 视图**（保留全部列）。页签与来源表由
 `/api/model` 动态生成，不硬编码字段清单。
 
 覆盖范围：人物页（`characters.xlsx` 的 Characters / StatPacks / SkillLoads 等）、场景页
-（地牢生成参数 + 地块/物件外观两份 config JSON）、怪物页、武器页、子弹页（均来自
-`combat.xlsx` 对应 Sheet）。**`l10n.xlsx` 暂不在编辑器内编辑**。
+（地牢生成参数 + 地块/物件外观两份 config JSON，高级模式）、怪物/武器/子弹/技能页（`combat.xlsx`
+对应 Sheet）、词条/遗物/升级/装备页（`progression.xlsx` 的四张表）。**`l10n.xlsx` 暂不在编辑器内编辑**。
 
 - 左侧列出当前页签的全部来源表（Sheet 名 + 行数），点击切换；右侧为全列网格，
   表头显示中文名（第 3 行）与类型（第 2 行），悬停可看备注（第 4 行）。
@@ -73,9 +76,11 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 python3 tools/preset_editor/server.py --selftest
 ```
 
-检查：两个工作簿共 18 张 Sheet、五页签全覆盖；做一次合法编辑（`Characters` 第 6 行
+检查：两个工作簿共 18 张 Sheet、九类页签全覆盖；做一次合法编辑（`Characters` 第 6 行
 `HitRadius` +0.01）并断言校验器输出 `OK:`；再做一次非法编辑（`BasePackage` 指向不存在的
-数值包）并断言文件被逐字节还原。随后跑场景自检：加载 `config/dungeon_generation.json`
+数值包）并断言文件被逐字节还原。随后检查 `progression.xlsx`：存在则断言四表（Affixes /
+Relics / LevelUps / Equipments）都有列与数据行并打印 `progression=ok`；不存在则打印
+`progression=skipped` 且退出码仍为 0。随后跑场景自检：加载 `config/dungeon_generation.json`
 （字段数 ≥ 30），做一次合法改区间上界并读回确认，再做一次 `min > max` 的非法改并断言
 被拒、文件字节不变。最后跑地块自检：加载 `config/tile_catalog.json`（字段数 > 20），把某个
 Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒且文件字节不变。

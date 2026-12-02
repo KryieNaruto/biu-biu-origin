@@ -55,11 +55,11 @@
         renderTabs();
         selectFamily(family);
       } else if (state.categories.length) {
-        // 后端还没提供 entities：退回原始分类视图。
-        state.advanced = true;
-        if (els.advancedToggle) els.advancedToggle.checked = true;
+        // 后端还没提供 entities：退回第一个常规分类页签。
+        var primary = state.categories.filter(function (c) { return !c.advanced; })[0] ||
+          state.categories[0];
         renderTabs();
-        selectCategory(state.categories[0].id);
+        selectCategory(primary.id);
       } else {
         setStatus('err', '模型里没有任何页签');
         return;
@@ -116,18 +116,20 @@
       btn.addEventListener('click', function () { selectFamily(fid); });
       els.tabs.appendChild(btn);
     });
-    if (state.advanced) {
-      state.categories.forEach(function (cat) {
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'tab';
-        btn.textContent = '原始 · ' + (cat.title || cat.id);
-        btn.dataset.kind = 'category';
-        btn.dataset.categoryId = cat.id;
-        btn.addEventListener('click', function () { selectCategory(cat.id); });
-        els.tabs.appendChild(btn);
-      });
-    }
+    // 常规页签：词条 / 遗物 / 升级 / 装备；原始 sheet 与场景只在高级模式出现。
+    state.categories.forEach(function (cat) {
+      if (cat.advanced && !state.advanced) return;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tab';
+      btn.textContent = cat.advanced
+        ? (cat.id === 'scene' ? '场景' : '原始 · ' + (cat.title || cat.id))
+        : (cat.title || cat.id);
+      btn.dataset.kind = 'category';
+      btn.dataset.categoryId = cat.id;
+      btn.addEventListener('click', function () { selectCategory(cat.id); });
+      els.tabs.appendChild(btn);
+    });
     updateTabActive();
   }
 
@@ -202,14 +204,15 @@
 
   function onAdvancedToggle() {
     state.advanced = els.advancedToggle.checked;
+    var fid = state.activeFamilyId && state.entities[state.activeFamilyId]
+      ? state.activeFamilyId
+      : (state.entities.characters ? 'characters' : familyIds()[0]);
+
     if (!state.advanced && state.mode === 'category') {
-      var fid = state.activeFamilyId && state.entities[state.activeFamilyId]
-        ? state.activeFamilyId
-        : (state.entities.characters ? 'characters' : familyIds()[0]);
-      if (fid) {
-        selectFamily(fid);
-        return;
-      }
+      var cat = findCategory(state.activeCategoryId);
+      // 常规类别（词条/遗物/升级/装备）切回普通模式时留在原地。
+      if (cat && !cat.advanced) { renderTabs(); return; }
+      if (fid) { selectFamily(fid); return; }
     }
     renderTabs();
   }
@@ -285,6 +288,7 @@
       return '地块外观（' + tileCount + ' 项）';
     }
     var name = source.sheet || '';
+    if (source.missing) return name + '（未生成）';
     if (source.rows) return name + ' (' + source.rows.length + ')';
     return name + '（只读）';
   }
@@ -316,6 +320,10 @@
       return;
     }
     els.sourceTitle.textContent = sourceTitle(source);
+    if (source.missing) {
+      renderSourceError(source);
+      return;
+    }
     if (source.file === 'json:dungeon_generation') {
       renderSceneForm(source);
       return;
@@ -391,6 +399,11 @@
     err.className = 'hint err-hint';
     err.textContent = '读取失败：' + message;
     els.sceneForm.appendChild(err);
+  }
+
+  function renderSourceError(source) {
+    beginFormPanel();
+    appendFormError(source.error || '表未生成');
   }
 
   function sectionTitle(text) {

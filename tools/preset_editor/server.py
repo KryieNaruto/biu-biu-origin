@@ -123,12 +123,28 @@ def build_model_payload():
         return payload_cache[cache_key]
 
     for category in categories_mod.CATEGORIES:
-        entry = {"id": category["id"], "title": category["title"], "sources": []}
+        entry = {
+            "id": category["id"],
+            "title": category["title"],
+            "advanced": bool(category.get("advanced")),
+            "sources": [],
+        }
         for source in category["sources"]:
             file_key = source["file"]
             sheet_name = source["sheet"]
             if file_key.startswith("json:"):
                 entry["sources"].append(_json_source(file_key, sheet_name))
+                continue
+            source_wb = workbook.workbooks.get(file_key)
+            if source_wb is None or sheet_name not in source_wb.sheetnames:
+                # progression.xlsx 可能尚未落地（T144 并行）：只标记该来源缺失。
+                entry["sources"].append({
+                    "file": file_key,
+                    "sheet": sheet_name,
+                    "missing": True,
+                    "error": "表未生成（等待 T144）：%s"
+                             % model_mod.EDITABLE_FILES.get(file_key, file_key),
+                })
                 continue
             payload = sheet_payload(file_key, sheet_name)
             entry["sources"].append(payload)
@@ -265,6 +281,9 @@ def main(argv=None):
 
     if args.selftest:
         code = model_mod.WorkbookModel().selftest()
+        if code != 0:
+            return code
+        code = model_mod.progression_selftest()
         if code != 0:
             return code
         code = scene_mod.scene_selftest()
