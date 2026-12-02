@@ -357,9 +357,9 @@ public partial class GameViewOptions : Resource
 	[Export(PropertyHint.Range, "0,1,0.01")]
 	public float DamageNumberCritIconGapRatio { get; set; } = DamageNumberCritIconGapRatioDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
-	/// <summary>暴击图标颜色（金黄星芒，与暴击红色数字形成对比）。</summary>
+	/// <summary>暴击图标着色（默认白色 = 使用贴图原色）。</summary>
 	[Export]
-	public Color DamageNumberCritIconColor { get; set; } = new Color("ffd24a"); // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	public Color DamageNumberCritIconColor { get; set; } = new Color("ffffff"); // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
 	/// <summary>
 	/// 「在走」判定的速度阈值（米/秒）：实体线速度超过它才算离开 <c>Idle</c>。

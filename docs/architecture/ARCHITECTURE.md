@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v104  最后更新: 2026-12-01（**§56 伤害飘字重做（T93）**：用户判「没池化、根本看不清」。① 节点**对象池 32 条**预创建，运行时只复用不 new/不 QueueFree，池满回收最旧；② 字号按屏幕比例校准（基准 0.672m，14m 视野约 4.8%、1080p 约 52px），粗体系统字体 + 20px 黑描边；③ 字号映射改**开平方压缩** `clamp(sqrt(伤害/20), 50%, 1000%)`，大伤害不再糊满屏幕；④ 0.35×→1.45×（≈0.11s）→1.0× 快速回弹，70% 后淡出+收缩，上飘 1.6m + 随机水平漂移与 ±10° 滚转；⑤ 暴击星芒随字高 0.75×、金黄、抬到画面前方；⑥ 顺带修掉 headless 探针「外层瞄准源覆盖内层」导致 `--feedback-probe` 长期打空。实测探针 `pool=32 allocated=32 reused=9 labelHeight=3.55 ok=True`、`--feedback-probe ok=True`；build 0/0、test 736/736、守卫 errors=0）
+> 状态: v105  最后更新: 2026-12-02（**T94/T95 训练假人连续受击 + LoL 风格暴击图标**：① 用户报「10 发/秒只受一次伤害、其余子弹穿过去」——根因是 `Equipment` 是**差量层**，假人数值包里写 `HurtInvulnTime: 0f` 是空操作，仍继承英雄的 0.6s 无敌帧，`HitDetectionSystem` 把无敌目标整个排除出候选集，子弹因此穿透；改为按 Compose 后的基值求差量把无敌帧真正归零，并把假人血量提到 100000，`--hit-flash-probe` 1.5s 窗口命中 **3 → 9**、假人仍存活；② 暴击图标换成程序化 LoL 风格 12 齿爆裂星芒（白热核心 → 橙 → 深红 + 深色描边，128px），默认白色 `Modulate` 使用贴图原色；`--damage-number-probe` `fromDamage=10 icons=2 ok=True`；build 0/0、test 736/736、守卫 errors=0）
+> 上一版: v104  最后更新: 2026-12-01（**§56 伤害飘字重做（T93）**：用户判「没池化、根本看不清」。① 节点**对象池 32 条**预创建，运行时只复用不 new/不 QueueFree，池满回收最旧；② 字号按屏幕比例校准（基准 0.672m，14m 视野约 4.8%、1080p 约 52px），粗体系统字体 + 20px 黑描边；③ 字号映射改**开平方压缩** `clamp(sqrt(伤害/20), 50%, 1000%)`，大伤害不再糊满屏幕；④ 0.35×→1.45×（≈0.11s）→1.0× 快速回弹，70% 后淡出+收缩，上飘 1.6m + 随机水平漂移与 ±10° 滚转；⑤ 暴击星芒随字高 0.75×、金黄、抬到画面前方；⑥ 顺带修掉 headless 探针「外层瞄准源覆盖内层」导致 `--feedback-probe` 长期打空。实测探针 `pool=32 allocated=32 reused=9 labelHeight=3.55 ok=True`、`--feedback-probe ok=True`；build 0/0、test 736/736、守卫 errors=0）
 > 上一版: v103  最后更新: 2026-12-01（**T91 正交相机下的天空盒伪地平线（§14.12.6）**：用户报「场景在世界坐标系是竖着的……天空盒地平线在屏幕正中间」。世界与相机都没错（地面在 XZ 平面、相机是正交俯视）；错的是灰盒/训练房的 `Environment` 用 `ProceduralSkyMaterial`（`background_mode = 2`）。正交投影的视线互相平行，Godot 按屏幕坐标反投影重建的天空方向落在「垂直于视线」的平面里，世界 y=0 那一圈恒映射到屏幕水平中线 → 画面正中多出一条假地平线，与俯角无关。两个 debug 场景改为纯色背景（`background_mode = 1` + `background_color`），`sky` 资源保留给 `ambient_light_source = 3` 取环境光，观感不变）
 > 上一版: v102  最后更新: 2026-12-01（**T89 追加：训练假人钉死不退**：人验「击退这么夸张」——假人复用主角数值包 `KnockbackResist=0.35`，手枪每发 `5×0.65=3.25m/s` 冲量，站桩后一路滑走（`--walk` 14 发漂 6.12m）。改为假人专属 `Equipment` 层数值包把 `KnockbackResist` 补到 >1（完全免疫），`--hit-flash-probe` 新增 `drift<0.05m` 断言。实测 `drift=0.000`、`dummyDrift=0.00m`；build 0/0、test 735/735、守卫 errors=0）
 > 上一版: v101  最后更新: 2026-12-01（**§14.12.5 灰盒回到「一人物一假人」（T88–T89）**：灰盒 `SpawnDummy` 不再刷 4 只怪，直接复用基类站桩假人；假人改为专属空技能包 + `ControlScheme.Script`，不再被反推武器、不被 AI 驱动移动/开火；自检 `actors=2/2 monsters=1/1`；顺带修 `CountActorGuests` 误数子弹销毁特效池与受击探针瞄准接缝（`ForceAimDirection` 合成世界点）。build 0/0、test 735/735、守卫 errors=0、两场景 `--hit-flash-probe` ok=True）
@@ -2663,7 +2664,8 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 ## 11. 变更日志
 
 | 日期 | 版本 | 任务 | 变更摘要 |
-|---|---|---|---|
+|---|---|---|---|---|
+| 2026-12-02 | v105 | **T94/T95 训练假人连续受击 + LoL 风格暴击图标** | 用户报「攻速 10 发/秒，假人一秒只受一次伤害，其他子弹穿过去」+「假人血量太少」+「暴击要用 LoL 的图标」。① **吞子弹根因**：假人的 `Equipment` 层是差量层，原来写 `HurtInvulnTime: 0f` 是空操作 → 仍继承英雄 0.6s 无敌帧，命中检测把无敌目标整排除、子弹穿透；改为按 `Compose(Base+Growth)` 基值求差量（无敌帧取负、血量取目标差、击退抗性取 1 的差），假人血量 100000。`--hit-flash-probe` 90 帧命中 **3 → 9**、`drift=0.000`、假人存活。② 暴击图标换成程序化 LoL 风格 12 齿爆裂星芒（白热核心 → 橙 → 深红 + 深色描边，128px），`DamageNumberCritIconColor` 默认白色以使用贴图原色。`--damage-number-probe` `fromDamage=10 icons=2 ok=True`；build 0/0、test 736/736、守卫 errors=0。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/view/DamageNumberLayer.cs`、`scripts/host/GameViewOptions.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` | **T93 伤害飘字重做：对象池 + 可读性/手感** | 用户判「没有池化」「根本看不清」。① **池化**：`DamageNumberLayer` 在 `Initialize` 预创建 32 条完整节点（根/`Label3D`/`Sprite3D`），运行时只做赋值，结束只隐藏归还；池空回收最旧一条。② **可读性**：字号 96px × 像素 0.007 = 基准 0.672m（14m 正交视野约 4.8%，1080p 约 52px），`SystemFont` 粗体（Arial Black/Impact/Arial 回退）+ 20px 黑描边。③ **映射压缩**：`clamp(sqrt(伤害/参考伤害), 0.5, 10)`——线性会让 120 伤害暴击（6×1.5）糊满屏幕。④ **动画**：0.35×→1.45×（前 11%）→1.0×（25% 前回落），70% 后收缩到 0.35× 并 alpha→0；上飘 1.6m + 随机方向水平漂移 0.45m + ±10° 滚转（含 2° 摆动）。⑤ **暴击图标**：程序化 4 角星加粗，尺寸 = 字高×0.75、间距 ×0.06、金黄、局部 +Z 0.02 抬到数字前方。⑥ **探针**：两波预览强制复用，新增 `pool/allocated/reused/peakLive/labelHeight/alphaFade/driftMax` 判据；新增 `--damage-number-shot=<png>` 渲染截图。⑦ **顺带修**：`TickFeedbackProbe` 与 `TickDamageNumberProbe` 补 `ForceAimDirection`（外层瞄准源在 headless 下覆盖内层，导致两类探针长期 `fromDamage=0`）。实测 `[DamageNumberProbe] … pool=32 allocated=32 reused=9 labelHeight=3.55 ok=True`、`[FeedbackProbe] … ok=True`；build 0/0、test **736/736**、守卫 errors=0 |
 | 2026-12-01 | v104 | **T93 伤害飘字重做：对象池 + 可读性/手感** | 用户判「没有池化」「根本看不清」。① **池化**：`DamageNumberLayer` 在 `Initialize` 预创建 32 条完整节点（根/`Label3D`/`Sprite3D`），运行时只做赋值，结束只隐藏归还；池空回收最旧一条。② **可读性**：字号 96px × 像素 0.007 = 基准 0.672m（14m 正交视野约 4.8%，1080p 约 52px），`SystemFont` 粗体（Arial Black/Impact/Arial 回退）+ 20px 黑描边。③ **映射压缩**：`clamp(sqrt(伤害/参考伤害), 0.5, 10)`——线性会让 120 伤害暴击（6×1.5）糊满屏幕。④ **动画**：0.35×→1.45×（前 11%）→1.0×（25% 前回落），70% 后收缩到 0.35× 并 alpha→0；上飘 1.6m + 随机方向水平漂移 0.45m + ±10° 滚转（含 2° 摆动）。⑤ **暴击图标**：程序化 4 角星加粗，尺寸 = 字高×0.75、间距 ×0.06、金黄、局部 +Z 0.02 抬到数字前方。⑥ **探针**：两波预览强制复用，新增 `pool/allocated/reused/peakLive/labelHeight/alphaFade/driftMax` 判据；新增 `--damage-number-shot=<png>` 渲染截图。⑦ **顺带修**：`TickFeedbackProbe` 与 `TickDamageNumberProbe` 补 `ForceAimDirection`（外层瞄准源在 headless 下覆盖内层，导致两类探针长期 `fromDamage=0`）。实测 `[DamageNumberProbe] … pool=32 allocated=32 reused=9 labelHeight=3.55 ok=True`、`[FeedbackProbe] … ok=True`；build 0/0、test **736/736**、守卫 errors=0 |
 | 2026-12-01 | v103 | **T91 正交相机下的天空盒伪地平线（灰盒/训练房 → 纯色背景）** | 用户报「场景在世界坐标系是竖着的……天空盒地平线在屏幕正中间」。① **结论**：世界与相机都没错——地面在 XZ 平面、相机是正交俯视（headless DebugPanel `pitch=60 camPitch=-60 distance=12 ortho=14`）；错的是背景。② **根因**：灰盒/训练房 `Environment` 用 `ProceduralSkyMaterial`（`background_mode = 2`），正交投影的平行视线让天空方向反投影落在「垂直于视线」的平面里，世界 y=0 恒映射到屏幕水平中线 → 假地平线永远在屏幕正中，与俯角无关；透视图不会有。③ **修法**：两个场景 `background_mode = 1`（Color）+ `background_color = Color(0.3, 0.33, 0.38, 1)`，`sky` 资源保留给 `ambient_light_source = 3` 取环境光。④ **判据**：`rg "background_mode = 2" scenes/` 零命中；headless 自检 `actors=2/2 monsters=1/1`；人验屏幕中线无地平线。**验证**：build 0/0、test 735/735、守卫 errors=0（50 条既有 GS005 warning）。| `scenes/debug/GreyboxArena.tscn`、`scenes/debug/TrainingRoom.tscn`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v102 | **T89 追加：训练假人钉死不退（人验「击退这么夸张」）** | 根因不是击退算错：假人复用主角数值包 `KnockbackResist=0.35`，手枪 `Knockback=5` → 每发 `5×(1-0.35)=3.25 m/s` 冲量；原先 AI 会走回来掩蔽，站桩后位移累计（`--walk` 14 发 `dummyDrift=6.12m`）。修法：`RegisterDummyVariant` 注册假人专属 `Equipment` 层数值包 `test_dummy_equipment`（`KnockbackResist` 差量 1.0 → 折叠后 >1，`IncomingDamageSystem` 直接免疫；`HurtInvulnTime`/`HitFlashDuration` 差量 0 保持不变），`ActorDefinition` 与变体 `equipmentPackageId` 同步；`--hit-flash-probe` 新增 `drift` 断言（`<0.05m` 才 ok）。**验证**：`[HitFlashProbe] done hits=3 damage=3 flashViews=1 drift=0.000 ok=True`（灰盒与研究房）、`--walk` `dummyDrift=0.00m`；build 0/0、test 735/735、守卫 errors=0。 | `scripts/host/debug/TrainingRoomScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -8626,7 +8628,7 @@ C# 0 行改动。怪物/武器当前资产没有骨骼动画，所以它们的 `
 ```text
 Node3D 根        位置 = 锚点 + 随机初偏移 + 上飘 + 漂移；每帧 Basis = 相机 Basis × 滚转（朝向相机）
 └─ Label3D       黑描边；Scale 做弹入/收缩动画
-   └─ Sprite3D   暴击时显隐的程序化 4 角星芒（金黄 Modulate），放在数字左侧
+   └─ Sprite3D   暴击时显隐的程序化 12 齿爆裂星芒（白热核心 → 橙 → 深红 + 深色描边；默认白色 Modulate），放在数字左侧
 ```
 
 - 空闲放 `Stack<Floater> _free`，播放中放 `List<Floater> _active`（按生成时间排序）。
@@ -8661,7 +8663,7 @@ Node3D 根        位置 = 锚点 + 随机初偏移 + 上飘 + 漂移；每帧 B
 | 要做的事 | 改几处 |
 |---|---|
 | 新增一种伤害类型的颜色 | `DamageType` 枚举 + `GameViewOptions.DamageTypeColors` 数组（≤2；数组缺项自动走留桩色） |
-| 换成正式暴击图标资源 | `DamageNumberLayer.StarTexture()` 一处（或加一个 `Texture2D` 导出项） |
+| 换成正式暴击图标资源 | `DamageNumberLayer.CritBurstTexture()` 一处（或加一个 `Texture2D` 导出项） |
 | 改「弹」的形状 | `DamageNumberLayer` 顶部曲线常量（`PopInEnd/PopOvershoot/SettleEnd/FadeStart/FadeEndScale/…`） |
 | 改字体/描边粗细 | `GameViewOptions` 对应项，C# 0 行 |
 | 调整同屏上限 | `GameViewOptions.DamageNumberPoolSize`，C# 0 行（池满自动回收最旧） |
@@ -8673,20 +8675,37 @@ Node3D 根        位置 = 锚点 + 随机初偏移 + 上飘 + 漂移；每帧 B
 - headless `TrainingRoom.tscn --damage-number-probe`（真实开火 + 4 条预览），实测：
 
   ```text
-  [DamageNumberProbe] spawned=6 fromDamage=2 crits=1 icons=1 outlined=6 maxScale=11.09
-                      rollMax=7.83 offsetMax=0.209 riseMax=1.20 shrank=True
-                      critStyle=True colors=4 live=0 ok=True
+  [DamageNumberProbe] spawned=18 fromDamage=10 crits=2 icons=2 outlined=18 maxScale=5.29
+                      rollMax=8.40 offsetMax=0.229 riseMax=1.60 shrank=True
+                      critStyle=True colors=4 live=0 pool=32 allocated=32 reused=18 peakLive=10
+                      recycledOldest=0 labelHeight=3.55 alphaFade=True driftMax=0.450 ok=True
   ```
 
 - **A/B 反证**：临时摘掉 `DamageApplied` 订阅 → `spawned=4 fromDamage=0 … ok=False`（exit 1）；
   恢复订阅后 `ok=True`（exit 0）。证明 `fromDamage>0` 这条判据真的挂在实际事件链上。
-- `dotnet build` 0 错 0 警、`dotnet test` **735/735**、架构守卫 `errors=0`（50 条既有 GS005 warning，新增文件零命中）。
+- 假人连续受击（T94）：`GreyboxArena.tscn --hit-flash-probe` 固定 1/60 步长跑 90 帧（1.5s）——
+  修复前 `hits=3`（0.6s 无敌帧让每 5 发只吃 1 发），修复后 `hits=9` 且假人存活（血量 100000）。
+- `dotnet build` 0 错 0 警、`dotnet test` **736/736**、架构守卫 `errors=0`（50 条既有 GS005 warning，新增文件零命中）。
 
 ### 56.8 已知边界（如实登记）
 
 - 同一帧多段伤害**各生成一条**飘字（不合并、不堆叠计数），重叠靠随机偏移缓解。
-- 暴击图标是**程序化 4 角星芒占位**，没有接美术资源；换图标只改贴图来源一处。
+- 暴击图标是**程序化 LoL 风格 12 齿爆裂星芒**（不是 Riot 原始资源）；换正式美术只改 `CritBurstTexture()` 一处。
 - 数字取整显示（无小数、无千分位）；治疗/护盾等非伤害事件不走这条链路。
 - 已被池化：默认 32 条，初始化时一次性建好节点并轮转复用；池满（同屏超过 32 条）时回收**最旧的一条**，
   而不是继续分配——极端密集命中下最旧的数字会提前消失，这是有意的上限而不是缺陷。
 - `Label3D.NoDepthTest = true`：数字永远画在角色/地形之前，避免被模型挡住。
+
+### 56.9 训练假人夹具：连续受击（2026-12-02，T94）
+
+训练房/灰盒的假人复用 `test_hero_base` + `test_hero_growth`，再挂 `test_dummy_equipment`（Equipment 层）。
+
+- **差量层陷阱**：`StatPackageRepository` 的折叠规则是「Base 绝对值 + 其余层差量相加」。在 Equipment 层写
+  `HurtInvulnTime: 0f` 不会关掉基值 0.6s，而是加 0 —— 假人仍然有无敌帧。
+  `HitDetectionSystem` 对无敌目标不是「命中但忽略」，而是**直接排除出候选集**：子弹不会被消耗、继续飞，
+  表现为「吞子弹 / 直接穿过去」。同理，写 `HitFlashDuration: 0f` 也是空操作。
+- **修法**：`RegisterDummyVariant` 先用 `StatPacks.Compose(Base + Growth)` 取基值，再写差量：
+  无敌帧 `-基值`（真正归零）、血量 `DummyMaxHealth - 基值`（夹具值 100000）、击退抗性 `1 - 基值`（完全免疫）；
+  闪白不写（保留基值）。
+- **验据**：`--hit-flash-probe` 90 帧窗口 `hits=9`（修复前 3）、`drift=0.000`、假人存活；
+  `--damage-number-probe` 的 `fromDamage=10` 同时证明真实命中数上来了。

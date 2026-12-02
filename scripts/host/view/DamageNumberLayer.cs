@@ -70,11 +70,11 @@ public sealed partial class DamageNumberLayer : Node3D
 	private const int RenderPriority = 100; // arch-ok: 表现层绘制顺序
 
 	/// <summary>暴击星芒贴图的边长（像素，程序化生成）。</summary>
-	private const int StarTextureSize = 64; // arch-ok: 贴图尺寸
+	private const int StarTextureSize = 128; // arch-ok: 贴图尺寸
 
 	
-	/// <summary>程序化星芒贴图的全局缓存（贴图内容固定，不随实例变化）。</summary>
-	private static Texture2D? _starTexture;
+	/// <summary>程序化暴击爆裂星芒贴图的全局缓存（贴图内容固定，不随实例变化）。</summary>
+	private static Texture2D? _critBurstTexture;
 
 	/// <summary>飘线字体缓存（字体名/字重固定，所有飘字共用一份）。取不到系统字体时 Godot 自带回退。</summary>
 	private static Font? _font;
@@ -487,7 +487,7 @@ public sealed partial class DamageNumberLayer : Node3D
 			Sprite3D sprite = new()
 			{
 				Name = "CritIcon",
-				Texture = StarTexture(),
+				Texture = CritBurstTexture(),
 				NoDepthTest = true,
 				// 高于数字一级：两者 NoDepthTest，靠绘制优先级决定谁在上面，否则图标会被数字面片盖住。
 				RenderPriority = RenderPriority + 1,
@@ -565,35 +565,73 @@ public sealed partial class DamageNumberLayer : Node3D
 		return _font;
 	}
 
-	/// <summary>程序化 4 角星芒贴图（暴击图标占位，后续可换成美术资源）。</summary>
-	private static Texture2D StarTexture()
+	/// <summary>
+	/// 程序化 LoL 风格暴击爆裂星芒（白热核心 → 橙 → 深红 + 深色描边）：
+	/// 12 齿不等长锯齿，中心实心、齿尖半径到 1.0；颜色自带，alpha 只表达形状，
+	/// 最终着色仍由 <see cref="GameViewOptions.DamageNumberCritIconColor"/> 的 Modulate 控制。
+	/// </summary>
+	private static Texture2D CritBurstTexture()
 	{
-		if (_starTexture is not null)
+		if (_critBurstTexture is not null)
 		{
-			return _starTexture;
+			return _critBurstTexture;
 		}
 
 		Image image = Image.CreateEmpty(StarTextureSize, StarTextureSize, false, Image.Format.Rgba8);
 		float center = (StarTextureSize - 1) * 0.5f;
+		// 约 1.5~2 像素的边缘过渡宽度（换算到归一化半径）。
+		float edgeSoftness = 2f / center;
+
+		// 径向配色：白热黄 → 橙 → 深红，齿缘压深色描边让图标在任意背景上有轮廓。
+		Color core = new Color("fff6c8"); // arch-ok: 暴击图标配色（表现常量）
+		Color mid = new Color("ff9a1f"); // arch-ok: 暴击图标配色（表现常量）
+		Color tip = new Color("d0140f"); // arch-ok: 暴击图标配色（表现常量）
+		Color rim = new Color("1a0202"); // arch-ok: 暴击图标描边配色（表现常量）
+
 		for (int y = 0; y < StarTextureSize; y++)
 		{
 			for (int x = 0; x < StarTextureSize; x++)
 			{
 				float dx = (x - center) / center;
 				float dy = (y - center) / center;
-				// 4 角星：角尖方向半径到 1.0、腰部 0.45，填充更实，不再只是中心一点。
 				float r = Mathf.Sqrt((dx * dx) + (dy * dy));
 				float angle = Mathf.Atan2(dy, dx);
-				float spike = Mathf.Pow(Mathf.Abs(Mathf.Cos(2f * angle)), 4f);
-				float radius = 0.45f + (0.55f * spike);
-				float alpha = Mathf.Clamp(1f - (r / radius), 0f, 1f);
-				alpha = Mathf.Pow(alpha, 0.6f);
-				image.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+				// k=6 → |cos| 双峰 = 12 齿；pow 抬高齿尖、保持中心实心，长短交替成爆裂感。
+				// 齿尖半径 0.88，给外扩 0.06 的描边留出空间，不被贴图边缘裁掉。
+				float spike = Mathf.Pow(Mathf.Abs(Mathf.Cos(6f * angle)), 3f);
+				float radius = 0.44f + (0.44f * spike);
+				const float outline = 0.06f; // 描边宽度（归一化半径）
+
+				float alpha;
+				Color color;
+				if (r <= radius)
+				{
+					float t = Mathf.Clamp(r / radius, 0f, 1f);
+					color = t < 0.5f
+						? core.Lerp(mid, t * 2f)
+						: mid.Lerp(tip, (t - 0.5f) * 2f);
+					alpha = Mathf.Clamp((radius - r) / edgeSoftness, 0f, 1f);
+				}
+				else if (r <= radius + outline)
+				{
+					color = rim; // 深色描边整圈可见，不再被贴图边缘裁掉
+					alpha = Mathf.Clamp((radius + outline - r) / edgeSoftness, 0f, 1f);
+				}
+				else
+				{
+					color = new Color(0f, 0f, 0f, 0f);
+					alpha = 0f;
+				}
+
+				// 抗锯齿：边缘 smoothstep 平滑降到 0，避免硬切锯齿。
+				alpha = alpha * alpha * (3f - (2f * alpha));
+				color.A = alpha;
+				image.SetPixel(x, y, color);
 			}
 		}
 
-		_starTexture = ImageTexture.CreateFromImage(image);
-		return _starTexture;
+		_critBurstTexture = ImageTexture.CreateFromImage(image);
+		return _critBurstTexture;
 	}
 
 	/// <summary>easeOutQuad：开头快、结尾缓（上飘/漂移/弹入共用同一形状）。</summary>
