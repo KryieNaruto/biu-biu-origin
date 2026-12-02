@@ -72,7 +72,7 @@
 | T163 | 2D 群潮：可见范围圈 + 怪点内外圈着色 | review | — | horde-sim-visibility-t163 / Claude | 1b79651 |
 | T164 | 2D 群潮：玩家 WASD 可控移动 | review | — | horde-sim-input-t164 / Claude | 8f67ff6 |
 | T165 | 2D 群潮：ECS 数值碰撞（人物/怪不穿墙） | review | — | horde-sim-collision-t165 / Claude | e2dcc9c |
-| T166 | 2D 群潮：右侧难度曲线面板（显示 + 编辑 + 应用/保存） | review | — | horde-sim-curves-t166 / Claude | 7348e63 |
+| T166 | 2D 群潮：右侧难度曲线面板（显示 + 编辑 + 应用/保存） | review | — | horde-curve-derived-t166 / Claude | 249de8b |
 | T167 | 契约 ValueSet → float（原 T152） | done | — | preset-float-contract-t152 / Claude | 89990b2 |
 | T168 | 装备门控 + 出生词条（原 T160） | done | — | preset-equip-gate-t160 / Claude | — |
 | T169 | 删除 ValueRef 核心（原 T162） | done | — | preset-remove-valueref-t162 / Claude | — |
