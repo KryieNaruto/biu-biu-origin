@@ -78,6 +78,8 @@ public sealed class CharacterSession : IDisposable
 
 	private SystemPipeline? _pipeline;
 	private ActorAssemblySystem? _assemblySystem;
+	/// <summary>武器数值来源（玩家出生装备 / 怪物天生武器都由它解析；见 <see cref="ContentWeaponStatsSource"/>）。</summary>
+	private ContentWeaponStatsSource? _weaponStatsSource;
 	private SkillCastSystem? _skillCast;
 	private SessionSkillContext? _skillContext;
 	private ImpactEventSystem? _impacts;
@@ -722,6 +724,7 @@ public sealed class CharacterSession : IDisposable
 
 		// ② 角色装配：队列里的生成请求 → 实体。武器数值与外观都由宿主侧数据源喂进去，
 		//    装配系统本身（Game.Actor）不认识 CharacterContentSet（Game.Data）。
+		_weaponStatsSource = new ContentWeaponStatsSource(_content, _combatContent.Index);
 		_assemblySystem = new ActorAssemblySystem(
 			_content.Definitions,
 			_runtimeLoadouts,
@@ -729,7 +732,7 @@ public sealed class CharacterSession : IDisposable
 			new RepositoryPackageSlotResolver(_content.StatPacks),
 			_spawnQueue,
 			_intentSystem,
-			new ContentWeaponStatsSource(_content, _combatContent.Index),
+			_weaponStatsSource,
 			new ContentActorDecorSource(_content));
 		pipeline.Add(_assemblySystem, CharacterSessionRail.Assembly);
 
@@ -974,7 +977,19 @@ public sealed class CharacterSession : IDisposable
 	/// <para>由调用方注入而不是构造时加载 <c>data/generated/progression.json</c>：
 	/// 那会让所有不关心词条的既有测试因缺生成物而变红。</para>
 	/// </summary>
-	public ProgressionContentTable? ProgressionContent { get; set; }
+	public ProgressionContentTable? ProgressionContent
+	{
+		get => _progressionContent ?? _content.Progression;
+		set
+		{
+			_progressionContent = value;
+			// 同一份表要交给内容集：出生装备/词条（StartingWeaponOf / AffixesOf）在数据层解析，
+			// 只设会话字段会让它们仍去加载生成物（测试注入因此失效）。
+			_content.SetProgression(value);
+		}
+	}
+
+	private ProgressionContentTable? _progressionContent;
 
 	/// <summary>给某个已出生实体追加已解析的词条（升级/遗物/装备的授予入口）。</summary>
 	public bool GrantAffixes(Entity owner, ReadOnlySpan<AffixEntry> affixes) => _stats.GrantAffixes(owner, affixes);
@@ -1080,13 +1095,25 @@ public sealed class CharacterSession : IDisposable
 			return;
 		}
 		_spawnRequested = true;
-		_spawnQueue.Enqueue(new ActorSpawnRequest(_assembly.DefinitionSlot, SpawnPosition));
+		// ★ T160：玩家武器只认出生装备。解析失败 / 空手都**不**回退到 _assembly.Weapon ——
+		//   回退会让「把 StartingEquipment 清空」这条验收测不出来（照样有枪）。
+		WeaponStats? startingWeapon = null;
+		if (_weaponStatsSource is not null
+			&& _weaponStatsSource.TryResolve(_assembly.DefinitionSlot, out WeaponStats stats))
+		{
+			startingWeapon = stats;
+		}
+		_spawnQueue.Enqueue(new ActorSpawnRequest(
+			_assembly.DefinitionSlot, SpawnPosition, weaponOverride: startingWeapon));
 		GD.Print(
 			"[Hero] variant=", VariantId,
 			" assembly=", AssemblyId,
 			" modules=", _assembly.Modules.ToLogString(),
 			" definitionSlot=", _assembly.DefinitionSlot,
-			" weapon=", _assembly.Weapon?.Id ?? "(none)");
+			" startingEquipment=", _assembly.Variant.StartingEquipmentId.Length == 0
+				? "(none)"
+				: _assembly.Variant.StartingEquipmentId,
+			" weapon=", startingWeapon.HasValue ? "(starting equipment)" : "(bare hands)");
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -1404,7 +1431,14 @@ public sealed class CharacterSession : IDisposable
 			GD.PushWarning("[Hero] 找不到角色定义槽位 ", _assembly.DefinitionSlot, "，属性表未绑定。");
 			return;
 		}
-		_stats.Bind(owner, definition.StatPackageIds, _assembly.DefinitionSlot);
+		// ★ T160：出生词条（人物 VariantAssembly.Affixes + 出生装备 Equipments.Affixes，
+//   由 CharacterContentSet.AffixesOf 一次算好，这里只灌一次）必须随首次绑定一起灌进去。
+		//   只在 BindAssembledStats 里灌是错的：ResolvePlayer 随后会再 Bind 一次（无词条），
+		//   把词条清空 —— 症状是"数据里写了 +20% 伤害，HUD 却还是 1.0"。
+		AffixEntry[] birthAffixes = _content.AffixesOf(_assembly.DefinitionSlot);
+		_stats.Bind(owner, definition.StatPackageIds, birthAffixes, _assembly.DefinitionSlot);
+		GD.Print("[Hero] 出生词条 ", birthAffixes.Length, " 条，DamageMul=",
+			_stats.ViewOf(owner)?.Get(StatId.DamageMul).ToString("F3") ?? "?");
 	}
 
 	/// <summary>
@@ -2126,13 +2160,7 @@ public sealed class CharacterSession : IDisposable
 		public bool TryResolve(int definitionSlot, out WeaponStats stats)
 		{
 			stats = default;
-			ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
-			if (definition is null)
-			{
-				return false;
-			}
-
-			CharacterWeaponSpec? weapon = _content.WeaponOfActor(definition.Id);
+			CharacterWeaponSpec? weapon = ResolveWeapon(definitionSlot);
 			if (weapon is null)
 			{
 				return false;
@@ -2155,15 +2183,26 @@ public sealed class CharacterSession : IDisposable
 			return true;
 		}
 
-		/// <inheritdoc />
-		public int ContractSlotOf(int definitionSlot)
+		/// <summary>
+		/// 按定义槽位取武器行：**玩家只认出生装备**（空手返回 null），其余角色走天生武器
+		/// （<see cref="CharacterContentSet.WeaponOfActor"/>）。这条分叉就是 T160 的装备门控。
+		/// </summary>
+		private CharacterWeaponSpec? ResolveWeapon(int definitionSlot)
 		{
 			ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
 			if (definition is null)
 			{
-				return Game.Combat.WeaponState.NoContractSlot;
+				return null;
 			}
-			CharacterWeaponSpec? weapon = _content.WeaponOfActor(definition.Id);
+			return definition.Kind == ActorKind.Player
+				? _content.StartingWeaponOf(definitionSlot)
+				: _content.WeaponOfActor(definition.Id);
+		}
+
+		/// <inheritdoc />
+		public int ContractSlotOf(int definitionSlot)
+		{
+			CharacterWeaponSpec? weapon = ResolveWeapon(definitionSlot);
 			if (weapon is null || string.IsNullOrEmpty(weapon.CombatWeaponId))
 			{
 				return Game.Combat.WeaponState.NoContractSlot;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Game.Core;
 using Game.Core.Actors;
 using Game.Core.Skills;
+using Game.Data.Content;
 
 namespace Game.Data;
 
@@ -611,6 +612,28 @@ public sealed class CharacterContentSet
 			RequireOptionalPack(row, "CameraPack", Assemblies.FindCameraPack, where);
 			RequireOptionalPack(row, "InputPack", Assemblies.FindInputPack, where);
 
+			// T160：出生武器行 = StartingEquipment → Equipments.WeaponId。
+			// 构建期若已注入 progression 就当场解析并做外键校验；未注入则留空，
+			// 由 StartingWeaponOf / WeaponOfActor 在首次请求时延迟解析（同一份数据，两条路径等价）。
+			string startingEquipmentId = row.Text("StartingEquipment");
+			string startingWeaponId = string.Empty;
+			if (!string.IsNullOrEmpty(startingEquipmentId) && _progression is not null)
+			{
+				if (!_progression.TryGetEquipment(startingEquipmentId, out EquipmentContent equipment))
+				{
+					throw new ContentLoadException(string.Concat(
+						where, "：StartingEquipment「", startingEquipmentId,
+						"」，但 progression.xlsx/Equipments 里没有这一行（外键断链）。"));
+				}
+				startingWeaponId = equipment.WeaponId;
+				if (Assemblies.FindWeapon(startingWeaponId) is null)
+				{
+					throw new ContentLoadException(string.Concat(
+						where, "：装备「", equipment.Id, "」的 WeaponId「", startingWeaponId,
+						"」，但 characters.xlsx/Weapons 里没有这一行（外键断链）。"));
+				}
+			}
+
 			Assemblies.RegisterVariant(assemblyId, new CharacterVariantSpec(
 				id: id,
 				displayName: row.Text("DisplayName"),
@@ -624,8 +647,34 @@ public sealed class CharacterContentSet
 				visualPackId: visualId,
 				cameraPackId: row.Text("CameraPack"),
 				inputPackId: row.Text("InputPack"),
-				modules: SplitModules(row.Text("ExtraModules"))));
+				modules: SplitModules(row.Text("ExtraModules")),
+				startingEquipmentId: startingEquipmentId,
+				startingWeaponId: startingWeaponId,
+				affixIds: SplitIds(row.Text("Affixes"))));
 		}
+	}
+
+	/// <summary>
+	/// 逗号分隔的 id 列表 → 去空白、丢空项的数组（<c>VariantAssembly.Affixes</c> / <c>Equipments.Affixes</c> 用）。
+	/// <para>空串 = 空数组（不是 null）："没有词条"与"没填"在这里是同一个合法状态。</para>
+	/// </summary>
+	private static string[] SplitIds(string value)
+	{
+		if (string.IsNullOrWhiteSpace(value))
+		{
+			return Array.Empty<string>();
+		}
+		string[] parts = value.Split(',');
+		var ids = new List<string>(parts.Length);
+		for (int i = 0; i < parts.Length; i++)
+		{
+			string id = parts[i].Trim();
+			if (id.Length > 0)
+			{
+				ids.Add(id);
+			}
+		}
+		return ids.ToArray();
 	}
 
 	/// <summary>
@@ -1392,8 +1441,8 @@ public sealed class CharacterContentSet
 
 		// ── T150：初代勇者 first_hero（Characters / VariantAssembly 各一行，数据克隆 test_hero）──
 		// xlsx 的 DisplayKey 是 char.first_hero，而 RegisterHeroVariant 会合成 actor.<id>，
-		// 所以这里不走 HeroRow，改为分别登记定义与变体。Affixes / StartingEquipment 两列
-		// 在运行期镜像类型上还没有字段（T151 接入），本任务只保证 parity 用例比较的列一致。
+		// 所以这里不走 HeroRow，改为分别登记定义与变体。
+		// T160：Affixes / StartingEquipment 已进运行期镜像（出生词条 + 出生装备）。
 		Definitions.Register(new ActorDefinition("first_hero", "char.first_hero",
 			ActorKind.Player, TeamId.Player, ControlScheme.PlayerInput,
 			new StatPackageIds("first_hero_base", growth: "first_hero_growth"), "first_hero_kit",
@@ -1411,7 +1460,12 @@ public sealed class CharacterContentSet
 			visualPackId: "hero_default",
 			cameraPackId: camStandard.Id,
 			inputPackId: kbmStandard.Id,
-			modules: CharacterModuleSet.Empty));
+			modules: CharacterModuleSet.Empty,
+			// T160：初代勇者出生即带 AK47 与词条·信念（与 characters.xlsx VariantAssembly 一行一致）。
+			startingEquipmentId: "equip_ak47",
+			// 出生武器行 = Equipments.equip_ak47.WeaponId（BuildBuiltinV1 无 progression，显式写死）。
+			startingWeaponId: ak47.Id,
+			affixIds: new[] { "affix_belief" }));
 
 		// ★ 2026-11-12 player_kit 重新绑定：真表 characters.xlsx/SkillLoads 里
 		//   `player_kit.PrimaryAttack.WeaponId = pistol_basic`，冷却 0.15。
@@ -1493,7 +1547,13 @@ public sealed class CharacterContentSet
 			visualPackId: row.VisualPack,
 			cameraPackId: row.Camera.Id,
 			inputPackId: row.Input.Id,
-			modules: row.Modules));
+			modules: row.Modules,
+			// T160：镜像 VariantAssembly.StartingEquipment = equip_<weaponId>（迁移映射见
+			// tools/data_pipeline/migrate_variant_progression.py 的 WEAPON_TO_EQUIPMENT）。
+			startingEquipmentId: string.Concat("equip_", row.Weapon.Id),
+			// 出生武器行：BuildBuiltinV1 不注入 progression，故不放 StartingEquipment 的延迟解析，
+			// 直接写死 Equipments.WeaponId 的等价值（= characters.xlsx/Weapons.Id）。
+			startingWeaponId: row.Weapon.Id));
 	}
 
 	private void RegisterPack(string packId, StatLayer layer, (StatId Stat, float Value)[] entries)
@@ -1866,6 +1926,24 @@ public sealed class CharacterContentSet
 			return null;
 		}
 
+		// ★ T160：玩家的武器**只**来自出生装备。门控落在武器源里（而不是装配系统按 Kind 特判）：
+		//   StartingWeaponId 为空 ⇒ 返回 null ⇒ 装配系统拿不到武器 ⇒ 空手不能攻击。
+		//   怪物仍走下面的原逻辑（SkillLoads 天生武器）。
+		ActorDefinition? definition = Definitions.Find(definitionId);
+		if (definition is not null && definition.Kind == ActorKind.Player)
+		{
+			CharacterVariantSpec? variant = Assemblies.FindVariantSpec(definitionId);
+			if (variant is not null)
+			{
+				if (string.IsNullOrEmpty(variant.StartingWeaponId) && string.IsNullOrEmpty(variant.StartingEquipmentId))
+				{
+					return null; // 空手
+				}
+				return StartingWeaponOf(Definitions.SlotOf(definitionId));
+			}
+			// 没有 VariantAssembly 行的玩家（旧的 player_hero 等）没有出生装备可谈，落到下面的旧查询。
+		}
+
 		// ★ 2026-11-11 合并 monster-arsenal → main 时补的接线：
 		//   本分支把「怪物武器行 + 左键改真开火」收成了 BuildMonsterArsenal()/RegisterMonsterKit()，
 		//   但它们此前只影响 _skillRows / _actorWeapons / Loadouts，**没有登记进变体仓库**，
@@ -1877,6 +1955,183 @@ public sealed class CharacterContentSet
 		}
 
 		return Assemblies.Find(definitionId)?.Weapon;
+	}
+
+	/// <summary>已注入的 progression 内容源（词条/装备定义）；<c>null</c> = 还没注入也没加载。</summary>
+	public ProgressionContentTable? Progression => _progression;
+
+	private ProgressionContentTable? _progression;
+
+	/// <summary>
+	/// 注入 progression 内容源。测试用它灌内存表；真实会话不注入也可以在首次解析装备/词条时
+	/// 延迟加载 <c>data/generated/progression.json</c>（见 <see cref="RequireProgression"/>）。
+	/// </summary>
+	public void SetProgression(ProgressionContentTable? progression) => _progression = progression;
+
+	/// <summary>
+	/// 取本轮任务要求解析装备/词条的那个变体（按 <c>ActorDefinitionRegistry</c> 槽位号找）。
+	/// 找不到（例如怪物没有 <c>VariantAssembly</c> 行）返回 <c>null</c>。
+	/// </summary>
+	public CharacterVariantSpec? VariantOf(int definitionSlot)
+	{
+		IReadOnlyList<CharacterAssemblyOf<SkillLoadout>> all = Assemblies.Assemblies;
+		for (int i = 0; i < all.Count; i++)
+		{
+			if (all[i].DefinitionSlot == definitionSlot)
+			{
+				return all[i].Variant;
+			}
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// 玩家出生武器：<c>StartingEquipment</c> → <c>Equipments.WeaponId</c> → <c>Weapons</c>。
+	/// <para>
+	/// <b>空串 = 空手</b>（返回 <c>null</c>，调用方不得回退到 <see cref="WeaponOfActor"/>）：
+	/// 玩家武器只认出生装备，这是 T160 对「装备是唯一攻击入口」的落点。
+	/// </para>
+	/// </summary>
+	/// <exception cref="ContentLoadException">有装备 id 但 progression 未就绪 / 装备或武器行不存在。</exception>
+	public CharacterWeaponSpec? StartingWeaponOf(int definitionSlot)
+	{
+		CharacterVariantSpec? variant = VariantOf(definitionSlot);
+		if (variant is null)
+		{
+			return null;
+		}
+
+		// ① 构建期已解析出的武器行（FillVariants 注入 progression 时 / BuildBuiltinV1 显式写死）。
+		if (!string.IsNullOrEmpty(variant.StartingWeaponId))
+		{
+			CharacterWeaponSpec? resolved = Assemblies.FindWeapon(variant.StartingWeaponId);
+			if (resolved is null)
+			{
+				throw new ContentLoadException(string.Concat(
+					"变体「", variant.Id, "」的 StartingWeaponId=「", variant.StartingWeaponId,
+					"」，但 characters.xlsx/Weapons 里没有这一行（外键断链）。"));
+			}
+			return resolved;
+		}
+
+		// ② 空装备 = 空手。
+		if (string.IsNullOrEmpty(variant.StartingEquipmentId))
+		{
+			return null;
+		}
+
+		// ③ 构建期未注入 progression：延迟解析 StartingEquipment → Equipments.WeaponId。
+
+		ProgressionContentTable progression = RequireProgression(
+			string.Concat("变体「", variant.Id, "」的 StartingEquipment=「", variant.StartingEquipmentId, "」"));
+		if (!progression.TryGetEquipment(variant.StartingEquipmentId, out EquipmentContent equipment))
+		{
+			throw new ContentLoadException(string.Concat(
+				"变体「", variant.Id, "」的 StartingEquipment=「", variant.StartingEquipmentId,
+				"」，但 progression.xlsx/Equipments 里没有这一行（外键断链）。"));
+		}
+
+		CharacterWeaponSpec? weapon = Assemblies.FindWeapon(equipment.WeaponId);
+		if (weapon is null)
+		{
+			throw new ContentLoadException(string.Concat(
+				"装备「", equipment.Id, "」的 WeaponId=「", equipment.WeaponId,
+				"」，但 characters.xlsx/Weapons 里没有这一行（外键断链）。"));
+		}
+		return weapon;
+	}
+
+	/// <summary>
+	/// 变体出生时自带的词条：<c>VariantAssembly.Affixes</c>（人物常驻）+ <c>StartingEquipment</c>
+	/// 对应 <c>Equipments.Affixes</c>（装备自带）。
+	/// <para>
+	/// <b>两者是加法叠加，不做乘法复合</b>：<c>Final[stat] = Base[stat] + Σ所有词条.Value</c>。
+	/// 例如人物词条「信念」+20%、AK47 自带词条「信念」+20% → <c>DamageMul = 1.4</c>（不是 1.2，也不是 1.44）。
+	/// </para>
+	/// <para>
+	/// 顺序固定：先人物、后装备（加法可交换，但确定性便于断言与日志）。
+	/// 只有人物与装备都为空时才返回空数组且**不加载 progression**；
+	/// 任一 id 未知 / 装备行缺失一律抛中文 <see cref="ContentLoadException"/>。
+	/// </para>
+	/// </summary>
+	/// <exception cref="ContentLoadException">有词条 id 但 progression 未就绪 / 词条或装备不存在。</exception>
+	public AffixEntry[] AffixesOf(int definitionSlot)
+	{
+		CharacterVariantSpec? variant = VariantOf(definitionSlot);
+		if (variant is null)
+		{
+			return Array.Empty<AffixEntry>();
+		}
+
+		// 人物与装备都没有词条来源 ⇒ 不需要 progression（保持「无词条变体不加载」的契约）。
+		if (variant.AffixIds.Length == 0 && string.IsNullOrEmpty(variant.StartingEquipmentId))
+		{
+			return Array.Empty<AffixEntry>();
+		}
+
+		ProgressionContentTable progression = RequireProgression(
+			string.Concat("变体「", variant.Id, "」的 Affixes"));
+
+		var entries = new List<AffixEntry>(variant.AffixIds.Length + 2); // arch-ok: 容量提示，不是玩法数值
+		AppendAffixes(entries, progression, variant.AffixIds,
+			string.Concat("变体「", variant.Id, "」的 Affixes"));
+
+		if (!string.IsNullOrEmpty(variant.StartingEquipmentId))
+		{
+			if (!progression.TryGetEquipment(variant.StartingEquipmentId, out EquipmentContent equipment))
+			{
+				throw new ContentLoadException(string.Concat(
+					"变体「", variant.Id, "」的 StartingEquipment=「", variant.StartingEquipmentId,
+					"」，但 progression.xlsx/Equipments 里没有这一行（外键断链）。"));
+			}
+			AppendAffixes(entries, progression, equipment.AffixIds,
+				string.Concat("装备「", equipment.Id, "」的 Affixes"));
+		}
+		return entries.ToArray();
+	}
+
+	/// <summary>把一组词条 id 解析成 <see cref="AffixEntry"/> 追加进列表（未知名抛中文异常）。</summary>
+	private static void AppendAffixes(
+		List<AffixEntry> entries,
+		ProgressionContentTable progression,
+		IReadOnlyList<string> affixIds,
+		string owner)
+	{
+		for (int i = 0; i < affixIds.Count; i++)
+		{
+			string affixId = affixIds[i];
+			if (!progression.TryGetAffix(affixId, out AffixContent affix))
+			{
+				throw new ContentLoadException(string.Concat(
+					owner, " 引用了「", affixId,
+					"」，但 progression.xlsx/Affixes 里没有这一行（外键断链）。"));
+			}
+			entries.Add(new AffixEntry(affix.StatId, affix.Value));
+		}
+	}
+
+	/// <summary>
+	/// 解析 progression 内容源：有注入用注入的，没有就延迟加载 <c>data/generated/progression.json</c>。
+	/// <para>加载失败**必须抛**：玩家有装备/词条却静默空手，是比崩溃更难排查的失效。</para>
+	/// </summary>
+	private ProgressionContentTable RequireProgression(string why)
+	{
+		if (_progression is not null)
+		{
+			return _progression;
+		}
+		try
+		{
+			_progression = ProgressionContentTable.Build();
+		}
+		catch (Exception error)
+		{
+			throw new ContentLoadException(string.Concat(
+				why, " 需要 progression 内容源，但加载 data/generated/progression.json 失败。\n",
+				"  → 先跑：gen_progression_xlsx.py → gen_content_json.py，",
+				"或在测试里调用 CharacterContentSet.SetProgression(...)。\n原因：", error.Message), error);
+		}
+		return _progression;
 	}
 
 	/// <summary>

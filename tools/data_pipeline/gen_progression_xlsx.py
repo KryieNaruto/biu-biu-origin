@@ -46,7 +46,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("ActionKind", "enum:AffixAction", "动作类型", "ModifyStat=被动属性增量（走数值折叠）；SpawnActor/SpawnProjectile/Heal/Knockback=事件行为（走触发系统）。同一行只能属于一类"),
         ("Trigger", "enum:AffixTrigger", "触发事件", "ModifyStat 必须是 Passive；行为动作必须是 OnHit/OnExpire"),
         ("StatId", "enum:StatId", "属性id", "仅 ActionKind=ModifyStat 必填；其余留空"),
-        ("Value", "规则值", "值", "ModifyStat 必须是字面量数值；Heal/Knockback 允许字面量/stat:/wstat:"),
+        ("Value", "float", "值", "ModifyStat 必须是字面量数值；Heal/Knockback 直接用字面量（规则值层已在 T162 删除）"),
         ("Target", "string", "目标物件", "Spawn* 必填，指向 combat.xlsx/Objects.Id；其余留空"),
         ("ConditionTags", "string", "条件标签", "逗号分隔 TagId，空=无条件；ModifyStat 留空"),
         ("CooldownSeconds", "float", "冷却秒", ">=0；0=每次都触发；ModifyStat 写 0"),
@@ -166,6 +166,18 @@ def main(out: "Path | None" = None) -> int:
             #   pistol_legacy，combat 契约仍走 rifle_202）。
             ["equip_ak47", "equip.ak47", "ak47", "affix_belief",
              "AK47：发射普通子弹（combat 契约 rifle_202），词条·信念"],
+            # ★ T160：把现有 5 个变体的 VariantAssembly.Weapon 迁成出生装备。
+            # 运行期玩家的武器**只**从 StartingEquipment 解析，So 这些行是它们能开火的前提。
+            ["equip_pistol_basic", "equip.pistol_basic", "pistol_basic", "",
+             "T160 由 VariantAssembly.Weapon 迁移"],
+            ["equip_cannon_heavy", "equip.cannon_heavy", "cannon_heavy", "",
+             "T160 由 VariantAssembly.Weapon 迁移"],
+            ["equip_smg_light", "equip.smg_light", "smg_light", "",
+             "T160 由 VariantAssembly.Weapon 迁移"],
+            ["equip_ricochet_lucky", "equip.ricochet_lucky", "ricochet_lucky", "",
+             "T160 由 VariantAssembly.Weapon 迁移"],
+            ["equip_orb_elemental", "equip.orb_elemental", "orb_elemental", "",
+             "T160 由 VariantAssembly.Weapon 迁移"],
         ],
     )
 

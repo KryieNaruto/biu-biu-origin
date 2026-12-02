@@ -3895,12 +3895,12 @@ def validate_progression(report: Report, affix_t: Table, affixlink_t: Table,
                 else:
                     report.ok()
                 if not _blank(value):
-                    check_rule_cell(report, affix_t, row, "Value", key, value, tag_ids)
+                    as_float(report, affix_t, row, "Value", key, value, required=True)
             else:
                 if target:
                     report.cell(affix_t.file, affix_t.name, row, affix_t.col("Target"), key,
                                 "Target", f"ActionKind={action} 时 Target 必须为空")
-                check_rule_cell(report, affix_t, row, "Value", key, value, tag_ids)
+                as_float(report, affix_t, row, "Value", key, value, required=True)
 
             cd = as_float(report, affix_t, row, "CooldownSeconds", key,
                           affix_t.cell(cells, "CooldownSeconds"), required=True)

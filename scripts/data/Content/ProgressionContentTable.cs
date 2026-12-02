@@ -323,12 +323,31 @@ public sealed class ProgressionContentTable
 		return id;
 	}
 
+	/// <summary>
+	/// 读取 <c>Affixes</c> 列。**空是合法值**（装备可以不带任何词条）：列缺失、JSON null、
+	/// 空串、全空白一律视为空数组；只有非空内容才逐项闭合到 <c>Affixes.AffixId</c>。
+	/// </summary>
 	private static string[] RequireAffixIds(
 		JsonElement row, string context,
 		IReadOnlyDictionary<string, AffixContent> affixes,
 		IReadOnlySet<string> behaviorAffixIds)
 	{
-		string raw = RequireText(row, "Affixes", context);
+		if (row.ValueKind != JsonValueKind.Object)
+		{
+			throw new ContentLoadException(string.Concat(context, " 必须是对象。"));
+		}
+
+		string raw;
+		if (!row.TryGetProperty("Affixes", out JsonElement column) || column.ValueKind == JsonValueKind.Null)
+		{
+			return Array.Empty<string>();
+		}
+		raw = column.ValueKind == JsonValueKind.String ? column.GetString() ?? string.Empty : column.GetRawText();
+		if (string.IsNullOrWhiteSpace(raw))
+		{
+			return Array.Empty<string>();
+		}
+
 		string[] parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 		var result = new string[parts.Length];
 		for (int i = 0; i < parts.Length; i++)
