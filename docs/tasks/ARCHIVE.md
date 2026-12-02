@@ -726,3 +726,9 @@
 - 来源：用户「预设编辑器就是当前预设系统的映射」
 - 验收：① 页签出现 人物/怪物/武器/子弹/词条/遗物/升级/装备（场景与原始表收进高级模式）；② 词条页改 `affix_belief.Value` 保存后校验通过、`git diff data/excel` 只含目标单元格；③ headless DOM 断言四个新页签与中文列头存在；④ `--selftest` 新增 `progression=ok`；build/test/守卫绿
 - 备注：自动核验通过：selftest exit 0（progression=ok）、改动范围仅 preset_editor、技能页签保留
+
+### T127 · 2D 群潮模拟：绿点玩家 + 红点怪 + 曲线 HUD + 探针  `done`
+- 依赖 T123–T126 · horde-flow-t127 / Claude
+- 来源：用户 3「先用数据在2D地图上模拟…后续作为地图缩略图」
+- 验收：① `DungeonMap2DView` 新增动态标记叠层（玩家绿点；怪红点，大小/红度随 `HordeTag.Power`）；② 新 `HordeSim2D.tscn` + 场景类：生成地牢图、跑 World/管线、每帧刷新标记与 HUD（t / alive / spawnRate / power）；③ 新 `HordeChaseSystem` 让离屏群潮怪无条件以玩家为目标；④ headless `--horde-probe` 固定 dt 快进 600s，5 个检查点 alive 与曲线一致（±1）、标记数=alive+1、`ok=True`；build/test/守卫绿
+- 备注：build 0/0、test 810/810、守卫 errors=0；`[HordeProbe]` t=180/360/540/600 → alive=34/63/90/99、power=1.30/1.76/2.24/2.40、markers=alive+1，全部 ok=True
