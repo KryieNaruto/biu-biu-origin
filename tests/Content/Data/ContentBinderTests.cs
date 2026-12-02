@@ -32,19 +32,17 @@ public sealed class ContentBinderTests
 
 	private static string CombatPath => Path.Combine(ExcelRoot, "combat.xlsx");
 
-	private static string CharactersPath => Path.Combine(ExcelRoot, "characters.xlsx");
-
 	// ─────────────────────────────────────────────────────────────
 	// 1. 读表器：五张表都能读出来
 	// ─────────────────────────────────────────────────────────────
 
-	/// <summary>XlsxReader 能读出 combat.xlsx 的五张业务表，且表头与数据行在真实行号上。</summary>
+	/// <summary>XlsxReader 能读出 combat.xlsx 的四张业务表，且表头与数据行在真实行号上。</summary>
 	[TestMethod]
-	public void XlsxReader_ReadsAllFiveSheetsOfCombatWorkbook()
+	public void XlsxReader_ReadsAllBusinessSheetsOfCombatWorkbook()
 	{
 		XlsxReader reader = XlsxReader.Open(CombatPath);
 
-		string[] expected = { "Tags", "Objects", "Weapons", "Projectiles", "StatPacks" };
+		string[] expected = { "Tags", "Objects", "Weapons", "Projectiles" };
 		for (int i = 0; i < expected.Length; i++)
 		{
 			Assert.IsTrue(reader.HasSheet(expected[i]), "combat.xlsx 缺少 Sheet '" + expected[i] + "'。");
@@ -72,9 +70,8 @@ public sealed class ContentBinderTests
 		ContentTable objects = ReadTable(reader, "Objects");
 		ContentTable weapons = ReadTable(reader, "Weapons");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
-		ContentTable packs = ReadTable(reader, "StatPacks");
 
-		ContentSet set = ContentBinder.BuildFrom(tags, objects, weapons, projectiles, packs, packages: null);
+		ContentSet set = ContentBinder.BuildFrom(tags, objects, weapons, projectiles);
 
 		Assert.AreEqual(objects.Rows.Count, set.Index.ObjectCount, "物件数应与 Objects 表数据行数一致。");
 		Assert.AreEqual(weapons.Rows.Count, set.Index.WeaponCount, "武器数应与 Weapons 表数据行数一致。");
@@ -185,13 +182,12 @@ public sealed class ContentBinderTests
 		ContentTable tags = ReadTable(reader, "Tags");
 		ContentTable objects = ReadTable(reader, "Objects");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
-		ContentTable packs = ReadTable(reader, "StatPacks");
 
 		// 把 rifle_202 的 BaseDamage 从 12 改成 42。为了让规则值求值，这里用字面量（不依赖武器数值包）。
 		ContentTable edited = Mutate(ReadTable(reader, "Weapons"), "rifle_202", "BaseDamage", "42");
 
-		ContentSet before = ContentBinder.BuildFrom(tags, objects, ReadTable(reader, "Weapons"), projectiles, packs, packages: null);
-		ContentSet after = ContentBinder.BuildFrom(tags, objects, edited, projectiles, packs, packages: null);
+		ContentSet before = ContentBinder.BuildFrom(tags, objects, ReadTable(reader, "Weapons"), projectiles);
+		ContentSet after = ContentBinder.BuildFrom(tags, objects, edited, projectiles);
 
 		float damageBefore = before.Index.GetWeapon(before.Index.WeaponSlotOf("rifle_202")).Damage;
 		float damageAfter = after.Index.GetWeapon(after.Index.WeaponSlotOf("rifle_202")).Damage;
@@ -219,7 +215,7 @@ public sealed class ContentBinderTests
 		ContentTable broken = Mutate(objects, objects.Rows[1].Get("Id"), "Id", objects.Rows[0].Get("Id"));
 
 		ContentException ex = Assert.ThrowsExactly<ContentException>(
-			() => ContentBinder.BuildFrom(tags, broken, weapons, projectiles, packages: null));
+			() => ContentBinder.BuildFrom(tags, broken, weapons, projectiles));
 
 		Assert.IsTrue(ex.Message.Contains("重复", StringComparison.Ordinal),
 			"重复 id 的报错应说明'重复'，实际：" + ex.Message);
@@ -237,13 +233,12 @@ public sealed class ContentBinderTests
 		ContentTable tags = ReadTable(reader, "Tags");
 		ContentTable objects = ReadTable(reader, "Objects");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
-		ContentTable packs = ReadTable(reader, "StatPacks");
 
 		// rifle_202 的 ProjectileRef 指向不存在的物件。
 		ContentTable broken = Mutate(ReadTable(reader, "Weapons"), "rifle_202", "ProjectileRef", "bullet_does_not_exist");
 
 		ContentException ex = Assert.ThrowsExactly<ContentException>(
-			() => ContentBinder.BuildFrom(tags, objects, broken, projectiles, packs, packages: null));
+			() => ContentBinder.BuildFrom(tags, objects, broken, projectiles));
 
 		Assert.IsTrue(ex.Message.Contains("bullet_does_not_exist", StringComparison.Ordinal),
 			"报错应点名缺失的目标 id，实际：" + ex.Message);
@@ -263,12 +258,11 @@ public sealed class ContentBinderTests
 		ContentTable tags = ReadTable(reader, "Tags");
 		ContentTable objects = ReadTable(reader, "Objects");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
-		ContentTable packs = ReadTable(reader, "StatPacks");
 
 		ContentTable broken = Mutate(ReadTable(reader, "Weapons"), "rifle_202", "FireInterval", "abc");
 
 		ContentException ex = Assert.ThrowsExactly<ContentException>(
-			() => ContentBinder.BuildFrom(tags, objects, broken, projectiles, packs, packages: null));
+			() => ContentBinder.BuildFrom(tags, objects, broken, projectiles));
 
 		Assert.IsTrue(ex.Message.Contains("Weapons", StringComparison.Ordinal), "报错应含表名，实际：" + ex.Message);
 		Assert.IsTrue(ex.Message.Contains("行", StringComparison.Ordinal), "报错应含行号，实际：" + ex.Message);
@@ -279,46 +273,6 @@ public sealed class ContentBinderTests
 	// ─────────────────────────────────────────────────────────────
 	// 9. 跨表合并：characters.xlsx 与 combat.xlsx 的数值包合成一个仓库
 	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>
-	/// <c>characters.xlsx</c> 与 <c>combat.xlsx</c> 各有一张 StatPacks 表，两者必须能合并进同一个
-	/// <see cref="StatPackageRepository"/>（角色引用 combat 的包、武器引用角色的包，否则两张表互相看不见）。
-	/// </summary>
-	[TestMethod]
-	public void StatPacks_MergeFromTwoWorkbooksIntoOneRepository()
-	{
-		XlsxReader combat = XlsxReader.Open(CombatPath);
-		XlsxReader characters = XlsxReader.Open(CharactersPath);
-
-		ContentBinder combatBinder = ContentBinder.Create(
-			ContentBinder.LoadRules(ReadTable(combat, "Tags")), packages: null);
-		StatPackageRepository combatPacks = combatBinder.BindStatPacks(ReadTable(combat, "StatPacks"));
-
-		ContentTable characterPacks = ReadTable(characters, "StatPacks");
-		ContentBinder characterBinder = ContentBinder.Create(ContentRules.FromTags(Array.Empty<string>()), packages: null);
-		StatPackageRepository merged = characterBinder.BindStatPacks(characterPacks);
-
-		Assert.IsTrue(combatPacks.Count > 0, "combat.xlsx 的 StatPacks 应注册出至少一个包。");
-		Assert.IsTrue(merged.Count > 0, "characters.xlsx 的 StatPacks 应注册出至少一个包。");
-
-		ContentTable combatStatPacks = ReadTable(combat, "StatPacks");
-		string combatPackId = PackIdOf(combatStatPacks.Rows[0]);
-		string characterPackId = PackIdOf(characterPacks.Rows[0]);
-		Assert.AreNotEqual(combatPackId, characterPackId, "两张表的包名不应撞车（否则合并会静默覆盖数值）。");
-
-		// 合并前后各只看得到自己那张表。
-		Assert.IsTrue(combatPacks.Find(combatPackId) is not null, "combat 仓库应含 combat 的包 '" + combatPackId + "'。");
-		Assert.IsTrue(combatPacks.Find(characterPackId) is null, "合并前 combat 仓库不应含角色的包。");
-		Assert.IsTrue(merged.Find(characterPackId) is not null, "角色仓库应含角色的包 '" + characterPackId + "'。");
-
-		// 合并：把 combat 的包登记进同一个仓库，两份都能查到。
-		merged.Register(combatPacks.Find(combatPackId)!);
-		Assert.IsTrue(merged.Find(combatPackId) is not null, "合并后仓库应含 combat 的包 '" + combatPackId + "'。");
-		Assert.IsTrue(merged.Find(characterPackId) is not null, "合并后仓库应仍含角色的包 '" + characterPackId + "'。");
-		// 同名重复登记 = 静默覆盖数值，必须报错。
-		StatPackageLayer again = combatPacks.Find(combatPackId)!;
-		Assert.ThrowsExactly<ArgumentException>(() => merged.Register(again));
-	}
 
 	// ─────────────────────────────────────────────────────────────
 	// 10. 读路径零分配
@@ -382,7 +336,6 @@ public sealed class ContentBinderTests
 		ContentTable objects = ReadTable(reader, "Objects");
 		ContentTable weapons = ReadTable(reader, "Weapons");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
-		ContentTable packs = ReadTable(reader, "StatPacks");
 
 		// 「存在但不是子弹」的物件：装备 / 特效这类没有 Projectiles 行的物件。
 		// fx_hit_spark 是命中特效物件（不发射子弹），Objects 表里有它、Projectiles 表里没有它。
@@ -393,7 +346,7 @@ public sealed class ContentBinderTests
 		ContentTable broken = Mutate(objects, "rifle_202", "Projectile", "fx_hit_spark");
 
 		ContentException ex = Assert.ThrowsExactly<ContentException>(
-			() => ContentBinder.BuildFrom(tags, broken, weapons, projectiles, packs, packages: null));
+			() => ContentBinder.BuildFrom(tags, broken, weapons, projectiles));
 
 		// 报错必须说清"物件存在、但没有子弹契约"，而不是笼统的"引用不存在"。
 		Assert.IsTrue(ex.Message.Contains("fx_hit_spark", StringComparison.Ordinal),
@@ -504,7 +457,6 @@ public sealed class ContentBinderTests
 		ContentTable objects = ReadTable(reader, "Objects");
 		ContentTable weapons = ReadTable(reader, "Weapons");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
-		ContentTable packs = ReadTable(reader, "StatPacks");
 
 		// 先确认真表里确实有这一列 —— 否则这个用例会变成"删了不存在的列还通过"的假绿。
 		for (int i = 0; i < VisualColumns.Length; i++)
@@ -515,7 +467,7 @@ public sealed class ContentBinderTests
 
 		// 可选列被删掉后，视觉外键校验也必须跟着放过（旧表不认识 VisualPack，不能强求引用存在）。
 		ContentSet stripped = ContentBinder.BuildFrom(tags, DropColumns(objects, VisualColumns),
-			weapons, projectiles, packs, packages: null);
+			weapons, projectiles);
 
 		Assert.AreEqual(objects.Rows.Count, stripped.Index.ObjectCount,
 			"删掉外观列后物件数应不变——可选列不得影响绑定行数。");
@@ -554,8 +506,7 @@ public sealed class ContentBinderTests
 
 		ContentSet set = ContentBinder.BuildFrom(
 			ReadTable(reader, "Tags"), objects,
-			ReadTable(reader, "Weapons"), ReadTable(reader, "Projectiles"),
-			ReadTable(reader, "StatPacks"), packages: null);
+			ReadTable(reader, "Weapons"), ReadTable(reader, "Projectiles"));
 
 		for (int i = 0; i < objects.Rows.Count; i++)
 		{
@@ -599,9 +550,7 @@ public sealed class ContentBinderTests
 			ReadTable(reader, "Tags"),
 			objects,
 			ReadTable(reader, "Weapons"),
-			ReadTable(reader, "Projectiles"),
-			ReadTable(reader, "StatPacks"),
-			packages: null);
+			ReadTable(reader, "Projectiles"));
 
 		Assert.AreEqual(pack, set.Index.GetObject(set.Index.ObjectSlotOf(rowId)).VisualPackId,
 			"VisualPack 列应原样读进 VisualPackId。");
@@ -612,9 +561,7 @@ public sealed class ContentBinderTests
 			ReadTable(reader, "Tags"),
 			Mutate(objects, rowId, "VisualPack", newPack),
 			ReadTable(reader, "Weapons"),
-			ReadTable(reader, "Projectiles"),
-			ReadTable(reader, "StatPacks"),
-			packages: null);
+			ReadTable(reader, "Projectiles"));
 		ObjectArchetype after = mutated.Index.GetObject(mutated.Index.ObjectSlotOf(rowId));
 		Assert.AreEqual(newPack, after.VisualPackId, "改了 VisualPack 一格后重新绑定，值应随之改变。");
 	}
@@ -635,13 +582,12 @@ public sealed class ContentBinderTests
 		ContentTable objects = ReadTable(reader, "Objects");
 		ContentTable weapons = ReadTable(reader, "Weapons");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
-		ContentTable packs = ReadTable(reader, "StatPacks");
 
-		ContentSet plain = ContentBinder.BuildFrom(tags, objects, weapons, projectiles, packs, packages: null);
+		ContentSet plain = ContentBinder.BuildFrom(tags, objects, weapons, projectiles);
 
 		// 整列删掉 vs 全行改写，两个方向都验一遍：外观怎么变都不该动逻辑。
 		ContentSet noVisual = ContentBinder.BuildFrom(tags, DropColumns(objects, VisualColumns),
-			weapons, projectiles, packs, packages: null);
+			weapons, projectiles);
 
 		ContentTable rewritten = objects;
 		for (int i = 0; i < objects.Rows.Count; i++)
@@ -649,7 +595,7 @@ public sealed class ContentBinderTests
 			string id = objects.Rows[i].Get("Id").Trim();
 			rewritten = Mutate(rewritten, id, "VisualPack", "vp_" + i.ToString(CultureInfo.InvariantCulture));
 		}
-		ContentSet allRewritten = ContentBinder.BuildFrom(tags, rewritten, weapons, projectiles, packs, packages: null);
+		ContentSet allRewritten = ContentBinder.BuildFrom(tags, rewritten, weapons, projectiles);
 
 		Assert.AreEqual(objects.Rows.Count, plain.Index.ObjectCount, "基线物件数不对，后面的比较没有意义。");
 		for (int i = 0; i < objects.Rows.Count; i++)
@@ -682,12 +628,8 @@ public sealed class ContentBinderTests
 			ReadTable(reader, "Tags"),
 			ReadTable(reader, "Objects"),
 			ReadTable(reader, "Weapons"),
-			ReadTable(reader, "Projectiles"),
-			ReadTable(reader, "StatPacks"),
-			packages: null);
+			ReadTable(reader, "Projectiles"));
 	}
-
-	private static string PackIdOf(ContentRow row) => row.Get("PackId").Trim();
 
 	/// <summary>表里是否有该 id 的行（按 Id 列）。</summary>
 	private static bool HasRow(ContentTable table, string id)
@@ -727,8 +669,6 @@ public sealed class ContentBinderTests
 		}
 		return false;
 	}
-
-	private static int CountRowsForPackCol(ContentTable table) => table.Rows.Count;
 
 	/// <summary>
 	/// 把 xlsx 的一张 Sheet 转成 <see cref="ContentTable"/>：第 1 行是字段名，第 6 行起是数据。

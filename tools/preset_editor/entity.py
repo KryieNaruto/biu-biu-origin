@@ -155,31 +155,29 @@ def _all_column_fields(workbook, sheet_model, row_record, enum_domains, catalog)
 
 # ── 数值包展开 ──────────────────────────────────────────────────────────
 def _expand_pack(workbook, catalog, enum_domains, owners, entity_id, pack_id):
-    """PackId → StatPacks 每个 StatId 一个 Field（先 characters 再 combat）。"""
+    """PackId → StatPacks 每个 StatId 一个 Field（T183 起数值包只存在于 characters.xlsx）。"""
     if not pack_id:
         return []
-    for file_key in ("characters", "combat"):
-        sheet_model = _get_sheet(workbook, file_key, "StatPacks")
-        rows = _sheet_rows(sheet_model, pack_id)
-        if not rows:
-            continue
-        value_column = _col(sheet_model, "Value")
-        stat_column = _col(sheet_model, "StatId")
-        if value_column is None:
-            return []
-        fields = []
-        for row in rows:
-            _register(owners, file_key, "StatPacks", row, entity_id)
-            stat_id = _text(_cell(row, stat_column)) if stat_column else ""
-            label = catalog.stat_label(stat_id) if stat_id else (
-                value_column.get("label") or "属性"
-            )
-            fields.append(_field(
-                workbook, sheet_model, row, value_column,
-                enum_domains, catalog, label=label,
-            ))
-        return fields
-    return []
+    sheet_model = _get_sheet(workbook, "characters", "StatPacks")
+    rows = _sheet_rows(sheet_model, pack_id)
+    if not rows:
+        return []
+    value_column = _col(sheet_model, "Value")
+    stat_column = _col(sheet_model, "StatId")
+    if value_column is None:
+        return []
+    fields = []
+    for row in rows:
+        _register(owners, "characters", "StatPacks", row, entity_id)
+        stat_id = _text(_cell(row, stat_column)) if stat_column else ""
+        label = catalog.stat_label(stat_id) if stat_id else (
+            value_column.get("label") or "属性"
+        )
+        fields.append(_field(
+            workbook, sheet_model, row, value_column,
+            enum_domains, catalog, label=label,
+        ))
+    return fields
 
 
 # ── 角色（人物 / 怪物共用） ──────────────────────────────────────────────
@@ -314,21 +312,6 @@ def _object_monster_sections(workbook, catalog, enum_domains, owners, entity_id,
             enum_domains, catalog, readonly_names=("Id",),
         ),
     }]
-
-    raw = _text(_cell(row_record, _col(sheet, "StatPacks")))
-    parts = raw.split(";") if raw else []
-    base_id = parts[0].strip() if len(parts) > 0 else ""
-    growth_id = parts[1].strip() if len(parts) > 1 else ""
-
-    sections.append({
-        "title": "基础数值",
-        "fields": _expand_pack(workbook, catalog, enum_domains, owners, entity_id, base_id),
-    })
-    if growth_id:
-        sections.append({
-            "title": "成长数值",
-            "fields": _expand_pack(workbook, catalog, enum_domains, owners, entity_id, growth_id),
-        })
 
     sections.append({"title": "技能", "fields": []})
     sections.append({

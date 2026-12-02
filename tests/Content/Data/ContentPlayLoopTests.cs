@@ -113,7 +113,7 @@ public sealed class ContentPlayLoopTests
 		public EcsObjectFactory Factory = null!;
 	}
 
-	/// <summary>用真表构造内容集：读 combat.xlsx 五张表 → 绑定器 → 运行时内容集。</summary>
+	/// <summary>用真表构造内容集：读 combat.xlsx 四张表 → 绑定器 → 运行时内容集。</summary>
 	private static ContentSet RealContent()
 	{
 		XlsxReader reader = XlsxReader.Open(CombatXlsxPath());
@@ -121,9 +121,7 @@ public sealed class ContentPlayLoopTests
 			ReadTable(reader, "Tags"),
 			ReadTable(reader, "Objects"),
 			ReadTable(reader, "Weapons"),
-			ReadTable(reader, "Projectiles"),
-			ReadTable(reader, "StatPacks"),
-			packages: null);
+			ReadTable(reader, "Projectiles"));
 	}
 
 	/// <summary>

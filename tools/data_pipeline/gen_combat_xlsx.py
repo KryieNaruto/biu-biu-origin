@@ -13,7 +13,6 @@ Sheets（Sheet 名 = 表名，见 docs/architecture/ARCHITECTURE.md §4.3）:
   Weapons     武器契约：怎么发射、发射什么、命中干什么（时序/伤害等数值均为 float 列）
   Effects     命中特效契约：存活时长 / 顿帧 / 震屏强度（被 Weapons.ImpactEffect 按行引用）
   Projectiles 子弹契约：怎么飞、打到什么、死去变成什么（数值同样为 float 列）
-  StatPacks   补齐 Objects 引用到的武器/子弹数值包（与 characters.xlsx 的 StatPacks 同构同列）
   _Meta       SchemaVersion / Owner / Source / Updated
 
 设计要点（给后面接手的程序看）:
@@ -43,7 +42,8 @@ OUT = ROOT / "combat.xlsx"
 
 # v2（2026-11-09）：新增 VisualPacks 表；Objects 追加 VisualPack 列（外观唯一入口）。
 # v7（T147）：Weapons/Projectiles 数值已扁平化为字面量；规则值表达式仅剩解析器兼容，T152/T153 删除。
-SCHEMA_VERSION = 2
+# v3（T183）：删除死表 StatPacks 与 Objects 的 StatPacks/RenderId 两列（运行期零读取）。
+SCHEMA_VERSION = 3
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -71,13 +71,10 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("Id", "string", "物体id", "小写下划线；人物/怪物/武器/子弹/爆炸都在这一张表里"),
         ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
         ("Tags", "string", "标签", "逗号分隔的 TagId，必须都存在于 Tags 表"),
-        ("StatPacks", "string", "数值包", "分号分隔两层：Base;Growth；"
-                                       "指向 characters.xlsx 或本文件 StatPacks 的 PackId；空段 = 该层无包"),
         ("Weapon", "string", "武器契约", "指向 Weapons.Id；空 = 没有武器"),
         ("Projectile", "string", "子弹契约", "指向 Objects.Id，且该物件必须被某行 Projectiles 引用；空 = 没有子弹契约"),
         ("Actor", "string", "角色契约", "指向 Objects.Id；★ 子弹也能引用怪物（从弹体里喷出怪物）"),
         ("Effect", "string", "特效契约", "指向 Objects.Id；空 = 无"),
-        ("RenderId", "string", "表现id", "表现层选模型/材质的 key，逻辑层不解释"),
         ("VisualPack", "string", "外观包", "★ 必填，指向 VisualPacks.Id；模型/缩放/染色/动画全在包里。"
                                           "有意不要模型（特效/纯逻辑物件）写 vp_none，不要留空"),
         ("Radius", "float", "半径", "米，碰撞/贴地用"),
@@ -153,12 +150,6 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("OnExpireActor", "string", "消散生成物体", "指向 Objects.Id；空 = 无"),
         ("MaxChainDepth", "int", "链深上限", ">=1"),
         ("Note", "string", "备注", "人读说明"),
-    ],
-    "StatPacks": [
-        ("PackId", "string", "数值包id", "同一 PackId 的多行 = 同一层的多个数值"),
-        ("Layer", "enum:StatLayer", "层", "Base/Growth；Base 是绝对值，Growth 是差量"),
-        ("StatId", "enum:StatId", "属性id", "必须存在于 StatId 枚举；号段规则见 docs/rules/05"),
-        ("Value", "float", "值", "倍率型(以 Mul 结尾)默认 1.0"),
     ],
 }
 
@@ -261,8 +252,8 @@ TAGS: list[list] = [
     ["tag.affix_damage", 62, "Logic", "Ability", "Ability", "Ability", -1, "词条标签：增伤类（提高伤害输出，供流派聚合）"],
 ]
 
-# 每行：Id, DisplayKey, Tags, StatPacks, Weapon, Projectile, Actor, Effect,
-#       RenderId, VisualPack, Radius, Height, Note
+# 每行：Id, DisplayKey, Tags, Weapon, Projectile, Actor, Effect,
+#       VisualPack, Radius, Height, Note
 #
 # ★ 模型列（VisualPack）—— 外观只有这一条路：
 #   · 模型路径 / 缩放 / 染色 / 动画剪辑全部收在 VisualPacks 表里，Objects 只存一个 id。
@@ -275,20 +266,20 @@ _IDLE = "CharacterArmature|CharacterArmature|CharacterArmature|Idle"
 OBJECTS: list[list] = [
         # ── 武器 ──
     ["rifle_202", "item.rifle_202",
-     "tag.weapon,tag.rifle,tag.kinetic,tag.common,tag.multi_shot,tag.projectile_fired", "wpn_rifle_202;", "", "bullet_102", "", "",
-     "gun_rifle", "vp_weapon_rifle", 0.10, 0.10, "突击步枪：常见长枪"],
+     "tag.weapon,tag.rifle,tag.kinetic,tag.common,tag.multi_shot,tag.projectile_fired", "", "bullet_102", "", "",
+     "vp_weapon_rifle", 0.10, 0.10, "突击步枪：常见长枪"],
     # ── 子弹 ──
     ["bullet_102", "proj.bullet_102",
-     "tag.projectile,tag.kinetic,tag.pierce,tag.bounce,tag.uncommon", "bullet_102_base;", "", "", "", "",
-     "orb_small", "vp_proj_bullet_small", 0.05, 0.05, "冲锋枪弹"],
+     "tag.projectile,tag.kinetic,tag.pierce,tag.bounce,tag.uncommon", "", "", "", "",
+     "vp_proj_bullet_small", 0.05, 0.05, "冲锋枪弹"],
     # ── 特效（也是物体：Effect 引用谁都可以指向这里；无 Kind 标签 → Capability = None）──
     # ★ 特效不挂模型：视觉由 shader/粒子负责，三个 fx_* 的模型列全部留空（有意为之，非遗漏）。
     ["fx_muzzle_small", "fx.muzzle_small",
-     "tag.muzzle,tag.kinetic,tag.common", ";", "", "", "", "",
-     "fx_muzzle_small", "vp_none", 0.10, 0.10, "枪口火花（无 Kind 标签 → Capability = None）"],
+     "tag.muzzle,tag.kinetic,tag.common", "", "", "", "",
+     "vp_none", 0.10, 0.10, "枪口火花（无 Kind 标签 → Capability = None）"],
     ["fx_hit_spark", "fx.hit_spark",
-     "tag.hit,tag.kinetic,tag.common", ";", "", "", "", "",
-     "fx_hit_spark", "vp_none", 0.10, 0.10, "命中火花"],
+     "tag.hit,tag.kinetic,tag.common", "", "", "", "",
+     "vp_none", 0.10, 0.10, "命中火花"],
 ]
 
 # 每行：Id, ModelPath, Scale, TintHex, AnimClips, Note
@@ -348,19 +339,6 @@ PROJECTILES: list[list] = [
      "", "", "", "", 2, "冲锋枪弹：穿透 2"],
 ]
 
-# 每行：PackId, Layer, StatId, Value
-STAT_PACKS: list[list] = [
-    # ── 武器数值包（Weapons 用 wstat:* 读它们）──
-    ["wpn_rifle_202", "Base", "WeaponDamage", 12],
-    ["wpn_rifle_202", "Base", "WeaponFireRate", 0.14],
-    ["wpn_rifle_202", "Base", "WeaponProjectileSpeed", 28],
-    ["wpn_rifle_202", "Base", "WeaponRange", 24],
-    # ── 子弹数值包（Projectiles 读它；子弹自己也可以带 wstat 继承武器）──
-    ["bullet_102_base", "Base", "Damage", 4],
-    ["bullet_102_base", "Base", "ProjectileLifeTime", 1.2],
-    ["bullet_102_base", "Base", "ProjectileBounce", 2],
-]
-
 
 def sheet(wb: Workbook, title: str, columns: list[tuple[str, str, str, str]], data: list[list]):
     """写一张表：4 行表头（字段名/类型/中文名/备注，**每列一条**）+ `#data` 标记行 + 数据行。
@@ -391,7 +369,7 @@ def main() -> int:
     # 这里只做最便宜的一致性检查：行宽与列数一致（否则 openpyxl 会静默错位）。
     for title, rows in (("Tags", TAGS), ("Objects", OBJECTS), ("Weapons", WEAPONS),
                         ("Effects", EFFECTS), ("Projectiles", PROJECTILES),
-                        ("StatPacks", STAT_PACKS), ("VisualPacks", VISUAL_PACKS)):
+                        ("VisualPacks", VISUAL_PACKS)):
         width = len(COLUMNS[title])
         for i, row in enumerate(rows, start=6):
             if len(row) != width:
@@ -406,7 +384,6 @@ def main() -> int:
     sheet(wb, "Weapons", COLUMNS["Weapons"], WEAPONS)
     sheet(wb, "Effects", COLUMNS["Effects"], EFFECTS)
     sheet(wb, "Projectiles", COLUMNS["Projectiles"], PROJECTILES)
-    sheet(wb, "StatPacks", COLUMNS["StatPacks"], STAT_PACKS)
     sheet(wb, "VisualPacks", COLUMNS["VisualPacks"], VISUAL_PACKS)
 
     # Meta：schema 版本（ARCHITECTURE §4.2 校验点 ④）
@@ -415,7 +392,7 @@ def main() -> int:
     meta.append(["SchemaVersion", SCHEMA_VERSION])
     meta.append(["Owner", "design(策划编辑区)"])
     meta.append(["Source", "唯一真源；生成物在 data/generated/，禁止手改"])
-    meta.append(["Updated", "2026-11-09"])
+    meta.append(["Updated", "2026-12-02"])
     for c in range(1, 3):
         meta.cell(row=1, column=c).fill = HEADER_FILL
         meta.cell(row=1, column=c).font = Font(bold=True, color="FFFFFF")
@@ -424,7 +401,7 @@ def main() -> int:
     wb.save(OUT)
     print(f"wrote {OUT}")
     print(f"  Tags={len(TAGS)} Objects={len(OBJECTS)} Weapons={len(WEAPONS)} "
-          f"Effects={len(EFFECTS)} Projectiles={len(PROJECTILES)} StatPacks={len(STAT_PACKS)} "
+          f"Effects={len(EFFECTS)} Projectiles={len(PROJECTILES)} "
           f"VisualPacks={len(VISUAL_PACKS)}")
     return 0
 

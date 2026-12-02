@@ -326,13 +326,12 @@ public sealed class TagFamilyTests
 		ContentTable objects = ReadTable(reader, "Objects");
 		ContentTable weapons = ReadTable(reader, "Weapons");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
-		ContentTable packs = ReadTable(reader, "StatPacks");
 
 		string brokenTagId = tags.Rows[0].Get("TagId").Trim();
 		ContentTable brokenTags = Mutate(tags, "Tags", brokenTagId, "Family", "Elementtt");
 
 		ContentException ex = Assert.ThrowsExactly<ContentException>(
-			() => ContentBinder.BuildFrom(brokenTags, objects, weapons, projectiles, packs, packages: null));
+			() => ContentBinder.BuildFrom(brokenTags, objects, weapons, projectiles));
 		StringAssert.Contains(ex.Message, brokenTagId, "报错应点出是哪个 tag 的轴写错了。");
 		StringAssert.Contains(ex.Message, "Elementtt", "报错应回显写错的轴名。");
 	}
@@ -484,9 +483,7 @@ public sealed class TagFamilyTests
 			ReadTable(reader, "Tags"),
 			ReadTable(reader, "Objects"),
 			ReadTable(reader, "Weapons"),
-			ReadTable(reader, "Projectiles"),
-			ReadTable(reader, "StatPacks"),
-			packages: null);
+			ReadTable(reader, "Projectiles"));
 	}
 
 	private static ContentTable ReadTable(XlsxReader reader, string sheet)

@@ -377,7 +377,6 @@ class DisplayCatalog:
             add("追踪转向", record_value(records, "HomingTurn"))
         elif sheet == "Objects":
             add("标签", record_value(records, "Tags"))
-            add("数值包", record_value(records, "StatPacks"))
             add("武器", record_value(records, "Weapon"))
             add("子弹", record_value(records, "Projectile"))
             add("外观包", record_value(records, "VisualPack"))

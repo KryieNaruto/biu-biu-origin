@@ -302,12 +302,16 @@ namespace BiuBiuOrigin.Tests.Content.Data
 			}
 
 			// 「表名 = Sheet 名」是 §4.3 的口径，但**作用域是工作簿**：
-			// characters.xlsx 与 combat.xlsx 都带 `_Meta` / `StatPacks` / `VisualPacks`。
-			// 本用例顺带钉住这条：跨文档同名的三张表各自独立可查，且内容确实不同（不是复制粘贴）。
-			GeneratedContentSheet charactersStatPacks = content.RequireSheet("characters", "StatPacks");
-			GeneratedContentSheet combatStatPacks = content.RequireSheet("combat", "StatPacks");
-			Assert.AreNotEqual(charactersStatPacks.Count, combatStatPacks.Count,
-				"两份 StatPacks 的行数一样 —— 要么是巧合到可疑，要么两张表被接到了同一份数据上。");
+			// characters.xlsx 与 combat.xlsx 都带 `_Meta` / `VisualPacks`。
+			// 本用例顺带钉住这条：跨文档同名的两张表各自独立可查（各自有数据，不是只有一份存在）。
+			GeneratedContentSheet charactersVisualPacks = content.RequireSheet("characters", "VisualPacks");
+			GeneratedContentSheet combatVisualPacks = content.RequireSheet("combat", "VisualPacks");
+			Assert.IsGreaterThan(0, charactersVisualPacks.Count,
+				"characters.xlsx 的 VisualPacks 必须有数据。");
+			Assert.IsGreaterThan(0, combatVisualPacks.Count,
+				"combat.xlsx 的 VisualPacks 必须有数据。");
+			Assert.AreNotEqual(charactersVisualPacks.Count, combatVisualPacks.Count,
+				"两份 VisualPacks 必须各自独立且内容不同：同名 Sheet 在不同工作簿里各自独立，不能只存在一份。");
 		}
 
 		/// <summary>
