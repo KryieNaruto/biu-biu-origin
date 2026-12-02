@@ -278,9 +278,11 @@ public sealed partial class EquipmentPanel : CanvasLayer
 		foreach (AffixContent affix in content.Affixes.Values.OrderBy(a => a.Id, StringComparer.Ordinal))
 		{
 			bool on = active.Contains(affix.Id);
+			string tags = affix.Tags.Length == 0 ? string.Empty : "｜标签 " + string.Join(", ", affix.Tags);
 			string text = affix.Id
 				+ "｜" + affix.StatId
 				+ " " + affix.Value.ToString("+0.00;-0.00", ci)
+				+ tags
 				+ "｜" + (on ? "生效" : "未生效");
 			AddInfoRow(text, on ? DebugUiStyle.TextValue : DebugUiStyle.TextStatus);
 		}

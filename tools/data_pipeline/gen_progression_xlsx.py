@@ -49,6 +49,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("Value", "float", "值", "ModifyStat 必须是字面量数值；Heal/Knockback 直接用字面量（规则值层已在 T162 删除）"),
         ("Target", "string", "目标物件", "Spawn* 必填，指向 combat.xlsx/Objects.Id；其余留空"),
         ("ConditionTags", "string", "条件标签", "逗号分隔 TagId，空=无条件；ModifyStat 留空"),
+        ("Tags", "string", "标签列表", "逗号分隔 TagId，用于流派聚合；ModifyStat 词条必须至少 1 个，行为词条可空"),
         ("CooldownSeconds", "float", "冷却秒", ">=0；0=每次都触发；ModifyStat 写 0"),
         ("MaxTriggers", "int", "最大触发次数", ">=-1；-1=无限；ModifyStat 写 -1"),
         ("Priority", "int", "优先级", "同一事件按此排序；默认 0"),
@@ -119,9 +120,9 @@ def main(out: "Path | None" = None) -> int:
         "Affixes",
         COLUMNS["Affixes"],
         [
-            ["affix_belief", "affix.belief", "ModifyStat", "Passive", "DamageMul", 0.2, "", "", 0, -1, 0, "信念：伤害 +20%（被动折叠）"],
-            ["affix_belief_ii", "affix.belief_ii", "ModifyStat", "Passive", "DamageMul", 0.5, "", "", 0, -1, 0, "信念 II：伤害 +50%（被动折叠）"],
-            ["affix_damage_amp", "affix.damage_amp", "ModifyStat", "Passive", "DamageBonusMul", 0.3, "", "", 0, -1, 0, "增伤强化：其它增伤类词条效果 +30%"],
+            ["affix_belief", "affix.belief", "ModifyStat", "Passive", "DamageMul", 0.2, "", "", "tag.affix_damage", 0, -1, 0, "信念：伤害 +20%（被动折叠）"],
+            ["affix_belief_ii", "affix.belief_ii", "ModifyStat", "Passive", "DamageMul", 0.5, "", "", "tag.affix_damage", 0, -1, 0, "信念 II：伤害 +50%（被动折叠）"],
+            ["affix_damage_amp", "affix.damage_amp", "ModifyStat", "Passive", "DamageBonusMul", 0.3, "", "", "tag.affix_damage", 0, -1, 0, "增伤强化：其它增伤类词条效果 +30%"],
         ],
     )
 

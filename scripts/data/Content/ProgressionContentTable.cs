@@ -239,7 +239,8 @@ public sealed class ProgressionContentTable
 			}
 
 			float value = RequireFloat(row, "Value", context);
-			result.Add(id, new AffixContent(id, statId, value));
+			string[] tags = OptionalCsv(row, "Tags");
+			result.Add(id, new AffixContent(id, statId, value, tags));
 		}
 		return result;
 	}
@@ -370,6 +371,29 @@ public sealed class ProgressionContentTable
 		return result;
 	}
 
+	/// <summary>
+	/// 读取可空的逗号分隔字符串列（如 <c>Tags</c>）：缺失 / null / 空白 → 空数组。
+	/// <para>与 <see cref="RequireAffixIds"/> 的区别：这里不做外键闭合（标签存在性由
+	/// tools/data_pipeline/validate_content_xlsx.py 建表期把关），只负责切分。</para>
+	/// </summary>
+	private static string[] OptionalCsv(JsonElement row, string column)
+	{
+		if (row.ValueKind != JsonValueKind.Object
+			|| !row.TryGetProperty(column, out JsonElement element)
+			|| element.ValueKind == JsonValueKind.Null)
+		{
+			return Array.Empty<string>();
+		}
+		string raw = element.ValueKind == JsonValueKind.String
+			? element.GetString() ?? string.Empty
+			: element.GetRawText();
+		if (string.IsNullOrWhiteSpace(raw))
+		{
+			return Array.Empty<string>();
+		}
+		return raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+	}
+
 	private static JsonElement RequireRows(JsonElement sheets, string sheetName, string path)
 	{
 		if (!sheets.TryGetProperty(sheetName, out JsonElement sheet) || sheet.ValueKind != JsonValueKind.Object)
@@ -450,11 +474,12 @@ public sealed class ProgressionContentTable
 /// </summary>
 public sealed class AffixContent
 {
-	internal AffixContent(string id, StatId statId, float value)
+	internal AffixContent(string id, StatId statId, float value, string[] tags)
 	{
 		Id = id;
 		StatId = statId;
 		Value = value;
+		Tags = tags;
 	}
 
 	/// <summary>词条 id（= progression.xlsx/Affixes.AffixId）。</summary>
@@ -465,6 +490,9 @@ public sealed class AffixContent
 
 	/// <summary>数值（倍率型按比例，其余按绝对值）。</summary>
 	public float Value { get; }
+
+	/// <summary>流派分类标签（= progression.xlsx/Affixes.Tags，逗号分隔的 TagId；无标签为空数组）。</summary>
+	public string[] Tags { get; }
 }
 
 /// <summary>一个遗物：若干词条的组装。</summary>
