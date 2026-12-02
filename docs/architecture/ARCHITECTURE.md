@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v111  最后更新: 2026-12-02（**§14.12.7 灰盒恢复四怪 + 怪物动画探针（T108）**：灰盒重新生成 goblin_grunt / goblin_archer / slime_401 / ogre_brute 四只带动画怪物，走同一 `ActorSpawnRequest`；新增 `--monster-anim-probe` 断言每个怪物解析到片段、真的播到 Attack 且在走/跑（`monsters=4 models=5 mappedOk=4 played=109 attackClipSeen=True moveClipSeen=True ok=True`）；恢复怪物后修好 `--hit-flash-probe`（目标 AI 停住/抗性 0/无敌帧 0/每帧重瞄）与灰盒自检（视图槽计数）。build 0/0、test 767/767、守卫 errors=0）
+> 状态: v112  最后更新: 2026-12-02（**预设编辑器 T111 底座**：新增 `tools/preset_editor/` 本地网页编辑器与设计稿 `docs/architecture/PRESET_EDITOR.md`。真源仍是 `data/excel/*.xlsx`；编辑器按 4 行表头反射出人物/场景/怪物/武器/子弹五页签，保存 = 写单元格 → 校验 → 生成，失败逐字节还原。自检 `sheets=18 categories=5 coverage=ok / valid_edit=ok / invalid_restored=ok`）
+> 上一版: v111  最后更新: 2026-12-02（**§14.12.7 灰盒恢复四怪 + 怪物动画探针（T108）**：灰盒重新生成 goblin_grunt / goblin_archer / slime_401 / ogre_brute 四只带动画怪物，走同一 `ActorSpawnRequest`；新增 `--monster-anim-probe` 断言每个怪物解析到片段、真的播到 Attack 且在走/跑（`monsters=4 models=5 mappedOk=4 played=109 attackClipSeen=True moveClipSeen=True ok=True`）；恢复怪物后修好 `--hit-flash-probe`（目标 AI 停住/抗性 0/无敌帧 0/每帧重瞄）与灰盒自检（视图槽计数）。build 0/0、test 767/767、守卫 errors=0）
 > 上一版: v110  最后更新: 2026-12-02（**§54.5/§55 带动画怪物资源（T107）**：四个怪物外观包改指海盗包带动画模型（Skeleton / Pirate Captain / Sharky / Mako），`AnimClips` 六态全映射；`AnimationClipMap.Resolve` 新增「按 `|` 分段全等」第三档，接住 `…|Death|CharacterArmature|Dea` 这类片段名在中间且尾部截断的导出；归一化对 actor 删除自带的 `Weapon_*` 烘焙武器网格。Blender 17/17、校验器 6740 项 exit 0、build 0/0、test 767/767）
 > 上一版: v109  最后更新: 2026-12-02（**§26.14 3D 命中几何（T103–T105）**：用户指出「视觉受击面积应是人物宽高，但子弹贴地，只有胶囊底面可命中」，并选定「真 3D」方案、要求顺带修高速子弹漏判。① 新增零 Godot 纯几何 `HitGeometry`：胶囊轴 = 脚底 + `(0,R,0)` → 脚底 + `(0,H−R,0)`，球-胶囊 / 扫掠球-胶囊 / 线段最近点；`HitDetectionSystem` 改为「子弹本帧位移线段 × 竖直胶囊」，修掉判定盒整体下移半个身高、头顶不可命中；② `ProjectileMotion` 新增 `PreviousPosition`（推进系统积分前写入），扫掠判定覆盖一帧跨过目标的穿隧；③ 子弹出生点抬到射手躯干 `脚底 + Hurtbox.Height/2`，竖直维度真正参与命中；④ `MeleeArcSystem` 高度门改为区间重叠；命中记录写接触点，为后续爆头保留高度。build 0/0、test 766/766（新增 9 例）、守卫 errors=0；灰盒 `--hit-flash-probe` `hits=8 drift=0.416 away=True ok=True`）
 > 上一版: v108  最后更新: 2026-12-02（**T98 复查：击退方向翻转（人验「越打离我越近」）**：推离方向原先取「目标 − 子弹当前坐标」，子弹单帧位移 0.42m 与命中半径约 0.4m 同量级，下一帧常已越过目标 → 方向翻转。改为优先用子弹的 `ProjectileMotion.LaunchDirection`（枪口 → 目标），无弹道（近战/脚本）才退回位置差，发射方向为零时也退回位置差；俯视角压平 Y。`--hit-flash-probe` 新增 `away=True` 断言（位移必须远离玩家），并新增「子弹越过目标后仍沿发射方向推」回归用例；build 0/0、test 757/757、守卫 errors=0）
@@ -2752,6 +2753,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-02 | v112 | **预设编辑器底座（T111）** | 新增 `tools/preset_editor/`（纯 Python + openpyxl，本地网页）与 `PRESET_EDITOR.md` 设计稿。① `model.py` 按 4 行表头（字段名/类型/中文名/备注）解析 characters 10 + combat 8 共 18 张表，行身份=Excel 物理行号；② `save_atomic`：备份→写单元格→`validate_content_xlsx.py`→`gen_content_json.py`，任一失败按字节还原（含 data/generated）；③ `categories.py` 五页签映射，`coverage()` 钉住 18 张表无死角；④ `server.py` 提供 `/api/model`、`/api/save`、`--selftest`。实跑：自检三项全绿、HTTP `/api/model` 返回 18 表 （Characters 12 列 / Objects 15 列）；selftest 后 `git diff data/excel` 为空、generated JSON sha256 与主检出一致。**未做**：五页签 UI（T112）、combat 静态镜像（T115）。 |
 | 2026-12-02 | v111 | **灰盒恢复四怪 + 怪物动画端到端探针（T108）** | 用户「优化怪物视觉效果」。① 灰盒 `SpawnDummy` 恢复四只怪（`goblin_grunt` / `goblin_archer` / `slime_401` / `ogre_brute`），走同一 `ActorSpawnRequest` 路径；`ExpectedActors=5`、自检 `monsters=4/4`。② 新增 `--monster-anim-probe`：每个怪物条目解析到 ≥4 个片段、`played>0`、至少一只真的播到 Attack 映射片段且在走/跑；实测 `monsters=4 models=5 mappedOk=4 played=109 attackClipSeen=True moveClipSeen=True ok=True`。③ 恢复怪物后两个既有夹具先失效后修好：`--hit-flash-probe` 把目标 AI 停住、速度清零、击退抗性 0、无敌帧 0 并每帧重瞄（`hits=9 flashViews=1 drift=0.163 away=True ok=True`）；灰盒自检角色数改用 ECS 视图槽计数（子弹视图有一帧滞后）。build 0/0、test 767/767、守卫 errors=0。详见 §14.12.7 |
 | 2026-12-02 | v110 | **带动画怪物资源接入：分段片段匹配 + 海盗包怪物模型（T107）** | 用户「接入带动画的怪物资源」。① `AnimationClipMap.Resolve` 新增第三档「按 `\|` 分段全等」：海盗包片段名是 `…\|Death\|CharacterArmature\|Dea`，片段名在中间且尾部被截断，旧的全等/后缀匹配一个都接不上（静默降级为不播动画）；校验器同规则并列出分段候选名。② 四个怪物外观包改指带动画模型：哥布林→Skeleton、食人魔→Pirate Captain、两种史莱姆→Sharky/Mako，`AnimClips` 六态全映射；`normalize_models.py` 新增 4 个 MANIFEST 条目。③ 归一化对 actor 删除源模型自带的 `Weapon_*` 烘焙武器网格：避免与运行期武器模型重叠，并修掉 Skeleton 回读 1.3669 / 目标 1.2 的身高口径漂移。**验证**：Blender 17/17 通过；校验器 6740 项 exit 0；build 0/0、test 767/767（新增 1 例）。详见 §54.5 / §55.2 / §55.6 |---|
 | 2026-12-02 | v109 | **3D 命中几何：扫掠球 × 竖直胶囊 + 躯干出生高度（T103–T105）** | 用户指出「视觉受击面积应是人物宽高，但子弹贴地导致只有胶囊底面可命中」。① 新增零 Godot `HitGeometry`（胶囊轴 = 脚底+R → 脚底+H−R；球-胶囊 / 扫掠球-胶囊 / 线段最近点）；`HitDetectionSystem` 改为扫掠球 × 竖直胶囊，删除下移半身的 ±Height/2 竖直门；② `ProjectileMotion.PreviousPosition` 由推进系统积分前写入，扫掠覆盖高速子弹穿隧；③ 子弹出生点抬到射手躯干 `脚底 + Hurtbox.Height/2`；④ 近战高度门改区间重叠；⑤ 命中记录写接触点，为爆头保留高度。build 0/0、test 766/766（新增 9 例）、守卫 errors=0；灰盒 `--hit-flash-probe` `hits=8 drift=0.416 away=True ok=True`。详见 §26.14。 |
@@ -8890,3 +8892,29 @@ Node3D 根        位置 = 锚点 + 随机初偏移 + 上飘 + 漂移；每帧 B
 
   `tracked=2` = 玩家 + 假人；`capsules=2` = 两个角色都画成了胶囊；子弹的小球在开火时出现。
 - 游戏内按 `G` 切换显隐；`--hit-flash-probe` / `--damage-number-probe` 均无 `ERROR:` 行。
+
+
+---
+
+## 58. 预设编辑器：xlsx 真源 ↔ 浏览器五页签（2026-12-02，T111–T117）
+
+**定位**：`tools/preset_editor/` 是策划/开发用的本地网页编辑器，不参与运行期；真源仍是
+`data/excel/*.xlsx`（规则4），编辑器只做「读真表 → 改单元格 → 校验 → 重新生成」。
+
+**数据面**：characters.xlsx 10 Sheet、combat.xlsx 8 Sheet 全部通过 4 行表头
+（字段名 / 类型 / 中文名 / 备注）反射成 UI，不手写字段清单；行身份 = Excel 物理行号；
+`_Meta`（两列 Key/Value）单独处理。
+
+**保存语义（原子）**：备份 → openpyxl 写单元格 → `validate_content_xlsx.py` → `gen_content_json.py`；
+任一失败按字节还原（含 `data/generated/`）。校验失败时磁盘不会留下半坏的表。
+
+**五页签**：人物 / 场景 / 怪物 / 武器 / 子弹。场景页在 T114 接入
+`config/dungeon_generation.json`，T116 接入 `config/tile_catalog.json`；`decor_catalog.json`
+是脚本生成物，只读。未归类 Sheet 仍可从「来源表切换」到达，`coverage()` 在自检里钉住 18 张表无死角。
+
+**运行期生效前提**：characters 侧经 `characters.json` 已生效；combat 侧在 T115 前读 C# 静态镜像
+`CombatContentTableData`，T115 起统一读 `combat.json` —— 在 T115 落地前，怪物/武器/子弹页的修改
+只通过校验与生成物，不会改变游戏内表现。
+
+**验证**：`python3 tools/preset_editor/server.py --selftest` 输出
+`sheets=18 categories=5 coverage=ok / valid_edit=ok / invalid_restored=ok`，退出码 0。
