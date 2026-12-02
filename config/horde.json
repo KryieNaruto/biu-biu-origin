@@ -1,0 +1,21 @@
+{
+  "run": { "durationSeconds": 900, "seed": 12345 },
+  "curves": {
+    "spawnRatePerSecond": [[0, 0.4], [120, 1.0], [300, 2.5], [600, 5.0], [900, 6.0]],
+    "maxAlive":            [[0, 12],  [120, 25],  [300, 55],  [600, 100], [900, 140]],
+    "powerMul":            [[0, 1.0], [120, 1.15], [300, 1.6], [600, 2.4], [900, 3.2]]
+  },
+  "spawn": {
+    "offScreenRadiusMeters": 28.0,
+    "revealRadiusMeters": 24.0,
+    "maxSpawnAttempts": 24,
+    "powerVariance": 0.08
+  },
+  "monsters": [
+    { "characterId": "goblin_grunt",  "weight": 50 },
+    { "characterId": "goblin_archer", "weight": 20 },
+    { "characterId": "slime_401",     "weight": 15 },
+    { "characterId": "slime_403",     "weight": 10 },
+    { "characterId": "ogre_brute",    "weight": 5 }
+  ]
+}
