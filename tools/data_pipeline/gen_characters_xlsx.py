@@ -39,7 +39,8 @@ ROOT = Path(__file__).resolve().parents[2] / "data" / "excel"
 OUT = ROOT / "characters.xlsx"
 
 # v6：CameraPacks 新增 LookAheadRatio / LookAheadMaxMeters，FollowLerp 改名为 FollowRatePerSecond（与运行时语义对齐）
-SCHEMA_VERSION = 6
+# v7（T192）：VisualPacks 表迁到 combat.xlsx/ArtPacks（外观唯一真源）。
+SCHEMA_VERSION = 7
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -126,6 +127,7 @@ def main(out: "Path | None" = None) -> int:
             ["first_hero_base", "Base", "CritMultiplier", 1.75],
             ["first_hero_base", "Base", "Damage", 0],
             ["first_hero_base", "Base", "DamageMul", 1],
+            ["first_hero_base", "Base", "DamageBonusMul", 1],
             ["first_hero_base", "Base", "DashDuration", 0.18],
             ["first_hero_base", "Base", "DashSpeedMul", 2.2],
             ["first_hero_base", "Base", "Dexterity", 6],
@@ -184,6 +186,7 @@ def main(out: "Path | None" = None) -> int:
             ["first_hero_growth", "Growth", "CritMultiplier", 0],
             ["first_hero_growth", "Growth", "Damage", 0],
             ["first_hero_growth", "Growth", "DamageMul", 0],
+            ["first_hero_growth", "Growth", "DamageBonusMul", 0],
             ["first_hero_growth", "Growth", "DashDuration", 0],
             ["first_hero_growth", "Growth", "DashSpeedMul", 0],
             ["first_hero_growth", "Growth", "Dexterity", 0],
@@ -304,7 +307,7 @@ def main(out: "Path | None" = None) -> int:
             ("GrowthPackage", "string", "成长数值包", "可空"),
             ("EquipmentPackage", "string", "装备数值包", "可空"),
             ("Weapon", "string", "武器行", "指向 Weapons.Id；空 = 不带武器"),
-            ("VisualPack", "string", "外观包", "指向 VisualPacks.Id"),
+            ("VisualPack", "string", "外观包", "指向 combat.xlsx/ArtPacks.Id"),
             ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id；空 = 用默认"),
             ("InputPack", "string", "手柄包", "指向 InputPacks.Id；空 = 用默认"),
             ("ExtraModules", "string", "变体额外模块", "逗号分隔；与装配模块取并集"),
@@ -319,30 +322,6 @@ def main(out: "Path | None" = None) -> int:
              "affix_belief", "equip_ak47"],
             ["test_dummy", "dummy", "训练假人", "测试对象", "dummy_base", "dummy_kit",
              "", "", "", "vp_dummy", "follow_std", "pad_std", "", "", ""],
-        ],
-    )
-
-    # ─────────────────────────────── VisualPacks ───────────────────────────────
-    sheet(
-        wb,
-        "VisualPacks",
-        [
-            ("Id", "string", "外观包id", "指向 VariantAssembly.VisualPack"),
-            ("ModelPath", "string", "模型路径",
-             "项目资源路径；★ 空 = 暂用白模（构建期校验磁盘真实存在）"),
-            ("Scale", "float", "缩放", "1.0 = 原始大小，必须 > 0"),
-            ("TintHex", "string", "染色", "#RRGGBB；空 = 不染色"),
-            ("AnimClips", "string", "动画片段映射",
-             "state=clip 逗号分隔（idle/walk/run/attack/hurt/dead）；空 = 按状态同名匹配；"
-             "片段名可只写骨骼前缀后的尾巴（如 Idle、Idle_Atta）"),
-            ("Note", "string", "备注", "人读说明"),
-        ],
-        [
-            ["lit_test_hero", "res://assets/models/hero_humanoid.glb", 1.0, None,
-             "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
-             "标准变体：hero_humanoid（1.8m）"],
-            ["vp_dummy", "res://assets/models/hero_humanoid.glb", 1.0, None, "",
-             "训练假人（白模，不染色）"],
         ],
     )
 

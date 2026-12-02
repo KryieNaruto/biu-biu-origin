@@ -261,20 +261,20 @@ def _character_appearance(workbook, catalog, enum_domains, owners, entity_id,
         enum_domains, catalog,
     )
 
-    for column_name, target_sheet, prefix in (
-        ("VisualPack", "VisualPacks", "外观 · "),
-        ("CameraPack", "CameraPacks", "相机 · "),
-        ("InputPack", "InputPacks", "输入 · "),
+    for column_name, target_file, target_sheet, prefix in (
+        ("VisualPack", "combat", "ArtPacks", "外观 · "),
+        ("CameraPack", "characters", "CameraPacks", "相机 · "),
+        ("InputPack", "characters", "InputPacks", "输入 · "),
     ):
         column = _col(va, column_name)
         pack_id = _text(_cell(variant_row, column)) if column else ""
         if not pack_id:
             continue
-        pack_sheet = _get_sheet(workbook, "characters", target_sheet)
+        pack_sheet = _get_sheet(workbook, target_file, target_sheet)
         pack_row = _sheet_row(pack_sheet, pack_id)
         if pack_row is None:
             continue
-        _register(owners, "characters", target_sheet, pack_row, entity_id)
+        _register(owners, target_file, target_sheet, pack_row, entity_id)
         for pack_column in pack_sheet.columns:
             if pack_column["index"] == 1:  # 跳过 Id
                 continue

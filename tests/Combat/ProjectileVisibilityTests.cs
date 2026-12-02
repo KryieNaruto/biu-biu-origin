@@ -97,7 +97,7 @@ public sealed class ProjectileVisibilityTests
 	{
 		CombatContentTable table = CombatContentTable.Build();
 		GeneratedContentSheet sheet = GeneratedContentSet.Load(GeneratedContentSet.DefaultDirectory())
-			.RequireSheet("combat", "VisualPacks");
+			.RequireSheet("combat", "ArtPacks");
 		CombatVisualPackCatalog packs = CombatVisualPackCatalog.FromSheet(sheet);
 		ContentIndex index = table.Index;
 

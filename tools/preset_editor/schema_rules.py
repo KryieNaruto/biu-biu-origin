@@ -32,7 +32,7 @@ FOREIGN_KEYS = {
     ("characters", "VariantAssembly", "EquipmentPackage"): [("characters", "StatPacks", "PackId")],
     ("characters", "VariantAssembly", "SkillLoadout"): [("characters", "SkillLoads", "LoadoutId")],
     ("characters", "VariantAssembly", "Weapon"): [("characters", "Weapons", "Id")],
-    ("characters", "VariantAssembly", "VisualPack"): [("characters", "VisualPacks", "Id")],
+    ("characters", "VariantAssembly", "VisualPack"): [("combat", "ArtPacks", "Id")],
     ("characters", "VariantAssembly", "CameraPack"): [("characters", "CameraPacks", "Id")],
     ("characters", "VariantAssembly", "InputPack"): [("characters", "InputPacks", "Id")],
     # T150：局外人物两列。Affixes 是多值列表（同时登记在 LIST_REFS），
@@ -47,7 +47,7 @@ FOREIGN_KEYS = {
     ("combat", "Objects", "Projectile"): [("combat", "Projectiles", "Id")],
     ("combat", "Objects", "Actor"): [("combat", "Objects", "Id")],
     ("combat", "Objects", "Effect"): [("combat", "Effects", "Id")],
-    ("combat", "Objects", "VisualPack"): [("combat", "VisualPacks", "Id")],
+    ("combat", "Objects", "VisualPack"): [("combat", "ArtPacks", "Id")],
     ("combat", "Weapons", "ObjectId"): [("combat", "Objects", "Id")],
     ("combat", "Weapons", "ProjectileRef"): [("combat", "Projectiles", "Id")],
     ("combat", "Weapons", "ActorRef"): [("combat", "Objects", "Id")],
@@ -82,8 +82,7 @@ LIST_REFS = {
 
 #: ``#RRGGBB`` 取色器列。
 COLOR_COLUMNS = {
-    ("characters", "VisualPacks", "TintHex"),
-    ("combat", "VisualPacks", "TintHex"),
+    ("combat", "ArtPacks", "TintHex"),
 }
 
 _NUMBER_TYPES = ("int", "int32", "int64", "float", "double", "number", "decimal")

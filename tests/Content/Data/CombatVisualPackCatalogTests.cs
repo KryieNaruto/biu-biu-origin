@@ -7,7 +7,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace BiuBiuOrigin.Tests.Content.Data;
 
 /// <summary>
-/// <see cref="CombatVisualPackCatalog"/> 的验收用例：<c>combat.xlsx / VisualPacks</c> 的
+/// <see cref="CombatVisualPackCatalog"/> 的验收用例：<c>combat.xlsx / ArtPacks</c> 的
 /// 「Id → 模型路径 + 缩放」这条唯一读取入口。
 /// <para>
 /// 用合成表而不是真 xlsx：这里钉的是**解析契约**（缺列 / 重复 Id / 非法 Scale 必须当场抛），
@@ -61,7 +61,7 @@ public sealed class CombatVisualPackCatalogTests
 	{
 		string[] columns = { "Id", "ModelPath", "Scale" };
 		var sheet = new GeneratedContentSheet(
-			"VisualPacks",
+			"ArtPacks",
 			columns,
 			new List<GeneratedContentRow>
 			{
@@ -104,7 +104,7 @@ public sealed class CombatVisualPackCatalogTests
 	public void FromSheet_MissingColumn_Throws()
 	{
 		var sheet = new GeneratedContentSheet(
-			"VisualPacks",
+			"ArtPacks",
 			new[] { "Id", "ModelPath" },
 			new List<GeneratedContentRow>
 			{
@@ -128,5 +128,5 @@ public sealed class CombatVisualPackCatalogTests
 	}
 
 	private static GeneratedContentSheet Sheet(params GeneratedContentRow[] rows)
-		=> new("VisualPacks", VisualPackColumns, new List<GeneratedContentRow>(rows));
+		=> new("ArtPacks", VisualPackColumns, new List<GeneratedContentRow>(rows));
 }

@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v147  最后更新: 2026-12-02（**删除 combat 侧死表/死列（T191）**：删除 `combat.xlsx/StatPacks` 表与 `Objects.StatPacks` / `Objects.RenderId` 两列；characters 侧数值包体系不变。同步生成器、校验器注释、数据管线 README、策划手册与 `PRESET_EDITOR.md`；validator/build/test/守卫全绿）
+> 状态: v148  最后更新: 2026-12-03（**外观包合并为单张 combat.ArtPacks（T192）**：characters.xlsx 的 `VisualPacks` 与 combat.xlsx 的 `VisualPacks` 合并为单张 `combat.xlsx/ArtPacks`（5 行），characters 侧删除；运行期外观包唯一入口统一到 `CharacterContentSet.CombatVisualPacks`，诊断文案改指 ArtPacks；validator 新增 `VariantAssembly.VisualPack → ArtPacks.Id` 跨工作簿外键；validator/build/test/守卫全绿）
+> 上一版: v147  最后更新: 2026-12-02（**删除 combat 侧死表/死列（T191）**：删除 `combat.xlsx/StatPacks` 表与 `Objects.StatPacks` / `Objects.RenderId` 两列；characters 侧数值包体系不变。同步生成器、校验器注释、数据管线 README、策划手册与 `PRESET_EDITOR.md`；validator/build/test/守卫全绿）
 > 上一版: v146  最后更新: 2026-12-02（**子弹穿透耗尽即销毁（T190）**：用户报「子弹只伤害第一个敌人，视觉上却穿过去」。两个独立根因：① 玩家开火只读 `Weapons.Pierce`（`rifle_202 = 0`），子弹行 `Projectiles.Pierce = 2` 在该路径不生效；② 配额耗尽后没有任何系统销毁子弹（`PierceSpent` 只有命中检测自己写/读），子弹继续飞到寿命/射程尽头。修法：`HitDetectionSystem` 在 `ConsumeHit` 之后若 `PierceSpent` 为真则 `DeathResolution.KillDeferred(..., DeathCause.Despawned, ...)`，由 `TransientReclaimSystem` 当帧回收并触发 §39.6 销毁特效；无限穿透（`PierceLeft == Infinite`）不受影响。口径按用户裁定：穿透以**武器行**为准。合并 T183 后复跑：build 0/0、test **699/699**、守卫 errors=0）
 > 上一版: v145  最后更新: 2026-12-02（**增伤放大改为标签驱动，删除 StatId 白名单（T183）**：`AffixEntry` 新增 `AmplifiesDamage`（来源 = `Affixes.Tags` 是否含 `tag.affix_damage`，由 `AffixContent.AmplifiesDamage` 计算），随词条一路传进 `AffixStatView`；`Get` 按条目拆分「未打标增量」与「打标增量」，只放大打标部分，放大器自己不放大自己。`StatIdExtensions.IsDamageBonusStat` 整个删除——属性不再决定是否被放大，未打标的 `DamageMul` 词条保持纯加法。例：打标 0.2 + 放大 0.3 → 1.26；未打标 0.2 → 1.2。新增两条折叠用例（未打标不放大 / 同属性打标与未打标共存）与数据断言；build 0/0、test **698/698**、守卫 errors=0）
 > 上一版: v144  最后更新: 2026-12-02（**词条标签：Affixes 加 Tags 列 + tag.affix_damage（T182）**：`progression.xlsx/Affixes` 新增 `Tags` 列（逗号分隔 TagId），三条 `ModifyStat` 词条都带 `tag.affix_damage`；`combat.xlsx/Tags` 新增该标签（TagIndex 62 / Logic / Ability 轴 / BitMask -1）并补 l10n「增伤」；`gen_*` 三个生成器同步，校验器新增「标签必须存在于 Tags 表」与「ModifyStat 必须至少一个标签」两条硬约束。运行期 `AffixContent.Tags` 装载，装备面板「被动技能」区显示标签；**现有 +30% 折叠判定不变**（仍按 StatId 白名单），标签作为后续流派聚合的数据契约。A/B：清空 `affix_belief.Tags` 后校验器当场 exit 1。build 0/0、test **696/696**、校验 3015 项、编辑器 selftest 全绿、守卫 errors=0）
@@ -2820,6 +2821,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-03 | v148 | **VisualPacks 合并为单张 combat.ArtPacks（5 行），characters 侧删除；两边读取入口统一；validator/build/test/守卫全绿（T192）** | 两处 `VisualPacks` 表合一：`characters.xlsx` 侧删除，唯一真源改为 `combat.xlsx/ArtPacks`（`vp_none` / `vp_weapon_rifle` / `vp_proj_bullet_small` / `lit_test_hero` / `vp_dummy`）。① 运行期诊断文案 `CharacterAssemblySpec` 的 `AddUnique(..., "VisualPacks")` 改为 `"ArtPacks"`，缺 Id 错误明确指向 `combat.xlsx/ArtPacks`；`CharacterContentSet` 类注释同步。② `validate_content_xlsx.py` 新增 `VariantAssembly.VisualPack → ArtPacks.Id` 跨工作簿外键（`check_variant_visuals`），删除 `check_object_visuals` 里的 `all_packs = art_packs` 冗余别名。③ `VisualPackModelWiringTests` 新增 `MigratedPacks_PinFieldValues`，用真表钉住 `lit_test_hero` / `vp_dummy` 的 `TintHex` / `AnimClips` / `Note`；`CharacterXlsxParityTests` 注释缩进修正。④ 文档同步：data_pipeline README（characters=7 / combat=4）、PRESET_EDITOR、CONTENT_LAYERS、策划/地编 README、character-hud-contract、本文 §17.10/§18.2。**未动**：`HitVisual`/`DeathVisual`（T198）、`Effects`/`ImpactEffect`、玩法数值、xlsx/`data/generated`、历史变更日志。 | `scripts/data/CharacterAssemblySpec.cs`、`scripts/data/CharacterContentSet.cs`、`tools/data_pipeline/validate_content_xlsx.py`、`tests/Content/Data/VisualPackModelWiringTests.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`tools/data_pipeline/README.md`、`docs/architecture/{ARCHITECTURE,PRESET_EDITOR,CONTENT_LAYERS}.md`、`docs/modules/{策划,地编}/README.md`、`docs/design/character-hud-contract.md` |
 | 2026-12-02 | v147 | **删除 combat 侧死表/死列（T191）** | 删除 `combat.xlsx/StatPacks` 表与 `Objects.StatPacks` / `Objects.RenderId` 两列；characters 侧数值包体系不变。同步生成器（`gen_combat_xlsx.py`）、校验器注释、数据管线 README、策划手册与 `PRESET_EDITOR.md`；§17.2 现状改为「已删除」。validator/build/test/守卫全绿。 | `data/excel/combat.xlsx`、`scripts/data/GeneratedContentSet.cs`、`scripts/data/Content/ContentBinder.cs`、`tools/data_pipeline/{gen_combat_xlsx,validate_content_xlsx}.py`、`tools/data_pipeline/README.md`、`docs/modules/策划/README.md`、`docs/architecture/{ARCHITECTURE,PRESET_EDITOR}.md`、`tests/Content/Data/{ContentBinderTests,GeneratedContentTests}.cs` |
 | 2026-12-02 | v146 | **子弹穿透耗尽即销毁（T190）** | 用户报「子弹只伤害第一个敌人，视觉上是一条路穿过去的」。两个独立根因：① **只伤第一个** = 玩家开火走 `FireProjectileSkill`，穿透只读 `Weapons.Pierce`（`rifle_202 = 0`，语义「命中即耗尽」）；子弹行 `proj_bullet_102` 的 `Pierce=2` 只服务 `ContentSpawner` 的分裂/词条弹，玩家这条路径不读它。② **视觉穿过去** = `PierceSpent` 只有 `HitDetectionSystem` 自己写/读，没有任何系统据此销毁子弹；子弹只在寿命/射程到期时才死，于是打完第一个后继续飞完整条弹道。修法（1 文件 7 行）：`ConsumeHit` 之后若 `PierceSpent` 则 `DeathResolution.KillDeferred(..., DeathCause.Despawned, ...)`，`TransientReclaimSystem` 对非 `Damaged` 死因当帧回收，§39.6 的销毁特效在命中点播放；无限穿透不会置 `PierceSpent`。口径由用户裁定：**穿透以武器行为准**，不合并子弹行。**验证**：新增 `PierceExhaustionTests.Pierce_ExhaustedProjectileIsDespawnedImmediately`（Pierce=0 命中 1 次即 `IsDead=true`/`Cause=Despawned`），无限穿透用例补 `IsDead=false` 断言；build 0/0、test **697/697**、守卫 errors=0（50 条既有 GS005 warning）。 | `scripts/combat/HitDetectionSystem.cs`、`tests/Combat/PierceExhaustionTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-02 | v143 | **灰盒四假人 + 装备界面 + 编辑器热更（T175–T178）** | 用户三件事：灰盒 4 个假人正方形站位、装备/遗物/升级/被动四分区界面、预设编辑器实时热更。① **灰盒**：`TrainingRoomScene` 抽出 `SpawnDummyAt/DummySpawnPoint`；`GreyboxArenaScene.SpawnDummy` 以 `DummyOffsetCells*0.5` 为半边长投 4 个 `test_dummy`（同一 `ActorSpawnRequest` 路径）；自检 `ExpectedActors=5`、`monsters=4`。② **运行期状态**：`ProgressionRunState`（零 Godot）持有装备/遗物/升级；`CharacterSession.AttachRunState` 继承出生装备，`TryEquip/Unequip/AddRelic/ChooseLevelUp` 动作后 `ReplaceAffixes` 整体替换词条并重算；装备/卸下只写 `WeaponState.HasPendingSwap`，由 `WeaponTriggerSystem` 下一帧落地（空手用 `NoContractSlot` 覆盖出生武器）。③ **界面**：`EquipmentPanel`（Tab/Esc，Layer 130）按 `ProgressionContentTable` 生成四个分区，装备可穿/卸、遗物可获得、升级可选、被动显示生效状态与 `DamageMul`；两个宿主在会话构造后挂载。④ **热更**：`save_atomic` 校验+生成成功后原子写 `data/generated/.reload-stamp`；`ContentReloadWatcher` 每 0.5s 轮询，变化即 `ReloadCurrentScene`（不原地重建 `CharacterContentSet`，不用 JSON mtime）。**验证**：build 0/0（0 warning）、test **695/695**（新增 `ProgressionRunStateTests` 8 条、`ContentReloadStampTests` 5 条）、守卫 errors=0；灰盒无头自检与面板效果待人验。 | `scripts/host/ProgressionRunState.cs`、`scripts/host/CharacterSession.cs`、`scripts/data/CharacterContentSet.cs`、`scripts/host/ui/EquipmentPanel.cs`、`scripts/host/ContentReloadWatcher.cs`、`scripts/core/Content/ContentReloadStamp.cs`、`scripts/host/debug/{GreyboxArenaScene,TrainingRoomScene}.cs`、`scripts/host/DungeonGameScene.cs`、`tools/preset_editor/model.py`、`tests/Host/**`、`docs/architecture/ARCHITECTURE.md` |
@@ -4644,6 +4646,8 @@ data/excel/
 
 ### 17.10 模型属性：外观只走「外观包」这一条路（2026-11-09 收敛）
 
+> **T192（2026-12-03）现状**：两张 `VisualPacks`（`characters.xlsx` 4 行 + `combat.xlsx` 20 行）已合并为单张 `combat.xlsx/ArtPacks`（5 行），characters 侧删除；`Objects.VisualPack` 与 `VariantAssembly.VisualPack` 两个读取入口都指向它，validator 补跨工作簿外键。下文「2026-11-09 / 2026-11-10」段落保留为当时记录。
+
 **问题**：用户问「当前的角色/怪物/武器/子弹，是否有模型属性？能在 3D 中看到资产吗？」——
 答案是**有字段，但没有唯一入口**。`RenderId` 从 §17 起就存在（它只是给视图层选槽位的标识符，
 **不是路径**，全工程没有任何代码能靠它找到磁盘模型），但「这个物件用哪个模型」当时有三条并存的写法：
@@ -4657,10 +4661,10 @@ data/excel/
 于是真表里必然长出「有的有、有的没有」（怪物走包、史莱姆走直连路径、特效什么都不填），
 同一个概念有三种答案。**抽象本身没缺，缺的是唯一入口。**
 
-**收敛后的形状**（用户决定：「删掉 AssetPath/AssetAnim，全部走 VisualPack」）：
+**收敛后的形状**（用户决定：「删掉 AssetPath/AssetAnim，全部走 VisualPack」；T192 起包表只剩 `combat.xlsx/ArtPacks`）：
 
 ```text
-Objects.VisualPack  (必填)  ──→  VisualPacks.Id
+Objects.VisualPack  (必填)  ──→  combat.xlsx/ArtPacks.Id
                                     ├─ ModelPath  : 项目资源路径 / 空（空 = 暂用白模）
                                     ├─ Scale      : > 0
                                     ├─ TintHex    : #RRGGBB / 空
@@ -4674,10 +4678,10 @@ Objects.VisualPack  (必填)  ──→  VisualPacks.Id
   这是本节最重要的一条口径 —— 只要允许留空，"留空"就同时背了两个含义，问题必然复发。
 - 校验器三条新规则（`validate_content_xlsx.py`）：
   ① `Objects.VisualPack` **必填**；
-  ② 外键必须落在 `combat.xlsx` 或 `characters.xlsx` 的 `VisualPacks` 里；
+  ② 外键必须落在 `combat.xlsx/ArtPacks` 里（T192 起外观包唯一来源）；`VariantAssembly.VisualPack` 走同一张表；
   ③ 有 `Actor`/`Weapon`/`Projectile` 能力位的物件指向无模型的包时，留一条 `[提醒]`
   （**2026-11-10 由 error 降为 warning**，理由见下节「全部先跑白模」）。
-  另：`VisualPacks.ModelPath` 由必填改为可空，但空包若填了 `TintHex`/`AnimClips` 会报错（死字段）。
+  另：`ArtPacks.ModelPath` 由必填改为可空，但空包若填了 `TintHex`/`AnimClips` 会报错（死字段）。
 - 三个用例钉住：`Binder_EveryObject_HasExactlyOneExistingVisualPack`（每行都有且只有一个真实存在的包）、
   `Binder_TableWithoutVisualColumns_StillBindsWithEmptyVisualFields`（老表缺列仍能装配，规则7）、
   `Binder_VisualColumns_DoNotAffectLogicIdentity`（换模型不改 `IdHash`/`Capabilities`/四个引用）。
@@ -4913,7 +4917,7 @@ public const int UnresolvedVisualSlot = -1;
 
 | 层 | 落地物 | 位置 | 职责边界 |
 |---|---|---|---|
-| 数据（真源） | `Characters` / `StatPacks` / `SkillLoads` / `Assemblies` / `VariantAssembly` / `VisualPacks` / **`CameraPacks`** / `InputPacks` / `Weapons` 九张表 | `data/excel/characters.xlsx` | 策划唯一编辑区 | 策划唯一编辑区；`CameraPacks` 的镜头手感（跟随收敛速率 / 瞄准偏移幅度与上限）也在这里 
+| 数据（真源） | `Characters` / `StatPacks` / `SkillLoads` / `Assemblies` / `VariantAssembly` / **`CameraPacks`** / `InputPacks` / `Weapons` 八张表（外观包在 `combat.xlsx / ArtPacks`） | `data/excel/characters.xlsx` | 策划唯一编辑区 | 策划唯一编辑区；`CameraPacks` 的镜头手感（跟随收敛速率 / 瞄准偏移幅度与上限）也在这里 
 | 数据（运行时镜像） | `CharacterContentSet`、`CharacterAssemblyRepository`、`CharacterVariantSpec`、`CharacterWeaponSpec`、`CharacterSkillSpec`、`CharacterModuleSet` | `scripts/data/` | 只做**读取与校验**，不认识技能实现类 |
 | 组件 | `Transform3` `Team` `Health` `Mana` `Hurtbox` `ActorIdentity` `SkillState` `ActorIntent` `MoveIntent` `AimTarget` `ViewAppearance` `WeaponStats` `ActorTag` | `scripts/actor/`、`scripts/combat/` | 全是 `unmanaged` 值类型，只存**槽位号/数值**，不存对象引用（J2） |
 | 系统 | `ActorIntentSystem`(PreUpdate) → `ActorAssemblySystem` → `SkillCastSystem` → `MoveAimSystem` / `AimAtCursorSystem` → `ProjectileSystem` / `HitDetectionSystem` / `ImpactEventSystem`(FixedUpdate) | `scripts/actor|skill|combat/` | 每帧纯函数式推进，不碰引擎 |

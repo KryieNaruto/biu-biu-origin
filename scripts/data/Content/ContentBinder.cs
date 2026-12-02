@@ -177,7 +177,7 @@ public sealed class ContentBinder
 	};
 
 	/// <summary>
-	/// Objects 表的<b>可选</b>列 <c>VisualPack</c>：外观包 id（指向任一 xlsx 的 <c>VisualPacks.Id</c>）。
+	/// Objects 表的<b>可选</b>列 <c>VisualPack</c>：外观包 id（指向 <c>combat.xlsx/ArtPacks.Id</c>）。
 	/// <para>缺列 = 没有外观包（白模），不是装配失败。</para>
 	/// <para>
 	/// <b>模型只有这一条路</b>：2026-11-09 删除了并存的 <c>AssetPath</c> / <c>AssetAnim</c> 旁路列。

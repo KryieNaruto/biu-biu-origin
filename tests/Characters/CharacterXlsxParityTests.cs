@@ -79,8 +79,9 @@ namespace BiuBiuOrigin.Tests.Characters
 	/// </para>
 	/// <para>
 	/// <b>覆盖范围（本轮补齐）</b>：Characters / StatPacks / SkillLoads / Weapons / VariantAssembly
-	/// 逐字段比对；VisualPacks / CameraPacks / InputPacks 只做**身份集合**比对（原因见各自用例的注释，
-	/// 一句话：镜像里这三类包的字段语义与表列**根本不同**，硬比会得到一个只会误报的断言）。
+	/// 逐字段比对；CameraPacks / InputPacks 只做**身份集合**比对（原因见各自用例的注释，
+	/// 一句话：镜像里这两类包的字段语义与表列**根本不同**，硬比会得到一个只会误报的断言）。
+	/// 外观包自 T192 起迁到 <c>combat.xlsx/ArtPacks</c>，已不在 characters.xlsx 的覆盖范围内。
 	/// Assemblies 的 Modules 列无镜像载体，亦见对应说明。
 	/// </para>
 	/// </summary>
@@ -519,14 +520,14 @@ namespace BiuBiuOrigin.Tests.Characters
 		// ────────────────────────────────────────────────────────────────────────
 
 		/// <summary>
-		/// <c>VariantAssembly</c> / <c>VisualPacks</c> / <c>CameraPacks</c> / <c>InputPacks</c> /
-		/// <c>Assemblies</c> 这 5 张表**当前无法建立 parity**，本用例把这件事自动化记录下来。
+		/// <c>VariantAssembly</c> / <c>CameraPacks</c> / <c>InputPacks</c> /
+		/// <c>Assemblies</c> 这 4 张表**当前无法建立 parity**，本用例把这件事自动化记录下来。
 		/// <para>
 		/// <b>为什么建不起来（实测依据，不是推测）</b>：
 		/// <list type="number">
 		/// <item><b>真表侧没有读取器</b>：<c>tests/Characters/CharacterXlsxBinder.cs</c> 只
 		///   <c>ReadSheet</c> 了 4 张表 —— Weapons / StatPacks / SkillLoads / Characters。
-		///   这 5 张表**一次都没被读过**，所以「真表解析结果」在测试里根本不存在，
+		///   这 4 张表**一次都没被读过**，所以「真表解析结果」在测试里根本不存在，
 		///   无从与镜像比对。</item>
 		/// <item><b>镜像侧的载体也不来自这几张表</b>：<c>CharacterContentSet</c> 用 C# 常量
 		///   （<c>HeroRow</c> 数组、<c>HeroAssemblyId</c>、硬编码模块名）直接写字面量，
@@ -540,21 +541,21 @@ namespace BiuBiuOrigin.Tests.Characters
 		/// </list>
 		/// </para>
 		/// <para>
-		/// <b>那它们现在靠什么保障</b>：① 这 5 张表的列全部纳入
+		/// <b>那它们现在靠什么保障</b>：① 这 4 张表的列全部纳入
 		/// <c>validate_content_xlsx.py</c> 的死数据列检查，没消费方的列会被**列出来**并登记豁免；
 		/// ② 表内一致性（外键闭合、枚举合法、量纲约束）由同一个校验器逐列检查。
-		/// 唯独「表 = 运行期」这条 parity 契约，这 5 张表**暂时没有**。
+		/// 唯独「表 = 运行期」这条 parity 契约，这 4 张表**暂时没有**。
 		/// </para>
 		/// <para>
-		/// <b>本用例的守卫作用</b>：一旦有人给 binder 补上这 5 张表的读取器
+		/// <b>本用例的守卫作用</b>：一旦有人给 binder 补上这 4 张表的读取器
 		/// （= 这条 parity 变得可建立），本用例立刻红，提醒他把裁决改成真正的逐字段比对 ——
 		/// 而不是让这段"已知缺口"的说明悄悄过期、变成一句骗人的话。
 		/// </para>
 		/// </summary>
 		[TestMethod]
-		public void FiveTablesHaveNoTableSideReader_SoParityIsNotEstablished()
+		public void FourTablesHaveNoTableSideReader_SoParityIsNotEstablished()
 		{
-			string[] unread = { "Assemblies", "VariantAssembly", "VisualPacks", "CameraPacks", "InputPacks" };
+			string[] unread = { "Assemblies", "VariantAssembly", "CameraPacks", "InputPacks" };
 
 			// 这些表在真表侧必须都**有数据行**（否则"没读取器"是废话，那只是空表）
 			foreach (string sheet in unread)
@@ -575,7 +576,7 @@ namespace BiuBiuOrigin.Tests.Characters
 					binderSource.Contains("ReadSheet(\"" + sheet + "\")", StringComparison.Ordinal),
 					string.Concat(
 						"CharacterXlsxBinder 现在开始读 characters.xlsx/", sheet, " 了 —— ",
-						"说明这 5 张表的 parity **已经可以建立**。请把本用例改写成真正的逐字段比对",
+						"说明这 4 张表的 parity **已经可以建立**。请把本用例改写成真正的逐字段比对",
 						"（参照 EveryWeapon_FromXlsx_MatchesBuiltinFieldByField），不要再保留",
 						"「没有读取器、建不起来」的裁决。"));
 			}

@@ -32,8 +32,9 @@ public sealed class CharacterContentSet
 	public SkillLoadoutRegistry Loadouts { get; } = new SkillLoadoutRegistry();
 
 	/// <summary>
-	/// 装配清单仓库（v1 追加）：Excel 的 <c>Assemblies</c> / <c>VariantAssembly</c> / <c>VisualPacks</c> /
-	/// <c>CameraPacks</c> / <c>InputPacks</c> / <c>Weapons</c> 六张表在这里落地成"可生成的变体"。
+	/// 装配清单仓库（v1 追加）：Excel 的 <c>Assemblies</c> / <c>VariantAssembly</c> /
+	/// <c>CameraPacks</c> / <c>InputPacks</c> / <c>Weapons</c> 五张表在这里落地成"可生成的变体"。
+	/// 外观包不在这里：它是 <c>combat.xlsx/ArtPacks</c>（T192 起外观包唯一来源）。
 	/// <para>
 	/// <b>为什么它是仓库上的一个属性而不是一堆静态字段</b>：宿主、HUD、截图脚本都要按变体 id 查装配；
 	/// 放在内容集上意味着"一份内容集 = 一份可查询的角色清单"，测试也无引擎即可查询（不需要 Godot）。
@@ -41,7 +42,7 @@ public sealed class CharacterContentSet
 	/// </summary>
 	public CharacterAssemblyRepository Assemblies { get; } = new CharacterAssemblyRepository();
 
-	/// <summary>combat.xlsx / VisualPacks 的运行期目录（怪物/武器/子弹的外观来源）。</summary>
+	/// <summary>combat.xlsx / ArtPacks 的运行期目录（人物/怪物/武器/子弹的外观来源）。</summary>
 	public CombatVisualPackCatalog CombatVisualPacks { get; private set; } = CombatVisualPackCatalog.Empty;
 
 	/// <summary>
@@ -209,8 +210,8 @@ public sealed class CharacterContentSet
 	/// </para>
 	/// <list type="bullet">
 	/// <item><b>已接</b>：<c>Characters</c> / <c>StatPacks</c> / <c>SkillLoads</c> / <c>Weapons</c> /
-	/// <c>Assemblies</c> / <c>VariantAssembly</c> / <c>VisualPacks</c> / <c>CameraPacks</c> / <c>InputPacks</c>
-	/// 九张表 —— 也就是「角色定义 + 数值包 + 技能包 + 武器行 + 变体与装配 + 三张表现包」这条运行期链路。</item>
+	/// <c>Assemblies</c> / <c>VariantAssembly</c> / <c>CameraPacks</c> / <c>InputPacks</c>
+	/// 八张 characters 表 + <c>combat.xlsx / ArtPacks</c>（外观唯一真源）—— 也就是「角色定义 + 数值包 + 技能包 + 武器行 + 变体与装配 + 三张表现包」这条运行期链路。</item>
 	/// <item><b>模块名的裁定</b>：<c>Assemblies.Modules</c> 直接写运行期 <c>CharacterModuleSet</c> 的模块 id
 	/// （<c>move_standard</c> …）。这里**不做字的映射**：模块集合以变体行 + 装配行的并集原样带进
 	/// <see cref="CharacterVariantSpec.Modules"/>，由宿主按模块名挂系统族；不认识的名字由
@@ -252,9 +253,9 @@ public sealed class CharacterContentSet
 		//   Assemblies 是变体挂靠的装配，Visual/Camera/Input 三包是变体解析时必填的外键。
 		//   缺任何一张，运行期就一个变体都没有 —— 这不是优雅降级，是静默的空世界（红线 11/13/15）。
 		FillAssemblies(generated.RequireSheet(GeneratedDocumentCharacters, "Assemblies"), "characters/Assemblies");
-		FillVisualPacks(generated.RequireSheet(GeneratedDocumentCharacters, "VisualPacks"), "characters/VisualPacks");
+		FillVisualPacks(generated.RequireSheet("combat", "ArtPacks"), "combat/ArtPacks");
 		CombatVisualPacks = CombatVisualPackCatalog.FromSheet(
-			generated.RequireSheet("combat", "VisualPacks"));
+			generated.RequireSheet("combat", "ArtPacks"));
 		FillCameraPacks(generated.RequireSheet(GeneratedDocumentCharacters, "CameraPacks"), "characters/CameraPacks");
 		FillInputPacks(generated.RequireSheet(GeneratedDocumentCharacters, "InputPacks"), "characters/InputPacks");
 		// 变体最后读：它引用上面全部六张表（装配 / 数值包 / 技能包 / 武器 / 外观 / 镜头 / 手柄），
@@ -603,7 +604,7 @@ public sealed class CharacterContentSet
 			if (Assemblies.FindVisualPack(visualId) is null)
 			{
 				throw new ContentLoadException(string.Concat(
-					where, "：VisualPack「", visualId, "」，但 VisualPacks 表里没有这个外观包（外键断链）。"));
+					where, "：VisualPack「", visualId, "」，但 combat.xlsx/ArtPacks 表里没有这个外观包（外键断链）。"));
 			}
 
 			// 镜头/手柄包留空 = 用默认（由 SetDefaults 给）。本路径没有默认包，
@@ -677,7 +678,7 @@ public sealed class CharacterContentSet
 	}
 
 	/// <summary>
-	/// `VisualPacks`：一行 = 一个外观包。<c>ModelPath</c> 留空 = 白模（v1 全体白模，见 ARCH §17.10.1）。
+	/// `combat.xlsx / ArtPacks`：一行 = 一个外观包。<c>ModelPath</c> 留空 = 白模（v1 全体白模，见 ARCH §17.10.1）。
 	/// <para>
 	/// 运行期 <see cref="CharacterVisualPack"/> 的 <c>VisualSlot</c> / <c>Palette</c> 两列在表里**不存在**：
 	/// 表现层按 <c>Id</c> 的稳定哈希（<see cref="CharacterVisualPack.VisualKey"/>）选外观，

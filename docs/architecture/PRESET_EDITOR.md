@@ -33,8 +33,8 @@
 
 | 来源 | 内容 | 运行期是否生效 |
 |---|---|---|
-| `data/excel/characters.xlsx` | Characters / StatPacks / SkillLoads / Assemblies / VariantAssembly / VisualPacks / CameraPacks / InputPacks / Weapons | 是（经 `characters.json`） |
-| `data/excel/combat.xlsx` | Tags / Objects / Weapons / Effects / Projectiles / VisualPacks | **T115 前否**（C# 静态镜像 `CombatContentTableData`）；T115 后是 |
+| `data/excel/characters.xlsx` | Characters / StatPacks / SkillLoads / Assemblies / VariantAssembly / CameraPacks / InputPacks / Weapons | 是（经 `characters.json`） |
+| `data/excel/combat.xlsx` | Tags / Objects / Weapons / Effects / Projectiles / ArtPacks | **T115 前否**（C# 静态镜像 `CombatContentTableData`）；T115 后是 |
 | `config/dungeon_generation.json` | 地牢生成常量与随机区间 | T114 起是（`DungeonGenerationPreset` 唯一来源） |
 | `config/tile_catalog.json` | 地块 / 物件白盒外观（颜色/高度/下沉/权重） | 是（`TileCatalogLoader`） |
 | `config/decor_catalog.json` | 装饰素材目录 | 只读展示 |
@@ -75,8 +75,8 @@ tools/preset_editor/
 
 | 页签 | Sheet（含来源文件） |
 |---|---|
-| 人物 | characters：Characters / VariantAssembly / SkillLoads / StatPacks / VisualPacks / CameraPacks / InputPacks / Weapons / Assemblies |
-| 怪物 | combat：Objects（Actor 能力位）/ StatPacks / VisualPacks / Tags |
+| 人物 | characters：Characters / VariantAssembly / SkillLoads / StatPacks / CameraPacks / InputPacks / Weapons / Assemblies |
+| 怪物 | combat：Objects（Actor 能力位）/ ArtPacks / Tags |
 | 武器 | combat：Weapons / Objects（Weapon 能力位）；characters：Weapons |
 | 子弹 | combat：Projectiles / Objects（Projectile 能力位）/ Effects |
 | 技能 | characters：SkillLoads（按 LoadoutId 聚合） |

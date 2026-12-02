@@ -40,7 +40,7 @@
 | 3 | **2D 栅格化的可调参数**（留白、障碍密度、起点房障碍系数、离墙格数…） | `DungeonMapConfig` 的字段定义在 `scripts/spawn/rooms/DungeonMapConfig.cs`；**调参入口是面板的 14 根「地图形状」滑条** | `DungeonMapBuilder` | 同 §4.2；参数含义见 ARCHITECTURE §14.8 |
 | 4 | **物件随机生成**（建筑 / 奖励 / 可破坏 / 不可破坏四类的数量、尺寸、离墙） | `scripts/spawn/rooms/DungeonPropConfig.cs`；**调参入口是面板的 6 根「物件」滑条** | `DungeonPropPlanner` → `DungeonProp` → 2D 图形 / 3D 视图 | `tools/dungeon_check --props`（§4.1）+ 面板 |
 | 5 | **装饰目录**（101 条装饰：收录、摆放层、权重、房间类别掩码、间距、缩放区间） | `config/decor_catalog.json` ← 由 `tools/decor_catalog/rules.py` + `build_catalog.py` 从 `素材/` 生成；文档化在 `docs/artifacts/decor_catalog.md`（生成物） | `DungeonDecorCatalog` 加载 → `DecorPlacement` → `DungeonSceneBuilder` | `build_catalog.py --check`（§4.5）+ 小样图 `decor_contact_sheet.png` |
-| 6 | **外观包 / 摆放体积**（一个物件在 3D 里用哪个模型、多大） | `combat.xlsx` / `characters.xlsx` 的 `VisualPacks` 行 —— **真源与归属在角色模块**，地编**只读**它的尺寸与缩放含义 | `ObjectArchetype.VisualPackId` → 视图层 | 见 §5（首版全部白模）；口径见 ARCHITECTURE §17.10 / §17.10.1 |
+| 6 | **外观包 / 摆放体积**（一个物件在 3D 里用哪个模型、多大） | `combat.xlsx` 的 `ArtPacks` 行（T192 起外观包唯一真源）—— **真源与归属在角色模块**，地编**只读**它的尺寸与缩放含义 | `ObjectArchetype.VisualPackId` → 视图层 | 见 §5（首版全部白模）；口径见 ARCHITECTURE §17.10 / §17.10.1 |
 
 补充两项「地编看得见、但不归地编改」的空间物：
 
@@ -103,7 +103,7 @@
 | 物件摆放 | `DungeonPropConfig` | `DungeonProp[]` | 2D 图形 / 3D 视图 |
 | 装饰目录 | **`config/decor_catalog.json`**（由 `tools/decor_catalog/rules.py` + `素材/` 生成） | `docs/artifacts/decor_catalog.md`、`decor_contact_sheet.png` 都是**从 JSON 重写出来的** | `DungeonDecorCatalog` → `DecorPlacement` → `DungeonSceneBuilder` |
 | 房型配色 | `DungeonRoomStyleSet`（内置默认 / 可选 `.tres`） | — | 房间视图、2D 图例色块 |
-| 外观（模型路径 / 缩放） | `combat.xlsx` / `characters.xlsx` 的 `VisualPacks`（属**角色/策划**） | `data/generated/` | `ObjectArchetype.VisualPackId` → 视图层 |
+| 外观（模型路径 / 缩放） | `combat.xlsx` 的 `ArtPacks`（外观包唯一真源，属**角色/策划**） | `data/generated/` | `ObjectArchetype.VisualPackId` → 视图层 |
 | 相机手感参数 | `characters.xlsx` 的 `CameraPacks`（属地编与角色交界，**填入值归策划**） | `data/generated/` | `CameraFeel`（纯数学）→ `TopDownCameraRig` |
 
 ### 3.2 归属矩阵（现在 / 将来）——本节最重要的一张表
@@ -261,9 +261,9 @@ python tools/decor_catalog/build_catalog.py --check    # 只读：JSON 与 素�
 
 | 项 | 现状 | 对地编意味着什么 |
 |---|---|---|
-| `VisualPacks.ModelPath` | **全部 24 个包留空**（`combat.xlsx` 20 + `characters.xlsx` 4） | 3D 里看到的怪物 / 武器 / 子弹都是**白模**（`ActorViewDirector` 回落到白模 Box/Capsule） |
+| `ArtPacks.ModelPath` | 未回填 `ModelPath` 的包留空（T192 起合并进 `combat.xlsx/ArtPacks`，唯一来源） | 3D 里看到的怪物 / 武器 / 子弹都是**白模**（`ActorViewDirector` 回落到白模 Box/Capsule） |
 | `TintHex` / `AnimClips` | 一并清空（依赖模型才生效，留着是死字段） | 不要期待任何染色 / 动画 |
-| 包壳（`VisualPacks.Id`） | **全部保留**，只当「桶键」用；`Objects.VisualPack` 的 26 条引用一条未改 | 回填时**只改 `ModelPath` 一格**，其它列不动 |
+| 包壳（`ArtPacks.Id`） | **全部保留**，只当「桶键」用；`Objects.VisualPack` 的 26 条引用一条未改 | 回填时**只改 `ModelPath` 一格**，其它列不动 |
 | `Scale` | 保留 | 模型回来直接生效 |
 | `vp_none` | 语义改为「**永远**不要模型」（特效 / 纯逻辑物件） | 「暂时没有」≠「永远没有」：前者是校验器的 `[提醒]` 清单，后者是 `vp_none` |
 | 校验器 | 「有能力位物件必须有模型」由 **error 降为 `[提醒]`** | 白模能跑；每个待配模型的物件留一条提醒，**回填后自动消失** |
@@ -277,7 +277,7 @@ python tools/decor_catalog/build_catalog.py --check    # 只读：JSON 与 素�
 
 ```text
 ① 美术把选定资产放进【项目资源文件夹】（不是 素材/）
-② 改 combat.xlsx / characters.xlsx 的 VisualPacks.ModelPath 一格（+ 需要的话 TintHex / AnimClips）
+② 改 combat.xlsx/ArtPacks 的 ModelPath 一格（外观包唯一来源；+ 需要的话 TintHex / AnimClips）
 ③ 重跑数据管线生成 data/generated/ —— 不手改生成物
 ④ 跑校验器：待配模型的 [提醒] 应逐条消失
 ⑤ 在 3D 场景里确认尺寸：这一步是地编的活 —— 见下

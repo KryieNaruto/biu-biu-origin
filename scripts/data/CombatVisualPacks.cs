@@ -15,7 +15,7 @@ public readonly struct VisualPackSpec
 		AnimClips = animClips ?? string.Empty;
 	}
 
-	/// <summary>外观包 id（= <c>combat.xlsx / VisualPacks.Id</c>）。</summary>
+	/// <summary>外观包 id（= <c>combat.xlsx / ArtPacks.Id</c>）。</summary>
 	public string Id { get; }
 
 	/// <summary>模型路径；空串 = 白模（有意没有模型）。</summary>
@@ -29,13 +29,13 @@ public readonly struct VisualPackSpec
 }
 
 /// <summary>
-/// 预设 → 数据 → 模型链里 **combat 侧外观包的唯一读取入口**：<c>combat.xlsx / VisualPacks</c>
+/// 预设 → 数据 → 模型链里 **combat 侧外观包的唯一读取入口**：<c>combat.xlsx / ArtPacks</c>
 /// 的 Id → 纯值外观描述。
 /// <para>
-/// <b>为什么与 <see cref="CharacterVisualPack"/> 分开</b>：characters 侧的外观包仍由
-/// <see cref="CharacterContentSet"/> 自己解析（它带 VisualSlot / Palette 等表现字段），
-/// 这里只服务怪物/武器/子弹共用的 <c>combat</c> 表 —— 两份 xlsx 各有同名的 <c>VisualPacks</c> Sheet，
-/// 不能混成一个目录（表名作用域 = 工作簿）。
+/// <b>为什么与 <see cref="CharacterVisualPack"/> 分开</b>：同一张 <c>ArtPacks</c> 被两处消费 ——
+/// <see cref="CharacterContentSet"/> 把它解析成带 VisualSlot / Palette 的
+/// <see cref="CharacterVisualPack"/>（人物表现），这里解析成怪物/武器/子弹共用的纯值描述。
+/// T192 起外观包只有这一张表，不再有第二份同名 Sheet。
 /// </para>
 /// <para>
 /// 本类零 Godot 依赖，测试工程直接编译它，可在无引擎进程里验证「改表即改外观」。
@@ -69,14 +69,14 @@ public sealed class CombatVisualPackCatalog
 	}
 
 	/// <summary>
-	/// 从 <c>combat.xlsx / VisualPacks</c> 生成物表构建目录。
+	/// 从 <c>combat.xlsx / ArtPacks</c> 生成物表构建目录。
 	/// <para>缺列、空 Id、重复 Id、非正 Scale 一律抛 <see cref="ContentLoadException"/>（中文 + 表/行/列/实际值）。</para>
 	/// </summary>
 	public static CombatVisualPackCatalog FromSheet(GeneratedContentSheet sheet)
 	{
 		if (sheet is null)
 		{
-			throw new ContentLoadException("combat/VisualPacks 表为 null，无法构建外观包目录。");
+			throw new ContentLoadException("combat/ArtPacks 表为 null，无法构建外观包目录。");
 		}
 
 		RequireColumn(sheet, "Id");
@@ -87,7 +87,7 @@ public sealed class CombatVisualPackCatalog
 		for (int i = 0; i < sheet.Rows.Count; i++)
 		{
 			GeneratedContentRow row = sheet.Rows[i];
-			string where = string.Concat("combat/VisualPacks 第 ", (i + 1).ToString(), " 行");
+			string where = string.Concat("combat/ArtPacks 第 ", (i + 1).ToString(), " 行");
 
 			string id = row.Text("Id");
 			if (string.IsNullOrWhiteSpace(id))
@@ -123,7 +123,7 @@ public sealed class CombatVisualPackCatalog
 		if (!sheet.HasColumn(column))
 		{
 			throw new ContentLoadException(string.Concat(
-				"combat/VisualPacks 缺列 '", column, "'：表头里必须有 Id / ModelPath / Scale 三列。"));
+				"combat/ArtPacks 缺列 '", column, "'：表头里必须有 Id / ModelPath / Scale 三列。"));
 		}
 	}
 }

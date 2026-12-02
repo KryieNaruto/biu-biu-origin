@@ -939,7 +939,7 @@ public sealed class CharacterAssemblyRepository
 
 	/// <summary>登记外观包（同 id 重复抛异常）。</summary>
 	public void RegisterVisualPack(CharacterVisualPack pack) =>
-		AddUnique(_visuals, pack?.Id, pack, "外观包", "VisualPacks");
+		AddUnique(_visuals, pack?.Id, pack, "外观包", "ArtPacks");
 
 	/// <summary>登记镜头包（同 id 重复抛异常）。</summary>
 	public void RegisterCameraPack(CharacterCameraPack pack) =>
@@ -1083,7 +1083,7 @@ public sealed class CharacterAssemblyRepository
 				if (visual is null)
 				{
 					errors.Add(string.Concat(owner, ": 找不到外观包 '", variant.VisualPackId,
-						"'（VisualPacks 表缺这个 Id）。"));
+						"'（combat.xlsx/ArtPacks 缺这个 Id）。"));
 				}
 
 				// ⑤ 镜头包 / 手柄包（空 = 用默认；默认未设置 = 数据错误）

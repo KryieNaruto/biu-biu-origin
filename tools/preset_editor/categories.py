@@ -12,14 +12,13 @@ try:
 except ImportError:  # 以包方式导入时（测试）
     from . import schema_rules
 
-#: characters.xlsx 的 10 张 Sheet（含 _Meta）。
+#: characters.xlsx 的 9 张 Sheet（含 _Meta）。
 _CHARACTERS_SHEETS = [
     "Characters",
     "StatPacks",
     "SkillLoads",
     "Assemblies",
     "VariantAssembly",
-    "VisualPacks",
     "CameraPacks",
     "InputPacks",
     "Weapons",
@@ -50,7 +49,7 @@ CATEGORIES = [
         # 含 _Meta 只为「来源表切换」能覆盖 combat 的全部 Sheet，不参与怪物筛选。
         "sources": [
             {"file": "combat", "sheet": name}
-            for name in ("Objects", "VisualPacks", "Tags", "_Meta")
+            for name in ("Objects", "ArtPacks", "Tags", "_Meta")
         ],
     },
     {
