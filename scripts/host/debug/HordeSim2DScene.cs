@@ -48,8 +48,10 @@ namespace Game.Host.Debug;
 /// <c>--horde-collision-probe</c> 注入方向键顶着墙走 20 秒，核对玩家从未落进不可走格且确有被阻挡帧。
 /// </para>
 /// <para>
-/// <b>右侧难度曲线面板</b>：非探针运行时挂 <see cref="HordeCurvePanel"/>，显示生成速率 / 存活上限 /
-/// 难度倍率三条时间曲线，可拖点改值并写回 <c>config/horde.json</c> 后重开模拟。
+/// <b>右侧难度曲线面板</b>：生成速率与难度倍率两条可编辑曲线 + 一条由生成速率推导的只读累计怪物总数曲线（maxAlive 仍由配置文件决定）。
+/// </para>
+/// <para>
+/// <b>空怪物池是合法配置</b>：<c>monsters: []</c> 时场景照常显示地图与玩家，只是不刷怪。
 /// </para>
 /// </summary>
 public partial class HordeSim2DScene : Godot.Control
@@ -107,6 +109,7 @@ public partial class HordeSim2DScene : Godot.Control
 	private bool _probe;
 	private bool _inputProbe;
 	private bool _collisionProbe;
+	private bool _initialized;
 	private float _speedMultiplier = 1f; // arch-ok: 调试倍速范围
 	private Vector3 _playerPosition;
 	private bool _hasPlayer;
@@ -116,7 +119,6 @@ public partial class HordeSim2DScene : Godot.Control
 	{
 		_view = GetNode<DungeonMap2DView>("MapScroll/MapView");
 
-		_rules = LoadHordeRules();
 		_generationRules = LoadGenerationRules();
 		DungeonMap map = BuildMap();
 		_map = map;
@@ -128,6 +130,17 @@ public partial class HordeSim2DScene : Godot.Control
 		// 与 3D 主场景一致的格宽（1 格 = 6 米，见 DungeonOptions.TileSizeMetersDefault）。
 		// 不按屏外半径反推：2D 缩略图必须和真实世界同一套比例，否则后续接回主场景会漂移。
 		_cellMeters = DungeonOptions.TileSizeMetersDefault;
+
+		try
+		{
+			_rules = LoadHordeRules();
+		}
+		catch (Exception ex)
+		{
+			_view.SetHud("启动失败（config/horde.json）：" + ex.Message);
+			GD.PushError(ex.ToString());
+			return;
+		}
 
 		_content = CharacterContentSet.BuildFromGeneratedFiles();
 		_stats = new StatReader(_views);
@@ -202,19 +215,24 @@ public partial class HordeSim2DScene : Godot.Control
 			_curvePanel.OffsetRight = 0f;
 			AddChild(_curvePanel);
 		}
+
+		_initialized = true;
 	}
 
 	/// <inheritdoc />
 	public override void _Process(double delta)
 	{
-		if (_probe)
+		if (_probe || !_initialized)
 		{
 			return;
 		}
 
 		Step((float)delta * _speedMultiplier);
 		RefreshOverlays();
-		_curvePanel.SetElapsed(_horde.ElapsedSeconds);
+		if (_curvePanel is not null)
+		{
+			_curvePanel.SetElapsed(_horde.ElapsedSeconds);
+		}
 	}
 
 	/// <inheritdoc />
@@ -562,7 +580,7 @@ public partial class HordeSim2DScene : Godot.Control
 	private string BuildHud()
 	{
 		float t = _horde.ElapsedSeconds;
-		return string.Format(
+		string hud = string.Format(
 			CultureInfo.InvariantCulture,
 			"t={0:F1}s  monsters={1}  spawned={2}  spawn={3:F2}/s  power=x{4:F2}",
 			t,
@@ -570,6 +588,11 @@ public partial class HordeSim2DScene : Godot.Control
 			_horde.TotalSpawned,
 			_rules.SpawnRatePerSecond.Evaluate(t),
 			_horde.CurrentPower);
+		if (_rules.TotalWeight <= 0)
+		{
+			hud += "  pool=EMPTY(不刷怪)";
+		}
+		return hud;
 	}
 
 	// ─────────────────────────────────────────────────────────────
