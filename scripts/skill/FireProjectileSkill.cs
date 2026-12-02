@@ -203,7 +203,7 @@ public sealed class FireProjectileSkill : ISkill
 			: default;
 
 		Vector3 origin = MuzzleOrigin(ctx, in muzzle);
-		Vector3 direction = AimDirectionOf(ctx);
+		Vector3 direction = AimDirectionOf(ctx, origin);
 
 		IRandomProvider random = ctx.World.Random;
 		// 暴击率/倍率来自**角色数值包**（幸运/敏捷影响暴击是角色属性），契约只管武器本身的伤害。
@@ -530,14 +530,24 @@ public sealed class FireProjectileSkill : ISkill
 	}
 
 	/// <summary>
-	/// 方向：优先用施放者身上的 <see cref="AimTarget.Direction"/>（由瞄准包每帧算好的单位向量），
-	/// 没有就退回上下文里的瞄准方向（AI/脚本直接给方向的情况）。
+	/// 飞行方向：优先用「枪口 → AimTarget.Point」的三维方向（PointIsTarget = true，玩家射线命中点，
+	/// 可以向上打空中目标）；否则用 AimTarget.Direction（AI / 旧调用方），再否则用上下文方向。
 	/// </summary>
-	private static Vector3 AimDirectionOf(in SkillContext ctx)
+	private static Vector3 AimDirectionOf(in SkillContext ctx, Vector3 muzzleOrigin)
 	{
 		World? world = ctx.World.Ecs;
 		if (world is not null && world.TryGet<AimTarget>(ctx.CasterEntity, out AimTarget aim))
 		{
+			if (aim.PointIsTarget)
+			{
+				Vector3 toPoint = aim.Point - muzzleOrigin;
+				float toPointLengthSquared = toPoint.LengthSquared();
+				if (toPointLengthSquared > float.Epsilon)
+				{
+					return toPoint / MathF.Sqrt(toPointLengthSquared);
+				}
+			}
+
 			Vector3 direction = aim.Direction;
 			float lengthSquared = direction.LengthSquared();
 			if (lengthSquared > float.Epsilon)

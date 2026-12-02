@@ -194,6 +194,30 @@ public partial class TrainingRoomScene : Node3D
 	private System.Numerics.Vector3 _hitFlashProbeStartPosition;
 	private Entity _hitFlashProbeTarget = Entity.None;
 
+	/// <summary>--aim-ray-probe：相机射线命中空中目标 → 三维弹道命中 → 掉血；再验证地面弹道平飞。</summary>
+	private bool _aimRayProbeRequested;
+	/// <summary>--sky-dummy / --aim-ray-probe：额外生成一个离地假人，供人验与探针使用。</summary>
+	private bool _skyDummyRequested;
+	private int _aimRayProbeFrames;
+	private int _aimRayProbePhase;
+	private int _aimRayProbePhaseFrames;
+	private Entity _aimRayProbeSky = Entity.None;
+	private Entity _aimRayProbeGround = Entity.None;
+	private float _aimRayProbeSkyHpStart;
+	private float _aimRayProbeGroundHpStart;
+	private float _aimRayProbeMaxBulletY;
+
+	/// <summary>进入地面阶段前已经在飞的玩家子弹：它们的 Y 不计入地面弹道统计。</summary>
+	private readonly System.Collections.Generic.HashSet<Entity> _aimRayProbeIgnoredBullets = new();
+
+	private const float SkyDummyHeightMeters = 3f; // arch-ok: debug fixture 布局参数（高空假人离地高度）
+	private const float SkyDummySideMeters = 5f;   // arch-ok: debug fixture 布局参数（避开地面假人弹道）
+	private const float SkyDummyAheadMeters = 4f;  // arch-ok: debug fixture 布局参数
+	private const int AimRayProbeWarmupFrames = 30;   // arch-ok: 探针时序
+	private const int AimRayProbeSampleFrames = 60;   // arch-ok: 探针时序
+	private const float AimRayProbeMaxDistance = 200f; // arch-ok: 探针射线长度
+	private const float AimRayProbeGroundBulletMaxY = 2f; // arch-ok: 探针断言阈值（地面弹道不得抬头）
+
 	/// <summary>--feedback-probe：命中后顿帧/震屏/特效/闪白四个表现环节同时成立，且特效到期后归零。</summary>
 	private bool _feedbackProbeRequested;
 	private int _feedbackProbeFrames;
@@ -431,6 +455,8 @@ public partial class TrainingRoomScene : Node3D
 		_damageNumberShotPath = ReadArgValue("--damage-number-shot=");
 		_damageNumberShotRequested = !string.IsNullOrEmpty(_damageNumberShotPath);
 		_hurtboxDebugProbeRequested = HasCommandLineFlag("--hurtbox-debug-probe");
+		_aimRayProbeRequested = HasCommandLineFlag("--aim-ray-probe");
+		_skyDummyRequested = _aimRayProbeRequested || HasCommandLineFlag("--sky-dummy");
 
 		// 人物：整块交给 CharacterSession（组合根），本场景只负责"造一个会话、每帧推一下"。
 		// 出生点放在房间靠后一侧，给前面的假人留出射线空间。
@@ -508,6 +534,10 @@ public partial class TrainingRoomScene : Node3D
 
 		// 假人：往**同一个世界**的装配队列里塞一行，下一次 Tick 由同一个装配系统生下它。
 		_dummy = SpawnDummy(content);
+		if (_skyDummyRequested)
+		{
+			SpawnSkyDummy(content);
+		}
 
 		FrameCameraToRoom();
 
@@ -842,6 +872,27 @@ public partial class TrainingRoomScene : Node3D
 		return Entity.None;
 	}
 
+	/// <summary>训练用的高空假人：与地面假人同一变体/同一出生路径，只是脚底抬到 3m。</summary>
+	private void SpawnSkyDummy(CharacterContentSet content)
+	{
+		if (_character is null)
+		{
+			return;
+		}
+		int definitionSlot = content.Definitions.SlotOf(DummyVariantId);
+		if (definitionSlot < 0)
+		{
+			GD.PushError("[AimRayProbe] 内容集里没有假人定义 '" + DummyVariantId + "'，高空假人不会出生。");
+			return;
+		}
+		_character.EnqueueSpawn(new ActorSpawnRequest(
+			definitionSlot,
+			new System.Numerics.Vector3(
+				SkyDummySideMeters, SkyDummyHeightMeters, PlayerSpawnZ - SkyDummyAheadMeters),
+			teamOverride: TeamId.Enemy));
+		GD.Print("[AimRayProbe] sky dummy queued y=", SkyDummyHeightMeters);
+	}
+
 	/// <summary>
 	/// 按房间尺寸摆相机：站到房间南侧上方，俯视整间屋子。
 	/// <para>
@@ -1010,6 +1061,251 @@ public partial class TrainingRoomScene : Node3D
 			_clickProbeRequested = false;
 			GetTree().Quit();
 		}
+	}
+
+	/// <summary>
+	/// 瞄准射线端到端探针：
+	/// ① 用真实相机把空中假人的躯干中心投影成屏幕点 → 相机射线 → <see cref="AimRaycast"/> 必须命中；
+	/// ② 把命中点强制给玩家 → 开火 → 空中假人掉血，且子弹最高点必须越过假人脚底；
+	/// ③ 再把地面假人的命中点强制给玩家 → 开火 → 地面假人掉血，且子弹不得抬头。
+	/// 只读世界 + 伪造输入；第一阶段失败即退出，不进入下一阶段。
+	/// </summary>
+	private void TickAimRayProbe()
+	{
+		if (_character is null || _world is null || _camera is null)
+		{
+			GD.Print("[AimRayProbe] missing session/world/camera ok=False");
+			_aimRayProbeRequested = false;
+			GetTree().Quit(1);
+			return;
+		}
+
+		_aimRayProbeFrames++;
+		if (_aimRayProbePhase == 0)
+		{
+			if (_aimRayProbeFrames < AimRayProbeWarmupFrames || !TryResolveAimProbeDummies())
+			{
+				if (_aimRayProbeFrames > AimRayProbeWarmupFrames * 10)
+				{
+					GD.Print("[AimRayProbe] dummies not spawned sky=", !_aimRayProbeSky.IsNone,
+						" ground=", !_aimRayProbeGround.IsNone, " ok=False");
+					_aimRayProbeRequested = false;
+					GetTree().Quit(1);
+				}
+				return;
+			}
+
+			_aimRayProbeSkyHpStart = CurrentHp(_aimRayProbeSky);
+			_aimRayProbeGroundHpStart = CurrentHp(_aimRayProbeGround);
+			if (!TryGetCameraAimPoint(_aimRayProbeSky, out System.Numerics.Vector3 skyPoint, out Godot.Vector3 skyRay))
+			{
+				GD.Print("[AimRayProbe] camera ray missed sky dummy ok=False");
+				_aimRayProbeRequested = false;
+				GetTree().Quit(1);
+				return;
+			}
+
+			_character.ForceAimPoint(skyPoint);
+			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(skyRay.X, 0f, skyRay.Z));
+			_aimRayProbeMaxBulletY = 0f;
+			_aimRayProbePhase = 1;
+			_aimRayProbePhaseFrames = 0;
+			return;
+		}
+
+		UpdateAimProbeBulletMaxY();
+		_aimRayProbePhaseFrames++;
+
+		if (_aimRayProbePhase == 1 && _aimRayProbePhaseFrames >= AimRayProbeSampleFrames)
+		{
+			float skyDrop = _aimRayProbeSkyHpStart - CurrentHp(_aimRayProbeSky);
+			bool skyOk = skyDrop > 0f && _aimRayProbeMaxBulletY > SkyDummyHeightMeters;
+			GD.Print("[AimRayProbe] sky hpDrop=", skyDrop.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+				" bulletMaxY=", _aimRayProbeMaxBulletY.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+				" ok=", skyOk);
+			if (!skyOk)
+			{
+				_character.StopSmokeFire();
+				_character.ForceAimPoint(null);
+				_aimRayProbeRequested = false;
+				GetTree().Quit(1);
+				return;
+			}
+
+			if (!TryGetCameraAimPoint(_aimRayProbeGround, out System.Numerics.Vector3 groundPoint, out Godot.Vector3 groundRay))
+			{
+				GD.Print("[AimRayProbe] camera ray missed ground dummy ok=False");
+				_character.StopSmokeFire();
+				_character.ForceAimPoint(null);
+				_aimRayProbeRequested = false;
+				GetTree().Quit(1);
+				return;
+			}
+
+			_character.ForceAimPoint(groundPoint);
+			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(groundRay.X, 0f, groundRay.Z));
+			BeginAimProbeGroundPhase();
+			_aimRayProbePhase = 2;
+			_aimRayProbePhaseFrames = 0;
+			return;
+		}
+
+		if (_aimRayProbePhase == 2 && _aimRayProbePhaseFrames >= AimRayProbeSampleFrames)
+		{
+			float groundDrop = _aimRayProbeGroundHpStart - CurrentHp(_aimRayProbeGround);
+			bool ok = groundDrop > 0f && _aimRayProbeMaxBulletY <= AimRayProbeGroundBulletMaxY;
+			GD.Print("[AimRayProbe] ground hpDrop=", groundDrop.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+				" bulletMaxY=", _aimRayProbeMaxBulletY.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
+				" ok=", ok);
+			_character.StopSmokeFire();
+			_character.ForceAimPoint(null);
+			_aimRayProbeRequested = false;
+			GetTree().Quit(ok ? 0 : 1);
+		}
+	}
+
+	/// <summary>找出高空假人（脚底 Y &gt; 1m）与地面假人；各出现一个就锁定。</summary>
+	private bool TryResolveAimProbeDummies()
+	{
+		if (_world is null || _character is null)
+		{
+			return false;
+		}
+		if (!_aimRayProbeSky.IsNone && !_aimRayProbeGround.IsNone)
+		{
+			return true;
+		}
+
+		World world = _world;
+		Entity player = _character.Player;
+		Entity sky = Entity.None;
+		Entity ground = Entity.None;
+		Query query = world.Query<ActorIdentity, Transform3, Hurtbox>();
+		query.ForEach<ActorIdentity, Transform3, Hurtbox>(
+			(Span<ActorIdentity> ids, Span<Transform3> transforms, Span<Hurtbox> boxes) =>
+			{
+				_ = boxes;
+				for (int i = 0; i < ids.Length; i++)
+				{
+					Entity candidate = ids[i].Owner;
+					if (candidate.Equals(player))
+					{
+						continue;
+					}
+					if (transforms[i].Position.Y > 1f)
+					{
+						sky = candidate;
+					}
+					else
+					{
+						ground = candidate;
+					}
+				}
+			});
+
+		if (!sky.IsNone)
+		{
+			_aimRayProbeSky = sky;
+		}
+		if (!ground.IsNone)
+		{
+			_aimRayProbeGround = ground;
+		}
+		return !_aimRayProbeSky.IsNone && !_aimRayProbeGround.IsNone;
+	}
+
+	/// <summary>相机 → 目标躯干中心 → 屏幕点 → 相机射线 → 胶囊命中点。</summary>
+	private bool TryGetCameraAimPoint(
+		Entity target, out System.Numerics.Vector3 aimPoint, out Godot.Vector3 rayDirection)
+	{
+		aimPoint = default;
+		rayDirection = Godot.Vector3.Zero;
+		if (_camera is null || _world is null)
+		{
+			return false;
+		}
+		if (!_world.TryGet<Transform3>(target, out Transform3 transform)
+			|| !_world.TryGet<Hurtbox>(target, out Hurtbox box))
+		{
+			return false;
+		}
+
+		Godot.Vector3 center = new(
+			transform.Position.X, transform.Position.Y + box.Height * 0.5f, transform.Position.Z);
+		Vector2 screen = _camera.UnprojectPosition(center);
+		Godot.Vector3 origin = _camera.ProjectRayOrigin(screen);
+		rayDirection = _camera.ProjectRayNormal(screen);
+
+		return AimRaycast.TryGetAimPoint(
+			new System.Numerics.Vector3(origin.X, origin.Y, origin.Z),
+			new System.Numerics.Vector3(rayDirection.X, rayDirection.Y, rayDirection.Z),
+			AimRayProbeMaxDistance,
+			transform.Position, box.Radius, box.Height,
+			out aimPoint, out _);
+	}
+
+	/// <summary>开始地面阶段：把当前所有玩家子弹记为「旧弹」并清零最高 Y。</summary>
+	private void BeginAimProbeGroundPhase()
+	{
+		_aimRayProbeIgnoredBullets.Clear();
+		if (_world is not null && _character is not null)
+		{
+			World world = _world;
+			Entity player = _character.Player;
+			Query query = world.Query<DamageProfile, Transform3>();
+			query.ForEach<DamageProfile, Transform3>(
+				(Span<DamageProfile> damages, Span<Transform3> transforms) =>
+				{
+					_ = transforms;
+					for (int i = 0; i < damages.Length; i++)
+					{
+						if (damages[i].SourceWeapon.Equals(player))
+						{
+							_aimRayProbeIgnoredBullets.Add(damages[i].Owner);
+						}
+					}
+				});
+		}
+		_aimRayProbeMaxBulletY = 0f;
+	}
+
+	/// <summary>采样玩家子弹到达过的最高 Y（证明空中那一发真的抬头了）。</summary>
+	private void UpdateAimProbeBulletMaxY()
+	{
+		if (_world is null || _character is null)
+		{
+			return;
+		}
+
+		World world = _world;
+		Entity player = _character.Player;
+		float maxY = _aimRayProbeMaxBulletY;
+		Query query = world.Query<DamageProfile, Transform3>();
+		query.ForEach<DamageProfile, Transform3>(
+			(Span<DamageProfile> damages, Span<Transform3> transforms) =>
+			{
+				for (int i = 0; i < damages.Length; i++)
+				{
+					if (_aimRayProbeIgnoredBullets.Contains(damages[i].Owner))
+					{
+						continue;
+					}
+					if (damages[i].SourceWeapon.Equals(player) && transforms[i].Position.Y > maxY)
+					{
+						maxY = transforms[i].Position.Y;
+					}
+				}
+			});
+		_aimRayProbeMaxBulletY = maxY;
+	}
+
+	private float CurrentHp(Entity entity)
+	{
+		if (_world is not null && _world.TryGet<Health>(entity, out Health health))
+		{
+			return health.Current;
+		}
+		return 0f;
 	}
 
 	/// <summary>
@@ -2897,7 +3193,7 @@ public partial class TrainingRoomScene : Node3D
 			// ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
 			// 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
 			float tickDelta = _smoothProbeRequested ? 1f / 144f
-				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested || _monsterAnimProbeRequested || _monsterCombatProbeRequested || _damageNumberProbeRequested || _damageNumberShotRequested ? 1f / 60f
+				: _ghostProbeRequested || _aimRayProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested || _monsterAnimProbeRequested || _monsterCombatProbeRequested || _damageNumberProbeRequested || _damageNumberShotRequested ? 1f / 60f
 				: (float)delta;
 			_character.Tick(tickDelta);
 			// 飘字与会话共用同一个步长：headless 下渲染 delta 不可信，探针才能按固定时间轴断言。
@@ -2943,6 +3239,11 @@ public partial class TrainingRoomScene : Node3D
 		if (_hitFlashProbeRequested && _character is not null && !_character.Player.IsNone)
 		{
 			TickHitFlashProbe();
+		}
+
+		if (_aimRayProbeRequested && _character is not null && !_character.Player.IsNone)
+		{
+			TickAimRayProbe();
 		}
 
 		if (_feedbackProbeRequested && _character is not null && !_character.Player.IsNone)

@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v117  最后更新: 2026-12-02（**combat 运行期改读生成物（T115）**：删除 239 行 C# 静态镜像 `CombatContentTableData`，`CombatContentTable.Build()` 改为 `GeneratedContentSet.Load` + `RequireSheet("combat", …)`；parity 用例改成「生成物 ↔ 真 xlsx 多重集」+「两边绑定结果按 Id 对齐」。A/B 实测：改 `combat.xlsx/Weapons.smg_102.BaseDamage` 6→26 后怪物开火探针 `damageSum` 15.28→44.15）
+> 状态: v118  最后更新: 2026-12-02（**瞄准射线与三维弹道（T118–T120）**：光标从「方向」改为「相机射线落点」——先与敌对受击胶囊求交，命中点带高度；未命中才退回地面平面。`AimTarget.PointIsTarget` 区分真实世界点与只有方向；`FireProjectileSkill` 用「枪口→Point」三维方向；地面点抬到射手躯干高度保持平飞，穿透仍由武器 `Pierce` 决定。训练房 `--aim-ray-probe` 实测 `sky hpDrop=42.46 bulletMaxY=16.46 ok=True` / `ground hpDrop=50.95 bulletMaxY=0.90 ok=True`。build 0/0、test 778/778、守卫 errors=0）
+> 上一版: v117  最后更新: 2026-12-02（**combat 运行期改读生成物（T115）**：删除 239 行 C# 静态镜像 `CombatContentTableData`，`CombatContentTable.Build()` 改为 `GeneratedContentSet.Load` + `RequireSheet("combat", …)`；parity 用例改成「生成物 ↔ 真 xlsx 多重集」+「两边绑定结果按 Id 对齐」。A/B 实测：改 `combat.xlsx/Weapons.smg_102.BaseDamage` 6→26 后怪物开火探针 `damageSum` 15.28→44.15）
 > 上一版: v116  最后更新: 2026-12-02（**地牢生成参数数据化（T114）**：`config/dungeon_generation.json` 成为唯一真源；`DungeonGenerationRules`（零 Godot）解析 17 个随机区间 + 8 个固定值 + 地图/物件默认值；`For(seed,size,fuse,rules)` 删除旧 3 参重载，RNG 调用顺序不变；两个宿主从 `res://` 装载；headless 日志新增 `roomRange=[min,max)`，A/B 实测 `[6,11)`→`[6,7)`。预设编辑器场景页可改这份 JSON）
 > 上一版: v115  最后更新: 2026-12-02（**预设编辑器 T113 类型控件**：颜色列取色器、`enum:` 下拉、单值外键下拉；枚举域由校验器 `ENUMS` 经 `ast` 解析（不手抄），外键映射集中在 `schema_rules.py`；校验失败返回结构化 `errors`（file/sheet/row/column/message），页面点击可定位到行。headless DOM 实测 Characters 行 6 控件 = text,text,enum,enum,enum,fk,fk,fk,fk,number,number,number）
 > 上一版: v114  最后更新: 2026-12-02（**§14.12.8 怪物战斗链路探针（T109）**：AI 瞄准只写 `ActorIntent`、射击/转向读 `AimTarget` 的分叉导致怪物所有子弹朝 +Z 飞 —— AI 意图现在落成同一 `AimTarget`；五个怪物 Base 包补 `PreferredRange`/`SeparationRadius`，不再贴脸叠堆。新增 `--monster-combat-probe`：`monsters=4 armedMonsters=4 weaponViews=5 enemyShots=7 rangedShooters=2 damageMatched=3 ratioSpread=0.0000 damageMatchesContract=True playerHpDrop=15.28 damageSum=15.28 hpAccounting=True monsterHpDrop=96.60 monsterHits=13 ok=True`。build 0/0、test 767/767、守卫 errors=0、校验器 6820 项 exit 0）
@@ -2758,6 +2759,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-02 | v118 | **瞄准射线与三维弹道（T118–T120）** | 用户「鼠标代表的不能只是射击方向…天空的敌人完全攻击不到」。① 新增 `Game.Combat.AimRaycast`：相机射线 × 竖直受击胶囊（复用 `HitGeometry`），返回胶囊轴上的瞄准点与射线参数。② `CursorAimInputSource` 在平面求交前先调目标探针；宿主 `CharacterSession` 用 `Query<IncomingDamage,Hurtbox,Team,Transform3>` 取最近的敌对、非无敌胶囊并写进 `AimTarget.Point`；未命中敌人时把地面点抬到射手躯干高度。③ `AimTarget` 新增 `PointIsTarget`；`AimAtCursorSystem` 不再压平 `Point.Y`（Direction 只取水平分量）；`FireProjectileSkill` 用「枪口→Point」三维方向。④ 训练房新增高空假人（`--sky-dummy`）与 `--aim-ray-probe`：实测 `sky hpDrop=42.46 bulletMaxY=16.46 ok=True` / `ground hpDrop=50.95 bulletMaxY=0.90 ok=True`。build 0/0、test 778/778、守卫 errors=0。详见 §59 |
 | 2026-12-02 | v117 | **combat 运行期改读生成物，删除静态镜像（T115）** | ① `CombatContentTable.Build()`：`GeneratedContentSet.Load(DefaultDirectory())` → `RequireSheet("combat", Tags/Objects/Weapons/Projectiles/Effects)` → `ContentBinder.BuildFrom`；新增 `Build(GeneratedContentSet)` 供测试显式指定；保留字符串行 `Table` 重载给测试。② 删除 `CombatContentTableData.cs`（239 行），全仓 0 残留引用；`scripts/host/CharacterSession.cs` 注释同步。③ 行号语义变更：生成物按整行排序落盘，`ContentRow.RowNumber` 只对应生成物行序；真实 Excel 单元格定位由编辑器/`validate_content_xlsx.py` 负责（已写进类注释）。④ parity 用例重写：列清单严格相等 + 行按多重集比较（空→""、数值按 double "R" 归一、布尔归一），绑定结果按 `Id` 对齐（不再按索引，生成物排序与 xlsx 行序不同）。**验证**：build 0/0、test **770/770**、守卫 errors=0、编辑器 `--selftest` 四项全绿；A/B 改 `smg_102.BaseDamage` 6→26 → headless `GreyboxArena --monster-combat-probe` 的 `damageSum` 15.28→44.15，随后逐字节还原。 |
 | 2026-12-02 | v116 | **地牢生成参数数据化 + 场景页（T114）** | ① 新增 `config/dungeon_generation.json`：`scene`（默认 96 格 / 50% 融合率）、`rolls`（17 个左闭右开区间）、`fixed`（8 项）、`map`（5 项）、`props`（3 项）；数值与旧 C# 常量逐项一致。② 新增零 Godot 的 `DungeonGenerationRules`：`System.Text.Json` 解析，缺字段/类型错抛中文异常并带 JSON 路径；`Validate` 检查区间/范围。③ `DungeonGenerationPreset.For` 改为 4 参并删除旧重载，17 次 `NextInt` 的调用顺序原样保留；`DungeonGameScene`/`DungeonMap2DPanel` 从 `res://config/dungeon_generation.json` 装载，删除 `SceneSizeDefault/FusePercentDefault` 常量；headless 打印追加 `roomRange=[min,max)`。④ 预设编辑器新增 `scene.py`：把 JSON 摊平成 5 个 section/52 字段，保存为原子写（失败还原），`--selftest` 追加 `scene=ok`。**验证**：build 0/0、test **770/770**（新增 3 例）、守卫 errors=0；经场景 API 把 `RoomCountTarget.max` 11→7 后 headless `roomRange=[6,11)`→`[6,7)`，随后还原。 |
 | 2026-12-02 | v115 | **预设编辑器类型控件 + 结构化校验错误（T113）** | ① 新增 `schema_rules.py`：`FOREIGN_KEYS`（20+ 条单值外键映射）、`LIST_REFS`（`Objects.Tags/StatPacks` 是逗号列表，保持文本框 + datalist）、`COLOR_COLUMNS`（`VisualPacks.TintHex`）；`load_enum_domains()` 用 `ast` 从校验器读 `ENUMS`，失败回退空域，**不产生第二份手抄清单**。② `/api/model` 每列带 `editor/options/targets`，外键选项来自目标列现有值；`bool/enum/fk` 渲染 `<select>`，颜色渲染取色器 + 清空，数字/文本保持输入框。③ `parse_validation_errors` 把 `[错误] file/Sheet 第N行X列（Id.Field）: msg` 解析成结构化 `errors`，页面渲染可点击列表，点击切页签/来源并滚动高亮目标行。**实测**：selftest 三项全绿；API `ActorKind=[Player,Monster,Elite,Boss,Summon,Destructible]`、`BasePackage.editor=fk`、`TintHex.editor=color`；非法保存返回 `errors[0]={sheet:Characters,row:6,column:F,field:BasePackage}` 且 `git diff data/excel` 为空；headless DOM 行 6 控件序列与预期一致。 |
@@ -8957,3 +8959,53 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 
 **验证**：`python3 tools/preset_editor/server.py --selftest` 输出
 `sheets=18 categories=5 coverage=ok / valid_edit=ok / invalid_restored=ok`，退出码 0。
+
+---
+
+## 59. 瞄准射线与三维弹道：光标是「世界落点」而不是「方向」（2026-12-02，T118–T120）
+
+### 59.1 一句话
+鼠标不再只提供「往哪边打」：相机射线先与敌人的**竖直受击胶囊**求交，命中点就是瞄准世界点（带高度）；没命中敌人才退回地面平面。玩家的 `AimTarget.Point` 因此可以落在空中，子弹从枪口指向该点——**指哪打哪，包括空中**。
+
+### 59.2 数据流（一帧）
+```text
+鼠标屏幕点
+  → Camera3D.ProjectRayOrigin/Normal（正交俯视；宿主持有唯一引擎边界）
+  → CharacterSession.ProbeAimTarget：Query<IncomingDamage,Hurtbox,Team,Transform3>
+        取敌对、非无敌、射线最近命中的胶囊 → AimRaycast.TryGetAimPoint → 胶囊轴上的点
+  → CursorAimInputSource：命中敌人则 WorldPoint = 命中点；否则与 y=AimPlaneHeight 求交
+  → CharacterSession 写 AimTarget { Point, PointIsTarget = true }
+        （没命中敌人时 Point.Y 抬到射手躯干高度 → 地面弹道保持水平）
+  → AimAtCursorSystem：Point 按三维距离夹取（保留高度）；Direction 只取水平分量供角色偏航
+  → FireProjectileSkill：PointIsTarget ? normalize(Point − 枪口) : Direction
+  → ProjectileMotionSystem / HitDetectionSystem：原本就是三维积分 + 扫掠球 × 胶囊
+```
+
+### 59.3 两个契约
+- **`AimTarget.PointIsTarget`**（默认 false）：true = `Point` 是真实世界瞄准点，弹道取「枪口 → Point」；false = 只有 `Direction` 有意义（AI 写的是「脚下 + 单位方向」的 1 米点，直接当弹道点会向下偏几十度）。AI / 旧调用方行为不变。
+- **地面点抬到躯干高度**：射线与地面的交点在 `AimPlaneHeight`（0.6m），枪口在躯干（约 1m）。若直接用它，地面弹道会向下扎；宿主把 `Point.Y` 抬到射手 `Hurtbox.Height/2`，方向即水平，成群地面怪仍按武器 `Pierce` 穿透。
+
+### 59.4 取舍：不需要在「穿地面」与「打空中」之间二选一
+- 光标指地面 → 射线不命中敌人（或命中地面敌人）→ 弹道水平 → 穿透由武器数据 `Pierce` 决定；
+- 光标指空中敌人 → 射线命中它的胶囊 → 弹道从枪口指向命中点，向上；
+- 两者是**每一发按落点决定**的，不是角色/武器上的二选一开关。空中敌人挡在地面人群屏幕上方时，把光标移开它即可回到水平弹道。
+
+### 59.5 训练房高空假人与运行时探针
+- `TrainingRoom.tscn --sky-dummy`：在 `(5, 3, 玩家前方 4m)` 生成第二个假人（同一变体、同一 `ActorSpawnRequest`，仅脚底抬高）。`--aim-ray-probe` 会自动带上它。
+- `TrainingRoom.tscn --aim-ray-probe`：用真实相机把空中假人躯干中心投影成屏幕点 → 相机射线 → `AimRaycast` 必须命中；把命中点强制给玩家开火，要求空中假人掉血且子弹最高点 > 3m；再用地面假人重复一次，要求掉血且子弹最高点 ≤ 2m。
+- 实测（2026-12-02）：
+  `[AimRayProbe] sky hpDrop=42.46 bulletMaxY=16.46 ok=True`
+  `[AimRayProbe] ground hpDrop=50.95 bulletMaxY=0.90 ok=True`
+- 单元证据：`AimRaycastTests`（水平命中 / 越顶不中 / 空中胶囊命中且保留高度 / 零方向不 NaN）+ `AimFlightDirectionTests`（瞄准点高于枪口 → V.Y>0；与枪口等高 → 平飞；PointIsTarget=false 无视 Point；AimAtCursor 夹取保留高度）。
+
+### 59.6 扩展成本（规则 7）
+- 新瞄准设备（手柄/触屏）：只换 `CursorAimInputSource` 这一层；`AimTarget` / 技能 / 命中链路 0 改动。
+- 新目标形状：在 `AimRaycast` 换一个几何函数（与 `HitGeometry` 共用胶囊口径）。
+- 新武器/穿透层数：只改 `combat.xlsx` 的 `Pierce` / `Range` / `HitRadius`，代码 0 行。
+
+### 59.7 已知边界（如实登记）
+- **没有墙体遮挡**：瞄准射线只做「胶囊求交」，不做地形/墙体遮挡；子弹本身也还没有墙体碰撞。隔着墙指敌人仍会瞄到它。
+- **没有额外瞄准吸附**：命中判据就是受击胶囊本身（半径来自数据），光标必须落在敌人身上；没有屏幕空间磁性吸附。需要时再加一层候选评分，不改本链路。
+- **近战不受影响**：`FireProjectileSkill` 在 `Delivery=Melee` 时提前返回，仍走 `AimTarget.Direction` 的水平朝向。
+- **headless 鼠标不可用**：`--aim-ray-probe` 用 `Camera3D.UnprojectPosition` 合成屏幕点，验证的是相机射线 + 胶囊求交，不覆盖「真实鼠标坐标」这一层；后者由人验覆盖。
+- **探针统计口径**：地面阶段会忽略进入该阶段前已在飞的子弹（`_aimRayProbeIgnoredBullets`），否则空中穿透弹继续飞到 16m 会污染地面 `bulletMaxY`。

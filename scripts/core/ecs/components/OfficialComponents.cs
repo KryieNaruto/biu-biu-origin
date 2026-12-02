@@ -278,6 +278,15 @@ public struct AimTarget
 	public System.Numerics.Vector3 Direction;
 
 	/// <summary>
+	/// <see cref="Point"/> 是不是「真实世界瞄准点」。
+	/// <para>true = 射击方向取「枪口 → <see cref="Point"/>」的三维方向（因此可以向上打空中目标）；
+	/// false = 只有 <see cref="Direction"/> 有意义（AI 的目标方向 / 旧调用方），Point 不参与弹道。</para>
+	/// <para>为什么需要这个开关：AI 写 Point 时只写了「脚下 + 单位方向」的 1 米点，
+	/// 直接拿它算枪口方向会向下偏几十度；而玩家的射线命中点才是真正的弹道目标。</para>
+	/// </summary>
+	public bool PointIsTarget;
+
+	/// <summary>
 	/// 本帧是否有一个"新鲜"的瞄准目标（由写入方置 true，被消费后由系统清掉）。
 	/// <para>为什么需要它：<see cref="Direction"/> 为 0 与「宿主这一帧没给瞄准」是不同的语义
 	/// （前者是数据错误，后者是正常状态：鼠标离开窗口、手柄回中、AI 暂时没目标）。
