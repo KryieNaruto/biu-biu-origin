@@ -177,6 +177,13 @@
     <Compile Include="..\scripts\host\view\CombatFeedbackDirector.cs" Link="Game.Host.Presentation\CombatFeedbackDirector.cs" />
 
     <!--
+      ★ T176 装备运行期状态：ProgressionRunState 只依赖 ProgressionContentTable（零 Godot），
+      编进来才能在裸进程里钉住「装备是攻击唯一入口 / 遗物与升级幂等 / 词条去重保持来源顺序」。
+      不整目录 `scripts\host\**` 编进来：那会连 CharacterSession（`using Godot`）一起拖进来。
+    -->
+    <Compile Include="..\scripts\host\ProgressionRunState.cs" Link="Game.Host\ProgressionRunState.cs" />
+
+    <!--
       No generated code is expected inside scripts/core yet. If a future change adds a
       source generator output there, it must be reviewed for Godot types BEFORE being
       added to this list.

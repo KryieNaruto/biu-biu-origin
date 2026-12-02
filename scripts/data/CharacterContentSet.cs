@@ -1449,6 +1449,53 @@ public sealed class CharacterContentSet
 	}
 
 	/// <summary>
+	/// 把一件装备解析成武器行：<c>Equipments.WeaponId</c> → <c>Weapons.Id</c>。
+	/// <para>
+	/// 与 <see cref="StartingWeaponOf"/> 的 ②/③ 段同一条解析路径；区别只在于装备 id 来自调用方
+	/// （运行期持有状态），而不是变体出生字段。
+	/// </para>
+	/// <para><b>空 equipmentId = 空手</b>（返回 <c>null</c>）；装备行/武器行不存在一律抛中文异常。</para>
+	/// </summary>
+	/// <exception cref="ContentLoadException">progression 未就绪 / 装备或武器行不存在。</exception>
+	public CharacterWeaponSpec? WeaponOfEquipment(string equipmentId)
+	{
+		if (string.IsNullOrEmpty(equipmentId))
+		{
+			return null;
+		}
+
+		ProgressionContentTable progression = RequireProgression(
+			string.Concat("装备「", equipmentId, "」的 WeaponId"));
+		if (!progression.TryGetEquipment(equipmentId, out EquipmentContent equipment))
+		{
+			throw new ContentLoadException(string.Concat(
+				"装备「", equipmentId, "」不存在：progression.xlsx/Equipments 里没有这一行（外键断链）。"));
+		}
+
+		CharacterWeaponSpec? weapon = Assemblies.FindWeapon(equipment.WeaponId);
+		if (weapon is null)
+		{
+			throw new ContentLoadException(string.Concat(
+				"装备「", equipment.Id, "」的 WeaponId=「", equipment.WeaponId,
+				"」，但 characters.xlsx/Weapons 里没有这一行（外键断链）。"));
+		}
+		return weapon;
+	}
+
+	/// <summary>
+	/// 变体行**人物常驻**词条 id（<c>VariantAssembly.Affixes</c>），不含出生装备自带的词条。
+	/// <para>
+	/// 与 <see cref="AffixesOf"/> 的区别：那里是「人物 + 出生装备」的折叠结果；运行期接管装备后，
+	/// 装备词条必须由 <c>ProgressionRunState</c> 负责，这里只取人物常驻部分，避免重复计入。
+	/// </para>
+	/// </summary>
+	public IReadOnlyList<string> VariantAffixIdsOf(int definitionSlot)
+	{
+		CharacterVariantSpec? variant = VariantOf(definitionSlot);
+		return variant is null ? Array.Empty<string>() : variant.AffixIds;
+	}
+
+	/// <summary>
 	/// 变体出生时自带的词条：<c>VariantAssembly.Affixes</c>（人物常驻）+ <c>StartingEquipment</c>
 	/// 对应 <c>Equipments.Affixes</c>（装备自带）。
 	/// <para>
