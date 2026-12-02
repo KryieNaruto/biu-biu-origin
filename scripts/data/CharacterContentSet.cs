@@ -50,11 +50,11 @@ public sealed class CharacterContentSet
 	/// </summary>
 	public const string HeroAssemblyId = "hero";
 
-	/// <summary>默认（标准）变体 id。</summary>
-	public const string HeroDefaultVariantId = "test_hero";
+	/// <summary>默认变体 id。</summary>
+	public const string HeroDefaultVariantId = "first_hero";
 
-	/// <summary>测试人物 4 个变体共用的成长层数值包 id（成长层与 Base 正交：换变体不改成长）。</summary>
-	public const string HeroGrowthPackageId = "test_hero_growth";
+	/// <summary>默认变体共用的成长层数值包 id（成长层与 Base 正交：换变体不改成长）。</summary>
+	public const string HeroGrowthPackageId = "first_hero_growth";
 
 	/// <summary>是否已经构建过（防止重复注册）。</summary>
 	public bool IsBuilt { get; private set; }
@@ -295,7 +295,7 @@ public sealed class CharacterContentSet
 	/// <summary>
 	/// `SkillLoads`：一行 = 某包某槽装哪个技能 + 冷却/消耗 +（三件套）<c>Kind</c>/<c>WeaponId</c>/<c>ProjectileId</c>。
 	/// <para>
-	/// 走的是与 <see cref="RegisterHeroKit"/> / <see cref="RegisterMonsterKit"/> 同一套登记动作，
+	/// 走的是与 `RegisterLoadoutRow` / `RegisterSkillRow` 同一套登记动作，
 	/// 但**按行**（表里的数据决定形状，代码不预设「人物五槽 / 怪物一槽」）。
 	/// </para>
 	/// <para>
@@ -1023,422 +1023,89 @@ public sealed class CharacterContentSet
 			throw new InvalidOperationException("CharacterContentSet 只能构建一次：重复注册会打乱槽位号并让已有实体失效。");
 		}
 
-		RegisterPack("player_base", StatLayer.Base, new (StatId, float)[]
+		// T171：最小原型只保留 first_hero 的 Base / Growth 两个数值包。
+		// 缺省项由 RegisterPack 按 StatId 全集补齐（Base 的 *Mul 补 1，其余补 0），
+		// 与 characters.xlsx/StatPacks 的 57 项固定面逐项一致。
+		RegisterPack("first_hero_base", StatLayer.Base, new (StatId, float)[]
 		{
 			(StatId.Hp, 120f), (StatId.HpMax, 120f), (StatId.Mana, 80f), (StatId.ManaMax, 80f),
-			(StatId.ManaRegenPerSec, 4f), (StatId.Armor, 6f), (StatId.ArmorK, 100f),
-			(StatId.MoveSpeed, 5.2f), (StatId.Strength, 5f), (StatId.Dexterity, 6f), (StatId.Luck, 3f),
-			(StatId.CritChance, 0.05f), (StatId.CritMultiplier, 1.75f), (StatId.HurtInvulnTime, 0.6f), (StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 0.35f),
-			// ★ 2026-11-12（t12）：冲刺数值。此前这里与真表**两边都没有**这两行，
-			//   而 `player_kit` 的 Dash 槽真的是 Kind=dash —— 于是 `DashSkill.CanCast` 里
-			//   `DurationOf(ctx) <= 0f` 恒成立，按 Shift 永远冲不起来且不报任何错（红线 15）。
-			//   必须与 characters.xlsx/StatPacks 的 player_base 逐项一致（CharacterXlsxParityTests 钉住）。
-			(StatId.DashSpeedMul, 2.2f), (StatId.DashDuration, 0.18f),
-			// ★ 2026-12-01（T37 遗留数值补值）：三种伤害抗性 + 尸体延迟。
-			//   与 characters.xlsx / StatPacks、gen_characters_xlsx.py 逐值一致（CharacterXlsxParityTests 钉住）。
-			(StatId.ResistKinetic, 0.10f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.10f),
-			(StatId.CorpseDelay, 1.5f),
-		});
-		RegisterPack("player_growth_demo", StatLayer.Growth, new (StatId, float)[]
-		{
-			(StatId.HpMax, 10f), (StatId.Strength, 1f),
-		});
-
-		RegisterPack("goblin_base", StatLayer.Base, new (StatId, float)[]
-		{
-			(StatId.Hp, 40f), (StatId.HpMax, 40f), (StatId.Mana, 0f), (StatId.ManaMax, 0f),
-			(StatId.Armor, 2f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 3.4f),
-			(StatId.Strength, 3f), (StatId.Dexterity, 3f), (StatId.Luck, 1f), (StatId.HurtInvulnTime, 0f), // 2026-12-02：敌人受击无敌帧归零，快速武器每发都结算
-			// AI 感知三件（t4）：看得多远 / 反应多慢 / 记住多久。近战哥布林视野短、反应快 = 冲上来就砍。
-			(StatId.AimRange, 6f), (StatId.AiReactionTime, 0.25f),
-			(StatId.AiTargetMemory, 0.3f), (StatId.AiAimHeight, 0.6f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.1f),
-			// T37 抗性 + 尸体延迟
-			(StatId.ResistKinetic, 0.00f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.00f),
-			(StatId.CorpseDelay, 2.0f),
-			// T109：AI 站位。PreferredRange = 理想交战距离；SeparationRadius = 与其他怪物保持的最小间距。
-			(StatId.PreferredRange, 1.3f), (StatId.SeparationRadius, 0.8f),
-		});
-
-		RegisterPack("goblin_archer_base", StatLayer.Base, new (StatId, float)[]
-		{
-			(StatId.Hp, 32f), (StatId.HpMax, 32f), (StatId.Mana, 20f), (StatId.ManaMax, 20f),
-			(StatId.Armor, 1f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 3.0f),
-			(StatId.Strength, 2f), (StatId.Dexterity, 5f), (StatId.Luck, 1f), (StatId.HurtInvulnTime, 0f), // 2026-12-02：敌人受击无敌帧归零，快速武器每发都结算
-			// 弓手：视野远（14 = 和 bow_goblin 武器行的射程对齐）、反应稍慢、记得更久（放手对射）。
-			(StatId.AimRange, 14f), (StatId.AiReactionTime, 0.5f),
-			(StatId.AiTargetMemory, 0.6f), (StatId.AiAimHeight, 0.6f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.1f),
-			// T37 抗性 + 尸体延迟
-			(StatId.ResistKinetic, 0.05f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.00f),
-			(StatId.CorpseDelay, 2.0f),
-			(StatId.PreferredRange, 7.0f), (StatId.SeparationRadius, 0.8f),
-		});
-
-		RegisterPack("ogre_base", StatLayer.Base, new (StatId, float)[]
-		{
-			(StatId.Hp, 300f), (StatId.HpMax, 300f), (StatId.Mana, 0f), (StatId.ManaMax, 0f),
-			(StatId.Armor, 25f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 2.2f),
-			(StatId.Strength, 18f), (StatId.Dexterity, 2f), (StatId.Luck, 0f), (StatId.HurtInvulnTime, 0f), // 2026-12-02：敌人受击无敌帧归零，快速武器每发都结算
-			// 食人魔：看得近（和 maul_ogre 的 2.2 米近战距离同量级）、反应最慢、瞄准点高。
-			(StatId.AimRange, 3.5f), (StatId.AiReactionTime, 0.7f),
-			(StatId.AiTargetMemory, 0.4f), (StatId.AiAimHeight, 1.4f), (StatId.HitFlashDuration, 0.1f), (StatId.KnockbackResist, 0.75f),
-			// T37 抗性 + 尸体延迟（食人魔：动能抗性高、无能量抗性）
-			(StatId.ResistKinetic, 0.30f), (StatId.ResistEnergy, 0.00f), (StatId.ResistFire, 0.10f),
-			(StatId.CorpseDelay, 3.0f),
-			(StatId.PreferredRange, 1.8f), (StatId.SeparationRadius, 1.4f),
-			// ★ 2026-11-12（t12）：食人魔**刻意没有** DashSpeedMul / DashDuration。
-			//   `ogre_kit` 的 Signature 槽备注写着「冲锋（精英独有）」，但那行配的技能
-			//   (1302) 是 Kind=data（占位、不产出）—— 表里声明的是「不做」，代码也没做，
-			//   所以这里不给数值。给它补上才是「配了没人读」的假配置。
-			//   把冲刺做成真技能时的正确顺序：① SkillLoads 的 1302 改 Kind=dash；
-			//   ② 再给 ogre_base 补这两行 —— 缺任一步 validate_dash_kit_stats 都会红。
-		});
-
-		RegisterPack("chosen_base", StatLayer.Base, new (StatId, float)[]
-		{
-			(StatId.Hp, 150f), (StatId.HpMax, 150f), (StatId.Mana, 140f), (StatId.ManaMax, 140f),
-			(StatId.ManaRegenPerSec, 9f), (StatId.Armor, 4f), (StatId.ArmorK, 100f),
-			(StatId.MoveSpeed, 4.8f), (StatId.Strength, 4f), (StatId.Dexterity, 7f), (StatId.Luck, 8f),
-			(StatId.CritChance, 0.12f), (StatId.CritMultiplier, 2.0f), (StatId.HurtInvulnTime, 0.8f),
-			(StatId.DashSpeedMul, 2.0f), (StatId.DashDuration, 0.2f), (StatId.HitFlashDuration, 0.2f), (StatId.KnockbackResist, 0.6f),
-			// T37 抗性 + 尸体延迟
-			(StatId.ResistKinetic, 0.10f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.10f),
-			(StatId.CorpseDelay, 1.5f),
-		});
-
-		// ── 怪物/旧角色的技能包（v1 遗留：只有槽位 + 技能 id + 冷却/消耗，没有 Kind）──
-		//    数据层的 SkillRows 会把它们补成 Kind = data，让宿主工厂有统一输入。
-		RegisterLoadout("player_kit", new (SkillSlot, int, float, float)[]
-		{
-			(SkillSlot.Dash, 1001, 1.2f, 8f),
-			(SkillSlot.PrimaryAttack, 1101, 0.15f, 0f),
-			// Q/F 占位技能给 1s 冷却，让按下后 HUD 有可见倒计时（T47；与 characters.xlsx 逐字段同步）。
-			(SkillSlot.WeaponSwap, 1201, 1f, 0f),
-			(SkillSlot.Signature, 1301, 6f, 25f),
-			(SkillSlot.Interact, 1401, 1f, 0f),
-		});
-		RegisterLoadout("goblin_kit", new (SkillSlot, int, float, float)[]
-		{
-			(SkillSlot.PrimaryAttack, 1102, 1.4f, 0f),
-		});
-		RegisterLoadout("goblin_archer_kit", new (SkillSlot, int, float, float)[]
-		{
-			(SkillSlot.PrimaryAttack, 1103, 1.8f, 0f),
-		});
-		RegisterLoadout("ogre_kit", new (SkillSlot, int, float, float)[]
-		{
-			(SkillSlot.PrimaryAttack, 1104, 2.4f, 0f),
-			(SkillSlot.Signature, 1302, 9f, 0f),
-		});
-		RegisterLoadout("chosen_kit", new (SkillSlot, int, float, float)[]
-		{
-			(SkillSlot.Dash, 1001, 1.0f, 8f),
-			(SkillSlot.PrimaryAttack, 1105, 0.16f, 0f),
-			(SkillSlot.WeaponSwap, 1201, 1f, 0f),
-			(SkillSlot.Signature, 1303, 8f, 40f),
-			(SkillSlot.Interact, 1401, 1f, 0f),
-		});
-
-		Definitions.Register(new ActorDefinition("player_hero", "actor.player_hero",
-			ActorKind.Player, TeamId.Player, ControlScheme.PlayerInput,
-			new StatPackageIds("player_base", growth: "player_growth_demo"), "player_kit", 0.45f, 1.8f, 1));
-
-		Definitions.Register(new ActorDefinition("goblin_grunt", "actor.goblin_grunt",
-			ActorKind.Monster, TeamId.Enemy, ControlScheme.Ai,
-			new StatPackageIds("goblin_base"), "goblin_kit", 0.4f, 1.2f, 2));
-
-		Definitions.Register(new ActorDefinition("goblin_archer", "actor.goblin_archer",
-			ActorKind.Monster, TeamId.Enemy, ControlScheme.Ai,
-			new StatPackageIds("goblin_archer_base"), "goblin_archer_kit", 0.4f, 1.2f, 3));
-
-		Definitions.Register(new ActorDefinition("ogre_brute", "actor.ogre_brute",
-			ActorKind.Elite, TeamId.Enemy, ControlScheme.Ai,
-			new StatPackageIds("ogre_base"), "ogre_kit", 0.9f, 2.6f, 4));
-
-		Definitions.Register(new ActorDefinition("chosen_hero", "actor.chosen_hero",
-			ActorKind.Player, TeamId.Player, ControlScheme.PlayerInput,
-			new StatPackageIds("chosen_base"), "chosen_kit", 0.5f, 2.0f, 5));
-
-		// ── 补到 5 种怪物：分裂史莱姆 / 爆炸史莱姆 ──
-		Definitions.Register(new ActorDefinition("slime_401", "actor.slime_401",
-			ActorKind.Monster, TeamId.Enemy, ControlScheme.Ai,
-			new StatPackageIds("slime_base"), "slime_kit", 0.5f, 1.0f, 7));
-
-		Definitions.Register(new ActorDefinition("slime_403", "actor.slime_403",
-			ActorKind.Monster, TeamId.Enemy, ControlScheme.Ai,
-			new StatPackageIds("slime_bomb_base"), "slime_bomb_kit", 0.6f, 1.2f, 8));
-
-		// ══════════════════════════════════════════════════════════════════════════
-		// v1 测试人物（hero-1 需求）：一个装配（hero）+ 4 个变体（标准/重甲/敏捷/幸运）。
-		// 关键性质：变体之间的差异**全部来自数据行**，系统代码 0 行改动（规则7）。
-		// 上面那些旧角色（player_hero / 怪物）保留不动，避免破坏已有测试；
-		// 下面新造的数值包/武器/技能包/外观/镜头/输入全部登记进 CharacterAssemblyRepository。
-		// ══════════════════════════════════════════════════════════════════════════
-		BuildMonsterKits();
-		BuildMonsterArsenal();
-		BuildHeroV1();
-
-		IsBuilt = true;
-		return this;
-	}
-
-	/// <summary>
-	/// 构建 v1 的 4 个测试人物变体。
-	/// <para>
-	/// <b>变体之间的差异只在数据</b>：共用数值包的结构、共用武器行的结构，差别只是每一行填的值不同。
-	/// </para>
-	/// <list type="table">
-	/// <listheader><term>变体</term><description>设计意图</description></listheader>
-	/// <item><term>标准 test_hero</term><description>均衡基准：120 血 / 80 蓝 / 6 甲 / 5.2 移速 @ 0.15s 冷却</description></item>
-	/// <item><term>重甲 test_hero_tank</term><description>血厚、护甲高、移速慢、手感沉</description></item>
-	/// <item><term>敏捷 test_hero_agile</term><description>移速快、射速快、伤害低</description></item>
-	/// <item><term>幸运 test_hero_lucky</term><description>暴击率高、暴击倍率高</description></item>
-	/// </list>
-	/// <para>
-	/// <b>为什么 Base 包里也放 CritChance/CritMultiplier</b>：
-	/// 暴击是"人物属性"，不是"武器属性"；武器只提供它自己那点额外暴击，两者相加。
-	/// 所以 4 个变体各自 Base 里都有一份，武器行里再叠一份。
-	/// </para>
-	/// </summary>
-	private void BuildHeroV1()
-	{
-		// ── 各变体的 Base 数值包（五层里的 Base 层 = 绝对值）+ 成长包 ──
-		//     test_hero / first_hero 数值同构但**各自一套包名**，不许互为别名（T150）。
-		var heroBase = new (StatId, float)[]
-		{
-			(StatId.Hp, 120f), (StatId.HpMax, 120f),
-			(StatId.Mana, 80f), (StatId.ManaMax, 80f), (StatId.ManaRegenPerSec, 4f),
-			(StatId.Stamina, 100f), (StatId.StaminaMax, 100f), (StatId.StaminaRegenPerSec, 12f),
-			(StatId.Armor, 6f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 5.2f),
-			(StatId.MoveAccelTime, 0.12f), (StatId.TurnResponseTime, 0.10f), (StatId.AimRange, 18f),
-			(StatId.Strength, 5f), (StatId.Dexterity, 6f), (StatId.Luck, 3f),
+			(StatId.ManaRegenPerSec, 4f), (StatId.Stamina, 100f), (StatId.StaminaMax, 100f),
+			(StatId.StaminaRegenPerSec, 12f), (StatId.Armor, 6f), (StatId.ArmorK, 100f),
+			(StatId.MoveSpeed, 5.2f), (StatId.MoveAccelTime, 0.12f), (StatId.TurnResponseTime, 0.1f),
+			(StatId.AimRange, 18f), (StatId.Strength, 5f), (StatId.Dexterity, 6f), (StatId.Luck, 3f),
 			(StatId.CritChance, 0.05f), (StatId.CritMultiplier, 1.75f), (StatId.HurtInvulnTime, 0.6f),
-			(StatId.DashSpeedMul, 2.2f), (StatId.DashDuration, 0.18f), (StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 0.35f),
-			// T37 抗性 + 尸体延迟
+			(StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 0.35f),
+			(StatId.DashSpeedMul, 2.2f), (StatId.DashDuration, 0.18f),
 			(StatId.ResistKinetic, 0.10f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.10f),
 			(StatId.CorpseDelay, 1.5f),
-		};
-		RegisterPack("test_hero_base", StatLayer.Base, heroBase);
-		// T150：初代勇者必须有自己的包（不许用别名蹭 test_hero）；逐项克隆同一条数组。
-		RegisterPack("first_hero_base", StatLayer.Base, heroBase);
-		var heroGrowth = new (StatId, float)[]
+		});
+		RegisterPack("first_hero_growth", StatLayer.Growth, new (StatId, float)[]
 		{
 			(StatId.HpMax, 10f), (StatId.Strength, 1f),
+		});
+
+		// ── 武器行：ak47（combat 契约 rifle_202）──
+		var ak47 = new CharacterWeaponSpec("ak47", 100103, 18f, 22f, 24f, 1.5f, 0.05f, 1.75f, 0.10f, 0.12f, 1, combatWeaponId: "rifle_202"); // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
+		Assemblies.RegisterWeapon(ak47);
+
+		// ── 技能包 first_hero_kit（五槽；左键 = ak47 + 普通子弹外观）──
+		var firstHeroRows = new[]
+		{
+			new CharacterSkillSpec(1002, CharacterSkillSpec.KindDash, string.Empty, "skill_1002",
+				1.2f, 8f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),
+			new CharacterSkillSpec(1112, CharacterSkillSpec.KindFireProjectile, ak47.Id, "proj_pistol_basic",
+				0.12f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
+			new CharacterSkillSpec(1202, CharacterSkillSpec.KindWeaponSwap, string.Empty, "skill_1202",
+				1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
+			new CharacterSkillSpec(1309, CharacterSkillSpec.KindData, string.Empty, "skill_1309",
+				12f, 25f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
+			new CharacterSkillSpec(1402, CharacterSkillSpec.KindData, string.Empty, "skill_1402",
+				1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
 		};
-		RegisterPack("test_hero_growth", StatLayer.Growth, heroGrowth);
-		RegisterPack("first_hero_growth", StatLayer.Growth, heroGrowth);
-		RegisterPack("test_hero_tank_base", StatLayer.Base, new (StatId, float)[]
+		var firstHeroSkills = new ISkill[firstHeroRows.Length];
+		for (int i = 0; i < firstHeroRows.Length; i++)
 		{
-			(StatId.Hp, 220f), (StatId.HpMax, 220f),
-			(StatId.Mana, 60f), (StatId.ManaMax, 60f), (StatId.ManaRegenPerSec, 3f),
-			(StatId.Stamina, 120f), (StatId.StaminaMax, 120f), (StatId.StaminaRegenPerSec, 10f),
-			(StatId.Armor, 20f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 3.6f),
-			(StatId.MoveAccelTime, 0.20f), (StatId.TurnResponseTime, 0.18f), (StatId.AimRange, 16f),
-			(StatId.Strength, 9f), (StatId.Dexterity, 3f), (StatId.Luck, 2f),
-			(StatId.CritChance, 0.03f), (StatId.CritMultiplier, 1.5f), (StatId.HurtInvulnTime, 0.8f),
-			(StatId.DashSpeedMul, 1.8f), (StatId.DashDuration, 0.22f), (StatId.HitFlashDuration, 0.2f), (StatId.KnockbackResist, 0.75f),
-			// T37 抗性 + 尸体延迟（重甲：动能抗性高）
-			(StatId.ResistKinetic, 0.35f), (StatId.ResistEnergy, 0.15f), (StatId.ResistFire, 0.20f),
-			(StatId.CorpseDelay, 1.5f),
-		});
-		RegisterPack("test_hero_agile_base", StatLayer.Base, new (StatId, float)[]
+			CharacterSkillSpec row = firstHeroRows[i];
+			RegisterGlobalSkillRow(row);
+			RegisterSkillRow("first_hero_kit", row);
+			RecordLoadoutSlot("first_hero_kit", row.Slot, row.SkillId);
+			firstHeroSkills[i] = new DataSkill(row.SkillId, row.ProjectileId, (SkillSlot)row.Slot,
+				row.CooldownSeconds, row.ManaCost);
+		}
+		Loadouts.Register(SkillLoadout.FromSkills("first_hero_kit", firstHeroSkills));
+
+		// ── 表现包：外观 / 镜头 / 手柄（与 characters.xlsx 三张表逐项一致）──
+		Assemblies.RegisterVisualPack(new CharacterVisualPack("lit_test_hero",
+			"res://assets/models/hero_humanoid.glb", 1.0f, VisualSlotDefault, DefaultPalette,
+			string.Empty, "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death"));
+		var camera = new CharacterCameraPack(
+			"follow_std", 12f, DefaultCameraPitchDegrees, DefaultCameraYawDegrees,
+			followRatePerSecond: 10f, cursorScreenHeightRatio: DefaultCursorScreenHeightRatio,
+			lookAheadRatio: 0.18f, lookAheadMaxMeters: 1.6f)
 		{
-			(StatId.Hp, 90f), (StatId.HpMax, 90f),
-			(StatId.Mana, 100f), (StatId.ManaMax, 100f), (StatId.ManaRegenPerSec, 6f),
-			(StatId.Stamina, 140f), (StatId.StaminaMax, 140f), (StatId.StaminaRegenPerSec, 16f),
-			(StatId.Armor, 3f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 7.4f),
-			(StatId.MoveAccelTime, 0.06f), (StatId.TurnResponseTime, 0.05f), (StatId.AimRange, 20f),
-			(StatId.Strength, 3f), (StatId.Dexterity, 11f), (StatId.Luck, 4f),
-			(StatId.CritChance, 0.08f), (StatId.CritMultiplier, 1.6f), (StatId.HurtInvulnTime, 0.4f),
-			(StatId.DashSpeedMul, 2.8f), (StatId.DashDuration, 0.16f), (StatId.HitFlashDuration, 0.1f), (StatId.KnockbackResist, 0.2f),
-			// T37 抗性 + 尸体延迟
-			(StatId.ResistKinetic, 0.10f), (StatId.ResistEnergy, 0.20f), (StatId.ResistFire, 0.10f),
-			(StatId.CorpseDelay, 1.5f),
-		});
-		RegisterPack("test_hero_lucky_base", StatLayer.Base, new (StatId, float)[]
-		{
-			(StatId.Hp, 110f), (StatId.HpMax, 110f),
-			(StatId.Mana, 90f), (StatId.ManaMax, 90f), (StatId.ManaRegenPerSec, 5f),
-			(StatId.Stamina, 110f), (StatId.StaminaMax, 110f), (StatId.StaminaRegenPerSec, 12f),
-			(StatId.Armor, 5f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 5.4f),
-			(StatId.MoveAccelTime, 0.12f), (StatId.TurnResponseTime, 0.10f), (StatId.AimRange, 18f),
-			(StatId.Strength, 4f), (StatId.Dexterity, 6f), (StatId.Luck, 15f),
-			(StatId.CritChance, 0.15f), (StatId.CritMultiplier, 2.0f), (StatId.HurtInvulnTime, 0.6f),
-			(StatId.DashSpeedMul, 2.4f), (StatId.DashDuration, 0.18f), (StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 0.35f),
-			// T37 抗性 + 尸体延迟
-			(StatId.ResistKinetic, 0.15f), (StatId.ResistEnergy, 0.15f), (StatId.ResistFire, 0.15f),
-			(StatId.CorpseDelay, 1.5f),
-		});
-		// 元素法师：蓝量与回蓝最高、瞄准距离最远，但血量最低、移速慢 —— 靠技能输出
-		RegisterPack("test_hero_elemental_base", StatLayer.Base, new (StatId, float)[]
-		{
-			(StatId.Hp, 70f), (StatId.HpMax, 70f),
-			(StatId.Mana, 180f), (StatId.ManaMax, 180f), (StatId.ManaRegenPerSec, 14f),
-			(StatId.Stamina, 90f), (StatId.StaminaMax, 90f), (StatId.StaminaRegenPerSec, 10f),
-			(StatId.Armor, 3f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 4.4f),
-			(StatId.MoveAccelTime, 0.14f), (StatId.TurnResponseTime, 0.12f), (StatId.AimRange, 26f),
-			(StatId.Strength, 2f), (StatId.Dexterity, 5f), (StatId.Luck, 6f),
-			(StatId.CritChance, 0.08f), (StatId.CritMultiplier, 1.9f), (StatId.HurtInvulnTime, 0.5f),
-			(StatId.DashSpeedMul, 2.0f), (StatId.DashDuration, 0.20f), (StatId.HitFlashDuration, 0.12f), (StatId.KnockbackResist, 0.3f),
-			// T37 抗性 + 尸体延迟（元素法师：能量/火焰抗性高、动能抗性低）
-			(StatId.ResistKinetic, 0.05f), (StatId.ResistEnergy, 0.35f), (StatId.ResistFire, 0.35f),
-			(StatId.CorpseDelay, 1.5f),
-		});
-
-		// ── 新增怪物：两种史莱姆（把怪物补齐到 5 种） ──
-		// 分裂史莱姆：血薄、慢、零甲，靠数量压制
-		RegisterPack("slime_base", StatLayer.Base, new (StatId, float)[]
-		{
-			(StatId.Hp, 30f), (StatId.HpMax, 30f),
-			(StatId.Mana, 0f), (StatId.ManaMax, 0f),
-			(StatId.Armor, 0f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 2.6f),
-			(StatId.Strength, 2f), (StatId.Dexterity, 2f), (StatId.Luck, 1f),
-			(StatId.HurtInvulnTime, 0f), // 2026-12-02：敌人受击无敌帧归零，快速武器每发都结算
-			// AI 感知三件（t4）：史莱姆吐得远但反应慢（"黏糊糊地反应过来"）。
-			(StatId.AimRange, 10f), (StatId.AiReactionTime, 0.6f),
-			(StatId.AiTargetMemory, 0.5f), (StatId.AiAimHeight, 0.4f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.1f),
-			// T37 抗性 + 尸体延迟（分裂史莱姆：动能抗性、火焰易伤）
-			(StatId.ResistKinetic, 0.20f), (StatId.ResistEnergy, 0.00f), (StatId.ResistFire, -0.25f),
-			(StatId.CorpseDelay, 1.5f),
-			(StatId.PreferredRange, 5.0f), (StatId.SeparationRadius, 0.9f),
-		});
-		// 爆炸史莱姆：血稍厚、更慢，死亡爆散
-		RegisterPack("slime_bomb_base", StatLayer.Base, new (StatId, float)[]
-		{
-			(StatId.Hp, 55f), (StatId.HpMax, 55f),
-			(StatId.Mana, 0f), (StatId.ManaMax, 0f),
-			(StatId.Armor, 4f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 2.2f),
-			(StatId.Strength, 6f), (StatId.Dexterity, 1f), (StatId.Luck, 0f),
-			(StatId.HurtInvulnTime, 0f), // 2026-12-02：敌人受击无敌帧归零，快速武器每发都结算
-			// 炸弹史莱姆：扔得近、反应最快（"憋好了就扔"）。
-			(StatId.AimRange, 8f), (StatId.AiReactionTime, 0.35f),
-			(StatId.AiTargetMemory, 0.5f), (StatId.AiAimHeight, 0.4f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.15f),
-			// T37 抗性 + 尸体延迟（爆炸史莱姆：火焰抗性高）
-			(StatId.ResistKinetic, 0.00f), (StatId.ResistEnergy, 0.00f), (StatId.ResistFire, 0.50f),
-			(StatId.CorpseDelay, 1.0f),
-			(StatId.PreferredRange, 6.0f), (StatId.SeparationRadius, 0.9f),
-		});
-
-		// ── 武器行（WeaponStats 的数据来源） ──
-		// 先建武器行：技能包的**左键冷却直接取武器行的 ShotCooldown**（单一真源）。
-		// arch-ok: 以下 4 行是 Excel Weapons 表的运行时镜像，逐项与 data/excel/characters.xlsx 一致，
-		//          真源是 Excel；由 tools/data_pipeline/gen_characters_xlsx.py 生成并被回归用例钉住。
-		var pistol = new CharacterWeaponSpec("pistol_basic", 2001, 20f, 22f, 24f, 1.5f, 0.05f, 1.0f, 0.10f, 0.15f, 1, combatWeaponId: "pistol_101"); // arch-ok: 镜像 Weapons 表
-		var cannon = new CharacterWeaponSpec("cannon_heavy", 2002, 55f, 14f, 26f, 5.0f, 0.00f, 1.00f, 0.22f, 0.42f, 1, combatWeaponId: "revolver_103"); // arch-ok: 镜像 Weapons 表
-		var smg = new CharacterWeaponSpec("smg_light", 2003, 8f, 26f, 18f, 4.0f, 0.03f, 1.00f, 0.07f, 0.08f, 1, combatWeaponId: "smg_102"); // arch-ok: 镜像 Weapons 表
-		var ricochet = new CharacterWeaponSpec("ricochet_lucky", 2004, 16f, 20f, 22f, 2.5f, 0.52f, 2.25f, 0.11f, 0.18f, 1, combatWeaponId: "smg_102"); // arch-ok: 镜像 Weapons 表
-		var orbElemental = new CharacterWeaponSpec("orb_elemental", 2005, 12f, 16f, 30f, 3.0f, 0.08f, 1.90f, 0.14f, 0.22f, 1, combatWeaponId: "orb_501"); // arch-ok: 镜像 Weapons 表
-		Assemblies.RegisterWeapon(pistol);
-		Assemblies.RegisterWeapon(cannon);
-		Assemblies.RegisterWeapon(smg);
-		Assemblies.RegisterWeapon(ricochet);
-		Assemblies.RegisterWeapon(orbElemental);
-
-		// ── 技能包：4 个（左键槽 = FireProjectileSkill，真开火） ──
-		// 技能 id 号段（与 Excel SkillLoads 表一致，全项目唯一）：
-		//   1001 通用冲刺 / 1101 标准射击 / 1102 哥布林近战 / 1103 弓箭 / 1104 重砸 / 1105 法弹 /
-		//   1106 重型射击 / 1107 快速射击 / 1108 幸运连射 / 1201 切武器 / 130x 角色独有 / 1401 交互。
-		//   T150：初代勇者用各段空闲号 1002/1112/1202/1309/1402（段号 = 槽位-1）。
-		//
-		// 左键冷却 = 武器行的 ShotCooldown（单一真源），所以这里不重复填 0.15/0.42/0.08/0.18；
-		// 冲刺/独有技的 Cooldown 与 ManaCost 是技能包自己的属性，才在这里给数。
-		// ★ 2026-11-12：这 5 行的数值按 characters.xlsx/SkillLoads 修正。
-		//   之前它们与真表**对不上**（补 parity 用例时抓到的，共 8 处）：
-		//     test_hero_kit           Sig 蓝耗  30 → 25
-		//     test_hero_tank_kit      Dash 冷却 2.0→1.2 / Dash 蓝耗 10→8 / Sig 蓝耗 35→20
-		//     test_hero_agile_kit     Dash 冷却 0.8→1.2 / Dash 蓝耗 6→8  / Sig 蓝耗 25→30
-		//     test_hero_lucky_kit     Sig 蓝耗  30 → 25
-		//     test_hero_elemental_kit Dash 冷却 1.4→1.2 / Dash 蓝耗 12→8 / Sig 冷却 18→12 / Sig 蓝耗 60→30
-		//   Excel 是唯一真源（AGENTS.md 铁规 4），所以改镜像而不是改表。
-		RegisterHeroKit("test_hero_kit", 1101, pistol, 1001, 1.2f, 8f, 1304, 12f, 25f);
-		RegisterHeroKit("test_hero_tank_kit", 1106, cannon, 1001, 1.2f, 8f, 1305, 16f, 20f);
-		RegisterHeroKit("test_hero_agile_kit", 1107, smg, 1001, 1.2f, 8f, 1306, 10f, 30f);
-		RegisterHeroKit("test_hero_lucky_kit", 1108, ricochet, 1001, 1.2f, 8f, 1307, 14f, 25f);
-		RegisterHeroKit("test_hero_elemental_kit", 1109, orbElemental, 1001, 1.2f, 8f, 1308, 12f, 30f);
-		// T150：初代勇者的技能包 —— 与 test_hero_kit 同构，左键换 ak47（普通子弹外观不变）。
-		// 5 个槽位用各段空闲号（契约：SkillId = 1000 + 段号*100 + 序号，段号 = 槽位-1）。
-		CharacterWeaponSpec ak47 = Assemblies.FindWeapon("ak47")
-			?? throw new InvalidOperationException(
-				"BuildBuiltinV1：找不到 ak47 武器行（BuildMonsterArsenal 未登记）。");
-		RegisterHeroKit("first_hero_kit", 1112, ak47, 1002, 1.2f, 8f, 1309, 12f, 25f,
-			weaponSwapSkillId: 1202, interactSkillId: 1402);
-		// RegisterHeroKit 按 weapon.Id 合成 proj_ak47；真表克隆的是 proj_pistol_basic，这里改回。
-		// 包级行与全局行都要改，否则 SkillRows 里仍是 proj_ak47。
-		var firstHeroPrimary = new CharacterSkillSpec(
-			1112, CharacterSkillSpec.KindFireProjectile,
-			ak47.Id, "proj_pistol_basic", ak47.ShotCooldown, 0f,
-			CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
-		RegisterGlobalSkillRow(firstHeroPrimary);
-		RegisterSkillRow("first_hero_kit", firstHeroPrimary);
-
-		// ── 外观包 ──
-		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_default", string.Empty, 1.00f, 1, 0, "#4FA3D9", string.Empty));
-		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_tank", string.Empty, 1.25f, 2, 1, "#D97A3F", string.Empty));
-		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_agile", string.Empty, 0.90f, 3, 2, "#5DD97A", string.Empty));
-		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_lucky", string.Empty, 1.00f, 4, 3, "#D9C64F", string.Empty));
-		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_elemental", string.Empty, 1.00f, 6, 6, "#9B6FD9", string.Empty));
-
-		// ── 镜头包（俯视角正交相机；两台：标准 / 宽景） ──
-		// arch-ok: 这里是 Excel 的运行时镜像，数值与 data/excel/characters.xlsx 的 CameraPacks 表逐项一致；
-		//          真源是 Excel，由 tools/data_pipeline/gen_characters_xlsx.py 生成并被回归用例钉住。
-		var camStandard = new CharacterCameraPack(
-			"topdown_standard", 18f, 58f, 45f,
-			followRatePerSecond: 10f, cursorScreenHeightRatio: 0.55f,
-			lookAheadRatio: 0.18f, lookAheadMaxMeters: 1.6f); // arch-ok: 镜像 CameraPacks 表（默认手感）
-		var camWide = new CharacterCameraPack(
-			"topdown_wide", 22f, 62f, 45f,
-			followRatePerSecond: 14f, cursorScreenHeightRatio: 0.60f,
-			lookAheadRatio: 0.24f, lookAheadMaxMeters: 2.0f); // arch-ok: 镜像 CameraPacks 表（宽景派生取值）
-		Assemblies.RegisterCameraPack(camStandard);
-		Assemblies.RegisterCameraPack(camWide);
-
-		// ── 手柄/输入包 ──
-		var kbmStandard = new CharacterInputPack("kbm_standard",
-			"actor_move", "actor_aim", "actor_primary_attack", "actor_dash", "actor_interact");
-		var kbmAlt = new CharacterInputPack("kbm_alt",
-			"actor_move", "actor_aim", "actor_primary_attack", "actor_dash", "actor_interact");
-		Assemblies.RegisterInputPack(kbmStandard);
-		Assemblies.RegisterInputPack(kbmAlt);
-		Assemblies.SetDefaults(camStandard, kbmStandard);
-
-		// ── 变体行（= Excel Characters 表行 + VariantAssembly 表行；first_hero 在循环后单独登记）──
-		// 每个变体各自一行；差异全部在数据行里，系统代码 0 行。
-		// 登记走 RegisterHeroVariant：一行数据同时喂 ActorDefinition 与 CharacterVariantSpec。
-		var rows = new[]
-		{
-			new HeroRow("test_hero", "测试人物", "变体 · 标准", "test_hero_base", "test_hero_kit",
-				pistol, "hero_default", camStandard, kbmStandard, CharacterModuleSet.Empty, 0.45f, 1.8f, 1),
-			new HeroRow("test_hero_tank", "测试人物", "变体 · 重甲", "test_hero_tank_base", "test_hero_tank_kit",
-				cannon, "hero_tank", camStandard, kbmStandard, CharacterModuleSet.Empty, 0.55f, 2.0f, 2),
-			new HeroRow("test_hero_agile", "测试人物", "变体 · 敏捷", "test_hero_agile_base", "test_hero_agile_kit",
-				smg, "hero_agile", camWide, kbmStandard,
-				// 敏捷型额外挂一个"快速射击"模块（示例：变体可以比装配多出模块）。
-				new CharacterModuleSet(new[] { "fire_primary_rapid" }), 0.40f, 1.7f, 3),
-			new HeroRow("test_hero_lucky", "测试人物", "变体 · 幸运", "test_hero_lucky_base", "test_hero_lucky_kit",
-				ricochet, "hero_lucky", camStandard, kbmAlt, CharacterModuleSet.Empty, 0.45f, 1.8f, 4),
-			new HeroRow("test_hero_elemental", "测试人物", "变体 · 元素", "test_hero_elemental_base", "test_hero_elemental_kit",
-				orbElemental, "hero_elemental", camWide, kbmStandard, CharacterModuleSet.Empty, 0.45f, 1.9f, 6),
+			FovDegrees = 55f,
+			HeightMeters = 9f,
 		};
+		Assemblies.RegisterCameraPack(camera);
+		var input = new CharacterInputPack("pad_std", string.Empty, string.Empty, string.Empty,
+			string.Empty, string.Empty)
+		{
+			LookSensitivity = 1f,
+			StickDeadZone = 0.18f,
+			AimAssistStrength = 0.35f,
+		};
+		Assemblies.RegisterInputPack(input);
+		Assemblies.SetDefaults(camera, input);
 
-		// ── 装配（hero）：4 个变体共用的一批模块 ──
-		// 装配 id = 宿主按名字找的那个；变体额外模块由 AddModule 追加后与这里取并集。
-		// 覆盖：移动 + 瞄准 + 射击 + 输入 + 相机 + HUD，共 6 个模块。
+		// ── 装配 hero + 角色定义 first_hero + 变体 first_hero ──
 		var heroModules = new CharacterModuleSet(new[]
 		{
 			"move_standard", "aim_cursor", "fire_primary", "input_cursor",
 			"camera_ortho_topdown", "hud_character",
 		});
-
 		var hero = new CharacterAssemblySpec(HeroAssemblyId, "测试人物装配", heroModules, null);
 		Assemblies.RegisterAssembly(hero);
-		for (int i = 0; i < rows.Length; i++)
-		{
-			RegisterHeroVariant(hero, rows[i]);
-		}
 
-		// ── T150：初代勇者 first_hero（Characters / VariantAssembly 各一行，数据克隆 test_hero）──
-		// xlsx 的 DisplayKey 是 char.first_hero，而 RegisterHeroVariant 会合成 actor.<id>，
-		// 所以这里不走 HeroRow，改为分别登记定义与变体。
-		// T160：Affixes / StartingEquipment 已进运行期镜像（出生词条 + 出生装备）。
 		Definitions.Register(new ActorDefinition("first_hero", "char.first_hero",
 			ActorKind.Player, TeamId.Player, ControlScheme.PlayerInput,
 			new StatPackageIds("first_hero_base", growth: "first_hero_growth"), "first_hero_kit",
@@ -1453,103 +1120,18 @@ public sealed class CharacterContentSet
 			equipmentPackageId: string.Empty,
 			loadoutId: "first_hero_kit",
 			weaponRowId: ak47.Id,
-			visualPackId: "hero_default",
-			cameraPackId: camStandard.Id,
-			inputPackId: kbmStandard.Id,
+			visualPackId: "lit_test_hero",
+			cameraPackId: camera.Id,
+			inputPackId: input.Id,
 			modules: CharacterModuleSet.Empty,
-			// T160：初代勇者出生即带 AK47 与词条·信念（与 characters.xlsx VariantAssembly 一行一致）。
 			startingEquipmentId: "equip_ak47",
-			// 出生武器行 = Equipments.equip_ak47.WeaponId（BuildBuiltinV1 无 progression，显式写死）。
 			startingWeaponId: ak47.Id,
 			affixIds: new[] { "affix_belief" }));
 
-		// ★ 2026-11-12 player_kit 重新绑定：真表 characters.xlsx/SkillLoads 里
-		//   `player_kit.PrimaryAttack.WeaponId = pistol_basic`，冷却 0.15。
-		//   镜像这边原先在 `BuildMonsterArsenal()` 里绑的是 `pistol_legacy`（100101，冷却 0.12）——
-		//   那是旧角色自己的武器行，不是 player_kit 指定的那把；两表表头都要求
-		//   「左键冷却 == 武器行 ShotCooldown」，绑对了这条才成立。
-		//   **为什么放在这里而不是 BuildMonsterArsenal**：`pistol_basic` 这一武器行是在本方法里
-		//   才建出来的（单一真源，不在第二个方法里照抄一份）；而 `Assemblies.Resolve()` 会缓存
-		//   解析结果，任何之后发生的注册都会把缓存作废 —— 所以必须赶在 Resolve 之前完成。
-		RegisterMonsterKit("player_kit", 1101, pistol, "proj_pistol_legacy");
-		// 定义 id → 武器行：player_hero 的 SkillLoadout 就是 player_kit，所以它也拿 pistol_basic。
-		_actorWeapons["player_hero"] = pistol;
-
-		// 最后：按 id 把变体引用的各包（数值包/技能包/武器/外观/镜头/输入）全部解析一遍，
-		// 断链在构建期立刻报错，而不是留到运行期变成"人物没有外观"。
 		Assemblies.Resolve(this);
-	}
 
-	/// <summary>
-	/// 一行变体数据（= Excel 的 VariantAssembly 表的一行）。
-	/// <para>把"定义 + 变体 + 各包引用"收成一行数据，避免在注册函数里散落十几个参数；用 readonly 结构体以免分配。</para>
-	/// </summary>
-	private readonly struct HeroRow
-	{
-		public readonly string Id;
-		public readonly string DisplayName;
-		public readonly string VariantTag;
-		public readonly string BasePack;
-		public readonly string LoadoutId;
-		public readonly CharacterWeaponSpec Weapon;
-		public readonly string VisualPack;
-		public readonly CharacterCameraPack Camera;
-		public readonly CharacterInputPack Input;
-		public readonly CharacterModuleSet Modules;
-		public readonly float HitRadius;
-		public readonly float HitHeight;
-		public readonly int VisualSlot;
-
-		public HeroRow(string id, string displayName, string variantTag, string basePack, string loadoutId,
-			CharacterWeaponSpec weapon, string visualPack, CharacterCameraPack camera, CharacterInputPack input,
-			CharacterModuleSet modules, float hitRadius, float hitHeight, int visualSlot)
-		{
-			Id = id;
-			DisplayName = displayName;
-			VariantTag = variantTag;
-			BasePack = basePack;
-			LoadoutId = loadoutId;
-			Weapon = weapon;
-			VisualPack = visualPack;
-			Camera = camera;
-			Input = input;
-			Modules = modules;
-			HitRadius = hitRadius;
-			HitHeight = hitHeight;
-			VisualSlot = visualSlot;
-		}
-	}
-
-	/// <summary>
-	/// 登记一个测试人物变体（= Excel 的 Characters 表一行 + VariantAssembly 表一行）。
-	/// </summary>
-	private void RegisterHeroVariant(CharacterAssemblySpec assembly, in HeroRow row)
-	{
-		Definitions.Register(new ActorDefinition(row.Id, string.Concat("actor.", row.Id),
-			ActorKind.Player, TeamId.Player, ControlScheme.PlayerInput,
-			new StatPackageIds(row.BasePack, growth: HeroGrowthPackageId), row.LoadoutId,
-			row.HitRadius, row.HitHeight, row.VisualSlot));
-
-		Assemblies.RegisterVariant(assembly.Id, new CharacterVariantSpec(
-			id: row.Id,
-			displayName: row.DisplayName,
-			variantTag: row.VariantTag,
-			definitionId: row.Id,
-			basePackageId: row.BasePack,
-			growthPackageId: HeroGrowthPackageId,
-			equipmentPackageId: string.Empty,
-			loadoutId: row.LoadoutId,
-			weaponRowId: row.Weapon.Id,
-			visualPackId: row.VisualPack,
-			cameraPackId: row.Camera.Id,
-			inputPackId: row.Input.Id,
-			modules: row.Modules,
-			// T160：镜像 VariantAssembly.StartingEquipment = equip_<weaponId>（迁移映射见
-			// tools/data_pipeline/migrate_variant_progression.py 的 WEAPON_TO_EQUIPMENT）。
-			startingEquipmentId: string.Concat("equip_", row.Weapon.Id),
-			// 出生武器行：BuildBuiltinV1 不注入 progression，故不放 StartingEquipment 的延迟解析，
-			// 直接写死 Equipments.WeaponId 的等价值（= characters.xlsx/Weapons.Id）。
-			startingWeaponId: row.Weapon.Id));
+		IsBuilt = true;
+		return this;
 	}
 
 	private void RegisterPack(string packId, StatLayer layer, (StatId Stat, float Value)[] entries)
@@ -1593,85 +1175,6 @@ public sealed class CharacterContentSet
 	}
 
 	/// <summary>
-	/// 登记一个"会开火"的技能包：左键槽声明为 <see cref="CharacterSkillSpec.KindFireProjectile"/>。
-	/// 其余四槽（冲刺/切武器/独有/交互）用 <see cref="CharacterSkillSpec.KindData"/> 占位。
-	/// <para>
-	/// <b>为什么这里只出数据、不 new 具体技能类</b>：数据层不许 <c>using Game.Skill</c>（AGENTS.md 规则5、规则7），
-	/// 否则数据层就反向依赖了业务层，<c>ISkillFactory</c> 也就失去意义。
-	/// 所以这里只把 5 行技能行塞进 <see cref="SkillRows"/>（键 = SkillId），实例化交给宿主。
-	/// </para>
-	/// <para>
-	/// <b>左键冷却直接取 <see cref="CharacterWeaponSpec.ShotCooldown"/></b>：这是"单一真源"——武器的射击间隔
-	/// 就是左键技能的冷却，两边各填一份数迟早会不一致（曾经出现过两份对不上的事故）。
-	/// 冲刺/独有技的冷却与消耗是技能包自己的属性，由调用方传入。
-	/// </para>
-	/// </summary>
-	private void RegisterHeroKit(
-		string loadoutId,
-		int attackSkillId,
-		CharacterWeaponSpec weapon,
-		int dashSkillId, float dashCooldown, float dashMana,
-		int signatureSkillId, float signatureCooldown, float signatureMana,
-		int weaponSwapSkillId = 1201, int interactSkillId = 1401)
-	{
-		// 子弹外观 id：与武器 id 分开（值故意不同），避免"武器 id 兼作抛射物 id"的语义混淆。
-		string projectileId = string.Concat("proj_", weapon.Id);
-
-		var rows = new[]
-		{
-			// 冲刺：kind=dash。倍率/时长不在这一行，而在角色的数值包
-			// （StatId.DashSpeedMul / DashDuration）—— 四个变体因此冲出四种手感，本行 0 处重复。
-			new CharacterSkillSpec(dashSkillId, CharacterSkillSpec.KindDash,
-				string.Empty, string.Concat("skill_", dashSkillId.ToString()),
-				dashCooldown, dashMana, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),
-			// 左键：真开火。WeaponId = 哪把枪（查伤害/弹速/射程）；ProjectileId = 子弹外观。
-			new CharacterSkillSpec(attackSkillId, CharacterSkillSpec.KindFireProjectile,
-				weapon.Id, projectileId,
-				weapon.ShotCooldown, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
-			// Q = 切武器（weapon_swap）。冷却/消耗仍是数据行属性，施放只登记切换请求。
-			new CharacterSkillSpec(weaponSwapSkillId, CharacterSkillSpec.KindWeaponSwap, string.Empty, string.Concat("skill_", weaponSwapSkillId.ToString()),
-				1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
-			new CharacterSkillSpec(signatureSkillId, CharacterSkillSpec.KindData,
-				string.Empty, string.Concat("skill_", signatureSkillId.ToString()),
-				signatureCooldown, signatureMana, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
-			new CharacterSkillSpec(interactSkillId, CharacterSkillSpec.KindData, string.Empty, string.Concat("skill_", interactSkillId.ToString()),
-				1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
-		};
-
-		// ① 技能行按 SkillId 进字典（宿主 ISkillFactory 的输入，数据层的对外契约），
-		//    同时按「包 + 槽位」登记一份（2026-11-11 合并修正：同一个 SkillId 会被多个包共享，
-		//    例如 1101 同时是 player_kit 与 test_hero_kit 的左键，它们的 WeaponId/ProjectileId 不同，
-		//    只按 SkillId 查会让后登记的包覆盖先登记的 —— 静默串味）。
-		for (int i = 0; i < rows.Length; i++)
-		{
-			RegisterGlobalSkillRow(rows[i]);
-			RegisterSkillRow(loadoutId, rows[i]);
-			// 技能包 = 「槽位 → SkillId」映射（宿主工厂按它逐槽组装）。
-			RecordLoadoutSlot(loadoutId, rows[i].Slot, rows[i].SkillId);
-
-			// ② 防"武器 id 兼作子弹外观 id"回归：装配解析时记一条中文警告（不抛，v1 允许但必须可见）。
-			if (rows[i].SuspectsWeaponProjectileConflated)
-			{
-				_warnings.Add(string.Concat(
-					"技能包 '", loadoutId, "' 的槽位 ", rows[i].Slot.ToString(),
-					"（技能 ", rows[i].SkillId.ToString(), "）的 WeaponId 与 ProjectileId 相同（都是 '",
-					rows[i].WeaponId, "'）：武器 id 不应兼作子弹外观 id，否则抛射物表独立时会对不上。"));
-			}
-		}
-
-		// ③ 同时保留一个占位技能包，保证"技能包能被组合、冷却与资源能被门控"这条验收点
-		//    在宿主接上工厂之前依然成立（DataSkill 是数据层自有的行投影，不依赖 Game.Skill）。
-		var skills = new ISkill[rows.Length];
-		for (int i = 0; i < skills.Length; i++)
-		{
-			CharacterSkillSpec row = rows[i];
-			row.TryGetSlot(out SkillSlot slot);
-			skills[i] = new DataSkill(row.SkillId, row.ProjectileId, slot, row.CooldownSeconds, row.ManaCost);
-		}
-		Loadouts.Register(SkillLoadout.FromSkills(loadoutId, skills));
-	}
-
-	/// <summary>
 	/// 全部技能行（键 = <see cref="CharacterSkillSpec.SkillId"/>）。宿主 <c>ISkillFactory</c>
 	/// 按 <see cref="CharacterSkillSpec.Kind"/> 决定实例化成什么实现 —— 数据层只出描述，不构造。
 	/// </summary>
@@ -1690,171 +1193,6 @@ public sealed class CharacterContentSet
 	private readonly List<string> _warnings = new();
 
 	private readonly Dictionary<int, CharacterSkillSpec> _skillRows = new();
-
-	private void RegisterLoadout(string loadoutId, (SkillSlot Slot, int SkillId, float Cooldown, float Mana)[] entries)
-	{
-		var skills = new ISkill[entries.Length];
-		for (int i = 0; i < entries.Length; i++)
-		{
-			skills[i] = new DataSkill(
-				entries[i].SkillId, string.Concat("skill_", entries[i].SkillId.ToString()),
-				entries[i].Slot, entries[i].Cooldown, entries[i].Mana);
-
-			// 怪物/旧角色的技能行同样进字典（Kind = data），让宿主的工厂有统一的输入来源。
-			// ★ 2026-11-11 合并修正：不再"按 SkillId 已存在就跳过"。同一个 SkillId 会被多个包共享
-			//   （`slime_kit` 的 1102 与 `goblin_kit` 的 1102），而后面 `RegisterMonsterKit` /
-			//   `RegisterHeroKit` 会用**真开火行**覆盖它 —— 这里写成条件写入时，查找顺序一变，
-			//   占位行就会把真行盖掉（`chosen_hero` 的左键因此变回 NullSkill）。改为两份都写，
-			//   包级行交给 `RegisterSkillRow`（它保证真行不会被占位行盖回）。
-			var placeholder = new CharacterSkillSpec(
-				entries[i].SkillId, CharacterSkillSpec.KindData,
-				string.Empty, string.Concat("skill_", entries[i].SkillId.ToString()),
-				entries[i].Cooldown, entries[i].Mana,
-				CharacterSkillSpecs.ToSlotNumber(entries[i].Slot));
-			RegisterGlobalSkillRow(placeholder);
-			RegisterSkillRow(loadoutId, placeholder);
-
-			// 技能包 = 「槽位 → SkillId」映射（宿主工厂按它逐槽组装）。
-			RecordLoadoutSlot(loadoutId, CharacterSkillSpecs.ToSlotNumber(entries[i].Slot), entries[i].SkillId);
-		}
-		Loadouts.Register(SkillLoadout.FromSkills(loadoutId, skills));
-	}
-
-	/// <summary>
-	/// 两种史莱姆的技能包：只有左键一槽（怪物没有冲刺/切武器/交互）。
-	/// <para>
-	/// 与人物技能包同构 —— 怪物和玩家用的是同一套技能行结构，
-	/// 差异只在**填了几个槽**。这是"玩家怪物同源"的又一处体现。
-	/// </para>
-	/// </summary>
-	private void BuildMonsterKits()
-	{
-		// ★ 2026-11-11 合并修正：新版把 `goblin_kit` / `ogre_kit` 也收进了 `BuildMonsterArsenal()`
-		//   （真开火行）。这里只为"该分支新增的两只史莱姆"建骨架，避免覆盖掉真行。
-		// ★ 2026-11-12 SkillId 修正：两只史莱姆原先借用了 `goblin_kit`(1102) / `ogre_kit`(1104) 的
-		//   SkillId —— 正是 `RegisterMonsterKit` 注释里点名的「静默串味」隐患。真表
-		//   characters.xlsx/SkillLoads 已经给了它们各自的号：slime_kit=1110、slime_bomb_kit=1111。
-		RegisterLoadout("slime_kit", new[]
-		{
-			(SkillSlot.PrimaryAttack, 1110, 1.6f, 0f),
-		});
-		RegisterLoadout("slime_bomb_kit", new[]
-		{
-			(SkillSlot.PrimaryAttack, 1111, 2.2f, 0f),
-		});
-	}
-
-	/// <summary>
-	/// 给 5 只怪物配齐「默认技能 + 默认武器 + 默认子弹」，让它们真正能开枪。
-	/// <para>
-	/// <b>为什么单独一个方法</b>：<see cref="BuildMonsterKits"/> 出的是"技能包骨架"（早期只有
-	/// 一个 <see cref="CharacterSkillSpec.KindData"/> 占位槽，怪物实质上永远不开火）；本方法把
-	/// 其中"会开火"的那几只补成与人物<u>完全同构</u>的形状 —— 同样走
-	/// <see cref="RegisterMonsterKit"/> → <see cref="CharacterSkillSpec.KindFireProjectile"/>
-	/// → 宿主 <c>ContentSkillFactory</c> 实例化 <c>FireProjectileSkill</c> 这一条路。
-	/// </para>
-	/// <para>
-	/// <b>近战怪为什么没有子弹</b>：<c>goblin_grunt</c> 与 <c>ogre_brute</c> 的武器行
-	/// <c>ProjectileId</c> 为空是**刻意的**（近战不发射抛射物，靠碰撞体结算）。它们仍然登记了
-	/// 武器行，所以"左键 → 武器 → 伤害数值"这条链是通的，只是末端不出子弹。
-	/// 这正是"武器→子弹可空"与"武器→子弹缺失"的区别，回归用例会分别断言。
-	/// </para>
-	/// </summary>
-	private void BuildMonsterArsenal()
-	{
-		// ── 怪物武器行（号段 30xx，与人物 2001..2005 分开，避免查表串味） ──
-		// 数值刻意比人物低一档：小怪是消耗品，不该和玩家同一火力基线。
-		var gruntClub = new CharacterWeaponSpec("club_goblin", 3001, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
-			damage: 6f, bulletSpeed: 0f, rangeMeters: 1.6f, spreadDegrees: 0f,
-			criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.16f,
-			shotCooldown: 1.4f, combatWeaponId: "club_401");
-		var archerBow = new CharacterWeaponSpec("bow_goblin", 3002, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
-			damage: 9f, bulletSpeed: 16f, rangeMeters: 14f, spreadDegrees: 3f,
-			criticalChance: 0.05f, criticalMultiplier: 1.5f, projectileRadius: 0.09f,
-			shotCooldown: 1.8f, combatWeaponId: "bow_201");
-		var ogreMaul = new CharacterWeaponSpec("maul_ogre", 3003, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
-			damage: 22f, bulletSpeed: 0f, rangeMeters: 2.2f, spreadDegrees: 0f,
-			criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.4f,
-			shotCooldown: 2.4f, combatWeaponId: "club_401");
-		var slimeSpit = new CharacterWeaponSpec("spit_slime", 3004, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
-			damage: 5f, bulletSpeed: 11f, rangeMeters: 9f, spreadDegrees: 6f,
-			criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.13f,
-			shotCooldown: 1.6f, combatWeaponId: "smg_102");
-		var slimeBomb = new CharacterWeaponSpec("bomb_slime", 3005, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
-			damage: 14f, bulletSpeed: 9f, rangeMeters: 8f, spreadDegrees: 0f,
-			criticalChance: 0f, criticalMultiplier: 1f, projectileRadius: 0.22f,
-			shotCooldown: 2.2f, combatWeaponId: "orb_501");
-
-		Assemblies.RegisterWeapon(gruntClub);
-		Assemblies.RegisterWeapon(archerBow);
-		Assemblies.RegisterWeapon(ogreMaul);
-		Assemblies.RegisterWeapon(slimeSpit);
-		Assemblies.RegisterWeapon(slimeBomb);
-
-		// ── 旧版玩家（player_hero / chosen_hero）的武器行 ──
-		// 它们没有 VariantAssembly 行（装配清单是 test_hero 系列才有的），武器只能走显式登记表。
-		// 数值镜像 characters.xlsx/Weapons 的 pistol_legacy / orb_chosen 两行。
-		var legacyPistol = new CharacterWeaponSpec("pistol_legacy", 100101, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
-			damage: 18f, bulletSpeed: 22f, rangeMeters: 24f, spreadDegrees: 1.5f,
-			criticalChance: 0.05f, criticalMultiplier: 1.75f, projectileRadius: 0.10f,
-			shotCooldown: 0.12f, pelletsPerShot: 1, combatWeaponId: "pistol_101");
-		var chosenOrb = new CharacterWeaponSpec("orb_chosen", 100102, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
-			damage: 14f, bulletSpeed: 18f, rangeMeters: 20f, spreadDegrees: 2f,
-			criticalChance: 0.05f, criticalMultiplier: 1.75f, projectileRadius: 0.12f,
-			shotCooldown: 0.16f, pelletsPerShot: 1, combatWeaponId: "orb_501");
-		// T150：初代勇者的出生装备。数值**克隆 pistol_legacy**（占位），combat 契约用 rifle_202。
-		// 行本身由 migrate_variant_progression.py 追加到 characters.xlsx/Weapons，parity 用例逐字段钉住。
-		var ak47 = new CharacterWeaponSpec("ak47", 100103, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
-			damage: 18f, bulletSpeed: 22f, rangeMeters: 24f, spreadDegrees: 1.5f,
-			criticalChance: 0.05f, criticalMultiplier: 1.75f, projectileRadius: 0.10f,
-			shotCooldown: 0.12f, pelletsPerShot: 1, combatWeaponId: "rifle_202");
-		Assemblies.RegisterWeapon(legacyPistol);
-		Assemblies.RegisterWeapon(chosenOrb);
-		Assemblies.RegisterWeapon(ak47);
-
-		// ── 技能包：怪物同样"左键 = 开火" ──
-		// skill id 复用既有号段（1102 近战 / 1103 弓射 / 1104 重砸 / 1105 法弹），
-		// 所以这里不能用 RegisterMonsterKit 的默认 projectileId 推导，必须显式传。
-		RegisterMonsterKit("goblin_kit", 1102, gruntClub, string.Empty);          // 近战：无抛射物
-		RegisterMonsterKit("goblin_archer_kit", 1103, archerBow, "proj_arrow_goblin");
-		RegisterMonsterKit("ogre_kit", 1104, ogreMaul, string.Empty);             // 近战：无抛射物
-		RegisterMonsterKit("slime_kit", 1110, slimeSpit, "proj_spit_slime");
-		RegisterMonsterKit("slime_bomb_kit", 1111, slimeBomb, "proj_bomb_slime");
-
-		// ── 旧版玩家（player_hero / chosen_hero）的左键同样补真开火 ──
-		// 与怪物不同，它们保留五槽（冲刺/切武器/独有/交互仍走 RegisterLoadout 的占位行），
-		// 只把左键换成真 fire_projectile —— 「补一槽」而不是「重建整包」。
-		// ★ 2026-11-12：`player_kit` 的重新绑定已移到 `BuildHeroV1()` 里 —— 真表说它绑的是
-		//   `pistol_basic`，而那一武器行正是在 `BuildHeroV1()` 里建出来的，只有那里能同时
-		//   拿到 `pistol` 且在 `Assemblies.Resolve()` 之前完成注册（否则 Resolve 的缓存会被作废）。
-		//   详见 BuildHeroV1 末尾的「player_kit 重新绑定」注释。
-		RegisterMonsterKit("chosen_kit", 1105, chosenOrb, "proj_orb_chosen");
-
-		// ★ 2026-11-30（T27）：真表里 player_kit / chosen_kit 的 Dash 槽是 Kind=dash，
-		//   而 RegisterLoadout 建的占位行是 Kind=data —— 镜像必须与真表一致，否则这两个包
-		//   的冲刺永远落到 NullSkill（T27 的 SkillLoads parity 用例抓到的第一条分叉）。
-		RegisterDashRow("player_kit", 1001, 1.2f, 8f); // arch-ok: 镜像 characters.xlsx/SkillLoads 的冲刺激活行
-		RegisterDashRow("chosen_kit", 1001, 1.0f, 8f); // arch-ok: 镜像 characters.xlsx/SkillLoads 的冲刺激活行
-
-		// ★ T64：真表里 player_kit / chosen_kit 的 Q 槽是 Kind=weapon_swap，而 RegisterLoadout
-		//   建的占位行是 Kind=data —— 镜像必须与真表一致，否则这两个包的切武器永远落到 NullSkill。
-		//   RegisterSkillRow 保证非 data 行优先，不会被先写入的占位行盖回。
-		RegisterSkillRow("player_kit", new CharacterSkillSpec(1201, CharacterSkillSpec.KindWeaponSwap,
-			string.Empty, "skill_1201", 1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)));
-		RegisterSkillRow("chosen_kit", new CharacterSkillSpec(1201, CharacterSkillSpec.KindWeaponSwap,
-			string.Empty, "skill_1201", 1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)));
-
-		// ── 定义 id → 武器行 ──
-		// 怪物没有 VariantAssembly 行（那是人物专用的"装配清单"），所以与武器的关联在这里显式登记。
-		// 统一喂进 _actorWeapons，让「定义 → 武器」对人物和怪物只留一条查询路径
-		// （WeaponOfActor），否则宿主得为两类角色各写一套分支。
-		_actorWeapons["goblin_grunt"] = gruntClub;
-		_actorWeapons["goblin_archer"] = archerBow;
-		_actorWeapons["ogre_brute"] = ogreMaul;
-		_actorWeapons["slime_401"] = slimeSpit;
-		_actorWeapons["slime_403"] = slimeBomb;
-		_actorWeapons["chosen_hero"] = chosenOrb;
-	}
 
 	/// <summary>
 	/// 「角色定义 id → 武器行」的唯一查询入口（人物查变体清单、怪物查显式登记表）。
@@ -2130,105 +1468,6 @@ public sealed class CharacterContentSet
 		return _progression;
 	}
 
-	/// <summary>
-	/// 「角色定义 id → 武器行」的**唯一查询入口**（人物查变体清单、怪物/旧角色查显式登记表）。
-	/// <para>
-	/// <b>2026-11-11 合并注记</b>：本分支原有两个同名入口合并成一后，`BuildMonsterArsenal()` 把
-	/// <b>旧版玩家</b>（`player_hero` / `chosen_hero`）也一并收进了 `_actorWeapons` —— 它们没有
-	/// VariantAssembly 行，武器只能从这里查。漏掉它们的症状是"旧角色按左键永不出弹"。
-	/// </para>
-	/// </summary>
-
-	/// <summary>
-	/// 登记一个"怪物会开火"的技能包：左键槽 = <see cref="CharacterSkillSpec.KindFireProjectile"/>。
-	/// <para>
-	/// 与 <see cref="RegisterHeroKit"/> 的差别只有两点：① 怪物不占冲刺/独有技槽，
-	/// 只出左键一槽；② 冷却直接取武器行（同一"单一真源"约定），不再另填。
-	/// 其余完全同构 —— 这就是"玩家怪物同源"在技能层的落点。
-	/// </para>
-	/// </summary>
-	/// <param name="loadoutId">技能包 id（= 角色定义的 <c>SkillLoadoutId</c>）。</param>
-	/// <param name="attackSkillId">左键技能 id。</param>
-	/// <param name="weapon">武器行（决定伤害/冷却/射程）。</param>
-	/// <param name="projectileId">子弹外观 id；空串 = 近战，不发射抛射物。</param>
-	private void RegisterMonsterKit(
-		string loadoutId, int attackSkillId, CharacterWeaponSpec weapon, string projectileId)
-	{
-		var row = new CharacterSkillSpec(attackSkillId, CharacterSkillSpec.KindFireProjectile,
-			weapon.Id, projectileId,
-			weapon.ShotCooldown, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
-
-		// ① 技能行按「技能包 + 槽位」登记（2026-11-11 合并修正）：
-		//    旧写法 `_skillRows[attackSkillId] = row` 是**以 SkillId 为键**，而 `slime_kit`/`slime_bomb_kit`
-		//    分别与 `goblin_kit`(1102) / `ogre_kit`(1104) 共用 SkillId —— 字典被后来的行覆盖，
-		//    先登记的包查出来的就是别人的武器/子弹（静默串味）。改为登记在包上，键 = (包, 槽位)。
-		RegisterSkillRow(loadoutId, row);
-		RecordLoadoutSlot(loadoutId, row.Slot, attackSkillId);
-
-		if (row.SuspectsWeaponProjectileConflated)
-		{
-			_warnings.Add(string.Concat(
-				"技能包 '", loadoutId, "' 的 WeaponId 与 ProjectileId 相同（都是 '",
-				row.WeaponId, "'）：武器 id 不应兼作子弹外观 id。"));
-		}
-
-		// ② 技能包重建：用真行**原地替换本槽位**，其余槽位（冲刺/切武器/独有/交互）保持原样。
-		//    2026-11-11 合并修正：旧写法把整个包替换成"只有左键"的单槽包，人物旧角色
-		//    （`player_kit` / `chosen_kit`）因此在装配后丢掉冲刺与独有技 —— 而回归用例只查数据行、
-		//    不查运行时技能包，所以静默通过。改为按槽位重建，保留五个槽。
-		//    （Replace 而非重注册 —— 槽位号不变，已生成角色的 LoadoutSlot 继续有效。）
-		RebuildLoadoutKeepingOtherSlots(loadoutId, row);
-	}
-
-	/// <summary>
-	/// 给用 <see cref="RegisterLoadout"/> 建骨架的旧技能包补一条**真 dash 行**
-	/// （真表里这两个包的 Dash 槽写的是 <c>Kind=dash</c>，不是占位）。
-	/// </summary>
-	private void RegisterDashRow(string loadoutId, int skillId, float cooldownSeconds, float manaCost)
-	{
-		var row = new CharacterSkillSpec(
-			skillId, CharacterSkillSpec.KindDash, string.Empty,
-			string.Concat("skill_", skillId.ToString()),
-			cooldownSeconds, manaCost,
-			CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash));
-		RegisterGlobalSkillRow(row);
-		RegisterSkillRow(loadoutId, row);
-	}
-
-	/// <summary>
-	/// 把一个技能包的某个槽位换成真技能行，**其余槽位原样保留**（缺失的槽用占位技能补齐，
-	/// 让包始终是五槽定长 —— 与 <see cref="SkillLoadout"/> 的"五固定槽"契约一致）。
-	/// </summary>
-	/// <summary>
-	/// 把一个技能包的某个槽位换成真技能行，**其余槽位原样保留**。
-	/// <para>
-	/// <b>为什么这里直接改槽表、而不是 <c>FromSkills</c> 重建整包</b>：重建会把没配的槽也填成
-	/// 占位技能，于是"哥布林没有冲刺"这条数据差异被抹平（回归用例 <c>BuiltinContent_MonsterAndPlayerShareLoadoutMechanism</c>
-	/// 就是钉这个形状的）。只替换目标槽 + <c>Replace</c> 保持槽位号不变，两边契约都不破。
-	/// </para>
-	/// </summary>
-	private void RebuildLoadoutKeepingOtherSlots(string loadoutId, in CharacterSkillSpec replaced)
-	{
-		SkillLoadout? current = Loadouts.Find(loadoutId);
-		if (current is null)
-		{
-			return;
-		}
-
-		var skills = new List<ISkill>();
-		for (int i = CharacterSkillSpecs.MinSlotNumber; i <= CharacterSkillSpecs.MaxSlotNumber; i++)
-		{
-			ISkill? existing = current.Get((SkillSlot)i);
-			if (existing is not null && i != replaced.Slot)
-			{
-				skills.Add(existing);
-			}
-		}
-		skills.Add(new DataSkill(replaced.SkillId, replaced.ProjectileId, (SkillSlot)replaced.Slot,
-			replaced.CooldownSeconds, replaced.ManaCost));
-		Loadouts.Replace(loadoutId, SkillLoadout.FromSkills(loadoutId, skills));
-	}
-
 	/// <summary>记录「技能包 + 槽位号 → SkillId」（Register* 系列统一从这里维护索引）。</summary>
 	private void RecordLoadoutSlot(string loadoutId, int slotNumber, int skillId)
 	{
@@ -2334,8 +1573,8 @@ public sealed class CharacterContentSet
 	/// <summary>把一行技能数据登记到「技能包 + 槽位」上（真开火行与占位行都走这里）。</summary>
 	private void RegisterSkillRow(string loadoutId, in CharacterSkillSpec row)
 	{
-		// 「真行」优先级高于占位行（KindData）：同一个包+槽位先由 RegisterLoadout 写占位，
-		// 再由 RegisterMonsterKit / RegisterHeroKit 用真开火行覆盖；反过来不许发生（会把真行盖回占位）。
+		// 「真行」优先级高于占位行（KindData）：同一个包+槽位先由 RegisterLoadoutRow 写占位，
+		// 再由真正的开火行覆盖；反过来不许发生（会把真行盖回占位）。
 		string key = LoadoutSlotKey(loadoutId, row.Slot);
 		if (_loadoutRows.TryGetValue(key, out CharacterSkillSpec existing)
 			&& existing.Kind != CharacterSkillSpec.KindData

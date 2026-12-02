@@ -23,10 +23,9 @@ namespace BiuBiuOrigin.Tests.Combat;
 /// <summary>
 /// <b>整链测试台（跨用例共享）。</b>玩家与怪物**同一套**系统、同一条装配路径。
 /// <para>
-/// 从 <c>PlayerArmedFireChainTests</c> 与 <c>MonsterArmedFireChainTests</c> 的各自的私有 <c>Rig</c>
-/// 抽取而来，以怪物版为超集（多了 <see cref="Ai"/> / <see cref="Intents"/> / <see cref="CastJob"/>
-/// 与带覆写参数的 <see cref="SpawnActor"/>），并并入玩家版独有的 <see cref="Aim"/> / <see cref="PullTrigger"/>。
-/// 供后续"预设组合矩阵"用例复用，避免两份台架继续漂移。
+/// 从整链用例的私有 <c>Rig</c> 抽取而来：保留了出生覆写参数 <see cref="SpawnActor"/>
+/// 与 <see cref="Ai"/> / <see cref="Intents"/> / <see cref="CastJob"/>，并并入 <see cref="Aim"/> / <see cref="PullTrigger"/>。
+/// 供战斗/内容用例复用，避免多份台架继续漂移。
 /// </para>
 /// </summary>
 public class CombatChainRig : IDisposable

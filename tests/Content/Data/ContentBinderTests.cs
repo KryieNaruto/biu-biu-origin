@@ -92,28 +92,28 @@ public sealed class ContentBinderTests
 	}
 
 	// ─────────────────────────────────────────────────────────────
-	// 3. 标签矩阵：bullet_101 = 动能 1 / 追踪 0
+	// 3. 标签矩阵：bullet_102 = 动能 1 / 追踪 0
 	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
-	/// 位矩阵按「行 = 物件槽位、列 = tag 下标」编址：<c>bullet_101</c> 勾了动能、没勾追踪。
+	/// 位矩阵按「行 = 物件槽位、列 = tag 下标」编址：<c>bullet_102</c> 勾了动能、没勾追踪。
 	/// <para>这条用例钉住的是"tag 名字 → 位下标"的翻译：翻译错位会让按轴筛选整体漂移。</para>
 	/// </summary>
 	[TestMethod]
-	public void TagMatrix_MarksKineticAndNotHomingForBullet101()
+	public void TagMatrix_MarksKineticAndNotHomingForBullet102()
 	{
 		ContentSet set = BuildRealSet();
-		int row = set.Index.ObjectSlotOf("bullet_101");
-		Assert.IsTrue(row >= 0, "bullet_101 应存在于 Objects 表。");
+		int row = set.Index.ObjectSlotOf("bullet_102");
+		Assert.IsTrue(row >= 0, "bullet_102 应存在于 Objects 表。");
 
 		int kinetic = set.Rules.TagOf("tag.kinetic");
 		int homing = set.Rules.TagOf("tag.homing");
 		Assert.IsTrue(kinetic >= 0, "Tags 表应登记 tag.kinetic。");
 		Assert.IsTrue(homing >= 0, "Tags 表应登记 tag.homing。");
 
-		Assert.IsTrue(set.ObjectTags.Has(row, kinetic), "bullet_101 应带 tag.kinetic。");
+		Assert.IsTrue(set.ObjectTags.Has(row, kinetic), "bullet_102 应带 tag.kinetic。");
 		Assert.AreNotEqual(0, set.ObjectTags.Mask(row, kinetic) & (1 << (kinetic % ObjectTagGrid.BitsPerWord)), "Mask 里 kinetic 位应为 1。");
-		Assert.IsFalse(set.ObjectTags.Has(row, homing), "bullet_101 不应带 tag.homing。");
+		Assert.IsFalse(set.ObjectTags.Has(row, homing), "bullet_102 不应带 tag.homing。");
 		Assert.AreEqual(0, set.ObjectTags.Mask(row, homing) & (1 << (homing % ObjectTagGrid.BitsPerWord)), "Mask 里 homing 位应为 0。");
 	}
 
@@ -122,46 +122,33 @@ public sealed class ContentBinderTests
 	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
-	/// T147 数据扁平化后真表无规则值表达式：<c>pistol_101</c> 的 FireInterval / BaseDamage / SpreadDeg
+	/// T147 数据扁平化后真表无规则值表达式：<c>rifle_202</c> 的 FireInterval / BaseDamage / SpreadDeg
 	/// 都是字面量，应直接绑成 float 并保留原值。
 	/// </summary>
 	[TestMethod]
 	public void WeaponContract_BindsFlattenedNumbersAsFloats()
 	{
 		ContentSet set = BuildRealSet();
-		int slot = set.Index.WeaponSlotOf("pistol_101");
-		Assert.IsTrue(slot >= 0, "pistol_101 应存在于 Weapons 表。");
-		WeaponContract pistol = set.Index.GetWeapon(slot);
+		int slot = set.Index.WeaponSlotOf("rifle_202");
+		Assert.IsTrue(slot >= 0, "rifle_202 应存在于 Weapons 表。");
+		WeaponContract rifle = set.Index.GetWeapon(slot);
 
-		Assert.AreEqual("pistol_101", pistol.DefId, "武器 DefId 应与表里 Id 一致。");
-		Assert.AreEqual(10f, pistol.Damage, "BaseDamage 字面量 10 应保留原值。");
-		Assert.AreEqual(0.12f, pistol.FireDelay, "FireInterval 字面量 0.12 应保留原值。");
-		Assert.AreEqual(2f, pistol.SpreadDegrees, "SpreadDeg 字面量 2 应保留原值。");
-
-		// 冲锋枪的 BaseDamage 是裸字面量 6。
-		WeaponContract smg = set.Index.GetWeapon(set.Index.WeaponSlotOf("smg_102"));
-		Assert.AreEqual(6f, smg.Damage, "smg_102 的 BaseDamage '6' 应保留原值。");
+		Assert.AreEqual("rifle_202", rifle.DefId, "武器 DefId 应与表里 Id 一致。");
+		Assert.AreEqual(12f, rifle.Damage, "BaseDamage 字面量 12 应保留原值。");
+		Assert.AreEqual(0.14f, rifle.FireDelay, "FireInterval 字面量 0.14 应保留原值。");
+		Assert.AreEqual(2f, rifle.SpreadDegrees, "SpreadDeg 字面量 2 应保留原值。");
 	}
+
+	// ─────────────────────────────────────────────────────────────
+	// 5. 契约：子弹的枚举列与未填引用绑成期望值
+	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
-	/// T147 数据扁平化后 <c>orb_501.BaseDamage</c> 是字面量 0（原 <c>flags:tag.split</c> 生产恒 0）。
+	/// <c>proj_bullet_102</c>（按 ObjectId 挂在 <c>bullet_102</c> 上）的枚举列与未填引用必须绑成
+	/// 期望值：链式生成的两列都是空引用，而不是指向槽位 0 的假引用。
 	/// </summary>
-	[TestMethod]
-	public void WeaponContract_BindsFlattenedOrbDamageAsZero()
-	{
-		ContentSet set = BuildRealSet();
-		WeaponContract orb = set.Index.GetWeapon(set.Index.WeaponSlotOf("orb_501"));
-
-		Assert.AreEqual(0f, orb.Damage, "扁平化后的字面量 0 应保留原值。");
-	}
-
-	// ─────────────────────────────────────────────────────────────
-	// 5. 契约：子弹的链式生成引用指向物件
-	// ─────────────────────────────────────────────────────────────
-
-	/// <summary><c>proj_arrow_202.OnExpireProjectile = "bullet_201"</c> 必须绑成非空引用，且能回溯到物件。</summary>
 	/// <remarks>
-	/// 查槽位用<b>物件 id</b>（<c>arrow_202</c>），不是 Projectiles 表的主键 <c>proj_arrow_202</c>：
+	/// 查槽位用<b>物件 id</b>（<c>bullet_102</c>），不是 Projectiles 表的主键 <c>proj_bullet_102</c>：
 	/// 所有引用列（Weapons.ProjectileRef / Objects.Projectile / OnExpireProjectile）都按物件 id 指子弹，
 	/// 契约主键必须跟引用口径一致，否则 ContentIndex.ProjectileSlotOf 恒返回 NoneSlot。
 	/// </remarks>
@@ -169,18 +156,15 @@ public sealed class ContentBinderTests
 	public void ProjectileContract_BindsSpawnReferencesToObjects()
 	{
 		ContentSet set = BuildRealSet();
-		ProjectileContract arrow = set.Index.GetProjectile(set.Index.ProjectileSlotOf("arrow_202"));
+		ProjectileContract bullet = set.Index.GetProjectile(set.Index.ProjectileSlotOf("bullet_102"));
 
-		Assert.AreEqual(ProjectileMotionKind.Straight, arrow.Motion, "Motion 列应绑成枚举。");
-		Assert.AreEqual(ProjectileHitPolicy.Pierce, arrow.HitPolicy, "HitPolicy 列应绑成枚举。");
-		Assert.AreEqual(ProjectileDeath.SpawnProjectile, arrow.OnExpire, "OnExpire 列应绑成枚举。");
-		Assert.IsFalse(arrow.OnExpireProjectile.IsEmpty, "OnExpireProjectile 不应是空引用。");
-		Assert.AreEqual("bullet_201", arrow.OnExpireProjectile.Id, "OnExpireProjectile 应指向 Objects.Id 的 bullet_201。");
-		Assert.IsTrue(set.Index.ObjectSlotOf(arrow.OnExpireProjectile.Id) >= 0, "被引用的物件必须能在索引里找到。");
+		Assert.AreEqual(ProjectileMotionKind.Straight, bullet.Motion, "Motion 列应绑成枚举。");
+		Assert.AreEqual(ProjectileHitPolicy.Pierce, bullet.HitPolicy, "HitPolicy 列应绑成枚举。");
+		Assert.AreEqual(ProjectileDeath.None, bullet.OnExpire, "OnExpire 列应绑成 None（proj_bullet_102 到期不解体成别的东西）。");
 
 		// 没有填引用的列必须是空引用（而不是一个指向槽位 0 的假引用）。
-		ProjectileContract bullet = set.Index.GetProjectile(set.Index.ProjectileSlotOf("bullet_101"));
-		Assert.IsTrue(bullet.OnExpireActor.IsEmpty, "bullet_101 没填 OnExpireActor，应为空引用。");
+		Assert.IsTrue(bullet.OnExpireProjectile.IsEmpty, "proj_bullet_102 没填 OnExpireProjectile，应为空引用。");
+		Assert.IsTrue(bullet.OnExpireActor.IsEmpty, "proj_bullet_102 没填 OnExpireActor，应为空引用。");
 	}
 
 	
@@ -203,17 +187,17 @@ public sealed class ContentBinderTests
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
 		ContentTable packs = ReadTable(reader, "StatPacks");
 
-		// 把 smg_102 的 BaseDamage 从 6 改成 42。为了让规则值求值，这里用字面量（不依赖武器数值包）。
-		ContentTable edited = Mutate(ReadTable(reader, "Weapons"), "smg_102", "BaseDamage", "42");
+		// 把 rifle_202 的 BaseDamage 从 12 改成 42。为了让规则值求值，这里用字面量（不依赖武器数值包）。
+		ContentTable edited = Mutate(ReadTable(reader, "Weapons"), "rifle_202", "BaseDamage", "42");
 
 		ContentSet before = ContentBinder.BuildFrom(tags, objects, ReadTable(reader, "Weapons"), projectiles, packs, packages: null);
 		ContentSet after = ContentBinder.BuildFrom(tags, objects, edited, projectiles, packs, packages: null);
 
-		float damageBefore = before.Index.GetWeapon(before.Index.WeaponSlotOf("smg_102")).Damage;
-		float damageAfter = after.Index.GetWeapon(after.Index.WeaponSlotOf("smg_102")).Damage;
+		float damageBefore = before.Index.GetWeapon(before.Index.WeaponSlotOf("rifle_202")).Damage;
+		float damageAfter = after.Index.GetWeapon(after.Index.WeaponSlotOf("rifle_202")).Damage;
 
-		Assert.AreEqual(6f, damageBefore, "改表前 smg_102 的 BaseDamage 应为 6。");
-		Assert.AreEqual(42f, damageAfter, "改表后 smg_102 的 BaseDamage 应为 42（绑定器必须读表而不是读常量）。");
+		Assert.AreEqual(12f, damageBefore, "改表前 rifle_202 的 BaseDamage 应为 12。");
+		Assert.AreEqual(42f, damageAfter, "改表后 rifle_202 的 BaseDamage 应为 42（绑定器必须读表而不是读常量）。");
 		Assert.AreNotEqual(damageBefore, damageAfter, "改一格表应改变运行时数值。");
 	}
 
@@ -255,8 +239,8 @@ public sealed class ContentBinderTests
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
 		ContentTable packs = ReadTable(reader, "StatPacks");
 
-		// pistol_101 的 ProjectileRef 指向不存在的物件。
-		ContentTable broken = Mutate(ReadTable(reader, "Weapons"), "pistol_101", "ProjectileRef", "bullet_does_not_exist");
+		// rifle_202 的 ProjectileRef 指向不存在的物件。
+		ContentTable broken = Mutate(ReadTable(reader, "Weapons"), "rifle_202", "ProjectileRef", "bullet_does_not_exist");
 
 		ContentException ex = Assert.ThrowsExactly<ContentException>(
 			() => ContentBinder.BuildFrom(tags, objects, broken, projectiles, packs, packages: null));
@@ -281,7 +265,7 @@ public sealed class ContentBinderTests
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
 		ContentTable packs = ReadTable(reader, "StatPacks");
 
-		ContentTable broken = Mutate(ReadTable(reader, "Weapons"), "pistol_101", "FireInterval", "abc");
+		ContentTable broken = Mutate(ReadTable(reader, "Weapons"), "rifle_202", "FireInterval", "abc");
 
 		ContentException ex = Assert.ThrowsExactly<ContentException>(
 			() => ContentBinder.BuildFrom(tags, objects, broken, projectiles, packs, packages: null));
@@ -348,9 +332,9 @@ public sealed class ContentBinderTests
 	public void HotPathReads_AllocateZeroBytes()
 	{
 		ContentSet set = BuildRealSet();
-		int slot = set.Index.ObjectSlotOf("bullet_101");
+		int slot = set.Index.ObjectSlotOf("bullet_102");
 		int tag = set.Rules.TagOf("tag.kinetic");
-		int weaponSlot = set.Index.WeaponSlotOf("pistol_101");
+		int weaponSlot = set.Index.WeaponSlotOf("rifle_202");
 
 		// 预热：JIT 与首次访问的分配（含字符串比较缓存）都在测量前完成。
 		for (int i = 0; i < 100; i++)
@@ -400,19 +384,19 @@ public sealed class ContentBinderTests
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
 		ContentTable packs = ReadTable(reader, "StatPacks");
 
-		// 「存在但不是子弹」的物件：装备 / 怪物这类没有 Projectiles 行的物件。
-		// club_401 是近战武器物件（不发射子弹），Objects 表里有它、Projectiles 表里没有它。
-		Assert.IsTrue(HasRow(objects, "club_401"), "前提：Objects 表里应有 club_401。");
-		Assert.IsFalse(HasProjectileRow(projectiles, "club_401"),
-			"前提：club_401 不应被任何 Projectiles 行引用（否则本用例没有区分度）。");
+		// 「存在但不是子弹」的物件：装备 / 特效这类没有 Projectiles 行的物件。
+		// fx_hit_spark 是命中特效物件（不发射子弹），Objects 表里有它、Projectiles 表里没有它。
+		Assert.IsTrue(HasRow(objects, "fx_hit_spark"), "前提：Objects 表里应有 fx_hit_spark。");
+		Assert.IsFalse(HasProjectileRow(projectiles, "fx_hit_spark"),
+			"前提：fx_hit_spark 不应被任何 Projectiles 行引用（否则本用例没有区分度）。");
 
-		ContentTable broken = Mutate(objects, "pistol_101", "Projectile", "club_401");
+		ContentTable broken = Mutate(objects, "rifle_202", "Projectile", "fx_hit_spark");
 
 		ContentException ex = Assert.ThrowsExactly<ContentException>(
 			() => ContentBinder.BuildFrom(tags, broken, weapons, projectiles, packs, packages: null));
 
 		// 报错必须说清"物件存在、但没有子弹契约"，而不是笼统的"引用不存在"。
-		Assert.IsTrue(ex.Message.Contains("club_401", StringComparison.Ordinal),
+		Assert.IsTrue(ex.Message.Contains("fx_hit_spark", StringComparison.Ordinal),
 			"报错应点名那个没有契约的物件，实际：" + ex.Message);
 		Assert.IsTrue(ex.Message.Contains("Projectiles", StringComparison.Ordinal),
 			"报错应点名 Projectiles 表（缺少契约的来源），实际：" + ex.Message);

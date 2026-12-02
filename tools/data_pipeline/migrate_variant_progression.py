@@ -57,14 +57,25 @@ FIRST_HERO_SKILL_IDS = {
 }
 
 # T160：现有变体的 VariantAssembly.Weapon → StartingEquipment 迁移映射。
-# 运行期玩家武器只认 StartingEquipment；这里把旧数据补成装备行（equip_*）。
-# 出现映射表以外的武器 id 必须 FATAL —— 静默跳过等于让它空手，用户看不出来。
-WEAPON_TO_EQUIPMENT = {
-    "pistol_basic": "equip_pistol_basic",
-    "cannon_heavy": "equip_cannon_heavy",
-    "smg_light": "equip_smg_light",
-    "ricochet_lucky": "equip_ricochet_lucky",
-    "orb_elemental": "equip_orb_elemental",
+# T171 砍到最小原型后，旧变体（pistol_basic / cannon_heavy / smg_light / ricochet_lucky /
+# orb_elemental）连同它们的 equip_* 行已删除，映射表随之清空。
+# 出现映射表以外的武器 id 仍 FATAL —— 静默跳过等于让它空手，用户看不出来。
+WEAPON_TO_EQUIPMENT: "dict[str, str]" = {}
+
+# T171：最小原型保留的 DisplayKey。l10n 不是生成器维护的表（gen_l10n_xlsx.py 只在首次
+# 生成时用过），所以裁剪放在本迁移脚本里做：只留这些 key + 全部 `tag.*`
+# （Tags 表 62 条标签未删，校验器要求每个 TagId 都有中文名）。
+L10N_KEEP_KEYS = {
+    "char.first_hero",
+    "equip.ak47",
+    "affix.belief",
+    "affix.belief_ii",
+    "relic.belief",
+    "levelup.belief_ii",
+    "item.rifle_202",
+    "proj.bullet_102",
+    "fx.muzzle_small",
+    "fx.hit_spark",
 }
 
 # 槽位 → 段号（零基）。用于自检 SkillId 有没有写错段。
@@ -366,6 +377,37 @@ def _ensure_l10n(key: str, zh: str, note: str) -> str:
     return "added"
 
 
+def _trim_l10n() -> str:
+    """把 l10n 裁到最小集：``L10N_KEEP_KEYS`` + 全部 ``tag.*``；返回 removed/no-op 说明。
+
+    幂等：只删不补，重跑第二次 zero diff。列按表头名取，不假设固定列序。
+    """
+    if not L10N.is_file():
+        return "skipped（找不到 l10n.xlsx）"
+    wb = load_workbook(L10N)
+    if "L10n" not in wb.sheetnames:
+        return "skipped（l10n.xlsx 里没有 L10n Sheet）"
+    ws = wb["L10n"]
+    index = _header_index(ws)
+    if "Key" not in index:
+        return "skipped（L10n 缺少 Key 列）"
+    key_col = index["Key"]
+    removed = 0
+    # 从下往上删，避免行号位移。
+    for row in range(_last_data_row(ws), DATA_START - 1, -1):
+        key = _s(ws.cell(row=row, column=key_col).value)
+        if not key:
+            continue
+        if key in L10N_KEEP_KEYS or key.startswith("tag."):
+            continue
+        ws.delete_rows(row)
+        removed += 1
+    if not removed:
+        return "no-op"
+    _save(wb, L10N)
+    return f"removed {removed} 行"
+
+
 def main() -> int:
     if not CHARS.is_file():
         raise SystemExit(f"FATAL: 找不到 {CHARS}")
@@ -391,6 +433,10 @@ def main() -> int:
     sp = wb["StatPacks"]
     for source_pid, new_pid in (("test_hero_base", "first_hero_base"),
                                 ("test_hero_growth", "first_hero_growth")):
+        if not _rows_where(sp, "PackId", source_pid):
+            # T171：test_hero_* 已从最小集删除，此时不再克隆（first_hero_* 由生成器直接产出）。
+            report.append(f"StatPacks.{new_pid}: skipped（源包 {source_pid} 不存在）")
+            continue
         added = _clone_statpack(sp, source_pid, new_pid)
         if added:
             changed = True
@@ -416,10 +462,12 @@ def main() -> int:
     if existing is None:
         source = _find_row(ct, "Id", "test_hero")
         if source is None:
-            raise SystemExit("FATAL: Characters 里找不到 test_hero，无法克隆")
-        _clone_row(ct, source, char_targets)
-        changed = True
-        report.append("Characters.first_hero: added")
+            # T171：克隆源已删；first_hero 由 gen_characters_xlsx.py 直接产出。
+            report.append("Characters.first_hero: skipped（缺源 test_hero）")
+        else:
+            _clone_row(ct, source, char_targets)
+            changed = True
+            report.append("Characters.first_hero: added")
     else:
         fields = _ensure_overrides(ct, existing, char_targets)
         if fields:
@@ -443,10 +491,12 @@ def main() -> int:
     if existing is None:
         source = _find_row(va, "Id", "test_hero")
         if source is None:
-            raise SystemExit("FATAL: VariantAssembly 里找不到 test_hero，无法克隆")
-        _clone_row(va, source, variant_targets)
-        changed = True
-        report.append("VariantAssembly.first_hero: added")
+            # T171：克隆源已删；first_hero 由 gen_characters_xlsx.py 直接产出。
+            report.append("VariantAssembly.first_hero: skipped（缺源 test_hero）")
+        else:
+            _clone_row(va, source, variant_targets)
+            changed = True
+            report.append("VariantAssembly.first_hero: added")
     else:
         fields = _ensure_overrides(va, existing, variant_targets)
         if fields:
@@ -472,15 +522,17 @@ def main() -> int:
     if existing is None:
         source = _find_row(wt, "Id", "pistol_legacy")
         if source is None:
-            raise SystemExit("FATAL: Weapons 里找不到 pistol_legacy，无法克隆")
-        new_id = _max_int(wt, "WeaponId") + 1
-        _clone_row(wt, source, {
-            "Id": "ak47",
-            "WeaponId": new_id,
-            "CombatWeaponId": "rifle_202",
-        })
-        changed = True
-        report.append(f"Weapons.ak47: added（WeaponId={new_id}）")
+            # T171：pistol_legacy 已删；ak47 由 gen_characters_xlsx.py 直接产出。
+            report.append("Weapons.ak47: skipped（缺源 pistol_legacy）")
+        else:
+            new_id = _max_int(wt, "WeaponId") + 1
+            _clone_row(wt, source, {
+                "Id": "ak47",
+                "WeaponId": new_id,
+                "CombatWeaponId": "rifle_202",
+            })
+            changed = True
+            report.append(f"Weapons.ak47: added（WeaponId={new_id}）")
     else:
         fields = _ensure_overrides(wt, existing, {"CombatWeaponId": "rifle_202"})
         if fields:
@@ -496,25 +548,27 @@ def main() -> int:
     ak47_row = _find_row(wt, "Id", "ak47")
     ak47_shot = _as_float(_cell_of(wt, ak47_row, "ShotCooldown")) if ak47_row else None
     if ak47_shot is None:
-        raise SystemExit("FATAL: Weapons 里找不到 ak47 的 ShotCooldown，无法克隆 first_hero_kit")
-    _assert_skill_ids_free(sl, "first_hero_kit")
-    slot_targets = {slot: {"SkillId": skill_id}
-                    for slot, skill_id in FIRST_HERO_SKILL_IDS.items()}
-    slot_targets["PrimaryAttack"].update({
-        # 表头要求「射击技能 CooldownSeconds == 武器行 ShotCooldown」，克隆/校正时一并改写。
-        "WeaponId": "ak47",
-        "ProjectileId": "proj_pistol_basic",
-        "CooldownSeconds": ak47_shot,
-    })
-    added, updated = _clone_skillload(sl, "test_hero_kit", "first_hero_kit", slot_targets)
-    if added:
-        changed = True
-        report.append(f"SkillLoads.first_hero_kit: added {added} 行")
-    for slot, fields in updated:
-        changed = True
-        report.append(f"SkillLoads.first_hero_kit[{slot}]: updated {fields}")
-    if not added and not updated:
-        report.append("SkillLoads.first_hero_kit: no-op")
+        # T171：ak47 行由生成器直接产出；缺行时不再 FATAL，只宣告跳过。
+        report.append("SkillLoads.first_hero_kit: skipped（ak47 不存在，无法对齐 ShotCooldown）")
+    else:
+        _assert_skill_ids_free(sl, "first_hero_kit")
+        slot_targets = {slot: {"SkillId": skill_id}
+                        for slot, skill_id in FIRST_HERO_SKILL_IDS.items()}
+        slot_targets["PrimaryAttack"].update({
+            # 表头要求「射击技能 CooldownSeconds == 武器行 ShotCooldown」，克隆/校正时一并改写。
+            "WeaponId": "ak47",
+            "ProjectileId": "proj_pistol_basic",
+            "CooldownSeconds": ak47_shot,
+        })
+        added, updated = _clone_skillload(sl, "test_hero_kit", "first_hero_kit", slot_targets)
+        if added:
+            changed = True
+            report.append(f"SkillLoads.first_hero_kit: added {added} 行")
+        for slot, fields in updated:
+            changed = True
+            report.append(f"SkillLoads.first_hero_kit[{slot}]: updated {fields}")
+        if not added and not updated:
+            report.append("SkillLoads.first_hero_kit: no-op")
 
     report.append("ak47: 数值暂借 pistol_legacy，combat 契约 rifle_202")
 
@@ -525,6 +579,12 @@ def main() -> int:
     l10n_result = _ensure_l10n("char.first_hero", "初代勇者", "初代勇者（正式主角）")
     report.append(f"l10n.char.first_hero: {l10n_result}")
     if l10n_result == "added":
+        changed = True
+
+    # ── 7.1 l10n 裁剪：最小原型只留用到的 key + 全部 tag.* ──
+    trim_result = _trim_l10n()
+    report.append(f"l10n.trim: {trim_result}")
+    if not trim_result.startswith(("no-op", "skipped")):
         changed = True
 
     for line in report:

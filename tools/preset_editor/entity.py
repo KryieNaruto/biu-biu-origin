@@ -746,6 +746,14 @@ def _check_field(workbook, field):
 
 def affix_selftest(workbook, entities):
     """词条区自检；0 = 通过，失败打印中文原因并返回 1。不写盘。"""
+    # 最小原型（T171）没有事件词条链接：AffixLinks 为空时本自检跳过。
+    try:
+        links = workbook.sheet("progression", "AffixLinks")
+    except Exception:
+        links = None
+    if links is None or not links.rows:
+        print("affix=skipped（无事件词条链接）")
+        return 0
     sections = []
     try:
         for key in ("weapons", "projectiles"):
@@ -818,11 +826,11 @@ def entity_selftest():
         return 1
 
     expectations = (
-        ("characters", 5, ">="),
-        ("weapons", 13, "=="),  # T150 新增 ak47
-        ("projectiles", 7, "=="),
-        ("monsters", 5, ">="),
-        ("skills", 10, ">="),
+        ("characters", 1, ">="),
+        ("weapons", 1, "=="),
+        ("projectiles", 1, "=="),
+        ("monsters", 0, ">="),
+        ("skills", 1, ">="),
     )
     for key, expected, op in expectations:
         count = len(entities[key]["list"])

@@ -95,8 +95,8 @@ namespace BiuBiuOrigin.Tests.Characters
 			var box = new HeroSandbox();
 			Entity hero = box.SpawnHero(variantId, Vector3.Zero);
 
-			// 冷却/消耗取自真数据表（test_hero_kit 的 Dash 行：1.2s / 8 法力）。
-			SkillLoadout kit = box.Content.Loadouts.Find("test_hero_kit")!;
+			// 冷却/消耗取自真数据表（first_hero_kit 的 Dash 行：1.2s / 8 法力）。
+			SkillLoadout kit = box.Content.Loadouts.Find("first_hero_kit")!;
 			ISkill dashRow = kit.Get(SkillSlot.Dash)!;
 			var skill = new DashSkill(dashRow.Id, dashRow.CooldownSeconds, dashRow.ManaCost);
 
@@ -111,45 +111,32 @@ namespace BiuBiuOrigin.Tests.Characters
 		// ───────────────────────── ① 数据与工厂 ─────────────────────────
 
 		[TestMethod]
-		public void DataRow_TestHeroKit_DashSlotIsKindDash()
+		public void DataRow_FirstHeroKit_DashSlotIsKindDash()
 		{
 			// 数据行必须真的指向 dash 种类：否则工厂会造出 NullSkill，按 Shift 永远没反应。
 			// 直接从内置内容集读那一行（与 characters.xlsx 逐字段锁死，见 CharacterXlsxParityTests）。
 			var content = new CharacterContentSet().BuildBuiltinV1();
-			Assert.IsTrue(content.SkillRows.TryGetValue(1001, out CharacterSkillSpec row), "必须存在 id=1001 的冲刺技能行");
+			Assert.IsTrue(content.SkillRows.TryGetValue(1002, out CharacterSkillSpec row), "必须存在 id=1002 的冲刺技能行");
 
-			Assert.AreEqual(CharacterSkillSpec.KindDash, row.Kind, "1001 号技能行的 Kind 必须是 dash");
+			Assert.AreEqual(CharacterSkillSpec.KindDash, row.Kind, "1002 号技能行的 Kind 必须是 dash");
 			Assert.AreEqual(1, row.Slot, "冲刺必须占 1 号槽（SkillSlot.Dash）");
 			Assert.IsTrue(row.CooldownSeconds > 0f, "冲刺必须有正冷却（否则可以无限连冲）");
 		}
 
 		[TestMethod]
-		public void AllFourVariants_HaveUsableDashStats()
+		public void FirstHero_HasUsableDashStats()
 		{
-			// 四个变体都配了冲刺数值，且各不一样 —— 这就是"拼接变体"的可见证据：
-			// 同一个 DashSkill 类、同一份技能行，换数值包就换手感。
-			var variants = new[]
-			{
-				CharacterContentSet.HeroDefaultVariantId,
-				"test_hero_tank", "test_hero_agile", "test_hero_lucky",
-			};
+			// T171 最小原型：只剩 first_hero 一个变体。它必须配好冲刺数值，
+			// 否则同一个 DashSkill 类按 Shift 会没反应。
+			using var box = new HeroSandbox();
+			Entity hero = box.SpawnHero(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
+			IReadOnlyStatView stats = box.Views[hero];
 
-			var durations = new HashSet<float>();
-			foreach (string variant in variants)
-			{
-				using var box = new HeroSandbox();
-				Entity hero = box.SpawnHero(variant, Vector3.Zero);
-				IReadOnlyStatView stats = box.Views[hero];
+			float mul = stats.Get(StatId.DashSpeedMul);
+			float duration = stats.Get(StatId.DashDuration);
 
-				float mul = stats.Get(StatId.DashSpeedMul);
-				float duration = stats.Get(StatId.DashDuration);
-
-				Assert.IsTrue(mul > 0f, $"变体 '{variant}' 缺少 DashSpeedMul（冲刺会退化成不加速）");
-				Assert.IsTrue(duration > 0f, $"变体 '{variant}' 缺少 DashDuration（预检会直接失败，按 Shift 没反应）");
-				durations.Add(duration);
-			}
-
-			Assert.IsTrue(durations.Count > 1, "四个变体的冲刺时长应当不同（否则变体手感没有区分度）");
+			Assert.IsTrue(mul > 0f, "first_hero 缺少 DashSpeedMul（冲刺会退化成不加速）");
+			Assert.IsTrue(duration > 0f, "first_hero 缺少 DashDuration（预检会直接失败，按 Shift 没反应）");
 		}
 
 		[TestMethod]
@@ -211,23 +198,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			}
 		}
 
-		[TestMethod]
-		public void TwoVariants_DashDifferently_FromOneSharedSkillInstance()
-		{
-			// 规则7 的直接证据：**同一个技能实例**装在不同数值包上，冲刺距离不同。0 行数据重复。
-			using var box = new HeroSandbox();
-			Entity fast = box.SpawnHero("test_hero_agile", Vector3.Zero);
-			Entity slow = box.SpawnHero("test_hero_tank", new Vector3(50f, 0f, 0f));
-
-			IReadOnlyStatView agileStats = box.Views[fast];
-			IReadOnlyStatView tankStats = box.Views[slow];
-
-			float agileDashDist = agileStats.Get(StatId.MoveSpeed) * agileStats.Get(StatId.DashSpeedMul) * agileStats.Get(StatId.DashDuration);
-			float tankDashDist = tankStats.Get(StatId.MoveSpeed) * tankStats.Get(StatId.DashSpeedMul) * tankStats.Get(StatId.DashDuration);
-
-			Assert.IsTrue(agileDashDist > tankDashDist,
-				$"敏捷型冲刺距离 {agileDashDist:F2}m 应当明显大于重甲型 {tankDashDist:F2}m");
-		}
+		// T171 最小原型：只剩一个变体，「两个变体冲刺距离不同」不再成立，该用例已移除。
 
 		// ───────────────────────── ③ 位移与结束 ─────────────────────────
 

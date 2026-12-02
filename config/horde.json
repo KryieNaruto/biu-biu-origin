@@ -11,11 +11,5 @@
     "maxSpawnAttempts": 24,
     "powerVariance": 0.08
   },
-  "monsters": [
-    { "characterId": "goblin_grunt",  "weight": 50 },
-    { "characterId": "goblin_archer", "weight": 20 },
-    { "characterId": "slime_401",     "weight": 15 },
-    { "characterId": "slime_403",     "weight": 10 },
-    { "characterId": "ogre_brute",    "weight": 5 }
-  ]
+  "monsters": []
 }

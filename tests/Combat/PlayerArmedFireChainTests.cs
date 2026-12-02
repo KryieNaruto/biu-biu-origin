@@ -112,13 +112,6 @@ public sealed class PlayerArmedFireChainTests
 		return (bool)method.Invoke(world, new object[] { entity })!;
 	}
 
-	/// <summary>角色的受击半径（靶子"打得到"的前提：子弹必须落进它的判定球）。</summary>
-	private static float BodyRadius(CharacterContentSet content, string definitionId)
-	{
-		ActorDefinition definition = content.Definitions.Get(content.Definitions.SlotOf(definitionId))!;
-		return MathF.Max(definition.HitRadius, definition.HitHeight * 0.5f);
-	}
-
 	// ─────────────────────────────────────────────────────────────
 	// ③ 装配出来的"持枪角色"必须真的是「角色 ∪ 开火 ∪ 枪口」
 	// ─────────────────────────────────────────────────────────────
@@ -182,55 +175,6 @@ public sealed class PlayerArmedFireChainTests
 			"散布必须等于武器行的 SpreadDegrees");
 		Assert.IsTrue(muzzle.RotationOffset.LengthSquared() > 0f,
 			"枪口朝向偏移不得是零四元数（default 会把枪口旋转塌成零，表现是子弹朝错方向出生）");
-	}
-
-	/// <summary>
-	/// <b>快速武器连打 Boss：每一发都要真正结算。</b>
-	/// <para>
-	/// pistol_101 的 FireInterval 约 0.12s；Boss（ogre_brute）过去有 0.3s 受击无敌帧，
-	/// 每 3 发只结算 1 发，表现为「子弹穿过去」。2026-12-02 起敌人无敌帧归零：
-	/// 10 发至少 9 发必须落地；玩家自己的 0.6s 无敌帧仍保留。
-	/// </para>
-	/// </summary>
-	[TestMethod]
-	public void RapidPistol_EveryShotSettles_OnBoss()
-	{
-		using var rig = new Rig();
-		Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
-		Entity boss = rig.SpawnActor("ogre_brute", new Vector3(0f, 0f, 12f));
-
-		// 探针夹具：Boss 站桩、不还手、不被击退，测的是命中门控而不是 AI/击退。
-		if (rig.World.TryGet(boss, out ActorIdentity identity))
-		{
-			identity.Control = ControlScheme.Script;
-			rig.World.Set(boss, identity);
-		}
-		if (rig.World.TryGet(boss, out Velocity velocity))
-		{
-			velocity.Linear = Vector3.Zero;
-			rig.World.Set(boss, velocity);
-		}
-		Assert.IsTrue(rig.World.TryGet(boss, out IncomingDamage bossIncoming), "Boss 必须有受击状态");
-		bossIncoming.KnockbackResistance = 1f;
-		bossIncoming.InvulnerableRemaining = 0f;
-		rig.World.Set(boss, bossIncoming);
-		Assert.AreEqual(0f, bossIncoming.InvulnerableDuration, 1e-6f,
-			"敌人受击无敌帧必须为 0（每发都结算）");
-		Assert.IsGreaterThan(0f, rig.World.Get<IncomingDamage>(hero).InvulnerableDuration,
-			"玩家自己的受击无敌帧必须保留");
-
-		rig.Aim(hero, Vector3.UnitZ);
-		int hitsBefore = rig.Detection.TotalHits;
-		for (int shot = 0; shot < 10; shot++)
-		{
-			Assert.IsTrue(rig.PullTrigger(hero).Success, "第 " + (shot + 1) + " 发必须能开火");
-			rig.Run(10); // 10 帧 = 0.166s；旧 0.3s 无敌帧会吞掉中间的连发
-		}
-		rig.Run(60); // 让最后几发飞完
-
-		int hits = rig.Detection.TotalHits - hitsBefore;
-		Assert.IsGreaterThanOrEqualTo(9, hits,
-			"pistol 连打 Boss：10 发至少 9 发必须真正结算（旧无敌帧下大约只有 4 发）");
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -349,71 +293,6 @@ public sealed class PlayerArmedFireChainTests
 		Assert.AreEqual(Capability.ProjectileMotion, slot.ContractKind, "ContractKind 必须标明这是子弹契约");
 		Assert.IsNotNull(rig.Contracts.Index.GetProjectile(slot.ContractSlot),
 			"槽位必须能在索引里取到契约");
-	}
-
-	/// <summary>
-	/// <b>「换一行数据换个武器、代码 0 行改动」</b>。
-	/// <para>
-	/// <b>实验设计（这是本用例的全部价值所在）</b>：两个角色定义是**同一份代码**装配出来的
-	/// （同一个 <see cref="Rig"/>、同一个 <c>ActorAssemblySystem</c>、同一个 <c>FireProjectileSkill</c> 类），
-	/// 唯一差别是它们各自那一行数据（变体行 → 技能行 → 武器行）指向不同的武器。
-	/// 断言：两边射出的子弹各自等于<b>自己那一行</b>的读数，且<b>彼此不同</b>。
-	/// </para>
-	/// <para>
-	/// <b>第一版用例为什么是假证据</b>：它用 <c>[DataRow]</c> 断言"数据行里写的必须是 smg_basic"，
-	/// 而真内容集里 <c>test_hero</c> 的左键本来就指向 pistol_basic。那条断言只是在复述数据 ——
-	/// 既没换行、也没证明运行期会跟着变（它当场红了，正好说明它不合格）。
-	/// 现在改为**比对两个数据行各自的运行期读数**。
-	/// </para>
-	/// <para>
-	/// <b>为什么不去运行时改数据行</b>：数据层的技能行仓库是只读的私有字典
-	/// （<c>RegisterSkillRow</c> / <c>_actorWeapons</c> 均不对外），为了测试在它上面开一个
-	/// "改行"的口子，等于给生产契约加一条只为测试存在的入口。而「两行数据 → 两种行为」
-	/// 本来就是同一个命题，用真表里现成的两行验证更干净。
-	/// </para>
-	/// </summary>
-	[TestMethod]
-	[DataRow(CharacterContentSet.HeroDefaultVariantId, "test_hero_agile")]
-	public void TwoDataRows_TwoBehaviours_ThroughIdenticalCode(string heroA, string heroB)
-	{
-		using var rig = new Rig();
-
-		WeaponReading readingA = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, heroA);
-		WeaponReading readingB = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, heroB);
-
-		// 前提：两行数据确实不同（否则这个实验什么也没证明）。
-		Assert.AreNotEqual(readingA.Damage, readingB.Damage,
-			$"换行实验的前提：'{heroA}' 与 '{heroB}' 的武器伤害必须不同");
-
-		// 两边都走**同一个**装配器、**同一个**开火技能类，各自由自己的数据行决定行为。
-		Entity a = rig.SpawnActor(heroA, Vector3.Zero);
-		rig.Aim(a, Vector3.UnitZ);
-		Assert.IsTrue(rig.PullTrigger(a).Success, $"'{heroA}' 必须能开火");
-		Entity bulletA = FirstBullet(rig);
-
-		Entity b = rig.SpawnActor(heroB, new Vector3(0f, 0f, 60f));
-		rig.Aim(b, Vector3.UnitZ);
-		Assert.IsTrue(rig.PullTrigger(b).Success, $"'{heroB}' 必须能开火");
-
-		// 第二发子弹：跳过第一发（它还在飞）。
-		List<Entity> all = rig.Projectiles();
-		Assert.AreEqual(2, all.Count, "两个角色各开一枪，场上必须有两颗子弹");
-		Entity bulletB = all[1];
-
-		Assert.AreEqual(readingA.Damage, rig.World.Get<DamageProfile>(bulletA).Amount, 1e-4f,
-			$"'{heroA}' 的子弹伤害必须等于它自己那一行");
-		Assert.AreEqual(readingB.Damage, rig.World.Get<DamageProfile>(bulletB).Amount, 1e-4f,
-			$"'{heroB}' 的子弹伤害必须等于它自己那一行（代码未改，行为必须跟着数据走）");
-		Assert.AreEqual(readingB.Speed, rig.World.Get<ProjectileMotion>(bulletB).BaseSpeed, 1e-4f,
-			$"'{heroB}' 的弹速必须来自它自己那一行");
-	}
-
-	/// <summary>取世界里的第一颗子弹（按 <see cref="DamageProfile"/> 存在性识别）。</summary>
-	private static Entity FirstBullet(Rig rig)
-	{
-		List<Entity> bullets = rig.Projectiles();
-		Assert.IsGreaterThan(0, bullets.Count, "开火必须产出至少一颗子弹");
-		return bullets[0];
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -567,98 +446,4 @@ public sealed class PlayerArmedFireChainTests
 	/// <summary>稳态 warm-up 的帧数上限（性能参数，不是玩法数值）：超过它还没稳态就直接测量，由断言暴露问题。</summary>
 	private const int WarmupFrames = 64; // arch-ok: warm-up 帧数上限（性能参数），不是玩法数值
 
-	// ─────────────────────────────────────────────────────────────
-	// ⑤ 扩展预算：新增一把能射击的武器 / 一个能射击的怪物，各改几个文件
-	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>
-	/// <b>规则7 的机器化判据</b>：一套"能射击的角色构型"需要的数据，全部落在**一张表的行**里；
-	/// 代码侧一个文件都不用改。
-	/// <para>
-	/// 做法：拿真内容集里两把不同的枪，检查「决定它们行为差异的每一个量」都只出现在数据行上：
-	/// 伤害、弹速、射程、判定半径、穿透、冷却 —— 六项，全在 <see cref="CharacterWeaponSpec"/> +
-	/// 它指向的 combat 契约里。用例断言"这两行给出不同的读数"，即证明差异确实由数据承载。
-	/// </para>
-	/// <para>
-	/// <b>为什么这条比"数文件个数"更有意义</b>：「改几个文件 ≤ 2」是一个主观计数，
-	/// 而"两行数据产生两种运行期行为、代码完全相同"是可机器验证的等价命题。
-	/// </para>
-	/// </summary>
-	[TestMethod]
-	public void NewShootingWeapon_IsPureData_TwoRowsGiveTwoBehaviours()
-	{
-		using var rig = new Rig();
-
-		// 真表里两把左键武器：口径完全不同（单发手枪 vs 连发冲锋枪）。
-		WeaponReading pistol = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, CharacterContentSet.HeroDefaultVariantId);
-		WeaponReading smg = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, "test_hero_agile");
-
-		Assert.AreNotEqual(pistol.Damage, smg.Damage, "两把枪的伤害必须不同（否则无法证明差异由数据承载）");
-		Assert.AreNotEqual(pistol.ShotCooldown, smg.ShotCooldown, "两把枪的射击间隔必须不同");
-
-		// 两把枪走的是**同一个**技能类：这不是断言出来的，而是"注册路径只有一条"的必然结果。
-		// 这里钉住它，是为了防止将来有人给某把枪开一个特例分支。
-		Assert.IsInstanceOfType<FireProjectileSkill>(
-			rig.Registry.Find(rig.Content.Definitions.Get(
-				rig.Content.Definitions.SlotOf("test_hero_agile"))!.SkillLoadoutId)!.Get(SkillSlot.PrimaryAttack),
-			"敏捷变体的左键也必须是同一个 FireProjectileSkill 类（不得为某把枪开特例分支）");
 	}
-
-	/// <summary>
-	/// <b>新增一个能射击的怪物 = 改数据，不改代码。</b>
-	/// <para>
-	/// 用例选取真内容集里的 <c>goblin_archer</c>，把它整条数据链逐环打出来并断言：
-	/// 角色定义 → 技能包 → 武器行 → combat 契约（子弹）。这条链的每一环都是**一行数据**，
-	/// 代码侧没有为它写过任何特例分支 —— 这也是它和人物走同一条装配路径的原因。
-	/// </para>
-	/// <para>
-	/// <b>扩展预算（规则7 的「改几个文件 ≤ 2」）</b>：新增一个能射击的怪物，
-	/// 改的是 <c>combat.xlsx</c>（武器行 / 子弹行）与 <c>characters.xlsx</c>（角色行 / 技能行）两处数据表，
-	/// C# 文件 <b>0</b> 个。下面的断言把这条链钉在用例里：任一环被改成需要写代码，用例就会红。
-	/// </para>
-	/// </summary>
-	[TestMethod]
-	public void NewShootingMonster_UsesTheSameAssemblyAndCapabilityBits()
-	{
-		using var rig = new Rig();
-		const string monsterId = "goblin_archer";
-
-		Entity monster = rig.SpawnActor(monsterId, Vector3.Zero);
-		Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, new Vector3(0f, 0f, 20f));
-
-		// 同一个能力组合 ⇒ 同一套组件形状：逐类型比对两边的存在性。
-		var assembler = new CapabilityAssembler(rig.World);
-		ReadOnlySpan<ComponentType> armed = assembler.ComponentTypesOf(
-			Capability.Actor | Capability.Firers | Capability.MuzzleLaunch);
-
-		for (int i = 0; i < armed.Length; i++)
-		{
-			ComponentType type = armed[i];
-			Assert.AreEqual(HasType(rig.World, hero, type), HasType(rig.World, monster, type),
-				"怪物与人物在组件 " + type.Name + " 上不一致："
-				+ "两者都声明了 Actor | Firers | MuzzleLaunch，组件集合必须完全相同（规则5 §3.4-B）");
-		}
-
-		// ── 扩展预算：把「怪物 → 技能包 → 武器行 → combat 契约」这条链逐环断言出来 ──
-		ActorDefinition? def = rig.Content.Definitions.Find(monsterId);
-		Assert.IsNotNull(def, "怪物 '" + monsterId + "' 必须在角色定义表里（这是它的第 1 行数据）");
-		Assert.IsFalse(string.IsNullOrEmpty(def!.SkillLoadoutId),
-			"怪物必须有技能包（第 2 行数据）；空技能包 = 永远不开火，而它不会报任何错");
-
-		CharacterWeaponSpec? weapon = rig.Content.WeaponOfActor(monsterId);
-		Assert.IsNotNull(weapon,
-			"怪物必须能解析出自己的武器行（第 3 行数据）——「怪物持枪」的全部差异都在这一行里");
-		Assert.IsFalse(string.IsNullOrEmpty(weapon!.CombatWeaponId),
-			"武器行必须外键指向 combat.xlsx 的真武器（第 4 行数据）；为空 = 没有真数值来源");
-
-		// 怪物也必须真的能扣扳机、真的产出子弹。
-		rig.Aim(monster, Vector3.UnitZ);
-		WeaponReading reading = CombatChainReadings.ReadWeapon(rig.Content, rig.Contracts, monsterId);
-		Assert.IsTrue(rig.PullTrigger(monster).Success, "怪物扣扳机必须成功（它是「能射击的怪物」）");
-
-		List<Entity> bullets = rig.Projectiles();
-		Assert.AreEqual(1, bullets.Count, "怪物一次开火必须产出一颗子弹");
-		Assert.AreEqual(reading.Damage, rig.World.Get<DamageProfile>(bullets[0]).Amount, 1e-4f,
-			"怪物的子弹伤害必须来自它自己的武器行");
-	}
-}

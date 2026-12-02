@@ -36,13 +36,13 @@ namespace Game.Host;
 /// </para>
 /// <para>
 /// 命令行：<c>--seed=N</c>（默认 1）、<c>--shot=绝对路径</c>（存一张 PNG 后退出）、
-/// <c>--variant=&lt;变体 id&gt;</c>（默认 <c>test_hero</c>）。交互：R 换一张（seed+1）、Esc 退出。
+/// <c>--variant=&lt;变体 id&gt;</c>（默认 <c>first_hero</c>）。交互：R 换一张（seed+1）、Esc 退出。
 /// </para>
 /// </summary>
 public sealed partial class DungeonGameScene : Node3D
 {
-	/// <summary>默认变体 id（<c>data/generated</c> 里的装配行）。</summary>
-	private const string DefaultVariantId = "test_hero";
+	/// <summary>默认变体 id（<c>data/generated</c> 里的装配行；T171 最小原型只剩 <c>first_hero</c>）。</summary>
+	private const string DefaultVariantId = "first_hero";
 
 	/// <summary>地牢生成参数（JSON 唯一真源，启动时装载一次）。</summary>
 	private DungeonGenerationRules _generationRules = null!;

@@ -28,7 +28,7 @@ namespace BiuBiuOrigin.Tests.Content
 		/// 折叠只吃被动词条，<c>DamageMul=1.0</c> + <c>affix_belief(0.2)</c> = 1.2。
 		/// </summary>
 		[TestMethod]
-		public void UnifiedTable_ModifyStatFolds_BehaviorTriggers()
+		public void UnifiedTable_ModifyStatFolds_IntoPassiveTable()
 		{
 			ProgressionContentTable progression = ProgressionContentTable.Build();
 
@@ -37,12 +37,7 @@ namespace BiuBiuOrigin.Tests.Content
 			Assert.AreEqual(StatId.DamageMul, belief.StatId);
 			Assert.AreEqual(0.2f, belief.Value, Tolerance);
 
-			Assert.IsFalse(progression.TryGetAffix("affix_expire_spawn_slime", out _),
-				"行为词条不得进入被动折叠表");
-
 			CombatContentTable combat = CombatContentTable.Build();
-			Assert.IsGreaterThanOrEqualTo(0, combat.Index.AffixSlotOf("affix_expire_spawn_slime"),
-				"行为词条必须进入触发索引");
 			Assert.IsLessThan(0, combat.Index.AffixSlotOf("affix_belief"),
 				"ModifyStat 词条不应进入行为索引");
 
@@ -73,7 +68,7 @@ namespace BiuBiuOrigin.Tests.Content
 			ContentTable links = CombatContentTable.Table(
 				"AffixLinks",
 				new[] { "OwnerKind", "OwnerId", "Slot", "AffixId", "Note" },
-				new[] { new[] { "Projectile", "proj_bullet_501", "0", "affix_belief", "故意挂错" } });
+				new[] { new[] { "Projectile", "proj_bullet_102", "0", "affix_belief", "故意挂错" } });
 
 			ContentException error = Assert.ThrowsExactly<ContentException>(() =>
 				ContentBinder.BuildFrom(tags, objects, weapons, projectiles,

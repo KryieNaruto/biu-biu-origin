@@ -30,7 +30,7 @@ internal sealed class StubWeaponContracts : IWeaponContractSource
 	/// <summary>
 	/// 带「characters 武器行 → combat 武器行」关联表的实现 —— 与宿主 <c>CharacterSession</c> 用的是同一条路径。
 	/// <para>
-	/// 两张武器表零重叠，所以端到端用例必须走这条两级查找，否则 <c>pistol_basic</c> 永远查不到。
+	/// 两张武器表零重叠，所以端到端用例必须走这条两级查找，否则 <c>ak47</c> 永远查不到它对应的 <c>rifle_202</c>。
 	/// </para>
 	/// </summary>
 	public static StubWeaponContracts WithRealContentAndCharacterLinks(

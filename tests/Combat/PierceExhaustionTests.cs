@@ -20,8 +20,8 @@ namespace BiuBiuOrigin.Tests.Combat;
 /// <b>钉住的两件事</b>：
 /// </para>
 /// <list type="number">
-/// <item>穿透次数是**有限资源**：<c>proj_arrow_202</c> 的 <c>Pierce=3</c> 意味着最多命中 3 个目标；
-/// 第 4 个必须打不到（旧 <c>Spent</c> 就是这件事）；</item>
+/// <item>穿透次数是**有限资源**：<c>proj_bullet_102</c> 的 <c>Pierce=2</c> 意味着最多命中 2 个目标；
+/// 第 3 个必须打不到（旧 <c>Spent</c> 就是这件事）；</item>
 /// <item><c>PierceLeft</c> 每命中一次**精确减 1**，且 <see cref="ProjectileMotion.Infinite"/>
 /// 的哨兵值不等于任何有限穿透数（红线 15：不许用 0 兼做"无限"与"用完了"）。</item>
 /// </list>
@@ -173,14 +173,14 @@ public sealed class PierceExhaustionTests
 	}
 
 	// ─────────────────────────────────────────────────────────────
-	// ① 核心：Pierce=3 ⇒ 恰好命中 3 次，第 4 个目标打不到
+	// ① 核心：Pierce=2 ⇒ 恰好命中 2 次，第 3 个目标打不到
 	// ─────────────────────────────────────────────────────────────
 
 	[TestMethod]
-	public void Pierce_ExhaustsAfterExactlyThreeHits()
+	public void Pierce_ExhaustsAfterExactlyConfiguredHits()
 	{
-		// proj_arrow_202 的真实取值为 Pierce=3（combat.xlsx），这里显式用它。
-		const int pierce = 3;
+		// proj_bullet_102 的真实取值为 Pierce=2（combat.xlsx），这里显式用它。
+		const int pierce = 2;
 		using var world = new World();
 		var buffer = new HitBuffer();
 		var pipeline = new SystemPipeline(world);
@@ -204,7 +204,7 @@ public sealed class PierceExhaustionTests
 		int hits = RunAndCountHits(world, pipeline, buffer, targets, bullet, frames: 120);
 
 		Assert.AreEqual(pierce, hits,
-			"Pierce=3 的子弹必须**恰好**命中 3 次后停止穿透（打穿全部 5 个 = 穿透没有生效；"
+			"Pierce=2 的子弹必须**恰好**命中 2 次后停止穿透（打穿全部 5 个 = 穿透没有生效；"
 			+ "只中 1 个 = 一命中就停。两者都说明穿透计数没被当作有限资源）");
 
 		// 第 4、第 5 个靶子必须毫发无伤 —— 这是旧 Spent「打中了就不再穿过去」的等价保障。

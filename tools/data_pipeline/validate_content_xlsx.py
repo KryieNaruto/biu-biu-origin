@@ -2654,8 +2654,6 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
         ("本地化 key：当前由编辑器/表校验使用，运行期尚未接线（不是漏填）", "图鉴/UI 接 DisplayKey 时移除"),
     ("progression.xlsx", "Affixes", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
-    ("progression.xlsx", "AffixLinks", "Note"):
-        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
 
     # ── VariantAssembly.AssemblyId：值恒等于 Assemblies 表唯一那行 `hero` ──
     # `CharacterContentSet` 直接用 `HeroAssemblyId` 常量建装配，从不读这一列。

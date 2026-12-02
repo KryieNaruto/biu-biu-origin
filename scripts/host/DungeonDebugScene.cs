@@ -79,7 +79,7 @@ public sealed partial class DungeonDebugScene : Node3D
 	/// <summary>命令行参数：生成测试人物。</summary>
 	public const string HeroArgName = "--hero";
 
-	/// <summary>命令行参数前缀：指定变体，如 <c>--hero-variant=test_hero_tank</c>。</summary>
+	/// <summary>命令行参数前缀：指定变体，如 <c>--hero-variant=first_hero</c>（T171 最小原型只剩它）。</summary>
 	public const string HeroVariantArgPrefix = "--hero-variant=";
 
 	/// <summary>表现参数（相机 / 外观 / 准星 / HUD），可在 Inspector 用 .tres 覆盖。</summary>

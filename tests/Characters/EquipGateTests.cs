@@ -35,11 +35,6 @@ namespace BiuBiuOrigin.Tests.Characters
 	[TestClass]
 	public sealed class EquipGateTests
 	{
-		private static readonly string[] HeroVariantIds =
-		{
-			"test_hero", "test_hero_tank", "test_hero_agile", "test_hero_lucky", "test_hero_elemental",
-		};
-
 		/// <summary>不依赖 progression 生成物的内容集（装配层门控用）。</summary>
 		private static CharacterContentSet NewContent() => new CharacterContentSet().BuildBuiltinV1();
 
@@ -165,46 +160,7 @@ namespace BiuBiuOrigin.Tests.Characters
 				"StartingEquipment 为空的玩家必须是空手（StartingWeaponOf 返回 null）。");
 		}
 
-		// ─────────────── ③ 现有 5 个变体仍能在出生装备下开火 ───────────────
-
-		[TestMethod]
-		public void ExistingFiveVariants_StillResolveStartingWeapon()
-		{
-			CharacterContentSet content = NewContentWithProgression();
-			for (int i = 0; i < HeroVariantIds.Length; i++)
-			{
-				string id = HeroVariantIds[i];
-				CharacterWeaponSpec? weapon = content.StartingWeaponOf(content.Assemblies.Get(id).DefinitionSlot);
-				Assert.IsNotNull(weapon, $"变体 '{id}' 的 StartingEquipment 必须解析出武器行。");
-				Assert.AreEqual(content.Assemblies.Get(id).Variant.WeaponRowId, weapon!.Id,
-					$"变体 '{id}' 的出生装备必须指向同一把武器（VariantAssembly.Weapon 只作迁移期列）。");
-			}
-		}
-
-		[TestMethod]
-		public void ExistingFiveVariants_SpawnWithWeaponCapability()
-		{
-			// 装配层：把 StartingWeaponOf 的结果当作 WeaponOverride 投进生成请求 —— 这正是
-			// CharacterSession.RequestSpawn 做的事（宿主层，本工程不编译）。5 个变体都必须拿到枪。
-			CharacterContentSet content = NewContentWithProgression();
-			for (int i = 0; i < HeroVariantIds.Length; i++)
-			{
-				string id = HeroVariantIds[i];
-				int slot = content.Assemblies.Get(id).DefinitionSlot;
-				CharacterWeaponSpec? weapon = content.StartingWeaponOf(slot);
-				Assert.IsNotNull(weapon, $"变体 '{id}' 必须先解析出出生武器。");
-
-				var world = new World();
-				ActorAssemblySystem assembly = Spawn(content, world, slot, StatsOf(weapon!), weaponSource: null);
-				Assert.AreEqual(1, assembly.Assembled, $"变体 '{id}' 应当装配出实体。");
-
-				Entity entity = assembly.LastAssembled[0];
-				Assert.IsTrue(world.TryGet(entity, out WeaponState _),
-					$"变体 '{id}' 带着出生装备出生时必须具备武器能力（WeaponState）。");
-			}
-		}
-
-		// ─────────────── ④ 空手玩家 / 怪物回归 ───────────────
+		// ─────────────── ③ 空手玩家 ───────────────
 
 		[TestMethod]
 		public void BareHandsPlayer_WeaponSourceReturnsNull_SoNoWeaponCapability()
@@ -241,24 +197,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.AreEqual("ak47", weapon!.Id, "WeaponOfActor 的玩家分支必须返回 StartingWeaponId 对应的武器。");
 		}
 
-		[TestMethod]
-		public void Monster_StillGetsWeaponFromWeaponSource()
-		{
-			// 回归：怪物/精英仍走天生武器来源（SkillLoads.WeaponId），T160 不得波及它们。
-			CharacterContentSet content = NewContent();
-			int slot = content.Definitions.SlotOf("goblin_archer");
-			Assert.IsTrue(slot >= 0, "goblin_archer 必须有定义槽位。");
-
-			var world = new World();
-			ActorAssemblySystem assembly = Spawn(
-				content, world, slot, weaponOverride: null, weaponSource: new AlwaysHasWeapon());
-
-			Assert.AreEqual(1, assembly.Assembled, "怪物应当装配出实体。");
-			Entity entity = assembly.LastAssembled[0];
-			Assert.IsTrue(world.TryGet(entity, out WeaponState _),
-				"怪物必须继续从天生的 IWeaponStatsSource 拿到武器（装备门控只作用于玩家）。");
-		}
-
 		// ───────────────────────── 工具 ─────────────────────────
 
 		/// <summary>Base 折叠 + 出生词条（人物+装备）后的 DamageMul（测试口径，与 CONTENT_LAYERS §4 一致）。</summary>
@@ -288,20 +226,20 @@ namespace BiuBiuOrigin.Tests.Characters
 		{
 			content.Definitions.Register(new ActorDefinition(id, string.Concat("actor.", id),
 				ActorKind.Player, TeamId.Player, ControlScheme.PlayerInput,
-				new StatPackageIds("test_hero_base"), "test_hero_kit", 0.45f, 1.8f, visualSlot));
+				new StatPackageIds("first_hero_base"), "first_hero_kit", 0.45f, 1.8f, visualSlot));
 			content.Assemblies.RegisterVariant(CharacterContentSet.HeroAssemblyId, new CharacterVariantSpec(
 				id: id,
 				displayName: id,
 				variantTag: string.Empty,
 				definitionId: id,
-				basePackageId: "test_hero_base",
+				basePackageId: "first_hero_base",
 				growthPackageId: string.Empty,
 				equipmentPackageId: string.Empty,
-				loadoutId: "test_hero_kit",
+				loadoutId: "first_hero_kit",
 				weaponRowId: string.Empty,
-				visualPackId: "hero_default",
-				cameraPackId: "topdown_standard",
-				inputPackId: "kbm_standard",
+				visualPackId: "lit_test_hero",
+				cameraPackId: "follow_std",
+				inputPackId: "pad_std",
 				modules: null,
 				startingEquipmentId: startingEquipmentId,
 				startingWeaponId: startingWeaponId,
@@ -352,16 +290,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			PelletsPerShot = weapon.PelletsPerShot,
 			WeaponId = weapon.WeaponId,
 		};
-
-		/// <summary>"所有定义都有天生武器"的桩：只用来证明怪物仍走这条回退。</summary>
-		private sealed class AlwaysHasWeapon : IWeaponStatsSource
-		{
-			public bool TryResolve(int definitionSlot, out WeaponStats stats)
-			{
-				stats = default;
-				return true;
-			}
-		}
 
 		/// <summary>
 		/// 与宿主 <c>ContentWeaponStatsSource</c> 同口径的武器源：定义 → <c>WeaponOfActor</c> → 快照。

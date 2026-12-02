@@ -15,7 +15,7 @@ public readonly struct MonsterDebugInfo
 {
 	/// <summary>构造一条怪物调试快照。</summary>
 	/// <param name="entity">怪物实体句柄（HUD 用它做去重/清理）。</param>
-	/// <param name="name">定义 id（如 <c>goblin_grunt</c>）。</param>
+	/// <param name="name">定义 id（内容表里的怪物行；T171 最小原型暂无怪物）。</param>
 	/// <param name="hp">当前血量。</param>
 	/// <param name="maxHp">最大血量。</param>
 	/// <param name="position">世界坐标（米）。</param>

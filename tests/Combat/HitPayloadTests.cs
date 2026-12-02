@@ -31,14 +31,7 @@ public sealed class HitPayloadTests
 	/// </summary>
 	private static readonly string[] CandidateDefinitions =
 	{
-		"test_hero",
-		"test_hero_agile",
-		"test_hero_tank",
-		"test_hero_lucky",
-		"goblin_archer",
-		"goblin",
-		"ogre",
-		"chosen",
+		"first_hero",
 	};
 
 	/// <summary>

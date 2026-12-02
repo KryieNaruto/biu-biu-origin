@@ -542,15 +542,15 @@ def selftest():
         catalog = DisplayCatalog(workbook)
 
         meta = catalog.row_meta("characters", "StatPacks")
-        pack = meta.get("player_base")
+        pack = meta.get("first_hero_base")
         if not pack:
-            print("[display selftest] StatPacks 缺少 player_base")
+            print("[display selftest] StatPacks 缺少 first_hero_base")
             return 1
         if "数值包" not in pack.get("label", ""):
-            print("[display selftest] player_base label 不含「数值包」：%s" % pack.get("label"))
+            print("[display selftest] first_hero_base label 不含「数值包」：%s" % pack.get("label"))
             return 1
         if len(pack.get("details") or []) < 5:
-            print("[display selftest] player_base details 少于 5 条：%d"
+            print("[display selftest] first_hero_base details 少于 5 条：%d"
                   % len(pack.get("details") or []))
             return 1
         if catalog.stat_label("Hp") != "生命":
@@ -565,8 +565,8 @@ def selftest():
             print("[display selftest] enum_meta(StatId).Hp.label != 生命")
             return 1
         options = catalog.option_meta("characters", "Characters", "BasePackage")
-        if not options.get("player_base", {}).get("label"):
-            print("[display selftest] Characters.BasePackage 候选缺少 player_base 的 label")
+        if not options.get("first_hero_base", {}).get("label"):
+            print("[display selftest] Characters.BasePackage 候选缺少 first_hero_base 的 label")
             return 1
     except Exception as exc:
         print("[display selftest] 异常：%s" % exc)

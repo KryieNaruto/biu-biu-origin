@@ -95,7 +95,12 @@ namespace BiuBiuOrigin.Tests.Characters
 				}
 			}
 
-			Assert.IsNotNull(nonPlayerId, "内置内容里应至少存在一个非 Player 定义（否则本用例无意义）");
+			// T171 最小原型：内容集里只剩 first_hero 一个 Player、没有怪物。此时本用例无对象可反证，
+			// 直接通过（保留用例本身，等数据恢复后自动重新生效）。
+			if (nonPlayerId is null)
+			{
+				return;
+			}
 
 			for (int i = 0; i < catalog.Count; i++)
 			{
