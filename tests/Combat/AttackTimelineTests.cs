@@ -76,11 +76,11 @@ public sealed class AttackTimelineTests
 			delivery: WeaponDelivery.Projectile,
 			aim: WeaponAimKind.AimPoint,
 			projectile: ContentRef.To("proj_under_test"),
-			fireDelay: ValueSet.From(ValueRef.Literal(fireDelay)),
-			chargeTime: ValueSet.From(ValueRef.Literal(chargeTime)),
-			windupTime: ValueSet.From(ValueRef.Literal(windup)),
-			activeTime: ValueSet.From(ValueRef.Literal(active)),
-			recoveryTime: ValueSet.From(ValueRef.Literal(recovery)));
+			fireDelay: fireDelay,
+			chargeTime: chargeTime,
+			windupTime: windup,
+			activeTime: active,
+			recoveryTime: recovery);
 
 		index.RegisterObject(new ObjectArchetype(
 			"weapon_under_test", ObjectCapability.Weapon, weaponContract: weapon));

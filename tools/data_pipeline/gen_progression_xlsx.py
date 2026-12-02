@@ -78,7 +78,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     "Equipments": [
         ("Id", "string", "装备id", "小写下划线，全局唯一"),
         ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
-        ("WeaponId", "string", "武器id", "指向 combat.xlsx/Weapons.Id；必须是真实存在的武器行"),
+        ("WeaponId", "string", "武器id", "指向 characters.xlsx/Weapons.Id；必须是真实存在的武器行"),
         ("Affixes", "string", "词条列表", "逗号分隔的 AffixId；每个都必须存在于 Affixes"),
         ("Note", "string", "备注", "人读说明"),
     ],
@@ -161,10 +161,11 @@ def main(out: "Path | None" = None) -> int:
         "Equipments",
         COLUMNS["Equipments"],
         [
-            # ★ 2026-12-02：combat.xlsx/Weapons 里**没有 ak47**，本任务也不新增武器。
-            #   按外键可闭合原则，WeaponId 指向已有的突击步枪 rifle_202，并在 Note 里写清原委。
-            ["equip_ak47", "equip.ak47", "rifle_202", "affix_belief",
-             "AK47：发射普通子弹，词条·信念（combat.xlsx 尚无 ak47，WeaponId 暂指向 rifle_202）"],
+            # ★ T150：武器真源改向 characters.xlsx/Weapons —— ak47 行由
+            #   tools/data_pipeline/migrate_variant_progression.py 幂等补入（数值暂借
+            #   pistol_legacy，combat 契约仍走 rifle_202）。
+            ["equip_ak47", "equip.ak47", "ak47", "affix_belief",
+             "AK47：发射普通子弹（combat 契约 rifle_202），词条·信念"],
         ],
     )
 

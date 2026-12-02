@@ -24,6 +24,9 @@ v4 变更（相对 v3）：
     运行期表现为「外观按不存在的抛射物查表」。拆开后抛射物表将来独立不必再动技能行形状。
     硬约束：同一行 WeaponId != ProjectileId（值故意不同），数据校验会打中文警告。
 """
+
+# v7 起 VariantAssembly 的 Affixes/StartingEquipment 由 migrate_variant_progression.py 维护；
+# 本脚本仅用于首次建表，重跑会覆盖编辑器改动。
 from __future__ import annotations
 
 import sys

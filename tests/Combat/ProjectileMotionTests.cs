@@ -58,12 +58,12 @@ public sealed class ProjectileMotionKindTests
 			motion: motion,
 			hitPolicy: ProjectileHitPolicy.Single,
 			onExpire: ProjectileDeath.None,
-			speed: ValueSet.From(ValueRef.Literal(speed)),
-			lifetime: ValueSet.From(ValueRef.Literal(lifetime)),
-			damage: ValueSet.From(ValueRef.Literal(1f)),
-			radius: ValueSet.From(ValueRef.Literal(0.1f)),
-			homingTurn: ValueSet.From(ValueRef.Literal(homingTurn)),
-			gravity: ValueSet.From(ValueRef.Literal(gravity)));
+			speed: speed,
+			lifetime: lifetime,
+			damage: 1f,
+			radius: 0.1f,
+			homingTurn: homingTurn,
+			gravity: gravity);
 
 		index.RegisterObject(new ObjectArchetype("proj_under_test", ObjectCapability.Projectile, projectileContract: contract));
 
@@ -90,11 +90,10 @@ public sealed class ProjectileMotionKindTests
 		ProjectileContract contract = rig.Index.GetProjectile(slot)!;
 
 		// 运动学参数全部从契约读，与 ContentSpawner 的装配保持一致（避免测试与产线两套填法）。
-		var ctx = new ValueContext(FakeCombatWorld.Instance, default, Random);
-		float speed = ValueResolver.Resolve(contract.Speed, in ctx);
-		float homingTurn = ValueResolver.Resolve(contract.HomingTurn, in ctx);
-		float gravity = ValueResolver.Resolve(contract.Gravity, in ctx);
-		float lifetime = ValueResolver.Resolve(contract.Lifetime, in ctx);
+		float speed = contract.Speed;
+		float homingTurn = contract.HomingTurn;
+		float gravity = contract.Gravity;
+		float lifetime = contract.Lifetime;
 
 		// ★ 2026-11-11（ARCH §26.5）：子弹不再挂 ProjectileState（已废弃），改为三份各司其职的组件：
 		//   ProjectileMotion（怎么飞）/ Lifespan（活多久）/ ContentSlot（我是表里哪一行）。

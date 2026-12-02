@@ -125,6 +125,11 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id"),
         ("InputPack", "string", "手柄包", "指向 InputPacks.Id"),
         ("ExtraModules", "string", "附加模块", "额外挂的模块"),
+        # T150：局外人物两列（真源是 characters.xlsx；数据由 migrate_variant_progression.py 维护）
+        ("Affixes", "string", "词条列表",
+         "逗号分隔 AffixId；该人物常驻的被动技能/词条"),
+        ("StartingEquipment", "string", "出生装备",
+         "指向 progression.xlsx/Equipments.Id；空 = 空手，不能攻击"),
     ],
     "VisualPacks": VISUAL_PACK_COLUMNS,
     "CameraPacks": [
@@ -404,11 +409,6 @@ RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
     "HomingTurn": (0.0, 3600.0, True, True, " 度/秒"),
 }
 
-WEAPON_RULE_FIELDS = ["FireInterval", "BaseDamage", "ProjectileSpeed", "Range", "SpreadDeg",
-                      "Count", "Pierce", "Bounce", "Knockback", "Recoil", "HitRadius",
-                      "Lifetime", "ChargeTime", "WindupTime", "ActiveTime", "RecoveryTime"]
-PROJECTILE_RULE_FIELDS = ["Speed", "Radius", "Lifetime", "Damage", "Pierce", "Bounce",
-                          "Gravity", "HomingTurn"]
 ID_RE = re.compile(r"^[a-z][a-z0-9_.]{1,47}$")       # 表内业务 Id（Objects/Weapons/… 允许带点）
 TAG_ID_RE = re.compile(r"^tag\.[a-z][a-z0-9_]*$")      # Tags.TagId 必须带 `tag.` 前缀
 PACK_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,47}$")     # 数值包 id（与 characters.xlsx 口径一致）
@@ -646,6 +646,23 @@ def as_float(report: Report, t: Table, row: int, field: str, key: str, v, requir
         return float(s)
     report.cell(t.file, t.name, row, col, key, field, f"期望浮点，实际 {v!r}")
     return None
+
+
+def check_float_range(report: Report, t: Table, row: int, field: str, key: str, value) -> None:
+    """数值列解析成 float 后再查一次 RULE_RANGES 的合理范围（工程口径，不随规则层删除）。"""
+    rng = RULE_RANGES.get(field)
+    if value is None or rng is None:
+        return
+    lo, hi, allow_lo, allow_hi, unit = rng
+    bad = (value < lo or value > hi or (value == lo and not allow_lo)
+           or (value == hi and not allow_hi))
+    if bad:
+        lo_txt = ("[" if allow_lo else "(") + f"{lo:g}"
+        hi_txt = f"{hi:g}" + ("]" if allow_hi else ")")
+        report.cell(t.file, t.name, row, t.col(field), key, field,
+                    f"值 {value:g}{unit} 超出合理范围 {lo_txt}, {hi_txt}")
+    else:
+        report.ok()
 
 
 def as_bool(report: Report, t: Table, row: int, field: str, key: str, v):
@@ -1517,21 +1534,20 @@ def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
 
         as_enum(report, t, row, "Trigger", key, t.cell(cells, "Trigger"), "WeaponTrigger")
         delivery = as_enum(report, t, row, "Delivery", key, t.cell(cells, "Delivery"), "WeaponDelivery")
-        # ★ attack-timeline：近战必须有判定窗口（前摇结束后要有判定窗口产出命中）。
-        #   非浮点字面量（stat:/wstat: 等）与空串不在这里报，交给下面的 check_rule_cell。
-        if delivery == "Melee":
-            try:
-                active_value = float(_s(t.cell(cells, "ActiveTime")))
-            except (TypeError, ValueError):
-                pass
-            else:
-                if active_value <= 0:
-                    report.cell(t.file, t.name, row, t.col("ActiveTime"), key, "ActiveTime",
-                                "Delivery=Melee 时判定窗口必须 > 0（前摇结束后要有判定窗口产出命中）")
+        weapon_floats = {}
+        for f in ("FireInterval", "BaseDamage", "ProjectileSpeed", "Range", "SpreadDeg",
+                  "Count", "Pierce", "Bounce", "Knockback", "Recoil", "HitRadius",
+                  "Lifetime", "ChargeTime", "WindupTime", "ActiveTime", "RecoveryTime"):
+            value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
+            check_float_range(report, t, row, f, key, value)
+            weapon_floats[f] = value
         as_enum(report, t, row, "Aim", key, t.cell(cells, "Aim"), "WeaponAimKind")
 
-        for f in WEAPON_RULE_FIELDS:
-            check_rule_cell(report, t, row, f, key, t.cell(cells, f), tags)
+        # ★ attack-timeline：近战必须有判定窗口（前摇结束后要有判定窗口产出命中）。
+        active_value = weapon_floats.get("ActiveTime")
+        if delivery == "Melee" and active_value is not None and active_value <= 0:
+            report.cell(t.file, t.name, row, t.col("ActiveTime"), key, "ActiveTime",
+                        "Delivery=Melee 时判定窗口必须 > 0（前摇结束后要有判定窗口产出命中）")
 
         pref = as_ref(report, t, row, "ProjectileRef", key, t.cell(cells, "ProjectileRef"), obj_tags,
                       "Objects")
@@ -1603,8 +1619,10 @@ def validate_projectiles(report: Report, t: Table, obj_tags: "dict[str, list[str
                 "ProjectileHitPolicy")
         as_enum(report, t, row, "OnExpire", key, t.cell(cells, "OnExpire"), "ProjectileDeath")
 
-        for f in PROJECTILE_RULE_FIELDS:
-            check_rule_cell(report, t, row, f, key, t.cell(cells, f), tags)
+        for f in ("Speed", "Radius", "Lifetime", "Damage", "Pierce", "Bounce",
+                  "Gravity", "HomingTurn"):
+            value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
+            check_float_range(report, t, row, f, key, value)
 
         for f in ("OnHitProjectile", "OnHitActor", "OnExpireProjectile", "OnExpireActor"):
             as_ref(report, t, row, f, key, t.cell(cells, f), obj_tags, "Objects")
@@ -2878,6 +2896,13 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
     ("progression.xlsx", "AffixLinks", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
 
+    # ── combat.xlsx/Weapons.Recoil：读取方在 T152 被删除 ──
+    # `WeaponContract.Recoil` 全仓零读取（只有 ContentBinder 写入），T152 按「零读取方死字段」删除。
+    # 列本身保留到数据清理任务一起删，避免本轮同时改生成器行宽（16 列 × 8 行）。
+    ("combat.xlsx", "Weapons", "Recoil"):
+        ("运行期字段 `WeaponContract.Recoil` 已在 T152 删除；本列当前无读取方",
+         "T153 收口规则层后删除该列（生成器 COLUMNS + 数据行同步）"),
+
     # ── combat.xlsx 的配方/链式两列：`ContentBinder` 里只有**声明**，没有调用点 ──
     # 实测：`ParseRecipeList` 与 `RecipeOf` 在全仓 **0 个调用方**（含 `RecipeOf` 自己也没人调）。
     # 也就是说这一列的解析函数写好了、但整条链没接上 —— 属于真正的「读了但没用」。
@@ -2893,6 +2918,14 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
         ("运行期用 `CharacterContentSet.HeroAssemblyId` 常量直接建装配，从不读这一列；"
          "表里这一列恒为 `hero`，尚无第二个装配",
          "待「多装配 / 角色-装配分离」任务"),
+
+    # ── T150 局外人物两列：数据先落地，运行期门控由 T151 接 ──
+    ("characters.xlsx", "VariantAssembly", "Affixes"):
+        ("T150 只补数据层；`CharacterVariantSpec` 尚未读取该列",
+         "T151「初代勇者运行期门控」（词条折叠 + 出生装备）"),
+    ("characters.xlsx", "VariantAssembly", "StartingEquipment"):
+        ("T150 只补数据层；`CharacterVariantSpec` 尚未读取该列",
+         "T151「初代勇者运行期门控」（词条折叠 + 出生装备）"),
 
     # ── InputPacks 的 3 列：`CharacterInputPack` 根本没有对应字段 ──
     # 镜像里 `CharacterInputPack` 存的是 5 个 action 名（MoveAction/AimAxisAction/…），
@@ -3893,6 +3926,7 @@ def validate_progression(report: Report, affix_t: Table, affixlink_t: Table,
                          relic_t: Table, levelup_t: Table, equip_t: Table,
                          tag_ids: "set[str]", object_ids: "set[str]",
                          weapon_ids: "set[str] | dict[str, object]",
+                         character_weapon_ids: "set[str] | dict[str, object] | None",
                          projectile_ids: "set[str]") -> None:
     """progression.xlsx：一张统一词条表 + AffixLinks + 三个组装表。
 
@@ -3903,6 +3937,9 @@ def validate_progression(report: Report, affix_t: Table, affixlink_t: Table,
         StatId 必须为空；Spawn* 的 Target 必须闭合到 Objects；Value 用规则值；
         CooldownSeconds>=0、MaxTriggers>=-1。
     Relics/LevelUps/Equipments 与 AffixLinks 只能引用 ModifyStat 词条。
+
+    外键口径：`AffixLinks.OwnerKind=Weapon` 的 OwnerId 是 **combat 契约武器**（Projectiles/Weapons 同源），
+    而 `Equipments.WeaponId` 自 T150 起指向 **characters.xlsx/Weapons.Id**（武器真源在人物表）。
     """
     affix_kind: "dict[str, str]" = {}
     for row, cells in affix_t.rows:
@@ -4112,8 +4149,8 @@ def validate_progression(report: Report, affix_t: Table, affixlink_t: Table,
                          t.cell(cells, "Weight"), required=True)
             if t is equip_t:
                 as_ref(report, t, row, "WeaponId", key,
-                       t.cell(cells, "WeaponId"), weapon_ids,
-                       "combat.xlsx/Weapons.Id", required=True)
+                       t.cell(cells, "WeaponId"), character_weapon_ids,
+                       "characters.xlsx/Weapons.Id", required=True)
 
 
 def main(argv: "list[str]") -> int:
@@ -4216,8 +4253,12 @@ def main(argv: "list[str]") -> int:
     weapon_ids = validate_weapons(report, w_t, obj_tag_map, tags, effect_ids)
     projectile_ids = validate_projectiles(report, p_t, obj_tag_map, tags)
     # ★ T153：一张统一词条表（ModifyStat 被动折叠 + 行为动作），并校验两个消费者各自的引用侧。
+    # ★ T150：Equipments.WeaponId 的外键指向 characters.xlsx/Weapons.Id（武器真源在人物表）；
+    #   AffixLinks 的 Weapon 宿主仍是 combat 契约武器，继续用上面刚建好的 weapon_ids。
+    character_weapon_ids = chars_w_t.by_id if chars_w_t is not None else None
     validate_progression(report, affix_t, al_t, relic_t, levelup_t, equip_t,
-                         set(tags), set(obj_tag_map), weapon_ids, projectile_ids)
+                         set(tags), set(obj_tag_map), weapon_ids, character_weapon_ids,
+                         projectile_ids)
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
     combat_packs: "dict[str, dict[str, set[str]]]" = {}

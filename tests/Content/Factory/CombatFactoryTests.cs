@@ -57,10 +57,10 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				motion: ProjectileMotionKind.Straight,
 				hitPolicy: ProjectileHitPolicy.Single,
 				onExpire: ProjectileDeath.None,
-				speed: ValueSet.From(ValueRef.Literal(20f)),
-				lifetime: ValueSet.From(ValueRef.Literal(1f)),
-				damage: ValueSet.From(ValueRef.Literal(5f)),
-				radius: ValueSet.From(ValueRef.Literal(0.1f)));
+				speed: 20f,
+				lifetime: 1f,
+				damage: 5f,
+				radius: 0.1f);
 
 			var pistolWeapon = new WeaponContract(
 				id: 101,
@@ -70,8 +70,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				delivery: WeaponDelivery.Projectile,
 				aim: WeaponAimKind.AimPoint,
 				projectile: ContentRef.To("bullet_pistol"),
-				fireDelay: ValueSet.From(ValueRef.Literal(0.2f)),
-				count: ValueSet.From(ValueRef.Literal(1f)));
+				fireDelay: 0.2f);
 
 			// 子弹物件必须先注册：契约里引用的子弹得在表里。
 			var bulletArchetype = new ObjectArchetype(
@@ -106,10 +105,10 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 					defId: "bullet_shard",
 					objectDefId: ContentHash.Fnv1a32("bullet_shard"),
 					onExpire: ProjectileDeath.None,
-					speed: ValueSet.From(ValueRef.Literal(10f)),
-					lifetime: ValueSet.From(ValueRef.Literal(0.5f)),
-					damage: ValueSet.From(ValueRef.Literal(2f)),
-					radius: ValueSet.From(ValueRef.Literal(0.1f)));
+					speed: 10f,
+					lifetime: 0.5f,
+					damage: 2f,
+					radius: 0.1f);
 				index.RegisterObject(new ObjectArchetype("bullet_shard", ObjectCapability.Projectile, projectileContract: shard));
 
 				var bomb = new ProjectileContract(
@@ -119,10 +118,10 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 					onExpire: ProjectileDeath.SpawnProjectile,
 					maxChainDepth: 3,
 					onExpireProjectile: ContentRef.To("bullet_shard"),
-					speed: ValueSet.From(ValueRef.Literal(8f)),
-					lifetime: ValueSet.From(ValueRef.Literal(0.3f)),
-					damage: ValueSet.From(ValueRef.Literal(9f)),
-					radius: ValueSet.From(ValueRef.Literal(0.3f)));
+					speed: 8f,
+					lifetime: 0.3f,
+					damage: 9f,
+					radius: 0.3f);
 				index.RegisterObject(new ObjectArchetype("bullet_bomb", ObjectCapability.Projectile, projectileContract: bomb));
 			}
 
@@ -491,8 +490,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				defId: "weapon_summon",
 				objectDefId: 0,
 				delivery: WeaponDelivery.SpawnActor,
-				actor: ContentRef.To("monster_grunt"),
-				count: ValueSet.From(ValueRef.Literal(1f)));
+				actor: ContentRef.To("monster_grunt"));
 			index.RegisterWeapon(summonWeapon);
 			int summonSlot = index.WeaponSlotOf("weapon_summon");
 
@@ -625,7 +623,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				new ProjectileMotion
 				{
 					Mode = contract.Motion,
-					BaseSpeed = contract.Speed.IsEmpty ? 0f : 1f,
+					BaseSpeed = contract.Speed > 0f ? 1f : 0f,
 					LaunchDirection = NVector3.UnitX,
 				},
 				new Velocity { Linear = velocity, Angular = NVector3.Zero },

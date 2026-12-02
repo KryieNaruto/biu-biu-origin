@@ -41,7 +41,7 @@ public sealed class FireSkillReadsContractTests
 		Assert.AreNotEqual(ContentIndex.NoneSlot, slot, $"真表里必须存在武器行 {weaponId}");
 
 		WeaponContract contract = table.Index.GetWeapon(slot)!;
-		int pierce = (int)contract.Pierce[0].A;
+		int pierce = (int)contract.Pierce;
 
 		Assert.AreEqual(expectedPierce, pierce,
 			$"{weaponId} 的 Pierce 必须从 combat.xlsx 读到 {expectedPierce}。"
@@ -63,7 +63,7 @@ public sealed class FireSkillReadsContractTests
 		Assert.AreNotEqual(ContentIndex.NoneSlot, slot, $"真表里必须存在武器行 {weaponId}");
 
 		WeaponContract contract = table.Index.GetWeapon(slot)!;
-		Assert.AreEqual(0, (int)contract.Pierce[0].A,
+		Assert.AreEqual(0, (int)contract.Pierce,
 			$"{weaponId} 在表里没配穿透，读出来必须是 0（0 = 命中即消耗，不是无限）");
 	}
 
@@ -82,7 +82,7 @@ public sealed class FireSkillReadsContractTests
 		Assert.AreNotEqual(ContentIndex.NoneSlot, slot, "真表里必须存在 pistol_101");
 
 		WeaponContract contract = table.Index.GetWeapon(slot)!;
-		float hitRadius = contract.HitRadius[0].A;
+		float hitRadius = contract.HitRadius;
 
 		Assert.IsGreaterThan(0f, hitRadius,
 			"子弹判定半径必须 > 0：修复前若射手没有 Hurtbox，这里会静默拿到 0（永远打不中）");

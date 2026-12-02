@@ -65,9 +65,10 @@
 
 1. **同一行只能属于一类**：`ModifyStat` 与行为动作互斥，靠 `ActionKind + Trigger` 的组合判定。
 2. **`ModifyStat` 的 `Value` 永远是增量**，不是覆盖值。`DamageMul` 的基底是 1.0；`Value=0.2` 即 +20%。
-3. **只有 `ModifyStat` 词条能进四个系统**（局外人物 / 遗物 / 升级 / 装备）。行为词条由 `AffixLinks` 挂到子弹/武器宿主，不能出现在 `Relics/LevelUps/Equipments.Affixes` 里。
-4. **`ModifyStat` 的 `AffixId` 与 `StatId` 分离**：同一属性可以有许多词条（`belief` +0.2、`belief_ii` +0.5），它们叠加。
-5. 行为动作的四个枚举成员都必须有执行分支；新增成员必须同时补 `AffixActionExecutor`（否则装配期抛异常，规则5 §3.4-D）。
+3. **词条只有一张表**（`progression.xlsx / Affixes`）：`ModifyStat + Passive` 与行为动作（`SpawnActor/SpawnProjectile/Heal/Knockback`，`OnHit/OnExpire`）是同一张表的另一类 `ActionKind`，由 `AffixLinks` 挂到宿主；**禁止另建第二张词条表**（用户 2026-12-02 裁定）。扩展列追加在这张表上，已有列保持语义不变。
+4. **只有 `ModifyStat` 词条能进四个系统**（局外人物 / 遗物 / 升级 / 装备）。行为词条不能出现在 `Relics/LevelUps/Equipments.Affixes` 里。
+5. **`ModifyStat` 的 `AffixId` 与 `StatId` 分离**：同一属性可以有许多词条（`belief` +0.2、`belief_ii` +0.5），它们叠加。
+6. 行为动作的四个枚举成员都必须有执行分支；新增成员必须同时补 `AffixActionExecutor`（否则装配期抛异常，规则5 §3.4-D）。
 
 **示例**
 

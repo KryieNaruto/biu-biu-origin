@@ -1,7 +1,8 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v131  最后更新: 2026-12-02（**统一词条模型（T153）**：`progression.xlsx/Affixes` 成为唯一词条表，`ActionKind` 区分 `ModifyStat+Passive`（被动属性增量 → `ProgressionContentTable` + `AffixFold`）与 `SpawnActor/SpawnProjectile/Heal/Knockback+OnHit/OnExpire`（行为动作 → `ContentBinder` + `AffixTriggerSystem`）；`AffixLinks` 一并迁入。`combat.xlsx` 删除两张旧表；校验器统一建表期规则（两类交叉引用均报中文错误）；build 0/0、test 831/831、校验 9951 项、守卫 errors=0）
+> 状态: v131  最后更新: 2026-12-02（**统一词条模型（T153）**：`progression.xlsx/Affixes` 成为唯一词条表，`ActionKind` 区分 `ModifyStat+Passive`（被动属性增量 → `ProgressionContentTable` + `AffixFold`）与 `SpawnActor/SpawnProjectile/Heal/Knockback+OnHit/OnExpire`（行为动作 → `ContentBinder` + `AffixTriggerSystem`）；`AffixLinks` 一并迁入。`combat.xlsx` 删除两张旧表；校验器统一建表期规则（两类交叉引用均报中文错误）。同时并入 main 的 T152「契约 float」（Weapon/Projectile 构造函数与绑定改 `ParseFloatCell`，affix 槽位保留）；build 0/0、test 833/833、校验 10706 项、守卫 errors=0）
 > 上一版: v130  最后更新: 2026-12-02（**T130 词条内核**：`combat.xlsx` 新增 `Affixes`/`AffixLinks`，一行 = 触发事件 + 条件标签 + 动作 + 参数；首批 OnHit/OnExpire × SpawnActor/SpawnProjectile/Heal/Knockback。运行期由 `ProjectileExpireBuffer` + `AffixTriggerSystem` + `AffixActionExecutor` 单一路径执行；legacy `OnExpire*` 列在绑定期编译成词条。`Capability.Bullet` 补 `HitVolume`。实测 811 测试、校验器 9880 项、build 0/0、守卫 errors=0）
+> 状态: v129  最后更新: 2026-12-02（**群潮流程（T123–T127）**：`config/horde.json` 三条时间曲线（`spawnRatePerSecond` / `maxAlive` / `powerMul`）驱动玩家房间屏外环带生成；`StatScale` 把难度倍率接到 HP/伤害/移速；群潮出生只算数据、进屏补 `View`；2D `HordeSim2D.tscn --horde-probe` 600s 实测 alive=0/34/63/90/99、power=1.00/1.30/1.76/2.24/2.40 全 `ok=True`；build 0/0、test 810/810、守卫 errors=0）
 > 上一版: v128  最后更新: 2026-12-02（**规则值扁平化第 1/3 步（T147）**：`gen_combat_xlsx.py` 把 Weapons/Projectiles 的 29 处规则值表达式全部改成字面量（wstat→括号默认值、rand→首值、flags→0），列类型保持 `规则值`；重新生成 `combat.xlsx`。行为等价的依据：生产 `ForgeValueWorld.TryWeaponStat` 恒 false、`Flags` 恒 0、无随机源时 `rand` 返回首值。12/12 抽查逐项一致；build 0/0、test 819/819、校验 9860 项、守卫 errors=0）
 > 上一版: v127  最后更新: 2026-12-02（**武器/子弹 预设→模型→场景全链路（T139–T141）**：① 5 个投射物外观包接真实模型（Coin / Gold Ingots / Arrow / Bomb / Mineral，Blender 22/22），投射物归一化改为**几何居中 + 箭矢绕 X +90° 指向 +Z**（人物/武器仍底面贴地）；② `FireProjectileSkill` 的外观槽位由武器契约 `ProjectileRef → Objects 槽位` 解析为 `ProjectileBase(4096)+槽位`，`CharacterSession.RegisterProjectileStyles` 用同一算法注册，解析不到才回退占位箭头 4095；③ 新增 `GreyboxArena --weapon-chain-probe` 实测 `weaponModels=5 projectileModels=11 damage=5 modelPath=res://assets/models/proj_bullet_small.glb ok=True`；build 0/0、test **814/814**、守卫 errors=0。**探针抓到真 bug**：`ProjectileContract.ObjectDefId` 是 Objects 槽位号不是哈希（与 `EffectContract` 相反），注册改用 `DefId` 解析；遗留语义不一致登记为 T151）
 > 上一版: v126  最后更新: 2026-12-02（**词条运行期折叠 + DamageMul 接线（T145）**：新增 `AffixEntry` / `AffixStatView` / `AffixFold`（`Final = Base + Σ词条增量`，空词条返回原视图）；`StatSnapshotTable` 增加 per-entity 词条容器与 `GrantAffixes`，授予时从原始数值包重 Compose 再叠加，技能侧经 `ViewOfActorId` 立即读到新值；`FireProjectileSkill` / `MeleeArcSystem` 显式乘 `StatId.DamageMul`（默认 1.0，此前该属性零读取方）。A/B 实测：删掉乘法行，集成用例期望 12 实际 10 当场变红；build 0/0、test **819/819**、守卫 errors=0）
@@ -382,6 +383,7 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 
 | 违规 | 例子 | 守卫 | 正确做法 |
 |---|---|---|---|
+| 2026-12-02 | v129 | **群潮流程：三条时间曲线 + 离屏环带生成 + 数值成长 + 2D 模拟（T123–T127）** | 用户要「吸血鬼幸存者类」的持续群潮：① 新 `config/horde.json`（`spawnRatePerSecond` / `maxAlive` / `powerMul` 三条关键帧曲线 + 屏外/进屏半径 + 怪物权重池），纯 C# `HordeRules`/`PiecewiseCurve` 严格解析与插值；② `HordeSpawnSystem` 在玩家所在房间的可走格、距玩家 ≥ 屏外半径处按预算生成，`maxAlive` 封顶时清零预算，同种子同序列；③ `HordeChaseSystem` 解决「AI 视距 3.5~14m 而出生点 28m 外」导致的站桩；④ 新 `StatScale` 组件（Capability.Health）把难度倍率接到装配期 HP、开火/近战伤害、MoveAim 移速；⑤ 群潮出生移除 `View` 保留 `ViewAppearance`，`HordeViewGateSystem` 进屏补回；⑥ `HordeSim2D.tscn` 绿点玩家/红点怪（大小与红度随 power）+ `--horde-probe` 600s 固定步长探针。实测 `[HordeProbe]` t=0/180/360/540/600 → alive=0/34/63/90/99、power=1.00/1.30/1.76/2.24/2.40，全 `ok=True`；build 0/0、test 810/810、守卫 errors=0。详见 §61 | `config/horde.json`、`scripts/core/Horde/**`、`scripts/spawn/Horde/**`、`scripts/actor/StatScale.cs`、`scripts/actor/ActorAssemblySystem.cs`、`scripts/actor/MoveAimSystem.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/combat/MeleeArcSystem.cs`、`scripts/combat/Factory/CapabilitySets.cs`、`scripts/combat/Factory/CapabilityAssembler.cs`、`scripts/host/debug/DungeonMap2DView.cs`、`scripts/host/debug/HordeSim2DScene.cs`、`scenes/debug/HordeSim2D.tscn`、`tests/Horde/**`、`docs/architecture/ECS.md`、`docs/tasks/BOARD.md`、`docs/tasks/ARCHIVE.md`、`docs/architecture/ARCHITECTURE.md` |
 | UI 依赖逻辑层 | `scripts/ui/hud.cs` 里 `using Game.Combat` | **GS004**（warning） | UI 只吃 `Core` 里定义的只读视图接口 / `Data` 的 DTO |
 | UI 直连 native | `scripts/ui/hud.gd` 里 `Native.xxx` | **GS004** | 通过 UI 自己的适配层拿已算好的结果 |
 | Core 反向依赖 | `Game.Core` 里 `using Game.Data` | 人工评审 | 把共享类型下沉进 Core |
@@ -2802,7 +2804,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
-| 2026-12-02 | v131 | **统一词条模型：一张 progression.Affixes + 两种 ActionKind（T153）** | 用户裁定「统一成一个词条模型」：T130 的事件词条与 T143–T147 的属性词条本是同一概念，却并存两套表/两条契约。① `progression.xlsx/Affixes` 扩为 12 列统一表：`ActionKind=ModifyStat + Trigger=Passive` 走 `ProgressionContentTable` + `AffixFold`；`SpawnActor/SpawnProjectile/Heal/Knockback + OnHit/OnExpire` 走 `ContentBinder` + `AffixTriggerSystem`，同一行只能属于一类。② `AffixLinks` 迁入 progression.xlsx；`combat.xlsx` 删除两张旧表（生成器同步）。③ 装配期分流：`ContentBinder.BindAffix` 跳过 `ModifyStat`、`BindAffixLink` 指向它即抛中文异常；`ProgressionContentTable` 反向跳过行为词条、`Relics/LevelUps/Equipments` 引用行为词条即抛。④ 校验器统一：两类字段闭合 + 两类交叉引用拒绝 + `Affixes`/`AffixLinks` 进死列扫描；progression schema 1→2。⑤ 编辑器词条页展示统一表（combat 侧旧表来源移除）。**验证**：新增 `UnifiedTable_ModifyStatFolds_BehaviorTriggers` 与 `AffixLinkToModifyStat_ThrowsChinese`；A/B 实测两条交叉引用均被校验器拒绝（中文错误）；build 0/0、test 831/831、校验 9951 项、守卫 errors=0。详见 §62 |
+| 2026-12-02 | v131 | **统一词条模型：一张 progression.Affixes + 两种 ActionKind（T153）** | 用户裁定「统一成一个词条模型」：T130 的事件词条与 T143–T147 的属性词条本是同一概念，却并存两套表/两条契约。① `progression.xlsx/Affixes` 扩为 12 列统一表：`ActionKind=ModifyStat + Trigger=Passive` 走 `ProgressionContentTable` + `AffixFold`；`SpawnActor/SpawnProjectile/Heal/Knockback + OnHit/OnExpire` 走 `ContentBinder` + `AffixTriggerSystem`，同一行只能属于一类。② `AffixLinks` 迁入 progression.xlsx；`combat.xlsx` 删除两张旧表（生成器同步）。③ 装配期分流：`ContentBinder.BindAffix` 跳过 `ModifyStat`、`BindAffixLink` 指向它即抛中文异常；`ProgressionContentTable` 反向跳过行为词条、`Relics/LevelUps/Equipments` 引用行为词条即抛。④ 校验器统一：两类字段闭合 + 两类交叉引用拒绝 + `Affixes`/`AffixLinks` 进死列扫描；progression schema 1→2。⑤ 编辑器词条页展示统一表（combat 侧旧表来源移除）。⑥ 并入 main 的 T152「契约 float」：Weapon/Projectile 数值字段改 float、绑定走 `ParseFloatCell`，同时保留两边的 affix 槽位；`Equipments.WeaponId` 采用 T150 的 characters 武器真源（ak47）。**验证**：新增 `UnifiedTable_ModifyStatFolds_BehaviorTriggers` 与 `AffixLinkToModifyStat_ThrowsChinese`；A/B 实测两条交叉引用均被校验器拒绝（中文错误）；build 0/0、test 833/833、校验 10706 项、守卫 errors=0。详见 §62 |
 | 2026-12-02 | v130 | **词条内核：Affixes/AffixLinks + 触发缓冲 + 4 动作（T130）** | 用户「子弹消失：弹出史莱姆；子弹碰撞：弹射/爆炸/回血」。① `combat.xlsx` 新增 `Affixes`（触发/条件/动作/参数/冷却/次数/优先级）与 `AffixLinks`（宿主 Projectile/Weapon + 0..3 定长槽）；② `ProjectileExpireBuffer` + `AffixTriggerSystem` + `AffixActionExecutor` 单一路径，首批 SpawnActor/SpawnProjectile/Heal/Knockback；③ legacy `OnExpire*` 绑定期编译成词条，寿终只生成一次；④ `Capability.Bullet` 补 `HitVolume`，修「内容路径子弹永远打不中」；⑤ `stat:` 接开火者数值包、缺后端显式抛；示例词条挂无武器引用的 `proj_bullet_501`。**验证**：`AffixTriggerTests` 8/8；811 测试、校验器 9880 项、build 0/0、守卫 errors=0。详见 §62 |
 | 2026-12-02 | v128 | **规则值扁平化第 1/3 步（T147）** | 用户裁定「全砍」后的第一步：`tools/data_pipeline/gen_combat_xlsx.py` 把 `Weapons`/`Projectiles` 数据行的 29 处表达式（wstat 19 / rand 9 / flags 1）改成字面量——`wstat:X(default)`→`default`、`flags:tag`→`0`、`rand:a+b`→`a`。**等价性依据**：生产路径 `ForgeValueWorld.TryWeaponStat` 恒 `false`（wstat 一直回落到括号默认值）、`Flags` 恒 `0`、无随机源时 `ValueResolver` 返回 `A`。列类型**保持 `规则值`**（数字字面量仍合法，校验强度不变）。`ContentBinderTests` 两条旧断言同步改为 `ValueSource.Literal`。**验证**：12/12 数值抽查与旧默认值一致；生成/校验（9860 项）/`--check` 全 exit 0；build 0/0、test **819/819**、守卫 errors=0。第 2 步 T152 改契约类型为 `float`，第 3 步 T153 删除解析器。 | `tools/data_pipeline/gen_combat_xlsx.py`、`data/excel/combat.xlsx`、`tests/Content/Data/ContentBinderTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-02 | v127 | **武器/子弹 预设→模型→场景全链路（T139–T141）** | 用户要求「开始走通武器和子弹 预设-模型-场景 整套链路，要包含逻辑」。① **数据/资产**：5 个投射物外观包填真实模型（Coin / Gold Ingots / Arrow / Bomb / Mineral），`normalize_models.py` 新增 `kind=projectile`——按最长边缩放后**几何居中**，`proj_arrow` 绕 X +90° 指向 +Z；人物/武器/怪物贴地口径不变。② **运行期**：`VisualSlotIds.ProjectileBase=4096`，`FireProjectileSkill` 按武器契约 `ProjectileRef→Objects 槽位` 写外观槽位（解析不到回退 4095），`CharacterSession.RegisterProjectileStyles` 用同一算法注册；每把投射物武器的 `ProjectileRef→Objects→VisualPack→ModelPath` 由用例钉住。③ **探针**：`GreyboxArena --weapon-chain-probe` 实测 `weaponModels=5 projectileModels=11 damage=5 modelPath=res://assets/models/proj_bullet_small.glb ok=True`；`--model-probe` 仍为 `actors=5 models=5 weaponViews=5 fallback=0 ok=True`。④ **探针抓到真 bug**：`ProjectileContract.ObjectDefId` 是 Objects 槽位号不是哈希（与 `EffectContract` 相反），照抄 effect 写法会让外观注册全落空（子弹静默回退箭头）；改用 `DefId` 解析，遗留语义不一致与内容工厂路径审计登记为 T151。build 0/0、test **814/814**、守卫 errors=0。详见 §54.9 | `scripts/skill/FireProjectileSkill.cs`、`scripts/core/ecs/components/OfficialComponents.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tools/art/normalize_models.py`、`tools/data_pipeline/gen_combat_xlsx.py`、`data/excel/combat.xlsx`、`tests/Combat/ProjectileVisibilityTests.cs`、`tests/Content/Data/VisualPackModelWiringTests.cs`、`tests/Content/Data/CombatContentParityTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -9152,6 +9154,89 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 
 ---
 
+## 61. 群潮流程：三条时间曲线 → 离屏环带生成 → 数值成长 → 2D 模拟（2026-12-02，T123–T127）
+
+### 61.1 一句话
+一局游戏就是一条时间轴：`config/horde.json` 的三条曲线分别控制**每秒生成数**、**同屏存活上限**、**怪物数值倍率**；怪只在玩家所在房间、屏外环带生成，未进屏时只有 ECS 数据、不租 3D 视图；2D 模拟场景用绿点（玩家）/红点（怪物）验证「曲线 → 数量 → 强度」这条链。
+
+### 61.2 数据真源：`config/horde.json`
+| 块 | 字段 | 语义 |
+|---|---|---|
+| `run` | `durationSeconds` / `seed` | 整局时长；随机种子（同种子同序列） |
+| `curves` | `spawnRatePerSecond` / `maxAlive` / `powerMul` | 三条 `[[t秒, 值], …]` 关键帧；帧间线性插值、两端夹紧 |
+| `spawn` | `offScreenRadiusMeters` / `revealRadiusMeters` / `maxSpawnAttempts` / `powerVariance` | 生成环带、进屏半径、单次最多尝试格数、强度随机浮动 |
+| `monsters` | `characterId` / `weight` | 怪物池；指向 `characters.xlsx` 的角色行 |
+
+**为什么是 `config/*.json` 而不是 Excel**：曲线是「关键帧数组」，不是表格行；与 `dungeon_generation.json` 同性质（关卡/节奏参数），走同一条严格解析 + `Validate()` 路径。怪物血量/伤害/移速仍在 Excel，JSON 只提供时间轴与倍率。
+
+### 61.3 三条曲线（分别是哪三件事）
+- `spawnRatePerSecond`：每秒生成数（数量曲线的“流入”）。
+- `maxAlive`：同屏存活上限（数量曲线的“容量”）。实际存活 = `min(∫spawnRate, maxAlive)`；达到上限时预算清零，避免“上限一放开就一次性爆发”。
+- `powerMul`：怪物 HP / 伤害倍率（难度曲线）。人物成长曲线本轮**不实现**；后续按难度曲线发奖励即可。
+
+默认形状：0 分钟 0.4/s、12 只、1.0×；5 分钟 2.5/s、55 只、1.6×；10 分钟 5.0/s、100 只、2.4×；15 分钟 6.0/s、140 只、3.2×。前期稀疏、中期加压、后期数值继续上行。
+
+### 61.4 系统与一帧顺序
+| 阶段 | 系统 | 职责 |
+|---|---|---|
+| PreUpdate | `ActorIntentSystem` | 玩家/AI 意图 → `ActorIntent` / `AiTarget` |
+| PreUpdate | `ActorAssemblySystem` | 消费 `ActorSpawnQueue` → 实体（玩家/怪物同路） |
+| FixedUpdate | `HordeChaseSystem` | 群潮怪无条件把玩家设为 `AiTarget.Target`（现有 AI 只在 3.5~14m 视距内锁敌，出生点在 28m 外） |
+| FixedUpdate | `HordeSpawnSystem` | 推进曲线 → 累加预算 → 在玩家房间屏外环带投递 `ActorSpawnRequest(isHorde:true, hordePower:…)` |
+| FixedUpdate | `AiLocomotionSystem` → `MoveAimSystem` → `MovementSystem` | 目标 → 意图 → 速度 → 位置（与玩家同一条移动链） |
+| 帧末 | `CommandBuffer.Flush` | 创建实体、挂 `HordeTag`、移除 `View` 等结构化变更 |
+
+**接线纪律**：`CharacterSession` 在构造期注册系统并 `Build()`，所以自定义的 `HordeSpawnSystem` / `HordeChaseSystem` 必须在会话构造**之前** `pipeline.Add`，生成请求用 `ActorSpawnQueue` 注入（不要在 `Build()` 之后再 Add，会直接抛）。
+
+### 61.5 生成规则
+- 玩家所在房间：`DungeonMap.RoomAt(cellX, cellZ)`；只在该房间的**可走格**（`KindAt(...).IsWalkable()`）里选点。
+- 屏外：落点与玩家距离 ≥ `offScreenRadiusMeters`；单次最多试 `maxSpawnAttempts` 格，找不到就放弃这一只（预算照扣，不积压）。
+- 预算：`budget += spawnRate(t) * dt`，`n = min(floor(budget), maxAlive - alive)`；到上限时 `budget = 0`。
+- 同种子同序列：`System.Random(rules.Seed)`，选怪、选格、强度浮动都来自它；单测逐项比对两只 spawner。
+- 生成结果带 `HordeTag { Power }`（`Power` 已含 `±powerVariance` 浮动），供视图/HUD 用。
+
+### 61.6 数值成长：`StatScale`
+- 新组件 `StatScale { HpMul, DamageMul, SpeedMul }`，挂在 `Capability.Health` 上 —— **所有有血实体都有**，默认 `1/1/1`（装配器兜底，避免 0 倍率“站着不动、打 0 伤害”）。
+- HP：装配期 `Health.Max/Current = 基础 HpMax × HpMul`。
+- 伤害：`FireProjectileSkill` / `MeleeArcSystem` 解析完武器契约伤害后乘 `DamageMul`。
+- 移速：`MoveAimSystem` 读到 `MoveSpeed` 后乘 `SpeedMul`（本轮群潮只放大 HP/伤害，移速保持 1）。
+- 非群潮 `ActorSpawnRequest` 恒 `1/1/1`，现有玩家/训练假人行为不变。
+
+### 61.7 离屏只算数据：`View` 门控
+- 群潮出生时 `Remove<View>`，**保留 `ViewAppearance`**：视图桥只租有 `View` 的实体，所以离屏怪不占节点/模型。
+- `HordeViewGateSystem`（FixedUpdate）在距离 ≤ `revealRadiusMeters` 时经命令缓冲补回 `View{Slot=0,Dirty=true}`，下一帧视图桥正常租节点。
+- 契约：任何时刻都不存在「有 `View` 无 `ViewAppearance`」；两态分别是「外观已备好、未落地」与「已落地」。
+
+### 61.8 2D 模拟与探针
+- 场景 `scenes/debug/HordeSim2D.tscn` + `HordeSim2DScene`：按 `config/dungeon_generation.json` 生成地牢图（**不摆物件**），格宽 6m（与 3D 主场景一致）；最小 ECS 管线（无 `CharacterSession`、无视图桥）。
+- 绘制：玩家绿点；怪物红点，半径与红色分量随 `HordeTag.Power` 增长；左上角 HUD 显示 `t / alive / spawned / spawnRate / power`。该视图即后续地图缩略图底座。
+- 探针：`HordeSim2D.tscn --horde-probe` 固定 1/60 步长快进 600s，在 t=0/180/360/540/600 断言 `alive == spawned == min(∫rate, maxAlive) ±1` 且 `markers == alive + 1`。实测：
+
+```text
+[HordeProbe] t=0.0     alive=0  spawned=0  power=1.000 markers=1   ok=True
+[HordeProbe] t=180.0   alive=34 spawned=34 power=1.300 markers=35  ok=True
+[HordeProbe] t=360.0   alive=63 spawned=63 power=1.760 markers=64  ok=True
+[HordeProbe] t=539.9   alive=90 spawned=90 power=2.240 markers=91  ok=True
+[HordeProbe] t=599.9   alive=99 spawned=99 power=2.400 markers=100 ok=True
+[HordeProbe] ok=True
+```
+
+- 调试倍速：`--horde-speed=N`（1~60，默认 1）只放大 `_Process` 步长，便于人验在几十秒内看到后期红点；`--horde-probe` 不受影响（固定 1/60）。
+
+### 61.9 扩展成本（规则 7）
+- **调节奏/难度**：只改 `config/horde.json` 的关键帧，C# 0 行。
+- **换怪物/权重**：改 `horde.json.monsters` + `characters.xlsx` 角色行，C# 0 行。
+- **新增一个随难度成长的数值**：`StatScale` 加一个字段 + 一个读取方；不要在刷怪系统里写数值。
+- **新增一种波次形态**：优先扩曲线/权重，而不是给 `HordeSpawnSystem` 加阵营/怪物特例分支。
+
+### 61.10 已知边界（如实登记）
+- 3D 主场景（`DungeonGameScene`）尚未接入 `HordeSpawnSystem` / `HordeChaseSystem` / `HordeViewGateSystem`；本轮交付的是可验证的 2D 模拟与系统本体，接入是下一步。
+- 2D 模拟无战斗、无死亡，因此 `alive == spawned`；真实局内击杀后两者分离，`maxAlive` 会释放预算。
+- 模拟里没有寻路：`HordeChaseSystem` + `AiLocomotionSystem` 是直线追击；`TileCollisionSystem` 未接进 2D 管线（主场景已有）。
+- 人物成长曲线未做；奖励随 `powerMul` 发放是下一轮。
+
+---
+
 ## 62. 统一词条系统（progression.xlsx: Affixes / AffixLinks）
 
 > T130 落地行为词条，T153 把它与 T143–T147 的被动属性词条**统一成一张表**。
@@ -9236,7 +9321,7 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
   `AffixLinkToModifyStat_ThrowsChinese`（交叉引用被拒）。
 - 校验器对两类交叉引用都在建表期报中文错误：Relics/LevelUps/Equipments 引用行为词条、
   AffixLinks 引用 ModifyStat。
-- 当前 831 测试、校验器 9951 项、build 0/0、守卫 errors=0。
+- 当前 833 测试、校验器 10706 项、build 0/0、守卫 errors=0。
 
 ### 62.5 已知边界
 

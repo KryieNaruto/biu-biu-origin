@@ -208,8 +208,8 @@ namespace BiuBiuOrigin.Tests.Content
 			aim: WeaponAimKind.AimPoint,
 			inheritWeaponStats: true,
 			projectile: ContentRef.To("bullet_pistol"),
-			fireDelay: ValueSet.From(ValueRef.Literal(0.2f)),
-			damage: ValueSet.From(ValueRef.OfWeaponStat(StatId.WeaponDamage, percent: false, a: 5f)));
+			fireDelay: 0.2f,
+			damage: 5f);
 
 		private static ProjectileContract BuildBulletContract() => new ProjectileContract(
 			id: 201,
@@ -218,7 +218,7 @@ namespace BiuBiuOrigin.Tests.Content
 			motion: ProjectileMotionKind.Straight,
 			hitPolicy: ProjectileHitPolicy.Single,
 			onExpire: ProjectileDeath.SpawnEffect,
-			speed: ValueSet.From(ValueRef.OfWeaponStat(StatId.WeaponProjectileSpeed, percent: false, a: 20f)),
-			lifetime: ValueSet.From(ValueRef.Literal(1f)));
+			speed: 20f,
+			lifetime: 1f);
 	}
 }

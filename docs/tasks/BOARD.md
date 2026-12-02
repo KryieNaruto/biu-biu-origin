@@ -149,15 +149,10 @@
 - **验收**：仅当需要 Idle↔Walk↔Run 按速度连续插值（而不是三段切换）时启动：用 `AnimationTree` + `AnimationNodeBlendSpace1D` 取代直接 `AnimationPlayer.Play`；本任务只登记，不申领
 - **备注**：先做交叉淡入；连续混合需要动画图，成本高，按需再开
 
-### T127 · 2D 群潮模拟：绿点玩家 + 红点怪 + 曲线 HUD + 探针
-- **依赖**：T123–T126
-- **来源**：用户 3「先用数据在2D地图上模拟…后续作为地图缩略图」
-- **验收**：① `DungeonMap2DView` 新增动态标记叠层（玩家绿点；怪红点，大小/红度随 `HordeTag.Power`）；② 新 `HordeSim2D.tscn` + 场景类：生成地牢图、跑 World/管线/会话、每帧刷新标记与 HUD（t / alive / spawnRate / power）；③ 新 `HordeChaseSystem` 让离屏群潮怪无条件以玩家为目标（现有 AI 视野只有 3.5~14m，出生点在 28m 外）；④ headless `--horde-probe` 固定 dt 快进 600s，打印 t=0/180/360/540/600 的 alive/spawned/power，alive 与曲线一致（±1）、标记数=alive、`ok=True`；build/test/守卫绿（视觉人验在 T128）
-- **备注**：build 0/0、test 810/810、守卫 errors=0；`--horde-probe` 5 检查点全 ok=True（t=180/360/540/600 alive=34/63/90/99，power=1.30/1.76/2.24/2.40）
-
 ### T128 · 文档 + 发布 + 人验：群潮流程
-- **依赖**：T127
+- **依赖**：T127 · **会话**：horde-flow-t128 / Claude
 - **来源**：规则3/7
+- **备注**：ARCHITECTURE v129 §61 已写（含探针实测）；build 0/0、test 821/821、守卫 errors=0；`--horde-probe` 5 检查点全 ok=True；待人验「打开 HordeSim2D 看绿/红点与曲线增长」
 - **验收**：① `ARCHITECTURE.md` 就地新增群潮章节（三条曲线语义 / 离屏环带 / 视图门控 / 2D 缩略图底座）+ 变更日志一行 + 刷新时间戳；② `./tools/publish_and_build.sh` 末行 `[publish] ok commit=… windows=… build=ok`；③ 人验：打开 HordeSim2D，绿点被红点群从屏幕外涌入包围，红点随时间变大变红，HUD 数值按曲线上升
 
 ### T133 · 词条动作扩展：弹射/爆炸/中毒/击飞

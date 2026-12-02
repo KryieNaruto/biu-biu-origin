@@ -77,6 +77,7 @@ public partial class HordeSim2DScene : Godot.Control
 	private StatReader _stats = null!;
 	private float _cellMeters;
 	private bool _probe;
+	private float _speedMultiplier = 1f; // arch-ok: 调试倍速范围
 
 	/// <inheritdoc />
 	public override void _Ready()
@@ -126,6 +127,7 @@ public partial class HordeSim2DScene : Godot.Control
 
 		SpawnPlayer(in map);
 
+		_speedMultiplier = ReadSpeedMultiplier();
 		_probe = HasCommandLineFlag("--horde-probe");
 		if (_probe)
 		{
@@ -141,7 +143,7 @@ public partial class HordeSim2DScene : Godot.Control
 			return;
 		}
 
-		Step((float)delta);
+		Step((float)delta * _speedMultiplier);
 		RefreshOverlays();
 	}
 
@@ -163,6 +165,25 @@ public partial class HordeSim2DScene : Godot.Control
 			}
 		}
 		return false;
+	}
+
+	/// <summary>调试倍速：`--horde-speed=N`（1~60，默认 1）。只影响本场景的 _Process 步长，不影响探针。</summary>
+	private static float ReadSpeedMultiplier()
+	{
+		const string prefix = "--horde-speed=";
+		foreach (string arg in System.Environment.GetCommandLineArgs())
+		{
+			if (!arg.StartsWith(prefix, StringComparison.Ordinal))
+			{
+				continue;
+			}
+			if (float.TryParse(arg.Substring(prefix.Length), NumberStyles.Float, CultureInfo.InvariantCulture, out float value)
+				&& value >= 1f && value <= 60f) // arch-ok: 调试倍速范围
+			{
+				return value;
+			}
+		}
+		return 1f;
 	}
 
 	/// <summary>固定步长跑满 600 秒，按检查点打印核对结果；全部通过才打 <c>ok=True</c>。</summary>

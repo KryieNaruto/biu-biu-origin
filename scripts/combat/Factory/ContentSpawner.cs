@@ -33,21 +33,25 @@ public sealed class ContentSpawner
 {
 	private readonly World _world;
 	private readonly ContentIndex _index;
-	private readonly IRandomProvider _random;
 	private readonly CapabilityAssembler _assembler;
-	private readonly ForgeValueWorld.StatQuery? _statQuery;
+
+	/// <summary>随机源：词条规则值（stat:/rand）求值仍需它；T152 的契约数值已扁平化。</summary>
+	private readonly IRandomProvider _random;
 
 	/// <summary>构造。</summary>
 	/// <param name="world">目标世界。</param>
 	/// <param name="index">内容表（契约与物件原型）。</param>
-	/// <param name="random">随机源（规则值求值用）。</param>
-	/// <param name="statQuery">按数值包取属性的后端（<c>WStat:</c> 之类规则值需要它；不注入 = 按"未声明"处理）。</param>
+	/// <param name="random">随机源（词条规则值求值用）。</param>
+	/// <param name="statQuery">按数值包取属性的后端。T152 起规则层已扁平化，本类不再读它；保留形参仅为调用方签名兼容（T153 收口时连同 <see cref="ForgeValueWorld"/> 一并删除）。</param>
 	public ContentSpawner(World world, ContentIndex index, IRandomProvider random, ForgeValueWorld.StatQuery? statQuery = null)
 	{
 		_world = world ?? throw new System.ArgumentNullException(nameof(world));
 		_index = index ?? throw new System.ArgumentNullException(nameof(index));
-		_random = random ?? throw new System.ArgumentNullException(nameof(random));
-		_statQuery = statQuery;
+		if (random is null)
+		{
+			throw new System.ArgumentNullException(nameof(random));
+		}
+		_random = random;
 		_assembler = new CapabilityAssembler(world);
 	}
 
@@ -95,13 +99,10 @@ public sealed class ContentSpawner
 			return false;
 		}
 
-		ForgeValueWorld world = new ForgeValueWorld(_index, registry: null!, chainDepth, 0, 1, _random, _statQuery);
-		ValueContext ctx = new ValueContext(world, default, _random);
-
-		float speed = ValueResolver.Resolve(contract.Speed, in ctx);
-		float lifetime = ValueResolver.Resolve(contract.Lifetime, in ctx);
-		float radius = ValueResolver.Resolve(contract.Radius, in ctx);
-		float damage = ValueResolver.Resolve(contract.Damage, in ctx) * damageScale;
+		float speed = contract.Speed;
+		float lifetime = contract.Lifetime;
+		float radius = contract.Radius;
+		float damage = contract.Damage * damageScale;
 		int archetypeSlot = _index.ObjectSlotOfHash(contract.ObjectDefId);
 
 		SpawnInit init = SpawnInit.At(position, team);
@@ -116,12 +117,12 @@ public sealed class ContentSpawner
 			BaseSpeed = speed,
 			RangeMeters = 0f,
 			Traveled = 0f,
-			Gravity = ValueResolver.Resolve(contract.Gravity, in ctx),
-			HomingTurnDegrees = ValueResolver.Resolve(contract.HomingTurn, in ctx),
+			Gravity = contract.Gravity,
+			HomingTurnDegrees = contract.HomingTurn,
 			LaunchDirection = direction,
 			Age = 0f,
-			PierceLeft = (int)ValueResolver.Resolve(contract.Pierce, in ctx),
-			BounceLeft = (int)ValueResolver.Resolve(contract.Bounce, in ctx),
+			PierceLeft = (int)contract.Pierce,
+			BounceLeft = (int)contract.Bounce,
 			ChainDepth = chainDepth,
 			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
 			//   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
