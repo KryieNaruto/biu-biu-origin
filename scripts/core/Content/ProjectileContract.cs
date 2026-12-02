@@ -106,9 +106,8 @@ public enum ProjectileDeath : byte
 /// <summary>
 /// <b>投射物契约</b>：一颗子弹的一切可配置行为。
 /// <para>
-/// <b>为什么数值同样全是 <see cref="ValueSet"/></b>：同一颗"手枪子弹"被不同武器发射时，
-/// 速度 / 伤害 / 存活时间往往要跟着武器变 —— 用 <see cref="ValueSource.WeaponStat"/> 规则表达，
-/// 于是「子弹具有武器属性」就是一句数据，而不是系统里的一次特殊赋值。
+/// <b>数值一律是 float</b>：T147 已把 <c>combat.xlsx</c> 的数值列扁平化成字面量，
+/// 运行期不再穿过 <see cref="ValueSet"/> 求值；规则层由 T153 统一收口。
 /// </para>
 /// <para>
 /// 与 <see cref="WeaponContract"/> 的分工：武器回答「怎么发出去」，投射物回答「飞起来之后怎么算、怎么没的」。
@@ -132,16 +131,14 @@ public sealed class ProjectileContract
 		in ContentRef onExpireProjectile = default,
 		in ContentRef onExpireActor = default,
 		ObjectBitMatrix? matrix = null,
-		in ValueSet speed = default,
-		in ValueSet radius = default,
-		in ValueSet lifetime = default,
-		in ValueSet damage = default,
-		in ValueSet pierce = default,
-		in ValueSet bounce = default,
-		in ValueSet gravity = default,
-		in ValueSet homingTurn = default,
-		in ValueSet thrust = default,
-		in ValueSet damageDealtToNext = default)
+		float speed = 0f,
+		float radius = 0f,
+		float lifetime = 0f,
+		float damage = 0f,
+		float pierce = 0f,
+		float bounce = 0f,
+		float gravity = 0f,
+		float homingTurn = 0f)
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
@@ -164,8 +161,6 @@ public sealed class ProjectileContract
 		Bounce = bounce;
 		Gravity = gravity;
 		HomingTurn = homingTurn;
-		Thrust = thrust;
-		DamageDealtToNext = damageDealtToNext;
 	}
 
 	/// <summary>投射物数字 id（仓库槽位 / 存档用）。</summary>
@@ -205,34 +200,28 @@ public sealed class ProjectileContract
 	public ObjectBitMatrix? Matrix { get; }
 
 	/// <summary>初速（米/秒）；未给出时可用武器 Speed。</summary>
-	public ValueSet Speed { get; }
+	public float Speed { get; }
 
 	/// <summary>碰撞半径（命中判定厚度）。</summary>
-	public ValueSet Radius { get; }
+	public float Radius { get; }
 
 	/// <summary>存活时长（秒）。</summary>
-	public ValueSet Lifetime { get; }
+	public float Lifetime { get; }
 
-	/// <summary>伤害（可用 <see cref="ValueSource.WeaponStat"/> 继承武器伤害）。</summary>
-	public ValueSet Damage { get; }
+	/// <summary>伤害。</summary>
+	public float Damage { get; }
 
 	/// <summary>穿透次数。</summary>
-	public ValueSet Pierce { get; }
+	public float Pierce { get; }
 
 	/// <summary>反弹次数。</summary>
-	public ValueSet Bounce { get; }
+	public float Bounce { get; }
 
 	/// <summary>重力加速度（Falling 运动用）。</summary>
-	public ValueSet Gravity { get; }
+	public float Gravity { get; }
 
 	/// <summary>追踪转速（Homing 运动用，度/秒）。</summary>
-	public ValueSet HomingTurn { get; }
-
-	/// <summary>持续推力（螺旋 / 加速弹用）。</summary>
-	public ValueSet Thrust { get; }
-
-	/// <summary>传递给下一个物件的伤害倍率（分裂 / 链式衰减：0.5 = 子弹伤害减半）。</summary>
-	public ValueSet DamageDealtToNext { get; }
+	public float HomingTurn { get; }
 
 	/// <inheritdoc />
 	public override string ToString() =>

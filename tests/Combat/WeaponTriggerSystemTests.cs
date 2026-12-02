@@ -70,8 +70,8 @@ public sealed class WeaponTriggerSystemTests
 			delivery: WeaponDelivery.Projectile,
 			aim: WeaponAimKind.AimPoint,
 			projectile: ContentRef.To("proj_under_test"),
-			fireDelay: ValueSet.From(ValueRef.Literal(fireDelay)),
-			chargeTime: ValueSet.From(ValueRef.Literal(chargeTime)));
+			fireDelay: fireDelay,
+			chargeTime: chargeTime);
 
 		// 本系统只查武器表（ContractSlot → WeaponContract），不需要子弹契约。
 		index.RegisterObject(new ObjectArchetype(

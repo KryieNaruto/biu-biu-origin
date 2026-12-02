@@ -168,20 +168,14 @@ public sealed class FireProjectileSkill : ISkill
 		// 解析不到才回退占位箭头（与宿主 RegisterProjectileStyles 的算法同源）。
 		int bulletVisualSlot = ResolveProjectileVisualSlot(contract);
 
-		ValueContext valueContext = new ValueContext(
-			new ForgeValueWorld(_content!.Index, registry: null!, chainDepth: 0, chainCount: 0, viableCount: 1,
-				random: ctx.World.Random!),
-			default,
-			ctx.World.Random!);
-
-		float speed = ValueResolver.Resolve(contract.Speed, in valueContext);
+		float speed = contract.Speed;
 		if (speed <= 0f)
 		{
 			// 有抛射物却没有弹速 = 数据错误（子弹不会动）。宁可失败也不要静默生成一颗不动的子弹。
 			return SkillCastResult.Fail(SkillCastFailure.TargetInvalid);
 		}
-		float range = ValueResolver.Resolve(contract.Range, in valueContext);
-		float damage = ValueResolver.Resolve(contract.Damage, in valueContext);
+		float range = contract.Range;
+		float damage = contract.Damage;
 		// 角色数值包（词条折叠后的最终值）：本技能内只取一次，伤害/暴击共用。
 		var casterStats = ctx.World.StatsOf(ctx.CasterActorId);
 		// 生成期伤害倍率（群潮强度）：缺组件视为 1，不改变现有实体。
@@ -191,7 +185,7 @@ public sealed class FireProjectileSkill : ISkill
 		}
 		// 词条伤害倍率（CONTENT_LAYERS §4）：DamageMul 基底 1.0，无词条时乘 1 不改变现有行为。
 		damage *= casterStats?.Get(StatId.DamageMul) ?? 1f;
-		float knockback = ValueResolver.Resolve(contract.Knockback, in valueContext);
+		float knockback = contract.Knockback;
 
 		// 穿透次数来自**武器契约那一行**（combat.xlsx/Weapons.Pierce）。
 		//
@@ -200,14 +194,14 @@ public sealed class FireProjectileSkill : ISkill
 		//   `sniper_203`（Pierce=3）、`proj_arrow_202`（Pierce=3）全部退化成单发命中 ——
 		//   表里配了穿透，运行期没有一条路径读它。
 		//
-		//   哨兵口径：契约的 `Pierce` 未配置时求值 0，而 0 就是合法值（命中即消耗），
+		//   哨兵口径：契约的 `Pierce` 列未配置时为 0，而 0 就是合法值（命中即消耗），
 		//   "没配"与"配成 0"在本语义下同义，不需要额外哨兵（红线 15 禁止的是
 		//   "0 同时兼做未配置与另一种合法含义"，这里不存在第二种含义）。
-		int pierceLeft = (int)ValueResolver.Resolve(contract.Pierce, in valueContext);
+		int pierceLeft = (int)contract.Pierce;
 		pierceLeft = Math.Max(pierceLeft, 0);
 
 		// 子弹判定半径来自**子弹自己的**数据（Weapons.HitRadius），不是射手身体的半径。
-		float bulletRadius = ValueResolver.Resolve(contract.HitRadius, in valueContext);
+		float bulletRadius = contract.HitRadius;
 
 		// 枪口参数（偏移 / 散布 / 弹数）来自**实体上的 MuzzleLaunch**（装配期从同一行数据写进来的），
 		// 而不是再查一次契约 —— 这样"这把枪现在装的是什么"只需读组件，且热路径不碰内容表。

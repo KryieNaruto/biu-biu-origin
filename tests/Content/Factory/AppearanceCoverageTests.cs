@@ -51,10 +51,10 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				motion: ProjectileMotionKind.Straight,
 				hitPolicy: ProjectileHitPolicy.Single,
 				onExpire: ProjectileDeath.None,
-				speed: ValueSet.From(ValueRef.Literal(20f)),
-				lifetime: ValueSet.From(ValueRef.Literal(1f)),
-				damage: ValueSet.From(ValueRef.Literal(5f)),
-				radius: ValueSet.From(ValueRef.Literal(0.1f)));
+				speed: 20f,
+				lifetime: 1f,
+				damage: 5f,
+				radius: 0.1f);
 
 			index.RegisterObject(new ObjectArchetype(
 				id: "bullet_visual",
@@ -158,10 +158,10 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 					defId: "bullet_blank",
 					objectDefId: ContentHash.Fnv1a32("bullet_blank"),
 					onExpire: ProjectileDeath.None,
-					speed: ValueSet.From(ValueRef.Literal(10f)),
-					lifetime: ValueSet.From(ValueRef.Literal(1f)),
-					damage: ValueSet.From(ValueRef.Literal(1f)),
-					radius: ValueSet.From(ValueRef.Literal(0.1f)))));
+					speed: 10f,
+					lifetime: 1f,
+					damage: 1f,
+					radius: 0.1f)));
 
 			var world = new World(chunkCapacity: 64);
 			var spawner = new ContentSpawner(world, index, Random);

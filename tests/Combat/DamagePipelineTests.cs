@@ -229,10 +229,10 @@ public sealed class DamagePipelineTests
 			defId: "energy_test",
 			objectDefId: ContentHash.Fnv1a32("energy_test"),
 			damageType: DamageType.Energy,
-			damage: ValueSet.From(ValueRef.Literal(42f)),
-			speed: ValueSet.From(ValueRef.Literal(10f)),
-			range: ValueSet.From(ValueRef.Literal(20f)),
-			hitRadius: ValueSet.From(ValueRef.Literal(0.1f)));
+			damage: 42f,
+			speed: 10f,
+			range: 20f,
+			hitRadius: 0.1f);
 
 		var source = new SingleContractSource(index, contract);
 		var skill = new FireProjectileSkill(

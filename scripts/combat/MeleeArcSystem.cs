@@ -188,16 +188,12 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			// 全部前置通过、开始做几何判定：计一次挥击（诊断用）。
 			TotalSwings++;
 
-			// ── 数值解析：每把武器只解析一次，供本挥击的全部目标共用 ──
-			// 用"无数值包后端"的求值环境：近战契约的这几列通常是字面量或武器属性层叠，
+			// ── 数值读取：每把武器只读一次，供本挥击的全部目标共用 ──
 			// 角色数值（暴击）走下面的 IActorStatReader，两条来源不混用。
-			var valueWorld = new ForgeValueWorld(_index, registry: null!, chainDepth: 0, chainCount: 0, viableCount: 1, random: _random);
-			var valueContext = new ValueContext(valueWorld, default, _random);
-
-			float range = ValueResolver.Resolve(contract.Range, in valueContext);
-			float arcDegrees = ValueResolver.Resolve(contract.SpreadDegrees, in valueContext);
-			float hitRadius = ValueResolver.Resolve(contract.HitRadius, in valueContext);
-			float damage = ValueResolver.Resolve(contract.Damage, in valueContext);
+			float range = contract.Range;
+			float arcDegrees = contract.SpreadDegrees;
+			float hitRadius = contract.HitRadius;
+			float damage = contract.Damage;
 			// 生成期伤害倍率（群潮强度）：攻击者 = 武器持有者；缺组件视为 1。
 			if (World.TryGet<StatScale>(weapon.Owner, out StatScale attackerScale))
 			{
