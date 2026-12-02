@@ -152,7 +152,8 @@ _（空）_
 ### T127 · 2D 群潮模拟：绿点玩家 + 红点怪 + 曲线 HUD + 探针
 - **依赖**：T123–T126
 - **来源**：用户 3「先用数据在2D地图上模拟…后续作为地图缩略图」
-- **验收**：① `DungeonMap2DView` 新增动态标记叠层（玩家绿点；怪红点，大小/红度随 `HordeTag.Power`）；② 新 `HordeSim2D.tscn` + 场景类：生成地牢图、跑 World/管线/会话、每帧刷新标记与 HUD（t / alive / spawnRate / power）；③ headless `--horde-probe` 固定 dt 快进 600s，打印 t=0/180/360/540/600 的 alive/spawned/power，alive 与曲线一致（±1）、标记数=alive、`ok=True`；截图非空；build/test/守卫绿
+- **验收**：① `DungeonMap2DView` 新增动态标记叠层（玩家绿点；怪红点，大小/红度随 `HordeTag.Power`）；② 新 `HordeSim2D.tscn` + 场景类：生成地牢图、跑 World/管线/会话、每帧刷新标记与 HUD（t / alive / spawnRate / power）；③ 新 `HordeChaseSystem` 让离屏群潮怪无条件以玩家为目标（现有 AI 视野只有 3.5~14m，出生点在 28m 外）；④ headless `--horde-probe` 固定 dt 快进 600s，打印 t=0/180/360/540/600 的 alive/spawned/power，alive 与曲线一致（±1）、标记数=alive、`ok=True`；build/test/守卫绿（视觉人验在 T128）
+- **备注**：build 0/0、test 810/810、守卫 errors=0；`--horde-probe` 5 检查点全 ok=True（t=180/360/540/600 alive=34/63/90/99，power=1.30/1.76/2.24/2.40）
 
 ### T128 · 文档 + 发布 + 人验：群潮流程
 - **依赖**：T127
