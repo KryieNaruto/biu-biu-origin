@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 try:  # server.py 把本目录塞进 sys.path 后按顶层模块导入
@@ -17,6 +18,25 @@ except ImportError:  # 作为包导入时的兜底
 
 #: 相对仓库根的真源文件。
 DUNGEON_FILE = "config/dungeon_generation.json"
+TILE_FILE = "config/tile_catalog.json"
+TILE_TITLE = "地块与物件外观"
+
+#: 颜色字段的合法写法（6/8 位十六进制，必须带 #）。
+_COLOR_RE = re.compile(r"^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
+
+#: 顶层键 → 中文标题；缺失时回退键名。
+_TILE_LABELS = {
+    "schemaVersion": "schemaVersion",
+    "_comment": "说明",
+    "_styleDoc": "风格说明",
+    "_scaleDoc": "尺度说明",
+    "_scaleDocMeters": "尺度说明（米）",
+    "_propStyleDoc": "物件风格说明",
+    "metersPerCell": "每格边长（米）",
+    "humanHeightMeters": "人物高度（米）",
+    "rules": "地块规则",
+    "propRules": "物件规则",
+}
 
 #: 场景页的分组顺序与标题（唯一声明点）。
 _SECTIONS = [
@@ -407,4 +427,321 @@ def scene_selftest() -> int:
         return 1
 
     print("scene=ok")
+    return 0
+
+
+# ── 地块/物件外观（config/tile_catalog.json） ───────────────────────────
+
+def _tile_label(key) -> str:
+    return _TILE_LABELS.get(key, key)
+
+
+def _tile_readonly(key) -> bool:
+    """``_`` 开头的说明字段与 schemaVersion 只读。"""
+    return key == "schemaVersion" or key.startswith("_")
+
+
+def _join_key(path, key) -> str:
+    return key if not path else "%s.%s" % (path, key)
+
+
+def _join_index(path, index) -> str:
+    return "%s[%d]" % (path, index)
+
+
+def _tile_field(label, value, path) -> dict:
+    last = path.rsplit(".", 1)[-1]
+    last_key = last.split("[", 1)[0]
+    if isinstance(value, str) and "color" in last_key.lower():
+        field_type = "color"
+    else:
+        field_type = _type_of(value)
+    field = {"path": path, "label": label, "type": field_type, "value": value}
+    if _tile_readonly(last_key):
+        field["readonly"] = True
+    return field
+
+
+def _card_title(value, index) -> str:
+    if isinstance(value, dict):
+        for key in ("cellKind", "propKind", "kind", "name", "path"):
+            name = value.get(key)
+            if isinstance(name, str) and name.strip():
+                return "%s #%d" % (name, index + 1)
+    return "[%d]" % (index + 1)
+
+
+def _tile_node(title, value, path) -> dict:
+    """递归容器：对象→fields/items，数组→items 卡片（models 单独归组）。"""
+    node = {"title": title, "path": path, "fields": [], "items": [], "models": []}
+    if isinstance(value, dict):
+        for key, child in value.items():
+            child_path = _join_key(path, key)
+            if isinstance(child, (dict, list)):
+                list_node = _tile_node(key, child, child_path)
+                if key == "models":
+                    node["models"].extend(list_node["items"])
+                else:
+                    node["items"].append(list_node)
+            else:
+                node["fields"].append(_tile_field(key, child, child_path))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            child_path = _join_index(path, index)
+            node["items"].append(_tile_node(_card_title(child, index), child, child_path))
+    else:
+        node["fields"].append(_tile_field(title, value, path))
+    return node
+
+
+def _read_tile_document():
+    path = ROOT / TILE_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise ValueError("找不到 %s" % TILE_FILE)
+    except OSError as exc:
+        raise ValueError("读取 %s 失败：%s" % (TILE_FILE, exc))
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise ValueError("%s 不是合法 JSON：%s" % (TILE_FILE, exc))
+    if not isinstance(data, dict):
+        raise ValueError("%s 顶层必须是 JSON 对象" % TILE_FILE)
+    return data
+
+
+def load_tile_form() -> dict:
+    """把 tile_catalog 递归摊成 sections/items/models/fields；读取失败抛中文异常。"""
+    data = _read_tile_document()
+    sections = []
+    for key, value in data.items():
+        node = _tile_node(_tile_label(key), value, key)
+        sections.append({
+            "id": key,
+            "title": _tile_label(key),
+            "path": key,
+            "fields": node["fields"],
+            "items": node["items"],
+            "models": node["models"],
+        })
+    return {
+        "id": "tile_catalog",
+        "title": TILE_TITLE,
+        "file": TILE_FILE,
+        "sections": sections,
+    }
+
+
+def _parse_path(path) -> list:
+    """``a.b[0].c[1].d`` → ["a","b",0,"c",1,"d"]。"""
+    if not isinstance(path, str) or not path:
+        raise ValueError("编辑项缺少 path")
+    tokens = []
+    i = 0
+    length = len(path)
+    while i < length:
+        ch = path[i]
+        if ch == ".":
+            i += 1
+            continue
+        if ch == "[":
+            end = path.find("]", i)
+            if end < 0:
+                raise ValueError("路径格式错误：%s" % path)
+            raw = path[i + 1:end]
+            if not raw.isdigit():
+                raise ValueError("路径格式错误：%s" % path)
+            tokens.append(int(raw))
+            i = end + 1
+            continue
+        j = i
+        while j < length and path[j] not in ".[":
+            j += 1
+        key = path[i:j]
+        if not key:
+            raise ValueError("路径格式错误：%s" % path)
+        tokens.append(key)
+        i = j
+    if not tokens:
+        raise ValueError("路径格式错误：%s" % path)
+    return tokens
+
+
+def _last_key(tokens) -> str:
+    for token in reversed(tokens):
+        if isinstance(token, str):
+            return token
+    return ""
+
+
+def _resolve_leaf(data, tokens, path):
+    node = data
+    for token in tokens[:-1]:
+        if isinstance(node, dict):
+            if not isinstance(token, str) or token not in node:
+                raise ValueError("未知字段：%s" % path)
+            node = node[token]
+        elif isinstance(node, list):
+            if not isinstance(token, int) or token < 0 or token >= len(node):
+                raise ValueError("未知字段：%s" % path)
+            node = node[token]
+        else:
+            raise ValueError("未知字段：%s" % path)
+
+    last = tokens[-1]
+    if isinstance(node, dict):
+        if not isinstance(last, str) or last not in node:
+            raise ValueError("未知字段：%s" % path)
+    elif isinstance(node, list):
+        if not isinstance(last, int) or last < 0 or last >= len(node):
+            raise ValueError("未知字段：%s" % path)
+    else:
+        raise ValueError("未知字段：%s" % path)
+
+    if isinstance(node[last], (dict, list)):
+        raise ValueError("字段 %s 不是可编辑的叶子" % path)
+    return node, last
+
+
+def apply_tile_edits(edits) -> dict:
+    """按路径写回 tile_catalog.json；失败还原原字节并返回 ``{ok:false,error}``。"""
+    if not isinstance(edits, list):
+        return {"ok": False, "error": "tileEdits 必须是数组"}
+
+    path = ROOT / TILE_FILE
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return {"ok": False, "error": "找不到 %s" % TILE_FILE}
+    except OSError as exc:
+        return {"ok": False, "error": "读取 %s 失败：%s" % (TILE_FILE, exc)}
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        return {"ok": False, "error": "%s 不是合法 JSON：%s" % (TILE_FILE, exc)}
+    if not isinstance(data, dict):
+        return {"ok": False, "error": "%s 顶层必须是 JSON 对象" % TILE_FILE}
+
+    original_schema = data.get("schemaVersion")
+    applied = 0
+    try:
+        for edit in edits:
+            if not isinstance(edit, dict):
+                raise ValueError("编辑项必须是对象")
+            leaf = edit.get("path")
+            tokens = _parse_path(leaf)
+            for token in tokens:
+                if isinstance(token, str) and _tile_readonly(token):
+                    raise ValueError("字段 %s 为只读，不能修改" % leaf)
+            node, key = _resolve_leaf(data, tokens, leaf)
+            field_type = _type_of(node[key])
+            value = _coerce(field_type, edit.get("value"), leaf)
+
+            if isinstance(node[key], str) and "color" in _last_key(tokens).lower():
+                if not isinstance(value, str) or not _COLOR_RE.match(value):
+                    raise ValueError(
+                        "字段 %s 必须是 #RRGGBB 或 #RRGGBBAA 颜色，收到「%s」"
+                        % (leaf, edit.get("value"))
+                    )
+                value = value.upper()
+
+            if _is_number(value) and value < 0 and _last_key(tokens) != "variant":
+                raise ValueError("字段 %s 不能为负数" % leaf)
+
+            node[key] = value
+            applied += 1
+
+        if data.get("schemaVersion") != original_schema:
+            raise ValueError("schemaVersion 不允许修改")
+
+        text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            raise ValueError("写入 %s 失败：%s" % (TILE_FILE, exc))
+    except ValueError as exc:
+        _restore(path, raw)
+        return {"ok": False, "error": str(exc)}
+    except Exception as exc:  # 任何意外都必须还原
+        _restore(path, raw)
+        return {"ok": False, "error": "保存地块外观失败：%s" % exc}
+
+    return {
+        "ok": True,
+        "output": "已保存 %s（%d 项）" % (TILE_FILE, applied),
+        "changed_files": [TILE_FILE],
+    }
+
+
+def _count_tile_fields(node) -> int:
+    total = len(node.get("fields", []))
+    for child in node.get("items", []):
+        total += _count_tile_fields(child)
+    for child in node.get("models", []):
+        total += _count_tile_fields(child)
+    return total
+
+
+def tile_selftest() -> int:
+    """返回 0 = 通过；失败打印中文原因并返回 1。结束时文件逐字节还原。"""
+    try:
+        form = load_tile_form()
+    except Exception as exc:
+        print("[tile_selftest] 加载失败：%s" % exc)
+        return 1
+
+    field_count = sum(_count_tile_fields(section) for section in form["sections"])
+    if field_count <= 20:
+        print("[tile_selftest] 字段数不足 20，实际 %d" % field_count)
+        return 1
+
+    path = ROOT / TILE_FILE
+    raw = path.read_bytes()
+    before = _sha256(raw)
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        floor_index = None
+        for index, rule in enumerate(data.get("rules") or []):
+            if not isinstance(rule, dict) or rule.get("cellKind") != "Floor":
+                continue
+            models = rule.get("models") or []
+            if models and isinstance(models[0], dict) and "color" in models[0]:
+                floor_index = index
+                break
+        if floor_index is None:
+            print("[tile_selftest] 找不到可编辑的 Floor 颜色")
+            return 1
+
+        target = "rules[%d].models[0].color" % floor_index
+        result = apply_tile_edits([{"path": target, "value": "#00FF00"}])
+        if not result.get("ok"):
+            print("[tile_selftest] 合法颜色修改被拒：%s" % result.get("error"))
+            return 1
+
+        reread = json.loads(path.read_text(encoding="utf-8"))
+        written = reread["rules"][floor_index]["models"][0]["color"]
+        if written != "#00FF00":
+            print("[tile_selftest] 写回值不符：期望 #00FF00，实际 %r" % written)
+            return 1
+
+        after_valid = _sha256(path.read_bytes())
+        bad = apply_tile_edits([{"path": target, "value": "red"}])
+        if bad.get("ok"):
+            print("[tile_selftest] 非法颜色（red）居然保存成功")
+            return 1
+        if _sha256(path.read_bytes()) != after_valid:
+            print("[tile_selftest] 非法颜色后文件未被还原")
+            return 1
+    except Exception as exc:
+        print("[tile_selftest] 自检异常：%s" % exc)
+        return 1
+    finally:
+        _restore(path, raw)
+
+    if _sha256(path.read_bytes()) != before:
+        print("[tile_selftest] 自检结束时文件未还原")
+        return 1
+
+    print("tiles=ok")
     return 0

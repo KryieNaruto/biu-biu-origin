@@ -47,7 +47,9 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 - **场景页可编辑地牢生成参数**（`config/dungeon_generation.json`）：按「场景默认值 / 随机区间 /
   固定参数 / 地图配置 / 物件配置」分组渲染表单，修改后点「保存」直接写回该 JSON。
   随机区间按**左闭右开**的 `min`/`max` 成对展示与保存，保存前校验 `0 <= min <= max`。
-- `config/tile_catalog.json` 仍只读展示原文，外观编辑在 T116 接入。
+- **地块/物件外观可编辑**（`config/tile_catalog.json`）：按 JSON 结构递归渲染——对象→字段、
+  数组→卡片，路径形如 `rules[0].models[0].color`；颜色字段按 `#RRGGBB`/`#RRGGBBAA` 校验，
+  `_` 开头的说明字段与 `schemaVersion` 只读。保存直接写回该 JSON。
 
 ## 自检
 
@@ -59,7 +61,9 @@ python3 tools/preset_editor/server.py --selftest
 `HitRadius` +0.01）并断言校验器输出 `OK:`；再做一次非法编辑（`BasePackage` 指向不存在的
 数值包）并断言文件被逐字节还原。随后跑场景自检：加载 `config/dungeon_generation.json`
 （字段数 ≥ 30），做一次合法改区间上界并读回确认，再做一次 `min > max` 的非法改并断言
-被拒、文件字节不变。自检结束后磁盘内容与开始时一致（含 `data/generated/` 与场景 JSON）。
+被拒、文件字节不变。最后跑地块自检：加载 `config/tile_catalog.json`（字段数 > 20），把某个
+Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒且文件字节不变。
+自检结束后磁盘内容与开始时一致（含 `data/generated/`、场景 JSON 与地块 JSON）。
 
 ## 保存语义（原子）
 
@@ -78,6 +82,6 @@ python3 tools/preset_editor/server.py --selftest
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | `{ok:true}` |
-| GET | `/api/model` | 五页签及其来源；scene 页签返回 `dungeon_generation.json` 表单与 `tile_catalog.json` 原文 |
-| POST | `/api/save` | 原子保存 xlsx（`edits`）与/或地牢生成 JSON（`sceneEdits`），见上 |
+| GET | `/api/model` | 五页签及其来源；scene 页签返回地牢生成与地块外观两份可编辑表单 |
+| POST | `/api/save` | 原子保存 xlsx（`edits`）与/或地牢生成（`sceneEdits`）、地块外观（`tileEdits`），见上 |
 | GET | 其它 | `static/` 下的静态文件，`/` 返回 `index.html` |
