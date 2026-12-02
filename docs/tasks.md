@@ -70,8 +70,8 @@
 | T154 | 编辑器词条区：武器/子弹挂词条（显示 + 新增链接） | done | — | preset-entity-affix-t154 | c521dab |
 | T16 | 场景内战斗冒烟：左键开枪、子弹在 3D 平面推进 | done | — | dungeon-combat-seam | d363777 |
 | T163 | 2D 群潮：可见范围圈 + 怪点内外圈着色 | review | — | horde-sim-visibility-t163 / Claude | 1b79651 |
-| T164 | 2D 群潮：玩家 WASD 可控移动 | review | — | horde-sim-input-t164 / Claude | af8c8a1 |
-| T165 | 2D 群潮：ECS 数值碰撞（人物/怪不穿墙） | todo | — |  | — |
+| T164 | 2D 群潮：玩家 WASD 可控移动 | review | — | horde-sim-input-t164 / Claude | 8f67ff6 |
+| T165 | 2D 群潮：ECS 数值碰撞（人物/怪不穿墙） | review | — | horde-sim-collision-t165 / Claude | — |
 | T166 | 2D 群潮：右侧难度曲线面板（显示 + 编辑 + 应用/保存） | todo | — |  | — |
 | T167 | 契约 ValueSet → float（原 T152） | done | — | preset-float-contract-t152 / Claude | 89990b2 |
 | T168 | 装备门控 + 出生词条（原 T160） | done | — | preset-equip-gate-t160 / Claude | — |
@@ -166,5 +166,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 16 / doing 0 / review 9 / done 133
-分类：T todo 16
+统计：todo 15 / doing 0 / review 10 / done 133
+分类：T todo 15
