@@ -6,9 +6,11 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from openpyxl import load_workbook
@@ -51,6 +53,25 @@ _ERROR_LINE_RE = re.compile(
 
 #: 只把可编辑工作簿的错误暴露给前端。
 _ERROR_FILES = {"characters", "combat", "progression"}
+
+#: 热重载代次戳：运行期（scripts/host/ContentReloadWatcher.cs）轮询它，变化即重载场景。
+#: 只写时间戳，不写内容；生成器非原子写，所以运行期**不**看 JSON 的 mtime。
+RELOAD_STAMP = ROOT / "data" / "generated" / ".reload-stamp"
+
+
+def _write_reload_stamp():
+    """保存成功后写一次代次戳（原子替换：先写临时文件，再 os.replace）。
+
+    热重载是尽力而为：写戳失败**不能**回滚已经成功的保存，故异常在此吞掉。
+    """
+    directory = RELOAD_STAMP.parent
+    tmp = directory / ".reload-stamp.tmp"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(str(time.time_ns()), encoding="utf-8")
+        os.replace(tmp, RELOAD_STAMP)
+    except OSError:
+        pass
 
 
 def parse_validation_errors(text) -> list:
@@ -349,6 +370,8 @@ class WorkbookModel:
                 if code != 0:
                     self._restore(snapshot)
                     return {"ok": False, "stage": "generate", "output": gen_output}
+                # 校验 + 生成都成功后才写代次戳；任何失败/还原路径都不写。
+                _write_reload_stamp()
 
             changed = [Path(EDITABLE_FILES[k]).as_posix() for k in touched]
             if generate:
