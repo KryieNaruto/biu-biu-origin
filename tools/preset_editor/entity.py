@@ -297,7 +297,7 @@ def _character_appearance(workbook, catalog, enum_domains, owners, entity_id,
 
 # ── 仅出现在 combat/Objects 的怪物 ───────────────────────────────────────
 _OBJECT_IDENTITY = (
-    "Id", "DisplayKey", "Tags", "Cluster", "ClusterWeight", "Radius", "Height", "Note",
+    "Id", "DisplayKey", "Tags", "Radius", "Height", "Note",
 )
 
 
@@ -319,7 +319,6 @@ def _object_monster_sections(workbook, catalog, enum_domains, owners, entity_id,
     parts = raw.split(";") if raw else []
     base_id = parts[0].strip() if len(parts) > 0 else ""
     growth_id = parts[1].strip() if len(parts) > 1 else ""
-    equip_id = parts[2].strip() if len(parts) > 2 else ""
 
     sections.append({
         "title": "基础数值",
@@ -329,11 +328,6 @@ def _object_monster_sections(workbook, catalog, enum_domains, owners, entity_id,
         sections.append({
             "title": "成长数值",
             "fields": _expand_pack(workbook, catalog, enum_domains, owners, entity_id, growth_id),
-        })
-    if equip_id:
-        sections.append({
-            "title": "装备数值",
-            "fields": _expand_pack(workbook, catalog, enum_domains, owners, entity_id, equip_id),
         })
 
     sections.append({"title": "技能", "fields": []})

@@ -43,15 +43,6 @@ public struct ActorIdentity
 
 	/// <summary>成长层槽位号（-1 = 无）。</summary>
 	public int GrowthPackageSlot;
-
-	/// <summary>装备层槽位号（-1 = 无）。</summary>
-	public int EquipmentPackageSlot;
-
-	/// <summary>Buff 层槽位号（-1 = 无）。</summary>
-	public int BuffPackageSlot;
-
-	/// <summary>临时层槽位号（-1 = 无）。</summary>
-	public int TemporaryPackageSlot;
 }
 
 /// <summary>

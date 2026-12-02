@@ -167,8 +167,8 @@ public static class CapabilitySets
 			typeof(Game.Combat.Lifespan),
 		},
 
-		// Forgeable 是纯内容层标记（可被熔炉选中），**不占实体字段**。
-		// 空数组是**声明**而非遗漏：它的消费方是 ContentRegistry 在装配期读内容契约。
+		// Forgeable 是纯内容层标记，**不占实体字段**。
+		// 空数组是**声明**而非遗漏：该位没有对应的运行期组件。
 		[Capability.Forgeable] = Type.EmptyTypes,
 	};
 

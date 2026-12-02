@@ -133,12 +133,9 @@ public sealed class StatPackageRepository : IStatPackageRepository
 	/// <inheritdoc />
 	public IReadOnlyStatView Compose(in StatPackageIds ids)
 	{
-		var layers = new List<StatPackageLayer>(5); // arch-ok: 容量提示对应 StatLayer 五层
+		var layers = new List<StatPackageLayer>(2); // arch-ok: 容量提示对应 StatLayer 两层
 		AddIfPresent(ids.Base, layers);
 		AddIfPresent(ids.Growth, layers);
-		AddIfPresent(ids.Equipment, layers);
-		AddIfPresent(ids.Buff, layers);
-		AddIfPresent(ids.Temporary, layers);
 		return new PackageView(layers, foldDeltas: true);
 	}
 
@@ -182,7 +179,7 @@ public sealed class StatPackageRepository : IStatPackageRepository
 			_baseValues = new float[length];
 			_hasBase = new bool[length];
 
-			// 规则6 Fold：Base 是绝对值，其余层是差量；按 "Base → Growth → Equipment → Buff → Temporary" 顺序折叠。
+			// 规则6 Fold：Base 是绝对值，Growth 是差量；按 "Base → Growth" 顺序折叠。
 			for (int l = 0; l < layers.Count; l++)
 			{
 				StatPackageLayer layer = layers[l];

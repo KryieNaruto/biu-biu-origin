@@ -492,9 +492,6 @@ public sealed class ActorAssemblySystem : SystemBase
 			DefinitionSlot = request.DefinitionSlot,
 			BasePackageSlot = baseSlot,
 			GrowthPackageSlot = _slots.Resolve(ids.Growth),
-			EquipmentPackageSlot = _slots.Resolve(ids.Equipment),
-			BuffPackageSlot = _slots.Resolve(ids.Buff),
-			TemporaryPackageSlot = _slots.Resolve(ids.Temporary),
 		};
 
 		init.Skill = new SkillState
@@ -510,9 +507,6 @@ public sealed class ActorAssemblySystem : SystemBase
 		{
 			BaseId = baseSlot,
 			GrowthId = init.Identity.GrowthPackageSlot,
-			EquipmentId = init.Identity.EquipmentPackageSlot,
-			BuffId = init.Identity.BuffPackageSlot,
-			TemporaryId = init.Identity.TemporaryPackageSlot,
 		};
 
 		// 出生帧意图：避免"按着键生成的角色出生帧不响应"。

@@ -63,7 +63,6 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			index.RegisterObject(new ObjectArchetype(
 				id: "monster_visual",
 				capabilities: ObjectCapability.Actor,
-				clusterSlot: 2,
 				radius: 0.4f,
 				height: 1.2f,
 				visualSlot: MonsterVisualSlot));

@@ -6,7 +6,7 @@ namespace Game.Core.Content;
 
 // 本文件 = 「内容编址」的全部实现（基础物件抽象 B 段）。
 //
-// 契约形状由 contracts-dev 定稿（ObjectArchetype.cs / ObjectBitMatrix.cs / ValueContext.cs），
+// 契约形状由 contracts-dev 定稿（ObjectArchetype.cs / ObjectTagGrid.cs / ContentRules.cs），
 // 本文件只做一件事：把三张内容表（物件 / 武器 / 子弹）编址成 int，并把 Def 之间的 ContentRef 解析成槽位号。
 //
 // 为什么必须是「int 编址 + 数组下标」而不是对象引用：
@@ -25,7 +25,7 @@ namespace Game.Core.Content;
 /// <b>热路径只剩数组下标</b>（ECS.md §5：组件里只存 int）。
 /// <para>
 /// <b>为什么重复 id 必须抛中文异常</b>：这是 Excel 主键重复，属于数据错误。
-/// 放进游戏会变成「两发子弹打着打着变成同一份」「熔炉抽到的和显示的不是一件」这种极难查的 bug，
+/// 放进游戏会变成「两发子弹打着打着变成同一份」「随机抽到的和显示的不是一件」这种极难查的 bug，
 /// 而构建期炸掉只需要策划改一格。
 /// </para>
 /// <para>
@@ -295,7 +295,7 @@ public sealed class ContentIndex
 	{
 		// 只有真正的「空引用」才短路：ContentRef.None(-1) 且没有字符串主键。
 		// 不能用 `DefId < 0` 判断"未设置"——FNV-1a 32 位哈希有近一半落成负数，
-		// 那会把合法引用误判成空引用（物件悄悄丢掉簇 / 半径，且不报错）。
+		// 那会把合法引用误判成空引用（引用静默查不到，且不报错）。
 		if (reference.DefId == ContentRef.None && string.IsNullOrEmpty(reference.Id))
 		{
 			return NoneSlot;
@@ -318,7 +318,7 @@ public sealed class ContentIndex
 	/// <para>
 	/// <b>注意不能按 <c>&gt;= 0</c> 过滤</b>：<see cref="ContentHash.Fnv1a32"/> 返回的是 true 32 位哈希，
 	/// 绝大多数取值落到负数区间。把"负数 = 未设置"当作约定会让差不多一半的合法哈希静默查不到物件
-	/// （簇、半径、渲染全部丢失，而且不报错）。所以这里只把 <see cref="NoneSlot"/> 留给"没传"，
+	/// （半径、渲染全部丢失，而且不报错）。所以这里只把 <see cref="NoneSlot"/> 留给"没传"，
 	/// 其余任何值都按真实哈希去查字典。
 	/// </para>
 	/// </summary>
@@ -336,13 +336,6 @@ public sealed class ContentIndex
 
 	/// <summary>词条槽位 → 字符串 id（诊断用）。</summary>
 	public string AffixIdOf(int slot) => slot >= 0 && slot < _affixIds.Count ? _affixIds[slot] : string.Empty;
-
-	/// <summary>
-	/// 取某个物件所属的「可替换簇」（<see cref="ObjectArchetype.ClusterSlot"/>）：
-	/// 同一簇的原型可以互换（手枪换步枪），熔炉就在簇内选接收者。
-	/// </summary>
-	public int ClusterOf(int objectSlot) =>
-		objectSlot >= 0 && objectSlot < _objects.Count ? _objects[objectSlot].ClusterSlot : ObjectArchetype.NoCluster;
 }
 
 /// <summary>

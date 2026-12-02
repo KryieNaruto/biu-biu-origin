@@ -53,7 +53,7 @@ public readonly struct AffixContract
 	/// <summary>每个宿主最多 4 条词条（与 ProjectileContract/WeaponContract 的定长槽位一致）。</summary>
 	public const int MaxSlotsPerOwner = 4;
 
-	/// <summary>条件标签位集占 2 个 32 位字（与 ObjectBitMatrix 的 word 布局一致）。</summary>
+	/// <summary>条件标签位集占 2 个 32 位字（与 <see cref="ObjectTagGrid"/> 的 word 布局一致）。</summary>
 	public const int ConditionWordCount = 2;
 
 	/// <summary>词条在 ContentIndex 里的槽位号。</summary>

@@ -149,7 +149,7 @@ def main(out: "Path | None" = None) -> int:
         "StatPacks",
         [
             ("PackId", "string", "数值包id", "同一 PackId 的多行 = 同一层的多个数值"),
-            ("Layer", "enum:StatLayer", "层", "Base/Growth/Equipment/Buff/Temporary；Base 是绝对值，其余是差量"),
+            ("Layer", "enum:StatLayer", "层", "Base/Growth；Base 是绝对值，Growth 是差量"),
             ("StatId", "enum:StatId", "属性id", "必须存在于 StatId 枚举；号段规则见 docs/rules/05"),
             ("Value", "float", "值", "倍率型(以 Mul 结尾)默认 1.0"),
         ],

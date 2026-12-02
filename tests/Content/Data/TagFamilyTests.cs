@@ -132,7 +132,7 @@ public sealed class TagFamilyTests
 		ContentRules rules = ContentRules.FromTags(SampleTags, SampleFamilies);
 
 		// 行 A：手枪 + 动能；行 B：随便挂了 Ability 的；行 C：什么都没挂。
-		var matrix = new ObjectBitMatrix(3, rules.TagCount);
+		var matrix = new ObjectTagGrid(3, rules.TagCount);
 		matrix.Set(0, rules.TagOf("tag.pistol"));
 		matrix.Set(0, rules.TagOf("tag.kinetic"));
 		matrix.Set(1, rules.TagOf("tag.pierce"));
@@ -277,7 +277,7 @@ public sealed class TagFamilyTests
 	{
 		ContentSet set = BuildRealSet();
 		ContentRules rules = set.Rules;
-		ObjectBitMatrix matrix = set.ObjectTags;
+		ObjectTagGrid matrix = set.ObjectTags;
 
 		int kineticMask = rules.FamilyMask(TagFamily.Element);
 		int pierceMask = rules.FamilyMask(TagFamily.Ability);
@@ -434,7 +434,7 @@ public sealed class TagFamilyTests
 		Assert.IsTrue(magnetTag >= 0, "真实表里没有 tag.attract_magnet —— 磁铁机制没有索引可用。");
 
 		// 吸引源（磁铁）只勾 magnet；可吸物（金币）也只勾 magnet → 交集非空 → 被吸引。
-		var magnetSource = new ObjectBitMatrix(3, rules.TagCount);
+		var magnetSource = new ObjectTagGrid(3, rules.TagCount);
 		magnetSource.Set(0, magnetTag);
 
 		// 只被经验吸附吸引的东西不该被磁铁吸走。

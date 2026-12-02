@@ -39,7 +39,7 @@ public sealed class AffixTriggerSystem : SystemBase
 
 	public AffixTriggerSystem(
 		ContentIndex index,
-		ObjectBitMatrix objectTags,
+		ObjectTagGrid? objectTags,
 		HitBuffer hits,
 		ProjectileExpireBuffer expires,
 		ContentSpawner spawner)

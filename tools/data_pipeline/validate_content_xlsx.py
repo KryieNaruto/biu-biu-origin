@@ -90,7 +90,7 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     ],
     "StatPacks": [
         ("PackId", "string", "数值包id", "同 PackId 多行 = 同一层多个数值"),
-        ("Layer", "enum:StatLayer", "层", "Base/Growth/Equipment/Buff/Temporary"),
+        ("Layer", "enum:StatLayer", "层", "Base/Growth（Base 绝对值，Growth 差量）"),
         ("StatId", "enum:StatId", "属性id", "必须在 StatId 枚举内"),
         ("Value", "float", "值", "倍率型默认 1.0"),
     ],
@@ -198,7 +198,7 @@ ENUMS: "dict[str, list[str]]" = {
                         "Inherit"],
     "DamageType": ["None", "Kinetic", "Energy", "Fire"],
     "TeamId": ["Neutral", "Player", "Enemy"],
-    "StatLayer": ["Base", "Growth", "Equipment", "Buff", "Temporary"],
+    "StatLayer": ["Base", "Growth"],
     # ★ StatId：成员全集**不手抄**，由下面（STAT_IDS 定义之后）回填成
     #   `scripts/core/StatId.cs` 解析出的真清单。
     #   为什么不在这里写死：手抄清单已经漂移过两次（HitFlashDuration 1057 / KnockbackResist 1061，
@@ -745,43 +745,6 @@ def as_ref(report: Report, t: Table, row: int, field: str, key: str, v,
     return s
 
 
-def check_recipe(report: Report, t: Table, row: int, key: str, field: str, v,
-                 tags: "dict[str, int]") -> None:
-    """Recipe：8 个 TagId 连接成 64 位配方字；空 = 不进熔炉。
-
-    ★ 分隔符：设计稿写「用 . 连接」，但 TagId 本身带 `tag.` 前缀，用 `.` 会与前缀撞车
-    （tag.pistol.tag.kinetic 无法切分）。因此**分隔符定为 `.`，但切成 token 时按 `tag.`
-    前缀切**：`tag.a.tag.b...` → 8 段。同时兼容显式分隔符 `|`（`tag.a|tag.b|...`），
-    推荐后者——它没有歧义，人能一眼数清段数。
-    """
-    s = _s(v)
-    if not s:
-        return
-    col = t.col(field)
-    if "|" in s:
-        parts = [p.strip() for p in s.split("|")]
-    else:
-        m = re.match(r"^((?:tag\.[a-z][a-z0-9_]*)+)$", s)
-        parts = re.findall(r"tag\.[a-z][a-z0-9_]*", s) if m else [s]
-    if len(parts) != 8:
-        report.cell(t.file, t.name, row, col, key, field,
-                    f"配方必须是 8 个 TagId（64 位配方字 = 8 段 × 8 位），实际 {len(parts)} 段：「{s}」；"
-                    f"推荐用 | 分隔，如 tag.pistol|tag.kinetic|…（共 8 段）")
-        return
-    bad = [p for p in parts if p not in tags]
-    if bad:
-        hint = ", ".join(f"{p}→{_suggest(p, tags)}" for p in bad if _suggest(p, tags))
-        report.cell(t.file, t.name, row, col, key, field,
-                    f"配方里的 TagId 不存在：{bad}" + (f"（是否想写 {hint}）" if hint else ""))
-        return
-    no_bit = [p for p in parts if tags[p] == -1]
-    if no_bit:
-        report.cell(t.file, t.name, row, col, key, field,
-                    f"配方里的 tag 没有配方位（BitMask = -1，不进配方字）：{no_bit}")
-        return
-    report.ok()
-
-
 # ════════════════════════════════════════════════════════════════════════════
 # 4. 逐表校验
 # ════════════════════════════════════════════════════════════════════════════
@@ -1228,7 +1191,7 @@ def _int_or(v, default: int) -> int:
 
 
 def validate_objects(report: Report, t: Table, tags: "dict[str, int]") -> None:
-    """Objects 逐行类型 / Tags 存在 / StatPacks 五段格式 / 尺寸。外键与能力位在后面专门校验。"""
+    """Objects 逐行类型 / Tags 存在 / StatPacks 两段格式 / 尺寸。外键与能力位在后面专门校验。"""
     seen: "dict[str, int]" = {}
     for row, cells in t.rows:
         key = _s(cells[0])
@@ -1260,15 +1223,13 @@ def validate_objects(report: Report, t: Table, tags: "dict[str, int]") -> None:
         if not bad:
             report.ok()
 
-        as_string(report, t, row, "Cluster", key, t.cell(cells, "Cluster"))
-
         raw_sp = _s(t.cell(cells, "StatPacks"))
         sp_ok = True
         if raw_sp:
             parts = raw_sp.split(";")
-            if len(parts) != 5:
+            if len(parts) != 2:
                 report.cell(t.file, t.name, row, t.col("StatPacks"), key, "StatPacks",
-                            f"必须 5 段（Base;Growth;Equipment;Buff;Temporary），"
+                            f"必须 2 段（Base;Growth），"
                             f"实际 {len(parts)} 段：「{raw_sp}」")
                 sp_ok = False
             else:
@@ -1383,7 +1344,6 @@ def validate_effects(report: Report, t: Table, obj_t: Table,
 
 
 def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
-                     tags: "dict[str, int]",
                      effect_ids: "set[str] | None" = None) -> "set[str]":
     seen: "dict[str, int]" = {}
     ids: "set[str]" = set()
@@ -1460,13 +1420,11 @@ def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
             else:
                 report.ok()
 
-        check_recipe(report, t, row, key, "Recipe", t.cell(cells, "Recipe"), tags)
         as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
     return ids
 
 
-def validate_projectiles(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
-                         tags: "dict[str, int]") -> "set[str]":
+def validate_projectiles(report: Report, t: Table, obj_tags: "dict[str, list[str]]") -> "set[str]":
     seen: "dict[str, int]" = {}
     ids: "set[str]" = set()
     for row, cells in t.rows:
@@ -1507,7 +1465,6 @@ def validate_projectiles(report: Report, t: Table, obj_tags: "dict[str, list[str
             else:
                 report.ok()
 
-        check_recipe(report, t, row, key, "Recipe", t.cell(cells, "Recipe"), tags)
         as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
     return ids
 
@@ -1560,7 +1517,7 @@ def validate_statpacks(report: Report, t: Table, packs: "dict[str, dict[str, set
             report.ok()
             # ★ T129：倍率型属性写 0 只在 **Base 层** 是错误。
             #   Base 是绝对值层，Mul 的中性值是 1.0，写 0 会让结果恒为 0；
-            #   差量层（Growth/Equipment/Buff/Temporary）按层相加，Mul 的 0 才是中性值
+            #   差量层（Growth）按层相加，Mul 的 0 才是中性值
             #   —— 给差量层补 1.0 会叠成 2×（Base 的 1.0 + 差量的 1.0）。
             base_layer = layer or _s(t.cell(cells, "Layer"))
             if base_layer == "Base" and (stat.endswith("Mul") or "CritMultiplier" in stat) and value == 0:
@@ -2026,7 +1983,8 @@ def validate_characters(report: Report, t: Table, packs: "dict[str, dict[str, se
         else:
             report.ok()
 
-        for f, layer in (("GrowthPackage", "Growth"), ("EquipmentPackage", "Equipment")):
+        # StatLayer 只剩 Base/Growth 两层：Equipment 层已删除，不再校验 EquipmentPackage。
+        for f, layer in (("GrowthPackage", "Growth"),):
             v = _s(t.cell(cells, f))
             if not v:
                 continue
@@ -2308,7 +2266,7 @@ def check_capabilities(report: Report, obj_t: Table, weapon_obj: "dict[str, int]
 
         raw_sp = _s(t_cell(obj_t, cells, "StatPacks"))
         parts = raw_sp.split(";") if raw_sp else []
-        base = parts[0].strip() if len(parts) == 5 else ""
+        base = parts[0].strip() if len(parts) == 2 else ""
         if has_a:
             # 只有 tag.actor 的物体以「非空 Base 段」作为「这是个角色」的证据。
             if not base:
@@ -2319,74 +2277,6 @@ def check_capabilities(report: Report, obj_t: Table, weapon_obj: "dict[str, int]
         else:
             # 武器/子弹/纯特效也能带 Base 数值包：数值挂在物体上，契约（Weapons/Projectiles）
             # 用 wstat:* 去读它。这是「子弹数值也能引用武器数值」的前提，因此不判错。
-            report.ok()
-
-
-def check_clusters(report: Report, obj_t: Table) -> None:
-    """熔炉簇校验（Cluster + ClusterWeight）。
-
-    熔炉按 `Cluster` 分组，在同簇候选里**按 `ClusterWeight` 加权随机**挑一个替换。
-    所以一条簇必须满足：
-      ① `ClusterWeight` 必填且 > 0（权重 <= 0 的候选永远选不中 / 会让随机数除零）；
-      ② 同簇的物件**能力位一致** —— 它们会被互相替换，至少都要带同一个 ObjectKind 标签
-         （全 projectile / 全 weapon / 全 actor / 全为纯表现）。混装 = 子弹被换成怪物；
-      ③ 单候选簇给 warning（不算错）：一个簇只有 1 个候选时，无论权重多少都是它，玩法上等于没配簇。
-    """
-    if obj_t.at("Cluster") < 0 or obj_t.at("ClusterWeight") < 0:
-        return  # 表结构检查已经报过缺列，这里不重复刷屏
-
-    kinds_of = ("tag.actor", "tag.weapon", "tag.projectile")
-    clusters: "dict[str, list[tuple[int, list, str, float | None, tuple]]]" = {}
-
-    for row, cells in obj_t.rows:
-        key = _s(cells[0])
-        names = _tag_list(t_cell(obj_t, cells, "Tags"))
-        capability = tuple(sorted(n for n in kinds_of if n in names))
-        cluster = _s(t_cell(obj_t, cells, "Cluster"))
-
-        # ① 权重本身
-        w = as_float(report, obj_t, row, "ClusterWeight", key,
-                     t_cell(obj_t, cells, "ClusterWeight"), required=True)
-        if w is not None and w <= 0:
-            report.cell(obj_t.file, obj_t.name, row, obj_t.col("ClusterWeight"), key, "ClusterWeight",
-                        f"熔炉权重必须 > 0（实际 {w:g}）；同簇内按权重加权随机，"
-                        f"写 0 或负数会让这个候选永远选不中")
-        else:
-            report.ok()
-
-        if not cluster:
-            if w is not None and abs(w - 1.0) > 1e-9:
-                report.cell(obj_t.file, obj_t.name, row, obj_t.col("ClusterWeight"), key, "ClusterWeight",
-                            f"没有填 Cluster（不参与熔炉），ClusterWeight={w:g} 无意义；建议写 1")
-            else:
-                report.ok()
-            continue
-
-        clusters.setdefault(cluster, []).append((row, cells, key, w, capability))
-
-    # ② 同簇能力位一致 + ③ 单候选 warning
-    for cluster, members in sorted(clusters.items()):
-        caps = {m[4] for m in members}
-        if len(caps) > 1:
-            detail = "；".join(
-                f"{m[2]}={'/'.join(m[4]) if m[4] else '（纯表现，无 ObjectKind）'}"
-                for m in members)
-            # 只报一次（挂在最后一个成员行上），否则一个坏簇会刷满整屏 N 行同样的错。
-            row, _cells, key, _w, _cap = members[-1]
-            report.cell(obj_t.file, obj_t.name, row, obj_t.col("Cluster"), key, "Cluster",
-                        f"簇「{cluster}」里的候选能力位不一致，熔炉会把它们互换，"
-                        f"但它们的 ObjectKind 不同（{detail}）；"
-                        f"同簇必须都是同一种物体（例：全 projectile）")
-        else:
-            report.ok()
-
-        if len(members) == 1:
-            row, _c, key, _w, _cap = members[0]
-            report.warn(f"{obj_t.file}/{obj_t.name} 第{row}行{get_column_letter(obj_t.col('Cluster'))}列"
-                        f"（{key}.Cluster）",
-                        f"簇「{cluster}」只有 1 个候选，"
-                        f"加权随机的结果恒定，配簇没有意义（可留空或再补候选）")
-        else:
             report.ok()
 
 
@@ -2527,12 +2417,12 @@ def _row_cells(obj_t: Table, row: int) -> "list":
 def check_object_statpacks(report: Report, obj_t: Table,
                            char_packs: "dict[str, dict[str, set[str]]]",
                            combat_packs: "dict[str, dict[str, set[str]]]") -> None:
-    """Objects.StatPacks 五段里的每个非空包名，必须在 characters.xlsx / combat.xlsx 的 StatPacks 里存在。"""
+    """Objects.StatPacks 两段里的每个非空包名，必须在 characters.xlsx / combat.xlsx 的 StatPacks 里存在。"""
     known = set(char_packs) | set(combat_packs)
     for row, cells in obj_t.rows:
         key = _s(cells[0])
         parts = _s(t_cell(obj_t, cells, "StatPacks")).split(";")
-        if len(parts) != 5:
+        if len(parts) != 2:
             continue  # 已由逐行校验报过
         for i, seg in enumerate(parts):
             seg = seg.strip()
@@ -2558,7 +2448,7 @@ def check_weapon_has_base_pack(report: Report, w_t: Table, obj_t: Table,
         if obj not in obj_t.by_id:
             continue
         parts = _s(t_cell(obj_t, obj_t.by_id[obj][1], "StatPacks")).split(";")
-        base = parts[0].strip() if len(parts) == 5 else ""
+        base = parts[0].strip() if len(parts) == 2 else ""
         if not base:
             report.cell(w_t.file, w_t.name, row, w_t.col("ObjectId"), key, "ObjectId",
                         f"Objects「{obj}」没有 Base 数值包：本行所有 wstat:* 都会回落到括号默认值")
@@ -2577,7 +2467,7 @@ def check_projectile_has_base_pack(report: Report, p_t: Table, obj_t: Table,
         if obj not in obj_t.by_id:
             continue
         parts = _s(t_cell(obj_t, obj_t.by_id[obj][1], "StatPacks")).split(";")
-        base = parts[0].strip() if len(parts) == 5 else ""
+        base = parts[0].strip() if len(parts) == 2 else ""
         if not base and any(k.startswith("Projectile") for k in known):
             report.cell(p_t.file, p_t.name, row, p_t.col("ObjectId"), key, "ObjectId",
                         f"Objects「{obj}」没有 Base 数值包：弹体数值（寿命/半径/弹跳）无处可填")
@@ -2689,8 +2579,8 @@ _KEY_ARG_FUNCS = (
     "ParseIntCellOr(", "ParseFloatCellOr(", "ParseBoolCellOr(", "ParseEnumOrCellOr(",
     "Cell(", "ReadSheet(", "GetColumn(", "ColumnOf(", "IndexOf(",
     "t_cell(", "as_string(", "as_ref(", "as_int(", "as_float(",
-    # 本工程 `ContentRow` 的按列名取值 API（`row.Get("Cluster")` / `row.Has("ClusterWeight")` /
-    # `row.WhereOf("BitMask")`）—— 这才是 scripts/ 里最常见的「读某一列」的写法。
+    # 本工程 `ContentRow` 的按列名取值 API（`row.Get("Tags")` / `row.Has("Weapon")` /
+    # `row.WhereOf("StatPacks")`）—— 这才是 scripts/ 里最常见的「读某一列」的写法。
     "Get(", "Has(", "WhereOf(",
     # `ContentBinder` 的引用解析：`ResolveRef(row, "ProjectileRef", RefDomain.Objects)` ——
     # 第二个实参就是列名，值被解析成 `ContentRef`。漏掉它会把 ProjectileRef/ActorRef/EffectRef
@@ -2766,15 +2656,6 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("progression.xlsx", "AffixLinks", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
-
-    # ── combat.xlsx 的配方/链式两列：`ContentBinder` 里只有**声明**，没有调用点 ──
-    # 实测：`ParseRecipeList` 与 `RecipeOf` 在全仓 **0 个调用方**（含 `RecipeOf` 自己也没人调）。
-    # 也就是说这一列的解析函数写好了、但整条链没接上 —— 属于真正的「读了但没用」。
-    ("combat.xlsx", "Weapons", "Recipe"):
-        ("解析函数 `ContentBinder.ParseRecipeList` 存在但**全仓 0 个调用方**（配方字链未接线）",
-         "待「熔炉配方字接线」任务（与 ARCH §17 熔炉 ForgeRules 一并）"),
-    ("combat.xlsx", "Projectiles", "Recipe"):
-        ("同上：`ParseRecipeList` 无调用方", "待「熔炉配方字接线」任务（与 ARCH §17 熔炉 ForgeRules 一并）"),
 
     # ── VariantAssembly.AssemblyId：值恒等于 Assemblies 表唯一那行 `hero` ──
     # `CharacterContentSet` 直接用 `HeroAssemblyId` 常量建装配，从不读这一列。
@@ -4114,8 +3995,8 @@ def main(argv: "list[str]") -> int:
     validate_objects(report, obj_t, tags)
     # ★ T48：Effects 表（命中特效）。返回的 Id 集合供 Weapons.ImpactEffect 做外键闭合。
     effect_ids = validate_effects(report, e_t, obj_t, obj_tag_map, tag_group)
-    weapon_ids = validate_weapons(report, w_t, obj_tag_map, tags, effect_ids)
-    projectile_ids = validate_projectiles(report, p_t, obj_tag_map, tags)
+    weapon_ids = validate_weapons(report, w_t, obj_tag_map, effect_ids)
+    projectile_ids = validate_projectiles(report, p_t, obj_tag_map)
     # ★ T153：一张统一词条表（ModifyStat 被动折叠 + 行为动作），并校验两个消费者各自的引用侧。
     # ★ T150：Equipments.WeaponId 的外键指向 characters.xlsx/Weapons.Id（武器真源在人物表）；
     #   AffixLinks 的 Weapon 宿主仍是 combat 契约武器，继续用上面刚建好的 weapon_ids。
@@ -4163,7 +4044,6 @@ def main(argv: "list[str]") -> int:
         check_weapon_cooldown_matches_skillload(report, chars_w_t, sl_t)
     check_capabilities(report, obj_t, weapon_obj, projectile_obj)
     check_tag_axes_per_object(report, obj_t, tag_family)
-    check_clusters(report, obj_t)
     check_object_visuals(report, obj_t, combat_vp_ids, chars_vp_ids,
                          combat_no_model | chars_no_model)
     check_reference_cycles(report, obj_t)

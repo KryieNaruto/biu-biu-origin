@@ -13,7 +13,7 @@ namespace BiuBiuOrigin.Tests.Content.Data;
 
 /// <summary>
 /// 「基础物件抽象」数据层的验收用例：<c>combat.xlsx</c> → 运行期 <see cref="ObjectArchetype"/> /
-/// <see cref="WeaponContract"/> / <see cref="ProjectileContract"/> / <see cref="ContentRules"/> / 熔炉候选表。
+/// <see cref="WeaponContract"/> / <see cref="ProjectileContract"/> / <see cref="ContentRules"/> / 标签网格。
 /// <para>
 /// <b>为什么这些用例读真 xlsx 而不是手写内容</b>：本任务的核心承诺是「策划改表 → 运行时对象随之改变」。
 /// 手写 Def 只能证明绑定器会算数，不能证明<u>表和代码之间没有断链</u>（列名写错、Sheet 改名、规则值语法漂移）。
@@ -97,7 +97,7 @@ public sealed class ContentBinderTests
 
 	/// <summary>
 	/// 位矩阵按「行 = 物件槽位、列 = tag 下标」编址：<c>bullet_101</c> 勾了动能、没勾追踪。
-	/// <para>这条用例钉住的是"tag 名字 → 位下标"的翻译：翻译错位会让熔炉的匹配条件整体漂移。</para>
+	/// <para>这条用例钉住的是"tag 名字 → 位下标"的翻译：翻译错位会让按轴筛选整体漂移。</para>
 	/// </summary>
 	[TestMethod]
 	public void TagMatrix_MarksKineticAndNotHomingForBullet101()
@@ -112,9 +112,9 @@ public sealed class ContentBinderTests
 		Assert.IsTrue(homing >= 0, "Tags 表应登记 tag.homing。");
 
 		Assert.IsTrue(set.ObjectTags.Has(row, kinetic), "bullet_101 应带 tag.kinetic。");
-		Assert.AreNotEqual(0, set.ObjectTags.Mask(row, kinetic) & (1 << (kinetic % ObjectBitMatrix.BitsPerWord)), "Mask 里 kinetic 位应为 1。");
+		Assert.AreNotEqual(0, set.ObjectTags.Mask(row, kinetic) & (1 << (kinetic % ObjectTagGrid.BitsPerWord)), "Mask 里 kinetic 位应为 1。");
 		Assert.IsFalse(set.ObjectTags.Has(row, homing), "bullet_101 不应带 tag.homing。");
-		Assert.AreEqual(0, set.ObjectTags.Mask(row, homing) & (1 << (homing % ObjectBitMatrix.BitsPerWord)), "Mask 里 homing 位应为 0。");
+		Assert.AreEqual(0, set.ObjectTags.Mask(row, homing) & (1 << (homing % ObjectTagGrid.BitsPerWord)), "Mask 里 homing 位应为 0。");
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -183,65 +183,9 @@ public sealed class ContentBinderTests
 		Assert.IsTrue(bullet.OnExpireActor.IsEmpty, "bullet_101 没填 OnExpireActor，应为空引用。");
 	}
 
+	
 	// ─────────────────────────────────────────────────────────────
-	// 6. 熔炉候选表：按 Cluster 分组 + 扁平数组
-	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>
-	/// 熔炉候选表按 <c>Objects.Cluster</c> 分组，每组是三条等长扁平数组（槽位 / 权重 / 可用数），
-	/// 且候选集合与表里该簇的物件集合一一对应。
-	/// </summary>
-	[TestMethod]
-	public void FurnaceCandidates_GroupByClusterIntoFlatArrays()
-	{
-		XlsxReader reader = XlsxReader.Open(CombatPath);
-		ContentTable materialized = ReadTable(reader, "Objects");
-		ContentSet set = ContentBinder.BuildFrom(
-			ReadTable(reader, "Tags"), materialized, ReadTable(reader, "Weapons"),
-			ReadTable(reader, "Projectiles"), ReadTable(reader, "StatPacks"), packages: null);
-		Assert.IsTrue(set.Clusters.Count > 0, "熔炉候选表不应为空。");
-
-		int total = 0;
-		for (int i = 0; i < set.Clusters.Count; i++)
-		{
-			ClusterCandidates cluster = set.Clusters[i];
-			Assert.IsTrue(cluster.Count > 0, "簇 '" + cluster.Cluster + "' 不应是空簇。");
-			Assert.AreEqual(cluster.Count, cluster.ObjectSlots.Length, "ObjectSlots 与权重数组必须等长。");
-			Assert.AreEqual(cluster.Count, cluster.Weights.Length, "Weights 长度必须与候选数一致。");
-			Assert.AreEqual(cluster.Count, cluster.ViableCounts.Length, "ViableCounts 长度必须与候选数一致。");
-			total += cluster.Count;
-		}
-
-		int kineticSlot = set.ClusterSlotOf("proj_kinetic");
-		Assert.IsTrue(kineticSlot >= 0, "Objects 表应出现 cluster 'proj_kinetic'。");
-		ClusterCandidates kinetic = set.CandidatesOf(kineticSlot)!;
-		Assert.IsNotNull(kinetic, "按簇编号应能取回候选表（热路径一次数组下标）。");
-
-		// 候选数按表算，不写死：策划往 proj_kinetic 簇里再加一颗子弹时，
-		// 这条用例不该因为"数字变了"而翻红 —— 它要守的是"候选表与该簇成员一一对应"。
-		int expectedKinetic = 0;
-		for (int i = 0; i < materialized.Rows.Count; i++)
-		{
-			if (materialized.Rows[i].Get("Cluster").Trim() == "proj_kinetic")
-			{
-				expectedKinetic++;
-			}
-		}
-		Assert.AreEqual(expectedKinetic, kinetic.Count, "proj_kinetic 簇的候选数应与表里该簇的物件数一致。");
-		Assert.IsTrue(kinetic.Count >= 2, "proj_kinetic 簇应至少有两个候选（否则不构成可替换簇）。");
-
-		var names = new HashSet<string>(StringComparer.Ordinal);
-		for (int i = 0; i < kinetic.Count; i++)
-		{
-			names.Add(set.Index.GetObject(kinetic.ObjectSlots[i]).Id);
-			Assert.AreEqual(kineticSlot, set.Index.GetObject(kinetic.ObjectSlots[i]).ClusterSlot, "候选物件的簇编号应与候选表一致。");
-		}
-		Assert.IsTrue(names.Contains("bullet_101"), "proj_kinetic 簇应含 bullet_101。");
-		Assert.IsTrue(names.Contains("arrow_202"), "proj_kinetic 簇应含 arrow_202。");
-	}
-
-	// ─────────────────────────────────────────────────────────────
-	// 7. 「策划改表 → 运行时改变」闭环
+	// 6. 「策划改表 → 运行时改变」闭环
 	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
@@ -536,158 +480,12 @@ public sealed class ContentBinderTests
 		}
 	}
 
-	// ─────────────────────────────────────────────────────────────
-	// 12. 熔炉权重：Objects.ClusterWeight 列
-	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>
-	/// <c>Objects.ClusterWeight</c> 列 → <see cref="ClusterCandidates.Weights"/>；
-	/// 再用<b>固定随机源</b>（不是统计）验证权重大的候选确实更容易被抽中。
-	/// <para>
-	/// <b>为什么用固定 u 而不是跑一万次看频率</b>：统计断言会因为抽样噪声偶发翻红，而且失败时说不清错在哪。
-	/// 固定 u ∈ [0,1) 后，"加权轮盘落在哪个区间"是可以手算的确定性结论 —— 权重变大 → 区间变宽 → 命中可预测。
-	/// </para>
-	/// </summary>
-	[TestMethod]
-	public void ClusterWeightColumn_FeedsFurnaceCandidateWeights()
-	{
-		XlsxReader reader = XlsxReader.Open(CombatPath);
-		ContentTable objects = ReadTable(reader, "Objects");
-		Assert.IsTrue(HasColumn(objects, "ClusterWeight"),
-			"Objects 表应有 ClusterWeight 列（熔炉权重来源）。若 data-dev 改名，本用例需同步。");
-
-		// ① 真实表：权重按行读进候选表，且与表里的值逐项一致。
-		ContentSet real = ContentBinder.BuildFrom(
-			ReadTable(reader, "Tags"), objects, ReadTable(reader, "Weapons"),
-			ReadTable(reader, "Projectiles"), ReadTable(reader, "StatPacks"), packages: null);
-
-		ClusterCandidates kinetic = real.CandidatesOf(real.ClusterSlotOf("proj_kinetic"))!;
-		Assert.AreEqual(4, kinetic.Count, "proj_kinetic 簇应有 4 个候选。");
-		AssertWeightMatchesTable(real, kinetic, objects, "bullet_101");
-		AssertWeightMatchesTable(real, kinetic, objects, "bullet_102");
-		AssertWeightMatchesTable(real, kinetic, objects, "arrow_202");
-
-		// ② 权重不同的两个候选：固定 u 的加权轮盘判定，权重大的更容易被选中。
-		//    用内存改表把 proj_kinetic 改成「A=9, 其余=1」，于是总权重 = 9+1+1+1 = 12，A 占 9/12 区间。
-		ContentTable weighted = Mutate(objects, "bullet_101", "ClusterWeight", "9");
-		weighted = Mutate(weighted, "bullet_102", "ClusterWeight", "1");
-		weighted = Mutate(weighted, "bullet_103", "ClusterWeight", "1");
-		weighted = Mutate(weighted, "arrow_202", "ClusterWeight", "1");
-
-		ContentSet set = ContentBinder.BuildFrom(
-			ReadTable(reader, "Tags"), weighted, ReadTable(reader, "Weapons"),
-			ReadTable(reader, "Projectiles"), ReadTable(reader, "StatPacks"), packages: null);
-		ClusterCandidates pool = set.CandidatesOf(set.ClusterSlotOf("proj_kinetic"))!;
-
-		const float Total = 12f;
-		const float HighShare = 9f / Total;
-
-		// u 落在高权重候选区间内 → 选中 bullet_101（它的区间最宽，从 0 到 9/12）。
-		Assert.IsTrue(WeightedPick(set, pool, 0f, "bullet_101"), "u=0 应命中区间起点所在的候选。");
-		Assert.IsTrue(WeightedPick(set, pool, HighShare - 0.01f, "bullet_101"),
-			"u 略小于 9/12 应命中高权重候选 bullet_101。");
-		// u 越过高权重区间 → 落到低权重候选（证明"权重大的占了更宽的区间"）。
-		Assert.IsTrue(WeightedPick(set, pool, HighShare + 0.01f, "bullet_102"),
-			"u 略大于 9/12 应落到低权重候选 bullet_102。");
-
-		// ③ 兼容路径：表里没有 ClusterWeight 列时，权重回落到 1（旧表仍能装配）。
-		ContentTable legacy = RemoveColumn(objects, "ClusterWeight");
-		ContentSet legacySet = ContentBinder.BuildFrom(
-			ReadTable(reader, "Tags"), legacy, ReadTable(reader, "Weapons"),
-			ReadTable(reader, "Projectiles"), ReadTable(reader, "StatPacks"), packages: null);
-		ClusterCandidates legacyPool = legacySet.CandidatesOf(legacySet.ClusterSlotOf("proj_kinetic"))!;
-		for (int i = 0; i < legacyPool.Count; i++)
-		{
-			Assert.AreEqual(1f, legacyPool.Weights[i], "缺列时同簇应等概率（权重回落 1）。");
-		}
-	}
-
-	/// <summary>断言候选表里的权重与 Objects 表 <c>ClusterWeight</c> 列的值一致。</summary>
-	private static void AssertWeightMatchesTable(
-		ContentSet set, ClusterCandidates cluster, ContentTable objects, string objectId)
-	{
-		float expected = 0f;
-		bool found = false;
-		for (int i = 0; i < objects.Rows.Count; i++)
-		{
-			if (string.Equals(objects.Rows[i].Get("Id").Trim(), objectId, StringComparison.Ordinal))
-			{
-				string text = objects.Rows[i].Get("ClusterWeight").Trim();
-				expected = text.Length == 0 ? 1f : float.Parse(text, CultureInfo.InvariantCulture);
-				found = true;
-				break;
-			}
-		}
-		Assert.IsTrue(found, "Objects 表里应有 '" + objectId + "'。");
-		Assert.AreEqual(expected, WeightOf(set, cluster, objectId),
-			"'" + objectId + "' 的熔炉权重应与表里的 ClusterWeight 一致。");
-	}
-
+	
 	// ─────────────────────────────────────────────────────────────
 	// 辅助
 	// ─────────────────────────────────────────────────────────────
 
-	/// <summary>去掉一列（模拟"旧表还没有这一列"，用于验证兼容回落路径）。</summary>
-	private static ContentTable RemoveColumn(ContentTable table, string column)
-	{
-		var columns = new List<string>();
-		for (int i = 0; i < table.Columns.Count; i++)
-		{
-			if (!string.Equals(table.Columns[i], column, StringComparison.Ordinal))
-			{
-				columns.Add(table.Columns[i]);
-			}
-		}
-		return new ContentTable(table.Name, columns, table.Rows);
-	}
-
-	/// <summary>取某候选在候选表里的权重；找不到候选则断言失败。</summary>
-	private static float WeightOf(ContentSet set, ClusterCandidates cluster, string objectId)
-	{
-		for (int i = 0; i < cluster.Count; i++)
-		{
-			if (set.Index.GetObject(cluster.ObjectSlots[i]).Id == objectId)
-			{
-				return cluster.Weights[i];
-			}
-		}
-		Assert.Fail("候选里没有 '" + objectId + "'。");
-		return 0f;
-	}
-
-	/// <summary>
-	/// 加权轮盘抽取：按 <paramref name="u"/> ∈ [0,1) 在簇内选一个候选，
-	/// 判断结果是不是 <paramref name="expectedId"/>。
-	/// <para>实现与熔炉系统的口径一致：<c>u × Σweight</c> 落在前缀和区间即为命中。</para>
-	/// </summary>
-	private static bool WeightedPick(
-		ContentSet set, ClusterCandidates cluster, float u, string expectedId)
-	{
-		float total = 0f;
-		for (int i = 0; i < cluster.Count; i++)
-		{
-			total += cluster.Weights[i];
-		}
-		Assert.IsTrue(total > 0f, "簇内权重之和必须为正，否则无从抽取。");
-
-		float target = u * total;
-		float cumulative = 0f;
-		int picked = -1;
-		for (int i = 0; i < cluster.Count; i++)
-		{
-			cumulative += cluster.Weights[i];
-			if (target < cumulative)
-			{
-				picked = i;
-				break;
-			}
-		}
-		Assert.IsTrue(picked >= 0, "u=" + u.ToString("0.###", CultureInfo.InvariantCulture) + " 应能选中一个候选。");
-		return set.Index.GetObject(cluster.ObjectSlots[picked]).Id == expectedId;
-	}
-
-	[System.Diagnostics.CodeAnalysis.DoesNotReturn]
-	private static void Consume<T>(T value) => GC.KeepAlive(value);
+		private static void Consume<T>(T value) => GC.KeepAlive(value);
 
 	// ─────────────────────────────────────────────────────────────
 	// 12. 外观列（VisualPack）：**唯一入口**、可选读、只影响外观

@@ -130,7 +130,6 @@ public sealed class ProjectileContract
 		in ContentRef onHitActor = default,
 		in ContentRef onExpireProjectile = default,
 		in ContentRef onExpireActor = default,
-		ObjectBitMatrix? matrix = null,
 		float speed = 0f,
 		float radius = 0f,
 		float lifetime = 0f,
@@ -156,7 +155,6 @@ public sealed class ProjectileContract
 		OnHitActor = onHitActor;
 		OnExpireProjectile = onExpireProjectile;
 		OnExpireActor = onExpireActor;
-		Matrix = matrix;
 
 		Speed = speed;
 		Radius = radius;
@@ -206,9 +204,6 @@ public sealed class ProjectileContract
 
 	/// <summary>子引用：消亡时生成的实体。</summary>
 	public ContentRef OnExpireActor { get; }
-
-	/// <summary>投射物位矩阵（投射物 × 标签；子弹能不能吃武器加成、会不会点燃，都由它表达）。</summary>
-	public ObjectBitMatrix? Matrix { get; }
 
 	/// <summary>初速（米/秒）；未给出时可用武器 Speed。</summary>
 	public float Speed { get; }

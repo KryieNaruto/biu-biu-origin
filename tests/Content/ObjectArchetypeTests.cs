@@ -29,12 +29,10 @@ namespace BiuBiuOrigin.Tests.Content
 			var pistol = new ObjectArchetype(
 				id: "weapon_pistol",
 				capabilities: ObjectCapability.Actor | ObjectCapability.Weapon,
-				clusterSlot: 1,
 				stats: new StatPackageIds("pistol_base"),
 				radius: 0.2f,
 				height: 0.3f,
 				projectile: ContentRef.To("bullet_pistol"),
-				tags: 1 << Rules.TagOf("inherit_weapon"),
 				weaponContract: BuildPistolContract());
 
 			// 一颗子弹：是物件、是投射物，能被武器发射出去。
@@ -45,14 +43,12 @@ namespace BiuBiuOrigin.Tests.Content
 				radius: 0.05f,
 				height: 0.05f,
 				effect: ContentRef.To("fx_hit_basic"),
-				tags: 1 << Rules.TagOf("inherit_weapon"),
 				projectileContract: BuildBulletContract());
 
 			// 一只怪：是物件、能开火（拿着枪）、能生成东西。
 			var goblin = new ObjectArchetype(
 				id: "goblin_shooter",
 				capabilities: ObjectCapability.Actor | ObjectCapability.Weapon | ObjectCapability.Emitter,
-				clusterSlot: ObjectArchetype.NoCluster,
 				stats: new StatPackageIds("goblin_base"),
 				radius: 0.4f,
 				height: 1.2f,
@@ -118,37 +114,14 @@ namespace BiuBiuOrigin.Tests.Content
 		}
 
 		[TestMethod]
-		public void BitMatrix_ExpressesCombinationsWithoutCode()
+		public void ContentWorld_LooksUpByHashIdAndName()
 		{
-			// 「子弹吃武器加成 / 会不会点燃」全部是位矩阵里的勾选，代码不认识任何具体 tag。
-			int rowWeapon = 0;   // 武器行
-			int rowBullet = 1;   // 子弹行
-			var building = new ObjectBitMatrix(rowCount: 2, tagCount: Rules.TagCount);
-			building.Set(rowWeapon, Rules.TagOf("fire"));
-			building.Set(rowBullet, Rules.TagOf("fire"));
-			building.Set(rowBullet, Rules.TagOf("inherit_weapon"));
-			ObjectBitMatrix matrix = building.Build();
-
-			Assert.IsTrue(matrix.Has(rowBullet, Rules.TagOf("fire")), "这颗子弹是火焰弹 —— 全靠表里勾的");
-			Assert.IsTrue(matrix.Has(rowBullet, Rules.TagOf("inherit_weapon")));
-			Assert.IsFalse(matrix.Has(rowBullet, Rules.TagOf("ice")));
-			Assert.IsFalse(matrix.Has(rowWeapon, Rules.TagOf("inherit_weapon")), "武器行没勾继承位");
-
-			// 位矩阵本身只认 tag id：同一位在另一行勾上就是完全不同的玩法，不需要新代码。
-			Assert.IsTrue(matrix.Has(rowWeapon, Rules.TagOf("fire")), "同一 tag id 可在多行同时命中");
-		}
-
-		[TestMethod]
-		public void ContentWorld_LooksUpByHashIdAndCluster()
-		{
-			var pistol = new ObjectArchetype("weapon_pistol", ObjectCapability.Weapon, clusterSlot: 7, displayKey: "ui.weapon.pistol",
+			var pistol = new ObjectArchetype("weapon_pistol", ObjectCapability.Weapon, displayKey: "ui.weapon.pistol",
 				weaponContract: BuildPistolContract());
-			var rifle = new ObjectArchetype("weapon_rifle", ObjectCapability.Weapon, clusterSlot: 7, displayKey: "ui.weapon.rifle",
+			var rifle = new ObjectArchetype("weapon_rifle", ObjectCapability.Weapon, displayKey: "ui.weapon.rifle",
 				weaponContract: BuildPistolContract());
 			var bullet = new ObjectArchetype("bullet_pistol", ObjectCapability.Projectile, displayKey: "ui.bullet.pistol",
 				projectileContract: BuildBulletContract());
-
-			Assert.AreEqual(ObjectArchetype.NoCluster, bullet.ClusterSlot, "缺省值必须是 NoCluster");
 
 			var content = new ReadOnlyContentWorld(Rules);
 			content.RegisterAll(new[] { pistol, rifle, bullet });
@@ -159,12 +132,6 @@ namespace BiuBiuOrigin.Tests.Content
 			Assert.AreSame(rifle, content.ByName("ui.weapon.rifle"), "也能按显示名取");
 			Assert.IsNull(content.Find(ContentRef.None), "空引用查不到东西，且不抛异常");
 			Assert.IsNull(content.ById("nope"));
-
-			// 族 / 可替换簇：熔炉「同簇互换」靠它。
-			IReadOnlyList<ObjectArchetype> sameCluster = content.ClusterOf(7);
-			Assert.AreEqual(2, sameCluster.Count);
-			Assert.AreEqual(0, content.ClusterOf(999).Count);
-			Assert.AreEqual(0, content.ClusterOf(ObjectArchetype.NoCluster).Count, "NoCluster(-1) 不是一个真实的簇");
 		}
 
 		[TestMethod]

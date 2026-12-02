@@ -413,8 +413,7 @@ public sealed class CharacterContentSet
 				ParseControlScheme(RequireText(row, "Control", where), string.Concat(where, " 的 Control")),
 				new StatPackageIds(
 					RequireId(row, "BasePackage", where),
-					growth: OptionalId(row, "GrowthPackage"),
-					equipment: OptionalId(row, "EquipmentPackage")),
+					growth: OptionalId(row, "GrowthPackage")),
 				loadoutId,
 				row.Float("HitRadius", where),
 				row.Float("HitHeight", where),
@@ -906,9 +905,6 @@ public sealed class CharacterContentSet
 	{
 		"Base" => StatLayer.Base,
 		"Growth" => StatLayer.Growth,
-		"Equipment" => StatLayer.Equipment,
-		"Buff" => StatLayer.Buff,
-		"Temporary" => StatLayer.Temporary,
 		_ => throw Unmapped("StatLayer", text, where),
 	};
 
