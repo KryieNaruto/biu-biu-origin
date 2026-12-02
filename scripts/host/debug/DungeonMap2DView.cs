@@ -1,9 +1,38 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using Game.Host.Ui;
 using Game.Spawn.Rooms;
 
 namespace Game.Host.Debug;
+
+/// <summary>
+/// 2D 地图上的一个圆形标记（玩家/怪物/任意实体）：格坐标为浮点，半径以格为单位。
+/// <para>纯显示数据：不挂实体、不参与 ECS —— 视图只负责把它画出来。</para>
+/// </summary>
+public readonly struct MapMarker
+{
+	/// <summary>横向格坐标（可为小数：<c>0.5</c> = 第一格中心）。</summary>
+	public readonly int CellX;
+
+	/// <summary>纵向格坐标（可为小数：<c>0.5</c> = 第一格中心）。</summary>
+	public readonly int CellZ;
+
+	/// <summary>半径（格）。</summary>
+	public readonly float RadiusCells;
+
+	/// <summary>颜色。</summary>
+	public readonly Color Color;
+
+	/// <summary>构造。</summary>
+	public MapMarker(int cellX, int cellZ, float radiusCells, Color color)
+	{
+		CellX = cellX;
+		CellZ = cellZ;
+		RadiusCells = radiusCells;
+		Color = color;
+	}
+}
 
 /// <summary>
 /// 把 <see cref="DungeonMap"/> 画成一张俯视 2D 格图：**正方形 = 房间格，颜色 = 房型/地砖类型，
@@ -121,6 +150,18 @@ public partial class DungeonMap2DView : Node2D
 	/// <summary>自动铺满时不许缩得比这更小（再小就只剩噪点，看不清格子）。</summary>
 	private const float MinCellPixels = 2f; // arch-ok: 缩放下限（纯显示层）
 
+	/// <summary>HUD 文字字号（像素）。</summary>
+	private const int HudFontSize = 14; // arch-ok: 2D 标记视觉参数
+
+	/// <summary>HUD 距左上角的外边距（像素）。</summary>
+	private const float HudMargin = 6f; // arch-ok: 2D 标记视觉参数
+
+	/// <summary>HUD 文字与底板之间的内边距（像素）。</summary>
+	private const float HudPadding = 5f; // arch-ok: 2D 标记视觉参数
+
+	/// <summary>HUD 半透明底板颜色。</summary>
+	private static readonly Color HudBackdropColor = new(0f, 0f, 0f, 0.62f); // arch-ok: 2D 标记视觉参数
+
 	/// <summary>正好夹到同一个值时不重画，避免浮点尾数导致的每帧重绘。</summary>
 	private const float CellPixelsEpsilon = 0.05f; // arch-ok: 浮点比较容差（显示层）
 
@@ -137,6 +178,8 @@ public partial class DungeonMap2DView : Node2D
 	private DungeonMap _map;
 	private bool _hasMap;
 	private GridOffset[] _route = Array.Empty<GridOffset>();
+	private MapMarker[] _markers = Array.Empty<MapMarker>();
+	private string _hud = string.Empty;
 	private DungeonRoomStyleSet _stylesResolved = DungeonRoomStyleSet.CreateDefault();
 
 	/// <summary>图例列宽度缓存：在 <see cref="FitToViewport"/> 里按字体实测，避免每帧量字体。</summary>
@@ -374,6 +417,33 @@ public partial class DungeonMap2DView : Node2D
 		QueueRedraw();
 	}
 
+	/// <summary>整批替换地图标记并重画（每帧由模拟场景刷新）。</summary>
+	/// <param name="markers">新标记；null/空 = 清空。</param>
+	public void SetMarkers(IReadOnlyList<MapMarker> markers)
+	{
+		if (markers is null || markers.Count == 0)
+		{
+			_markers = Array.Empty<MapMarker>();
+		}
+		else
+		{
+			_markers = new MapMarker[markers.Count];
+			for (int i = 0; i < markers.Count; i++)
+			{
+				_markers[i] = markers[i];
+			}
+		}
+		QueueRedraw();
+	}
+
+	/// <summary>设置左上角 HUD 文本（空串 = 不画）并重画。</summary>
+	/// <param name="hud">要显示的文本；null 视为空。</param>
+	public void SetHud(string hud)
+	{
+		_hud = hud ?? string.Empty;
+		QueueRedraw();
+	}
+
 	/// <summary>只改缩放并重画。</summary>
 	/// <param name="cellPixels">一格像素边长。</param>
 	public void SetCellPixels(float cellPixels)
@@ -553,6 +623,8 @@ public partial class DungeonMap2DView : Node2D
 		DrawRect(new Rect2(0f, 0f, _map.Width * CellPixels, _map.Height * CellPixels), MapBackgroundColor);
 		DrawCells();
 		DrawProps();
+		DrawMarkers();
+		DrawHud();
 		if (_route.Length > 0)
 		{
 			DrawRoute();
@@ -609,7 +681,49 @@ public partial class DungeonMap2DView : Node2D
 	}
 
 	/// <summary>
-	/// 画陷阱：格子中心一个红色叉号（两条对角线）。
+	/// 画锚点标记（玩家/群潮怪）：圆点画在格中心，半径由调用方按「强度」给出。
+	/// 标记层画在物件之上、路线之下 —— 它表达的是"此刻谁在哪"，不该被地图元素盖住。
+	/// </summary>
+	private void DrawMarkers()
+	{
+		if (_markers.Length == 0)
+		{
+			return;
+		}
+
+		float cell = CellPixels;
+		for (int i = 0; i < _markers.Length; i++)
+		{
+			MapMarker marker = _markers[i];
+			DrawCircle(
+				new Vector2((marker.CellX + 0.5f) * cell, (marker.CellZ + 0.5f) * cell),
+				marker.RadiusCells * cell,
+				marker.Color);
+		}
+	}
+
+	/// <summary>左上角 HUD：半透明底板 + 一行文本。</summary>
+	private void DrawHud()
+	{
+		if (_hud.Length == 0)
+		{
+			return;
+		}
+
+		Font font = ThemeDB.FallbackFont;
+		Vector2 text = font.GetStringSize(_hud, HorizontalAlignment.Left, -1f, HudFontSize);
+		var panel = new Rect2(HudMargin, HudMargin, text.X + (HudPadding * 2f), text.Y + (HudPadding * 2f));
+		DrawRect(panel, HudBackdropColor);
+		DrawString(
+			font,
+			new Vector2(HudMargin + HudPadding, HudMargin + HudPadding + font.GetAscent(HudFontSize)),
+			_hud,
+			HorizontalAlignment.Left,
+			-1f,
+			HudFontSize);
+	}
+
+	/// <summary>画陷阱：格子中心一个红色叉号（两条对角线）。
 	/// 用形状与可破坏的圆点、不可破坏的小方块区分——小屏/色弱光靠颜色分不出三类。
 	/// </summary>
 	private void DrawTrapMark(in DungeonProp prop, float cell)

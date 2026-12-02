@@ -1,0 +1,427 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Godot;
+using Game.Actor;
+using Game.Core;
+using Game.Core.Actors;
+using Game.Core.Ecs;
+using Game.Core.Horde;
+using Game.Core.Randomness;
+using Game.Core.Skills;
+using Game.Data;
+using Game.Data.Content;
+using Game.Skill;
+using Game.Spawn.Horde;
+using Game.Spawn.Rooms;
+using Vector3 = System.Numerics.Vector3;
+
+namespace Game.Host.Debug;
+
+/// <summary>
+/// 群潮 2D 模拟：地牢平面图 + 绿点玩家 + 红点怪（大小/红度随强度）+ 左上角 HUD。
+/// <para>
+/// <b>只有数据与 ECS，没有 3D</b>：本场景不建 <c>CharacterSession</c>、不接视图桥，
+/// 目的就是把「刷怪预算 → 生成 → 追人 → 位移」这条链放在一张平面图上肉眼可见。
+/// 数值全部来自 <c>config/horde.json</c> 与 <c>config/dungeon_generation.json</c>，
+/// C# 里只有绘制/模拟比例的常数（均带 <c>arch-ok</c>）。
+/// </para>
+/// <para>
+/// <b>无头探针</b>：命令行带 <c>--horde-probe</c> 时，<c>_Ready</c> 内直接跑 600 秒固定步长，
+/// 在 t=0/180/360/540/600 打印「存活 == 累计生成 == 预算/上限，且标记数 == 存活 + 1」；
+/// 不依赖任何渲染帧，由 verify-green 在无显示环境跑。
+/// </para>
+/// </summary>
+public partial class HordeSim2DScene : Godot.Control
+{
+	/// <summary>无头探针的固定步长（秒）。</summary>
+	private const float ProbeDt = 1f / 60f; // arch-ok: 固定步长（帧率），不是玩法数值
+
+	/// <summary>无头探针推进的步数（600 秒）。</summary>
+	private const int ProbeTicks = 600 * 60; // arch-ok: 探针时长换算，不是玩法数值
+
+	/// <summary>探针检查点（秒）。</summary>
+	private static readonly int[] ProbeCheckpointSeconds = { 0, 180, 360, 540, 600 }; // arch-ok: 探针检查点时刻（诊断时长，不是玩法数值）
+
+	/// <summary>玩家标记半径（格）。</summary>
+	private const float PlayerMarkerRadiusCells = 0.45f; // arch-ok: 2D 标记视觉参数
+
+	/// <summary>怪物标记基础半径（格）。</summary>
+	private const float MonsterMarkerRadiusBaseCells = 0.22f; // arch-ok: 2D 标记视觉参数
+
+	/// <summary>每点强度增加的标记半径（格）。</summary>
+	private const float MonsterMarkerRadiusPerPower = 0.08f; // arch-ok: 2D 标记视觉参数
+
+	/// <summary>怪物标记基础红色分量。</summary>
+	private const float MonsterMarkerRedBase = 0.55f; // arch-ok: 2D 标记视觉参数
+
+	/// <summary>每点强度增加的红色分量。</summary>
+	private const float MonsterMarkerRedPerPower = 0.12f; // arch-ok: 2D 标记视觉参数
+
+	/// <summary>玩家标记颜色（青柠绿）。</summary>
+	private static readonly Color PlayerMarkerColor = new(0.35f, 1f, 0.35f); // arch-ok: 2D 标记视觉参数
+
+	private readonly World _world = new World();
+	private readonly ActorSpawnQueue _queue = new ActorSpawnQueue();
+	private readonly Dictionary<Entity, IReadOnlyStatView> _views = new Dictionary<Entity, IReadOnlyStatView>();
+	private readonly List<MapMarker> _markers = new List<MapMarker>();
+
+	private DungeonMap2DView _view = null!;
+	private CharacterContentSet _content = null!;
+	private HordeRules _rules = null!;
+	private DungeonGenerationRules _generationRules = null!;
+	private HordeSpawnSystem _horde = null!;
+	private ActorAssemblySystem _assembly = null!;
+	private ActorIntentSystem _intents = null!;
+	private SystemPipeline _pipeline = null!;
+	private StatReader _stats = null!;
+	private float _cellMeters;
+	private bool _probe;
+
+	/// <inheritdoc />
+	public override void _Ready()
+	{
+		_view = GetNode<DungeonMap2DView>("MapScroll/MapView");
+
+		_rules = LoadHordeRules();
+		_generationRules = LoadGenerationRules();
+		DungeonMap map = BuildMap();
+
+		_view.SetMap(in map);
+		_view.ShowLegend = false;
+		_view.AutoFit = true;
+
+		// 与 3D 主场景一致的格宽（1 格 = 6 米，见 DungeonOptions.TileSizeMetersDefault）。
+		// 不按屏外半径反推：2D 缩略图必须和真实世界同一套比例，否则后续接回主场景会漂移。
+		_cellMeters = DungeonOptions.TileSizeMetersDefault;
+
+		_content = CharacterContentSet.BuildFromGeneratedFiles();
+		_stats = new StatReader(_views);
+
+		_horde = new HordeSpawnSystem(
+			_rules,
+			new HordeGrid(map.Width, map.Height, _cellMeters, map.RoomAt, (x, z) => map.KindAt(x, z).IsWalkable()),
+			_content.Definitions.SlotOf,
+			request => _queue.Enqueue(request));
+
+		var ai = new AiIntentSource(_world, _stats);
+		_intents = new ActorIntentSystem(NullIntentSource.Instance, ai, NullIntentSource.Instance);
+		_assembly = new ActorAssemblySystem(
+			_content.Definitions,
+			new SkillLoadoutRegistry(),
+			_content.StatPacks,
+			new RepositoryPackageSlotResolver(_content.StatPacks),
+			_queue,
+			intentSource: _intents);
+
+		_pipeline = new SystemPipeline(_world);
+		_pipeline.Add(new HordeChaseSystem(), 19);
+		_pipeline.Add(_intents, 20);
+		_pipeline.Add(_assembly, 21);
+		_pipeline.Add(_horde, 22);
+		_pipeline.Add(new AiLocomotionSystem(_stats), 100);
+		_pipeline.Add(new MoveAimSystem(_stats, _stats), 110);
+		_pipeline.Add(new MovementSystem(), 120);
+		_pipeline.Build();
+
+		SpawnPlayer(in map);
+
+		_probe = HasCommandLineFlag("--horde-probe");
+		if (_probe)
+		{
+			RunProbe();
+		}
+	}
+
+	/// <inheritdoc />
+	public override void _Process(double delta)
+	{
+		if (_probe)
+		{
+			return;
+		}
+
+		Step((float)delta);
+		RefreshOverlays();
+	}
+
+	/// <inheritdoc />
+	public override void _ExitTree() => _world.Dispose();
+
+	// ─────────────────────────────────────────────────────────────
+	// 无头探针
+	// ─────────────────────────────────────────────────────────────
+
+	/// <summary>命令行参数里是否带指定开关（与项目其它调试场景同一判定方式）。</summary>
+	private static bool HasCommandLineFlag(string flag)
+	{
+		foreach (string arg in System.Environment.GetCommandLineArgs())
+		{
+			if (string.Equals(arg, flag, StringComparison.Ordinal))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/// <summary>固定步长跑满 600 秒，按检查点打印核对结果；全部通过才打 <c>ok=True</c>。</summary>
+	private void RunProbe()
+	{
+		// 先走一个零步长，让玩家实体落地（t=0 的标记必须已经有玩家）。
+		Step(0f);
+
+		double integral = 0d;
+		bool ok = Checkpoint(integral);
+		int next = 1;
+
+		for (int tick = 1; tick <= ProbeTicks; tick++)
+		{
+			Step(ProbeDt);
+			integral += _rules.SpawnRatePerSecond.Evaluate(_horde.ElapsedSeconds) * ProbeDt;
+
+			if (next < ProbeCheckpointSeconds.Length && tick == ProbeCheckpointSeconds[next] * 60)
+			{
+				ok &= Checkpoint(integral);
+				next++;
+			}
+		}
+
+		GD.Print("[HordeProbe] ok=" + (ok ? "True" : "False"));
+		GetTree().Quit();
+	}
+
+	/// <summary>一个检查点：核对 alive / spawned / 预算上限 / 标记数，并打印一行。</summary>
+	private bool Checkpoint(double integral)
+	{
+		// 生成请求在本帧投递，而装配在下一帧（PreUpdate）；补一次零步长把待装配的排队实体落地，
+		// 否则检查点会永远看到「spawned 比 alive 多 1」，那是执行顺序而不是 bug。
+		Step(0f);
+		RefreshOverlays();
+
+		float t = _horde.ElapsedSeconds;
+		int alive = _horde.AliveCount;
+		int spawned = _horde.TotalSpawned;
+		int markers = _markers.Count;
+		int expected = Math.Min(
+			(int)integral,
+			(int)MathF.Floor(_rules.MaxAlive.Evaluate(t)));
+
+		bool ok = alive == spawned
+			&& Math.Abs(alive - expected) <= 1
+			&& markers == alive + 1;
+
+		GD.Print(
+			"[HordeProbe] t=" + t.ToString("F1", CultureInfo.InvariantCulture)
+			+ " alive=" + alive
+			+ " spawned=" + spawned
+			+ " power=" + _horde.CurrentPower.ToString("F3", CultureInfo.InvariantCulture)
+			+ " markers=" + markers
+			+ " ok=" + (ok ? "True" : "False"));
+
+		return ok;
+	}
+
+	// ─────────────────────────────────────────────────────────────
+	// 一帧
+	// ─────────────────────────────────────────────────────────────
+
+	/// <summary>推进一帧 ECS 管线并绑定新实体的数值视图。</summary>
+	private void Step(float deltaTime)
+	{
+		_pipeline.Execute(deltaTime);
+		_world.Commands.Flush();
+		BindStatViews();
+	}
+
+	/// <summary>把本帧新装配的实体映射到折叠数值视图（下游移动/AI 系统按实体读数值）。</summary>
+	private void BindStatViews()
+	{
+		IReadOnlyList<Entity> assembled = _assembly.LastAssembled;
+		for (int i = 0; i < assembled.Count; i++)
+		{
+			Entity entity = assembled[i];
+			if (_views.ContainsKey(entity) || !_world.TryGet(entity, out ActorIdentity identity))
+			{
+				continue;
+			}
+
+			ActorDefinition? definition = _content.Definitions.Get(identity.DefinitionSlot);
+			if (definition is not null)
+			{
+				_views[entity] = _content.StatPacks.Compose(definition.StatPackageIds);
+			}
+		}
+	}
+
+	/// <summary>刷新标记与 HUD（玩家 = 绿点，群潮怪 = 红点，大小/红度随强度）。</summary>
+	private void RefreshOverlays()
+	{
+		_markers.Clear();
+
+		_world.Query<ActorIdentity, Transform3>().ForEach(
+			(Span<ActorIdentity> identities, Span<Transform3> transforms) =>
+			{
+				for (int i = 0; i < identities.Length; i++)
+				{
+					if (identities[i].Team != TeamId.Player)
+					{
+						continue;
+					}
+
+					_markers.Add(ToMarker(transforms[i].Position, PlayerMarkerRadiusCells, PlayerMarkerColor));
+					return;
+				}
+			});
+
+		_world.Query<HordeTag, Transform3>().ForEach(
+			(Span<HordeTag> tags, Span<Transform3> transforms) =>
+			{
+				for (int i = 0; i < tags.Length; i++)
+				{
+					float power = tags[i].Power;
+					float radius = MonsterMarkerRadiusBaseCells + (MonsterMarkerRadiusPerPower * power);
+					float red = MathF.Min(1f, MonsterMarkerRedBase + (MonsterMarkerRedPerPower * power)); // arch-ok: 2D 标记视觉参数
+					_markers.Add(ToMarker(transforms[i].Position, radius, new Color(red, 0.08f, 0.08f))); // arch-ok: 2D 标记视觉参数
+				}
+			});
+
+		_view.SetMarkers(_markers);
+		_view.SetHud(BuildHud());
+	}
+
+	private MapMarker ToMarker(Vector3 position, float radiusCells, Color color)
+	{
+		int cellX = (int)MathF.Floor(position.X / _cellMeters);
+		int cellZ = (int)MathF.Floor(position.Z / _cellMeters);
+		return new MapMarker(cellX, cellZ, radiusCells, color);
+	}
+
+	private string BuildHud()
+	{
+		float t = _horde.ElapsedSeconds;
+		return string.Format(
+			CultureInfo.InvariantCulture,
+			"t={0:F1}s  alive={1}  spawned={2}  spawn={3:F2}/s  power=x{4:F2}",
+			t,
+			_horde.AliveCount,
+			_horde.TotalSpawned,
+			_rules.SpawnRatePerSecond.Evaluate(t),
+			_horde.CurrentPower);
+	}
+
+	// ─────────────────────────────────────────────────────────────
+	// 场景启动
+	// ─────────────────────────────────────────────────────────────
+
+	/// <summary>在起始房中心投放玩家（阵营 = Player，操控 = 玩家输入；本场景没有输入源，玩家站着不动）。</summary>
+	private void SpawnPlayer(in DungeonMap map)
+	{
+		int slot = _content.Definitions.SlotOf("player_hero");
+		if (slot < 0)
+		{
+			slot = _content.Definitions.SlotOf(CharacterContentSet.HeroDefaultVariantId);
+		}
+		if (slot < 0)
+		{
+			GD.PushError("[HordeSim2D] 找不到玩家角色定义（player_hero / " + CharacterContentSet.HeroDefaultVariantId + "）。");
+			return;
+		}
+
+		(int cellX, int cellZ) = StartRoomCenter(in map);
+		var position = new Vector3((cellX + 0.5f) * _cellMeters, 0f, (cellZ + 0.5f) * _cellMeters); // arch-ok: 格中心换算
+		_queue.Enqueue(new ActorSpawnRequest(
+			slot,
+			position,
+			teamOverride: TeamId.Player,
+			controlOverride: ControlScheme.PlayerInput));
+	}
+
+	/// <summary>起始房中心格（地图坐标）；没有起始房时退回地图中心。</summary>
+	private static (int X, int Z) StartRoomCenter(in DungeonMap map)
+	{
+		RoomPlan[]? rooms = map.Layout.Rooms;
+		if (rooms is not null)
+		{
+			for (int i = 0; i < rooms.Length; i++)
+			{
+				if (rooms[i].Category == RoomCategory.Start)
+				{
+					return map.RoomCenter(in rooms[i]);
+				}
+			}
+		}
+
+		return (map.Width / 2, map.Height / 2);
+	}
+
+	/// <summary>按配置生成地图（不摆物件：本场景只关心可行走格与房间归属）。</summary>
+	private DungeonMap BuildMap()
+	{
+		int seed = DungeonGenerationPreset.MakeSeed(
+			_generationRules.SceneSizeDefault,
+			_generationRules.FusePercentDefault,
+			0); // arch-ok: 重掷计数固定 0（调试场景每次同一张图）
+		DungeonGenerationPlan plan = DungeonGenerationPreset.For(
+			seed,
+			_generationRules.SceneSizeDefault,
+			_generationRules.FusePercentDefault,
+			_generationRules);
+		plan.Dungeon.Validate();
+
+		IRandomProvider random = new DeterministicRandom(seed);
+		var planner = new FreeSizeRoomDungeonPlanner(random, RoomPlannerParts.DefaultCategories());
+		DungeonLayout layout = planner.Plan(plan.Dungeon, seed, new DungeonGeneration(1)); // arch-ok: 调试场景的世代号（非玩法数值）
+		return DungeonMapBuilder.Build(in layout, seed, plan.Map);
+	}
+
+	private static HordeRules LoadHordeRules()
+	{
+		const string path = "res://config/horde.json";
+		using FileAccess? file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
+		if (file is null)
+		{
+			throw new InvalidOperationException("读不到群潮参数：" + path + "（错误：" + FileAccess.GetOpenError() + "）。");
+		}
+
+		HordeRules rules = HordeRules.Parse(file.GetAsText());
+		rules.Validate();
+		return rules;
+	}
+
+	private static DungeonGenerationRules LoadGenerationRules()
+	{
+		const string path = "res://config/dungeon_generation.json";
+		using FileAccess? file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
+		if (file is null)
+		{
+			throw new InvalidOperationException("读不到地牢生成参数：" + path + "（错误：" + FileAccess.GetOpenError() + "）。");
+		}
+
+		DungeonGenerationRules rules = DungeonGenerationRules.Parse(file.GetAsText());
+		rules.Validate();
+		return rules;
+	}
+
+	/// <summary>「实体 → 折叠数值视图」的接缝（与宿主读取器同形，生产数据来自数值包）。</summary>
+	private sealed class StatReader : IActorStatReader, IMoveStatReader, IAimStatReader
+	{
+		private readonly Dictionary<Entity, IReadOnlyStatView> _views;
+
+		public StatReader(Dictionary<Entity, IReadOnlyStatView> views) => _views = views;
+
+		public float Read(Entity entity, StatId stat, float fallback) =>
+			_views.TryGetValue(entity, out IReadOnlyStatView? view) ? view.Get(stat) : fallback;
+
+		public bool HasStats(Entity entity) => _views.ContainsKey(entity);
+
+		public float MoveSpeed(Entity entity, float fallback) => Read(entity, StatId.MoveSpeed, fallback);
+
+		// 2D 调试场景不做起步/转向惯性：响应时间为 0 = 立刻到位（手感参数，不是玩法数值）。
+		public float AccelerationSeconds(Entity entity, float fallback) => 0f; // arch-ok: 调试场景的瞬时响应
+
+		public float TurnResponseSeconds(Entity entity, float fallback) => 0f; // arch-ok: 调试场景的瞬时响应
+
+		public float AimRangeMeters(Entity entity, float fallback) => Read(entity, StatId.AimRange, fallback);
+	}
+}
