@@ -125,6 +125,10 @@ biu-biu-origin/
 ├─ scenes/                    ← .tscn（场景里挂的脚本路径指向 scripts/ 下的 C#）
 ├─ data/
 │   ├─ excel/        ★策划编辑区（唯一真源）
+│   │   ├─ characters.xlsx   人物/怪物/主动技能/人物侧数值
+│   │   ├─ combat.xlsx       武器/子弹/特效
+│   │   ├─ progression.xlsx  ★词条 + 局外人物/遗物/升级/装备（见 CONTENT_LAYERS.md）
+│   │   └─ l10n.xlsx         本地化名字
 │   └─ generated/    由 tools/data_pipeline 生成，禁止手改、可随时重建
 ├─ shaders/                   ← 自研 .gdshader（uniform 必须可被外部 .tres 配置）
 ├─ native/                    ← C++ GDExtension
@@ -236,6 +240,7 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj   # 测试全绿才允许合并（�
 | [docs/tasks/BOARD.md](docs/tasks/BOARD.md) | 任务看板（唯一任务真源） |
 | [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) | ★架构大纲（每任务必更，唯一入口） |
 | [docs/architecture/ECS.md](docs/architecture/ECS.md) | ★ECS 数据导向实现的全部形状（七条判定 / 组件规范 / 内核 API / 一帧顺序 / 引擎边界 / 性能路线） |
+| [docs/architecture/CONTENT_LAYERS.md](docs/architecture/CONTENT_LAYERS.md) | ★分层内容模型：词条（StatId,+Value）→ 局外人物 / 遗物 / 升级 / 装备四系统 → 运行时折叠 |
 | [docs/architecture/PRESET_EDITOR.md](docs/architecture/PRESET_EDITOR.md) | ★预设编辑器设计与用法（五页签、原子保存、数据生效链路） |
 | [tools/preset_editor/README.md](tools/preset_editor/README.md) | 预设编辑器启动/自检/API 说明 |
 | [docs/prompts/task-prompt-template.md](docs/prompts/task-prompt-template.md) | 任务提示词模板 |
