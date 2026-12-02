@@ -122,11 +122,12 @@ public sealed class ContentBinderTests
 	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
-	/// <c>pistol_101.BaseDamage = "wstat:WeaponDamage(10)"</c> 必须绑成
-	/// <see cref="ValueSource.WeaponStat"/>，而不是被当成字面量 0 —— 否则"同一颗子弹挂不同枪"就失效了。
+	/// T147 数据扁平化后真表无规则值表达式：<c>pistol_101</c> 的 FireInterval / BaseDamage / SpreadDeg
+	/// 都是字面量，应绑成 <see cref="ValueSource.Literal"/> 并保留原值。
+	/// 解析器能力用例在 T153 删除解析器时一并处理。
 	/// </summary>
 	[TestMethod]
-	public void WeaponContract_BindsRuleValueStringsToValueSources()
+	public void WeaponContract_BindsFlattenedLiteralNumbers()
 	{
 		ContentSet set = BuildRealSet();
 		int slot = set.Index.WeaponSlotOf("pistol_101");
@@ -134,10 +135,13 @@ public sealed class ContentBinderTests
 		WeaponContract pistol = set.Index.GetWeapon(slot);
 
 		Assert.AreEqual("pistol_101", pistol.DefId, "武器 DefId 应与表里 Id 一致。");
-		Assert.AreEqual(ValueSource.WeaponStat, pistol.Damage[0].Source, "BaseDamage 应绑成 wstat 规则值。");
-		Assert.AreEqual(ValueSource.WeaponStat, pistol.FireDelay[0].Source, "FireInterval 应绑成 wstat 规则值。");
-		// SpreadDeg = rand:2+0.5 → 随机抖动
-		Assert.AreEqual(ValueSource.RandomScaled, pistol.SpreadDegrees[0].Source, "SpreadDeg 应绑成 rand:基准+抖动。");
+		Assert.AreEqual(ValueSource.Literal, pistol.Damage[0].Source, "T147 扁平化后 BaseDamage 应为字面量。");
+		Assert.AreEqual(10f, pistol.Damage[0].A, "BaseDamage 字面量 10 应保留原值。");
+		Assert.AreEqual(ValueSource.Literal, pistol.FireDelay[0].Source, "T147 扁平化后 FireInterval 应为字面量。");
+		Assert.AreEqual(0.12f, pistol.FireDelay[0].A, "FireInterval 字面量 0.12 应保留原值。");
+		// T147 数据扁平化后真表无规则值表达式；解析器能力用例在 T153 删除解析器时一并处理。
+		Assert.AreEqual(ValueSource.Literal, pistol.SpreadDegrees[0].Source, "T147 扁平化后 SpreadDeg 应为字面量。");
+		Assert.AreEqual(2f, pistol.SpreadDegrees[0].A, "SpreadDeg 字面量 2 应保留原值。");
 
 		// 冲锋枪的 BaseDamage 是裸字面量 6。
 		WeaponContract smg = set.Index.GetWeapon(set.Index.WeaponSlotOf("smg_102"));
@@ -146,19 +150,19 @@ public sealed class ContentBinderTests
 	}
 
 	/// <summary>
-	/// <c>orb_501.BaseDamage = "flags:tag.split"</c>：伤害来自位矩阵的 tag 位。
-	/// 求值时位为 0 就得 0 伤害 —— 这条链路若不翻译成 tag 下标，求值端会把名字当 0。
+	/// T147 数据扁平化后 <c>orb_501.BaseDamage</c> 是字面量 0（原 <c>flags:tag.split</c> 生产恒 0），
+	/// 应绑成 <see cref="ValueSource.Literal"/> 并保留 0。
+	/// 解析器能力用例在 T153 删除解析器时一并处理。
 	/// </summary>
 	[TestMethod]
-	public void WeaponContract_BindsFlagRuleToTagIndex()
+	public void WeaponContract_BindsFlattenedOrbDamageAsLiteral()
 	{
 		ContentSet set = BuildRealSet();
 		WeaponContract orb = set.Index.GetWeapon(set.Index.WeaponSlotOf("orb_501"));
 		ValueRef damage = orb.Damage[0];
 
-		Assert.AreEqual(ValueSource.Flags, damage.Source, "flags: 规则应绑成 ValueSource.Flags。");
-		Assert.AreEqual(set.Rules.TagOf("tag.split"), damage.Tag, "flags: 的 tag 必须翻成 Tags 表的下标。");
-		Assert.AreEqual(1, damage.A, "不带掩码的 flags: 默认掩码为 1。");
+		Assert.AreEqual(ValueSource.Literal, damage.Source, "T147 扁平化后 orb_501 伤害应为字面量。");
+		Assert.AreEqual(0f, damage.A, "扁平化后的字面量 0 应保留原值。");
 	}
 
 	// ─────────────────────────────────────────────────────────────
