@@ -30,11 +30,10 @@
 | ID | 标题 | 依赖 | 会话 |
 |---|---|---|---|
 
-## 待人验（10）
+## 待人验（9）
 
 | ID | 标题 | 依赖 | 会话 |
 |---|---|---|---|
-| T154 | 编辑器词条区：武器/子弹挂词条（显示 + 新增链接） | T132,T153 | preset-entity-affix-t154 / Claude |
 | T50 | 视图按样式合批 + 场景接线 | T49 | tile-preset-t50 / Claude |
 | T58 | DungeonGame 正式场景接地块预设 + 相机俯角 90°→60°（看得到立方体） | T48–T51 | tile-game-preset-t57 / Claude |
 | T59 | 3D 地块最基础光照：方向光 + 环境光 + 受光材质（看清立方体） | T58 | tile-light-t59 / Claude |
@@ -196,9 +195,3 @@
 - **来源**：T141 探针发现（`RegisterProjectileStyles` 曾因此注册全落空、子弹模型为 0）
 - **验收**：① `WeaponContract/ProjectileContract/ObjectDefId` 的字段注释与实际语义一致，或统一成同一种口径；② 审计 `ContentSpawner` / `ContentRegistry` 里对 weapon/projectile 调用 `ObjectSlotOfHash(contract.ObjectDefId)` 的路径，用探针或单测证明内容工厂路径能解析到 Objects；③ 若确认是潜伏缺陷，修成与 EffectContract 同一口径并补回归用例
 - **备注**：当前技能路径已用 `DefId` 绕开；本条专清字段语义与内容工厂路径
-
-### T154 · 编辑器词条区：武器/子弹挂词条（显示 + 新增链接）
-- **依赖**：T132,T153 · **会话**：preset-entity-affix-t154 / Claude
-- **来源**：用户「子弹加几种事件：消失弹史莱姆/碰撞弹射爆炸回血」
-- **验收**：① 武器/子弹实体表单出现「词条」区，列出宿主 AffixLinks（Slot/词条中文名/触发/动作/目标/数值/冷却/次数）；② 「＋ 添加词条」从统一 `progression.xlsx/Affixes` 下拉选择，自动分配 0..3 空闲槽；③ 追加行走 `save_atomic`（备份→写→校验→生成→失败逐字节还原），满 4 条/外键不存在返回中文错误；④ `--selftest` 输出 `affix=ok`；headless DOM 断言子弹表单有词条区与添加按钮
-- **备注**：HTTP 实测 `proj_bullet_501` 添加 slot 3 → `OK: 10712 项检查通过`，第 5 条被拒且 sha256 不变；`--selftest` `sheets=24 categories=9 ... affix=ok entity=ok`；headless DOM 见「3 / 4 条词条」「＋ 添加词条」
