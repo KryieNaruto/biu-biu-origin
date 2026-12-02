@@ -324,6 +324,78 @@ tr.error-row th {
   overflow: auto;
 }
 
+/* ── 场景可编辑表单 ───────────────────────────────────── */
+.scene-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.scene-section {
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.scene-section-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.scene-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+}
+
+.scene-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.scene-field.dirty {
+  background: var(--dirty-bg);
+  box-shadow: inset 0 0 0 1px var(--dirty-border);
+}
+
+.scene-field-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-input {
+  width: 120px;
+  padding: 3px 6px;
+  background: #10131a;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.scene-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.scene-input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.err-hint { color: var(--err-text); }
+
 /* ── 底部状态区 ───────────────────────────────────────── */
 .status {
   max-height: 180px;
@@ -365,6 +437,8 @@ tr.error-row th {
   }
 
   .source-item { width: auto; }
+
+  .scene-grid { grid-template-columns: 1fr; }
 
   .topbar { flex-wrap: wrap; }
 }

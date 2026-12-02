@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "_comment": "地牢生成参数的唯一真源。区间为左闭右开 [min,max)；改这里即可调整随机规则。",
+  "scene": {
+    "sizeDefault": 96,
+    "fusePercentDefault": 50
+  },
+  "rolls": {
+    "RoomCountTarget": {
+      "min": 6,
+      "max": 11
+    },
+    "RoomCountTolerance": {
+      "min": 1,
+      "max": 3
+    },
+    "HiddenRooms": {
+      "min": 0,
+      "max": 3
+    },
+    "MaxSpecials": {
+      "min": 1,
+      "max": 4
+    },
+    "MinBossDepth": {
+      "min": 2,
+      "max": 5
+    },
+    "LoopDistance": {
+      "min": 0,
+      "max": 4
+    },
+    "MaxGap": {
+      "min": 1,
+      "max": 3
+    },
+    "ObstacleDensityPercent": {
+      "min": 0,
+      "max": 21
+    },
+    "ObstacleClearance": {
+      "min": 0,
+      "max": 3
+    },
+    "BuildingsPerRoom": {
+      "min": 0,
+      "max": 3
+    },
+    "BuildingMaxSide": {
+      "min": 2,
+      "max": 4
+    },
+    "RewardsPerRoom": {
+      "min": 0,
+      "max": 3
+    },
+    "BreakablesPerRoom": {
+      "min": 0,
+      "max": 4
+    },
+    "SolidsPerRoom": {
+      "min": 0,
+      "max": 3
+    },
+    "PropClearance": {
+      "min": 0,
+      "max": 2
+    },
+    "RoomSideMaxExtra": {
+      "min": 4,
+      "max": 11
+    },
+    "TrapsPerRoom": {
+      "min": 0,
+      "max": 3
+    }
+  },
+  "fixed": {
+    "MinSpecials": 0,
+    "MinGap": 1,
+    "RoomsPerStep": 6,
+    "SpecialOnCriticalPathChance": 0.2,
+    "MinHiddenDepth": 2,
+    "CellSizeMeters": 2.0,
+    "HiddenRewardMultiplier": 2,
+    "SpecialRoomExtraSide": 2
+  },
+  "map": {
+    "Margin": 1,
+    "StartRoomObstacleScale": 0.0,
+    "BossRoomObstacleScale": 0.5,
+    "FuseMaxExtraSteps": 0,
+    "ReportedRouteCount": 4
+  },
+  "props": {
+    "BuildingMinRoomSide": 4,
+    "DoorClearance": 1,
+    "PlaceInStartRoom": false
+  }
+}

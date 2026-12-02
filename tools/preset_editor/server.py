@@ -15,6 +15,7 @@ if str(_HERE) not in sys.path:
 
 import categories as categories_mod  # noqa: E402
 import model as model_mod  # noqa: E402
+import scene as scene_mod  # noqa: E402
 import schema_rules  # noqa: E402
 
 ROOT = model_mod.ROOT
@@ -37,6 +38,29 @@ def _read_tile_catalog():
         return {"error": "找不到 config/tile_catalog.json"}
     except (OSError, ValueError) as exc:
         return {"error": "读取 config/tile_catalog.json 失败：%s" % exc}
+
+
+def _json_source(file_key, sheet_name):
+    """scene 页签的 JSON 来源；读取失败只标记该 source 的 error，不 500。"""
+    if file_key == "json:dungeon_generation":
+        source = {"file": file_key, "sheet": sheet_name}
+        try:
+            source["scene"] = scene_mod.load_dungeon_form()
+        except Exception as exc:
+            source["error"] = "读取地牢生成配置失败：%s" % exc
+        return source
+    catalog = _read_tile_catalog()
+    source = {"file": file_key, "sheet": sheet_name, "json": catalog}
+    if isinstance(catalog, dict) and catalog.get("error"):
+        source["error"] = catalog["error"]
+    return source
+
+
+def _restore_bytes(path, data):
+    try:
+        path.write_bytes(data)
+    except OSError:
+        pass
 
 
 def _sheet_payload(sheet_model):
@@ -154,11 +178,7 @@ def build_model_payload():
             file_key = source["file"]
             sheet_name = source["sheet"]
             if file_key.startswith("json:"):
-                entry["sources"].append({
-                    "file": file_key,
-                    "sheet": sheet_name,
-                    "json": _read_tile_catalog(),
-                })
+                entry["sources"].append(_json_source(file_key, sheet_name))
                 continue
             payload = sheet_payload(file_key, sheet_name)
             entry["sources"].append(payload)
@@ -210,12 +230,55 @@ class EditorHandler(SimpleHTTPRequestHandler):
             if not isinstance(body, dict):
                 return self._send_json({"ok": False, "error": "请求体必须是 JSON 对象"})
             edits = body.get("edits")
+            scene_edits = body.get("sceneEdits")
+            if edits is None:
+                edits = []
+            if scene_edits is None:
+                scene_edits = []
             if not isinstance(edits, list):
                 return self._send_json({"ok": False, "error": "edits 必须是数组"})
+            if not isinstance(scene_edits, list):
+                return self._send_json({"ok": False, "error": "sceneEdits 必须是数组"})
+            if not edits and not scene_edits:
+                return self._send_json({"ok": False, "error": "没有要保存的修改"})
             generate = bool(body.get("generate", True))
             with _SAVE_LOCK:
+                scene_result = None
+                scene_backup = None
+                scene_path = ROOT / scene_mod.DUNGEON_FILE
+                if scene_edits:
+                    try:
+                        scene_backup = scene_path.read_bytes()
+                    except OSError:
+                        scene_backup = None
+                    scene_result = scene_mod.apply_dungeon_edits(scene_edits)
+                    if not scene_result.get("ok"):
+                        return self._send_json(scene_result)
+
+                if not edits:
+                    return self._send_json(scene_result)
+
                 result = model_mod.WorkbookModel().save_atomic(edits, generate=generate)
-            return self._send_json(result)
+                if not result.get("ok"):
+                    if scene_result is not None and scene_result.get("ok") and scene_backup is not None:
+                        _restore_bytes(scene_path, scene_backup)
+                        result["error"] = (result.get("error") or "保存失败") + "；场景修改已还原"
+                    return self._send_json(result)
+
+                if scene_result is None:
+                    return self._send_json(result)
+
+                output = "；".join(
+                    part for part in (scene_result.get("output"), result.get("output")) if part
+                )
+                merged = {
+                    "ok": True,
+                    "output": output,
+                    "changed_files": (
+                        scene_result.get("changed_files", []) + result.get("changed_files", [])
+                    ),
+                }
+                return self._send_json(merged)
         except (ValueError, UnicodeDecodeError) as exc:
             return self._send_json({"ok": False, "error": "请求解析失败：%s" % exc})
         except Exception as exc:
@@ -233,7 +296,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     if args.selftest:
-        return model_mod.WorkbookModel().selftest()
+        code = model_mod.WorkbookModel().selftest()
+        if code != 0:
+            return code
+        return scene_mod.scene_selftest()
 
     handler = functools.partial(EditorHandler, directory=str(STATIC_DIR))
     server = ThreadingHTTPServer((args.host, args.port), handler)

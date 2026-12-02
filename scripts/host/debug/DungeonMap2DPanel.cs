@@ -72,6 +72,9 @@ public partial class DungeonMap2DPanel : PanelContainer
 	private double _debounceLeft;
 	private DungeonGeneration _generation = DungeonGeneration.None;
 
+	/// <summary>地牢生成参数（JSON 唯一真源，与 3D 场景同源）。</summary>
+	private DungeonGenerationRules _generationRules = null!;
+
 	/// <summary>
 	/// 「重新生成」按过的次数。种子 = 滑条值 ⊕ 这个计数，
 	/// 所以**不动滑条连点也每次不同**，而「同滑条值 + 同计数」仍可复现。
@@ -96,8 +99,22 @@ public partial class DungeonMap2DPanel : PanelContainer
 	/// <inheritdoc />
 	public override void _Ready()
 	{
+		_generationRules = LoadGenerationRules();
 		BuildLayout();
 		RebuildNow();
+	}
+
+	/// <summary>从 <c>res://config/dungeon_generation.json</c> 读地牢生成参数（唯一真源）。</summary>
+	private static DungeonGenerationRules LoadGenerationRules()
+	{
+		const string path = "res://config/dungeon_generation.json";
+		using FileAccess? file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
+		if (file is null)
+		{
+			throw new InvalidOperationException(
+				"读不到地牢生成参数：" + path + "（错误：" + FileAccess.GetOpenError() + "）。");
+		}
+		return DungeonGenerationRules.Parse(file.GetAsText());
 	}
 
 	/// <inheritdoc />
@@ -135,8 +152,8 @@ public partial class DungeonMap2DPanel : PanelContainer
 		_rows.AddChild(title);
 
 		// ★ 只剩两根滑条：场景大小 + 融合率。其余全部随机（见 RolledParams）。
-		_sceneSize = AddSlider("场景大小（格）", SliderRanges.SceneSize, out _);
-		_fuseChance = AddSlider("融合率（%）", SliderRanges.FuseChance, out _);
+		_sceneSize = AddSlider("场景大小（格）", SliderRanges.SceneSize with { Initial = _generationRules.SceneSizeDefault }, out _);
+		_fuseChance = AddSlider("融合率（%）", SliderRanges.FuseChance with { Initial = _generationRules.FusePercentDefault }, out _);
 
 		Label hint = new Label
 		{
@@ -274,7 +291,7 @@ public partial class DungeonMap2DPanel : PanelContainer
 			_reroll++;
 		}
 		int seed = DungeonGenerationPreset.MakeSeed(sceneSize, fusePercent, _reroll);
-		DungeonGenerationPlan plan = DungeonGenerationPreset.For(seed, sceneSize, fusePercent);
+		DungeonGenerationPlan plan = DungeonGenerationPreset.For(seed, sceneSize, fusePercent, _generationRules);
 		DungeonConfig dungeonConfig = plan.Dungeon;
 		DungeonMapConfig mapConfig = plan.Map;
 		DungeonLayout layout;
