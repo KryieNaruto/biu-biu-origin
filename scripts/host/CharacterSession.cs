@@ -112,7 +112,7 @@ public sealed class CharacterSession : IDisposable
 	private ContentSpawner? _spawner;
 
 	/// <summary>
-	/// combat 内容源（<c>combat.xlsx</c> → <c>ContentIndex</c>）。<c>null</c> = 本会话没有 combat 内容，
+	/// combat 内容源（<c>data/generated/combat.json</c> → <c>ContentIndex</c>）。<c>null</c> = 本会话没有 combat 内容，
 	/// 子弹不会推进（会在 Build 之前打一次警告，**不静默**）。
 	/// </summary>
 	private readonly ContentSet _combatContent;
@@ -219,7 +219,7 @@ public sealed class CharacterSession : IDisposable
 	/// 场景里那把相机形同虚设（且视角突然变成跟随视角）。
 	/// </param>
 	/// <param name="combatContent">
-	/// combat 内容源（<c>combat.xlsx</c> → <see cref="ContentSet"/>）。**可选**：
+	/// combat 内容源（<c>data/generated/combat.json</c> → <see cref="ContentSet"/>）。**可选**：
 	/// 传了 → 注册子弹推进系统（走真实契约路径）；没传 → 不注册并在 Build 前显式告警。
 	/// <para>
 	/// <b>为什么是可选而不是必填</b>：纯逻辑测试与"不射击的变体"不需要 combat 内容；
@@ -793,7 +793,7 @@ public sealed class CharacterSession : IDisposable
 			else
 			{
 				GD.PushWarning(
-					"[Combat] 没有 combat 内容源（combat.xlsx → ContentIndex）：",
+					"[Combat] 没有 combat 内容源（data/generated/combat.json → ContentIndex）：",
 					"ProjectileMotionSystem 未注册，子弹不会飞、也不会到期 —— 射击闭环不成立。");
 			}
 		}

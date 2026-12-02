@@ -1,24 +1,29 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using Game.Core.Content;
+using Game.Data;
 using Game.Data.Content;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace BiuBiuOrigin.Tests.Content.Data;
 
 /// <summary>
-/// <b>combat 内容镜像 ↔ 真 <c>combat.xlsx</c> 的逐单元格比对</b>（ARCHITECTURE §26.11 A'）。
+/// <b>combat 生成物 ↔ 真 <c>combat.xlsx</c> 的一致性</b>（ARCHITECTURE §26.11 A'）。
 /// <para>
-/// <b>为什么这条用例是 A' 成立的前提</b>：运行期不能读 <c>.xlsx</c>（§4.8 第 1 条），而
-/// <c>data/generated/</c> 至今不存在（§4.1），所以 <c>CombatContentTableData</c> 是 combat 表在运行期
-/// 的**内置镜像**。镜像与真表之间如果没有机器可查的一致性，它就是**第二份会漂移的真源** ——
-/// 正是本轮要消灭的东西。`CharacterContentSet` 之所以能这么活下来，全靠
-/// <c>CharacterXlsxParityTests</c> 逐字段钉住；combat 侧必须有等价的一份。
+/// 运行期只读 <c>data/generated/combat.json</c>（由 <c>combat.xlsx</c> 经
+/// <c>tools/data_pipeline/gen_content_json.py</c> 派生）。生成器一旦写错列、漏行或写错单元格，
+/// 运行期拿到的就是错数据 —— 而没有任何运行期代码会去读 xlsx，所以这条链必须由本用例钉住：
+/// <b>真 xlsx 解析出的字符串网格</b> 与 <b>生成物里的表</b> 必须是同一个多重集合（multiset）。
 /// </para>
 /// <para>
-/// <b>判据</b>：**任何一个单元格改了而镜像没跟上 ⇒ 用例红**。比对的是
-/// 「真 xlsx 解析出的字符串网格」与「镜像数据字面量」，逐表、逐行、逐列、逐字符串。
+/// <b>判据</b>：列清单逐项相同（含顺序）；行按「列序展开成字符串数组」比较 ——
+/// 空单元格统一成空串、数值按 <c>InvariantCulture</c> 的 <c>double</c> 归一、布尔统一成 TRUE/FALSE，
+/// 然后两边排序、逐项比对，差异一次性全列出来。行序不参与比较：生成器按整行字典序落盘，
+/// 与 Excel 物理行序本来就不同。
+/// </para>
+/// <para>
 /// 另外再从两边各走一次 <see cref="ContentBinder.BuildFrom"/>，比对绑定结果的
 /// 物件数 / 武器数 / 子弹数 / 每个物件的能力位与外观槽位 —— 光比字符串不够，
 /// 绑定路径本身出错（列名漂移）时字符串可以一模一样。
@@ -27,6 +32,9 @@ namespace BiuBiuOrigin.Tests.Content.Data;
 [TestClass]
 public sealed class CombatContentParityTests
 {
+	/// <summary>生成物文件名主干（<c>combat.json</c>）。</summary>
+	private const string CombatDocument = "combat";
+
 	/// <summary>仓库根（从测试程序集目录向上找带 <c>BiuBiuOrigin.csproj</c> 的那层）。</summary>
 	private static string RepoRoot()
 	{
@@ -44,11 +52,10 @@ public sealed class CombatContentParityTests
 
 	private static string CombatXlsxPath() => Path.Combine(RepoRoot(), "data", "excel", "combat.xlsx");
 
-	/// <summary>四张表的名字（与 Sheet 名一致）。</summary>
-	private static readonly string[] Sheets = { "Tags", "Objects", "Weapons", "Projectiles", "Effects" };
+	private static string GeneratedDirectory() => Path.Combine(RepoRoot(), "data", "generated");
 
 	// ─────────────────────────────────────────────────────────────
-	// ① 逐单元格比对：真 xlsx ↔ 镜像字面量
+	// ① 多重集合比对：真 xlsx ↔ 生成物
 	// ─────────────────────────────────────────────────────────────
 
 	[TestMethod]
@@ -57,124 +64,194 @@ public sealed class CombatContentParityTests
 	[DataRow("Weapons")]
 	[DataRow("Projectiles")]
 	[DataRow("Effects")]
-	public void CombatMirror_MatchesRealXlsx_CellByCell(string sheet)
+	public void GeneratedCombat_MatchesRealXlsx_AsMultiset(string sheet)
 	{
 		string path = CombatXlsxPath();
-		Assert.IsTrue(File.Exists(path), "找不到真表 '" + path + "'：镜像比对没有基准。");
+		Assert.IsTrue(File.Exists(path), "找不到真表 '" + path + "'：一致性比对没有基准。");
+
+		GeneratedContentSet generated = GeneratedContentSet.Load(GeneratedDirectory());
+		GeneratedContentSheet generatedSheet = generated.RequireSheet(CombatDocument, sheet);
 
 		using XlsxGrid xlsx = XlsxGrid.Open(path);
 		string[] realColumns = xlsx.Columns(sheet);
-		List<string[]> realRows = xlsx.DataRows(sheet);
-
-		(string[] mirrorColumns, string[][] mirrorRows) = MirrorOf(sheet);
 
 		// ① 列清单必须一字不差（列名漂移会让绑定器读错列，而字符串行可以看起来完全正常）。
-		CollectionAssert.AreEqual(realColumns, mirrorColumns,
-			"表 '" + sheet + "' 的列清单与镜像不一致（真表改了表头，镜像没跟上）。");
+		CollectionAssert.AreEqual(realColumns, ToArray(generatedSheet.Columns),
+			"表 '" + sheet + "' 的列清单与生成物不一致（顺序也算）：xlsx 改了列但没重跑生成器，或生成器漏列。");
 
-		// ② 行数一致。
-		Assert.AreEqual(realRows.Count, mirrorRows.Length,
-			"表 '" + sheet + "' 的数据行数不一致（真表 " + realRows.Count + " 行，镜像 " + mirrorRows.Length + " 行）。");
+		// ② 两边都展开成「列序字符串数组」，再归一化成可排序的行键。
+		List<string[]> realRows = CanonicalizeRows(xlsx.DataRows(sheet), realColumns.Length);
+		var generatedRows = new List<string[]>(generatedSheet.Count);
+		for (int r = 0; r < generatedSheet.Count; r++)
+		{
+			var cells = new string[generatedSheet.Columns.Count];
+			for (int c = 0; c < cells.Length; c++)
+			{
+				cells[c] = generatedSheet.Rows[r].String(generatedSheet.Columns[c]) ?? string.Empty;
+			}
+			generatedRows.Add(cells);
+		}
+		List<string[]> canonicalGenerated = CanonicalizeRows(generatedRows, generatedSheet.Columns.Count);
 
-		// ③ 逐单元格比对：把差异**一次性全列出来**，而不是第一处就断（改表的人要一次看到全部漏改的格子）。
-		var mismatches = new List<string>();
+		var realKeys = new List<string>(realRows.Count);
 		for (int r = 0; r < realRows.Count; r++)
 		{
-			string[] real = realRows[r];
-			string[] mirror = mirrorRows[r];
-			if (real.Length != mirror.Length)
-			{
-				mismatches.Add(string.Concat(
-					sheet, " 第 ", (r + 6).ToString(), " 行列数 ", real.Length.ToString(),
-					" vs 镜像 ", mirror.Length.ToString()));
-				continue;
-			}
-			for (int c = 0; c < real.Length; c++)
-			{
-				string a = real[c] ?? string.Empty;
-				string b = mirror[c] ?? string.Empty;
-				if (!string.Equals(a, b, StringComparison.Ordinal) && !SameNumber(a, b))
-				{
-					mismatches.Add(string.Concat(
-						sheet, " 第 ", (r + 6).ToString(), " 行 『", realColumns[c], "』：真表='", a, "' 镜像='", b, "'"));
-				}
-			}
+			realKeys.Add(RowKey(realRows[r]));
+		}
+		var generatedKeys = new List<string>(canonicalGenerated.Count);
+		for (int r = 0; r < canonicalGenerated.Count; r++)
+		{
+			generatedKeys.Add(RowKey(canonicalGenerated[r]));
 		}
 
+		// ③ 多重集合差：把差异**一次性全列出来**，而不是第一处就断。
+		List<string> mismatches = MultisetDifferences(realKeys, generatedKeys);
 		Assert.AreEqual(0, mismatches.Count,
-			"表 '" + sheet + "' 有 " + mismatches.Count.ToString() + " 处单元格与镜像不一致（改了 xlsx 就要同步 CombatContentTableData.cs）：\n  "
+			"表 '" + sheet + "' 有 " + mismatches.Count.ToString() + " 行与生成物不一致"
+			+ "（改了 xlsx 就要重跑 gen_content_json.py）：\n  "
 			+ string.Join("\n  ", mismatches));
 	}
 
-	private static (string[] Columns, string[][] Rows) MirrorOf(string sheet) => sheet switch
+	/// <summary>
+	/// 把行数组归一化：每格先做 <see cref="CanonicalCell"/>，再把行补齐 / 截断到列数。
+	/// </summary>
+	private static List<string[]> CanonicalizeRows(IReadOnlyList<string[]> rows, int columnCount)
 	{
-		"Tags" => (CombatContentTableData.TagsColumns, CombatContentTableData.TagsRows),
-		"Objects" => (CombatContentTableData.ObjectsColumns, CombatContentTableData.ObjectsRows),
-		"Weapons" => (CombatContentTableData.WeaponsColumns, CombatContentTableData.WeaponsRows),
-		"Projectiles" => (CombatContentTableData.ProjectilesColumns, CombatContentTableData.ProjectilesRows),
-		"Effects" => (CombatContentTableData.EffectsColumns, CombatContentTableData.EffectsRows),
-		_ => throw new AssertFailedException("未知的 Sheet：'" + sheet + "'（新增表时必须同时更新本用例）。"),
-	};
+		var result = new List<string[]>(rows.Count);
+		for (int r = 0; r < rows.Count; r++)
+		{
+			string[] source = rows[r];
+			var cells = new string[columnCount];
+			for (int c = 0; c < columnCount; c++)
+			{
+				cells[c] = CanonicalCell(c < source.Length ? source[c] : string.Empty);
+			}
+			result.Add(cells);
+		}
+		return result;
+	}
 
 	/// <summary>
-	/// 两个单元格是否表示**同一个数**（数值列专用）。
-	/// <para>
-	/// <b>为什么需要它</b>：Excel 存的是 IEEE-754 双精度，同一个"0.07"在 xlsx 的 XML 里可能是
-	/// <c>0.07000000000000001</c>；而镜像里写的是人能读懂的 <c>0.07</c>。两者是**同一个数**，
-	/// 逐字符比对会把它误报成"漏改"。判据用 <c>double.TryParse</c> + 位相等（不是容差：
-	/// 数值列要么完全一样，要么就是数据被改了 —— 容差会让"0.07 改成 0.0700001"漏过去）。
-	/// </para>
-	/// <para>非数值（或任一侧不是合法数值）时返回 <c>false</c>，按字符串差异处理。</para>
+	/// 单元格归一化：空 → 空串；布尔 → <c>TRUE</c>/<c>FALSE</c>（生成物里是 JSON <c>true</c>/<c>false</c>）；
+	/// 数值 → <c>InvariantCulture</c> 的 <c>double</c> 往返表示（于是 <c>1</c> 与 <c>1.0</c> 同值，
+	/// <c>0.07</c> 与 xlsx 里的 <c>0.07000000000000001</c> 也同值）；其余保持原样。
+	/// <para>这条口径与既有 <c>SameNumber</c> 判据等价：只放宽数值的书写形式，不放宽取值。</para>
 	/// </summary>
-	private static bool SameNumber(string a, string b)
+	private static string CanonicalCell(string value)
 	{
-		if (a.Length == 0 || b.Length == 0)
+		if (string.IsNullOrEmpty(value))
 		{
-			return false;
+			return string.Empty;
 		}
-		if (!double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double x)
-			|| !double.TryParse(b, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double y))
+		if (bool.TryParse(value, out bool flag))
 		{
-			return false;
+			return flag ? "TRUE" : "FALSE";
 		}
-		return x.Equals(y);
+		if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double number))
+		{
+			// -0.0 与 0.0 按 double.Equals 是同一个数；"R" 会给出 "-0"，这里统一掉。
+			return number == 0 ? "0" : number.ToString("R", CultureInfo.InvariantCulture);
+		}
+		return value;
 	}
+
+	/// <summary>一行 → 可排序的比较键（用不会出现在数据里的分隔符拼起来）。</summary>
+	private static string RowKey(string[] cells) => string.Join("\u001F", cells);
+
+	/// <summary>
+	/// 以多重集合语义求差：<paramref name="expected"/>（xlsx）有而 <paramref name="actual"/>（生成物）
+	/// 没有的行，以及反过来多出来的行。返回可读差异清单（排序后，便于稳定复现）。
+	/// </summary>
+	private static List<string> MultisetDifferences(List<string> expected, List<string> actual)
+	{
+		var remaining = new Dictionary<string, int>(StringComparer.Ordinal);
+		for (int i = 0; i < expected.Count; i++)
+		{
+			remaining.TryGetValue(expected[i], out int count);
+			remaining[expected[i]] = count + 1;
+		}
+
+		var extraInActual = new List<string>();
+		for (int i = 0; i < actual.Count; i++)
+		{
+			if (remaining.TryGetValue(actual[i], out int count) && count > 0)
+			{
+				remaining[actual[i]] = count - 1;
+			}
+			else
+			{
+				extraInActual.Add(actual[i]);
+			}
+		}
+
+		var differences = new List<string>();
+		foreach (KeyValuePair<string, int> pair in remaining)
+		{
+			for (int i = 0; i < pair.Value; i++)
+			{
+				differences.Add("xlsx 有、生成物没有：" + DisplayRow(pair.Key));
+			}
+		}
+		for (int i = 0; i < extraInActual.Count; i++)
+		{
+			differences.Add("生成物有、xlsx 没有：" + DisplayRow(extraInActual[i]));
+		}
+		differences.Sort(StringComparer.Ordinal);
+		return differences;
+	}
+
+	private static string DisplayRow(string key) => string.Concat("[", key.Replace('\u001F', '|'), "]");
 
 	// ─────────────────────────────────────────────────────────────
 	// ② 绑定结果比对：两边各绑一次，核对结构性结果
 	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
-	/// <b>绑定结果必须一致</b>：从真 xlsx 与从镜像各走一次 <see cref="ContentBinder.BuildFrom"/>，
-	/// 物件 / 武器 / 子弹的数量、每个物件的 Id、能力位、受击尺寸、外观槽位必须逐项相同。
+	/// <b>绑定结果必须一致</b>：从真 xlsx 与从生成物各走一次 <see cref="ContentBinder.BuildFrom"/>，
+	/// 物件 / 武器 / 子弹 / 特效的数量、每个物件的 Id、能力位、受击尺寸、外观槽位必须逐项相同。
 	/// <para>
-	/// 为什么在"逐单元格"之外还要这一条：字符串一致**不代表**绑定路径正确 —— 若两张表的列名被同时改错
+	/// 为什么在"多重集合"之外还要这一条：字符串一致**不代表**绑定路径正确 —— 若列名被同时改错
 	/// （例如都写成 <c>ObjectId</c>），字符串比对全绿，但绑定器读到的是错误的列。
 	/// </para>
 	/// </summary>
 	[TestMethod]
-	public void CombatMirror_BindsToTheSameContentSet_AsRealXlsx()
+	public void GeneratedCombat_BindsToTheSameContentSet_AsRealXlsx()
 	{
 		using XlsxGrid xlsx = XlsxGrid.Open(CombatXlsxPath());
 
 		ContentSet fromXlsx = ContentBinder.BuildFrom(
 			xlsx.ToTable("Tags"), xlsx.ToTable("Objects"), xlsx.ToTable("Weapons"), xlsx.ToTable("Projectiles"),
 			effects: xlsx.ToTable("Effects"));
-		ContentSet fromMirror = CombatContentTable.Build().Set;
+		ContentSet fromGenerated = CombatContentTable.Build().Set;
 
-		Assert.AreEqual(fromXlsx.Index.ObjectCount, fromMirror.Index.ObjectCount, "物件数量必须一致");
-		Assert.AreEqual(fromXlsx.Index.WeaponCount, fromMirror.Index.WeaponCount, "武器契约数量必须一致");
-		Assert.AreEqual(fromXlsx.Index.ProjectileCount, fromMirror.Index.ProjectileCount, "子弹契约数量必须一致");
-		Assert.AreEqual(fromXlsx.Index.EffectCount, fromMirror.Index.EffectCount, "命中特效契约数量必须一致");
+		Assert.AreEqual(fromXlsx.Index.ObjectCount, fromGenerated.Index.ObjectCount, "物件数量必须一致");
+		Assert.AreEqual(fromXlsx.Index.WeaponCount, fromGenerated.Index.WeaponCount, "武器契约数量必须一致");
+		Assert.AreEqual(fromXlsx.Index.ProjectileCount, fromGenerated.Index.ProjectileCount, "子弹契约数量必须一致");
+		Assert.AreEqual(fromXlsx.Index.EffectCount, fromGenerated.Index.EffectCount, "命中特效契约数量必须一致");
+
+		// 行序不可比：xlsx 按表内行序，生成物按首列排序。统一按 Id 查找。
+		var generatedById = new Dictionary<string, ObjectArchetype>(StringComparer.Ordinal);
+		for (int i = 0; i < fromGenerated.Index.ObjectCount; i++)
+		{
+			ObjectArchetype? archetype = fromGenerated.Index.GetObject(i);
+			if (archetype is not null)
+			{
+				generatedById[archetype.Id] = archetype;
+			}
+		}
+
+		Assert.AreEqual(fromXlsx.Index.ObjectCount, generatedById.Count, "物件 Id 集合必须完全相同（数量）");
 
 		for (int i = 0; i < fromXlsx.Index.ObjectCount; i++)
 		{
 			ObjectArchetype expected = fromXlsx.Index.GetObject(i)!;
-			ObjectArchetype actual = fromMirror.Index.GetObject(i)!;
-
-			Assert.AreEqual(expected.Id, actual.Id, "物件 #" + i + " 的 Id 必须一致");
+			if (!generatedById.TryGetValue(expected.Id, out ObjectArchetype? actual) || actual is null)
+			{
+				Assert.Fail("生成物缺少物件 '" + expected.Id + "'");
+				continue;
+			}
 			Assert.AreEqual(expected.Capabilities, actual.Capabilities,
-				"物件 '" + expected.Id + "' 的能力位必须一致（Tags 列改了但镜像没跟上）");
+				"物件 '" + expected.Id + "' 的能力位必须一致（Tags 列改了但生成物没跟上）");
 			Assert.AreEqual(expected.VisualSlot, actual.VisualSlot,
 				"物件 '" + expected.Id + "' 的外观槽位必须一致");
 			Assert.AreEqual(expected.Radius, actual.Radius, 1e-6f, "物件 '" + expected.Id + "' 受击半径必须一致");
@@ -250,11 +327,21 @@ public sealed class CombatContentParityTests
 		Assert.AreEqual(ContentIndex.NoneSlot, index.EffectSlotOf(orb.ImpactEffect), "空引用解析成 NoneSlot");
 	}
 
+	private static string[] ToArray(IReadOnlyList<string> values)
+	{
+		var array = new string[values.Count];
+		for (int i = 0; i < values.Count; i++)
+		{
+			array[i] = values[i];
+		}
+		return array;
+	}
+
 	/// <summary>
 	/// 极简 xlsx 网格读取器（**仅测试工程**，复用既有的 <see cref="XlsxReader"/>）。
 	/// <para>
 	/// 它把「四行表头 + <c>#data</c> 标记 + 数据行」的口径收成三个方法：
-	/// 表头取第 1 行，数据行是 <c>#data</c> 之后的所有非空行。
+	/// 表头取第 1 行，数据行是 <c>#data</c> 之后的所有非空、非注释行。
 	/// </para>
 	/// </summary>
 	private sealed class XlsxGrid : IDisposable
@@ -273,7 +360,7 @@ public sealed class CombatContentParityTests
 			return grid[0];
 		}
 
-		/// <summary>数据行：<c>#data</c> 标记之后，且首列非空。</summary>
+		/// <summary>数据行：<c>#data</c> 标记之后，且首列非空、不是 <c>#</c> 注释行（与生成器口径一致）。</summary>
 		public List<string[]> DataRows(string sheet)
 		{
 			string[][] grid = _reader.ReadSheet(sheet);
@@ -282,15 +369,16 @@ public sealed class CombatContentParityTests
 			for (int r = 0; r < grid.Length; r++)
 			{
 				string[] row = grid[r];
+				string first = row.Length > 0 ? (row[0] ?? string.Empty).Trim() : string.Empty;
 				if (!inData)
 				{
-					if (row.Length > 0 && string.Equals(row[0], "#data", StringComparison.Ordinal))
+					if (string.Equals(first, "#data", StringComparison.Ordinal))
 					{
 						inData = true;
 					}
 					continue;
 				}
-				if (row.Length == 0 || string.IsNullOrEmpty(row[0]) || string.Equals(row[0], "#data", StringComparison.Ordinal))
+				if (first.Length == 0 || first.StartsWith("#", StringComparison.Ordinal))
 				{
 					continue;
 				}
@@ -311,7 +399,7 @@ public sealed class CombatContentParityTests
 				var map = new Dictionary<string, string>(StringComparer.Ordinal);
 				for (int c = 0; c < columns.Length; c++)
 				{
-					map[columns[c]] = c < rows[r].Length ? rows[r][c] : string.Empty;
+					map[columns[c]] = c < rows[r].Length ? rows[r][c] ?? string.Empty : string.Empty;
 				}
 				contentRows[r] = new ContentRow(sheet, r + 6, map);
 			}
