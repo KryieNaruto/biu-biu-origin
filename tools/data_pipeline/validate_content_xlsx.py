@@ -3706,9 +3706,25 @@ def validate_progression(report: Report, affix_t: Table, affixlink_t: Table,
         stat_raw = _s(affix_t.cell(cells, "StatId"))
         target = _s(affix_t.cell(cells, "Target"))
         cond_raw = _s(affix_t.cell(cells, "ConditionTags"))
+        tags_raw = _s(affix_t.cell(cells, "Tags"))
+        tag_list = [p.strip() for p in tags_raw.split(",") if p.strip()]
+        for tag in tag_list:
+            if tag not in tag_ids:
+                hint = _suggest(tag, tag_ids)
+                report.cell(affix_t.file, affix_t.name, row, affix_t.col("Tags"), key, "Tags",
+                            f"标签「{tag}」不存在于 Tags 表"
+                            + (f"（是否想写 {hint}?）" if hint else ""))
+            else:
+                report.ok()
+        if len(set(tag_list)) != len(tag_list):
+            report.cell(affix_t.file, affix_t.name, row, affix_t.col("Tags"), key, "Tags",
+                        f"标签重复：{tag_list}")
 
         if action == "ModifyStat":
             affix_kind[key] = "ModifyStat"
+            if not tag_list:
+                report.cell(affix_t.file, affix_t.name, row, affix_t.col("Tags"), key, "Tags",
+                            "ActionKind=ModifyStat 的词条必须至少有一个标签（流派聚合的分类依据）")
             if trigger != "Passive":
                 report.cell(affix_t.file, affix_t.name, row, affix_t.col("Trigger"), key,
                             "Trigger", "ActionKind=ModifyStat 的 Trigger 必须是 Passive")

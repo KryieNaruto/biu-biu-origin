@@ -56,6 +56,7 @@
 | `Value` | 规则值 | `ModifyStat` 必须是字面量数值（增量）；`Heal`/`Knockback` 允许字面量 / `stat:` / `wstat:` |
 | `Target` | string | 仅 `SpawnActor` / `SpawnProjectile` 必填 → `combat.xlsx/Objects.Id`；其余留空 |
 | `ConditionTags` | string | 行为动作的逗号分隔 TagId（任一命中）；`ModifyStat` 留空 |
+| `Tags` | string | **流派分类标签**：逗号分隔 TagId（如 `tag.affix_damage`）；`ModifyStat` 词条**必须至少 1 个**，行为词条可空 |
 | `CooldownSeconds` | float | 行为动作 ≥0（0 = 每次）；`ModifyStat` 写 0 |
 | `MaxTriggers` | int | 行为动作 ≥-1（-1 = 无限）；`ModifyStat` 写 -1 |
 | `Priority` | int | 同一事件按小值先执行；默认 0 |
@@ -69,20 +70,23 @@
 4. **只有 `ModifyStat` 词条能进四个系统**（局外人物 / 遗物 / 升级 / 装备）。行为词条不能出现在 `Relics/LevelUps/Equipments.Affixes` 里。
 5. **`ModifyStat` 的 `AffixId` 与 `StatId` 分离**：同一属性可以有许多词条（`belief` +0.2、`belief_ii` +0.5），它们叠加。
 6. 行为动作的四个枚举成员都必须有执行分支；新增成员必须同时补 `AffixActionExecutor`（否则装配期抛异常，规则5 §3.4-D）。
-7. **`DamageBonusMul` 是「增伤放大」**：它不直接加伤害，而是把**其它增伤类属性的词条增量**再乘一次。
+7. **`Tags` 是给流派聚合用的分类标签**（与行为词条的 `ConditionTags` 语义不同：后者是运行时命中条件，前者只是归属）。
+   `ModifyStat` 词条必须至少一个标签；目前只有 `tag.affix_damage`（增伤类）。运行期读 `AffixContent.Tags`，
+   装备面板会把它显示在被动词条行上；后续流派规则按这些标签聚合，不必再按 StatId 猜分类。
+8. **`DamageBonusMul` 是「增伤放大」**：它不直接加伤害，而是把**其它增伤类属性的词条增量**再乘一次。
    作用面唯一登记在 `StatIdExtensions.IsDamageBonusStat`（当前 `DamageMul` / `CritChance` / `CritMultiplier`）。
    基底 1.0；`Value=0.3` 即「增伤类效果 +30%」：`DamageMul` 增量 0.2 → `1.0 + 0.2 × 1.3 = 1.26`。
    只放大**词条增量**、不放大 Base；没有这条词条时折叠行为与以前逐字节一致。
 
 **示例**
 
-| AffixId | ActionKind | Trigger | StatId | Value | Target |
-|---|---|---|---|---|---|
-| `affix_belief` | `ModifyStat` | `Passive` | `DamageMul` | 0.2 | — |
-| `affix_belief_ii` | `ModifyStat` | `Passive` | `DamageMul` | 0.5 | — |
-| `affix_damage_amp` | `ModifyStat` | `Passive` | `DamageBonusMul` | 0.3 | — |
-| `affix_hit_heal_5` | `Heal` | `OnHit` | — | 5 | — |
-| `affix_expire_spawn_slime` | `SpawnActor` | `OnExpire` | — | 0 | `slime_401` |
+| AffixId | ActionKind | Trigger | StatId | Value | Target | Tags |
+|---|---|---|---|---|---|---|
+| `affix_belief` | `ModifyStat` | `Passive` | `DamageMul` | 0.2 | — | `tag.affix_damage` |
+| `affix_belief_ii` | `ModifyStat` | `Passive` | `DamageMul` | 0.5 | — | `tag.affix_damage` |
+| `affix_damage_amp` | `ModifyStat` | `Passive` | `DamageBonusMul` | 0.3 | — | `tag.affix_damage` |
+| `affix_hit_heal_5` | `Heal` | `OnHit` | — | 5 | — | — |
+| `affix_expire_spawn_slime` | `SpawnActor` | `OnExpire` | — | 0 | `slime_401` | — |
 
 ---
 

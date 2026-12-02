@@ -257,6 +257,8 @@ TAGS: list[list] = [
     ["tag.craft_wood", 59, "Identity", "Craft", "Stat", "None", -1, "原料：木材"],
     ["tag.craft_gem", 60, "Identity", "Craft", "Stat", "None", -1, "原料：宝石"],
     ["tag.craft_essence", 61, "Identity", "Craft", "Stat", "None", -1, "原料：精华/液体"],
+    # ── 轴：词条分类（供流派聚合；Ability 轴可叠加）──────────────────────────
+    ["tag.affix_damage", 62, "Logic", "Ability", "Ability", "Ability", -1, "词条标签：增伤类（提高伤害输出，供流派聚合）"],
 ]
 
 # 每行：Id, DisplayKey, Tags, StatPacks, Weapon, Projectile, Actor, Effect,
