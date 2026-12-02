@@ -744,3 +744,10 @@
 - 来源：规则3/7
 - 验收：① `ARCHITECTURE.md` 新增 §61 群潮章节（三条曲线 / 离屏环带 / 视图门控 / 2D 缩略图底座）+ 变更日志 v129 + 时间戳；② `./tools/publish_and_build.sh` 末行 `[publish] ok commit=… windows=… build=ok`；③ 人验：HordeSim2D 里绿点被红点群从屏幕外涌入包围，红点随时间变大变红，HUD 按曲线上升
 - 备注：ARCHITECTURE v129 §61（含探针实测）；build 0/0、test 821/821、守卫 errors=0；`[HordeProbe]` 5 检查点全 ok=True；`[publish] ok commit=68d3534 windows=68d3534 build=ok`；2026-12-02 用户人验通过
+
+### T154 · 编辑器词条区：武器/子弹挂词条（显示 + 新增链接）  `done`
+- **依赖**：T132,T153 · **会话**：preset-entity-affix-t154 / Claude
+- **来源**：用户「子弹加几种事件：消失弹史莱姆/碰撞弹射爆炸回血」
+- **验收**：① 武器/子弹实体表单出现「词条」区，列出宿主 AffixLinks（Slot/词条中文名/触发/动作/目标/数值/冷却/次数）；② 「＋ 添加词条」从统一 `progression.xlsx/Affixes` 下拉选择，自动分配 0..3 空闲槽；③ 追加行走 `save_atomic`（备份→写→校验→生成→失败逐字节还原），满 4 条/外键不存在返回中文错误；④ `--selftest` 输出 `affix=ok`；headless DOM 断言子弹表单有词条区与添加按钮
+- **备注**：HTTP 实测 `proj_bullet_501` 添加 slot 3 → `OK: 10712 项检查通过`，第 5 条被拒且 sha256 不变；`--selftest` `sheets=24 categories=9 ... affix=ok entity=ok`；headless DOM 见「3 / 4 条词条」「＋ 添加词条」
+- **备注**：2026-12-02 用户人验通过（置为 done）；HTTP 追加/满槽/回滚与 `affix=ok` 证据见原备注
