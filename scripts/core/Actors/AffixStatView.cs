@@ -59,14 +59,49 @@ public sealed class AffixStatView : IReadOnlyStatView
 	public float Get(StatId id)
 	{
 		float value = _inner.Get(id);
+		float bonus = 0f;
 		for (int i = 0; i < _affixes.Length; i++)
 		{
 			if (_affixes[i].Stat == id)
 			{
-				value += _affixes[i].Delta;
+				bonus += _affixes[i].Delta;
 			}
 		}
-		return value;
+		// 「增伤放大」（StatId.DamageBonusMul）：只放大**词条增量**，不放大 Base。
+		// 没有放大词条时 Amplifier 恒为 1，且不会多读一次 inner —— 旧行为逐字节不变。
+		if (bonus != 0f && id.IsDamageBonusStat())
+		{
+			bonus *= DamageBonusAmplifier();
+		}
+		return value + bonus;
+	}
+
+	/// <summary>
+	/// 「增伤放大」倍率：本视图里 <see cref="StatId.DamageBonusMul"/> 词条的折叠值。
+	/// <para>没有这条词条时返回 1（不读 inner）：保证「没授予放大词条 ⇒ 行为与以前完全相同」。</para>
+	/// <para>基底从 inner 读（固定面保证 Base=1.0）；手搓的测试视图可能没有这一项，
+	/// <c>Get</c> 会返回 0 —— 这里按 1.0 兜底，否则会把所有增伤乘成 0。</para>
+	/// <para>要求所有词条一次性传入本视图（生产侧 StatSnapshotTable 就是这么做的）；
+	/// 把两个 AffixStatView 嵌套时，只有同一层里的增量会被同一层的放大器放大。</para>
+	/// </summary>
+	private float DamageBonusAmplifier()
+	{
+		float delta = 0f;
+		bool found = false;
+		for (int i = 0; i < _affixes.Length; i++)
+		{
+			if (_affixes[i].Stat == StatId.DamageBonusMul)
+			{
+				delta += _affixes[i].Delta;
+				found = true;
+			}
+		}
+		if (!found)
+		{
+			return 1f;
+		}
+		float baseValue = _inner.Get(StatId.DamageBonusMul);
+		return (baseValue > 0f ? baseValue : 1f) + delta;
 	}
 
 	/// <inheritdoc />

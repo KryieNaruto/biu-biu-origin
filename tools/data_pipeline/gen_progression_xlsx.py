@@ -121,6 +121,7 @@ def main(out: "Path | None" = None) -> int:
         [
             ["affix_belief", "affix.belief", "ModifyStat", "Passive", "DamageMul", 0.2, "", "", 0, -1, 0, "信念：伤害 +20%（被动折叠）"],
             ["affix_belief_ii", "affix.belief_ii", "ModifyStat", "Passive", "DamageMul", 0.5, "", "", 0, -1, 0, "信念 II：伤害 +50%（被动折叠）"],
+            ["affix_damage_amp", "affix.damage_amp", "ModifyStat", "Passive", "DamageBonusMul", 0.3, "", "", 0, -1, 0, "增伤强化：其它增伤类词条效果 +30%"],
         ],
     )
 
