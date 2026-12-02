@@ -102,10 +102,12 @@ public static class CapabilitySets
 		},
 
 		// Health 只回答"我还有多少血"；DeathState 回答"我怎么死的"（原因/步数/凶手），两者写入方不同。
+		// StatScale：难度曲线经装配期烘进来的 HP/伤害/移速倍率（有血实体才会被打/开火/移动）。
 		[Capability.Health] = new[]
 		{
 			typeof(Health),
 			typeof(DeathState),
+			typeof(StatScale),
 		},
 
 		// 有形状 ≠ 能挨打。子弹与场景装饰也挂 Hurtbox，但**没有** IncomingDamage ⇒ 不会被命中检测当目标。

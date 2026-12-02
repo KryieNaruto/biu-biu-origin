@@ -198,6 +198,11 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			float arcDegrees = ValueResolver.Resolve(contract.SpreadDegrees, in valueContext);
 			float hitRadius = ValueResolver.Resolve(contract.HitRadius, in valueContext);
 			float damage = ValueResolver.Resolve(contract.Damage, in valueContext);
+			// 生成期伤害倍率（群潮强度）：攻击者 = 武器持有者；缺组件视为 1。
+			if (World.TryGet<StatScale>(weapon.Owner, out StatScale attackerScale))
+			{
+				damage *= attackerScale.DamageMul;
+			}
 
 			// 暴击：来自角色数值包（幸运/敏捷影响暴击是角色属性），一次挥击只掷一次。
 			float critChance = _stats.Read(weapon.Owner, StatId.CritChance, 0f);
