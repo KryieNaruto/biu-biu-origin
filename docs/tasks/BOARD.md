@@ -29,7 +29,7 @@
 
 | ID | 标题 | 依赖 | 会话 |
 |---|---|---|---|
-| T153 | 统一词条模型：progression.Affixes 一张表 + 两种动作 | T130,T144 | preset-unified-affix-t153 / Claude |
+| T154 | 编辑器词条区：武器/子弹挂词条（显示 + 新增链接） | T132,T153 | preset-entity-affix-t154 / Claude |
 
 ## 待人验（9）
 
@@ -56,8 +56,8 @@
 | T55 | 命中缓冲跨固定步重放 + HUD 护甲公式分叉 | — | — |
 | T56 | 无读取方数据列 / 死代码清理（或接线） | combat-prereq（先落地 ImpactEffect） | — |
 | T86 | （可选）连续移动混合：AnimationTree BlendSpace1D | T85 | — |
-| T133 | 词条动作扩展：弹射/爆炸/中毒/击飞 | T130 | — |
-| T134 | 技能独立表 Skills + 技能页 | T129,T130 | — |
+| T133 | 词条动作扩展：弹射/爆炸/中毒/击飞 | T153 | — |
+| T134 | 技能独立表 Skills + 技能页 | T129,T153 | — |
 | T135 | 新增实体（模板克隆） | T132,T134 | — |
 | T136 | 文档 + 发布 + 人验：实体视图与词条 | T129–T135 | — |
 | T147 | 砍规则值：ValueRef → 普通 float | T145 | — |
@@ -204,7 +204,8 @@
 - **验收**：① `WeaponContract/ProjectileContract/ObjectDefId` 的字段注释与实际语义一致，或统一成同一种口径；② 审计 `ContentSpawner` / `ContentRegistry` 里对 weapon/projectile 调用 `ObjectSlotOfHash(contract.ObjectDefId)` 的路径，用探针或单测证明内容工厂路径能解析到 Objects；③ 若确认是潜伏缺陷，修成与 EffectContract 同一口径并补回归用例
 - **备注**：当前技能路径已用 `DefId` 绕开；本条专清字段语义与内容工厂路径
 
-### T153 · 统一词条模型：progression.Affixes 一张表 + 两种动作
-- **依赖**：T130,T144 · **会话**：preset-unified-affix-t153 / Claude
-- **来源**：用户裁定「统一成一个词条模型」（T130 的事件词条与 T143–T147 的属性词条是同一概念的两套并行契约）；CONTENT_LAYERS
-- **验收**：① `progression.xlsx/Affixes` 扩为统一表（AffixId/DisplayKey/ActionKind/Trigger/StatId/Value/Target/ConditionTags/CooldownSeconds/MaxTriggers/Priority/Note），`AffixLinks` 一并迁入；② `ActionKind=ModifyStat` 走 T145 数值折叠，`SpawnActor/SpawnProjectile/Heal/Knockback` 走 T130 触发系统，两类消费者各自过滤；③ `combat.xlsx` 删除两张旧表，生成器/绑定器/编辑器同步；④ 校验器拒绝「Relics/LevelUps/Equipments/AffixLinks 引用行为词条」与「行为字段缺闭合」；⑤ 新增用例覆盖两类词条共存与交叉引用被拒；build 0/0、test 全绿、守卫 errors=0、校验 > 9880 项、`gen_content_json.py --check` exit 0
+### T154 · 编辑器词条区：武器/子弹挂词条（显示 + 新增链接）
+- **依赖**：T132,T153 · **会话**：preset-entity-affix-t154 / Claude
+- **来源**：用户「子弹加几种事件：消失弹史莱姆/碰撞弹射爆炸回血」
+- **验收**：① 武器/子弹实体表单出现「词条」区，列出宿主 AffixLinks（Slot/词条中文名/触发/动作/目标/数值/冷却/次数）；② 「＋ 添加词条」从统一 `progression.xlsx/Affixes` 下拉选择，自动分配 0..3 空闲槽；③ 追加行走 `save_atomic`（备份→写→校验→生成→失败逐字节还原），满 4 条/外键不存在返回中文错误；④ `--selftest` 输出 `affix=ok`；headless DOM 断言子弹表单有词条区与添加按钮
+- **备注**：HTTP 实测 `proj_bullet_501` 添加 slot 3 → `OK: 10712 项检查通过`，第 5 条被拒且 sha256 不变；`--selftest` `sheets=24 categories=9 ... affix=ok entity=ok`；headless DOM 见「3 / 4 条词条」「＋ 添加词条」

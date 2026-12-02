@@ -732,3 +732,9 @@
 - 来源：用户 3「先用数据在2D地图上模拟…后续作为地图缩略图」
 - 验收：① `DungeonMap2DView` 新增动态标记叠层（玩家绿点；怪红点，大小/红度随 `HordeTag.Power`）；② 新 `HordeSim2D.tscn` + 场景类：生成地牢图、跑 World/管线、每帧刷新标记与 HUD（t / alive / spawnRate / power）；③ 新 `HordeChaseSystem` 让离屏群潮怪无条件以玩家为目标；④ headless `--horde-probe` 固定 dt 快进 600s，5 个检查点 alive 与曲线一致（±1）、标记数=alive+1、`ok=True`；build/test/守卫绿
 - 备注：build 0/0、test 810/810、守卫 errors=0；`[HordeProbe]` t=180/360/540/600 → alive=34/63/90/99、power=1.30/1.76/2.24/2.40、markers=alive+1，全部 ok=True
+
+### T153 · 统一词条模型：progression.Affixes 一张表 + 两种动作  `done`
+- **依赖**：T130,T144 · **会话**：preset-unified-affix-t153 / Claude
+- **来源**：用户裁定「统一成一个词条模型」（T130 的事件词条与 T143–T147 的属性词条是同一概念的两套并行契约）；CONTENT_LAYERS
+- **验收**：① `progression.xlsx/Affixes` 扩为统一表（AffixId/DisplayKey/ActionKind/Trigger/StatId/Value/Target/ConditionTags/CooldownSeconds/MaxTriggers/Priority/Note），`AffixLinks` 一并迁入；② `ActionKind=ModifyStat` 走 T145 数值折叠，`SpawnActor/SpawnProjectile/Heal/Knockback` 走 T130 触发系统，两类消费者各自过滤；③ `combat.xlsx` 删除两张旧表，生成器/绑定器/编辑器同步；④ 校验器拒绝「Relics/LevelUps/Equipments/AffixLinks 引用行为词条」与「行为字段缺闭合」；⑤ 新增用例覆盖两类词条共存与交叉引用被拒；build 0/0、test 全绿、守卫 errors=0、校验 > 9880 项、`gen_content_json.py --check` exit 0
+- **备注**：校验器 10706 项、833 测试、build 0/0、守卫 errors=0、编辑器 `progression=ok`；合并 main 时并入 T152「契约 float」，行为词条 `Value` 仍用 `ValueRef`

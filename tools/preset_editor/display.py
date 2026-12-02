@@ -193,6 +193,14 @@ class DisplayCatalog:
         if sheet == "VariantAssembly":
             return display_name or note or rid
 
+        if sheet == schema_rules.AFFIX_DEFS_SHEET:
+            if note:
+                return note
+            action = self._enum_label("AffixAction", _text(record.get("ActionKind")))
+            trigger = self._enum_label("AffixTrigger", _text(record.get("Trigger")))
+            derived = "·".join(part for part in (action, trigger) if part)
+            return derived or rid
+
         # 其它表：人读备注优先，其次显示名，最后 id。
         return note or self.l10n.get(display_key) or display_name or rid
 
@@ -244,6 +252,21 @@ class DisplayCatalog:
                 value = _text(record.get(column))
                 if value:
                     parts.append("%s：%s" % (label, value))
+            return " · ".join(parts)
+        if sheet == schema_rules.AFFIX_DEFS_SHEET:
+            parts = []
+            trigger = self._enum_label("AffixTrigger", _text(record.get("Trigger")))
+            if trigger:
+                parts.append("触发：" + trigger)
+            action = self._enum_label("AffixAction", _text(record.get("ActionKind")))
+            if action:
+                parts.append("动作：" + action)
+            target = _text(record.get("Target"))
+            if target:
+                parts.append("目标：" + target)
+            value = _fmt(record.get("Value"))
+            if value:
+                parts.append("数值：" + value)
             return " · ".join(parts)
         return _text(record.get("Note"))
 
@@ -376,6 +399,17 @@ class DisplayCatalog:
             add("备注", record_value(records, "Note"))
         elif sheet == "Assemblies":
             add("模块", record_value(records, "Modules"))
+            add("备注", record_value(records, "Note"))
+        elif sheet == schema_rules.AFFIX_DEFS_SHEET:
+            add("触发", self._enum_label(
+                "AffixTrigger", _text(record_value(records, "Trigger"))))
+            add("动作", self._enum_label(
+                "AffixAction", _text(record_value(records, "ActionKind"))))
+            add("目标", record_value(records, "Target"))
+            add("数值", record_value(records, "Value"))
+            add("冷却秒", record_value(records, "CooldownSeconds"))
+            add("最大次数", record_value(records, "MaxTriggers"))
+            add("条件", record_value(records, "ConditionTags"))
             add("备注", record_value(records, "Note"))
 
         return out[:MAX_DETAILS]

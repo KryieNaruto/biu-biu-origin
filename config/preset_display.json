@@ -207,6 +207,20 @@
       "Race": "种族",
       "Role": "定位",
       "Effect": "效果"
+    },
+    "AffixTrigger": {
+      "OnHit": "命中",
+      "OnExpire": "消失"
+    },
+    "AffixAction": {
+      "SpawnActor": "生成怪物",
+      "SpawnProjectile": "生成子弹",
+      "Heal": "回血",
+      "Knockback": "击退"
+    },
+    "AffixOwnerKind": {
+      "Projectile": "子弹",
+      "Weapon": "武器"
     }
   }
 }
