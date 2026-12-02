@@ -56,6 +56,17 @@ FIRST_HERO_SKILL_IDS = {
     "Interact": 1402,
 }
 
+# T160：现有变体的 VariantAssembly.Weapon → StartingEquipment 迁移映射。
+# 运行期玩家武器只认 StartingEquipment；这里把旧数据补成装备行（equip_*）。
+# 出现映射表以外的武器 id 必须 FATAL —— 静默跳过等于让它空手，用户看不出来。
+WEAPON_TO_EQUIPMENT = {
+    "pistol_basic": "equip_pistol_basic",
+    "cannon_heavy": "equip_cannon_heavy",
+    "smg_light": "equip_smg_light",
+    "ricochet_lucky": "equip_ricochet_lucky",
+    "orb_elemental": "equip_orb_elemental",
+}
+
 # 槽位 → 段号（零基）。用于自检 SkillId 有没有写错段。
 SLOT_SEGMENT = {
     "Dash": 0,
@@ -160,6 +171,35 @@ def _rows_where(ws, field: str, value: str) -> "list[int]":
         return []
     return [row for row in range(DATA_START, _last_data_row(ws) + 1)
             if _s(ws.cell(row=row, column=col).value) == value]
+
+
+def _migrate_weapon_to_equipment(ws) -> "list[str]":
+    """T160：Weapon 非空、StartingEquipment 空的变体补 ``equip_<weapon>``。
+
+    幂等：只处理空值行，已有 StartingEquipment 的行原样保留（first_hero 就是这种）。
+    映射表以外的武器 id 直接 FATAL —— 静默跳过等于让它空手，用户看不出来。
+    """
+    index = _header_index(ws)
+    for required in ("Id", "Weapon", "StartingEquipment"):
+        if required not in index:
+            raise SystemExit(
+                f"FATAL: VariantAssembly 缺少必需列「{required}」，无法迁移出生装备")
+    changed: "list[str]" = []
+    for row in range(DATA_START, _last_data_row(ws) + 1):
+        variant_id = _s(ws.cell(row=row, column=index["Id"]).value)
+        weapon = _s(ws.cell(row=row, column=index["Weapon"]).value)
+        current = _s(ws.cell(row=row, column=index["StartingEquipment"]).value)
+        if not variant_id or not weapon or current:
+            continue
+        equipment = WEAPON_TO_EQUIPMENT.get(weapon)
+        if equipment is None:
+            raise SystemExit(
+                f"FATAL: 变体 {variant_id} 的武器「{weapon}」没有对应的装备 id。"
+                "请在 WEAPON_TO_EQUIPMENT 里显式登记，或在 progression.xlsx/Equipments 建行，"
+                "不要让它静默变成空手。")
+        ws.cell(row=row, column=index["StartingEquipment"], value=equipment)
+        changed.append(f"{variant_id} → {equipment}")
+    return changed
 
 
 def _clone_statpack(ws, source_pid: str, new_pid: str) -> int:
@@ -414,6 +454,15 @@ def main() -> int:
             report.append(f"VariantAssembly.first_hero: updated {fields}")
         else:
             report.append("VariantAssembly.first_hero: no-op")
+
+    # ── 4.5 T160：现有变体 Weapon → StartingEquipment（幂等）──
+    migrated = _migrate_weapon_to_equipment(va)
+    if migrated:
+        changed = True
+        report.append("VariantAssembly.StartingEquipment: migrated "
+                      + "; ".join(migrated))
+    else:
+        report.append("VariantAssembly.StartingEquipment: no-op")
 
     # ── 5. Weapons.ak47（upsert；WeaponId 只在新建时分配）──
     if "Weapons" not in wb.sheetnames:

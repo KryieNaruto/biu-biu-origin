@@ -632,6 +632,24 @@ public sealed class CharacterVariantSpec
 	/// <summary>该变体额外需要的模块（与所属装配的模块取并集）。</summary>
 	public CharacterModuleSet Modules { get; }
 
+	/// <summary>
+	/// 出生装备 id（→ <c>progression.xlsx/Equipments.Id</c>；空串 = 空手，不能攻击）。
+	/// <para>T160：玩家的武器**只**从这里解析；<see cref="WeaponRowId"/> 只服务怪物天生武器。</para>
+	/// </summary>
+	public string StartingEquipmentId { get; }
+
+	/// <summary>
+	/// 出生武器的武器行 id（→ <c>characters.xlsx/Weapons.Id</c>；空串 = 空手）。
+	/// <para>
+	/// T160：由 <c>StartingEquipment → progression/Equipments.WeaponId</c> 解析而来；
+	/// 玩家武器来源的**唯一数据字段**。<see cref="WeaponRowId"/> 只服务怪物天生武器。
+	/// </para>
+	/// </summary>
+	public string StartingWeaponId { get; }
+
+	/// <summary>该变体常驻词条 id（→ <c>progression.xlsx/Affixes.AffixId</c>；空数组 = 无）。</summary>
+	public string[] AffixIds { get; }
+
 	/// <summary>构造（全部字段来自数据表一行，不做任何默认值猜测）。</summary>
 	public CharacterVariantSpec(
 		string id,
@@ -646,7 +664,10 @@ public sealed class CharacterVariantSpec
 		string visualPackId,
 		string cameraPackId,
 		string inputPackId,
-		CharacterModuleSet? modules)
+		CharacterModuleSet? modules,
+		string? startingEquipmentId = null,
+		string? startingWeaponId = null,
+		string[]? affixIds = null)
 	{
 		if (string.IsNullOrEmpty(id))
 		{
@@ -665,6 +686,11 @@ public sealed class CharacterVariantSpec
 		CameraPackId = cameraPackId ?? string.Empty;
 		InputPackId = inputPackId ?? string.Empty;
 		Modules = modules ?? CharacterModuleSet.Empty;
+		StartingEquipmentId = startingEquipmentId ?? string.Empty;
+		StartingWeaponId = startingWeaponId ?? string.Empty;
+		AffixIds = affixIds is null || affixIds.Length == 0
+			? Array.Empty<string>()
+			: (string[])affixIds.Clone();
 	}
 
 	/// <inheritdoc />

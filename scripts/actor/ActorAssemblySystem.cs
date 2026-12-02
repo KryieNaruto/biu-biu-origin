@@ -354,6 +354,10 @@ public sealed class ActorAssemblySystem : SystemBase
 		// 有枪的角色多一整套"开火"能力（Firers + MuzzleLaunch），没有枪的只有 Actor 组合位。
 		// 这样"有没有武器"由**能力位**表达，而不是先造一个无枪实体再 Set 补组件（那是 6~7 次原型迁移）。
 		WeaponStats weapon = default;
+		// ★ T160：门控不在这里按 Kind 判 —— 装配系统对所有 ActorKind 只做**单一回退**：
+		//   请求里显式给的武器优先，否则问武器源。玩家「空手」由武器源自己保证：
+		//   CharacterContentSet.WeaponOfActor 对 StartingWeaponId 为空的玩家返回 null，
+		//   于是 TryResolve 失败、这里就没有武器。按 Kind 特判会把 23 条测试台架一起打死。
 		bool hasWeapon = request.WeaponOverride.HasValue
 			|| (_weapons is not null && _weapons.TryResolve(request.DefinitionSlot, out weapon));
 		if (request.WeaponOverride.HasValue)
