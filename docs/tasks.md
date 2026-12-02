@@ -69,10 +69,10 @@
 | T153 | 统一词条模型：progression.Affixes 一张表 + 两种动作 | done | — | preset-unified-affix-t153 | 3af5d49 |
 | T154 | 编辑器词条区：武器/子弹挂词条（显示 + 新增链接） | done | — | preset-entity-affix-t154 | c521dab |
 | T16 | 场景内战斗冒烟：左键开枪、子弹在 3D 平面推进 | done | — | dungeon-combat-seam | d363777 |
-| T163 | 2D 群潮：可见范围圈 + 怪点内外圈着色 | done | — | horde-sim-visibility-t163 / Claude | 1b79651 |
-| T164 | 2D 群潮：玩家 WASD 可控移动 | done | — | horde-sim-input-t164 / Claude | 8f67ff6 |
-| T165 | 2D 群潮：ECS 数值碰撞（人物/怪不穿墙） | done | — | horde-sim-collision-t165 / Claude | e2dcc9c |
-| T166 | 2D 群潮：右侧难度曲线面板（显示 + 编辑 + 应用/保存） | done | — | horde-curve-derived-t166 / Claude | 68fb180 |
+| T163 | 2D 群潮：可见范围圈 + 怪点内外圈着色 | done | — | horde-sim-visibility-t163 / Claude | 08b9b90 |
+| T164 | 2D 群潮：玩家 WASD 可控移动 | done | — | horde-sim-input-t164 / Claude | 08b9b90 |
+| T165 | 2D 群潮：ECS 数值碰撞（人物/怪不穿墙） | done | — | horde-sim-collision-t165 / Claude | 08b9b90 |
+| T166 | 2D 群潮：右侧难度曲线面板（显示 + 编辑 + 应用/保存） | done | — | horde-curve-derived-t166 / Claude | 08b9b90 |
 | T167 | 契约 ValueSet → float（原 T152） | done | — | preset-float-contract-t152 / Claude | 89990b2 |
 | T168 | 装备门控 + 出生词条（原 T160） | done | — | preset-equip-gate-t160 / Claude | — |
 | T169 | 删除 ValueRef 核心（原 T162） | done | — | preset-remove-valueref-t162 / Claude | — |
@@ -80,8 +80,8 @@
 | T170 | 删除熔炉/配方/簇/位矩阵/空数值层（原 T163b） | done | — | preset-strip-forge-t163 / Claude | 89990b2 |
 | T171 | 砍到最小原型：初代勇者 + AK47 + 普通子弹 + 四条 progression | done | — | preset-minimal-t171 / Claude | 4d0c5c4 |
 | T172 | 把训练假人做成怪物预设（怪物页可见、场景走数据装配） | done | — | preset-dummy-monster-t172 / Claude | 4d0c5c4 |
-| T173 | HordeSim2D 空怪物池启动崩溃（地图不显示 + 每帧 NRE） | done | — | horde-empty-pool-t173 / Claude | b4695b7 |
-| T174 | 预设编辑器：选中行高亮 | doing | — | preset-editor-rowhl-t174 / Claude | — |
+| T173 | HordeSim2D 空怪物池启动崩溃（地图不显示 + 每帧 NRE） | done | — | horde-empty-pool-t173 / Claude | 08b9b90 |
+| T174 | 预设编辑器：选中行高亮 | review | — | preset-editor-rowhl-t174 / Claude | bd8d6be |
 | T18 | 灰盒怪物占位白模改为箭头（朝向一眼可辨） | done | — | monster-arrow / hero-arrow | 4bf7853 |
 | T19 | 武器触发节奏接入技能开火链路（Auto / Semi / Charge 真正生效） | done | — | weapon-trigger-gate | e031176 |
 | T2 | `MapTileSpawnSystem` 把 `DungeonMap` 变成 ECS 实体 | done | — | dungeon-ecs-spawn | cb98b71 |
@@ -170,5 +170,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 14 / doing 1 / review 7 / done 140
-分类：T todo 14 / doing 1
+统计：todo 14 / doing 0 / review 8 / done 140
+分类：T todo 14
