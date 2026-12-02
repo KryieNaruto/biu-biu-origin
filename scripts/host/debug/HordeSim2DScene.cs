@@ -61,6 +61,9 @@ public partial class HordeSim2DScene : Godot.Control
 	/// <summary>玩家标记颜色（青柠绿）。</summary>
 	private static readonly Color PlayerMarkerColor = new(0.35f, 1f, 0.35f); // arch-ok: 2D 标记视觉参数
 
+	/// <summary>可见范围外的怪物标记颜色（橙点）。</summary>
+	private static readonly Color MonsterMarkerColorFar = new(0.95f, 0.55f, 0.10f); // arch-ok: 2D 标记视觉参数（可见范围外的橙点）
+
 	private readonly World _world = new World();
 	private readonly ActorSpawnQueue _queue = new ActorSpawnQueue();
 	private readonly Dictionary<Entity, IReadOnlyStatView> _views = new Dictionary<Entity, IReadOnlyStatView>();
@@ -78,6 +81,9 @@ public partial class HordeSim2DScene : Godot.Control
 	private float _cellMeters;
 	private bool _probe;
 	private float _speedMultiplier = 1f; // arch-ok: 调试倍速范围
+	private Vector3 _playerPosition;
+	private bool _hasPlayer;
+	private int _visibleMonsters;
 
 	/// <inheritdoc />
 	public override void _Ready()
@@ -238,6 +244,7 @@ public partial class HordeSim2DScene : Godot.Control
 			+ " spawned=" + spawned
 			+ " power=" + _horde.CurrentPower.ToString("F3", CultureInfo.InvariantCulture)
 			+ " markers=" + markers
+			+ " inRange=" + _visibleMonsters
 			+ " ok=" + (ok ? "True" : "False"));
 
 		return ok;
@@ -279,6 +286,8 @@ public partial class HordeSim2DScene : Godot.Control
 	private void RefreshOverlays()
 	{
 		_markers.Clear();
+		_hasPlayer = false;
+		_visibleMonsters = 0;
 
 		_world.Query<ActorIdentity, Transform3>().ForEach(
 			(Span<ActorIdentity> identities, Span<Transform3> transforms) =>
@@ -290,6 +299,8 @@ public partial class HordeSim2DScene : Godot.Control
 						continue;
 					}
 
+					_playerPosition = transforms[i].Position;
+					_hasPlayer = true;
 					_markers.Add(ToMarker(transforms[i].Position, PlayerMarkerRadiusCells, PlayerMarkerColor));
 					return;
 				}
@@ -301,11 +312,39 @@ public partial class HordeSim2DScene : Godot.Control
 				for (int i = 0; i < tags.Length; i++)
 				{
 					float power = tags[i].Power;
-					float radius = MonsterMarkerRadiusBaseCells + (MonsterMarkerRadiusPerPower * power);
-					float red = MathF.Min(1f, MonsterMarkerRedBase + (MonsterMarkerRedPerPower * power)); // arch-ok: 2D 标记视觉参数
-					_markers.Add(ToMarker(transforms[i].Position, radius, new Color(red, 0.08f, 0.08f))); // arch-ok: 2D 标记视觉参数
+					float radius = MonsterMarkerRadiusBaseCells + (MonsterMarkerRadiusPerPower * power); // arch-ok: 2D 标记视觉参数
+					float distance = Vector3.Distance(transforms[i].Position, _playerPosition);
+					bool inRange = _hasPlayer && HordeVisibility.IsInRange(distance, _rules.RevealRadiusMeters);
+					if (inRange)
+					{
+						_visibleMonsters++;
+					}
+
+					Color color;
+					if (inRange)
+					{
+						float red = MathF.Min(1f, MonsterMarkerRedBase + (MonsterMarkerRedPerPower * power)); // arch-ok: 2D 标记视觉参数
+						color = new Color(red, 0.08f, 0.08f); // arch-ok: 2D 标记视觉参数
+					}
+					else
+					{
+						color = MonsterMarkerColorFar;
+					}
+					_markers.Add(ToMarker(transforms[i].Position, radius, color));
 				}
 			});
+
+		if (_hasPlayer)
+		{
+			_view.SetVisibilityCircle(
+				_playerPosition.X / _cellMeters,
+				_playerPosition.Z / _cellMeters,
+				_rules.RevealRadiusMeters / _cellMeters);
+		}
+		else
+		{
+			_view.ClearVisibilityCircle();
+		}
 
 		_view.SetMarkers(_markers);
 		_view.SetHud(BuildHud());
@@ -313,9 +352,7 @@ public partial class HordeSim2DScene : Godot.Control
 
 	private MapMarker ToMarker(Vector3 position, float radiusCells, Color color)
 	{
-		int cellX = (int)MathF.Floor(position.X / _cellMeters);
-		int cellZ = (int)MathF.Floor(position.Z / _cellMeters);
-		return new MapMarker(cellX, cellZ, radiusCells, color);
+		return new MapMarker(position.X / _cellMeters, position.Z / _cellMeters, radiusCells, color);
 	}
 
 	private string BuildHud()

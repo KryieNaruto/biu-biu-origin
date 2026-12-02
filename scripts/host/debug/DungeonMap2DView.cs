@@ -12,11 +12,11 @@ namespace Game.Host.Debug;
 /// </summary>
 public readonly struct MapMarker
 {
-	/// <summary>横向格坐标（可为小数：<c>0.5</c> = 第一格中心）。</summary>
-	public readonly int CellX;
+	/// <summary>横向格坐标（连续格坐标：<c>0.5</c> = 第一格中心）。</summary>
+	public readonly float CellX;
 
-	/// <summary>纵向格坐标（可为小数：<c>0.5</c> = 第一格中心）。</summary>
-	public readonly int CellZ;
+	/// <summary>纵向格坐标（连续格坐标：<c>0.5</c> = 第一格中心）。</summary>
+	public readonly float CellZ;
 
 	/// <summary>半径（格）。</summary>
 	public readonly float RadiusCells;
@@ -25,7 +25,7 @@ public readonly struct MapMarker
 	public readonly Color Color;
 
 	/// <summary>构造。</summary>
-	public MapMarker(int cellX, int cellZ, float radiusCells, Color color)
+	public MapMarker(float cellX, float cellZ, float radiusCells, Color color)
 	{
 		CellX = cellX;
 		CellZ = cellZ;
@@ -182,6 +182,15 @@ public partial class DungeonMap2DView : Node2D
 	private string _hud = string.Empty;
 	private DungeonRoomStyleSet _stylesResolved = DungeonRoomStyleSet.CreateDefault();
 
+	/// <summary>可见范围圆心（连续格坐标）。</summary>
+	private Vector2 _visibilityCenterCells;
+
+	/// <summary>可见范围半径（格）。</summary>
+	private float _visibilityRadiusCells;
+
+	/// <summary>是否已有可见范围可画。</summary>
+	private bool _hasVisibility;
+
 	/// <summary>图例列宽度缓存：在 <see cref="FitToViewport"/> 里按字体实测，避免每帧量字体。</summary>
 	private float legendColumnWidth = DebugUiStyle.LegendMinColumnWidth;
 
@@ -238,6 +247,14 @@ public partial class DungeonMap2DView : Node2D
 	/// <summary>路线高亮颜色。</summary>
 	[Export]
 	public Color RouteColor { get; set; } = new Color(1f, 0.25f, 0.25f, 0.85f); // arch-ok: 调试视图默认底色
+
+	/// <summary>2D 可见范围填充色。</summary>
+	[Export]
+	public Color VisibilityFillColor { get; set; } = new Color(0.35f, 0.62f, 1f, 0.10f); // arch-ok: 2D 可见范围填充色
+
+	/// <summary>2D 可见范围描边色。</summary>
+	[Export]
+	public Color VisibilityEdgeColor { get; set; } = new Color(0.35f, 0.62f, 1f, 0.55f); // arch-ok: 2D 可见范围描边色
 
 	/// <summary>当前是否已绑定地图。</summary>
 	public bool HasMap => _hasMap;
@@ -436,6 +453,33 @@ public partial class DungeonMap2DView : Node2D
 		QueueRedraw();
 	}
 
+	/// <summary>
+	/// 设置可见范围圈（圆心与半径均为**格单位**）并重画。
+	/// <para>半径非正或非有限数时按「清空」处理，避免画出退化的圆。</para>
+	/// </summary>
+	/// <param name="cellX">圆心横向连续格坐标。</param>
+	/// <param name="cellZ">圆心纵向连续格坐标。</param>
+	/// <param name="radiusCells">半径（格）。</param>
+	public void SetVisibilityCircle(float cellX, float cellZ, float radiusCells)
+	{
+		if (radiusCells <= 0f || !float.IsFinite(radiusCells))
+		{
+			ClearVisibilityCircle();
+			return;
+		}
+		_visibilityCenterCells = new Vector2(cellX, cellZ);
+		_visibilityRadiusCells = radiusCells;
+		_hasVisibility = true;
+		QueueRedraw();
+	}
+
+	/// <summary>清空可见范围圈并重画。</summary>
+	public void ClearVisibilityCircle()
+	{
+		_hasVisibility = false;
+		QueueRedraw();
+	}
+
 	/// <summary>设置左上角 HUD 文本（空串 = 不画）并重画。</summary>
 	/// <param name="hud">要显示的文本；null 视为空。</param>
 	public void SetHud(string hud)
@@ -623,6 +667,7 @@ public partial class DungeonMap2DView : Node2D
 		DrawRect(new Rect2(0f, 0f, _map.Width * CellPixels, _map.Height * CellPixels), MapBackgroundColor);
 		DrawCells();
 		DrawProps();
+		DrawVisibility();
 		DrawMarkers();
 		DrawHud();
 		if (_route.Length > 0)
@@ -696,10 +741,24 @@ public partial class DungeonMap2DView : Node2D
 		{
 			MapMarker marker = _markers[i];
 			DrawCircle(
-				new Vector2((marker.CellX + 0.5f) * cell, (marker.CellZ + 0.5f) * cell),
+				new Vector2(marker.CellX * cell, marker.CellZ * cell),
 				marker.RadiusCells * cell,
 				marker.Color);
 		}
+	}
+
+	/// <summary>画玩家可见范围：半透明填充 + 描边圆弧（垫在标记点之下）。</summary>
+	private void DrawVisibility()
+	{
+		if (!_hasVisibility)
+		{
+			return;
+		}
+
+		var center = new Vector2(_visibilityCenterCells.X * CellPixels, _visibilityCenterCells.Y * CellPixels);
+		float radius = _visibilityRadiusCells * CellPixels;
+		DrawCircle(center, radius, VisibilityFillColor);
+		DrawArc(center, radius, 0f, Mathf.Tau, 64, VisibilityEdgeColor, 2f, true); // arch-ok: 2D 可见范围描边粗细
 	}
 
 	/// <summary>左上角 HUD：半透明底板 + 一行文本。</summary>
