@@ -7,6 +7,11 @@ scene 页签的来源是两份可编辑 JSON：``config/dungeon_generation.json`
 """
 from __future__ import annotations
 
+try:
+    import schema_rules
+except ImportError:  # 以包方式导入时（测试）
+    from . import schema_rules
+
 #: characters.xlsx 的 10 张 Sheet（含 _Meta）。
 _CHARACTERS_SHEETS = [
     "Characters",

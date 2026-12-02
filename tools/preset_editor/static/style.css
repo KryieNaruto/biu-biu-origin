@@ -667,6 +667,26 @@ tr.error-row th {
   padding: 2px 4px;
 }
 
+.affix-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  flex-wrap: wrap;
+}
+
+.affix-count {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.affix-add-btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
 .scene-field.error-field {
   outline: 2px solid #e05a5a;
   outline-offset: 1px;

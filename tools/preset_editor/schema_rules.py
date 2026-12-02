@@ -14,6 +14,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 VALIDATOR = ROOT / "tools" / "data_pipeline" / "validate_content_xlsx.py"
 
+#: 词条表的唯一真源位置；T153 会把它们迁到 progression.xlsx，届时只改这三行。
+AFFIX_FILE = "progression"
+AFFIX_DEFS_SHEET = "Affixes"
+AFFIX_LINKS_SHEET = "AffixLinks"
+
 #: (文件, Sheet, 列) -> [(目标文件, 目标 Sheet, 目标列), ...]
 FOREIGN_KEYS = {
     # ── characters ────────────────────────────────────────────────
@@ -60,6 +65,9 @@ FOREIGN_KEYS = {
     ("progression", "Relics", "Affixes"): [("progression", "Affixes", "AffixId")],
     ("progression", "LevelUps", "Affixes"): [("progression", "Affixes", "AffixId")],
     ("progression", "Equipments", "Affixes"): [("progression", "Affixes", "AffixId")],
+    # ── T153 统一词条：行为链接 ──────────────────────────────────
+    (AFFIX_FILE, AFFIX_LINKS_SHEET, "AffixId"): [(AFFIX_FILE, AFFIX_DEFS_SHEET, "AffixId")],
+    (AFFIX_FILE, AFFIX_DEFS_SHEET, "Target"): [("combat", "Objects", "Id")],
 }
 
 #: 英文逗号分隔的多值列（不做单值下拉）。

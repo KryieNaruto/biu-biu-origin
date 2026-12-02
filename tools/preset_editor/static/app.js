@@ -50,6 +50,16 @@
     updateDirtyUi();
 
     loadModel().then(function () {
+      var hash = (window.location.hash || '').replace(/^#/, '');
+      if (hash) {
+        var parts = hash.split('/');
+        if (parts.length === 2 && state.entities[parts[0]]) {
+          state.activeEntityId = parts[1];
+          selectFamily(parts[0]);
+          setStatus('ok', '已连接服务');
+          return;
+        }
+      }
       var family = state.entities.characters ? 'characters' : familyIds()[0];
       if (family) {
         renderTabs();
@@ -561,7 +571,7 @@
       if (!fields.length) {
         var empty = document.createElement('div');
         empty.className = 'section-empty';
-        empty.textContent = '（暂无字段）';
+        empty.textContent = section.affix ? '（暂无词条）' : '（暂无字段）';
         block.appendChild(empty);
       } else {
         var grid = document.createElement('div');
@@ -571,8 +581,87 @@
         });
         block.appendChild(grid);
       }
+      if (section.affix) {
+        block.appendChild(buildAffixFooter(section.affix));
+      }
       els.sceneForm.appendChild(block);
     });
+  }
+
+  function buildAffixFooter(affix) {
+    var footer = document.createElement('div');
+    footer.className = 'affix-footer';
+
+    var count = document.createElement('span');
+    count.className = 'affix-count';
+    count.textContent = affix.count + ' / ' + affix.max + ' 条词条';
+    footer.appendChild(count);
+
+    if (affix.hint) {
+      var hint = document.createElement('div');
+      hint.className = 'section-empty';
+      hint.textContent = affix.hint;
+      footer.appendChild(hint);
+    }
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'scene-combo-btn affix-add-btn';
+    btn.textContent = '＋ 添加词条';
+    btn.disabled = !affix.canAdd;
+    btn.title = affix.hint || '';
+    btn.addEventListener('click', function () {
+      if (state.dirty.size + state.sceneDirty.size + state.tileDirty.size > 0) {
+        setStatus('err', '请先保存当前修改，再添加词条');
+        return;
+      }
+      var pseudo = {
+        editor: 'fk',
+        options: (affix.options || []).map(function (o) { return o.value; }),
+        optionMeta: (function () {
+          var m = {};
+          (affix.options || []).forEach(function (o) {
+            m[o.value] = {
+              label: o.label,
+              description: '',
+              details: o.details || []
+            };
+          });
+          return m;
+        })()
+      };
+      openCombo(btn, pseudo, '', function (picked) {
+        if (picked) addAffixLink(affix, picked);
+      }, function () {});
+    });
+    footer.appendChild(btn);
+
+    return footer;
+  }
+
+  function addAffixLink(affix, affixId) {
+    state.saving = true;
+    els.saveBtn.disabled = true;
+    els.saveBtn.textContent = '保存中…';
+    setStatus('idle', '正在添加词条…');
+
+    fetch('/api/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        affixLink: {
+          ownerKind: affix.ownerKind,
+          ownerId: affix.ownerId,
+          affixId: affixId
+        }
+      })
+    })
+      .then(function (resp) { return resp.json(); })
+      .then(handleSaveResult)
+      .catch(function (err) {
+        finishSaving();
+        setStatus('err', '添加词条失败：' + err.message);
+      });
   }
 
   function buildEntityField(field, dirtyMap) {

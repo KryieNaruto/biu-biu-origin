@@ -159,6 +159,91 @@ def build_model_payload():
     }
 
 
+def _plain_text(value):
+    return "" if value is None else str(value).strip()
+
+
+def _prepare_affix_append(affix_link):
+    """校验 affixLink 请求并组装 AffixLinks 追加行（只读模型，不写盘）。"""
+    if not isinstance(affix_link, dict):
+        return {"ok": False, "error": "affixLink 必须是对象"}
+
+    file_key = entity_mod.AFFIX_FILE
+    sheet_name = entity_mod.AFFIX_LINKS_SHEET
+    requested_file = affix_link.get("file")
+    requested_sheet = affix_link.get("sheet")
+    if requested_file is not None and requested_file != file_key:
+        return {"ok": False, "error": "只允许追加到 %s/%s" % (file_key, sheet_name)}
+    if requested_sheet is not None and requested_sheet != sheet_name:
+        return {"ok": False, "error": "只允许追加到 %s/%s" % (file_key, sheet_name)}
+
+    values = affix_link.get("values")
+    if values is not None and not isinstance(values, list):
+        return {"ok": False, "error": "values 必须是数组"}
+
+    kind = owner_id = affix_id = note = None
+    if isinstance(values, list):
+        if len(values) > 0:
+            kind = values[0]
+        if len(values) > 1:
+            owner_id = values[1]
+        if len(values) > 3:
+            affix_id = values[3]
+        if len(values) > 4:
+            note = values[4]
+
+    # 显式字段优先于 values 数组。
+    if affix_link.get("ownerKind") is not None:
+        kind = affix_link.get("ownerKind")
+    if affix_link.get("ownerId") is not None:
+        owner_id = affix_link.get("ownerId")
+    if affix_link.get("affixId") is not None:
+        affix_id = affix_link.get("affixId")
+    if affix_link.get("note") is not None:
+        note = affix_link.get("note")
+
+    kind = _plain_text(kind)
+    owner_id = _plain_text(owner_id)
+    affix_id = _plain_text(affix_id)
+    note = "" if note is None else str(note)
+
+    if kind not in ("Projectile", "Weapon"):
+        return {"ok": False, "error": "OwnerKind 只允许 Projectile / Weapon"}
+    if not owner_id:
+        return {"ok": False, "error": "宿主 id 不能为空"}
+    if not affix_id:
+        return {"ok": False, "error": "词条 id 不能为空"}
+
+    workbook = model_mod.WorkbookModel().load()
+    target_sheet = "Projectiles" if kind == "Projectile" else "Weapons"
+    owner_ids = schema_rules.column_values(workbook, "combat", target_sheet, "Id")
+    if owner_id not in owner_ids:
+        return {"ok": False, "error": "宿主「%s」不存在于 %s.Id"
+                % (owner_id, target_sheet)}
+
+    affix_ids = schema_rules.column_values(
+        workbook, entity_mod.AFFIX_FILE, entity_mod.AFFIX_DEFS_SHEET, "AffixId"
+    )
+    if affix_id not in affix_ids:
+        return {"ok": False, "error": "词条「%s」不存在于 %s.AffixId"
+                % (affix_id, entity_mod.AFFIX_DEFS_SHEET)}
+
+    slot = entity_mod.first_free_affix_slot(
+        entity_mod.affix_used_slots(workbook, kind, owner_id)
+    )
+    if slot is None:
+        return {"ok": False, "error": "该宿主已挂满 4 条词条"}
+
+    return {
+        "ok": True,
+        "append": {
+            "file": entity_mod.AFFIX_FILE,
+            "sheet": entity_mod.AFFIX_LINKS_SHEET,
+            "values": [kind, owner_id, slot, affix_id, note],
+        },
+    }
+
+
 class EditorHandler(SimpleHTTPRequestHandler):
     def _send_json(self, payload):
         body = json.dumps(payload, ensure_ascii=False, default=_json_default).encode("utf-8")
@@ -211,7 +296,23 @@ class EditorHandler(SimpleHTTPRequestHandler):
                 return self._send_json({"ok": False, "error": "sceneEdits 必须是数组"})
             if not isinstance(tile_edits, list):
                 return self._send_json({"ok": False, "error": "tileEdits 必须是数组"})
-            if not edits and not scene_edits and not tile_edits:
+
+            raw_appends = body.get("appends")
+            if raw_appends is None:
+                raw_appends = []
+            if not isinstance(raw_appends, list):
+                return self._send_json({"ok": False, "error": "appends 必须是数组"})
+            appends = list(raw_appends)
+
+            affix_link = body.get("affixLink")
+            affix_requested = affix_link is not None
+            if affix_requested:
+                prepared = _prepare_affix_append(affix_link)
+                if not prepared.get("ok"):
+                    return self._send_json(prepared)
+                appends.append(prepared["append"])
+
+            if not edits and not scene_edits and not tile_edits and not appends:
                 return self._send_json({"ok": False, "error": "没有要保存的修改"})
             generate = bool(body.get("generate", True))
             with _SAVE_LOCK:
@@ -237,8 +338,10 @@ class EditorHandler(SimpleHTTPRequestHandler):
                         return self._send_json(result)
                     results.append(result)
 
-                if edits:
-                    result = model_mod.WorkbookModel().save_atomic(edits, generate=generate)
+                if edits or appends:
+                    result = model_mod.WorkbookModel().save_atomic(
+                        edits, generate=generate, appends=appends
+                    )
                     if not result.get("ok"):
                         _restore_all(backups)
                         if backups:
@@ -250,19 +353,22 @@ class EditorHandler(SimpleHTTPRequestHandler):
                     results.append(result)
 
                 if len(results) == 1:
-                    return self._send_json(results[0])
-
-                output = "；".join(
-                    part for part in (item.get("output") for item in results) if part
-                )
-                changed_files = []
-                for item in results:
-                    changed_files.extend(item.get("changed_files", []))
-                return self._send_json({
-                    "ok": True,
-                    "output": output,
-                    "changed_files": changed_files,
-                })
+                    final = results[0]
+                else:
+                    output = "；".join(
+                        part for part in (item.get("output") for item in results) if part
+                    )
+                    changed_files = []
+                    for item in results:
+                        changed_files.extend(item.get("changed_files", []))
+                    final = {
+                        "ok": True,
+                        "output": output,
+                        "changed_files": changed_files,
+                    }
+                if affix_requested:
+                    final["model"] = build_model_payload()
+                return self._send_json(final)
         except (ValueError, UnicodeDecodeError) as exc:
             return self._send_json({"ok": False, "error": "请求解析失败：%s" % exc})
         except Exception as exc:
