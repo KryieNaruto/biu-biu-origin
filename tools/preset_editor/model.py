@@ -15,16 +15,21 @@ from openpyxl import load_workbook
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: 只允许编辑这两个工作簿。键即编辑请求里的 ``file``。
+#: 只允许编辑这三个工作簿。键即编辑请求里的 ``file``。
 EDITABLE_FILES = {
     "characters": "data/excel/characters.xlsx",
     "combat": "data/excel/combat.xlsx",
+    "progression": "data/excel/progression.xlsx",
 }
+
+#: 允许缺失的工作簿：``progression.xlsx`` 由 T144 生成，编辑器必须容忍它还没落地。
+OPTIONAL_FILES = {"progression"}
 
 #: 运行期生成物（由 gen_content_json.py 写入），保存失败时一并还原。
 GENERATED_FILES = {
     "characters": "data/generated/characters.json",
     "combat": "data/generated/combat.json",
+    "progression": "data/generated/progression.json",
 }
 
 #: 业务 Sheet 的四行表头 + #data 标记行（1-based Excel 行号）。
@@ -45,7 +50,7 @@ _ERROR_LINE_RE = re.compile(
 )
 
 #: 只把可编辑工作簿的错误暴露给前端。
-_ERROR_FILES = {"characters", "combat"}
+_ERROR_FILES = {"characters", "combat", "progression"}
 
 
 def parse_validation_errors(text) -> list:
@@ -111,13 +116,21 @@ class WorkbookModel:
     def __init__(self):
         self.workbooks = {}
         self._sheets = {}
+        #: 本次加载时缺失的可选工作簿（如尚未落地的 progression.xlsx）。
+        self.missing = set()
 
     # ── 读取 ────────────────────────────────────────────────────────────
     def load(self):
         self.workbooks = {}
         self._sheets = {}
+        self.missing = set()
         for key, rel in EDITABLE_FILES.items():
             path = ROOT / rel
+            if not path.exists():
+                if key in OPTIONAL_FILES:
+                    self.missing.add(key)
+                    continue
+                raise FileNotFoundError("找不到数据文件：%s" % rel)
             wb = load_workbook(path)
             self.workbooks[key] = wb
             for name in wb.sheetnames:
@@ -174,7 +187,7 @@ class WorkbookModel:
             for key, rel in EDITABLE_FILES.items():
                 if rel.endswith(file):
                     return key
-        raise ValueError("未知文件：%r（只允许 characters / combat）" % (file,))
+        raise ValueError("未知文件：%r（只允许 characters / combat / progression）" % (file,))
 
     # ── 写入 ────────────────────────────────────────────────────────────
     def apply_edits(self, edits):
@@ -299,7 +312,7 @@ class WorkbookModel:
 
             changed = [Path(EDITABLE_FILES[k]).as_posix() for k in touched]
             if generate:
-                changed += [Path(GENERATED_FILES[k]).as_posix() for k in ("characters", "combat")]
+                changed += [Path(rel).as_posix() for rel in GENERATED_FILES.values()]
             return {"ok": True, "output": self._last_line(output), "changed_files": changed}
         except Exception:
             self._restore(snapshot)
@@ -307,7 +320,7 @@ class WorkbookModel:
 
     def _save_paths(self, touched):
         paths = [ROOT / EDITABLE_FILES[k] for k in touched]
-        paths += [ROOT / GENERATED_FILES[k] for k in ("characters", "combat")]
+        paths += [ROOT / rel for rel in GENERATED_FILES.values()]
         return paths
 
     def _all_paths(self):
@@ -363,7 +376,19 @@ class WorkbookModel:
 
         if not self._selftest_structure():
             return 1
-        print("sheets=18 categories=5 coverage=ok")
+        try:
+            try:
+                from .categories import CATEGORIES
+            except ImportError:
+                from categories import CATEGORIES
+        except Exception:
+            CATEGORIES = []
+        required = sum(
+            len(self.workbooks[key].sheetnames)
+            for key in ("characters", "combat")
+            if key in self.workbooks
+        )
+        print("sheets=%d categories=%d coverage=ok" % (required, len(CATEGORIES)))
 
         if not self._selftest_valid_edit():
             return 1
@@ -375,9 +400,13 @@ class WorkbookModel:
         return 0
 
     def _selftest_structure(self):
-        total = sum(len(wb.sheetnames) for wb in self.workbooks.values())
+        total = sum(
+            len(self.workbooks[key].sheetnames)
+            for key in ("characters", "combat")
+            if key in self.workbooks
+        )
         if total != 18:
-            print("[selftest] Sheet 总数不是 18，实际 %d" % total)
+            print("[selftest] characters+combat 的 Sheet 总数不是 18，实际 %d" % total)
             return False
 
         try:
@@ -389,14 +418,16 @@ class WorkbookModel:
             print("[selftest] 无法导入 categories：%s" % exc)
             return False
 
-        if len(CATEGORIES) != 5:
-            print("[selftest] 页签数不是 5，实际 %d" % len(CATEGORIES))
+        if len(CATEGORIES) != 9:
+            print("[selftest] 页签数不是 9，实际 %d" % len(CATEGORIES))
             return False
 
         covered = coverage()
         missing = []
         for key, wb in self.workbooks.items():
             for name in wb.sheetnames:
+                if name == "_Meta":  # 元数据表只读，不作为业务页签要求
+                    continue
                 if (key, name) not in covered:
                     missing.append("%s/%s" % (key, name))
         if missing:
@@ -497,3 +528,71 @@ class WorkbookModel:
             return False
         finally:
             self._restore(snapshot)
+
+
+#: progression.xlsx 的四张业务表（T144 生成）。
+PROGRESSION_SHEETS = ("Affixes", "Relics", "LevelUps", "Equipments")
+
+
+def progression_selftest():
+    """progression.xlsx 自检：缺失时打印 ``progression=skipped`` 并返回 0；存在时校验四表。"""
+    path = ROOT / EDITABLE_FILES["progression"]
+    if not path.exists():
+        print("progression=skipped")
+        return 0
+
+    try:
+        workbook = WorkbookModel().load()
+    except Exception as exc:
+        print("[selftest] progression 加载失败：%s" % exc)
+        return 1
+    if "progression" not in workbook.workbooks:
+        print("[selftest] progression.xlsx 存在但未被加载")
+        return 1
+
+    for name in PROGRESSION_SHEETS:
+        try:
+            sheet = workbook.sheet("progression", name)
+        except (KeyError, ValueError):
+            print("[selftest] progression 缺少 Sheet：%s" % name)
+            return 1
+        if not sheet.columns:
+            print("[selftest] progression/%s 没有列" % name)
+            return 1
+        if any(not _text(column["name"]).strip() for column in sheet.columns):
+            print("[selftest] progression/%s 存在空列名" % name)
+            return 1
+        if not sheet.rows:
+            print("[selftest] progression/%s 没有数据行" % name)
+            return 1
+        for row in sheet.rows:
+            if len(row["values"]) != len(sheet.columns):
+                print("[selftest] progression/%s 第 %d 行列数不符"
+                      % (name, row["row"]))
+                return 1
+            if not _parseable_row(sheet.columns, row["values"]):
+                print("[selftest] progression/%s 第 %d 行存在无法解析的单元格"
+                      % (name, row["row"]))
+                return 1
+
+    print("progression=ok")
+    return 0
+
+
+_NUMERIC_BASES = ("int", "int32", "int64", "float", "double", "number", "decimal")
+
+
+def _parseable_row(columns, values):
+    """按第 2 行类型尝试解析每个非空单元格（只认数值/bool，其余按字符串）。"""
+    for column, value in zip(columns, values):
+        if _is_blank(value):
+            continue
+        base = (column.get("type") or "").split(":", 1)[0].strip().lower()
+        try:
+            if base in _NUMERIC_BASES:
+                float(value)
+            elif base in ("bool", "boolean"):
+                WorkbookModel._to_bool(value)
+        except (TypeError, ValueError):
+            return False
+    return True

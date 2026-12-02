@@ -50,12 +50,21 @@ FOREIGN_KEYS = {
     ("combat", "Projectiles", "OnHitActor"): [("combat", "Objects", "Id")],
     ("combat", "Projectiles", "OnExpireActor"): [("combat", "Objects", "Id")],
     ("combat", "Effects", "ObjectId"): [("combat", "Objects", "Id")],
+    # ── progression（T144 生成；缺失时列富集自动回退空候选） ──────────
+    ("progression", "Equipments", "WeaponId"): [("combat", "Weapons", "Id")],
+    ("progression", "Relics", "Affixes"): [("progression", "Affixes", "AffixId")],
+    ("progression", "LevelUps", "Affixes"): [("progression", "Affixes", "AffixId")],
+    ("progression", "Equipments", "Affixes"): [("progression", "Affixes", "AffixId")],
 }
 
 #: 英文逗号分隔的多值列（不做单值下拉）。
+#: 同时在 FOREIGN_KEYS 登记目标的列，候选值取自目标列（如 Affixes → AffixId）。
 LIST_REFS = {
     ("combat", "Objects", "Tags"),
     ("combat", "Objects", "StatPacks"),
+    ("progression", "Relics", "Affixes"),
+    ("progression", "LevelUps", "Affixes"),
+    ("progression", "Equipments", "Affixes"),
 }
 
 #: ``#RRGGBB`` 取色器列。
@@ -112,10 +121,12 @@ def editor_kind(file, sheet, column, type_str) -> str:
         return "bool"
     if base == "enum" and ":" in (type_str or ""):
         return "enum"
-    if key in FOREIGN_KEYS:
-        return "fk"
+    # 多值列优先于外键：同一条目同时登记在 LIST_REFS 与 FOREIGN_KEYS 时，
+    # 语义是「多值列表，候选来自目标列」。
     if key in LIST_REFS:
         return "ref-list"
+    if key in FOREIGN_KEYS:
+        return "fk"
     if base in _NUMBER_TYPES:
         return "number"
     return "text"
@@ -183,7 +194,17 @@ def editor_options(workbook, sheet_model, column, editor, enum_domains):
                     options.append(value)
         return options, targets
     if editor == "ref-list":
-        return ref_list_values(workbook, key[0], key[1], key[2]), None
+        targets = FOREIGN_KEYS.get(key)
+        if not targets:
+            return ref_list_values(workbook, key[0], key[1], key[2]), None
+        options = []
+        seen = set()
+        for target_file, target_sheet, target_column in targets:
+            for value in column_values(workbook, target_file, target_sheet, target_column):
+                if value not in seen:
+                    seen.add(value)
+                    options.append(value)
+        return options, None
     return [], None
 
 

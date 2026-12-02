@@ -6,7 +6,8 @@
 ## 1. 意图
 
 策划/开发需要在浏览器里集中调整**全部预设参数**，而不是在 Excel 里逐表翻找。编辑器按
-**人物 / 场景 / 怪物 / 武器 / 子弹** 五个页签组织，覆盖真表的**每一列**（不手写字段清单）。
+**人物 / 怪物 / 武器 / 子弹 / 技能 / 词条 / 遗物 / 升级 / 装备** 九个常规页签组织，覆盖真表的
+**每一列**（不手写字段清单）；**场景**与**原始 sheet 视图**收进可切换的「高级模式」，功能保留。
 
 真源不变：**`data/excel/*.xlsx` 仍是唯一数值真源**（规则 4）。
 编辑器只负责「读真表 → 改单元格 → 校验 → 重新生成」，不引入第二份数据。
@@ -78,7 +79,17 @@ tools/preset_editor/
 | 怪物 | combat：Objects（Actor 能力位）/ StatPacks / VisualPacks / Tags |
 | 武器 | combat：Weapons / Objects（Weapon 能力位）；characters：Weapons |
 | 子弹 | combat：Projectiles / Objects（Projectile 能力位）/ Effects |
-| 场景 | `config/dungeon_generation.json`、`config/tile_catalog.json`（rules + propRules）、`decor_catalog.json`（只读） |
+| 技能 | characters：SkillLoads（按 LoadoutId 聚合） |
+| 词条 | progression：Affixes（`StatId` 复用中文下拉，`Value` 为增量） |
+| 遗物 | progression：Relics |
+| 升级 | progression：LevelUps |
+| 装备 | progression：Equipments（`WeaponId` → combat/Weapons.Id，`Affixes` 多值 → AffixId） |
+| 高级模式 | 场景（`config/dungeon_generation.json`、`config/tile_catalog.json`）+ 以上各常规页签的原始 sheet 视图 |
+
+`progression.xlsx` 由 T144 生成；**文件缺失时编辑器不崩溃**，对应页签显示
+「表未生成（等待 T144）」，其余页签照常可用。`Affixes` 多值列（`Relics/LevelUps/Equipments.Affixes`）
+在 `schema_rules.py` 同时登记 `LIST_REFS` 与 `FOREIGN_KEYS`：语义是逗号分隔多值，候选取自
+`Affixes.AffixId`。
 
 每个页签提供「来源表切换」，未归类的 Sheet 也始终可达 —— **不留死角**。
 
@@ -98,7 +109,7 @@ tools/preset_editor/
 
 ## 6. 验证方式
 
-- `python3 tools/preset_editor/server.py --selftest`：加载 18 张表、五类非空、合法/非法保存各一次并断言还原。
+- `python3 tools/preset_editor/server.py --selftest`：加载 18 张表、九类页签非空、合法/非法保存各一次并断言还原；`progression.xlsx` 存在时追加四表检查（打印 `progression=ok`），不存在时打印 `progression=skipped` 且退出码仍为 0。
 - `dotnet build` / `dotnet test tests\BiuBiuOrigin.Tests.csproj` / `tools/check_architecture.ps1`。
 - A/B 探针：改一个值 → 重新生成 → headless 场景读数随之变化（见各任务验收）。
 
@@ -117,7 +128,8 @@ Excel 中对应单元格确实变化。
 
 - 必须绑 `0.0.0.0`：Windows 浏览器访问 WSL 的 `127.0.0.1` 不通（2026-12-02 实测）。
 - 自检：`python3 tools/preset_editor/server.py --selftest`，输出
-  `sheets=18 categories=5 coverage=ok / valid_edit=ok / invalid_restored=ok / scene=ok / tiles=ok`。
+  `sheets=18 categories=9 coverage=ok / valid_edit=ok / invalid_restored=ok / progression=ok|skipped /
+  scene=ok / tiles=ok / display=ok / entity=ok`。
 - 保存后数据链路：写 `data/excel/*.xlsx` 或 `config/*.json` → 校验 → 生成 `data/generated/*.json`。
 - 要让 Windows 侧游戏读到新数据：提交并合并回 `main` 后跑 `./tools/publish_and_build.sh`
   （脚本会重新校验/生成，并把 `data/generated/*.json` 同步到 Windows 检出再编译）。
