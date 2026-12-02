@@ -481,3 +481,136 @@ tr.error-row th {
 
   .topbar { flex-wrap: wrap; }
 }
+
+/* ── 单元格中文标签（值不变，只换显示） ───────────────── */
+.cell-label { color: var(--text); }
+
+.cell-id {
+  margin-left: 4px;
+  font-size: .85em;
+  color: var(--muted);
+}
+
+/* ── 自定义下拉（fk / enum） ──────────────────────────── */
+.combo {
+  position: fixed;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100vw - 16px);
+  background: var(--panel-2);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+  overflow: hidden;
+}
+
+.combo-display {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 8px;
+  background: #10131a;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.combo-display-label { color: var(--text); }
+
+.combo-display-id {
+  font-size: .85em;
+  color: var(--muted);
+}
+
+.combo-filter {
+  margin: 6px;
+  padding: 4px 6px;
+  background: #10131a;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.combo-filter:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.combo-list {
+  max-height: 320px;
+  overflow: auto;
+  padding-bottom: 4px;
+}
+
+.combo-option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.combo-option:hover,
+.combo-option.active { background: #23405e; }
+
+.combo-option-label { color: var(--text); }
+
+.combo-option-id {
+  font-size: .85em;
+  color: var(--muted);
+}
+
+/* ── 悬浮窗 ───────────────────────────────────────────── */
+.hover-card {
+  position: fixed;
+  z-index: 1000;
+  max-width: 360px;
+  padding: 8px 10px;
+  background: #0b0e14;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .55);
+  /* 不抢鼠标事件，避免跟随过程中闪烁 */
+  pointer-events: none;
+}
+
+.hover-card[hidden] { display: none; }
+
+.hover-card-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.hover-card-desc {
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.hover-card-details {
+  max-height: 260px;
+  overflow: auto;
+}
+
+.hover-table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.hover-table th,
+.hover-table td {
+  padding: 1px 6px 1px 0;
+  vertical-align: top;
+  text-align: left;
+}
+
+.hover-table th {
+  color: var(--muted);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.hover-table td { color: var(--text); }

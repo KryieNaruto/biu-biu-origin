@@ -80,6 +80,27 @@ python3 tools/preset_editor/server.py --selftest
 被拒、文件字节不变。最后跑地块自检：加载 `config/tile_catalog.json`（字段数 > 20），把某个
 Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒且文件字节不变。
 自检结束后磁盘内容与开始时一致（含 `data/generated/`、场景 JSON 与地块 JSON）。
+随后跑显示层自检（见下节）：断言 `player_base` 的中文名含「数值包」、details ≥ 5 条、
+`Hp → 生命`、`ActorKind.Player → 玩家`，并打印 `display=ok`。
+
+## 显示层（id → 中文 + 悬浮数值）
+
+`config/preset_display.json` 是 **id → 中文的唯一映射表**，编辑器下拉候选与悬浮窗优先读它：
+
+- `stats`：49 个 `StatId` 的中文名（`Hp → 生命`、`WeaponFireRate → 武器射速`…）；
+- `layers` / `slots` / `skillKinds`：数值包层、技能槽位、技能实现种类；
+- `enums`：各枚举族的成员中文（`ActorKind`、`WeaponTrigger`、`ProjectileMotion`…）；
+- 可选的 `names`：对任意 id 的直接中文覆盖。
+
+**缺失时按行回退**（不抛错）：`preset_display.json` 缺项 → 目标行的 `Note`（中文）→
+`DisplayKey` 经 `data/excel/l10n.xlsx` 翻译 → `DisplayName` → 派生规则 → 原 id。
+派生规则覆盖没有天然名字的表：数值包显示为「<拥有者> 的<层>数值包」，技能包显示为
+「<拥有者> 的技能包（N 条）」。
+
+`/api/model` 每个 Sheet payload 新增 `rowMeta`（`id → {label, description, details}`），
+外键/枚举列新增 `optionMeta`（候选值 → 中文 label + details）。`details` 是该行的
+关键数值清单（数值包逐属性、技能包逐槽位、武器/子弹/外观包逐字段），最多 60 条；
+数值来源就是目标行本身，不引入第二份数据。
 
 ## 保存语义（原子）
 

@@ -14,6 +14,7 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 import categories as categories_mod  # noqa: E402
+import display as display_mod  # noqa: E402
 import model as model_mod  # noqa: E402
 import scene as scene_mod  # noqa: E402
 import schema_rules  # noqa: E402
@@ -157,7 +158,7 @@ def _editor_options(workbook, sheet_model, column, editor, enum_domains):
     return [], None
 
 
-def _enrich_columns(workbook, sheet_model, enum_domains):
+def _enrich_columns(workbook, sheet_model, enum_domains, catalog):
     columns = []
     for column in sheet_model.columns:
         editor = schema_rules.editor_kind(
@@ -171,12 +172,21 @@ def _enrich_columns(workbook, sheet_model, enum_domains):
         enriched["options"] = options
         if targets is not None:
             enriched["targets"] = targets
+        # 显示层：下拉候选 / 枚举值都带中文 label 与悬浮 details。
+        if editor == "fk":
+            enriched["optionMeta"] = catalog.option_meta(
+                sheet_model.file, sheet_model.sheet, enriched
+            )
+        elif editor == "enum":
+            name = column["type"].split(":", 1)[1].strip()
+            enriched["optionMeta"] = catalog.enum_meta(name)
         columns.append(enriched)
     return columns
 
 
 def build_model_payload():
     workbook = model_mod.WorkbookModel().load()
+    catalog = display_mod.DisplayCatalog(workbook)
     enum_domains = schema_rules.load_enum_domains()
     all_sheets = {}
     result_categories = []
@@ -187,7 +197,10 @@ def build_model_payload():
         if cache_key not in payload_cache:
             sheet_model = workbook.sheet(file_key, sheet_name)
             payload = _sheet_payload(sheet_model)
-            payload["columns"] = _enrich_columns(workbook, sheet_model, enum_domains)
+            payload["columns"] = _enrich_columns(
+                workbook, sheet_model, enum_domains, catalog
+            )
+            payload["rowMeta"] = catalog.row_meta(file_key, sheet_name)
             payload_cache[cache_key] = payload
         return payload_cache[cache_key]
 
@@ -338,7 +351,10 @@ def main(argv=None):
         code = scene_mod.scene_selftest()
         if code != 0:
             return code
-        return scene_mod.tile_selftest()
+        code = scene_mod.tile_selftest()
+        if code != 0:
+            return code
+        return display_mod.selftest()
 
     handler = functools.partial(EditorHandler, directory=str(STATIC_DIR))
     server = ThreadingHTTPServer((args.host, args.port), handler)

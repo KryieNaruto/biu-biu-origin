@@ -11,6 +11,7 @@
     dirty: new Map(),   // key -> {file, sheet, row, column, value}
     sceneDirty: new Map(), // path -> value（地牢生成配置）
     tileDirty: new Map(),  // path -> value（地块/物件外观）
+    metaByKey: new Map(),  // 单元格 key -> {label, description, details}，悬浮窗查询用
     saving: false
   };
 
@@ -35,6 +36,7 @@
     els.sceneForm = $('scene-form');
     els.sceneJson = $('scene-json');
     els.status = $('status');
+    els.hoverCard = $('hover-card');
 
     bindEvents();
     updateDirtyUi();
@@ -410,6 +412,7 @@
   function renderTable() {
     var source = state.activeSource;
     els.tableWrap.textContent = '';
+    state.metaByKey.clear();
     if (!source || !source.rows) return;
 
     var columns = source.columns || [];
@@ -465,12 +468,341 @@
     td.className = 'cell';
     td.dataset.editor = col.editor || '';
     var key = cellKey(source, rowObj.row, col.name);
-    td.textContent = valueToText(effectiveValue(rowObj, col));
+    renderCellContent(td, source, rowObj, col);
     if (state.dirty.has(key)) td.classList.add('dirty');
     td.addEventListener('click', function () {
       beginEdit(td, source, rowObj, col);
     });
     return td;
+  }
+
+  // ── 单元格中文显示与悬浮元数据 ─────────────────────────
+  function own(obj, key) {
+    return !!obj && Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
+  function optionMetaOf(col, value) {
+    if (!col || !col.optionMeta) return null;
+    var key = valueToText(value);
+    return own(col.optionMeta, key) ? col.optionMeta[key] : null;
+  }
+
+  function cellMeta(source, col, value) {
+    var m = optionMetaOf(col, value);
+    if (m) return m;
+    var key = valueToText(value);
+    if (source && source.rowMeta && own(source.rowMeta, key)) {
+      return source.rowMeta[key];
+    }
+    return null;
+  }
+
+  // 单元格内容的唯一渲染入口：初始渲染与编辑结束都走这里，
+  // 保证「中文标签 + 原值」、dataset 与 metaByKey 始终同步。
+  function renderCellContent(td, source, rowObj, col) {
+    var value = effectiveValue(rowObj, col);
+    var text = valueToText(value);
+    var key = cellKey(source, rowObj.row, col.name);
+    var meta = cellMeta(source, col, value);
+
+    td.textContent = '';
+    td.dataset.cellKey = key;
+
+    if (!meta) {
+      delete td.dataset.meta;
+      delete td.dataset.label;
+      state.metaByKey.delete(key);
+      td.textContent = text;
+      return;
+    }
+
+    td.dataset.meta = '1';
+    td.dataset.label = valueToText(meta.label);
+    state.metaByKey.set(key, meta);
+
+    if (meta.label && valueToText(meta.label) !== text) {
+      var label = document.createElement('span');
+      label.className = 'cell-label';
+      label.textContent = valueToText(meta.label);
+      var id = document.createElement('span');
+      id.className = 'cell-id';
+      id.textContent = text;
+      td.appendChild(label);
+      td.appendChild(id);
+    } else {
+      td.textContent = text;
+    }
+  }
+
+  // ── 悬浮窗（自定义，不用原生 title） ───────────────────
+  function onCellOver(ev) {
+    var target = ev.target;
+    var td = target && target.closest ? target.closest('td[data-meta="1"]') : null;
+    if (!td || td.dataset.editing === '1') return;
+    if (ev.relatedTarget && td.contains(ev.relatedTarget)) return;
+    var meta = state.metaByKey.get(td.dataset.cellKey);
+    if (meta) showHover(meta, ev);
+  }
+
+  function onCellOut(ev) {
+    var target = ev.target;
+    var td = target && target.closest ? target.closest('td[data-meta="1"]') : null;
+    if (!td) return;
+    if (ev.relatedTarget && td.contains(ev.relatedTarget)) return;
+    hideHover();
+  }
+
+  function showHover(meta, ev) {
+    var card = els.hoverCard;
+    if (!card || !meta) return;
+    card.textContent = '';
+
+    var title = document.createElement('div');
+    title.className = 'hover-card-title';
+    title.textContent = valueToText(meta.label);
+    card.appendChild(title);
+
+    if (meta.description) {
+      var desc = document.createElement('div');
+      desc.className = 'hover-card-desc';
+      desc.textContent = valueToText(meta.description);
+      card.appendChild(desc);
+    }
+
+    var details = meta.details || [];
+    if (details.length) {
+      var wrap = document.createElement('div');
+      wrap.className = 'hover-card-details';
+      var table = document.createElement('table');
+      table.className = 'hover-table';
+      details.forEach(function (pair) {
+        var tr = document.createElement('tr');
+        var th = document.createElement('th');
+        th.textContent = valueToText(pair[0]);
+        var td = document.createElement('td');
+        td.textContent = valueToText(pair[1]);
+        tr.appendChild(th);
+        tr.appendChild(td);
+        table.appendChild(tr);
+      });
+      wrap.appendChild(table);
+      card.appendChild(wrap);
+    }
+
+    card.hidden = false;
+    positionHover(ev);
+  }
+
+  function positionHover(ev) {
+    var card = els.hoverCard;
+    var pad = 14;
+    var x = ev && typeof ev.clientX === 'number' ? ev.clientX : 0;
+    var y = ev && typeof ev.clientY === 'number' ? ev.clientY : 0;
+    card.style.left = '0px';
+    card.style.top = '0px';
+    var w = card.offsetWidth;
+    var h = card.offsetHeight;
+    var left = x + pad;
+    var top = y + pad;
+    if (left + w > window.innerWidth - 8) left = Math.max(8, x - w - pad);
+    if (top + h > window.innerHeight - 8) top = Math.max(8, window.innerHeight - h - 8);
+    card.style.left = Math.round(left) + 'px';
+    card.style.top = Math.round(top) + 'px';
+  }
+
+  function hideHover() {
+    var card = els.hoverCard;
+    if (!card || card.hidden) return;
+    card.hidden = true;
+    card.textContent = '';
+  }
+
+  // ── 自定义下拉（fk / enum）：原生 select 无法给选项挂悬浮窗 ──
+  function openCombo(td, col, currentText, onPick, onCancel) {
+    var rect = td.getBoundingClientRect();
+
+    var combo = document.createElement('div');
+    combo.className = 'combo';
+    combo.tabIndex = -1;
+
+    var currentMeta = optionMetaOf(col, currentText);
+    var display = document.createElement('div');
+    display.className = 'combo-display';
+    var displayLabel = document.createElement('span');
+    displayLabel.className = 'combo-display-label';
+    displayLabel.textContent = currentText === ''
+      ? '（空）'
+      : (currentMeta && currentMeta.label ? currentMeta.label : currentText);
+    display.appendChild(displayLabel);
+    if (currentText !== '') {
+      var displayId = document.createElement('span');
+      displayId.className = 'combo-display-id';
+      displayId.textContent = currentText;
+      display.appendChild(displayId);
+    }
+    combo.appendChild(display);
+
+    var items = [{ value: '', label: '（空）', meta: null }];
+    var hasCurrent = currentText === '';
+    (col.options || []).forEach(function (option) {
+      var v = String(option);
+      var m = optionMetaOf(col, v);
+      items.push({ value: v, label: (m && m.label) || v, meta: m });
+      if (v === currentText) hasCurrent = true;
+    });
+    if (!hasCurrent) {
+      items.push({
+        value: currentText,
+        label: (col.editor === 'fk' ? '（不存在：' : '（当前值：') + currentText + '）',
+        meta: null
+      });
+    }
+
+    var filter = null;
+    if ((col.options || []).length > 12) {
+      filter = document.createElement('input');
+      filter.className = 'combo-filter';
+      filter.type = 'text';
+      filter.placeholder = '过滤标签 / id…';
+      combo.appendChild(filter);
+    }
+
+    var listEl = document.createElement('div');
+    listEl.className = 'combo-list';
+    combo.appendChild(listEl);
+
+    var visible = [];
+    var activeIndex = -1;
+    var closed = false;
+    var removeDocListener = null;
+
+    function close() {
+      if (closed) return;
+      closed = true;
+      hideHover();
+      if (removeDocListener) removeDocListener();
+      if (combo.parentNode) combo.parentNode.removeChild(combo);
+    }
+
+    function pick(item) {
+      if (closed) return;
+      var value = item.value;
+      close();
+      onPick(value);
+    }
+
+    function cancel() {
+      if (closed) return;
+      close();
+      onCancel();
+    }
+
+    function updateActive(scroll) {
+      var nodes = listEl.children;
+      for (var i = 0; i < nodes.length; i++) {
+        nodes[i].classList.toggle('active', i === activeIndex);
+      }
+      if (scroll && activeIndex >= 0 && nodes[activeIndex]) {
+        nodes[activeIndex].scrollIntoView({ block: 'nearest' });
+      }
+    }
+
+    function renderList() {
+      var q = filter ? filter.value.trim().toLowerCase() : '';
+      listEl.textContent = '';
+      visible = [];
+      items.forEach(function (item) {
+        if (q) {
+          var hay = (item.label + ' ' + item.value).toLowerCase();
+          if (hay.indexOf(q) === -1) return;
+        }
+        visible.push(item);
+        var opt = document.createElement('div');
+        opt.className = 'combo-option';
+        var lab = document.createElement('span');
+        lab.className = 'combo-option-label';
+        lab.textContent = item.label;
+        var id = document.createElement('span');
+        id.className = 'combo-option-id';
+        id.textContent = item.value;
+        opt.appendChild(lab);
+        opt.appendChild(id);
+        opt.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+        opt.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          pick(item);
+        });
+        opt.addEventListener('mouseenter', function (ev) {
+          if (item.meta) showHover(item.meta, ev);
+          else hideHover();
+        });
+        opt.addEventListener('mouseleave', hideHover);
+        listEl.appendChild(opt);
+      });
+      activeIndex = visible.length ? 0 : -1;
+      updateActive(false);
+    }
+
+    function onKey(ev) {
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        if (visible.length) {
+          activeIndex = (activeIndex + 1) % visible.length;
+          updateActive(true);
+        }
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        if (visible.length) {
+          activeIndex = (activeIndex - 1 + visible.length) % visible.length;
+          updateActive(true);
+        }
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        if (visible.length && activeIndex >= 0) pick(visible[activeIndex]);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        cancel();
+      }
+    }
+
+    function onDocDown(ev) {
+      if (!combo.contains(ev.target)) cancel();
+    }
+
+    combo.addEventListener('keydown', onKey);
+    if (filter) filter.addEventListener('input', renderList);
+    renderList();
+
+    td.appendChild(combo);
+    var left = Math.round(rect.left);
+    var top = Math.round(rect.bottom);
+    combo.style.minWidth = Math.round(Math.max(rect.width, 180)) + 'px';
+    combo.style.left = left + 'px';
+    combo.style.top = top + 'px';
+
+    var w = combo.offsetWidth;
+    var h = combo.offsetHeight;
+    if (left + w > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - w - 8);
+      combo.style.left = left + 'px';
+    }
+    if (top + h > window.innerHeight - 8) {
+      top = Math.max(8, rect.top - h);
+      combo.style.top = top + 'px';
+    }
+
+    removeDocListener = function () {
+      document.removeEventListener('mousedown', onDocDown, true);
+    };
+    window.setTimeout(function () {
+      if (!closed) document.addEventListener('mousedown', onDocDown, true);
+    }, 0);
+
+    var focusEl = filter || combo;
+    focusEl.focus();
+
+    return { cleanup: close, focus: focusEl };
   }
 
   function filteredRows(source) {
@@ -518,18 +850,24 @@
 
     var cancelled = false;
     var focusEl = null;
+    var closeCombo = null;
     var readValue = function () { return currentText; };
 
     function finish(commit) {
       if (td.dataset.editing !== '1') return;
       td.dataset.editing = '';
+      if (closeCombo) {
+        var cleanup = closeCombo;
+        closeCombo = null;
+        cleanup();
+      }
 
       if (!commit) {
-        td.textContent = currentText;
+        renderCellContent(td, source, rowObj, col);
         return;
       }
       commitEdit(source, rowObj, col, original, readValue());
-      td.textContent = valueToText(effectiveValue(rowObj, col));
+      renderCellContent(td, source, rowObj, col);
       td.classList.toggle('dirty', state.dirty.has(key));
       updateDirtyUi();
     }
@@ -564,27 +902,17 @@
       td.appendChild(boolSelect);
       attachInput(boolSelect);
     } else if (editor === 'enum' || editor === 'fk') {
-      var select = document.createElement('select');
-      select.className = 'cell-input';
-      addOption(select, '', '（空）');
-      var options = col.options || [];
-      var found = false;
-      options.forEach(function (option) {
-        var text = String(option);
-        addOption(select, text, text);
-        if (text === currentText) found = true;
+      // 自定义 combobox：原生 select 无法给选项挂悬浮窗。
+      var comboValue = currentText;
+      readValue = function () { return comboValue; };
+      var comboApi = openCombo(td, col, currentText, function (value) {
+        comboValue = value;
+        finish(true);
+      }, function () {
+        finish(false);
       });
-      if (currentText !== '' && !found) {
-        addOption(
-          select,
-          currentText,
-          editor === 'fk' ? '（不存在：' + currentText + '）' : '（当前值：' + currentText + '）'
-        );
-      }
-      select.value = currentText;
-      readValue = function () { return select.value; };
-      td.appendChild(select);
-      attachInput(select);
+      closeCombo = comboApi.cleanup;
+      focusEl = comboApi.focus;
     } else if (editor === 'ref-list') {
       var listId = 'ref-options-' + (++listSeq);
       var refInput = document.createElement('input');
@@ -913,7 +1241,15 @@
     els.saveBtn.addEventListener('click', save);
     els.search.addEventListener('input', onSearch);
 
+    // 悬浮窗：表格单元格 + 下拉选项共用同一个 #hover-card。
+    els.tableWrap.addEventListener('mouseover', onCellOver);
+    els.tableWrap.addEventListener('mouseout', onCellOut);
+    document.addEventListener('scroll', function () {
+      if (els.hoverCard && !els.hoverCard.hidden) hideHover();
+    }, true);
+
     document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') hideHover();
       if ((ev.ctrlKey || ev.metaKey) && (ev.key === 's' || ev.key === 'S')) {
         ev.preventDefault();
         save();

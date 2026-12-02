@@ -1,0 +1,212 @@
+{
+  "schemaVersion": 1,
+  "_comment": "预设显示层：id → 中文。编辑器下拉/悬浮窗优先读这里；缺失时回退目标行的 Note/DisplayKey/派生规则。",
+  "stats": {
+    "AiAimHeight": "瞄准高度",
+    "AiReactionTime": "AI反应时间",
+    "AiTargetMemory": "AI目标记忆",
+    "AimRange": "瞄准范围",
+    "Armor": "护甲",
+    "ArmorK": "护甲系数",
+    "CorpseDelay": "尸体延迟",
+    "CritChance": "暴击率",
+    "CritMultiplier": "暴击倍率",
+    "Damage": "伤害",
+    "DashDuration": "冲刺时长",
+    "DashSpeedMul": "冲刺速度倍率",
+    "Dexterity": "敏捷",
+    "HitFlashDuration": "受击闪白时长",
+    "Hp": "生命",
+    "HpMax": "最大生命",
+    "HurtInvulnTime": "受击无敌时间",
+    "KnockbackResist": "击退抗性",
+    "Luck": "幸运",
+    "Mana": "法力",
+    "ManaMax": "最大法力",
+    "ManaRegenPerSec": "法力回复/秒",
+    "MoveAccelTime": "移动加速度时间",
+    "MoveSpeed": "移动速度",
+    "PreferredRange": "偏好距离",
+    "ProjectileBounce": "子弹弹跳",
+    "ProjectileGravity": "子弹重力",
+    "ProjectileHomingSpeed": "子弹追踪速度",
+    "ProjectileLifeTime": "子弹存活时间",
+    "ProjectileRadius": "子弹半径",
+    "ResistEnergy": "能量抗性",
+    "ResistFire": "火焰抗性",
+    "ResistKinetic": "动能抗性",
+    "SeparationRadius": "分离半径",
+    "Stamina": "耐力",
+    "StaminaMax": "最大耐力",
+    "StaminaRegenPerSec": "耐力回复/秒",
+    "Strength": "力量",
+    "TurnResponseTime": "转向响应时间",
+    "WeaponChargeTime": "武器蓄力时间",
+    "WeaponCritChance": "武器暴击率",
+    "WeaponDamage": "武器伤害",
+    "WeaponFireRate": "武器射速",
+    "WeaponKnockback": "武器击退",
+    "WeaponPierce": "武器穿透",
+    "WeaponProjectileCount": "武器弹数",
+    "WeaponProjectileSpeed": "武器弹速",
+    "WeaponRange": "武器射程",
+    "WeaponSpread": "武器散布"
+  },
+  "layers": {
+    "Base": "基础",
+    "Growth": "成长",
+    "Equipment": "装备",
+    "Buff": "增益",
+    "Temporary": "临时"
+  },
+  "slots": {
+    "Dash": "冲刺",
+    "PrimaryAttack": "左键攻击",
+    "WeaponSwap": "切武器",
+    "Signature": "大招",
+    "Interact": "交互"
+  },
+  "skillKinds": {
+    "data": "数据占位",
+    "fire_projectile": "发射子弹",
+    "dash": "冲刺",
+    "weapon_swap": "切武器"
+  },
+  "enums": {
+    "ActorKind": {
+      "Player": "玩家",
+      "Monster": "怪物",
+      "Elite": "精英",
+      "Boss": "首领",
+      "Summon": "召唤物",
+      "Destructible": "可破坏物"
+    },
+    "TeamId": {
+      "Neutral": "中立",
+      "Player": "玩家方",
+      "Enemy": "敌方"
+    },
+    "ControlScheme": {
+      "PlayerInput": "玩家输入",
+      "Ai": "AI",
+      "Script": "脚本"
+    },
+    "WeaponTrigger": {
+      "Auto": "自动",
+      "Semi": "半自动",
+      "Burst": "点射",
+      "Charge": "蓄力",
+      "Hold": "按住",
+      "Triggered": "触发",
+      "Manual": "手动"
+    },
+    "WeaponDelivery": {
+      "Instant": "即时",
+      "Projectile": "子弹",
+      "Beam": "射线",
+      "Melee": "近战",
+      "Aura": "光环",
+      "SpawnActor": "生成角色",
+      "Throw": "投掷"
+    },
+    "WeaponAimKind": {
+      "Forward": "朝前",
+      "AimPoint": "瞄准点",
+      "AimLock": "锁定",
+      "Orbit": "环绕",
+      "RandomSpread": "随机散布",
+      "Grid": "网格",
+      "TargetSeek": "追踪目标",
+      "Ground": "地面",
+      "ScreenEdge": "屏幕边缘",
+      "AroundSelf": "自身周围",
+      "Cursor": "光标"
+    },
+    "ProjectileMotion": {
+      "Straight": "直线",
+      "Homing": "追踪",
+      "Orbit": "环绕",
+      "Wave": "波浪",
+      "Boomerang": "回旋",
+      "Falling": "下落",
+      "Spiral": "螺旋",
+      "Anchor": "锚定"
+    },
+    "ProjectileHitPolicy": {
+      "Single": "单次",
+      "Pierce": "穿透",
+      "Bounce": "弹跳",
+      "Splash": "溅射",
+      "Explode": "爆炸",
+      "Chain": "链式",
+      "Return": "返回",
+      "Ignore": "忽略"
+    },
+    "ProjectileDeath": {
+      "None": "无",
+      "SpawnEffect": "生成特效",
+      "SpawnProjectile": "生成子弹",
+      "SpawnActor": "生成角色",
+      "Explode": "爆炸",
+      "Inherit": "继承"
+    },
+    "DamageType": {
+      "None": "无",
+      "Kinetic": "动能",
+      "Energy": "能量",
+      "Fire": "火焰"
+    },
+    "StatLayer": {
+      "Base": "基础",
+      "Growth": "成长",
+      "Equipment": "装备",
+      "Buff": "增益",
+      "Temporary": "临时"
+    },
+    "SkillSlot": {
+      "Dash": "冲刺",
+      "PrimaryAttack": "左键攻击",
+      "WeaponSwap": "切武器",
+      "Signature": "大招",
+      "Interact": "交互"
+    },
+    "SkillKind": {
+      "data": "数据占位",
+      "fire_projectile": "发射子弹",
+      "dash": "冲刺",
+      "weapon_swap": "切武器"
+    },
+    "TagFamily": {
+      "Kind": "种类",
+      "WeaponKind": "武器类",
+      "ProjectileKind": "子弹类",
+      "Element": "元素",
+      "Ability": "能力",
+      "Trigger": "触发",
+      "Rarity": "稀有度",
+      "Race": "种族",
+      "Role": "定位",
+      "Effect": "效果",
+      "Loot": "掉落",
+      "Attract": "吸引",
+      "Faction": "阵营",
+      "Theme": "主题",
+      "Aura": "光环",
+      "Craft": "制作"
+    },
+    "TagGroup": {
+      "None": "无",
+      "ObjectKind": "物件种类",
+      "WeaponKind": "武器类",
+      "ProjectileKind": "子弹类",
+      "Element": "元素",
+      "Ability": "能力",
+      "Chain": "链式",
+      "Trigger": "触发",
+      "Rarity": "稀有度",
+      "Race": "种族",
+      "Role": "定位",
+      "Effect": "效果"
+    }
+  }
+}
