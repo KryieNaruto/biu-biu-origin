@@ -1,7 +1,8 @@
 """五个页签 → 数据来源的分组（唯一声明点）。
 
 页签不手写字段清单：每个来源都是一张完整 Sheet，列/行由 model.py 直接解析。
-scene 页签当前只读展示 config/tile_catalog.json，编辑能力在 T114/T116 接入。
+scene 页签的来源是两份 JSON：``config/dungeon_generation.json``（可编辑，见 scene.py）
+与 ``config/tile_catalog.json``（T116 前只读）。
 """
 from __future__ import annotations
 
@@ -29,7 +30,10 @@ CATEGORIES = [
         "id": "scene",
         "title": "场景",
         # file 以 json: 前缀标记「不是 xlsx 真表」，coverage() 不计入。
-        "sources": [{"file": "json:tile_catalog", "sheet": "tile_catalog"}],
+        "sources": [
+            {"file": "json:dungeon_generation", "sheet": "dungeon_generation"},
+            {"file": "json:tile_catalog", "sheet": "tile_catalog"},
+        ],
     },
     {
         "id": "monsters",

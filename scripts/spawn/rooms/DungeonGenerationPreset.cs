@@ -42,26 +42,8 @@ public readonly struct DungeonGenerationPlan
 /// </summary>
 public static class DungeonGenerationPreset
 {
-	/// <summary>起始房 / Boss 房比普通房多出的边长（格）。</summary>
-	private const int SpecialRoomExtraSide = 2; // arch-ok: 面板派生「大房间」边长的结构性常量
-
-	/// <summary>默认每步扩展房间数。</summary>
-	private const int DefaultRoomsPerStep = 6; // arch-ok: 与 DungeonOptions 默认值对齐的结构性常量
-
-	/// <summary>关键路径上出特殊房的默认概率。</summary>
-	private const float DefaultSpecialOnCriticalPathChance = 0.2f; // arch-ok: 与 DungeonOptions 默认值对齐
-
-	/// <summary>隐藏房默认可出现的最小深度。</summary>
-	private const int DefaultMinHiddenDepth = 2; // arch-ok: 与 DungeonOptions 默认值对齐的结构性常量
-
-	/// <summary>一格换算成米的默认值。</summary>
-	private const float DefaultCellSizeMeters = 2f; // arch-ok: 与 DungeonOptions 默认值对齐
-
 	/// <summary>百分比换算分母。</summary>
 	private const float PercentScale = 100f; // arch-ok: 百分比换算，不是玩法数值
-
-	/// <summary>隐藏房奖励是普通房的几倍。</summary>
-	private const int HiddenRewardMultiplier = 2; // arch-ok: 面板派生值，正式数值走 .tres/Excel
 
 	/// <summary>随机子流的盐，避免与生成器的随机流相关。</summary>
 	private const int SaltRolled = 0x7A11; // arch-ok: 随机子流盐（名字即契约），非玩法数值
@@ -116,12 +98,13 @@ public static class DungeonGenerationPreset
 	/// <param name="seed">生成种子（通常来自 <see cref="MakeSeed"/>）。</param>
 	/// <param name="sceneSize">场景边长（格）。</param>
 	/// <param name="fusePercent">融合率百分比（0~100）。</param>
-	public static DungeonGenerationPlan For(int seed, int sceneSize, int fusePercent)
+	/// <param name="rules">随机与固定参数的唯一真源。</param>
+	public static DungeonGenerationPlan For(int seed, int sceneSize, int fusePercent, DungeonGenerationRules rules)
 	{
-		RolledParams roll = RollParams(seed);
-		DungeonConfig dungeon = BuildConfig(in roll, sceneSize, fusePercent);
-		DungeonMapConfig map = BuildMapConfig(in roll);
-		DungeonPropConfig props = BuildPropConfig(in roll);
+		RolledParams roll = RollParams(seed, rules);
+		DungeonConfig dungeon = BuildConfig(in roll, sceneSize, fusePercent, rules);
+		DungeonMapConfig map = BuildMapConfig(in roll, rules);
+		DungeonPropConfig props = BuildPropConfig(in roll, rules);
 
 		// 文案与 2D 面板 _rolled.Text 逐字一致：用户改不了随机值，但必须看得见。
 		string describe = string.Format(
@@ -148,43 +131,47 @@ public static class DungeonGenerationPreset
 		};
 	}
 
-	private static RolledParams RollParams(int seed)
+	private static RolledParams RollParams(int seed, DungeonGenerationRules rules)
 	{
 		IRandomProvider rng = new DeterministicRandom(seed).Fork(SaltRolled);
-		int lo = rng.NextInt(6, 11);            // arch-ok: 随机房间数区间（每次生成随机抽，非拖拽可控）
-		int tol = rng.NextInt(1, 3);            // arch-ok: 同上
+		int lo = rng.NextInt(rules.RoomCountTarget.Min, rules.RoomCountTarget.Max);
+		int tol = rng.NextInt(rules.RoomCountTolerance.Min, rules.RoomCountTolerance.Max);
 		return new RolledParams
 		{
 			RoomCountTarget = lo,
 			RoomCountTolerance = tol,
-			HiddenRooms = rng.NextInt(0, 3),    // arch-ok: 随机值
-			MinSpecials = 0,
-			MaxSpecials = rng.NextInt(1, 4),    // arch-ok: 随机值
-			MinBossDepth = rng.NextInt(2, 5),   // arch-ok: 随机值
-			LoopDistance = rng.NextInt(0, 4),   // arch-ok: 随机值
-			MinGap = 1,
-			MaxGap = rng.NextInt(1, 3),         // arch-ok: 随机值
-			ObstacleDensity = rng.NextInt(0, 21) / PercentScale,  // arch-ok: 随机值
-			ObstacleClearance = rng.NextInt(0, 3),   // arch-ok: 随机值
-			BuildingsPerRoom = rng.NextInt(0, 3),    // arch-ok: 随机值
-			BuildingMaxSide = rng.NextInt(2, 4),     // arch-ok: 随机值
-			RewardsPerRoom = rng.NextInt(0, 3),      // arch-ok: 随机值
-			BreakablesPerRoom = rng.NextInt(0, 4),   // arch-ok: 随机值
-			SolidsPerRoom = rng.NextInt(0, 3),       // arch-ok: 随机值
-			PropClearance = rng.NextInt(0, 2),       // arch-ok: 随机值
+			HiddenRooms = rng.NextInt(rules.HiddenRooms.Min, rules.HiddenRooms.Max),
+			MinSpecials = rules.MinSpecials,
+			MaxSpecials = rng.NextInt(rules.MaxSpecials.Min, rules.MaxSpecials.Max),
+			MinBossDepth = rng.NextInt(rules.MinBossDepth.Min, rules.MinBossDepth.Max),
+			LoopDistance = rng.NextInt(rules.LoopDistance.Min, rules.LoopDistance.Max),
+			MinGap = rules.MinGap,
+			MaxGap = rng.NextInt(rules.MaxGap.Min, rules.MaxGap.Max),
+			ObstacleDensity = rng.NextInt(rules.ObstacleDensityPercent.Min, rules.ObstacleDensityPercent.Max) / PercentScale,
+			ObstacleClearance = rng.NextInt(rules.ObstacleClearance.Min, rules.ObstacleClearance.Max),
+			BuildingsPerRoom = rng.NextInt(rules.BuildingsPerRoom.Min, rules.BuildingsPerRoom.Max),
+			BuildingMaxSide = rng.NextInt(rules.BuildingMaxSide.Min, rules.BuildingMaxSide.Max),
+			RewardsPerRoom = rng.NextInt(rules.RewardsPerRoom.Min, rules.RewardsPerRoom.Max),
+			BreakablesPerRoom = rng.NextInt(rules.BreakablesPerRoom.Min, rules.BreakablesPerRoom.Max),
+			SolidsPerRoom = rng.NextInt(rules.SolidsPerRoom.Min, rules.SolidsPerRoom.Max),
+			PropClearance = rng.NextInt(rules.PropClearance.Min, rules.PropClearance.Max),
 			// 尺寸区间在面板层再抖一下：融合率已经给出「10 起步、越高越大」的基调，
 			// 这里让区间上界也随机（同一融合率每次生成的房间大小分布不同）。
 			RoomSideMin = DungeonConfig.RoomSideFloor,
-			RoomSideMax = DungeonConfig.RoomSideFloor + rng.NextInt(4, 11), // arch-ok: 随机上界
-			TrapsPerRoom = rng.NextInt(0, 3), // arch-ok: 随机值
+			RoomSideMax = DungeonConfig.RoomSideFloor + rng.NextInt(rules.RoomSideMaxExtra.Min, rules.RoomSideMaxExtra.Max),
+			TrapsPerRoom = rng.NextInt(rules.TrapsPerRoom.Min, rules.TrapsPerRoom.Max),
 		};
 	}
 
-	private static DungeonConfig BuildConfig(in RolledParams roll, int sceneSize, int fusePercent)
+	private static DungeonConfig BuildConfig(
+		in RolledParams roll,
+		int sceneSize,
+		int fusePercent,
+		DungeonGenerationRules rules)
 	{
 		float fuse = (float)fusePercent / PercentScale;
 		// 起始房 / Boss 房沿用「比普通房大一点」的口径，尺寸下限同样受 10 格约束。
-		int special = DungeonConfig.RoomSideFloor + SpecialRoomExtraSide
+		int special = DungeonConfig.RoomSideFloor + rules.SpecialRoomExtraSide
 			+ (int)(fuse * DungeonConfig.FuseSizeGrowthCells);
 		return new DungeonConfig
 		{
@@ -202,36 +189,42 @@ public static class DungeonGenerationPreset
 			MinSpecialRooms = roll.MinSpecials,
 			MaxSpecialRooms = roll.MaxSpecials,
 			MinBossDepth = roll.MinBossDepth,
-			RoomsPerStep = DefaultRoomsPerStep,
-			SpecialOnCriticalPathChance = DefaultSpecialOnCriticalPathChance,
-			MinHiddenDepth = DefaultMinHiddenDepth,
+			RoomsPerStep = rules.RoomsPerStep,
+			SpecialOnCriticalPathChance = rules.SpecialOnCriticalPathChance,
+			MinHiddenDepth = rules.MinHiddenDepth,
 			LoopDistance = roll.LoopDistance,
 			MinRoomGap = roll.MinGap,
 			MaxRoomGap = roll.MaxGap,
-			CellSizeMeters = DefaultCellSizeMeters,
+			CellSizeMeters = rules.CellSizeMeters,
 		};
 	}
 
-	private static DungeonMapConfig BuildMapConfig(in RolledParams roll)
+	private static DungeonMapConfig BuildMapConfig(in RolledParams roll, DungeonGenerationRules rules)
 	{
 		return new DungeonMapConfig
 		{
 			ObstaclesEnabled = roll.ObstacleDensity > 0f,
 			ObstacleDensity = roll.ObstacleDensity,
 			ObstacleWallClearance = roll.ObstacleClearance,
+			Margin = rules.Margin,
+			StartRoomObstacleScale = rules.StartRoomObstacleScale,
+			BossRoomObstacleScale = rules.BossRoomObstacleScale,
+			FuseMaxExtraSteps = rules.FuseMaxExtraSteps,
+			ReportedRouteCount = rules.ReportedRouteCount,
 		};
 	}
 
-	private static DungeonPropConfig BuildPropConfig(in RolledParams roll)
+	private static DungeonPropConfig BuildPropConfig(in RolledParams roll, DungeonGenerationRules rules)
 	{
 		return new DungeonPropConfig
 		{
 			BuildingsEnabled = roll.BuildingsPerRoom > 0,
 			BuildingsPerRoom = roll.BuildingsPerRoom,
 			BuildingMaxSide = roll.BuildingMaxSide,
+			BuildingMinRoomSide = rules.BuildingMinRoomSide,
 			RewardsEnabled = roll.RewardsPerRoom > 0,
 			RewardsPerCombatRoom = roll.RewardsPerRoom,
-			RewardsPerHiddenRoom = roll.RewardsPerRoom * HiddenRewardMultiplier,
+			RewardsPerHiddenRoom = roll.RewardsPerRoom * rules.HiddenRewardMultiplier,
 			BreakablesEnabled = roll.BreakablesPerRoom > 0,
 			BreakablesPerRoom = roll.BreakablesPerRoom,
 			SolidsEnabled = roll.SolidsPerRoom > 0,
@@ -239,6 +232,8 @@ public static class DungeonGenerationPreset
 			TrapsEnabled = roll.TrapsPerRoom > 0,
 			TrapsPerRoom = roll.TrapsPerRoom,
 			WallClearance = roll.PropClearance,
+			DoorClearance = rules.DoorClearance,
+			PlaceInStartRoom = rules.PlaceInStartRoom,
 		};
 	}
 }

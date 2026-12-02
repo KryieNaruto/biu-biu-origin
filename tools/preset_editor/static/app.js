@@ -9,6 +9,7 @@
     activeSource: null, // 当前来源：xlsx 有 columns/rows，场景有 json
     search: '',
     dirty: new Map(),   // key -> {file, sheet, row, column, value}
+    sceneDirty: new Map(), // path -> value（地牢生成配置）
     saving: false
   };
 
@@ -29,6 +30,8 @@
     els.rowCount = $('row-count');
     els.tableWrap = $('table-wrap');
     els.scenePanel = $('scene-panel');
+    els.sceneHint = $('scene-hint');
+    els.sceneForm = $('scene-form');
     els.sceneJson = $('scene-json');
     els.status = $('status');
 
@@ -149,9 +152,24 @@
   }
 
   function sourceLabel(source) {
+    if (source.file === 'json:dungeon_generation') {
+      var count = source.scene ? sceneFieldCount(source.scene) : 0;
+      return '地牢生成（' + count + ' 项）';
+    }
+    if (source.file === 'json:tile_catalog') {
+      return 'tile_catalog（只读）';
+    }
     var name = source.sheet || '';
     if (source.rows) return name + ' (' + source.rows.length + ')';
     return name + '（只读）';
+  }
+
+  function sceneFieldCount(scene) {
+    var n = 0;
+    (scene.sections || []).forEach(function (section) {
+      n += (section.fields || []).length;
+    });
+    return n;
   }
 
   function selectSource(source) {
@@ -174,6 +192,10 @@
       return;
     }
     els.sourceTitle.textContent = sourceTitle(source);
+    if (source.file === 'json:dungeon_generation' || source.scene !== undefined) {
+      renderSceneForm(source);
+      return;
+    }
     if (source.json !== undefined) {
       renderScene(source);
       return;
@@ -184,26 +206,141 @@
     renderTable();
   }
 
+  // ── 场景：只读 JSON（tile_catalog） ─────────────────────
   function renderScene(source) {
     els.tableWrap.hidden = true;
     els.tableWrap.textContent = '';
     els.scenePanel.hidden = false;
     els.search.disabled = true;
     els.rowCount.textContent = '只读';
+    els.sceneForm.hidden = true;
+    els.sceneForm.textContent = '';
+    els.sceneHint.hidden = false;
+    els.sceneHint.textContent = '外观编辑在 T116 接入。';
+    els.sceneJson.hidden = false;
     var json = source.json;
     var text;
-    if (json && json.error) {
-      text = '读取失败：' + json.error;
+    if (source.error || (json && json.error)) {
+      text = '读取失败：' + (source.error || json.error);
     } else {
       text = JSON.stringify(json, null, 2);
     }
     els.sceneJson.textContent = text;
   }
 
+  // ── 场景：可编辑分组表单（dungeon_generation） ─────────
+  function renderSceneForm(source) {
+    els.tableWrap.hidden = true;
+    els.tableWrap.textContent = '';
+    els.scenePanel.hidden = false;
+    els.search.disabled = true;
+    els.rowCount.textContent = '';
+    els.sceneJson.hidden = true;
+    els.sceneJson.textContent = '';
+    els.sceneHint.hidden = true;
+    els.sceneForm.hidden = false;
+    els.sceneForm.textContent = '';
+
+    if (source.error || !source.scene) {
+      var err = document.createElement('p');
+      err.className = 'hint err-hint';
+      err.textContent = '读取失败：' + (source.error || '无场景数据');
+      els.sceneForm.appendChild(err);
+      return;
+    }
+
+    var scene = source.scene;
+    (scene.sections || []).forEach(function (section) {
+      var block = document.createElement('section');
+      block.className = 'scene-section';
+      var title = document.createElement('h3');
+      title.className = 'scene-section-title';
+      title.textContent = section.title || section.id;
+      block.appendChild(title);
+
+      var grid = document.createElement('div');
+      grid.className = 'scene-grid';
+      (section.fields || []).forEach(function (field) {
+        grid.appendChild(buildSceneField(field));
+      });
+      block.appendChild(grid);
+      els.sceneForm.appendChild(block);
+    });
+  }
+
+  function buildSceneField(field) {
+    var wrap = document.createElement('label');
+    wrap.className = 'scene-field';
+    if (state.sceneDirty.has(field.path)) wrap.classList.add('dirty');
+
+    var label = document.createElement('span');
+    label.className = 'scene-field-label';
+    label.textContent = field.label || field.path;
+    label.title = field.path;
+    wrap.appendChild(label);
+
+    var value = sceneFieldValue(field);
+    var control;
+    if (field.type === 'bool') {
+      control = document.createElement('input');
+      control.type = 'checkbox';
+      control.className = 'scene-input';
+      control.checked = !!value;
+      control.addEventListener('change', function () {
+        setSceneValue(field, control.checked, wrap);
+      });
+    } else {
+      control = document.createElement('input');
+      control.className = 'scene-input';
+      var numeric = field.type === 'int' || field.type === 'float';
+      control.type = numeric ? 'number' : 'text';
+      if (field.type === 'int') control.step = '1';
+      if (field.type === 'float') control.step = 'any';
+      if (typeof field.min === 'number') control.min = String(field.min);
+      if (typeof field.max === 'number') control.max = String(field.max);
+      control.value = valueToText(value);
+      var onInput = function () { setSceneValue(field, control.value, wrap); };
+      control.addEventListener('input', onInput);
+      control.addEventListener('change', onInput);
+    }
+    wrap.appendChild(control);
+    return wrap;
+  }
+
+  function sceneFieldValue(field) {
+    if (state.sceneDirty.has(field.path)) return state.sceneDirty.get(field.path);
+    return field.value;
+  }
+
+  function sceneValuesEqual(field, value) {
+    if (field.type === 'bool') return !!value === !!field.value;
+    if (field.type === 'int' || field.type === 'float') {
+      if (value === '' || value === null || value === undefined) return false;
+      var a = Number(field.value);
+      var b = Number(value);
+      return isFinite(a) && isFinite(b) && a === b;
+    }
+    return valueToText(value) === valueToText(field.value);
+  }
+
+  function setSceneValue(field, value, wrap) {
+    if (sceneValuesEqual(field, value)) {
+      state.sceneDirty.delete(field.path);
+    } else {
+      state.sceneDirty.set(field.path, value);
+    }
+    wrap.classList.toggle('dirty', state.sceneDirty.has(field.path));
+    updateDirtyUi();
+  }
+
   function clearEditor() {
     els.tableWrap.textContent = '';
     els.scenePanel.hidden = true;
+    els.sceneForm.hidden = true;
+    els.sceneForm.textContent = '';
+    els.sceneJson.hidden = false;
     els.sceneJson.textContent = '';
+    els.sceneHint.hidden = false;
     els.sourceTitle.textContent = '';
     els.rowCount.textContent = '';
   }
@@ -514,24 +651,38 @@
 
   // ── 保存 ───────────────────────────────────────────────
   function updateDirtyUi() {
-    var n = state.dirty.size;
+    var n = state.dirty.size + state.sceneDirty.size;
     els.dirtyCount.textContent = '未保存 ' + n + ' 处';
     els.saveBtn.disabled = n === 0 || state.saving;
   }
 
   function save() {
-    if (state.saving || state.dirty.size === 0) return;
+    var hasEdits = state.dirty.size > 0;
+    var hasScene = state.sceneDirty.size > 0;
+    if (state.saving || (!hasEdits && !hasScene)) return;
 
-    var edits = [];
-    state.dirty.forEach(function (edit) {
-      edits.push({
-        file: edit.file,
-        sheet: edit.sheet,
-        row: edit.row,
-        column: edit.column,
-        value: edit.value
+    var payload = {};
+    if (hasEdits) {
+      var edits = [];
+      state.dirty.forEach(function (edit) {
+        edits.push({
+          file: edit.file,
+          sheet: edit.sheet,
+          row: edit.row,
+          column: edit.column,
+          value: edit.value
+        });
       });
-    });
+      payload.edits = edits;
+      payload.generate = true;
+    }
+    if (hasScene) {
+      var sceneEdits = [];
+      state.sceneDirty.forEach(function (value, path) {
+        sceneEdits.push({ path: path, value: value });
+      });
+      payload.sceneEdits = sceneEdits;
+    }
 
     state.saving = true;
     els.saveBtn.disabled = true;
@@ -541,7 +692,7 @@
     fetch('/api/save', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ edits: edits, generate: true })
+      body: JSON.stringify(payload)
     })
       .then(function (resp) { return resp.json(); })
       .then(handleSaveResult)
@@ -555,6 +706,7 @@
     if (result && result.ok) {
       setStatus('ok', '保存成功：' + (result.output || ''));
       state.dirty.clear();
+      state.sceneDirty.clear();
       var snapshot = {
         categoryId: state.activeCategoryId,
         source: state.activeSource
@@ -699,7 +851,7 @@
     });
 
     window.addEventListener('beforeunload', function (ev) {
-      if (state.dirty.size > 0) {
+      if (state.dirty.size > 0 || state.sceneDirty.size > 0) {
         ev.preventDefault();
         ev.returnValue = '';
       }

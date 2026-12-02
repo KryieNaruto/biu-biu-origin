@@ -41,14 +41,11 @@ namespace Game.Host;
 /// </summary>
 public sealed partial class DungeonGameScene : Node3D
 {
-	/// <summary>场景边长（格）：与 2D 面板默认值对齐，否则 v4 规划器会生不出来。</summary>
-	private const int SceneSizeDefault = 96; // arch-ok: 与 2D 面板滑条默认值对齐，非玩法数值
-
-	/// <summary>融合率百分比：与 2D 面板滑条默认值对齐。</summary>
-	private const int FusePercentDefault = 50; // arch-ok: 与 2D 面板滑条默认值对齐，非玩法数值
-
 	/// <summary>默认变体 id（<c>data/generated</c> 里的装配行）。</summary>
 	private const string DefaultVariantId = "test_hero";
+
+	/// <summary>地牢生成参数（JSON 唯一真源，启动时装载一次）。</summary>
+	private DungeonGenerationRules _generationRules = null!;
 
 	/// <summary>
 	/// --shot 模式：自检打印后等几帧再存图。
@@ -197,6 +194,9 @@ public sealed partial class DungeonGameScene : Node3D
 			? catalog.MetersPerCell
 			: DungeonOptions.TileSizeMetersDefault;
 		_catalogRuleCount = catalog.Rules.Count;
+
+		// 地牢生成参数：唯一真源是 config/dungeon_generation.json，与 2D 面板同源。
+		_generationRules = LoadGenerationRules();
 
 		// 与 DungeonMap2D（2D 面板）同源：同一套配色表默认值 + 同一套取色规则。
 		DungeonRoomStyleSet roomStyles = DungeonRoomStyleSet.CreateDefault();
@@ -435,6 +435,19 @@ public sealed partial class DungeonGameScene : Node3D
 		_session = null;
 	}
 
+	/// <summary>从 <c>res://config/dungeon_generation.json</c> 读地牢生成参数（唯一真源）。</summary>
+	private static DungeonGenerationRules LoadGenerationRules()
+	{
+		const string path = "res://config/dungeon_generation.json";
+		using FileAccess? file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
+		if (file is null)
+		{
+			throw new InvalidOperationException(
+				"读不到地牢生成参数：" + path + "（错误：" + FileAccess.GetOpenError() + "）。");
+		}
+		return DungeonGenerationRules.Parse(file.GetAsText());
+	}
+
 	/// <summary>
 	/// 生成一张地牢并装载进地图系统，同时算出生格。
 	/// <para>
@@ -444,7 +457,11 @@ public sealed partial class DungeonGameScene : Node3D
 	/// </summary>
 	private void Generate()
 	{
-		DungeonGenerationPlan plan = DungeonGenerationPreset.For(_seed, SceneSizeDefault, FusePercentDefault);
+		DungeonGenerationPlan plan = DungeonGenerationPreset.For(
+			_seed,
+			_generationRules.SceneSizeDefault,
+			_generationRules.FusePercentDefault,
+			_generationRules);
 		DungeonConfig dungeonConfig = plan.Dungeon;
 
 		DungeonLayout layout;
@@ -566,7 +583,8 @@ public sealed partial class DungeonGameScene : Node3D
 			+ " yaw=" + (_session.CameraSettings?.YawDegrees.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) ?? "n/a")
 			+ " distance=" + (_session.CameraSettings?.Distance.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) ?? "n/a")
 			+ " freeCam=" + (_freeCameraController?.IsActive == true ? "on" : "off")
-			+ " state=" + (_freeCameraController?.State.ToString() ?? "Inactive"));
+			+ " state=" + (_freeCameraController?.State.ToString() ?? "Inactive")
+			+ " roomRange=[" + _generationRules.RoomCountTarget.Min + "," + _generationRules.RoomCountTarget.Max + ")");
 
 		if (_view.LastCellCount != _spawn.StyledCount)
 		{

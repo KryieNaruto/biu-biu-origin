@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using Game.Spawn.Rooms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -20,23 +21,23 @@ public sealed class DungeonGenerationPresetTests
 	/// <summary>融合率默认百分比。</summary>
 	private const int FusePercent = 50; // arch-ok: 测试里固定面板默认滑条值，非玩法数值
 
-	/// <summary>最小随机房间数（面板 RollParams 的 lo 下界）。</summary>
-	private const int MinRoomCount = 6; // arch-ok: 断言随机区间边界，与面板 RollParams 对齐
+	private static DungeonGenerationRules? _rules;
 
-	/// <summary>最大随机房间数（面板 RollParams 的 lo 上界）。</summary>
-	private const int MaxRoomCount = 10; // arch-ok: 断言随机区间边界，与面板 RollParams 对齐
+	/// <summary>真源 JSON 解析出来的规则（懒加载，多个用例共用）。</summary>
+	private static DungeonGenerationRules Rules => _rules ??= LoadRules();
 
 	[TestMethod]
 	public void For_Defaults_HasExpectedShape()
 	{
-		DungeonGenerationPlan plan = DungeonGenerationPreset.For(123, SceneSize, FusePercent);
+		DungeonGenerationPlan plan = DungeonGenerationPreset.For(123, SceneSize, FusePercent, Rules);
 
 		Assert.AreEqual(123, plan.Seed, "plan.Seed 应回显传入的种子");
 		Assert.AreEqual(SceneSize, plan.Dungeon.GridWidth, "场景边长应等于传入值");
 		Assert.AreEqual(DungeonConfig.RoomSideFloor, plan.Dungeon.RoomSideMin, "尺寸下限必须等于 10 格硬下限");
 		Assert.IsTrue(
-			plan.Dungeon.TargetRoomCount >= MinRoomCount && plan.Dungeon.TargetRoomCount <= MaxRoomCount,
-			"随机房间数应落在 6..10");
+			plan.Dungeon.TargetRoomCount >= Rules.RoomCountTarget.Min
+				&& plan.Dungeon.TargetRoomCount < Rules.RoomCountTarget.Max,
+			"随机房间数应落在真源区间 [min,max)");
 
 		Assert.IsNotNull(plan.Map, "地图配置不能为 null");
 		Assert.IsNotNull(plan.Props, "物件配置不能为 null");
@@ -48,8 +49,8 @@ public sealed class DungeonGenerationPresetTests
 	[TestMethod]
 	public void For_SameArguments_IsDeterministic()
 	{
-		DungeonGenerationPlan a = DungeonGenerationPreset.For(123, SceneSize, FusePercent);
-		DungeonGenerationPlan b = DungeonGenerationPreset.For(123, SceneSize, FusePercent);
+		DungeonGenerationPlan a = DungeonGenerationPreset.For(123, SceneSize, FusePercent, Rules);
+		DungeonGenerationPlan b = DungeonGenerationPreset.For(123, SceneSize, FusePercent, Rules);
 
 		Assert.AreEqual(a.Dungeon.TargetRoomCount, b.Dungeon.TargetRoomCount, "同参数房间数必须一致");
 		Assert.AreEqual(a.Dungeon.RoomCountTolerance, b.Dungeon.RoomCountTolerance, "同参数容差必须一致");
@@ -71,7 +72,61 @@ public sealed class DungeonGenerationPresetTests
 	{
 		// 10 格硬下限装不进 8×8 的网格：Validate 必须在生成前明确报错，而不是被 clamp 悄悄压扁。
 		// 先取到本地再调：DungeonConfig 若是 struct，直接对属性调用会撞 CS1612。
-		DungeonConfig config = DungeonGenerationPreset.For(123, 8, FusePercent).Dungeon;
+		DungeonConfig config = DungeonGenerationPreset.For(123, 8, FusePercent, Rules).Dungeon;
 		Assert.ThrowsExactly<InvalidOperationException>(() => config.Validate());
+	}
+
+	[TestMethod]
+	public void Rules_ShippedJson_ParsesAndValidates()
+	{
+		Rules.Validate();
+	}
+
+	[TestMethod]
+	public void For_UsesRulesRange()
+	{
+		string original = ReadShippedJson();
+		string replaced = original.Replace(
+			"\"RoomCountTarget\": { \"min\": 6, \"max\": 11 }",
+			"\"RoomCountTarget\": { \"min\": 6, \"max\": 7 }");
+		Assert.AreNotEqual(original, replaced, "替换必须命中 shipped JSON 的原文，否则本用例其实没改规则");
+
+		DungeonGenerationRules narrow = DungeonGenerationRules.Parse(replaced);
+		DungeonGenerationPlan plan = DungeonGenerationPreset.For(123, SceneSize, FusePercent, narrow);
+
+		Assert.IsTrue(
+			plan.Dungeon.TargetRoomCount >= 6 && plan.Dungeon.TargetRoomCount < 7,
+			"房间数必须由 rules 的区间决定，而不是代码里的旧常量");
+	}
+
+	[TestMethod]
+	public void Rules_MissingField_Throws()
+	{
+		string broken = ReadShippedJson().Replace("\"CellSizeMeters\": 2.0,", "");
+		Assert.AreNotEqual(ReadShippedJson(), broken, "替换必须命中 shipped JSON 的原文，否则本用例其实没删字段");
+
+		FormatException ex = Assert.ThrowsExactly<FormatException>(
+			() => DungeonGenerationRules.Parse(broken));
+		StringAssert.Contains(ex.Message, "CellSizeMeters", "异常消息必须带出缺失字段名");
+	}
+
+	/// <summary>从测试输出目录向上找工程根，读 <c>config/dungeon_generation.json</c>。</summary>
+	private static DungeonGenerationRules LoadRules() => DungeonGenerationRules.Parse(ReadShippedJson());
+
+	private static string ReadShippedJson()
+	{
+		DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+		while (dir is not null)
+		{
+			if (File.Exists(Path.Combine(dir.FullName, "BiuBiuOrigin.csproj")))
+			{
+				string path = Path.Combine(dir.FullName, "config", "dungeon_generation.json");
+				Assert.IsTrue(File.Exists(path), "找不到 dungeon_generation.json：" + path + "。它必须在工程根的 config/ 下。");
+				return File.ReadAllText(path);
+			}
+			dir = dir.Parent;
+		}
+		Assert.Fail("向上找不到 BiuBiuOrigin.csproj，无法定位工程根目录。");
+		return string.Empty;
 	}
 }
