@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v113  最后更新: 2026-12-02（**预设编辑器 T112 五页签 UI**：`tools/preset_editor/static/` 落地原生 JS 界面——人物/场景/怪物/武器/子弹五页签、来源表切换、全列可编辑网格、搜索、脏值计数、Ctrl/Cmd+S 保存；成功后刷新模型，校验失败原样展示中文错误并保留脏值（磁盘已由后端还原）。headless Chrome 实测五页签与 13 列（Characters 12 + 行号）正确渲染）
+> 状态: v114  最后更新: 2026-12-02（**预设编辑器 T113 类型控件**：颜色列取色器、`enum:` 下拉、单值外键下拉；枚举域由校验器 `ENUMS` 经 `ast` 解析（不手抄），外键映射集中在 `schema_rules.py`；校验失败返回结构化 `errors`（file/sheet/row/column/message），页面点击可定位到行。headless DOM 实测 Characters 行 6 控件 = text,text,enum,enum,enum,fk,fk,fk,fk,number,number,number）
+> 上一版: v113  最后更新: 2026-12-02（**预设编辑器 T112 五页签 UI**：`tools/preset_editor/static/` 落地原生 JS 界面——人物/场景/怪物/武器/子弹五页签、来源表切换、全列可编辑网格、搜索、脏值计数、Ctrl/Cmd+S 保存；成功后刷新模型，校验失败原样展示中文错误并保留脏值（磁盘已由后端还原）。headless Chrome 实测五页签与 13 列（Characters 12 + 行号）正确渲染）
 > 上一版: v112  最后更新: 2026-12-02（**预设编辑器 T111 底座**：新增 `tools/preset_editor/` 本地网页编辑器与设计稿 `docs/architecture/PRESET_EDITOR.md`。真源仍是 `data/excel/*.xlsx`；编辑器按 4 行表头反射出人物/场景/怪物/武器/子弹五页签，保存 = 写单元格 → 校验 → 生成，失败逐字节还原。自检 `sheets=18 categories=5 coverage=ok / valid_edit=ok / invalid_restored=ok`）
 > 上一版: v111  最后更新: 2026-12-02（**§14.12.7 灰盒恢复四怪 + 怪物动画探针（T108）**：灰盒重新生成 goblin_grunt / goblin_archer / slime_401 / ogre_brute 四只带动画怪物，走同一 `ActorSpawnRequest`；新增 `--monster-anim-probe` 断言每个怪物解析到片段、真的播到 Attack 且在走/跑（`monsters=4 models=5 mappedOk=4 played=109 attackClipSeen=True moveClipSeen=True ok=True`）；恢复怪物后修好 `--hit-flash-probe`（目标 AI 停住/抗性 0/无敌帧 0/每帧重瞄）与灰盒自检（视图槽计数）。build 0/0、test 767/767、守卫 errors=0）
 > 上一版: v110  最后更新: 2026-12-02（**§54.5/§55 带动画怪物资源（T107）**：四个怪物外观包改指海盗包带动画模型（Skeleton / Pirate Captain / Sharky / Mako），`AnimClips` 六态全映射；`AnimationClipMap.Resolve` 新增「按 `|` 分段全等」第三档，接住 `…|Death|CharacterArmature|Dea` 这类片段名在中间且尾部截断的导出；归一化对 actor 删除自带的 `Weapon_*` 烘焙武器网格。Blender 17/17、校验器 6740 项 exit 0、build 0/0、test 767/767）
@@ -2754,6 +2755,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-02 | v114 | **预设编辑器类型控件 + 结构化校验错误（T113）** | ① 新增 `schema_rules.py`：`FOREIGN_KEYS`（20+ 条单值外键映射）、`LIST_REFS`（`Objects.Tags/StatPacks` 是逗号列表，保持文本框 + datalist）、`COLOR_COLUMNS`（`VisualPacks.TintHex`）；`load_enum_domains()` 用 `ast` 从校验器读 `ENUMS`，失败回退空域，**不产生第二份手抄清单**。② `/api/model` 每列带 `editor/options/targets`，外键选项来自目标列现有值；`bool/enum/fk` 渲染 `<select>`，颜色渲染取色器 + 清空，数字/文本保持输入框。③ `parse_validation_errors` 把 `[错误] file/Sheet 第N行X列（Id.Field）: msg` 解析成结构化 `errors`，页面渲染可点击列表，点击切页签/来源并滚动高亮目标行。**实测**：selftest 三项全绿；API `ActorKind=[Player,Monster,Elite,Boss,Summon,Destructible]`、`BasePackage.editor=fk`、`TintHex.editor=color`；非法保存返回 `errors[0]={sheet:Characters,row:6,column:F,field:BasePackage}` 且 `git diff data/excel` 为空；headless DOM 行 6 控件序列与预期一致。 |
 | 2026-12-02 | v113 | **预设编辑器五页签 UI（T112）** | ① `static/index.html/app.js/style.css`：顶栏五页签（人物/场景/怪物/武器/子弹，顺序与用户口径一致）、左侧来源表列表（Sheet + 行数）、右侧全列网格；列头取第 3 行中文名、副标题为第 2 行类型、`title` 为第 4 行备注；点击单元格就地编辑，数字列用 number 输入，脏值黄底 + 顶栏计数，改回原值自动消除；搜索按任意列子串过滤。② 保存：POST `/api/save` → 成功刷新模型并显示 `OK:`；校验失败显示后端中文错误（磁盘已还原）且保留脏值。③ `server.py` 加保存互斥锁 + `Cache-Control: no-store`；场景页只读展示 `tile_catalog.json`。**实测**：selftest 三项全绿；headless Chrome DOM `tabs=人物/场景/怪物/武器/子弹`、默认表 13 列；HTTP 合法编辑 `OK: 6740 项检查通过` 且 `git diff` 仅目标文件，非法编辑返回 `[错误] ... BasePackage` 并还原。 |
 | 2026-12-02 | v112 | **预设编辑器底座（T111）** | 新增 `tools/preset_editor/`（纯 Python + openpyxl，本地网页）与 `PRESET_EDITOR.md` 设计稿。① `model.py` 按 4 行表头（字段名/类型/中文名/备注）解析 characters 10 + combat 8 共 18 张表，行身份=Excel 物理行号；② `save_atomic`：备份→写单元格→`validate_content_xlsx.py`→`gen_content_json.py`，任一失败按字节还原（含 data/generated）；③ `categories.py` 五页签映射，`coverage()` 钉住 18 张表无死角；④ `server.py` 提供 `/api/model`、`/api/save`、`--selftest`。实跑：自检三项全绿、HTTP `/api/model` 返回 18 表 （Characters 12 列 / Objects 15 列）；selftest 后 `git diff data/excel` 为空、generated JSON sha256 与主检出一致。**未做**：五页签 UI（T112）、combat 静态镜像（T115）。 |
 | 2026-12-02 | v111 | **灰盒恢复四怪 + 怪物动画端到端探针（T108）** | 用户「优化怪物视觉效果」。① 灰盒 `SpawnDummy` 恢复四只怪（`goblin_grunt` / `goblin_archer` / `slime_401` / `ogre_brute`），走同一 `ActorSpawnRequest` 路径；`ExpectedActors=5`、自检 `monsters=4/4`。② 新增 `--monster-anim-probe`：每个怪物条目解析到 ≥4 个片段、`played>0`、至少一只真的播到 Attack 映射片段且在走/跑；实测 `monsters=4 models=5 mappedOk=4 played=109 attackClipSeen=True moveClipSeen=True ok=True`。③ 恢复怪物后两个既有夹具先失效后修好：`--hit-flash-probe` 把目标 AI 停住、速度清零、击退抗性 0、无敌帧 0 并每帧重瞄（`hits=9 flashViews=1 drift=0.163 away=True ok=True`）；灰盒自检角色数改用 ECS 视图槽计数（子弹视图有一帧滞后）。build 0/0、test 767/767、守卫 errors=0。详见 §14.12.7 |
@@ -8915,6 +8917,8 @@ Node3D 根        位置 = 锚点 + 随机初偏移 + 上飘 + 漂移；每帧 B
 **五页签**：人物 / 场景 / 怪物 / 武器 / 子弹。场景页在 T114 接入
 `config/dungeon_generation.json`，T116 接入 `config/tile_catalog.json`；`decor_catalog.json`
 是脚本生成物，只读。未归类 Sheet 仍可从「来源表切换」到达，`coverage()` 在自检里钉住 18 张表无死角。
+
+**类型化编辑（T113）**：单值外键列（`BasePackage`/`VisualPack`/`ObjectId`/`ProjectileRef` 等）由 `schema_rules.py` 的 `FOREIGN_KEYS` 声明目标列，UI 只列目标列现有 Id；`enum:` 列的下拉选项来自校验器 `ENUMS`（`ast` 解析，`StatId` 空域回退该列现有值）；`TintHex` 用取色器（写回大写 `#RRGGBB`，可清空）；`Objects.Tags/StatPacks` 是逗号分隔列表，保持文本 + 候选提示。保存失败时后端把校验器行解析成 `errors[{file,sheet,row,column,id,field,message}]`，页面可点击定位到对应行。
 
 **运行期生效前提**：characters 侧经 `characters.json` 已生效；combat 侧在 T115 前读 C# 静态镜像
 `CombatContentTableData`，T115 起统一读 `combat.json` —— 在 T115 落地前，怪物/武器/子弹页的修改

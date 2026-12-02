@@ -15,6 +15,7 @@ if str(_HERE) not in sys.path:
 
 import categories as categories_mod  # noqa: E402
 import model as model_mod  # noqa: E402
+import schema_rules  # noqa: E402
 
 ROOT = model_mod.ROOT
 STATIC_DIR = _HERE / "static"
@@ -48,10 +49,105 @@ def _sheet_payload(sheet_model):
     }
 
 
+def _column_values(workbook, file_key, sheet_name, column_name):
+    """目标列现有非空值，按出现顺序去重（用于外键/枚举回退候选）。"""
+    try:
+        sheet_model = workbook.sheet(file_key, sheet_name)
+    except (KeyError, ValueError):
+        return []
+    column = next((c for c in sheet_model.columns if c["name"] == column_name), None)
+    if column is None:
+        return []
+    values = []
+    seen = set()
+    for row in sheet_model.rows:
+        raw = row["values"][column["index"] - 1]
+        if raw is None:
+            continue
+        text = str(raw).strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        values.append(text)
+    return values
+
+
+def _ref_list_values(workbook, file_key, sheet_name, column_name):
+    """逗号分隔多值列 → 单个 token 去重（datalist 候选）。"""
+    values = []
+    seen = set()
+    for cell in _column_values(workbook, file_key, sheet_name, column_name):
+        for token in cell.split(","):
+            token = token.strip()
+            if token and token not in seen:
+                seen.add(token)
+                values.append(token)
+    return values
+
+
+def _editor_options(workbook, sheet_model, column, editor, enum_domains):
+    """按 editor 类型返回 (options, targets)。targets 仅外键列有。"""
+    key = (sheet_model.file, sheet_model.sheet, column["name"])
+    if editor == "enum":
+        name = column["type"].split(":", 1)[1].strip()
+        options = enum_domains.get(name, [])
+        if not options:
+            options = _column_values(workbook, key[0], key[1], key[2])
+        return options, None
+    if editor == "fk":
+        options = []
+        seen = set()
+        targets = []
+        for target_file, target_sheet, target_column in schema_rules.FOREIGN_KEYS.get(key, []):
+            targets.append({
+                "file": target_file,
+                "sheet": target_sheet,
+                "column": target_column,
+            })
+            for value in _column_values(workbook, target_file, target_sheet, target_column):
+                if value not in seen:
+                    seen.add(value)
+                    options.append(value)
+        return options, targets
+    if editor == "ref-list":
+        return _ref_list_values(workbook, key[0], key[1], key[2]), None
+    return [], None
+
+
+def _enrich_columns(workbook, sheet_model, enum_domains):
+    columns = []
+    for column in sheet_model.columns:
+        editor = schema_rules.editor_kind(
+            sheet_model.file, sheet_model.sheet, column["name"], column["type"]
+        )
+        options, targets = _editor_options(
+            workbook, sheet_model, column, editor, enum_domains
+        )
+        enriched = dict(column)
+        enriched["editor"] = editor
+        enriched["options"] = options
+        if targets is not None:
+            enriched["targets"] = targets
+        columns.append(enriched)
+    return columns
+
+
 def build_model_payload():
     workbook = model_mod.WorkbookModel().load()
+    enum_domains = schema_rules.load_enum_domains()
     all_sheets = {}
     result_categories = []
+    payload_cache = {}
+
+    def sheet_payload(file_key, sheet_name):
+        cache_key = (file_key, sheet_name)
+        if cache_key not in payload_cache:
+            sheet_model = workbook.sheet(file_key, sheet_name)
+            payload = _sheet_payload(sheet_model)
+            payload["columns"] = _enrich_columns(workbook, sheet_model, enum_domains)
+            payload_cache[cache_key] = payload
+        return payload_cache[cache_key]
+
     for category in categories_mod.CATEGORIES:
         entry = {"id": category["id"], "title": category["title"], "sources": []}
         for source in category["sources"]:
@@ -64,11 +160,16 @@ def build_model_payload():
                     "json": _read_tile_catalog(),
                 })
                 continue
-            payload = _sheet_payload(workbook.sheet(file_key, sheet_name))
+            payload = sheet_payload(file_key, sheet_name)
             entry["sources"].append(payload)
             all_sheets["%s/%s" % (file_key, sheet_name)] = payload
         result_categories.append(entry)
-    return {"ok": True, "categories": result_categories, "sheets": all_sheets}
+    return {
+        "ok": True,
+        "categories": result_categories,
+        "sheets": all_sheets,
+        "enumDomains": enum_domains,
+    }
 
 
 class EditorHandler(SimpleHTTPRequestHandler):

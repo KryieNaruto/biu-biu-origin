@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -33,6 +34,47 @@ FIRST_DATA_ROW = 6
 
 VALIDATE_SCRIPT = "tools/data_pipeline/validate_content_xlsx.py"
 GENERATE_SCRIPT = "tools/data_pipeline/gen_content_json.py"
+
+#: 校验器错误行：``[错误] characters.xlsx/Characters 第6行F列（player_hero.BasePackage）: 说明``
+_ERROR_LINE_RE = re.compile(
+    r"^\[错误\]\s+"
+    r"(?P<file>[^\s/]+?\.xlsx)/"
+    r"(?P<sheet>[^\s]+?)\s+"
+    r"第(?P<row>\d+)行(?P<column>[A-Za-z]+)列"
+    r"（(?P<ref>[^）]*)）\s*[:：]\s*(?P<message>.+)$"
+)
+
+#: 只把可编辑工作簿的错误暴露给前端。
+_ERROR_FILES = {"characters", "combat"}
+
+
+def parse_validation_errors(text) -> list:
+    """把校验器输出里的错误行解析成结构化定位项；不匹配/其它文件的行忽略。"""
+    errors = []
+    if not text:
+        return errors
+    for line in str(text).splitlines():
+        match = _ERROR_LINE_RE.match(line.strip())
+        if not match:
+            continue
+        file_key = match.group("file")[:-len(".xlsx")]
+        if file_key not in _ERROR_FILES:
+            continue
+        ref = match.group("ref")
+        if "." in ref:
+            row_id, field = ref.split(".", 1)
+        else:
+            row_id, field = ref, ""
+        errors.append({
+            "file": file_key,
+            "sheet": match.group("sheet"),
+            "row": int(match.group("row")),
+            "column": match.group("column"),
+            "id": row_id,
+            "field": field,
+            "message": match.group("message").strip(),
+        })
+    return errors
 
 
 def _text(value) -> str:
@@ -242,7 +284,12 @@ class WorkbookModel:
             code, output = self._run_script(VALIDATE_SCRIPT)
             if code != 0:
                 self._restore(snapshot)
-                return {"ok": False, "stage": "validate", "output": output}
+                return {
+                    "ok": False,
+                    "stage": "validate",
+                    "output": output,
+                    "errors": parse_validation_errors(output),
+                }
 
             if generate:
                 code, gen_output = self._run_script(GENERATE_SCRIPT)
