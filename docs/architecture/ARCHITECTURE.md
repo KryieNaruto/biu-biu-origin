@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v123  最后更新: 2026-12-02（**T129 数值包固定面**：`characters.xlsx/StatPacks` 的每个 `(PackId, Layer)` 必须是 **57 项 StatId 全集**（排除 `None`/`Reserved*`）——Base 层倍率属性（`*Mul` 与 `CritMultiplier`）缺省 1.0、其余 0；差量层（Growth/Equipment/Buff/Temporary）一律 0。新增 `complete_statpacks.py`（幂等 append + Base 倍率 0→1.0 收敛修复）与校验器 `check_statpack_surface`；实测 303→798 行（+495、修复 17）、既有行逐值不变、校验 9806 项通过。人物实体视图据此可把每个数值包摊成「每属性一个字段」）
+> 状态: v124  最后更新: 2026-12-02（**敌人受击无敌帧归零（T137）**：pistol_101 0.12s 连射被 `ogre_base` 的 0.3s 无敌帧挡住，每 3 发只结算 1 发——用户报「Boss 受击两次，还有一发穿过去」。9 个敌方数值包（characters 5 + combat 4）`HurtInvulnTime=0`，玩家/可选角色保留 0.6s；同一颗子弹仍由 `CanStillHit` 防重复。新增 `RapidPistol_EveryShotSettles_OnBoss`：10 发至少 9 发结算；test 803/803、build 0/0、守卫 errors=0）
+> 上一版: v123  最后更新: 2026-12-02（**T129 数值包固定面**：`characters.xlsx/StatPacks` 的每个 `(PackId, Layer)` 必须是 **57 项 StatId 全集**（排除 `None`/`Reserved*`）——Base 层倍率属性（`*Mul` 与 `CritMultiplier`）缺省 1.0、其余 0；差量层（Growth/Equipment/Buff/Temporary）一律 0。新增 `complete_statpacks.py`（幂等 append + Base 倍率 0→1.0 收敛修复）与校验器 `check_statpack_surface`；实测 303→798 行（+495、修复 17）、既有行逐值不变、校验 9806 项通过。人物实体视图据此可把每个数值包摊成「每属性一个字段」）
 > 上一版: v122  最后更新: 2026-12-02（**瞄准探针口径 + 技能子弹内容槽位（T120 修复）**：① `AimRaycast` 命中后取胶囊轴中点（躯干中心），地面目标保持平飞、空中目标向上；② `--aim-ray-probe` 按 `LaunchDirection.Y` 区分空中/地面弹，不依赖阶段切换时序；③ 修 `FireProjectileSkill` 未写 `ContentSlot` 导致每发子弹寿终额外派生追踪箭（默认 0 撞合法槽位 0）。实测 `sky hpDrop=42.46 bulletMaxY=16.46 ok=True` / `ground hpDrop=50.95 bulletMaxY=0.90 ok=True`；build 0/0、test 780/780、守卫 errors=0）
 > 上一版: v121  最后更新: 2026-12-02（**预设显示层 T122**：`config/preset_display.json` 提供 id→中文（49 个 StatId + 14 个枚举族），`display.py` 派生「<角色> 的基础/成长/装备数值包」「技能包（N 条）」并生成悬浮 details；API 每表加 `rowMeta`、每列加 `optionMeta`；UI 自定义 combobox（中文标签 + 选项悬浮数值）+ 格子中文标签。实测人物页 77 个格子显示中文（「初代勇者 的基础数值包」「玩家/玩家方」），`player_base` details 22 条、人物行 29 条）
 > 上一版: v120  最后更新: 2026-12-02（**预设编辑器交付（T117）**：`./tools/preset_editor/start.sh` 默认绑 `0.0.0.0:8765` （Windows 浏览器访问 WSL 的 127.0.0.1 不通）；`publish_and_build.sh` 新增数据闸门（校验→生成，exit 5）与「生成物同步到 Windows 检出」；AGENTS 白名单/索引、架构守卫 ignore 登记。编辑器功能 T111–T116 全部合入 main）
@@ -249,6 +250,7 @@ biu-biu-origin/
 
 | 目录 | 职责 | 语言 | 谁可以写 | 禁写 |
 |---|---|---|---|---|
+| 2026-12-02 | v124 | **敌人受击无敌帧归零，修快速武器「吞子弹」（T137）** | 用户「pistol_101 打 boss，boss 受击两次，还有一发穿过去了」。根因：`pistol_101` FireInterval 0.12s，`ogre_base` 的 `HurtInvulnTime=0.3s`，`HitDetectionSystem` 把无敌目标整颗排除出候选集，每 0.3s 只结算 1 发，其余子弹穿过。按用户选择「所有敌人无敌归零」：`characters.xlsx/StatPacks` 的 goblin/goblin_archer/ogre/slime/slime_bomb + `combat.xlsx/StatPacks` 的 goblin_shaman/slime_401/402/403 共 9 个敌方包 `HurtInvulnTime=0`；玩家与可选角色保留 0.4~0.8s。内置镜像 `CharacterContentSet.BuildBuiltinV1` 与 3 个生成器同步，校验器 9806 项、`gen_content_json.py --check` exit 0。测试：重写 3 处旧无敌帧用例（玩家仍挡/敌人各结算），新增 `RapidPistol_EveryShotSettles_OnBoss`（10 发 ≥9 发结算，旧实现约 4 发）。build 0/0、test 803/803、守卫 errors=0。详见 §60 |
 | 2026-12-02 | v123 | **数值包固定面：角色/怪物每包覆盖 StatId 全集（T129）** | 用户「将数值包内容作为通用固定项，这样就可以按照角色来调整数值」。① `complete_statpacks.py`：从 `StatId.cs` 解析 57 项固定面（排除 `None`/`Reserved*`），幂等 append 缺失行（Base 倍率 `*Mul`/`CritMultiplier` → 1.0，差量层一律 0——差量层补 1.0 会叠成 2×），并把 Base 层倍率 0 收敛修复为 1.0。② `validate_content_xlsx.py` 新增 `check_statpack_surface`：每包报一条缺项；原「倍率不得为 0」规则改为仅 Base 层生效。③ 迁移 303→798 行（+495、修复 17），既有行逐值不变；生成物 2 份同步、编辑器 `--selftest` 六项全绿；build/test/守卫见任务回报。详见 §4.3.2 |
 | 2026-11-06 | v9 | **标签分层：逻辑功能层 / 标识层** | **新增 §20 标签分层**：标签拆成两层 —— `Logic`（决定玩法行为，代码消费，加之前先想规则）与 `Identity`（不做判定，只做归属/吸引/主题匹配，随手加）。① **表**：`Tags` 表新增 `Tier` 列；标识层 6 轴（Loot / Attract / Faction / Theme / Aura / Craft）共 22 个标签，tag 40 → 62。② **道具互相吸引**：`Attract` 轴是**可叠加**轴，被吸物与吸引源各挂自己的类型，交集非空即被吸引 —— **代码不认识具体名字，C# 0 行改动**就能加一种新磁铁。③ **硬约束（机器保证）**：标识标签 `BitMask` 必须 -1（否则进配方字 = 偷偷影响玩法）、`Group` 必须 `None`（否则产出能力位），由校验器 `check_tag_tiers` + `ContentBinder` 双向把关；`TagGroup` 词表新增 `None` 成员。④ **运行期 API**：`TierOf / TagsOfTier / TierMask` + `TagFamilies.TierOf(axis)`。⑤ **踩坑**：`TagId` 只允许单段 `tag.<名>`，`tag.loot.ammo` 非法 → 统一扁平写法 —— `tag.loot_ammo`；`ObjectBitMatrix.Mask(row, tag)` 第二参是 **tag 下标**不是 word；62 个 tag 已跨两个 word，印证「轴索引不受 BitMask 32 位上限约束」。**测试 354 → 358 全绿**（TagFamilyTests 11 → 15 条），校验 3258 → 3540 项，守卫 error 0。| `data/excel/combat.xlsx`、`scripts/core/Content/TagFamily.cs`、`scripts/core/Content/ObjectBitMatrix.cs`、`scripts/data/Content/ContentBinder.cs`、`tools/data_pipeline/migrate_tag_tiers.py`、`tools/data_pipeline/gen_combat_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/README.md`、`tests/Content/Data/TagFamilyTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-06 | v8 | **标签轴（TagFamily）：以轴为范围索引内容** | **新增 §19 标签轴**：给所有内容挂上「轴」这一层索引坐标系 —— 物体是点、标签是坐标值、轴是坐标系。① **表**：`Tags` 表新增 `Family` 列（10 轴：Kind / WeaponKind / ProjectileKind / Element / Ability / Trigger / Rarity / Race / Role / Effect），tag 17 → 40。② **互斥性由轴决定**：`Ability` **刻意不互斥**（穿透+弹跳+分裂叠在一颗弹上，正是 ECS 组合的主战场）；`Race` 是**分层轴**（祖先 `tag.humanoid` ⊃ 具体 `tag.goblin`），于是「对人形增伤」能打到哥布林。③ **运行期**：`ContentRules` 新增 `FamilyOf / TagsOfFamily / FamilyMask / PackMask`，「命中某轴任一标签」= **一次按位与**，不认识任何具体 tag 名。④ **约束**：`Family` 只做索引、**不改变能力位**（能力位仍只看 `Group`），故标签重构不碰工厂判定；绑定器对认不出的轴名**当场报错**而非静默落 None。⑤ **修两个静默失效**：校验器按**列号**取 `BitMask`（插列后全部读成 -1 → 30 条错），改为按**字段名**取；生成器 `TAGS` 的 `BitMask` 曾全 -1，重跑覆盖 `combat.xlsx` 清零了 bit 0~15，已写回并给出回填脚本。**测试 219 → 354 全绿**（新增 11 条 `TagFamilyTests`），守卫 error 0。| `data/excel/combat.xlsx`、`scripts/core/Content/TagFamily.cs`、`scripts/core/Content/ObjectBitMatrix.cs`、`scripts/data/Content/ContentBinder.cs`、`tools/data_pipeline/gen_combat_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/fix_tag_bitmasks.py`、`tools/data_pipeline/migrate_tags_multiaxis.py`、`tests/Content/Data/TagFamilyTests.cs`、`docs/architecture/ARCHITECTURE.md` |
@@ -9059,3 +9061,36 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 `FireProjectileSkill` 创建的子弹把 `ContentSlot` 放进组件清单却**从未写值**，默认全 0 被 `ProjectileMotionSystem.TryContractOf` 当成合法槽位 0（`arrow_202`），于是每发技能子弹寿终都额外派生一枚 `bullet_201` 追踪箭。探针的地面 `bulletMaxY` 因此被抬到 3m，看起来像「地面弹道抬头」，实际是派生弹污染。
 
 修复：技能子弹显式写 `ObjectSlot = ContentSlot.NoSlot`、`ContractSlot = ContentSlot.NoSlot`、`ContractKind = Capability.None`（红线 15：默认值不能兼作合法取值）。`SkillBullet_ExplicitlyHasNoContentContract` 钉住三项哨兵值；`--aim-ray-probe` 的 `ground bulletMaxY` 从 3.01 回到 0.90。
+
+---
+
+## 60. 敌人受击无敌帧归零：快速武器不再「吞子弹」（2026-12-02，T137）
+
+### 60.1 现象与根因
+`pistol_101` 的 `FireInterval = 0.12s`；`ogre_brute` 的 Base 包 `HurtInvulnTime = 0.3s`。`HitDetectionSystem` 把无敌目标**整颗排除出候选集**，于是每 0.3s 只有 1 发能结算，其余子弹直接穿过 Boss——用户看到的「受击两次，还有一发穿过去」。
+
+这不是瞄准/几何问题，而是目标无敌帧与射速的比值问题；T94/T95 在训练假人上已经遇到同一形状（「10 发/秒只受一次伤害，其他子弹穿过去」），当时只把假人的无敌帧归零。
+
+### 60.2 决策（用户 2026-12-02 选择）
+- **敌人（Monster / Elite / Boss / 所有非玩家角色）`HurtInvulnTime = 0`**：快速武器每一发都结算。
+- **玩家保留 0.6s**：这是玩家的防御窗口；敌方子弹命中玩家时仍按无敌帧处理。
+- **同一颗子弹重复命中同一目标**仍由命中检测的 `CanStillHit`（子弹身份 + `LastHitTarget`）拦住，不依赖目标无敌帧。
+
+### 60.3 数据落点
+- `characters.xlsx/StatPacks`：`goblin_base` / `goblin_archer_base` / `ogre_base` / `slime_base` / `slime_bomb_base` → 0。
+- `combat.xlsx/StatPacks`：`goblin_shaman_base` / `slime_401_base` / `slime_402_base` / `slime_403_base` → 0。
+- `CharacterContentSet.BuildBuiltinV1` 镜像同步；`gen_characters_xlsx.py` / `gen_combat_xlsx.py` / `fill_core_roster.py` 同步，避免下次重新生成回退到旧值。
+- 校验：`validate_content_xlsx.py` 9806 项 exit 0；`gen_content_json.py --check`「2 个生成物与 xlsx 同步」。
+
+### 60.4 行为契约（测试钉住）
+- 敌人：同帧 3 发各结算一次（`EnemyWithoutIFrames_SameFrameMultipleHits_EachSettle`）。
+- 玩家：同帧 3 发只结算一次（`PlayerSameFrameMultipleHits_DeductHealthExactlyOnce`）。
+- 玩家：窗口内挡住、窗口结束后继续掉血（`PlayerInvulnerabilityWindow_LastsExactlyTheDataDuration_AndBlocksDamage`）。
+- 连射：pistol 10 发打 Boss 至少 9 发结算（`RapidPistol_EveryShotSettles_OnBoss`）；旧 0.3s 无敌帧下约 4 发。
+- 玩家与怪物仍走同一套 `IncomingDamageSystem → HitDetectionSystem → DamageResolutionSystem`；差异只在数值包。
+
+### 60.5 扩展点 / 边界
+- 未来某个 Boss 需要「阶段性无敌」：给它那一行 `HurtInvulnTime` 配正值即可（数据），但必须配可见反馈，否则又会像「吞子弹」。
+- 玩家的 0.6s 无敌帧会让敌方子弹在窗口内穿过玩家——这是防御机制，不是本次改动对象。
+- `HitDetectionSystem` 的「无敌目标不进候选集」语义没变；它现在只对玩家和显式配置了无敌帧的少数目标生效。
+- 敌人无敌帧归零会让快速武器对怪 DPS 明显上升；这是用户选择的取舍，后续平衡用怪物的 Hp / 抗性调，不回退成「吞子弹」。

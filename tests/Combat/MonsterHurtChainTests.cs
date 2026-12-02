@@ -29,6 +29,11 @@ namespace BiuBiuOrigin.Tests.Combat;
 /// 差异只在数值包那一行。
 /// </para>
 /// <para>
+/// <b>2026-12-02 的设计变更</b>：敌人的 <c>HurtInvulnTime</c> 归零（每发都要有反馈），
+/// 玩家保留受击无敌帧（0.6s，防御机制）。因此"无敌帧机制"本身只对玩家验证，
+/// 敌人侧验证的是"无窗口、同帧多发各结算一次"。
+/// </para>
+/// <para>
 /// <b>⚠ 取数源与生产现状的差异（读本文件的人必须先知道这一条）</b>：
 /// 本文件的台架经 <c>CharacterXlsxBinder</c> 读 <c>data/excel/characters.xlsx</c> <b>真表</b>取期望值，
 /// 而**生产运行期当前仍走 <c>CharacterContentSet.BuildBuiltinV1()</c>（手写副本）** ——
@@ -711,44 +716,74 @@ public sealed class MonsterHurtChainTests
 	private const float ogreRawDamage = 50f; // arch-ok: 用例的检验输入值，用来验证公式而非玩法平衡
 
 	/// <summary>
-	/// <b>同一帧内多颗子弹落到同一个目标，只扣一次血。</b>
+	/// <b>玩家：同一帧内多颗子弹落到同一个目标，只扣一次血。</b>
 	/// <para>
-	/// 这是"重复结算"最典型的形状：割草游戏里一帧几十条命中记录压在同一个怪身上，
-	/// 若结算系统每条都扣，一只 40 血的哥布林会被"同时到来的 3 发"扣 3 次 —— 而血量 clamp 到 0
-	/// 之后看起来只是"死了"，看不出它被多扣了。所以这里数的是**事件条数**，不是最终血量。
-	/// </para>
-	/// <para>
-	/// 期望：第一条生效后目标进入无敌帧（<c>HurtInvulnTime &gt; 0</c>），后续记录在结算侧被忽略。
+	/// 玩家保留数据里的受击无敌帧（0.6s），它是防御机制；同一帧的多条记录被无敌帧挡住，
+	/// 结算侧显式计入 <c>IgnoredLastFrame</c>。
 	/// </para>
 	/// </summary>
 	[TestMethod]
-	public void SameFrameMultipleHits_DeductHealthExactlyOnce()
+	public void PlayerSameFrameMultipleHits_DeductHealthExactlyOnce()
 	{
 		using var rig = new Rig();
-		Entity goblin = rig.SpawnActor("goblin_grunt", Vector3.Zero);
-		IReadOnlyStatView stats = rig.StatsOf(goblin);
+		Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
+		IReadOnlyStatView stats = rig.StatsOf(hero);
 
 		Assert.IsGreaterThan(0f, stats.Get(StatId.HurtInvulnTime),
-			"这条用例依赖「受击后进入无敌帧」—— 哥布林的 HurtInvulnTime 必须来自数据且为正");
+			"玩家的受击无敌帧仍是防御机制，必须来自数据且为正");
 
-		float hpBefore = rig.HpOf(goblin);
+		float hpBefore = rig.HpOf(hero);
 		rig.Events.Reset();
 
-		// 三发同时到来（同一帧、同一个目标）。
-		rig.InjectHit(goblin, hitDamage, Entity.None);
-		rig.InjectHit(goblin, hitDamage, Entity.None);
-		rig.InjectHit(goblin, hitDamage, Entity.None);
+		rig.InjectHit(hero, hitDamage, Entity.None);
+		rig.InjectHit(hero, hitDamage, Entity.None);
+		rig.InjectHit(hero, hitDamage, Entity.None);
 		Assert.AreEqual(3, rig.Hits.Count, "三发必须都进了命中缓冲（否则测的不是重复结算）");
 
 		rig.SettleOnly();
 
 		Assert.AreEqual(1, rig.Events.DamageEvents.Count,
-			"三发同一帧到达，只应结算一次 —— 多结算一次就说明无敌帧没有挡住后续命中");
+			"玩家受击无敌帧内，同帧三发只应结算一次");
 		Assert.AreEqual(1, rig.Damage.AppliedLastFrame, "AppliedLastFrame 应为 1");
 		Assert.AreEqual(2, rig.Damage.IgnoredLastFrame,
 			"另外两条必须被**显式**忽略并计数（静默丢弃会让表现层以为它们打中了）");
-		Assert.AreEqual(hpBefore - rig.Events.DamageEvents[0].Amount, rig.HpOf(goblin), Tolerance,
+		Assert.AreEqual(hpBefore - rig.Events.DamageEvents[0].Amount, rig.HpOf(hero), Tolerance,
 			"血量只应被扣一次");
+	}
+
+	/// <summary>
+	/// <b>敌人：没有受击无敌帧，同一帧的三发各结算一次。</b>
+	/// <para>
+	/// 2026-12-02 的设计变更：敌人的 <c>HurtInvulnTime</c> 归零，快速武器每一发都要有反馈；
+	/// 同一颗子弹重复命中同一目标仍由命中检测的 <c>CanStillHit</c> 拦住（那是子弹身份，不是目标无敌帧）。
+	/// </para>
+	/// </summary>
+	[TestMethod]
+	public void EnemyWithoutIFrames_SameFrameMultipleHits_EachSettle()
+	{
+		using var rig = new Rig();
+		Entity goblin = rig.SpawnActor("goblin_grunt", Vector3.Zero);
+		IReadOnlyStatView stats = rig.StatsOf(goblin);
+
+		Assert.AreEqual(0f, stats.Get(StatId.HurtInvulnTime), Tolerance,
+			"敌人受击无敌帧必须为 0（每发都要结算）");
+
+		float hpBefore = rig.HpOf(goblin);
+		rig.Events.Reset();
+
+		rig.InjectHit(goblin, hitDamage, Entity.None);
+		rig.InjectHit(goblin, hitDamage, Entity.None);
+		rig.InjectHit(goblin, hitDamage, Entity.None);
+		Assert.AreEqual(3, rig.Hits.Count, "三发必须都进了命中缓冲");
+
+		rig.SettleOnly();
+
+		Assert.AreEqual(3, rig.Events.DamageEvents.Count,
+			"敌人无无敌帧：同帧三发必须各结算一次（旧实现会吞掉后两发）");
+		Assert.AreEqual(3, rig.Damage.AppliedLastFrame, "AppliedLastFrame 应为 3");
+		Assert.AreEqual(0, rig.Damage.IgnoredLastFrame, "无无敌帧时不该有被忽略的命中");
+		Assert.AreEqual(hpBefore - 3f * rig.Events.DamageEvents[0].Amount, rig.HpOf(goblin), Tolerance,
+			"血量必须按三发各扣一次");
 	}
 
 	/// <summary>用例注入的单发伤害（固定的检验输入，不是玩法数值）。</summary>
@@ -771,20 +806,20 @@ public sealed class MonsterHurtChainTests
 	/// </list>
 	/// </summary>
 	[TestMethod]
-	public void InvulnerabilityWindow_LastsExactlyTheDataDuration_AndBlocksDamage()
+	public void PlayerInvulnerabilityWindow_LastsExactlyTheDataDuration_AndBlocksDamage()
 	{
 		using var rig = new Rig();
-		Entity goblin = rig.SpawnActor("goblin_grunt", Vector3.Zero);
-		IReadOnlyStatView stats = rig.StatsOf(goblin);
+		Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
+		IReadOnlyStatView stats = rig.StatsOf(hero);
 		float dataInvuln = stats.Get(StatId.HurtInvulnTime);
-		Assert.IsGreaterThan(0f, dataInvuln, "哥布林的 HurtInvulnTime 必须来自数据且为正");
+		Assert.IsGreaterThan(0f, dataInvuln, "玩家的 HurtInvulnTime 必须来自数据且为正");
 
 		// ① 第一次命中：无敌帧被拉满到数据值。
 		rig.Events.Reset();
-		rig.InjectHit(goblin, hitDamage, Entity.None);
+		rig.InjectHit(hero, hitDamage, Entity.None);
 		rig.SettleOnly();
 
-		IncomingDamage afterFirst = rig.IncomingOf(goblin);
+		IncomingDamage afterFirst = rig.IncomingOf(hero);
 		Assert.AreEqual(dataInvuln, afterFirst.InvulnerableDuration, Tolerance,
 			"无敌帧总时长必须等于数值包里的 HurtInvulnTime（系统里写死就红）");
 		Assert.IsGreaterThan(0f, afterFirst.InvulnerableRemaining, "刚受击时必须处于无敌帧内");
@@ -796,13 +831,13 @@ public sealed class MonsterHurtChainTests
 		//   （命中检测产出的）那几条记录就已经被判为"无敌帧内"而计进 Ignored 了 ——
 		//   所以生效一次时 Ignored 不一定是 1。绝对值随命中检测产几条记录而漂，
 		//   真正要钉的是"这一发被显式忽略了"，形状是**增量**。
-		float hpMid = rig.HpOf(goblin);
+		float hpMid = rig.HpOf(hero);
 		int eventsMid = rig.Events.DamageEvents.Count;
 		int ignoredBefore = rig.Damage.IgnoredLastFrame;
-		rig.InjectHit(goblin, hitDamage, Entity.None);
+		rig.InjectHit(hero, hitDamage, Entity.None);
 		rig.SettleOnly();
 
-		Assert.AreEqual(hpMid, rig.HpOf(goblin), Tolerance,
+		Assert.AreEqual(hpMid, rig.HpOf(hero), Tolerance,
 			"无敌帧内不该掉血");
 		Assert.AreEqual(eventsMid, rig.Events.DamageEvents.Count,
 			"无敌帧内不该产生伤害事件 —— 连\"打中了但不掉血\"的音效都不该出");
@@ -818,17 +853,17 @@ public sealed class MonsterHurtChainTests
 		{
 			rig.Incoming.Tick(Dt);
 		}
-		Assert.AreEqual(0f, rig.IncomingOf(goblin).InvulnerableRemaining,
+		Assert.AreEqual(0f, rig.IncomingOf(hero).InvulnerableRemaining,
 			$"等了 {framesToWait} 帧（{framesToWait * Dt:F3}s > HurtInvulnTime {dataInvuln}s）后无敌帧必须结束");
 
-		float hpBeforeSecond = rig.HpOf(goblin);
+		float hpBeforeSecond = rig.HpOf(hero);
 		int eventsBeforeSecond = rig.Events.DamageEvents.Count;
-		rig.InjectHit(goblin, hitDamage, Entity.None);
+		rig.InjectHit(hero, hitDamage, Entity.None);
 		rig.SettleOnly();
 
 		Assert.AreEqual(eventsBeforeSecond + 1, rig.Events.DamageEvents.Count,
 			"无敌帧结束后必须能再次被结算（否则就是\"被打一次后永远无敌\"）");
-		Assert.IsLessThan(hpBeforeSecond, rig.HpOf(goblin), "无敌帧结束后再挨打必须掉血");
+		Assert.IsLessThan(hpBeforeSecond, rig.HpOf(hero), "无敌帧结束后再挨打必须掉血");
 		// ↑ MSTest 口径：IsLessThan(upperBound, value) = value 必须 < upperBound（下界参数在前）。
 	}
 
@@ -1109,7 +1144,7 @@ public sealed class MonsterHurtChainTests
 	/// <b>同一套受击组件、同一条结算链，作用于玩家和怪物时行为完全相同。</b>
 	/// <para>
 	/// 做法：把同一份"注入命中 → 结算"喂给玩家和怪物，断言两者的<b>行为形状</b>一致
-	/// （都恰好扣一次、都进入无敌帧、血量都按各自护甲公式掉）。
+	/// （都恰好扣一次、各自按自己的 HurtInvulnTime 表现：玩家有窗口、怪物无窗口、血量都按各自护甲公式掉）。
 	/// 数值不同是应该的（各自的数值包不同），<b>流程不同才是缺陷</b>。
 	/// </para>
 	/// <para>
@@ -1146,17 +1181,31 @@ public sealed class MonsterHurtChainTests
 				label + "：扣血必须与伤害事件一致");
 
 			IncomingDamage incoming = rig.IncomingOf(actor);
-			Assert.AreEqual(stats.Get(StatId.HurtInvulnTime), incoming.InvulnerableDuration, Tolerance,
+			float dataInvuln = stats.Get(StatId.HurtInvulnTime);
+			Assert.AreEqual(dataInvuln, incoming.InvulnerableDuration, Tolerance,
 				label + "：无敌帧时长必须来自它自己的数值包");
-			Assert.IsGreaterThan(0f, incoming.InvulnerableRemaining,
-				label + "：受击后必须进入无敌帧");
 
-			// 窗口内再打：两边都必须被挡住。
-			float hpMid = rig.HpOf(actor);
-			rig.InjectHit(actor, hitDamage, Entity.None);
-			rig.SettleOnly();
-			Assert.AreEqual(hpMid, rig.HpOf(actor), Tolerance,
-				label + "：无敌帧内不该掉血（玩家与怪物同规则）");
+			if (dataInvuln > 0f)
+			{
+				Assert.IsGreaterThan(0f, incoming.InvulnerableRemaining,
+					label + "：有受击无敌帧时必须进入窗口");
+				float hpMid = rig.HpOf(actor);
+				rig.InjectHit(actor, hitDamage, Entity.None);
+				rig.SettleOnly();
+				Assert.AreEqual(hpMid, rig.HpOf(actor), Tolerance,
+					label + "：无敌帧内不该掉血");
+			}
+			else
+			{
+				Assert.AreEqual(0f, incoming.InvulnerableRemaining, Tolerance,
+					label + "：敌人无敌帧为 0 时不应进入窗口");
+				float hpMid = rig.HpOf(actor);
+				rig.Events.Reset();
+				rig.InjectHit(actor, hitDamage, Entity.None);
+				rig.SettleOnly();
+				Assert.IsLessThan(hpMid, rig.HpOf(actor),
+					label + "：无无敌帧时第二发必须继续掉血（否则就是吞子弹）");
+			}
 		}
 	}
 }

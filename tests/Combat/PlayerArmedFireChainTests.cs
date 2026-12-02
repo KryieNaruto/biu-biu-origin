@@ -184,6 +184,55 @@ public sealed class PlayerArmedFireChainTests
 			"枪口朝向偏移不得是零四元数（default 会把枪口旋转塌成零，表现是子弹朝错方向出生）");
 	}
 
+	/// <summary>
+	/// <b>快速武器连打 Boss：每一发都要真正结算。</b>
+	/// <para>
+	/// pistol_101 的 FireInterval 约 0.12s；Boss（ogre_brute）过去有 0.3s 受击无敌帧，
+	/// 每 3 发只结算 1 发，表现为「子弹穿过去」。2026-12-02 起敌人无敌帧归零：
+	/// 10 发至少 9 发必须落地；玩家自己的 0.6s 无敌帧仍保留。
+	/// </para>
+	/// </summary>
+	[TestMethod]
+	public void RapidPistol_EveryShotSettles_OnBoss()
+	{
+		using var rig = new Rig();
+		Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
+		Entity boss = rig.SpawnActor("ogre_brute", new Vector3(0f, 0f, 12f));
+
+		// 探针夹具：Boss 站桩、不还手、不被击退，测的是命中门控而不是 AI/击退。
+		if (rig.World.TryGet(boss, out ActorIdentity identity))
+		{
+			identity.Control = ControlScheme.Script;
+			rig.World.Set(boss, identity);
+		}
+		if (rig.World.TryGet(boss, out Velocity velocity))
+		{
+			velocity.Linear = Vector3.Zero;
+			rig.World.Set(boss, velocity);
+		}
+		Assert.IsTrue(rig.World.TryGet(boss, out IncomingDamage bossIncoming), "Boss 必须有受击状态");
+		bossIncoming.KnockbackResistance = 1f;
+		bossIncoming.InvulnerableRemaining = 0f;
+		rig.World.Set(boss, bossIncoming);
+		Assert.AreEqual(0f, bossIncoming.InvulnerableDuration, 1e-6f,
+			"敌人受击无敌帧必须为 0（每发都结算）");
+		Assert.IsGreaterThan(0f, rig.World.Get<IncomingDamage>(hero).InvulnerableDuration,
+			"玩家自己的受击无敌帧必须保留");
+
+		rig.Aim(hero, Vector3.UnitZ);
+		int hitsBefore = rig.Detection.TotalHits;
+		for (int shot = 0; shot < 10; shot++)
+		{
+			Assert.IsTrue(rig.PullTrigger(hero).Success, "第 " + (shot + 1) + " 发必须能开火");
+			rig.Run(10); // 10 帧 = 0.166s；旧 0.3s 无敌帧会吞掉中间的连发
+		}
+		rig.Run(60); // 让最后几发飞完
+
+		int hits = rig.Detection.TotalHits - hitsBefore;
+		Assert.IsGreaterThanOrEqualTo(9, hits,
+			"pistol 连打 Boss：10 发至少 9 发必须真正结算（旧无敌帧下大约只有 4 发）");
+	}
+
 	// ─────────────────────────────────────────────────────────────
 	// ④ 端到端：扳机 → 子弹 → 飞行 → 命中 → 掉血（数值全部来自数据行）
 	// ─────────────────────────────────────────────────────────────
