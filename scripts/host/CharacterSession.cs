@@ -695,6 +695,12 @@ public sealed class CharacterSession : IDisposable
 	/// <summary>累计回退到白模的次数（模型路径加载失败才会增长）。</summary>
 	public int ModelFallbackCount => _viewDirector?.FallbackCount ?? 0;
 
+	/// <summary>累计构建过真实模型的投射物视图数（探针用）。</summary>
+	public int ProjectileModelViewCount => _viewDirector?.ProjectileModelBuildCount ?? 0;
+
+	/// <summary>最近一次构建的投射物模型路径（探针用）。</summary>
+	public string? LastProjectileModelPath => _viewDirector?.LastProjectileModelPath;
+
 	private void Install(World world, SystemPipeline pipeline, WorldHostOptions worldOptions, bool enableCamera)
 	{
 		_pipeline = pipeline;
@@ -1900,7 +1906,11 @@ public sealed class CharacterSession : IDisposable
 		{
 			ProjectileContract? projectile = index.GetProjectile(slot);
 			if (projectile is null) continue;
-			int objectSlot = index.ObjectSlotOfHash(projectile.ObjectDefId);
+			// ★ ProjectileContract.ObjectDefId 在当前绑定器里给的是 **Objects 槽位号**（不是哈希；
+			//   与 EffectContract 的 ObjectDefId=哈希 口径不同，别照抄 effect 的写法）。
+			//   这里按 DefId（= Projectiles.ObjectId 字符串）解析，与 FireProjectileSkill
+			//   用 contract.Projectile 解析的是同一条链，避免依赖该字段的歧义语义。
+			int objectSlot = index.ObjectSlotOf(projectile.DefId);
 			if (objectSlot == ContentIndex.NoneSlot) continue;
 			int visualSlot = VisualSlotIds.ProjectileBase + objectSlot;
 			_viewDirector.Register(visualSlot, BuildCombatObjectViewStyle(visualSlot, objectSlot));
