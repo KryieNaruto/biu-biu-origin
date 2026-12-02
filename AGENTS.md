@@ -3,6 +3,7 @@
 > 本文件是**项目唯一的启动入口**。任何人（包括 AI agent）在动手写代码前必须先读完本文件。
 > 版本: v7 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-11-09（GDExtension Debug 产物 + Godot 扫描目录豁免） ｜ 状态: ECS 骨架已落地（内核 + 宿主 + 首批系统）；**角色抽象已落地**（数值包组合 + 五槽技能包 + 玩家怪物同源）；**基础物件抽象已落地**（武器/子弹/怪物同源 `ObjectArchetype` + 熔炉组合 + `combat.xlsx` + 零分配铸造工厂）；**第一个可玩人物已落地**（`test_hero` + 三个纯数据变体：WASD 移动 / 左键瞄准射击 / 真子弹 / HUD 全量数值）；仓库已入 git 并推送 GitHub；多会话并行工作流（规则8）已建立
 > 版本: v7 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-11-09（2D 自绘图随窗口缩放 + 窗口视口修复 + 数值包跨层校验） ｜ 状态: ECS 骨架已落地（内核 + 宿主 + 首批系统）；**角色抽象已落地**（数值包组合 + 五槽技能包 + 玩家怪物同源）；**基础物件抽象已落地**（武器/子弹/怪物同源 `ObjectArchetype` + 熔炉组合 + `combat.xlsx` + 零分配铸造工厂）；**第一个可玩人物已落地**（`test_hero` + 三个纯数据变体：WASD 移动 / 左键瞄准射击 / 真子弹 / HUD 全量数值）；仓库已入 git 并推送 GitHub；多会话并行工作流（规则8）已建立
+> 版本: v8 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-12-02（预设编辑器 T111–T117：`tools/preset_editor/` 本地网页，五页签 人物/场景/怪物/武器/子弹；xlsx 4 行表头反射 + 原子保存（校验失败逐字节还原）+ 场景 JSON 表单；T115 删除 combat 静态镜像，两侧统一读 `data/generated/`）｜ 状态: 编辑器可编辑全部预设参数
 
 ---
 
@@ -93,6 +94,7 @@
 | `tools/probes/**` | GDScript | 只读探针（截帧、相机、色板验证），不进游戏 | Lead | 2026-11-03 |
 | `tools/asset_viewer/**` | C++ | 旧版素材查看器，独立桌面程序，不链接 Godot | Lead | 2026-11-06 |
 | `tools/asset_viewer2/**` | C++ | **3D 素材查看器**（Vulkan + ImGui），独立桌面程序，有自己的 `main()` 与 Vulkan 设备，与引擎零交互；放进 `native/` 会污染 GDExtension 构建（见 ARCHITECTURE §24.1） | Lead | 2026-11-06 |
+| `tools/preset_editor/**` | Python / HTML / JS | 本地网页预设编辑器，不参与运行时；只读写 `data/excel/*.xlsx` 与 `config/*.json`，并调用 `tools/data_pipeline` 校验/生成 | Lead | 2026-12-02 |
 
 > 新增放行：改 JSON + 在本表加一行 + 在对应 rules 文档说明，三处缺一不可。
 
@@ -138,6 +140,7 @@ biu-biu-origin/
 │   ├─ session.ps1           ★多会话工作空间管理（规则8：start/commit/finish/stop）
 │   ├─ publish_and_build.sh  ★一键交付（push main → Windows 检出拉取 → Windows 侧编译）
 │   ├─ fix_godot_scan_dirs.ps1 ★补齐构建目录的 .gdignore（防 Godot 误导入 .obj）
+│   ├─ preset_editor/        ★预设编辑器（本地网页；人物/场景/怪物/武器/子弹）
 │   └─ probes/               只读探针
 ├─ tests/                     C# 测试工程（引用主工程，dotnet test / dotnet run 一键跑）
 └─ docs/
@@ -233,6 +236,8 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj   # 测试全绿才允许合并（�
 | [docs/tasks/BOARD.md](docs/tasks/BOARD.md) | 任务看板（唯一任务真源） |
 | [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) | ★架构大纲（每任务必更，唯一入口） |
 | [docs/architecture/ECS.md](docs/architecture/ECS.md) | ★ECS 数据导向实现的全部形状（七条判定 / 组件规范 / 内核 API / 一帧顺序 / 引擎边界 / 性能路线） |
+| [docs/architecture/PRESET_EDITOR.md](docs/architecture/PRESET_EDITOR.md) | ★预设编辑器设计与用法（五页签、原子保存、数据生效链路） |
+| [tools/preset_editor/README.md](tools/preset_editor/README.md) | 预设编辑器启动/自检/API 说明 |
 | [docs/prompts/task-prompt-template.md](docs/prompts/task-prompt-template.md) | 任务提示词模板 |
 | [config/architecture-rules.json](config/architecture-rules.json) | 架构守卫配置（放行白名单） |
 | [native/README.md](native/README.md) | GDExtension 构建复现（godot-cpp hash、vcvars64、接口头生成） |
@@ -243,6 +248,7 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj   # 测试全绿才允许合并（�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-02 | v8 | **预设编辑器（T111–T117）** | 新增 `tools/preset_editor/`：纯 Python（openpyxl）+ 本地网页，五页签覆盖 `characters.xlsx` 10 Sheet 与 `combat.xlsx` 8 Sheet 的**全部行/列**（4 行表头反射，不手写字段清单），并编辑 `config/dungeon_generation.json` 与 `config/tile_catalog.json`。保存为原子操作：备份→写→`validate_content_xlsx.py`→`gen_content_json.py`，失败逐字节还原。T115 删除 combat 的 C# 静态镜像，人物/怪物/武器/子弹修改统一经生成物进入运行期；T114 把地牢随机/固定参数数据化。发布脚本新增「校验→生成→推送→Windows 拉取→同步生成物→编译」。详见 `docs/architecture/PRESET_EDITOR.md` 与 ARCHITECTURE §58 | `tools/preset_editor/**`、`config/dungeon_generation.json`、`scripts/spawn/rooms/DungeonGenerationRules.cs`、`scripts/data/Content/CombatContentTable.cs`、`tools/publish_and_build.sh`、`docs/architecture/ARCHITECTURE.md`、`docs/architecture/PRESET_EDITOR.md` |
 | 2026-11-03 | v1 | 立规矩 | 建立 7 条开发规约、架构守卫、环境探测、架构大纲、提示词模板；工程为 Godot 4.7.2-mono 空壳 |
 | 2026-11-03 | v1 | ECS 架构立骨架（Lead 定稿） | 运行时架构定为**数据导向 ECS**：新增 `docs/architecture/ECS.md` 为唯一 ECS 形状真源（七条判定 J1~J7、archetype 列式 + unmanaged 组件、SystemBase 系统族、帧末命令提交、`Game.Host` 作为唯一引擎边界）；目录契约新增 `scripts/core/ecs/`、`scripts/host/`、`tests/`、`nuget.config`；§6 技术栈**事实订正**：godot-cpp 无 4.7 分支 → master + 锁 hash + `-DGODOTCPP_API_VERSION=4.7`，cl.exe 需 vcvars64；新增 ECS 开工前置（§1） | `AGENTS.md`、`docs/architecture/ECS.md`、`docs/architecture/ARCHITECTURE.md`、`BiuBiuOrigin.csproj`、`nuget.config` |
 | 2026-11-03 | v2 | ECS 骨架落地验收 | **ECS 内核 + 宿主 + 首批系统全部落地并通过验收**：`scripts/core/ecs/`（14 文件内核）、`scripts/host/`（七阶段管线/视图池/事件队列/桥接）、`scripts/actor`+`scripts/spawn`（3 系统）、`tests/`（63 用例全绿）、`tools/check_all.ps1` 一键校验；修复 4 个真实内核缺陷（原型签名碰撞、命令值错位、预留实体误判、csproj glob 吞产物）。`ARCHITECTURE.md` §0/§1.1/§2.3/§3.2.0/§6.1.1/§10/§13 就地更新 | `AGENTS.md`、`docs/architecture/ARCHITECTURE.md`、`scripts/**`、`tests/**`、`tools/check_all.ps1`、`BiuBiuOrigin.csproj` |
