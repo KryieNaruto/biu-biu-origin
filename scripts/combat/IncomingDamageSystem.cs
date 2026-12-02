@@ -121,6 +121,13 @@ public sealed class IncomingDamageSystem : SystemBase
 	/// 迎面冲来的怪被抵消/打退、背身逃跑的怪被推得更远，而不是把当前速度清零后重设。
 	/// </para>
 	/// <para>
+	/// <b>推离方向</b>：优先用<b>子弹的发射方向</b>（<see cref="Game.Combat.ProjectileMotion.LaunchDirection"/>，
+	/// 枪口 → 目标）。只有来源不是弹道（近战/脚本，没有 <c>ProjectileMotion</c>）或发射方向为零
+	/// （未初始化）时才退回「目标 − 攻击者位置差」。<b>不再用子弹下一帧的坐标</b>：单帧位移（25 m/s × 1/60 ≈ 0.42m）与命中半径
+	/// （约 0.4m）同量级，下一帧子弹常已越过目标中心，位置差方向会翻转 —— 表现就是「越打离我越近」。
+	/// 俯视角下再压平 Y，击退只走水平面。
+	/// </para>
+	/// <para>
 	/// <b>为什么从"攻击者"读强度而不是在受击系统里存一份</b>：击退力度是**武器数据**
 	/// （<c>Weapons.Knockback</c>，搬迁前 0 消费者的死列）。攻击者身上才有它 —— 受击方只是承受者。
 	/// </para>
@@ -148,13 +155,35 @@ public sealed class IncomingDamageSystem : SystemBase
 		// 这一发只消费一次：即便下面因为没速度组件/免疫没推，也不再反复计算。
 		incoming.KnockbackConsumedStep = incoming.LastHitStep;
 
-		if (!World.TryGet(owner, out Velocity velocity) || !World.TryGet(owner, out Transform3 transform)
-			|| !World.TryGet(incoming.LastAttacker, out Transform3 attackerTransform))
+		if (!World.TryGet(owner, out Velocity velocity))
 		{
 			return;
 		}
 
-		System.Numerics.Vector3 push = transform.Position - attackerTransform.Position;
+		// 推离方向优先用**子弹的发射方向**（枪口 → 目标），而不是「目标 − 子弹当前坐标」。
+		// 后者在单帧位移（25 m/s × 1/60 ≈ 0.42m）与命中半径（约 0.4m）同量级时，
+		// 下一帧子弹常已越过目标中心，方向会翻转（人验「越打离我越近」）。
+		System.Numerics.Vector3 push = default;
+		bool resolved = false;
+		if (World.TryGet(incoming.LastAttacker, out ProjectileMotion motion))
+		{
+			push = motion.LaunchDirection;
+			push.Y = 0f; // 俯视角：击退只走水平面，不把人往天上/地里推。
+			// 发射方向为零（未初始化）时退回位置差，别把这次击退整个丢掉。
+			resolved = push.LengthSquared() > 0f;
+		}
+		if (!resolved)
+		{
+			if (!World.TryGet(owner, out Transform3 transform)
+				|| !World.TryGet(incoming.LastAttacker, out Transform3 attackerTransform))
+			{
+				return;
+			}
+			// 非弹道来源（近战/脚本）没有发射方向，退回位置差。
+			push = transform.Position - attackerTransform.Position;
+			push.Y = 0f; // 俯视角：击退只走水平面，不把人往天上/地里推。
+		}
+
 		float lengthSquared = push.LengthSquared();
 		if (lengthSquared <= 0f)
 		{

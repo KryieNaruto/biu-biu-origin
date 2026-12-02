@@ -979,6 +979,36 @@ public sealed class MonsterHurtChainTests
 	}
 
 	/// <summary>
+	/// <b>子弹已经越过目标时，击退方向仍然是「远离射手」，不能翻成「拉向射手」。</b>
+	/// <para>
+	/// 复现：攻击者（模拟子弹）被放在目标 +Z 侧（= 已经飞过目标），若按「目标 − 子弹当前位置」
+	/// 会得到 −Z；正确结果必须由 <c>ProjectileMotion.LaunchDirection = +Z</c> 决定，目标被推向 +Z。
+	/// </para>
+	/// </summary>
+	[TestMethod]
+	public void Knockback_PushesAlongLaunchDirection_EvenIfProjectileOvershoots()
+	{
+		using var rig = new Rig();
+		Entity goblin = rig.SpawnActor("goblin_grunt", Vector3.Zero);
+		// 攻击者站在目标的 +Z 侧（模拟子弹越过目标后的位置）。
+		Entity bullet = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, new Vector3(0f, 0f, 2f));
+		rig.World.Set(bullet, new ProjectileMotion
+		{
+			BaseSpeed = 25f,
+			LaunchDirection = new Vector3(0f, 0f, 1f),
+			LastHitTarget = Entity.None,
+		});
+		rig.World.Commands.Flush();
+
+		rig.Knockback(goblin, bullet, knockbackOfWeapon);
+
+		Assert.IsTrue(rig.World.TryGet(goblin, out Velocity after), "目标必须有 Velocity 组件");
+		Assert.IsGreaterThan(0f, after.Linear.Z,
+			"子弹已越过目标时，击退方向仍必须沿发射方向 +Z（否则会出现「越打越近」）");
+		Assert.AreEqual(0f, after.Linear.X, Tolerance, "横向分量应为 0");
+	}
+
+	/// <summary>
 	/// <b>同一发命中（同一个 LastHitStep）只推一次。</b>
 	/// <para>
 	/// 穿透弹在目标体内继续飞行时会持续命中同一发；系统靠 <c>KnockbackConsumedStep == LastHitStep</c>
