@@ -1156,8 +1156,9 @@ public sealed class CharacterContentSet
 	/// </summary>
 	private void BuildHeroV1()
 	{
-		// ── 4 个变体的 Base 数值包（五层里的 Base 层 = 绝对值）+ 1 个共用成长包 ──
-		RegisterPack("test_hero_base", StatLayer.Base, new (StatId, float)[]
+		// ── 各变体的 Base 数值包（五层里的 Base 层 = 绝对值）+ 成长包 ──
+		//     test_hero / first_hero 数值同构但**各自一套包名**，不许互为别名（T150）。
+		var heroBase = new (StatId, float)[]
 		{
 			(StatId.Hp, 120f), (StatId.HpMax, 120f),
 			(StatId.Mana, 80f), (StatId.ManaMax, 80f), (StatId.ManaRegenPerSec, 4f),
@@ -1170,11 +1171,16 @@ public sealed class CharacterContentSet
 			// T37 抗性 + 尸体延迟
 			(StatId.ResistKinetic, 0.10f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.10f),
 			(StatId.CorpseDelay, 1.5f),
-		});
-		RegisterPack("test_hero_growth", StatLayer.Growth, new (StatId, float)[]
+		};
+		RegisterPack("test_hero_base", StatLayer.Base, heroBase);
+		// T150：初代勇者必须有自己的包（不许用别名蹭 test_hero）；逐项克隆同一条数组。
+		RegisterPack("first_hero_base", StatLayer.Base, heroBase);
+		var heroGrowth = new (StatId, float)[]
 		{
 			(StatId.HpMax, 10f), (StatId.Strength, 1f),
-		});
+		};
+		RegisterPack("test_hero_growth", StatLayer.Growth, heroGrowth);
+		RegisterPack("first_hero_growth", StatLayer.Growth, heroGrowth);
 		RegisterPack("test_hero_tank_base", StatLayer.Base, new (StatId, float)[]
 		{
 			(StatId.Hp, 220f), (StatId.HpMax, 220f),
@@ -1286,6 +1292,7 @@ public sealed class CharacterContentSet
 		// 技能 id 号段（与 Excel SkillLoads 表一致，全项目唯一）：
 		//   1001 通用冲刺 / 1101 标准射击 / 1102 哥布林近战 / 1103 弓箭 / 1104 重砸 / 1105 法弹 /
 		//   1106 重型射击 / 1107 快速射击 / 1108 幸运连射 / 1201 切武器 / 130x 角色独有 / 1401 交互。
+		//   T150：初代勇者用各段空闲号 1002/1112/1202/1309/1402（段号 = 槽位-1）。
 		//
 		// 左键冷却 = 武器行的 ShotCooldown（单一真源），所以这里不重复填 0.15/0.42/0.08/0.18；
 		// 冲刺/独有技的 Cooldown 与 ManaCost 是技能包自己的属性，才在这里给数。
@@ -1302,6 +1309,21 @@ public sealed class CharacterContentSet
 		RegisterHeroKit("test_hero_agile_kit", 1107, smg, 1001, 1.2f, 8f, 1306, 10f, 30f);
 		RegisterHeroKit("test_hero_lucky_kit", 1108, ricochet, 1001, 1.2f, 8f, 1307, 14f, 25f);
 		RegisterHeroKit("test_hero_elemental_kit", 1109, orbElemental, 1001, 1.2f, 8f, 1308, 12f, 30f);
+		// T150：初代勇者的技能包 —— 与 test_hero_kit 同构，左键换 ak47（普通子弹外观不变）。
+		// 5 个槽位用各段空闲号（契约：SkillId = 1000 + 段号*100 + 序号，段号 = 槽位-1）。
+		CharacterWeaponSpec ak47 = Assemblies.FindWeapon("ak47")
+			?? throw new InvalidOperationException(
+				"BuildBuiltinV1：找不到 ak47 武器行（BuildMonsterArsenal 未登记）。");
+		RegisterHeroKit("first_hero_kit", 1112, ak47, 1002, 1.2f, 8f, 1309, 12f, 25f,
+			weaponSwapSkillId: 1202, interactSkillId: 1402);
+		// RegisterHeroKit 按 weapon.Id 合成 proj_ak47；真表克隆的是 proj_pistol_basic，这里改回。
+		// 包级行与全局行都要改，否则 SkillRows 里仍是 proj_ak47。
+		var firstHeroPrimary = new CharacterSkillSpec(
+			1112, CharacterSkillSpec.KindFireProjectile,
+			ak47.Id, "proj_pistol_basic", ak47.ShotCooldown, 0f,
+			CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
+		RegisterGlobalSkillRow(firstHeroPrimary);
+		RegisterSkillRow("first_hero_kit", firstHeroPrimary);
 
 		// ── 外观包 ──
 		Assemblies.RegisterVisualPack(new CharacterVisualPack("hero_default", string.Empty, 1.00f, 1, 0, "#4FA3D9", string.Empty));
@@ -1333,8 +1355,8 @@ public sealed class CharacterContentSet
 		Assemblies.RegisterInputPack(kbmAlt);
 		Assemblies.SetDefaults(camStandard, kbmStandard);
 
-		// ── 4 个变体行（= Excel Characters 表 4 行 + VariantAssembly 表 4 行）──
-		// 每个变体各自一行；差异全部在这 4 行里的数据，系统代码 0 行。
+		// ── 变体行（= Excel Characters 表行 + VariantAssembly 表行；first_hero 在循环后单独登记）──
+		// 每个变体各自一行；差异全部在数据行里，系统代码 0 行。
 		// 登记走 RegisterHeroVariant：一行数据同时喂 ActorDefinition 与 CharacterVariantSpec。
 		var rows = new[]
 		{
@@ -1367,6 +1389,29 @@ public sealed class CharacterContentSet
 		{
 			RegisterHeroVariant(hero, rows[i]);
 		}
+
+		// ── T150：初代勇者 first_hero（Characters / VariantAssembly 各一行，数据克隆 test_hero）──
+		// xlsx 的 DisplayKey 是 char.first_hero，而 RegisterHeroVariant 会合成 actor.<id>，
+		// 所以这里不走 HeroRow，改为分别登记定义与变体。Affixes / StartingEquipment 两列
+		// 在运行期镜像类型上还没有字段（T151 接入），本任务只保证 parity 用例比较的列一致。
+		Definitions.Register(new ActorDefinition("first_hero", "char.first_hero",
+			ActorKind.Player, TeamId.Player, ControlScheme.PlayerInput,
+			new StatPackageIds("first_hero_base", growth: "first_hero_growth"), "first_hero_kit",
+			0.45f, 1.8f, 1));
+		Assemblies.RegisterVariant(hero.Id, new CharacterVariantSpec(
+			id: "first_hero",
+			displayName: "初代勇者",
+			variantTag: "变体 · 标准",
+			definitionId: "first_hero",
+			basePackageId: "first_hero_base",
+			growthPackageId: "first_hero_growth",
+			equipmentPackageId: string.Empty,
+			loadoutId: "first_hero_kit",
+			weaponRowId: ak47.Id,
+			visualPackId: "hero_default",
+			cameraPackId: camStandard.Id,
+			inputPackId: kbmStandard.Id,
+			modules: CharacterModuleSet.Empty));
 
 		// ★ 2026-11-12 player_kit 重新绑定：真表 characters.xlsx/SkillLoads 里
 		//   `player_kit.PrimaryAttack.WeaponId = pistol_basic`，冷却 0.15。
@@ -1510,7 +1555,8 @@ public sealed class CharacterContentSet
 		int attackSkillId,
 		CharacterWeaponSpec weapon,
 		int dashSkillId, float dashCooldown, float dashMana,
-		int signatureSkillId, float signatureCooldown, float signatureMana)
+		int signatureSkillId, float signatureCooldown, float signatureMana,
+		int weaponSwapSkillId = 1201, int interactSkillId = 1401)
 	{
 		// 子弹外观 id：与武器 id 分开（值故意不同），避免"武器 id 兼作抛射物 id"的语义混淆。
 		string projectileId = string.Concat("proj_", weapon.Id);
@@ -1527,12 +1573,12 @@ public sealed class CharacterContentSet
 				weapon.Id, projectileId,
 				weapon.ShotCooldown, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
 			// Q = 切武器（weapon_swap）。冷却/消耗仍是数据行属性，施放只登记切换请求。
-			new CharacterSkillSpec(1201, CharacterSkillSpec.KindWeaponSwap, string.Empty, "skill_1201",
+			new CharacterSkillSpec(weaponSwapSkillId, CharacterSkillSpec.KindWeaponSwap, string.Empty, string.Concat("skill_", weaponSwapSkillId.ToString()),
 				1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
 			new CharacterSkillSpec(signatureSkillId, CharacterSkillSpec.KindData,
 				string.Empty, string.Concat("skill_", signatureSkillId.ToString()),
 				signatureCooldown, signatureMana, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
-			new CharacterSkillSpec(1401, CharacterSkillSpec.KindData, string.Empty, "skill_1401",
+			new CharacterSkillSpec(interactSkillId, CharacterSkillSpec.KindData, string.Empty, string.Concat("skill_", interactSkillId.ToString()),
 				1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
 		};
 
@@ -1700,8 +1746,15 @@ public sealed class CharacterContentSet
 			damage: 14f, bulletSpeed: 18f, rangeMeters: 20f, spreadDegrees: 2f,
 			criticalChance: 0.05f, criticalMultiplier: 1.75f, projectileRadius: 0.12f,
 			shotCooldown: 0.16f, pelletsPerShot: 1, combatWeaponId: "orb_501");
+		// T150：初代勇者的出生装备。数值**克隆 pistol_legacy**（占位），combat 契约用 rifle_202。
+		// 行本身由 migrate_variant_progression.py 追加到 characters.xlsx/Weapons，parity 用例逐字段钉住。
+		var ak47 = new CharacterWeaponSpec("ak47", 100103, // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
+			damage: 18f, bulletSpeed: 22f, rangeMeters: 24f, spreadDegrees: 1.5f,
+			criticalChance: 0.05f, criticalMultiplier: 1.75f, projectileRadius: 0.10f,
+			shotCooldown: 0.12f, pelletsPerShot: 1, combatWeaponId: "rifle_202");
 		Assemblies.RegisterWeapon(legacyPistol);
 		Assemblies.RegisterWeapon(chosenOrb);
+		Assemblies.RegisterWeapon(ak47);
 
 		// ── 技能包：怪物同样"左键 = 开火" ──
 		// skill id 复用既有号段（1102 近战 / 1103 弓射 / 1104 重砸 / 1105 法弹），

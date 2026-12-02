@@ -189,8 +189,8 @@ namespace BiuBiuOrigin.Tests.Content
 
 			Assert.IsTrue(Table.TryGetEquipment("equip_ak47", out EquipmentContent equipment),
 				"Equipments 缺少示例装备 equip_ak47。");
-			Assert.AreEqual("rifle_202", equipment.WeaponId,
-				"combat.xlsx 尚无 ak47；示例装备必须指向真实存在的武器行 rifle_202。");
+			Assert.AreEqual("ak47", equipment.WeaponId,
+				"武器真源在 characters.xlsx/Weapons；ak47 行由 migrate_variant_progression.py 补入。");
 			CollectionAssert.AreEqual(new[] { "affix_belief" }, new List<string>(equipment.AffixIds));
 		}
 

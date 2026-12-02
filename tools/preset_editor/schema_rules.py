@@ -30,6 +30,10 @@ FOREIGN_KEYS = {
     ("characters", "VariantAssembly", "VisualPack"): [("characters", "VisualPacks", "Id")],
     ("characters", "VariantAssembly", "CameraPack"): [("characters", "CameraPacks", "Id")],
     ("characters", "VariantAssembly", "InputPack"): [("characters", "InputPacks", "Id")],
+    # T150：局外人物两列。Affixes 是多值列表（同时登记在 LIST_REFS），
+    # StartingEquipment 是单值外键。
+    ("characters", "VariantAssembly", "Affixes"): [("progression", "Affixes", "AffixId")],
+    ("characters", "VariantAssembly", "StartingEquipment"): [("progression", "Equipments", "Id")],
     ("characters", "Weapons", "CombatWeaponId"): [("combat", "Weapons", "Id")],
     ("characters", "SkillLoads", "WeaponId"): [("characters", "Weapons", "Id")],
     ("characters", "SkillLoads", "ProjectileId"): [("combat", "Projectiles", "Id")],
@@ -51,7 +55,8 @@ FOREIGN_KEYS = {
     ("combat", "Projectiles", "OnExpireActor"): [("combat", "Objects", "Id")],
     ("combat", "Effects", "ObjectId"): [("combat", "Objects", "Id")],
     # ── progression（T144 生成；缺失时列富集自动回退空候选） ──────────
-    ("progression", "Equipments", "WeaponId"): [("combat", "Weapons", "Id")],
+    # ★ T150：武器真源改向 characters.xlsx/Weapons（combat.xlsx 只承载战斗契约）。
+    ("progression", "Equipments", "WeaponId"): [("characters", "Weapons", "Id")],
     ("progression", "Relics", "Affixes"): [("progression", "Affixes", "AffixId")],
     ("progression", "LevelUps", "Affixes"): [("progression", "Affixes", "AffixId")],
     ("progression", "Equipments", "Affixes"): [("progression", "Affixes", "AffixId")],
@@ -60,6 +65,7 @@ FOREIGN_KEYS = {
 #: 英文逗号分隔的多值列（不做单值下拉）。
 #: 同时在 FOREIGN_KEYS 登记目标的列，候选值取自目标列（如 Affixes → AffixId）。
 LIST_REFS = {
+    ("characters", "VariantAssembly", "Affixes"),
     ("combat", "Objects", "Tags"),
     ("combat", "Objects", "StatPacks"),
     ("progression", "Relics", "Affixes"),

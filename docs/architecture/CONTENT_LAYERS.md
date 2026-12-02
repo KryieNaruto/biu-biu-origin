@@ -54,7 +54,7 @@
 
 1. **一个词条 = 一个属性**。一个效果要加多个属性，就写多条词条，由系统组合。
 2. **`Value` 永远是增量**，不是覆盖值。`DamageMul` 的基底是 1.0，`MoveSpeed` 的基底来自 Base 层绝对值。
-3. **词条不带触发条件、事件、冷却、持续时间**。这些不是词条；本轮不做（见 §9）。
+3. **词条只有一张表**：本层当前实现 `ActionKind=ModifyStat` + `Trigger=Passive`（被动属性增量），即现有的 `AffixId/DisplayKey/StatId/Value/Note` 五列。事件动作（`SpawnActor/SpawnProjectile/Heal/Knockback`，`OnHit/OnExpire`）是**同一张 `Affixes` 表**的另一类 `ActionKind`，由 `AffixLinks` 挂到宿主；**禁止另建第二张词条表**（用户 2026-12-02 裁定）。扩展列追加在这张表上，已有五列保持不变。
 4. `AffixId` 与 `StatId` 分离：同一属性可以有许多词条（`belief` +0.2、`belief_ii` +0.5），它们叠加。
 
 **示例**
@@ -214,7 +214,7 @@ Final[stat] = Base[stat] + Σ(所有激活词条的 Value)
 
 ## 9. 明确不做（本轮）
 
-- 词条的**事件 / 条件 / 触发 / 冷却 / 持续时间**（原 T130 方向）。词条只做被动数值增量；主动效果仍走技能。
+- **事件动作类词条**（`SpawnActor/SpawnProjectile/Heal/Knockback`，`OnHit/OnExpire`）的运行时实现。它们属于同一张 `Affixes` 表的另一类 `ActionKind`，由 T130 迁移进 `AffixTriggerSystem`；本轮四系统只消费 `ModifyStat` 子集，**不新建第二套词条定义**。Relics/LevelUps/Equipments 只允许引用 `ModifyStat`。
 - 遗物/升级的**抽取 UI、掉落、背包、存档**。本轮只到「数据 + 运行时折叠 + 探针/单测」。
 - **多装备槽**。先只有 `StartingEquipment` 一个武器槽。
 - 人物/怪物与 `VariantAssembly` 的合表。留到 T148 一并评估。
