@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.Json.Nodes;
 using Game.Spawn.Rooms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -86,10 +87,10 @@ public sealed class DungeonGenerationPresetTests
 	public void For_UsesRulesRange()
 	{
 		string original = ReadShippedJson();
-		string replaced = original.Replace(
-			"\"RoomCountTarget\": { \"min\": 6, \"max\": 11 }",
-			"\"RoomCountTarget\": { \"min\": 6, \"max\": 7 }");
-		Assert.AreNotEqual(original, replaced, "替换必须命中 shipped JSON 的原文，否则本用例其实没改规则");
+		JsonObject root = JsonNode.Parse(original)!.AsObject();
+		root["rolls"]!["RoomCountTarget"]!["max"] = 7;
+		string replaced = root.ToJsonString();
+		Assert.AreNotEqual(original, replaced, "修改必须生效");
 
 		DungeonGenerationRules narrow = DungeonGenerationRules.Parse(replaced);
 		DungeonGenerationPlan plan = DungeonGenerationPreset.For(123, SceneSize, FusePercent, narrow);
@@ -102,8 +103,11 @@ public sealed class DungeonGenerationPresetTests
 	[TestMethod]
 	public void Rules_MissingField_Throws()
 	{
-		string broken = ReadShippedJson().Replace("\"CellSizeMeters\": 2.0,", "");
-		Assert.AreNotEqual(ReadShippedJson(), broken, "替换必须命中 shipped JSON 的原文，否则本用例其实没删字段");
+		string original = ReadShippedJson();
+		JsonObject root = JsonNode.Parse(original)!.AsObject();
+		root["fixed"]!.AsObject().Remove("CellSizeMeters");
+		string broken = root.ToJsonString();
+		Assert.AreNotEqual(original, broken, "删除必须生效");
 
 		FormatException ex = Assert.ThrowsExactly<FormatException>(
 			() => DungeonGenerationRules.Parse(broken));
