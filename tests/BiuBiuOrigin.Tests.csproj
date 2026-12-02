@@ -111,6 +111,14 @@
     <TileSourceGlob>..\scripts\spawn\rooms\**\*.cs</TileSourceGlob>
 
     <!--
+      ★ 2026-12-02 T124 群潮生成：刷怪器与生成系统都是纯逻辑（只依赖 Game.Core.Horde /
+      Game.Actor / Game.Core.Ecs，零 Godot）。编进来才能在裸进程里钉住「预算积分 ≤ 存活上限」
+      「同种子同序列」「屏外 / 同房间」这些规则。若其中出现 `using Godot`，本工程立刻编译失败
+      —— 与上面几组是同一道硬守卫。
+    -->
+    <HordeSourceGlob>..\scripts\spawn\Horde\**\*.cs</HordeSourceGlob>
+
+    <!--
       ★ 2026-11-12 t13（data/generated 生成链）：生成物加载器。
       为什么必须编进本工程：加载器是「运行期唯一内容入口」，而它要能在**没有 Godot** 的进程里被证明
       ——「缺文件 / 版本不符必须报错而不是静默用空数据」这条红线 15 的验收，只能在裸测试进程里做。
@@ -158,6 +166,7 @@
     -->
     <Compile Include="$(CompositionSourceGlob)" Link="Game.Host.Composition\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="$(TileSourceGlob)" Link="Game.Spawn.Rooms\%(Filename)%(Extension)" />
+    <Compile Include="$(HordeSourceGlob)" Link="Game.Spawn.Horde\%(RecursiveDir)%(Filename)%(Extension)" />
 
     <!--
       ★ T48 命中载荷任务：表现订阅者是 Effects 三列（EffectSlot / HitStopMs / ShakeIntensity）的
