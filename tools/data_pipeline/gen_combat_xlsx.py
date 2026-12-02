@@ -1,4 +1,4 @@
-"""生成 data/excel/combat.xlsx —— 战斗内容的「一张表装全部配方」数据真源（v1）。
+﻿"""生成 data/excel/combat.xlsx —— 战斗内容的「一张表装全部配方」数据真源（v1）。
 
 为什么用脚本生成 Excel 而不是让策划手动建：表头 4 行（字段名/类型/中文名/备注）+ 第 5 行
 `#data` 起始标记是本项目的硬约定（docs/rules/04-data-driven.md §5.2），手搓容易漏；脚本生成保证
@@ -166,6 +166,26 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("Layer", "enum:StatLayer", "层", "Base/Growth/Equipment/Buff/Temporary；Base 是绝对值，其余是差量"),
         ("StatId", "enum:StatId", "属性id", "必须存在于 StatId 枚举；号段规则见 docs/rules/05"),
         ("Value", "float", "值", "倍率型(以 Mul 结尾)默认 1.0"),
+    ],
+    "Affixes": [
+        ("AffixId", "string", "词条id", "小写下划线，主键；AffixLinks.AffixId 指向它"),
+        ("DisplayKey", "string", "显示名key", "本地化 key，可空"),
+        ("Trigger", "enum:AffixTrigger", "触发事件", "OnHit / OnExpire"),
+        ("ConditionTags", "string", "条件标签", "逗号分隔 TagId，空=无条件；OnHit 匹配命中目标、OnExpire 匹配来源"),
+        ("ActionKind", "enum:AffixAction", "动作类型", "SpawnActor / SpawnProjectile / Heal / Knockback"),
+        ("Target", "string", "目标物件", "Spawn* 必填，指向 Objects.Id；其余可空"),
+        ("Value", "规则值", "动作数值", "Heal=回血量、Knockback=冲量；允许字面量/stat:/wstat:"),
+        ("CooldownSeconds", "float", "冷却秒", ">=0；0=每次都触发"),
+        ("MaxTriggers", "int", "最大触发次数", ">=-1；-1=无限"),
+        ("Priority", "int", "优先级", "同一事件按此排序"),
+        ("Note", "string", "备注", "人读说明"),
+    ],
+    "AffixLinks": [
+        ("OwnerKind", "enum:AffixOwnerKind", "宿主类型", "Projectile / Weapon"),
+        ("OwnerId", "string", "宿主id", "Projectile→Projectiles.Id；Weapon→Weapons.Id"),
+        ("Slot", "int", "槽位", "0..3，同一 owner 内唯一；每个 owner 最多 4 条"),
+        ("AffixId", "string", "词条id", "指向 Affixes.AffixId"),
+        ("Note", "string", "备注", "人读说明"),
     ],
 }
 
@@ -661,6 +681,29 @@ STAT_PACKS: list[list] = [
     ["enemy_bow_module", "Base", "WeaponProjectileSpeed", 26],
 ]
 
+# 每行：AffixId, DisplayKey, Trigger, ConditionTags, ActionKind, Target, Value,
+#       CooldownSeconds, MaxTriggers, Priority, Note
+AFFIXES: list[list] = [
+    ["affix_expire_spawn_slime", "", "OnExpire", "", "SpawnActor", "slime_401", "0",
+     0, 1, 0, "追踪箭寿终时孵化一只史莱姆（A/B 种子）"],
+    ["affix_hit_heal_5", "", "OnHit", "", "Heal", "", "5",
+     0, -1, 0, "命中后给开火者回 5 点血"],
+    ["affix_hit_knock_3", "", "OnHit", "", "Knockback", "", "3",
+     0, -1, 0, "命中后给目标水平冲量 3"],
+]
+
+# 每行：OwnerKind, OwnerId, Slot, AffixId, Note
+# bullet_201：ContentPlayLoopTests 用 bow_201 经 EcsObjectFactory 发射的子弹（挂 OnHit 两条）。
+# bullet_101：玩家手枪（PlayerArmedFireChainTests / PresetCombatChainTests）实际发射的子弹（挂 OnExpire 一条）。
+# ★ 全部挂 proj_bullet_501（bullet_501）：combat.xlsx/Weapons.ProjectileRef 没有任何武器引用它，
+#   所以示例词条**不会改玩法**（默认手枪/弓/步枪的子弹一条词条都没有）。
+#   测试经 ContentSpawner 直接生成这颗子弹来验证词条行为。
+AFFIX_LINKS: list[list] = [
+    ["Projectile", "proj_bullet_501", 0, "affix_hit_heal_5", "能量弹命中回复开火者 5 点血"],
+    ["Projectile", "proj_bullet_501", 1, "affix_hit_knock_3", "能量弹命中推开目标"],
+    ["Projectile", "proj_bullet_501", 2, "affix_expire_spawn_slime", "能量弹寿终孵化史莱姆"],
+]
+
 
 def sheet(wb: Workbook, title: str, columns: list[tuple[str, str, str, str]], data: list[list]):
     """写一张表：4 行表头（字段名/类型/中文名/备注，**每列一条**）+ `#data` 标记行 + 数据行。
@@ -691,7 +734,8 @@ def main() -> int:
     # 这里只做最便宜的一致性检查：行宽与列数一致（否则 openpyxl 会静默错位）。
     for title, rows in (("Tags", TAGS), ("Objects", OBJECTS), ("Weapons", WEAPONS),
                         ("Effects", EFFECTS), ("Projectiles", PROJECTILES),
-                        ("StatPacks", STAT_PACKS), ("VisualPacks", VISUAL_PACKS)):
+                        ("StatPacks", STAT_PACKS), ("VisualPacks", VISUAL_PACKS),
+                        ("Affixes", AFFIXES), ("AffixLinks", AFFIX_LINKS)):
         width = len(COLUMNS[title])
         for i, row in enumerate(rows, start=6):
             if len(row) != width:
@@ -708,6 +752,8 @@ def main() -> int:
     sheet(wb, "Projectiles", COLUMNS["Projectiles"], PROJECTILES)
     sheet(wb, "StatPacks", COLUMNS["StatPacks"], STAT_PACKS)
     sheet(wb, "VisualPacks", COLUMNS["VisualPacks"], VISUAL_PACKS)
+    sheet(wb, "Affixes", COLUMNS["Affixes"], AFFIXES)
+    sheet(wb, "AffixLinks", COLUMNS["AffixLinks"], AFFIX_LINKS)
 
     # Meta：schema 版本（ARCHITECTURE §4.2 校验点 ④）
     meta = wb.create_sheet("_Meta")
@@ -725,7 +771,7 @@ def main() -> int:
     print(f"wrote {OUT}")
     print(f"  Tags={len(TAGS)} Objects={len(OBJECTS)} Weapons={len(WEAPONS)} "
           f"Effects={len(EFFECTS)} Projectiles={len(PROJECTILES)} StatPacks={len(STAT_PACKS)} "
-          f"VisualPacks={len(VISUAL_PACKS)}")
+          f"VisualPacks={len(VISUAL_PACKS)} Affixes={len(AFFIXES)} AffixLinks={len(AFFIX_LINKS)}")
     return 0
 
 

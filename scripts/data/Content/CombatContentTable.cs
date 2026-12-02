@@ -75,6 +75,16 @@ public sealed class CombatContentTable
 				Index.RegisterEffect(effect);
 			}
 		}
+
+		// 词条也必须复制进运行期索引：CombatContentTable.Index 是新对象，不是 set.Index 的别名。
+		for (int i = 0; i < set.Index.AffixCount; i++)
+		{
+			AffixContract? affix = set.Index.GetAffix(i);
+			if (affix is not null)
+			{
+				Index.RegisterAffix(set.Index.AffixIdOf(i), affix.Value);
+			}
+		}
 	}
 
 	/// <summary>运行期内容索引（物件 / 武器 / 子弹 / 命中特效四张编址表，热路径只做数组下标）。</summary>
@@ -108,7 +118,9 @@ public sealed class CombatContentTable
 			Table(generated.RequireSheet(DocumentName, "Objects")),
 			Table(generated.RequireSheet(DocumentName, "Weapons")),
 			Table(generated.RequireSheet(DocumentName, "Projectiles")),
-			effects: Table(generated.RequireSheet(DocumentName, "Effects")));
+			effects: Table(generated.RequireSheet(DocumentName, "Effects")),
+			affixes: Table(generated.RequireSheet(DocumentName, "Affixes")),
+			affixLinks: Table(generated.RequireSheet(DocumentName, "AffixLinks")));
 		return new CombatContentTable(set);
 	}
 

@@ -29,18 +29,6 @@ public sealed class ProjectileLifecycleTests
 {
 	private const float Dt = 1f / 60f;
 
-	/// <summary>固定随机源（本文件不依赖随机）。</summary>
-	private sealed class FixedRandom : IRandomProvider
-	{
-		public int NextInt(int minInc, int maxExc) => minInc;
-
-		public float NextFloat() => 0.5f;
-
-		public IRandomProvider Fork(int salt) => this;
-	}
-
-	private static readonly FixedRandom Random = new FixedRandom();
-
 	/// <summary>造一颗"数据合法"的子弹（数值全部显式给，不依赖英雄数据表）。</summary>
 	private static Entity SpawnBullet(
 		World world,
@@ -259,16 +247,13 @@ public sealed class ProjectileLifecycleTests
 	/// <summary>
 	/// 建一个只用于推进的 <see cref="ProjectileMotionSystem"/>。
 	/// <para>
-	/// 它需要一个 <c>EcsObjectFactory</c> 来处理"到期派生产物"，但本文件的契约都是 <c>OnExpire = None</c>，
-	/// 所以这里给一个空内容索引即可（派生路径不会被走到）。
+	/// 它需要一个 <see cref="ProjectileExpireBuffer"/> 记录寿终事实；本文件的契约都是 <c>OnExpire = None</c>，
+	/// 所以这里给一个空内容索引 + 空缓冲即可（派生路径不会被走到）。
 	/// </para>
 	/// </summary>
 	private static ProjectileMotionSystem NewMotionSystem(World world)
 	{
 		var emptyIndex = new ContentIndex { Name = "lifecycle-test" };
-		var registry = new ContentRegistry(emptyIndex);
-		var factory = new Game.Combat.Factory.EcsObjectFactory(
-			new Game.Combat.Factory.ContentSpawner(world, emptyIndex, Random), emptyIndex, registry, Random);
-		return new ProjectileMotionSystem(emptyIndex, factory);
+		return new ProjectileMotionSystem(emptyIndex, new ProjectileExpireBuffer());
 	}
 }

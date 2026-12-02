@@ -270,11 +270,11 @@ public sealed class PlayerArmedFireChainTests
 	}
 
 	/// <summary>
-	/// 技能子弹必须显式写「无内容契约」哨兵：默认全 0 会被推进系统当成合法槽位 0，
-	/// 每发子弹寿终都额外派生一枚追踪箭（红线 15：默认值不能兼作合法取值）。
+	/// 技能子弹必须带上它真正对应的内容契约：词条（OnHit/OnExpire）与到期派生都靠 <see cref="ContentSlot"/> 查表。
+	/// 查不到契约时显式写 NoSlot 哨兵（不能留默认 0：0 是合法槽位，红线 15）。
 	/// </summary>
 	[TestMethod]
-	public void SkillBullet_ExplicitlyHasNoContentContract()
+	public void SkillBullet_CarriesItsProjectileContentContract()
 	{
 		using var rig = new Rig();
 		Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
@@ -284,12 +284,22 @@ public sealed class PlayerArmedFireChainTests
 		Entity bullet = rig.Projectiles()[0];
 		Assert.IsTrue(rig.World.TryGet(bullet, out ContentSlot slot),
 			"技能子弹必须显式带 ContentSlot（缺组件/默认全 0 会被当成槽位 0）");
-		Assert.AreEqual(ContentSlot.NoSlot, slot.ObjectSlot,
-			"技能子弹的 ObjectSlot 必须是 NoSlot 哨兵，不能是 0");
-		Assert.AreEqual(ContentSlot.NoSlot, slot.ContractSlot,
-			"技能子弹的 ContractSlot 必须是 NoSlot 哨兵，不能是 0");
-		Assert.AreEqual(Capability.None, slot.ContractKind,
-			"技能子弹的 ContractKind 必须是 None（寿终不派生）");
+
+		// 期望值从数据链读：角色武器行 → combat 武器契约 → 子弹引用。
+		CharacterWeaponSpec? weapon = rig.Content.WeaponOfActor(CharacterContentSet.HeroDefaultVariantId);
+		Assert.IsNotNull(weapon, "默认英雄必须配了武器行");
+		Assert.IsTrue(rig.Contracts.TryResolveByDefId(weapon!.Id, out WeaponContract? contract),
+			"武器行必须能查到 combat 契约");
+		Assert.IsNotNull(contract, "武器行必须能查到 combat 契约");
+		int expectedContractSlot = rig.Contracts.Index.ProjectileSlotOf(contract!.Projectile);
+		int expectedObjectSlot = rig.Contracts.Index.ObjectSlotOf(contract.Projectile);
+		Assert.IsGreaterThanOrEqualTo(0, expectedContractSlot, "武器契约必须指向一颗真实存在的子弹");
+
+		Assert.AreEqual(expectedObjectSlot, slot.ObjectSlot, "ObjectSlot 必须指向武器契约的子弹物件");
+		Assert.AreEqual(expectedContractSlot, slot.ContractSlot, "ContractSlot 必须指向武器契约的子弹契约");
+		Assert.AreEqual(Capability.ProjectileMotion, slot.ContractKind, "ContractKind 必须标明这是子弹契约");
+		Assert.IsNotNull(rig.Contracts.Index.GetProjectile(slot.ContractSlot),
+			"槽位必须能在索引里取到契约");
 	}
 
 	/// <summary>

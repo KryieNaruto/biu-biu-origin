@@ -55,6 +55,8 @@ public static class CombatPipelinePlan
 		typeof(IncomingDamageSystem),
 		// 弹道推进：位置积分 + 到期判死。
 		typeof(ProjectileMotionSystem),
+		// 词条触发：命中/寿终两个事实缓冲 → 动作执行器（T130）。必须排在弹道与伤害结算之后。
+		typeof(AffixTriggerSystem),
 		// 几何命中：子弹 × 受击体（两层宽窄相位）。
 		typeof(HitDetectionSystem),
 		// 近战扇形判定：按 WeaponState 阶段窗口，在伤害结算前把近战命中写入同一个 HitBuffer。

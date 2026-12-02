@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v123  最后更新: 2026-12-02（**T129 数值包固定面**：`characters.xlsx/StatPacks` 的每个 `(PackId, Layer)` 必须是 **57 项 StatId 全集**（排除 `None`/`Reserved*`）——Base 层倍率属性（`*Mul` 与 `CritMultiplier`）缺省 1.0、其余 0；差量层（Growth/Equipment/Buff/Temporary）一律 0。新增 `complete_statpacks.py`（幂等 append + Base 倍率 0→1.0 收敛修复）与校验器 `check_statpack_surface`；实测 303→798 行（+495、修复 17）、既有行逐值不变、校验 9806 项通过。人物实体视图据此可把每个数值包摊成「每属性一个字段」）
+> 状态: v124  最后更新: 2026-12-02（**T130 词条内核**：`combat.xlsx` 新增 `Affixes`/`AffixLinks`，一行 = 触发事件 + 条件标签 + 动作 + 参数；首批 OnHit/OnExpire × SpawnActor/SpawnProjectile/Heal/Knockback。运行期由 `ProjectileExpireBuffer` + `AffixTriggerSystem` + `AffixActionExecutor` 单一路径执行；legacy `OnExpire*` 列在绑定期编译成词条。`Capability.Bullet` 补 `HitVolume`（内容路径子弹终于参与命中）。实测 811 测试、校验器 9880 项、build 0/0、守卫 errors=0）
+> 上一版: v123  最后更新: 2026-12-02（**T129 数值包固定面**：`characters.xlsx/StatPacks` 的每个 `(PackId, Layer)` 必须是 **57 项 StatId 全集**（排除 `None`/`Reserved*`）——Base 层倍率属性（`*Mul` 与 `CritMultiplier`）缺省 1.0、其余 0；差量层（Growth/Equipment/Buff/Temporary）一律 0。新增 `complete_statpacks.py`（幂等 append + Base 倍率 0→1.0 收敛修复）与校验器 `check_statpack_surface`；实测 303→798 行（+495、修复 17）、既有行逐值不变、校验 9806 项通过。人物实体视图据此可把每个数值包摊成「每属性一个字段」）
 > 上一版: v122  最后更新: 2026-12-02（**瞄准探针口径 + 技能子弹内容槽位（T120 修复）**：① `AimRaycast` 命中后取胶囊轴中点（躯干中心），地面目标保持平飞、空中目标向上；② `--aim-ray-probe` 按 `LaunchDirection.Y` 区分空中/地面弹，不依赖阶段切换时序；③ 修 `FireProjectileSkill` 未写 `ContentSlot` 导致每发子弹寿终额外派生追踪箭（默认 0 撞合法槽位 0）。实测 `sky hpDrop=42.46 bulletMaxY=16.46 ok=True` / `ground hpDrop=50.95 bulletMaxY=0.90 ok=True`；build 0/0、test 780/780、守卫 errors=0）
 > 上一版: v121  最后更新: 2026-12-02（**预设显示层 T122**：`config/preset_display.json` 提供 id→中文（49 个 StatId + 14 个枚举族），`display.py` 派生「<角色> 的基础/成长/装备数值包」「技能包（N 条）」并生成悬浮 details；API 每表加 `rowMeta`、每列加 `optionMeta`；UI 自定义 combobox（中文标签 + 选项悬浮数值）+ 格子中文标签。实测人物页 77 个格子显示中文（「初代勇者 的基础数值包」「玩家/玩家方」），`player_base` details 22 条、人物行 29 条）
 > 上一版: v120  最后更新: 2026-12-02（**预设编辑器交付（T117）**：`./tools/preset_editor/start.sh` 默认绑 `0.0.0.0:8765` （Windows 浏览器访问 WSL 的 127.0.0.1 不通）；`publish_and_build.sh` 新增数据闸门（校验→生成，exit 5）与「生成物同步到 Windows 检出」；AGENTS 白名单/索引、架构守卫 ignore 登记。编辑器功能 T111–T116 全部合入 main）
@@ -249,6 +250,7 @@ biu-biu-origin/
 
 | 目录 | 职责 | 语言 | 谁可以写 | 禁写 |
 |---|---|---|---|---|
+| 2026-12-02 | v124 | **词条内核：Affixes/AffixLinks + 触发缓冲 + 4 动作（T130）** | 用户「子弹消失：弹出史莱姆；子弹碰撞：弹射/爆炸/回血」。① `combat.xlsx` 新增 `Affixes`（触发/条件/动作/参数/冷却/次数/优先级）与 `AffixLinks`（宿主 Projectile/Weapon + 0..3 定长槽）；② `ProjectileExpireBuffer` + `AffixTriggerSystem` + `AffixActionExecutor` 单一路径，首批 SpawnActor/SpawnProjectile/Heal/Knockback；③ legacy `OnExpire*` 绑定期编译成词条，寿终只生成一次；④ `Capability.Bullet` 补 `HitVolume`，修「内容路径子弹永远打不中」；⑤ `stat:` 接开火者数值包、缺后端显式抛；示例词条挂无武器引用的 `proj_bullet_501`。**验证**：`AffixTriggerTests` 8/8；811 测试、校验器 9880 项、build 0/0、守卫 errors=0。详见 §60 |
 | 2026-12-02 | v123 | **数值包固定面：角色/怪物每包覆盖 StatId 全集（T129）** | 用户「将数值包内容作为通用固定项，这样就可以按照角色来调整数值」。① `complete_statpacks.py`：从 `StatId.cs` 解析 57 项固定面（排除 `None`/`Reserved*`），幂等 append 缺失行（Base 倍率 `*Mul`/`CritMultiplier` → 1.0，差量层一律 0——差量层补 1.0 会叠成 2×），并把 Base 层倍率 0 收敛修复为 1.0。② `validate_content_xlsx.py` 新增 `check_statpack_surface`：每包报一条缺项；原「倍率不得为 0」规则改为仅 Base 层生效。③ 迁移 303→798 行（+495、修复 17），既有行逐值不变；生成物 2 份同步、编辑器 `--selftest` 六项全绿；build/test/守卫见任务回报。详见 §4.3.2 |
 | 2026-11-06 | v9 | **标签分层：逻辑功能层 / 标识层** | **新增 §20 标签分层**：标签拆成两层 —— `Logic`（决定玩法行为，代码消费，加之前先想规则）与 `Identity`（不做判定，只做归属/吸引/主题匹配，随手加）。① **表**：`Tags` 表新增 `Tier` 列；标识层 6 轴（Loot / Attract / Faction / Theme / Aura / Craft）共 22 个标签，tag 40 → 62。② **道具互相吸引**：`Attract` 轴是**可叠加**轴，被吸物与吸引源各挂自己的类型，交集非空即被吸引 —— **代码不认识具体名字，C# 0 行改动**就能加一种新磁铁。③ **硬约束（机器保证）**：标识标签 `BitMask` 必须 -1（否则进配方字 = 偷偷影响玩法）、`Group` 必须 `None`（否则产出能力位），由校验器 `check_tag_tiers` + `ContentBinder` 双向把关；`TagGroup` 词表新增 `None` 成员。④ **运行期 API**：`TierOf / TagsOfTier / TierMask` + `TagFamilies.TierOf(axis)`。⑤ **踩坑**：`TagId` 只允许单段 `tag.<名>`，`tag.loot.ammo` 非法 → 统一扁平写法 —— `tag.loot_ammo`；`ObjectBitMatrix.Mask(row, tag)` 第二参是 **tag 下标**不是 word；62 个 tag 已跨两个 word，印证「轴索引不受 BitMask 32 位上限约束」。**测试 354 → 358 全绿**（TagFamilyTests 11 → 15 条），校验 3258 → 3540 项，守卫 error 0。| `data/excel/combat.xlsx`、`scripts/core/Content/TagFamily.cs`、`scripts/core/Content/ObjectBitMatrix.cs`、`scripts/data/Content/ContentBinder.cs`、`tools/data_pipeline/migrate_tag_tiers.py`、`tools/data_pipeline/gen_combat_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/README.md`、`tests/Content/Data/TagFamilyTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-11-06 | v8 | **标签轴（TagFamily）：以轴为范围索引内容** | **新增 §19 标签轴**：给所有内容挂上「轴」这一层索引坐标系 —— 物体是点、标签是坐标值、轴是坐标系。① **表**：`Tags` 表新增 `Family` 列（10 轴：Kind / WeaponKind / ProjectileKind / Element / Ability / Trigger / Rarity / Race / Role / Effect），tag 17 → 40。② **互斥性由轴决定**：`Ability` **刻意不互斥**（穿透+弹跳+分裂叠在一颗弹上，正是 ECS 组合的主战场）；`Race` 是**分层轴**（祖先 `tag.humanoid` ⊃ 具体 `tag.goblin`），于是「对人形增伤」能打到哥布林。③ **运行期**：`ContentRules` 新增 `FamilyOf / TagsOfFamily / FamilyMask / PackMask`，「命中某轴任一标签」= **一次按位与**，不认识任何具体 tag 名。④ **约束**：`Family` 只做索引、**不改变能力位**（能力位仍只看 `Group`），故标签重构不碰工厂判定；绑定器对认不出的轴名**当场报错**而非静默落 None。⑤ **修两个静默失效**：校验器按**列号**取 `BitMask`（插列后全部读成 -1 → 30 条错），改为按**字段名**取；生成器 `TAGS` 的 `BitMask` 曾全 -1，重跑覆盖 `combat.xlsx` 清零了 bit 0~15，已写回并给出回填脚本。**测试 219 → 354 全绿**（新增 11 条 `TagFamilyTests`），守卫 error 0。| `data/excel/combat.xlsx`、`scripts/core/Content/TagFamily.cs`、`scripts/core/Content/ObjectBitMatrix.cs`、`scripts/data/Content/ContentBinder.cs`、`tools/data_pipeline/gen_combat_xlsx.py`、`tools/data_pipeline/validate_content_xlsx.py`、`tools/data_pipeline/fix_tag_bitmasks.py`、`tools/data_pipeline/migrate_tags_multiaxis.py`、`tests/Content/Data/TagFamilyTests.cs`、`docs/architecture/ARCHITECTURE.md` |
@@ -9059,3 +9061,76 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 `FireProjectileSkill` 创建的子弹把 `ContentSlot` 放进组件清单却**从未写值**，默认全 0 被 `ProjectileMotionSystem.TryContractOf` 当成合法槽位 0（`arrow_202`），于是每发技能子弹寿终都额外派生一枚 `bullet_201` 追踪箭。探针的地面 `bulletMaxY` 因此被抬到 3m，看起来像「地面弹道抬头」，实际是派生弹污染。
 
 修复：技能子弹显式写 `ObjectSlot = ContentSlot.NoSlot`、`ContractSlot = ContentSlot.NoSlot`、`ContractKind = Capability.None`（红线 15：默认值不能兼作合法取值）。`SkillBullet_ExplicitlyHasNoContentContract` 钉住三项哨兵值；`--aim-ray-probe` 的 `ground bulletMaxY` 从 3.01 回到 0.90。
+
+## 60. 词条系统（Affixes / AffixLinks）
+
+> T130 落地。目标：把「子弹消失→弹史莱姆」「命中→回血/击退/爆炸/弹射」收敛成**同一类可组合数据**，
+> 而不是每加一种效果就加一列或写一个 `if`。表现层只做演出，逻辑只认词条。
+
+### 60.1 数据形状
+
+`combat.xlsx/Affixes`（一行 = 一条词条）：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| AffixId | string | 主键，小写下划线 |
+| DisplayKey | string | 本地化 key，可空 |
+| Trigger | enum:AffixTrigger | `OnHit` / `OnExpire`（首批） |
+| ConditionTags | string | 逗号分隔 TagId；空=无条件。OnHit 匹配命中目标，OnExpire 匹配来源 |
+| ActionKind | enum:AffixAction | `SpawnActor` / `SpawnProjectile` / `Heal` / `Knockback` |
+| Target | string | Spawn* 必填 → `Objects.Id` |
+| Value | 规则值 | Heal=回血量、Knockback=冲量；字面量 / `stat:` / `wstat:` |
+| CooldownSeconds | float | ≥0；0=每次 |
+| MaxTriggers | int | ≥-1；-1=无限 |
+| Priority | int | 同一事件按小值先执行 |
+| Note | string | 备注（豁免死列检查） |
+
+`combat.xlsx/AffixLinks`（宿主 → 词条）：`OwnerKind`（`Projectile` / `Weapon`）+ `OwnerId`
+（Projectiles.Id / Weapons.Id）+ `Slot`（0..3，同一宿主唯一）+ `AffixId` + `Note`。
+每个宿主**定长 4 槽**——ECS 组件里不允许变长集合，超过 4 条在绑定期报错。
+
+### 60.2 运行期唯一路径
+
+```text
+命中：HitDetectionSystem → HitBuffer ─┐
+寿终：ProjectileMotionSystem → ProjectileExpireBuffer ─┤→ AffixTriggerSystem
+                                                       └→ AffixActionExecutor
+                                                          ├ SpawnActor / SpawnProjectile（ContentSpawner，Commands 帧末）
+                                                          ├ Heal（Health 的第二个写入方，集中在此）
+                                                          └ Knockback（Velocity 水平冲量）
+```
+
+- `AffixTriggerSystem` 在 `FixedUpdate`，排在 `ProjectileMotionSystem` / `DamageResolutionSystem` 之后；
+  命中用**游标**消费 `HitBuffer`（它在 Update 组才清空，一个渲染帧可能跑多个固定步），寿终缓冲每步清空。
+- 冷却与触发次数按 `(宿主实体, 槽位)` 记在定长状态表里；宿主死亡自动压缩掉。
+- 条件标签压成 2×32 位（当前 62 个 tag），超出在绑定期抛中文异常。
+- **legacy 编译**：`Projectiles.OnExpireProjectile/OnExpireActor` 在 `ContentBinder` 绑定期合成等价
+  `OnExpire` 词条；`ProjectileMotionSystem` 不再直接派生实体，`EcsObjectFactory.TrySpawnDeath` 仅保留为
+  测试兼容入口并委托同一执行器。一次寿终只生成一次（用例钉住）。
+
+### 60.3 数值求值与边界
+
+- `Value` 的字面量 / `wstat:` 走 `ForgeValueWorld`；`stat:` 必须从**开火者**数值包读：
+  `AffixActionExecutor` 需要注入 `IActorStatReader`，`CharacterSession` 已注入；没有后端时**显式抛异常**，
+  不静默按 0（红线 15）。
+- 链深沿用旧语义：`chainDepth >= MaxChainDepth` 无条件拦截（`0` 也拦）；武器词条没有链深概念，
+  调用处传 `int.MaxValue` 作显式无限哨兵。
+- 寿终缓冲固定 512 条，溢出丢弃并计入 `DroppedCount`（`ProjectileMotionSystem.DroppedPending` 透出）；
+  热路径不扩容。
+- `Capability.Bullet` 现在包含 `HitVolume`：命中检测的子弹侧查询要求 `Hurtbox`，缺了它会出现
+  「子弹飞得正常但永远打不中且不报错」。带 `Hurtbox` ≠ 能挨打——子弹仍不带 `IncomingDamage`。
+
+### 60.4 种子与验收
+
+- 示例词条挂在 `proj_bullet_501`（`Weapons.ProjectileRef` 无任何武器引用它），不改变默认手枪/弓玩法；
+  `DefaultWeaponBullets_HaveNoSampleAffixes` 钉住 `bullet_101/102/103/201` 的 `AffixCount==0`。
+- `AffixTriggerTests` 8 条：OnExpire 生成一只、legacy 只生成一次、Heal、Knockback、默认武器无词条、
+  ObjectSlot 兜底解析、`stat:` 后端/缺后端、寿终缓冲定长丢弃。
+- 当前 811 测试、校验器 9880 项、build 0/0、守卫 errors=0。
+
+### 60.5 已知边界
+
+- 枚举刻意只收已实现成员：`OnKill/OnSpawn`、弹射/爆炸/中毒/击飞留给 T133；新增成员必须同时实现执行分支，
+  否则绑定期直接抛异常（规则5 §3.4-D）。
+- 条件语义是「任意一个 tag 命中」；需要「全部满足」时再加位集组合语义，不改表形状。
+- 武器词条（`OwnerKind=Weapon`）通道已通但暂无种子数据；技能/角色宿主留给后续。

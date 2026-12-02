@@ -125,10 +125,16 @@ public enum Capability : uint
 	Armament = Presence | Firers | MuzzleLaunch | SkillCaster,
 
 	/// <summary>
-	/// <b>子弹</b>：会飞、产出伤害、会被渲染、会老化。<b>刻意不带</b> <see cref="HitVolume"/> /
-	/// <see cref="IncomingDamage"/> / <see cref="Health"/> —— 子弹不该能被打、不该有血。
+	/// <b>子弹</b>：会飞、产出伤害、会被渲染、会老化、带判定体积。
+	/// <para>
+	/// <b>为什么带 <see cref="HitVolume"/></b>：命中检测的子弹侧查询是
+	/// <c>DamageProfile + Hurtbox + ProjectileMotion + Transform3</c>；没有 Hurtbox 的子弹
+	/// 在这条查询里**根本不存在**，表现为"射出子弹、飞得很正常、但永远打不中且不报错"。
+	/// 带 Hurtbox ≠ 能被挨打：能不能挨打由 <see cref="IncomingDamage"/> 的存在性决定，子弹仍然没有它。
+	/// </para>
+	/// <para>刻意不带 <see cref="IncomingDamage"/> / <see cref="Health"/> —— 子弹不该能被打、不该有血。</para>
 	/// </summary>
-	Bullet = Presence | Affiliation | Mover | OutgoingDamage | ProjectileMotion | Feedback | Lifetime,
+	Bullet = Presence | Affiliation | Mover | OutgoingDamage | ProjectileMotion | HitVolume | Feedback | Lifetime,
 
 	/// <summary><b>特效</b>：活一段时间的可见物，形状 / 伤害 / 受击一律不带。</summary>
 	EffectBurst = Presence | Effect | Lifetime | Feedback,

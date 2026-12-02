@@ -59,6 +59,8 @@ CATEGORIES = [
         "sources": [
             {"file": "combat", "sheet": "Projectiles"},
             {"file": "combat", "sheet": "Effects"},
+            {"file": "combat", "sheet": "Affixes"},
+            {"file": "combat", "sheet": "AffixLinks"},
             {"file": "combat", "sheet": "Objects"},
         ],
     },

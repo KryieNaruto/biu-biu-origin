@@ -123,7 +123,12 @@ public sealed class WeaponContract
 		in ValueSet damageFalloff = default,
 		in ValueSet windupTime = default,
 		in ValueSet activeTime = default,
-		in ValueSet recoveryTime = default)
+		in ValueSet recoveryTime = default,
+		int affixSlot0 = ContentIndex.NoneSlot,
+		int affixSlot1 = ContentIndex.NoneSlot,
+		int affixSlot2 = ContentIndex.NoneSlot,
+		int affixSlot3 = ContentIndex.NoneSlot,
+		int affixCount = 0)
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
@@ -164,6 +169,12 @@ public sealed class WeaponContract
 		WindupTime = windupTime;
 		ActiveTime = activeTime;
 		RecoveryTime = recoveryTime;
+
+		AffixSlot0 = affixSlot0;
+		AffixSlot1 = affixSlot1;
+		AffixSlot2 = affixSlot2;
+		AffixSlot3 = affixSlot3;
+		AffixCount = affixCount;
 	}
 
 	/// <summary>武器数字 id（仓库槽位 / 存档用；0 = 空武器）。</summary>
@@ -289,6 +300,31 @@ public sealed class WeaponContract
 
 	/// <summary>伤害随距离的衰减曲线（倍率规则；空 = 不衰减）。</summary>
 	public ValueSet DamageFalloff { get; }
+
+	/// <summary>本武器挂的词条数量（0..4）。</summary>
+	public int AffixCount { get; }
+
+	/// <summary>词条槽位 0（ContentIndex.NoneSlot = 空）。</summary>
+	public int AffixSlot0 { get; }
+
+	/// <summary>词条槽位 1。</summary>
+	public int AffixSlot1 { get; }
+
+	/// <summary>词条槽位 2。</summary>
+	public int AffixSlot2 { get; }
+
+	/// <summary>词条槽位 3。</summary>
+	public int AffixSlot3 { get; }
+
+	/// <summary>按序号取词条槽位；越界返回 <see cref="ContentIndex.NoneSlot"/>。</summary>
+	public int AffixSlot(int index) => index switch
+	{
+		0 => AffixSlot0,
+		1 => AffixSlot1,
+		2 => AffixSlot2,
+		3 => AffixSlot3,
+		_ => ContentIndex.NoneSlot,
+	};
 
 	/// <inheritdoc />
 	public override string ToString() =>

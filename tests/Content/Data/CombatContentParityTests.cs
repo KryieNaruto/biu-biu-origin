@@ -64,6 +64,8 @@ public sealed class CombatContentParityTests
 	[DataRow("Weapons")]
 	[DataRow("Projectiles")]
 	[DataRow("Effects")]
+	[DataRow("Affixes")]
+	[DataRow("AffixLinks")]
 	public void GeneratedCombat_MatchesRealXlsx_AsMultiset(string sheet)
 	{
 		string path = CombatXlsxPath();

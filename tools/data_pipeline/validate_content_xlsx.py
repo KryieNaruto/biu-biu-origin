@@ -43,7 +43,8 @@ FIRST_DATA_ROW = 6       # 数据从第 6 行开始
 SHEETS_OF_FILE = {
     # v2（2026-11-09）：新增 VisualPacks（模型/材质外观包）
     # T48：新增 Effects（命中特效：存活 / 顿帧 / 震屏）
-    "combat.xlsx": ["Tags", "Objects", "Weapons", "Effects", "Projectiles", "StatPacks",
+    "combat.xlsx": ["Tags", "Objects", "Weapons", "Effects", "Projectiles",
+                    "Affixes", "AffixLinks", "StatPacks",
                     "VisualPacks", "_Meta"],
     # v4（hero-1）新增：装配 / 变体 / 外观 / 镜头 / 手柄 / 英雄武器
     "characters.xlsx": ["Characters", "StatPacks", "SkillLoads", "Assemblies", "VariantAssembly",
@@ -210,6 +211,10 @@ ENUMS: "dict[str, list[str]]" = {
     #   而表里 7 行真的写着 dash、运行期 `ContentSkillFactory.KindDash` 也真的实现了它。
     #   两者不一致不报错的原因见 `validate_skillloads` 里 Kind 那一段的注释。
     "SkillKind": ["data", "fire_projectile", "dash", "weapon_swap"],
+    # T130 词条系统（Affixes / AffixLinks）
+    "AffixTrigger": ["OnHit", "OnExpire"],
+    "AffixAction": ["SpawnActor", "SpawnProjectile", "Heal", "Knockback"],
+    "AffixOwnerKind": ["Projectile", "Weapon"],
 }
 
 # 标签「组 → 轴」的唯一例外映射（其余情况下 Family 必须等于 Group）。
@@ -251,6 +256,10 @@ ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
     "SkillSlot":         {"SkillLoads"},
     # ★ t11 补上的那一格：Kind 列从此真的被 as_enum 读过。
     "SkillKind":         {"SkillLoads"},
+    # T130 词条系统
+    "AffixTrigger":      {"Affixes"},
+    "AffixAction":       {"Affixes"},
+    "AffixOwnerKind":    {"AffixLinks"},
 }
 
 # ② **不**走 `as_enum`、但确有专门校验路径的枚举族 → 说明为什么，并指明那条路径在哪。
@@ -1611,6 +1620,137 @@ def validate_projectiles(report: Report, t: Table, obj_tags: "dict[str, list[str
     return ids
 
 
+def validate_affixes(report: Report, t: Table, tag_ids: "set[str]",
+                     object_ids: "set[str]") -> "set[str]":
+    """Affixes：AffixId 唯一、枚举合法、Target 闭合、规则值可解析、数值范围。"""
+    seen: "dict[str, int]" = {}
+    ids: "set[str]" = set()
+    for row, cells in t.rows:
+        key = _s(cells[0])
+        as_id(report, t, row, "AffixId", key)
+        if key in seen:
+            report.cell(t.file, t.name, row, t.col("AffixId"), key, "AffixId",
+                        f"AffixId 重复（第 {seen[key]} 行已出现）")
+        else:
+            seen[key] = row
+        ids.add(key)
+
+        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"))
+
+        trigger = as_enum(report, t, row, "Trigger", key, t.cell(cells, "Trigger"), "AffixTrigger")
+        action = as_enum(report, t, row, "ActionKind", key, t.cell(cells, "ActionKind"), "AffixAction")
+
+        cond_raw = _s(t.cell(cells, "ConditionTags"))
+        if cond_raw:
+            for tag in [p.strip() for p in cond_raw.split(",") if p.strip()]:
+                if tag not in tag_ids:
+                    hint = _suggest(tag, tag_ids)
+                    report.cell(t.file, t.name, row, t.col("ConditionTags"), key, "ConditionTags",
+                                f"条件标签「{tag}」不存在于 Tags 表"
+                                + (f"（是否想写 {hint}?）" if hint else ""))
+                else:
+                    report.ok()
+
+        target = _s(t.cell(cells, "Target"))
+        if action in ("SpawnActor", "SpawnProjectile"):
+            if not target:
+                report.cell(t.file, t.name, row, t.col("Target"), key, "Target",
+                            f"ActionKind={action} 时 Target 必填，必须指向 Objects.Id")
+            elif target not in object_ids:
+                hint = _suggest(target, object_ids)
+                report.cell(t.file, t.name, row, t.col("Target"), key, "Target",
+                            f"Target「{target}」不存在于 Objects.Id"
+                            + (f"（是否想写 {hint}?）" if hint else ""))
+            else:
+                report.ok()
+        elif target and target not in object_ids:
+            hint = _suggest(target, object_ids)
+            report.cell(t.file, t.name, row, t.col("Target"), key, "Target",
+                        f"Target「{target}」不存在于 Objects.Id"
+                        + (f"（是否想写 {hint}?）" if hint else ""))
+        elif target:
+            report.ok()
+
+        value = t.cell(cells, "Value")
+        if action in ("Heal", "Knockback"):
+            check_rule_cell(report, t, row, "Value", key, value, tag_ids)
+        elif not _blank(value):
+            check_rule_cell(report, t, row, "Value", key, value, tag_ids)
+
+        cd = as_float(report, t, row, "CooldownSeconds", key,
+                      t.cell(cells, "CooldownSeconds"), required=True)
+        if cd is not None and cd < 0:
+            report.cell(t.file, t.name, row, t.col("CooldownSeconds"), key, "CooldownSeconds",
+                        f"冷却必须 >= 0（0 = 每次都触发），实际 {cd:g}")
+        elif cd is not None:
+            report.ok()
+
+        mt = as_int(report, t, row, "MaxTriggers", key,
+                    t.cell(cells, "MaxTriggers"), required=True)
+        if mt is not None and mt < -1:
+            report.cell(t.file, t.name, row, t.col("MaxTriggers"), key, "MaxTriggers",
+                        f"必须 >= -1（-1 = 无限），实际 {mt}")
+        elif mt is not None:
+            report.ok()
+
+        as_int(report, t, row, "Priority", key, t.cell(cells, "Priority"), required=True)
+        as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
+    return ids
+
+
+def validate_affix_links(report: Report, t: Table, affix_ids: "set[str]",
+                         weapon_ids: "set[str]", projectile_ids: "set[str]") -> None:
+    """AffixLinks：外键闭合、Slot 0..3 且同一 owner 内唯一、每 owner <= 4 条。"""
+    used: "dict[tuple[str, str, int], int]" = {}
+    counts: "dict[tuple[str, str], int]" = {}
+    for row, cells in t.rows:
+        owner_id = _s(t.cell(cells, "OwnerId"))
+        raw_kind = _s(t.cell(cells, "OwnerKind"))
+        if not raw_kind:
+            report.cell(t.file, t.name, row, t.col("OwnerKind"), owner_id, "OwnerKind",
+                        "必填，不能为空")
+        owner_kind = as_enum(report, t, row, "OwnerKind", "", t.cell(cells, "OwnerKind"),
+                             "AffixOwnerKind")
+        if not owner_id:
+            report.cell(t.file, t.name, row, t.col("OwnerId"), "", "OwnerId", "必填，不能为空")
+        elif owner_kind == "Projectile" and owner_id not in projectile_ids:
+            hint = _suggest(owner_id, projectile_ids)
+            report.cell(t.file, t.name, row, t.col("OwnerId"), owner_id, "OwnerId",
+                        f"Projectile 宿主「{owner_id}」不存在于 Projectiles.Id"
+                        + (f"（是否想写 {hint}?）" if hint else ""))
+        elif owner_kind == "Weapon" and owner_id not in weapon_ids:
+            hint = _suggest(owner_id, weapon_ids)
+            report.cell(t.file, t.name, row, t.col("OwnerId"), owner_id, "OwnerId",
+                        f"Weapon 宿主「{owner_id}」不存在于 Weapons.Id"
+                        + (f"（是否想写 {hint}?）" if hint else ""))
+        elif owner_id:
+            report.ok()
+
+        slot = as_int(report, t, row, "Slot", owner_id, t.cell(cells, "Slot"), required=True)
+        if slot is not None:
+            if slot < 0 or slot > 3:
+                report.cell(t.file, t.name, row, t.col("Slot"), owner_id, "Slot",
+                            f"Slot 必须在 0..3（定长 4 槽），实际 {slot}")
+            key = (owner_kind or "", owner_id, slot)
+            if key in used:
+                report.cell(t.file, t.name, row, t.col("Slot"), owner_id, "Slot",
+                            f"同一宿主「{owner_id}」的 Slot {slot} 重复（第 {used[key]} 行已出现）")
+            else:
+                used[key] = row
+                report.ok()
+            ckey = (owner_kind or "", owner_id)
+            counts[ckey] = counts.get(ckey, 0) + 1
+
+        as_ref(report, t, row, "AffixId", owner_id, t.cell(cells, "AffixId"),
+               affix_ids, "Affixes", required=True)
+        as_string(report, t, row, "Note", owner_id, t.cell(cells, "Note"))
+
+    for (kind, owner), n in sorted(counts.items()):
+        if n > 4:
+            report.err(f"{t.file}/{t.name}",
+                       f"宿主 {kind}「{owner}」挂了 {n} 条词条，超过每 owner 最多 4 条")
+
+
 def validate_statpacks(report: Report, t: Table, packs: "dict[str, dict[str, set[str]]]") -> None:
     """StatPacks：StatId 白名单 / Layer 合法 / (PackId, Layer, StatId) 唯一 / **一个 PackId 只能占一层**。
 
@@ -2781,7 +2921,8 @@ SAME_NAME_OTHER_STRUCT: "dict[tuple[str, str, str], str]" = {
 # 名单是**判据的一部分**，写在代码里而不是靠人记（新增一类读取函数时改这里）。
 _KEY_ARG_FUNCS = (
     "Rule(", "Required(", "OptionalCell(", "Optional(",
-    "ParseIntCell(", "ParseFloatCell(", "ParseBoolCell(", "ParseEnumOrCell(",
+    "ParseIntCell(", "ParseFloatCell(", "ParseBoolCell(", "ParseEnumCell(",
+    "ParseEnumOrCell(",
     # `*CellOr` 是带缺省值的同名家族（`ParseIntCellOr(row, "ChainDepthLimit", 0)`），
     # 名字里含 `ParseIntCell` 但接的是 `Or(` 而不是 `( `，子串匹配对不上 —— 必须显式列出。
     "ParseIntCellOr(", "ParseFloatCellOr(", "ParseBoolCellOr(", "ParseEnumOrCellOr(",
@@ -2857,6 +2998,10 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
     ("characters.xlsx", "VisualPacks", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("characters.xlsx", "Assemblies", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("combat.xlsx", "Affixes", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("combat.xlsx", "AffixLinks", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
 
     # ── combat.xlsx 的配方/链式两列：`ContentBinder` 里只有**声明**，没有调用点 ──
@@ -3896,6 +4041,8 @@ def main(argv: "list[str]") -> int:
     p_t = read_sheet(report, combat_path, "Projectiles", gen.COLUMNS["Projectiles"])
     csp_t = read_sheet(report, combat_path, "StatPacks", gen.COLUMNS["StatPacks"])
     cvp_t = read_sheet(report, combat_path, "VisualPacks", gen.COLUMNS["VisualPacks"])
+    a_t = read_sheet(report, combat_path, "Affixes", gen.COLUMNS["Affixes"])
+    al_t = read_sheet(report, combat_path, "AffixLinks", gen.COLUMNS["AffixLinks"])
 
     # ── characters.xlsx（向后兼容：四个业务 Sheet 一起校验）──
     ct_t = read_sheet(report, chars_path, "Characters", CHARACTERS_COLUMNS["Characters"])
@@ -3936,7 +4083,7 @@ def main(argv: "list[str]") -> int:
     combat_vp_ids, combat_no_model = validate_visual_packs(report, cvp_t)
     chars_vp_ids, chars_no_model = validate_visual_packs(report, chars_vp_t)
 
-    if any(t is None for t in (tags_t, obj_t, w_t, e_t, p_t, csp_t, ct_t, chsp_t, sl_t)):
+    if any(t is None for t in (tags_t, obj_t, w_t, e_t, p_t, a_t, al_t, csp_t, ct_t, chsp_t, sl_t)):
         return _finish(report)
 
     tags = validate_tags(report, tags_t)
@@ -3950,6 +4097,8 @@ def main(argv: "list[str]") -> int:
     effect_ids = validate_effects(report, e_t, obj_t, obj_tag_map, tag_group)
     weapon_ids = validate_weapons(report, w_t, obj_tag_map, tags, effect_ids)
     projectile_ids = validate_projectiles(report, p_t, obj_tag_map, tags)
+    affix_ids = validate_affixes(report, a_t, set(tags), set(obj_tag_map))
+    validate_affix_links(report, al_t, affix_ids, weapon_ids, projectile_ids)
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
     combat_packs: "dict[str, dict[str, set[str]]]" = {}
@@ -4005,7 +4154,7 @@ def main(argv: "list[str]") -> int:
     # 表清单 = 「本次读成功了的全部业务表」，**不硬编码**：新增一张表只要进了这个列表就自动被查，
     # 新增一列也一样。_Meta / l10n 这类纯元数据表不在其中（它们不是玩法数据）。
     dead_scan_tables: "list[Table]" = [
-        t for t in (tags_t, obj_t, w_t, e_t, p_t, csp_t, cvp_t,
+        t for t in (tags_t, obj_t, w_t, e_t, p_t, a_t, al_t, csp_t, cvp_t,
                     ct_t, chsp_t, sl_t, chars_vp_t, chars_cam_t, chars_w_t,
                     chars_asm_t, chars_va_t, chars_in_t)
         if t is not None

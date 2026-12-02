@@ -1,14 +1,14 @@
-using Game.Core;
+﻿using Game.Core;
 using Game.Core.Content;
 using Game.Core.Ecs;
-using Game.Combat.Factory;
 using NVector3 = System.Numerics.Vector3;
 using NQuaternion = System.Numerics.Quaternion;
 
 namespace Game.Combat;
 
 /// <summary>
-/// <b>弹道推进系统</b>：每固定步长把子弹往前推、递减寿命、到期后写死亡并投递"到期后的产物"。
+/// <b>弹道推进系统</b>：每固定步长把子弹往前推、递减寿命、到期后写死亡并把"寿终事实"投进
+/// <see cref="ProjectileExpireBuffer"/>（由 <see cref="AffixTriggerSystem"/> 消费）。
 /// <para>
 /// <b>为什么放在 <see cref="UpdateGroup.FixedUpdate"/></b>：弹道是物理感的来源，必须与帧率解耦
 /// （60Hz 与 144Hz 下同一颗子弹的飞行轨迹必须一致）。
@@ -27,8 +27,8 @@ namespace Game.Combat;
 /// </list>
 /// <para>
 /// <b>零分配</b>：用 <c>Query.ForEach</c> 的 <c>ISpanAction</c> 接口形态（每 chunk 一次回调，
-/// 回调里手写 <c>for</c> 逐实体处理）；到期产物走 <see cref="EcsObjectFactory"/>（内部走 <c>World.Commands</c>，
-/// 帧末落地，J5）。
+/// 回调里手写 <c>for</c> 逐实体处理）；寿终事实先写进定长缓冲，派生动作由
+/// <see cref="AffixTriggerSystem"/> 在同一个固定步里执行（生成实体内部走 <c>World.Commands</c>，J5）。
 /// </para>
 /// </summary>
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
@@ -36,7 +36,7 @@ namespace Game.Combat;
 public sealed class ProjectileMotionSystem : SystemBase
 {
 	private readonly ContentIndex _index;
-	private readonly EcsObjectFactory _factory;
+	private readonly ProjectileExpireBuffer _expires;
 	private Query _query = null!;
 
 	// 追踪弹的候选目标池（有受击状态 + 位置的东西才是可被追踪的"人"）。
@@ -50,10 +50,7 @@ public sealed class ProjectileMotionSystem : SystemBase
 	private bool _scanFound;
 	private float _scanBestDistanceSquared;
 
-	// 等待投递的"到期产物"（遍历期间不能直接生成，先攒在定长缓冲里，遍历结束后统一投递）。
-	private readonly PendingDeath[] _pending;
-	private int _pendingCount;
-
+	// 本步的推进/到期计数（诊断用）。
 	private float _deltaTime;
 	private int _advanced;
 	private int _expired;
@@ -63,13 +60,11 @@ public sealed class ProjectileMotionSystem : SystemBase
 
 	/// <summary>构造。</summary>
 	/// <param name="index">内容表（读契约的到期行为）。</param>
-	/// <param name="factory">铸造工厂（到期分裂 / 变怪走它）。</param>
-	/// <param name="pendingCapacity">单帧最多攒多少次到期产物。</param>
-	public ProjectileMotionSystem(ContentIndex index, EcsObjectFactory factory, int pendingCapacity = 256)  // arch-ok: 预分配缓冲容量，结构性常量
+	/// <param name="expires">寿终缓冲（到期事实写进去，由词条触发系统消费）。</param>
+	public ProjectileMotionSystem(ContentIndex index, ProjectileExpireBuffer expires)
 	{
 		_index = index ?? throw new System.ArgumentNullException(nameof(index));
-		_factory = factory ?? throw new System.ArgumentNullException(nameof(factory));
-		_pending = new PendingDeath[pendingCapacity > 0 ? pendingCapacity : 1];
+		_expires = expires ?? throw new System.ArgumentNullException(nameof(expires));
 		_pass = new Pass(this);
 	}
 
@@ -88,8 +83,8 @@ public sealed class ProjectileMotionSystem : SystemBase
 	/// <summary>累计到期数（诊断）。</summary>
 	public int TotalExpired { get; private set; }
 
-	/// <summary>因缓冲满被丢弃的到期产物数（恒为 0 才是健康的）。</summary>
-	public int DroppedPending { get; private set; }
+	/// <summary>因寿终缓冲满被丢弃的到期事实数（恒为 0 才是健康的）。</summary>
+	public int DroppedPending => _expires.DroppedCount;
 
 	/// <inheritdoc />
 	protected override void OnInitialize()
@@ -114,20 +109,12 @@ public sealed class ProjectileMotionSystem : SystemBase
 		_deltaTime = deltaTime;
 		_advanced = 0;
 		_expired = 0;
-		_pendingCount = 0;
+		_expires.Clear();
 
 		// ★ 执行器**存成接口字段**（构造期装箱一次），而不是每帧 `new Pass(this)` 再传给
 		//   `ForEach(in ISpanAction<...>)` —— 后者会让编译器在每帧把那 24 字节的 struct 装箱一次。
 		//   稳态零分配用例会当场抓到它（实测 24 字节/帧）。这是 HitDetectionSystem 的同一手法。
 		_query.ForEach<ProjectileMotion, Velocity, Transform3, Lifespan>(_pass);
-
-		// 遍历结束（Span 已失效）后再投递到期产物：此时 CreateDeferred 安全。
-		for (int i = 0; i < _pendingCount; i++)
-		{
-			PendingDeath d = _pending[i];
-			_factory.TrySpawnDeath(d.Contract, in d.Position, in d.Direction, d.Team, in d.State, d.Source, d.SourceWeapon, d.DamageType, out _);
-		}
-		_pendingCount = 0;
 
 		AdvancedLastFrame = _advanced;
 		ExpiredLastFrame = _expired;
@@ -180,7 +167,7 @@ public sealed class ProjectileMotionSystem : SystemBase
 			}
 
 			// 契约只在"到期后派生什么"时用得到；推进本身只依赖 ProjectileMotion（发射瞬间定死的快照）。
-			ProjectileContract? contract = TryContractOf(in motion);
+			ProjectileContract? contract = TryContractOf(in motion, out int contractSlot);
 
 			// 积分前记录上一帧位置：命中判定用它做扫掠（CCD），防止高速子弹一帧跨过目标造成穿隧。
 			motion.PreviousPosition = transform.Position;
@@ -197,15 +184,15 @@ public sealed class ProjectileMotionSystem : SystemBase
 				continue;
 			}
 
-			// ③ 到期：按契约的 OnExpire 决定去向（数据驱动，代码里没有 if (kind == 爆炸)）。
+			// ③ 到期：按契约的词条决定去向（数据驱动，代码里没有 if (kind == 爆炸)）。
 			_expired++;
-			if (contract is null)
+			ProjectileContract? deathContract = contract;
+			ResolveDeath(in motion, in lifespan, rangeOver);
+			if (deathContract is null || deathContract.AffixCount <= 0 || contractSlot < 0)
 			{
-				// 没有契约（手搓实体 / 内容缺失）：到期就是"寿终"，不派生任何东西。
-				ResolveDeath(in motion, in lifespan, rangeOver);
 				continue;
 			}
-			EnqueueDeath(in motion, contract, in transform, in velocity, in lifespan, rangeOver);
+			EnqueueExpire(in motion, contractSlot, in transform, in velocity);
 		}
 	}
 
@@ -213,8 +200,9 @@ public sealed class ProjectileMotionSystem : SystemBase
 	/// 按内容槽位取回子弹契约：优先用 <see cref="ContentSlot"/>（装配期写好的权威槽位），
 	/// 槽位缺失时退回按 archetype 哈希反查（手搓实体 / 老内容）。
 	/// </summary>
-	private ProjectileContract? TryContractOf(in ProjectileMotion motion)
+	private ProjectileContract? TryContractOf(in ProjectileMotion motion, out int contractSlot)
 	{
+		contractSlot = ContentIndex.NoneSlot;
 		// 没有内容槽位记录时，仍按"纯运动学"推进：运动参数已经全部落在 ProjectileMotion 里
 		// （速度/射程/重力/追踪都是发射瞬间定死的），推进只需要它。
 		// 契约**只**在"到期后要派生出什么"这一步才需要；没有契约 = 到期后什么都不派生。
@@ -227,47 +215,36 @@ public sealed class ProjectileMotionSystem : SystemBase
 		}
 		if (slot.ContractKind == Capability.ProjectileMotion && slot.ContractSlot >= 0)
 		{
+			contractSlot = slot.ContractSlot;
 			return _index.GetProjectile(slot.ContractSlot);
 		}
-		return slot.ObjectSlot >= 0 ? _index.GetObject(slot.ObjectSlot)?.ProjectileContract : null;
+		if (slot.ObjectSlot >= 0)
+		{
+			ProjectileContract? byObject = _index.GetObject(slot.ObjectSlot)?.ProjectileContract;
+			if (byObject is not null)
+			{
+				// 按契约对象取槽位（不要用 ProjectileSlotOf(byObject.DefId) 的字符串键路径：
+				// 兜底分支手上只有 Objects 行，槽位必须从契约的注册表反查）。
+				contractSlot = _index.ProjectileSlot(byObject);
+			}
+			return byObject;
+		}
+		return null;
 	}
 
-	private void EnqueueDeath(
+	private void EnqueueExpire(
 		in ProjectileMotion motion,
-		ProjectileContract contract,
+		int contractSlot,
 		in Transform3 transform,
-		in Velocity velocity,
-		in Lifespan lifespan,
-		bool rangeOver)
+		in Velocity velocity)
 	{
-		ProjectileDeath death = contract.OnExpire;
-		if (death == ProjectileDeath.None || death == ProjectileDeath.Explode || death == ProjectileDeath.SpawnEffect)
-		{
-			// None = 直接消失（销毁由寿命/回收负责）；Explode 本轮不做范围结算（碰撞属游戏逻辑）；
-			// SpawnEffect 需要特效表，本轮未接。三者都**不派生**新实体，但要保证实体被判定死亡。
-			ResolveDeath(in motion, in lifespan, rangeOver);
-			return;
-		}
-		ResolveDeath(in motion, in lifespan, rangeOver);
-
-		if (motion.ChainDepth >= contract.MaxChainDepth)
-		{
-			// 链深到顶：不再派生，防止"子弹分裂子弹"无限递归。
-			return;
-		}
-		if (_pendingCount >= _pending.Length)
-		{
-			DroppedPending++;
-			return;
-		}
-
 		NVector3 direction = velocity.Linear;
 		float lengthSquared = direction.LengthSquared();
 		direction = lengthSquared > 0f ? direction / System.MathF.Sqrt(lengthSquared) : NVector3.UnitZ;
 
-		// 派生产物要记得"这条链上一段是谁"：来源实体与来源武器都从 SpawnTrace 读
-		// （它们是铸造期的元数据，本系统只读、不写）。
+		TeamId team = World.TryGet(motion.Owner, out Team ownerTeam) ? ownerTeam.Value : TeamId.Neutral;
 		Entity source = World.TryGet(motion.Owner, out SpawnTrace trace) ? trace.Source : Entity.None;
+
 		Entity sourceWeapon = Entity.None;
 		DamageType damageType = DamageType.None;
 		if (World.TryGet(motion.Owner, out DamageProfile profile))
@@ -276,8 +253,9 @@ public sealed class ProjectileMotionSystem : SystemBase
 			damageType = profile.Type;
 		}
 
-		_pending[_pendingCount] = new PendingDeath(contract, transform.Position, direction, TeamId.Neutral, in motion, source, sourceWeapon, damageType);
-		_pendingCount++;
+		_expires.Add(new ProjectileExpireEvent(
+			motion.Owner, contractSlot, transform.Position, direction, team,
+			source, sourceWeapon, motion.ChainDepth, damageType));
 	}
 
 	/// <summary>
@@ -580,39 +558,6 @@ public sealed class ProjectileMotionSystem : SystemBase
 					_owner._scanBest = transforms[i].Position;
 				}
 			}
-		}
-	}
-
-	/// <summary>一次待投递的到期产物（值类型，避免遍历期间分配）。</summary>
-	private readonly struct PendingDeath
-	{
-		public readonly ProjectileContract Contract;
-		public readonly NVector3 Position;
-		public readonly NVector3 Direction;
-		public readonly TeamId Team;
-		public readonly ProjectileMotion State;
-		public readonly Entity Source;
-		public readonly Entity SourceWeapon;
-		public readonly DamageType DamageType;
-
-		public PendingDeath(
-			ProjectileContract contract,
-			in NVector3 position,
-			in NVector3 direction,
-			TeamId team,
-			in ProjectileMotion state,
-			Entity source,
-			Entity sourceWeapon,
-			DamageType damageType)
-		{
-			Contract = contract;
-			Position = position;
-			Direction = direction;
-			Team = team;
-			State = state;
-			Source = source;
-			SourceWeapon = sourceWeapon;
-			DamageType = damageType;
 		}
 	}
 }

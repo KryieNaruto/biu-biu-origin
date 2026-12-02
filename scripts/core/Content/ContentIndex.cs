@@ -43,6 +43,10 @@ public sealed class ContentIndex
 	private readonly List<WeaponContract> _weapons = new List<WeaponContract>();
 	private readonly List<ProjectileContract> _projectiles = new List<ProjectileContract>();
 	private readonly List<EffectContract> _effects = new List<EffectContract>();
+	private readonly List<AffixContract> _affixes = new List<AffixContract>();
+	private readonly List<string> _affixIds = new List<string>();
+	private readonly Dictionary<string, int> _affixBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
+	private readonly Dictionary<int, int> _affixByDefId = new Dictionary<int, int>();
 
 	// string id → 槽位号（装配期用一次，运行期不用）
 	private readonly Dictionary<string, int> _objectBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -67,6 +71,9 @@ public sealed class ContentIndex
 
 	/// <summary>已注册命中特效数。</summary>
 	public int EffectCount => _effects.Count;
+
+	/// <summary>已注册词条数。</summary>
+	public int AffixCount => _affixes.Count;
 
 	/// <summary>本索引的名字（诊断用）。</summary>
 	public string Name { get; set; } = "content";
@@ -159,6 +166,26 @@ public sealed class ContentIndex
 		return slot;
 	}
 
+	/// <summary>注册一条词条，返回槽位号。同 id 重复抛中文异常。</summary>
+	public int RegisterAffix(string defId, in AffixContract affix)
+	{
+		if (string.IsNullOrEmpty(defId))
+		{
+			throw new ArgumentException("词条 id 不能为空（ContentIndex.RegisterAffix）。", nameof(defId));
+		}
+		if (_affixBySlot.TryGetValue(defId, out int existing))
+		{
+			throw new ContentException(string.Concat(
+				"词条 id 重复注册：'", defId, "'（已存在于槽位 ", existing.ToString(), "）。Excel 表的 AffixId 必须唯一。"));
+		}
+		int slot = _affixes.Count;
+		_affixes.Add(affix);
+		_affixIds.Add(defId);
+		_affixBySlot.Add(defId, slot);
+		_affixByDefId[ContentHash.Fnv1a32(defId)] = slot;
+		return slot;
+	}
+
 	private int RegisterWeaponCore(WeaponContract weapon)
 	{
 		if (_weaponBySlot.TryGetValue(weapon.DefId, out int existing))
@@ -204,6 +231,10 @@ public sealed class ContentIndex
 	public EffectContract? GetEffect(int effectSlot) =>
 		effectSlot >= 0 && effectSlot < _effects.Count ? _effects[effectSlot] : null;
 
+	/// <summary>按槽位号取词条；越界返回 null。</summary>
+	public AffixContract? GetAffix(int affixSlot) =>
+		affixSlot >= 0 && affixSlot < _affixes.Count ? _affixes[affixSlot] : (AffixContract?)null;
+
 	// ─────────────────────────────────────────────────────────────
 	// 地址换算（装配期 / 测试用；热路径不调字典）
 	// ─────────────────────────────────────────────────────────────
@@ -219,6 +250,9 @@ public sealed class ContentIndex
 
 	/// <summary>命中特效槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
 	public int EffectSlotOf(string id) => Lookup(_effectBySlot, id);
+
+	/// <summary>词条槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
+	public int AffixSlotOf(string id) => Lookup(_affixBySlot, id);
 
 	/// <summary>取物件槽位（引用已注册的话按 id 回查）。</summary>
 	public int ObjectSlot(ObjectArchetype archetype) => archetype is null ? NoneSlot : ObjectSlotOf(archetype.Id);
@@ -252,6 +286,10 @@ public sealed class ContentIndex
 
 	/// <summary>把引用解析成命中特效槽位号。</summary>
 	public int EffectSlotOf(in ContentRef reference) => ResolveRef(reference, _effectBySlot, _effectByDefId);
+
+	/// <summary>按 AffixId 哈希取词条槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
+	public int AffixSlotOfHash(int affixDefHash) =>
+		_affixByDefId.TryGetValue(affixDefHash, out int slot) ? slot : NoneSlot;
 
 	private static int ResolveRef(in ContentRef reference, Dictionary<string, int> byId, Dictionary<int, int> byDefId)
 	{
@@ -295,6 +333,9 @@ public sealed class ContentIndex
 
 	/// <summary>子弹槽位 → 字符串 id。</summary>
 	public string ProjectileIdOf(int slot) => slot >= 0 && slot < _projectiles.Count ? _projectiles[slot].DefId : string.Empty;
+
+	/// <summary>词条槽位 → 字符串 id（诊断用）。</summary>
+	public string AffixIdOf(int slot) => slot >= 0 && slot < _affixIds.Count ? _affixIds[slot] : string.Empty;
 
 	/// <summary>
 	/// 取某个物件所属的「可替换簇」（<see cref="ObjectArchetype.ClusterSlot"/>）：
