@@ -15,10 +15,14 @@
 WSL / Linux：
 
 ```bash
-python3 tools/preset_editor/server.py
-# 或
+./tools/preset_editor/start.sh
+# 或显式指定参数
 bash tools/preset_editor/start.sh --port 8765
 ```
+
+默认监听 **`0.0.0.0:8765`**，Windows 浏览器打开 `http://localhost:8765` 即可。
+**不要用 `127.0.0.1` 绑定**——Windows 侧访问不到 WSL 的 loopback。
+`0.0.0.0` 会把端口暴露到局域网；只想本机使用可手动传 `--host 127.0.0.1`。
 
 Windows（项目根目录下）：
 
@@ -27,12 +31,24 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 & $py -B tools\preset_editor\server.py
 ```
 
-默认监听 `http://127.0.0.1:8765`，浏览器打开即可。可用 `--host` / `--port` 改监听地址。
+## 数据生效链路
+
+编辑器改完不会自动影响 Windows 上的游戏，需按这条链路让新数据真正生效：
+
+1. **编辑器保存**：写 `data/excel/*.xlsx`（及场景 / 地块 config JSON）；
+2. **校验 → 生成**：保存时自动跑 `validate_content_xlsx.py`，通过后跑 `gen_content_json.py` 生成 `data/generated/*.json`；
+3. **提交合并**：把 xlsx / config 改动提交并合并回 `main`（`data/generated/` 被 gitignore，不入库）；
+4. **发布**：跑 `./tools/publish_and_build.sh`——它会重新校验、生成，把 `data/generated/*.json` 同步到 Windows 检出，再在 Windows 侧编译；
+5. 之后 Windows 侧游戏才读到新数据（运行期只读 `data/generated/`，不读 xlsx）。
 
 ## UI
 
 页面按五个页签组织：**人物 / 场景 / 怪物 / 武器 / 子弹**。页签与来源表由
 `/api/model` 动态生成，不硬编码字段清单。
+
+覆盖范围：人物页（`characters.xlsx` 的 Characters / StatPacks / SkillLoads 等）、场景页
+（地牢生成参数 + 地块/物件外观两份 config JSON）、怪物页、武器页、子弹页（均来自
+`combat.xlsx` 对应 Sheet）。**`l10n.xlsx` 暂不在编辑器内编辑**。
 
 - 左侧列出当前页签的全部来源表（Sheet 名 + 行数），点击切换；右侧为全列网格，
   表头显示中文名（第 3 行）与类型（第 2 行），悬停可看备注（第 4 行）。

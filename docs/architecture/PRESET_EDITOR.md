@@ -106,3 +106,38 @@ tools/preset_editor/
 
 安装/启动后由人判断：五个页签都能看到对应预设，任选一项修改并保存，页面提示校验通过，
 Excel 中对应单元格确实变化。
+
+## 8. 启动与工作流
+
+```bash
+# WSL（仓库根）
+./tools/preset_editor/start.sh          # 默认 0.0.0.0:8765
+# Windows 浏览器打开 http://localhost:8765
+```
+
+- 必须绑 `0.0.0.0`：Windows 浏览器访问 WSL 的 `127.0.0.1` 不通（2026-12-02 实测）。
+- 自检：`python3 tools/preset_editor/server.py --selftest`，输出
+  `sheets=18 categories=5 coverage=ok / valid_edit=ok / invalid_restored=ok / scene=ok / tiles=ok`。
+- 保存后数据链路：写 `data/excel/*.xlsx` 或 `config/*.json` → 校验 → 生成 `data/generated/*.json`。
+- 要让 Windows 侧游戏读到新数据：提交并合并回 `main` 后跑 `./tools/publish_and_build.sh`
+  （脚本会重新校验/生成，并把 `data/generated/*.json` 同步到 Windows 检出再编译）。
+
+## 9. 已验证范围（2026-12-02，T111–T116）
+
+| 任务 | 证据 |
+|---|---|
+| T111 底座 | `--selftest` 三项；18 张表；非法保存逐字节还原 |
+| T112 五页签 | headless Chrome DOM：页签顺序 人物/场景/怪物/武器/子弹；Characters 12 数据列 + 行号 |
+| T113 类型控件 | `enumDomains.ActorKind` 6 项；`BasePackage=fk`、`TintHex=color`；非法保存返回结构化 `errors` |
+| T114 场景生成 | 改 `RoomCountTarget.max` 11→7 → headless `roomRange=[6,11)`→`[6,7)` |
+| T115 combat 生效 | 改 `smg_102.BaseDamage` 6→26 → 怪物开火探针 `damageSum` 15.28→44.15 |
+| T116 场景外观 | 改 Floor 模型 `height` 0.06→0.3 → headless `buckets` 13→21；非法颜色拒绝 |
+
+## 10. 非目标与已知边界
+
+- **l10n.xlsx 暂不编辑**：`DisplayKey` 仍是字符串引用；改显示文案仍走 `data/excel/l10n.xlsx`。
+- **不做增删行**：v1 只改现有预设的参数（用户原话是「调整预设等所有的参数」）。新增一行仍可在 Excel 里做。
+- **tile 颜色的实际显示**：正式 3D 场景的 tile 颜色由 `RoomStyleTilePalette` 按房型注入，
+  `tile_catalog.json` 的 `color` 只在无调色板注入时兜底；`height/sunken/weight` 与 `propRules` 仍由本表决定。
+- **运行期行号**：T115 后 combat 绑定错误的「第 N 行」是生成物行序，不是 Excel 物理行；
+  真实单元格定位看编辑器或 `validate_content_xlsx.py`。
