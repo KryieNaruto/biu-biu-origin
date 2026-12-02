@@ -43,6 +43,10 @@ namespace Game.Host.Debug;
 /// 判据是同一份 <see cref="MapCells.IsWalkable"/>——地图格子先摊成实体，阻挡查网格索引，与 Godot 3D 物理无关。
 /// <c>--horde-collision-probe</c> 注入方向键顶着墙走 20 秒，核对玩家从未落进不可走格且确有被阻挡帧。
 /// </para>
+/// <para>
+/// <b>右侧难度曲线面板</b>：非探针运行时挂 <see cref="HordeCurvePanel"/>，显示生成速率 / 存活上限 /
+/// 难度倍率三条时间曲线，可拖点改值并写回 <c>config/horde.json</c> 后重开模拟。
+/// </para>
 /// </summary>
 public partial class HordeSim2DScene : Godot.Control
 {
@@ -82,6 +86,7 @@ public partial class HordeSim2DScene : Godot.Control
 	private readonly List<MapMarker> _markers = new List<MapMarker>();
 
 	private DungeonMap2DView _view = null!;
+	private HordeCurvePanel _curvePanel = null!;
 	private Entity _cameraFrame;
 	private DungeonMap _map;
 	private CharacterContentSet _content = null!;
@@ -163,12 +168,13 @@ public partial class HordeSim2DScene : Godot.Control
 		_pipeline.Add(_collision, 130);
 		_pipeline.Build();
 
-		SpawnPlayer(in map);
-
 		_speedMultiplier = ReadSpeedMultiplier();
 		_inputProbe = HasCommandLineFlag("--horde-input-probe");
 		_collisionProbe = HasCommandLineFlag("--horde-collision-probe");
 		_probe = HasCommandLineFlag("--horde-probe") || _inputProbe || _collisionProbe;
+
+		SpawnPlayer(in map);
+
 		if (_probe)
 		{
 			if (_collisionProbe)
@@ -184,6 +190,15 @@ public partial class HordeSim2DScene : Godot.Control
 				RunProbe();
 			}
 		}
+		else
+		{
+			_curvePanel = new HordeCurvePanel();
+			_curvePanel.Bind(_rules, "res://config/horde.json");
+			_curvePanel.SetAnchorsPreset(LayoutPreset.RightWide);
+			_curvePanel.OffsetLeft = -380f; // arch-ok: 调试面板宽度（UI 布局尺寸）
+			_curvePanel.OffsetRight = 0f;
+			AddChild(_curvePanel);
+		}
 	}
 
 	/// <inheritdoc />
@@ -196,6 +211,7 @@ public partial class HordeSim2DScene : Godot.Control
 
 		Step((float)delta * _speedMultiplier);
 		RefreshOverlays();
+		_curvePanel.SetElapsed(_horde.ElapsedSeconds);
 	}
 
 	/// <inheritdoc />

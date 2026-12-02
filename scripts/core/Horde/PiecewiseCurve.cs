@@ -33,6 +33,13 @@ public sealed class PiecewiseCurve
 	/// <summary>关键帧数量。</summary>
 	public int KeyframeCount => _times.Length;
 
+	/// <summary>第 index 个关键帧；越界抛 ArgumentOutOfRangeException。</summary>
+	public (float TimeSeconds, float Value) KeyframeAt(int index)
+	{
+		if ((uint)index >= (uint)_times.Length) throw new ArgumentOutOfRangeException(nameof(index), index, "关键帧下标越界。");
+		return (_times[index], _values[index]);
+	}
+
 	/// <summary>首帧时间。</summary>
 	public float FirstTime => _times.Length == 0 ? 0f : _times[0];
 
