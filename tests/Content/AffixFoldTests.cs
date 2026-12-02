@@ -71,6 +71,69 @@ namespace BiuBiuOrigin.Tests.Content
 			Assert.AreEqual(baseline.Version, folded.Version);
 		}
 
+		/// <summary>⑤ 增伤放大：DamageMul 增量 0.2 在 DamageBonusMul +0.3 下变成 0.26 → 1.26。</summary>
+		[TestMethod]
+		public void DamageBonusMul_AmplifiesOtherDamageBonusOnly()
+		{
+			IReadOnlyStatView baseline = new FixedStatView(
+				(StatId.DamageMul, 1.0f),
+				(StatId.DamageBonusMul, 1.0f),
+				(StatId.HpMax, 100f));
+
+			IReadOnlyStatView plain = AffixFold.Apply(baseline, new[]
+			{
+				new AffixEntry(StatId.DamageMul, 0.2f),
+			});
+			Assert.AreEqual(1.2f, plain.Get(StatId.DamageMul), Tolerance);
+
+			IReadOnlyStatView amplified = AffixFold.Apply(baseline, new[]
+			{
+				new AffixEntry(StatId.DamageMul, 0.2f),
+				new AffixEntry(StatId.DamageBonusMul, 0.3f),
+			});
+			Assert.AreEqual(1.26f, amplified.Get(StatId.DamageMul), Tolerance,
+				"0.2 的增量应被放大为 0.26（只放大增量，不放大 Base 1.0）");
+			Assert.AreEqual(1.3f, amplified.Get(StatId.DamageBonusMul), Tolerance,
+				"放大倍率自身不应被自己放大");
+			Assert.AreEqual(100f, amplified.Get(StatId.HpMax), Tolerance,
+				"非增伤类属性保持 Base 原值");
+		}
+
+		/// <summary>⑥ 暴击率/暴击倍率同属增伤类：增量被同一倍率放大。</summary>
+		[TestMethod]
+		public void DamageBonusMul_AmplifiesCritStats()
+		{
+			IReadOnlyStatView baseline = new FixedStatView(
+				(StatId.CritChance, 0f),
+				(StatId.CritMultiplier, 1f),
+				(StatId.DamageBonusMul, 1.0f));
+
+			IReadOnlyStatView folded = AffixFold.Apply(baseline, new[]
+			{
+				new AffixEntry(StatId.CritChance, 0.1f),
+				new AffixEntry(StatId.CritMultiplier, 0.5f),
+				new AffixEntry(StatId.DamageBonusMul, 0.3f),
+			});
+
+			Assert.AreEqual(0.13f, folded.Get(StatId.CritChance), Tolerance);
+			Assert.AreEqual(1.65f, folded.Get(StatId.CritMultiplier), Tolerance);
+		}
+
+		/// <summary>⑦ 手搓视图没有 DamageBonusMul 基底时按 1.0 兜底，不许把伤害乘成 0。</summary>
+		[TestMethod]
+		public void DamageBonusMul_MissingBaseFallsBackToOne()
+		{
+			IReadOnlyStatView baseline = new FixedStatView((StatId.DamageMul, 1.0f));
+
+			IReadOnlyStatView folded = AffixFold.Apply(baseline, new[]
+			{
+				new AffixEntry(StatId.DamageMul, 0.2f),
+				new AffixEntry(StatId.DamageBonusMul, 0.3f),
+			});
+
+			Assert.AreEqual(1.26f, folded.Get(StatId.DamageMul), Tolerance);
+		}
+
 		/// <summary>④ 默认（无词条）不改变伤害；+0.2 → ×1.2。对应两处运行期乘法链。</summary>
 		[TestMethod]
 		public void DamageFormula_MultipliesByFoldedDamageMul()

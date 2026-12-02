@@ -69,6 +69,10 @@
 4. **只有 `ModifyStat` 词条能进四个系统**（局外人物 / 遗物 / 升级 / 装备）。行为词条不能出现在 `Relics/LevelUps/Equipments.Affixes` 里。
 5. **`ModifyStat` 的 `AffixId` 与 `StatId` 分离**：同一属性可以有许多词条（`belief` +0.2、`belief_ii` +0.5），它们叠加。
 6. 行为动作的四个枚举成员都必须有执行分支；新增成员必须同时补 `AffixActionExecutor`（否则装配期抛异常，规则5 §3.4-D）。
+7. **`DamageBonusMul` 是「增伤放大」**：它不直接加伤害，而是把**其它增伤类属性的词条增量**再乘一次。
+   作用面唯一登记在 `StatIdExtensions.IsDamageBonusStat`（当前 `DamageMul` / `CritChance` / `CritMultiplier`）。
+   基底 1.0；`Value=0.3` 即「增伤类效果 +30%」：`DamageMul` 增量 0.2 → `1.0 + 0.2 × 1.3 = 1.26`。
+   只放大**词条增量**、不放大 Base；没有这条词条时折叠行为与以前逐字节一致。
 
 **示例**
 
@@ -76,6 +80,7 @@
 |---|---|---|---|---|---|
 | `affix_belief` | `ModifyStat` | `Passive` | `DamageMul` | 0.2 | — |
 | `affix_belief_ii` | `ModifyStat` | `Passive` | `DamageMul` | 0.5 | — |
+| `affix_damage_amp` | `ModifyStat` | `Passive` | `DamageBonusMul` | 0.3 | — |
 | `affix_hit_heal_5` | `Heal` | `OnHit` | — | 5 | — |
 | `affix_expire_spawn_slime` | `SpawnActor` | `OnExpire` | — | 0 | `slime_401` |
 
@@ -158,7 +163,13 @@
 
 ```
 Final[stat] = Base[stat] + Σ(所有激活词条的 Value)
+
+# 「增伤类」属性（DamageMul / CritChance / CritMultiplier）额外过一层放大：
+Final[stat] = Base[stat] + Σ(词条 Value) × (1 + Σ DamageBonusMul 词条 Value)
 ```
+
+**只放大词条增量**：Base 是「这个属性本来是多少」，不应被「增伤 +30%」改写；否则 `DamageMul` 的基底 1.0
+会被放大成 1.3，等于凭空多出 30% 伤害，与「词条效果 +30%」的语义不符。
 
 - 复用现有 `StatPackageRepository` 的加法折叠：Base 是绝对值，其余来源全部是增量。
 - 四个来源只是「往同一个词条栈里追加」：
