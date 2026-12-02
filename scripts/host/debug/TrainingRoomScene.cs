@@ -187,6 +187,10 @@ public partial class TrainingRoomScene : Node3D
 
 	/// <summary>90 帧（固定 1/60 步长 = 1.5 秒）内至少应有 8 发命中（手枪 0.12s 间隔 ≈ 12 发）。</summary>
 	private const int HitFlashProbeMinHits = 8; // arch-ok: 探针断言阈值（debug fixture），不是玩法数值
+	/// <summary>
+	/// 受击探针首帧记下的假人位置。除累计位移外，还用来算「位移是否远离玩家」——
+	/// 这条断言专门防「击退方向翻成拉向玩家」（单帧子弹越过目标中心的历史缺陷）。
+	/// </summary>
 	private System.Numerics.Vector3 _hitFlashProbeStartPosition;
 	private Entity _hitFlashProbeTarget = Entity.None;
 
@@ -969,6 +973,11 @@ public partial class TrainingRoomScene : Node3D
 	/// 受击闪白探针：首帧取最近的敌方角色，把准星强制指向它并按住左键，之后逐帧采样
 	/// <see cref="CharacterSession.FlashingViewCount"/>；同时要求 Feedback 记到真实命中/伤害。
 	/// <para>只读世界 + 伪造输入，不改任何玩法状态；跑完 Quit 并以 ok 决定退出码。</para>
+	/// <para>
+	/// <b>方向断言</b>：除累计位移 drift 外，还要求位移方向「远离玩家」（<c>dot(delta, fromPlayer) &gt; 0</c>）——
+	/// 专门防「击退方向翻成拉向玩家」（单帧子弹越过目标中心的历史缺陷）。只在 drift 区间内还不够：
+	/// 被反向拉近同样会产生非零位移。
+	/// </para>
 	/// </summary>
 	private void TickHitFlashProbe()
 	{
@@ -1021,19 +1030,30 @@ public partial class TrainingRoomScene : Node3D
 			int hits = _character.Feedback?.HitCount ?? 0;
 			int damage = _character.Feedback?.DamageCount ?? 0;
 			float drift = 0f;
+			bool away = false;
 			if (!_hitFlashProbeTarget.IsNone
 				&& _world.TryGet(_hitFlashProbeTarget, out Transform3 finalTransform))
 			{
+				System.Numerics.Vector3 delta = finalTransform.Position - _hitFlashProbeStartPosition;
+				delta.Y = 0f; // 俯视角：只比较水平面内的方向。
 				drift = (finalTransform.Position - _hitFlashProbeStartPosition).Length();
+				if (_world.TryGet(player, out Transform3 playerTransform))
+				{
+					System.Numerics.Vector3 fromPlayer = finalTransform.Position - playerTransform.Position;
+					fromPlayer.Y = 0f;
+					away = System.Numerics.Vector3.Dot(delta, fromPlayer) > 0f;
+				}
 			}
 			bool ok = hits >= HitFlashProbeMinHits && damage > 0 && _hitFlashProbeMaxFlashViews > 0
-				&& drift > HitFlashProbeMinDriftMeters && drift < HitFlashProbeMaxDriftMeters;
+				&& drift > HitFlashProbeMinDriftMeters && drift < HitFlashProbeMaxDriftMeters
+				&& away;
 			_character.StopSmokeFire();
 			_character.ForceAimDirection(null);
 			_hitFlashProbeTarget = Entity.None;
 			GD.Print("[HitFlashProbe] done frames=90 hits=", hits, " damage=", damage,
 				" flashViews=", _hitFlashProbeMaxFlashViews, " drift=",
 				drift.ToString("F3", System.Globalization.CultureInfo.InvariantCulture),
+				" away=", away,
 				" ok=", ok);
 			_hitFlashProbeRequested = false;
 			GetTree().Quit(ok ? 0 : 1);
