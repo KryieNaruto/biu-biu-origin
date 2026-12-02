@@ -483,7 +483,7 @@ public sealed class ContentBinderTests
 	}
 
 	/// <summary>
-	/// 真表里**每个物件都恰好填了一个外观包**，且该包在 <c>VisualPacks</c> 里真实存在。
+	/// 真表里**每个物件都恰好填了一个外观包**，且该包在 <c>combat.xlsx/ArtPacks</c> 里真实存在。
 	/// <para>
 	/// <b>为什么必须钉住</b>：这条正是本轮要根治的缺陷。列存在不等于列被填 ——
 	/// 旧写法下 `VisualPack` / `AssetPath` 二选一（甚至都不写）也能通过，于是表里
@@ -495,14 +495,14 @@ public sealed class ContentBinderTests
 	{
 		XlsxReader reader = XlsxReader.Open(CombatPath);
 		ContentTable objects = ReadTable(reader, "Objects");
-		ContentTable visualPacks = ReadTable(reader, "VisualPacks");
+		ContentTable visualPacks = ReadTable(reader, "ArtPacks");
 
 		HashSet<string> knownPacks = new(StringComparer.Ordinal);
 		for (int i = 0; i < visualPacks.Rows.Count; i++)
 		{
 			knownPacks.Add(visualPacks.Rows[i].Get("Id").Trim());
 		}
-		Assert.IsTrue(knownPacks.Count > 0, "combat.xlsx/VisualPacks 是空的，没有包可引用。");
+		Assert.IsTrue(knownPacks.Count > 0, "combat.xlsx/ArtPacks 是空的，没有包可引用。");
 
 		ContentSet set = ContentBinder.BuildFrom(
 			ReadTable(reader, "Tags"), objects,
@@ -517,7 +517,7 @@ public sealed class ContentBinderTests
 				"'" + id + "' 没有外观包。外观只走 VisualPack 这一条路："
 				+ "有模型的填真包，有意没有模型的填 vp_none —— 不许留空。");
 			Assert.IsTrue(knownPacks.Contains(def.VisualPackId),
-				"'" + id + "' 引用的外观包 '" + def.VisualPackId + "' 在 VisualPacks 表里不存在。");
+				"'" + id + "' 引用的外观包 '" + def.VisualPackId + "' 在 ArtPacks 表里不存在。");
 		}
 	}
 

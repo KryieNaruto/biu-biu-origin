@@ -60,8 +60,8 @@ public static class GeneratedContentSchema
 	public static readonly IReadOnlyDictionary<string, int> ExpectedSchemaVersions =
 		new Dictionary<string, int>(StringComparer.Ordinal)
 		{
-			{ "characters", 6 },
-			{ "combat", 3 },
+			{ "characters", 7 },
+			{ "combat", 4 },
 			{ "progression", 2 },
 		};
 }
@@ -217,8 +217,9 @@ public sealed class GeneratedContentSheet
 /// <item><b>不读 xlsx</b>：§4.8 铁律。生成物是唯一的输入；xlsx 只被 Python 管线与测试读。</item>
 /// </list>
 /// <para>
-/// <b>表名的作用域 = 工作簿</b>（不是全局）：两份 xlsx 都带 `_Meta`，`_Meta` / `VisualPacks`
-/// 在两个文件里各有一份（同构但内容不同）；`StatPacks` 只在 characters.xlsx 里有一份（T191 起 combat 侧已删除）。
+/// <b>表名的作用域 = 工作簿</b>（不是全局）：三份 xlsx 都带 `_Meta`（内容各自不同）；
+/// 外观包表 T192 起只在 combat.xlsx 里叫 `ArtPacks`，characters.xlsx 不再有；
+/// `StatPacks` 只在 characters.xlsx 里有一份（T191 起 combat 侧已删除）。
 /// 所以查询必须是 <see cref="RequireSheet(string, string)"/> 两段式。
 /// 曾经写成「跨文档压平成一张表」，结果加载第一份合法生成物就撞名字 —— 那不是坏数据，
 /// 是**契约定错了**：把两个命名空间合并成一个，等于凭空造出一个「重名 = 错误」的新约束。

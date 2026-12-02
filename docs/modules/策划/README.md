@@ -102,14 +102,13 @@
 | | `Weapons` | 28 | 8 | | 武器契约（13 个规则值列 + 4 个引用列 + 6 个枚举/整型列） | 策划 |
 | | `Projectiles` | 20 | 7 | | 子弹契约（8 个规则值列 + 4 个 `OnHit*/OnExpire*` 引用列） | 策划 |
 | | `StatPacks` | 4 | 104 | | 武器 / 子弹 / 怪物的五层数值包（与 `characters.xlsx` 同构） | 策划 |
-| | `VisualPacks` | 6 | 20 | | 外观包：`ModelPath / Scale / TintHex / AnimClips`（当前全部白模） | 策划 / 角色（口径） |
+| | `ArtPacks` | 6 | 5 | | 外观包（T192 起唯一真源）：`ModelPath / Scale / TintHex / AnimClips`（当前全部白模） | 策划 / 角色（口径） |
 | | `_Meta` | 2 | — | | `SchemaVersion / Owner / Source`（**不要改**） | 策划 |
 | [`characters.xlsx`](../../../data/excel/characters.xlsx) | `Characters` | 12 | 9 | 6 | 角色 / 怪物本体（`Kind / DefaultTeam / Control / BasePackage / SkillLoadout / HitRadius…`） | 策划 |
 | | `StatPacks` | 4 | 156 | | 角色五层数值包 | 策划 |
 | | `SkillLoads` | 9 | 34 | | 技能包：五槽 `Dash / PrimaryAttack / WeaponSwap / Signature / Interact` + 冷却 + 法力 | 策划 |
 | | `Assemblies` | 3 | 1 | | 变体共用的模块集合（`Stat,Skill,Weapon,Aim,Move,Lifecycle,PlayerInput`） | 角色 |
 | | `VariantAssembly` | 13 | 4 | | ★**运行时真正装配的角色变体表**（`test_hero` 及三个变体） | 角色 + 策划 |
-| | `VisualPacks` | 6 | 4 | | 角色外观包（与 `combat.xlsx` 同名同构） | 策划 / 角色 |
 | | `CameraPacks` | 7 | 3 | | 镜头包（`Distance / Height / FollowRatePerSecond / FovDegrees / LookAhead*`） | 地编（手感口径）+ 策划（数值） |
 | | `InputPacks` | 4 | 3 | | 手柄包（`LookSensitivity / StickDeadZone / AimAssistStrength`） | 策划 |
 | | `Weapons` | 11 | 5 | | **角色视角的武器行**（`Damage / BulletSpeed / RangeMeters / CriticalChance…`） | 策划 |
@@ -248,7 +247,7 @@
 ③ 技能包（SkillLoads）
    SkillLoads 加 <id>_kit：主槽 PrimaryAttack 一行；怪物只填该槽，人物五槽
    射击类：WeaponId 指向武器行，CooldownSeconds == 该武器行 ShotCooldown
-④ 外观包（VisualPacks）
+④ 外观包（combat.xlsx/ArtPacks，外观包唯一来源）
    加 <id>_vis：ModelPath 留空 = 白模；Scale 必填 > 0；TintHex/AnimClips 空着（空模型不许填，校验器报死字段）
 ⑤ 让它能进游戏（二选一）
    · 走 VariantAssembly（当前实际装配路径）：加一行 Id / AssemblyId=hero / DisplayName / VariantTag / BasePackage / SkillLoadout / Weapon / VisualPack / CameraPack / InputPack
@@ -279,7 +278,7 @@
    ProjectileRef = 要发射的子弹 Objects.Id（Delivery=Projectile 必填）
    InheritWeaponStats / ChainDepthLimit(≥1) / ChainShrink / Recipe(8 段用 | 分隔，空 = 不进熔炉)
 ④ 外观包（若①里的包没建）
-   VisualPacks 加一行：Id / ModelPath(可空=白模) / Scale(>0) / TintHex / AnimClips / Note
+   combat.xlsx/ArtPacks 加一行：Id / ModelPath(可空=白模) / Scale(>0) / TintHex / AnimClips / Note
 ⑤ 接到一个人物上（想让玩家能拿到）
    characters.xlsx/SkillLoads 的射击槽 WeaponId 指向 ③的 Weapons.Id
    characters.xlsx/VariantAssembly 的 Weapon 指向 characters.xlsx/Weapons 里的武器行

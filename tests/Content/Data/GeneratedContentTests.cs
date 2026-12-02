@@ -301,17 +301,22 @@ namespace BiuBiuOrigin.Tests.Content.Data
 					string.Concat("生成物 ", document, "/", sheet, " 是空的 —— 表存在但没数据，属于坏生成物。"));
 			}
 
-			// 「表名 = Sheet 名」是 §4.3 的口径，但**作用域是工作簿**：
-			// characters.xlsx 与 combat.xlsx 都带 `_Meta` / `VisualPacks`。
-			// 本用例顺带钉住这条：跨文档同名的两张表各自独立可查（各自有数据，不是只有一份存在）。
-			GeneratedContentSheet charactersVisualPacks = content.RequireSheet("characters", "VisualPacks");
-			GeneratedContentSheet combatVisualPacks = content.RequireSheet("combat", "VisualPacks");
-			Assert.IsGreaterThan(0, charactersVisualPacks.Count,
-				"characters.xlsx 的 VisualPacks 必须有数据。");
-			Assert.IsGreaterThan(0, combatVisualPacks.Count,
-				"combat.xlsx 的 VisualPacks 必须有数据。");
-			Assert.AreNotEqual(charactersVisualPacks.Count, combatVisualPacks.Count,
-				"两份 VisualPacks 必须各自独立且内容不同：同名 Sheet 在不同工作簿里各自独立，不能只存在一份。");
+			// 「表名 = Sheet 名」是 §4.3 的口径，但**作用域是工作簿**：三份 xlsx 都带 `_Meta`。
+			// T192 起外观包只有 combat.xlsx/ArtPacks 一份（characters.xlsx 不再有同名表），
+			// 本用例钉住合并结果：5 行（3 行 combat + 2 行 characters 迁入）、Id 唯一。
+			GeneratedContentSheet artPacks = content.RequireSheet("combat", "ArtPacks");
+			Assert.AreEqual(5, artPacks.Count,
+				"combat.xlsx 的 ArtPacks 必须是合并后的 5 行（vp_none/武器/子弹 + 英雄/假人）。");
+			var seenIds = new HashSet<string>(StringComparer.Ordinal);
+			for (int i = 0; i < artPacks.Count; i++)
+			{
+				string id = artPacks.Rows[i].Text("Id");
+				Assert.IsTrue(seenIds.Add(id), string.Concat("ArtPacks 里 Id 重复：", id));
+			}
+
+			// characters.xlsx 不再有外观包表：查它必须当场报「没有这张表」。
+			Assert.ThrowsExactly<ContentLoadException>(
+				() => content.RequireSheet("characters", "VisualPacks"));
 		}
 
 		/// <summary>

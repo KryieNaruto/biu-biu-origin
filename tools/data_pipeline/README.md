@@ -578,7 +578,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ```json
 {
-  "schemaVersion": 6,                       ← 来自 xlsx 的 _Meta.SchemaVersion
+  "schemaVersion": 7,                       ← 来自 xlsx 的 _Meta.SchemaVersion（characters=7 / combat=4）
   "formatVersion": 1,                       ← 生成器自己的 JSON 形状版本
   "sourceFile": "data/excel/characters.xlsx",
   "generator": "tools/data_pipeline/gen_content_json.py",
@@ -593,9 +593,9 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
   转换是 C# 加载器的事 —— 于是「生成物 ↔ xlsx」可以用一条恒等式断言。
 * **稳定**：行按全列字典序、浮点用最短往返表示、`ensure_ascii=False`、UTF-8 无 BOM、LF。
   同一份 xlsx 重跑**逐字节相同**（`GeneratedContentTests` 双向断言）。
-* **表名的作用域 = 工作簿**：`characters.xlsx` 与 `combat.xlsx` 都带 `_Meta`，
-  `StatPacks` / `VisualPacks` 两边各有一份（同构不同内容）。查询请用
-  `GeneratedContentSet.RequireSheet("characters", "StatPacks")` 这种两段式。
+* **表名的作用域 = 工作簿**：`characters.xlsx` 与 `combat.xlsx` 都带 `_Meta`。
+  `StatPacks` 只在 characters；`ArtPacks`（外观包唯一真源）只在 combat（T192 起）。
+  查询请用 `GeneratedContentSet.RequireSheet("characters", "StatPacks")` 这种两段式。
 
 ### 11.3 加一张表 / 加一列要改几个文件（规则 7）
 

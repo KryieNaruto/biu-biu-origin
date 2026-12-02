@@ -7,7 +7,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace BiuBiuOrigin.Tests.Content.Data;
 
 /// <summary>
-/// <b>VisualPacks 的 ModelPath ↔ 归一化资产</b>（T73）：直接读真 xlsx，钉住「外观包接的是
+/// <b>ArtPacks 的 ModelPath ↔ 归一化资产</b>（T73 / T192 合并后）：直接读真 xlsx，钉住「外观包接的是
 /// <c>assets/models/</c> 下的 .glb，且 Scale 为正」以及「白模包必须保持为空」两条契约。
 /// <para>
 /// <b>为什么读真表</b>：<c>data/generated/</c> 是 gitignore 的派生物，用它做基准等于测生成物而不是
@@ -20,22 +20,15 @@ public sealed class VisualPackModelWiringTests
 	private const string ModelPrefix = "res://assets/models/";
 	private const string ModelSuffix = ".glb";
 	private const string XlsxFileCombat = "combat.xlsx";
-	private const string XlsxFileCharacters = "characters.xlsx";
 
-	/// <summary>combat 侧有模型的 2 个包（1 个武器 + 1 个投射物）。</summary>
-	private static readonly string[] CombatModelIds =
+	/// <summary>有模型的 4 个包（武器 + 投射物 + 英雄 + 假人；T192 起同在 combat/ArtPacks）。</summary>
+	private static readonly string[] ModelIds =
 	{
-		"vp_weapon_rifle", "vp_proj_bullet_small",
+		"vp_weapon_rifle", "vp_proj_bullet_small", "lit_test_hero", "vp_dummy",
 	};
 
-	/// <summary>characters 侧引用真实模型的包。</summary>
-	private static readonly string[] CharacterModelIds =
-	{
-		"lit_test_hero", "vp_dummy",
-	};
-
-	/// <summary>combat 侧刻意保持白模的包：只剩 vp_none。</summary>
-	private static readonly string[] CombatEmptyIds =
+	/// <summary>刻意保持白模的唯一包：vp_none。</summary>
+	private static readonly string[] EmptyIds =
 	{
 		"vp_none",
 	};
@@ -57,21 +50,18 @@ public sealed class VisualPackModelWiringTests
 
 	private static string XlsxPath(string fileName) => Path.Combine(RepoRoot(), "data", "excel", fileName);
 
-	[DataTestMethod]
-	[DataRow(XlsxFileCombat)]
-	[DataRow(XlsxFileCharacters)]
-	public void ModelPacks_ReferenceNormalizedAssets_AndScaleIsPositive(string fileName)
+	[TestMethod]
+	public void ModelPacks_ReferenceNormalizedAssets_AndScaleIsPositive()
 	{
-		string[] expectedIds = fileName == XlsxFileCombat ? CombatModelIds : CharacterModelIds;
-		VisualPackSheet sheet = VisualPackSheet.Read(fileName);
+		VisualPackSheet sheet = VisualPackSheet.Read(XlsxFileCombat);
 
 		var problems = new List<string>();
-		foreach (string id in expectedIds)
+		foreach (string id in ModelIds)
 		{
 			PackRow? row = sheet.Find(id);
 			if (row is null)
 			{
-				problems.Add(string.Concat(fileName, " 的 VisualPacks 缺少包 '", id, "'（Id 列找不到，期望存在）"));
+				problems.Add(string.Concat(XlsxFileCombat, " 的 ArtPacks 缺少包 '", id, "'（Id 列找不到，期望存在）"));
 				continue;
 			}
 
@@ -79,7 +69,7 @@ public sealed class VisualPackModelWiringTests
 			if (!modelPath.StartsWith(ModelPrefix, StringComparison.Ordinal) || !modelPath.EndsWith(ModelSuffix, StringComparison.Ordinal))
 			{
 				problems.Add(string.Concat(
-					fileName, " VisualPacks 第 ", row.ExcelRow.ToString(CultureInfo.InvariantCulture),
+					XlsxFileCombat, " ArtPacks 第 ", row.ExcelRow.ToString(CultureInfo.InvariantCulture),
 					" 行 『ModelPath』（", id, "）：期望 '", ModelPrefix, "*.glb'，实际='", modelPath, "'"));
 			}
 
@@ -87,13 +77,13 @@ public sealed class VisualPackModelWiringTests
 			if (!float.TryParse(scaleText, NumberStyles.Float, CultureInfo.InvariantCulture, out float scale) || scale <= 0f)
 			{
 				problems.Add(string.Concat(
-					fileName, " VisualPacks 第 ", row.ExcelRow.ToString(CultureInfo.InvariantCulture),
+					XlsxFileCombat, " ArtPacks 第 ", row.ExcelRow.ToString(CultureInfo.InvariantCulture),
 					" 行 『Scale』（", id, "）：期望可解析的正数，实际='", scaleText, "'"));
 			}
 		}
 
 		Assert.AreEqual(0, problems.Count,
-			"VisualPacks 的模型接线有 " + problems.Count.ToString(CultureInfo.InvariantCulture) + " 处不符：\n  "
+			"ArtPacks 的模型接线有 " + problems.Count.ToString(CultureInfo.InvariantCulture) + " 处不符：\n  "
 			+ string.Join("\n  ", problems));
 	}
 
@@ -102,47 +92,65 @@ public sealed class VisualPackModelWiringTests
 	{
 		var problems = new List<string>();
 
-		// ① combat：只有 vp_none 必须保持没有模型（武器/投射物包已接真实模型）。
-		VisualPackSheet combat = VisualPackSheet.Read(XlsxFileCombat);
-		foreach (string id in CombatEmptyIds)
+		// 5 行都来自合并后的 combat/ArtPacks：期望集合之外（只剩 vp_none）的包必须保持没有模型。
+		VisualPackSheet sheet = VisualPackSheet.Read(XlsxFileCombat);
+		foreach (string id in EmptyIds)
 		{
-			PackRow? row = combat.Find(id);
+			PackRow? row = sheet.Find(id);
 			if (row is null)
 			{
-				problems.Add(string.Concat(XlsxFileCombat, " 的 VisualPacks 缺少包 '", id, "'（期望存在且 ModelPath 为空）"));
-				continue;
-			}
-			string modelPath = combat.Cell(row, "ModelPath");
-			if (modelPath.Length != 0)
-			{
-				problems.Add(string.Concat(
-					XlsxFileCombat, " VisualPacks 第 ", row.ExcelRow.ToString(CultureInfo.InvariantCulture),
-					" 行 『ModelPath』（", id, "）：期望为空，实际='", modelPath, "'"));
+				problems.Add(string.Concat(XlsxFileCombat, " 的 ArtPacks 缺少包 '", id, "'（期望存在且 ModelPath 为空）"));
 			}
 		}
 
-		// ② characters：不允许出现期望集合之外的包带模型（防止以后误配）。
-		var expected = new HashSet<string>(CharacterModelIds, StringComparer.Ordinal);
-		VisualPackSheet characters = VisualPackSheet.Read(XlsxFileCharacters);
-		foreach (PackRow row in characters.Rows)
+		var expected = new HashSet<string>(ModelIds, StringComparer.Ordinal);
+		foreach (PackRow row in sheet.Rows)
 		{
-			string id = characters.Cell(row, "Id");
+			string id = sheet.Cell(row, "Id");
 			if (expected.Contains(id))
 			{
 				continue;
 			}
-			string modelPath = characters.Cell(row, "ModelPath");
+			string modelPath = sheet.Cell(row, "ModelPath");
 			if (modelPath.Length != 0)
 			{
 				problems.Add(string.Concat(
-					XlsxFileCharacters, " VisualPacks 第 ", row.ExcelRow.ToString(CultureInfo.InvariantCulture),
+					XlsxFileCombat, " ArtPacks 第 ", row.ExcelRow.ToString(CultureInfo.InvariantCulture),
 					" 行 『ModelPath』（", id, "）：该包不在期望集合内，期望为空，实际='", modelPath, "'"));
 			}
 		}
 
 		Assert.AreEqual(0, problems.Count,
-			"白模包必须保持为空（combat 侧只有 vp_none，characters 侧仅期望集合外），但有 " + problems.Count.ToString(CultureInfo.InvariantCulture) + " 处不符：\n  "
+			"白模包必须保持为空（仅 vp_none 无模型），但有 " + problems.Count.ToString(CultureInfo.InvariantCulture) + " 处不符：\n  "
 			+ string.Join("\n  ", problems));
+	}
+
+	[TestMethod]
+	public void MigratedPacks_PinFieldValues()
+	{
+		// T192 把 lit_test_hero / vp_dummy 从 characters.xlsx/VisualPacks 合并进 combat.xlsx/ArtPacks，
+		// 逐字段钉住迁移后的真表取值：合并时静默丢字段（TintHex/AnimClips/Note 变空）必须变红。
+		VisualPackSheet sheet = VisualPackSheet.Read(XlsxFileCombat);
+
+		(string id, string tint, string clips, string note)[] expected =
+		{
+			("lit_test_hero", "", "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
+				"标准变体：hero_humanoid（1.8m）"),
+			("vp_dummy", "", "", "训练假人（白模，不染色）"),
+		};
+
+		foreach ((string id, string tint, string clips, string note) in expected)
+		{
+			PackRow? row = sheet.Find(id);
+			if (row is null)
+			{
+				Assert.Fail(string.Concat("combat.xlsx/ArtPacks 缺少迁移后的包 '", id, "'"));
+				continue;
+			}
+			Assert.AreEqual(tint, sheet.Cell(row, "TintHex").Trim(), string.Concat(id, ".TintHex"));
+			Assert.AreEqual(clips, sheet.Cell(row, "AnimClips").Trim(), string.Concat(id, ".AnimClips"));
+			Assert.AreEqual(note, sheet.Cell(row, "Note").Trim(), string.Concat(id, ".Note"));
+		}
 	}
 
 	/// <summary>一行数据 + 它在 Excel 里的真实行号（1 起始，便于与策划看到的行号对齐）。</summary>
@@ -159,7 +167,7 @@ public sealed class VisualPackModelWiringTests
 		public string[] Cells { get; }
 	}
 
-	/// <summary><c>VisualPacks</c> 表的解析结果：列名 → 列号 + 数据行（<c>#data</c> 之后）。</summary>
+	/// <summary><c>ArtPacks</c> 表的解析结果：列名 → 列号 + 数据行（<c>#data</c> 之后）。</summary>
 	private sealed class VisualPackSheet
 	{
 		private readonly Dictionary<string, int> _columnOf;
@@ -178,8 +186,8 @@ public sealed class VisualPackModelWiringTests
 			string path = XlsxPath(fileName);
 			Assert.IsTrue(File.Exists(path), "找不到真表 '" + path + "'：模型接线没有基准。");
 
-			string[][] grid = XlsxReader.Open(path).ReadSheet("VisualPacks");
-			Assert.IsTrue(grid.Length > 0, "表 'VisualPacks' 是空的。");
+			string[][] grid = XlsxReader.Open(path).ReadSheet("ArtPacks");
+			Assert.IsTrue(grid.Length > 0, "表 'ArtPacks' 是空的。");
 
 			var columnOf = new Dictionary<string, int>(StringComparer.Ordinal);
 			string[] header = grid[0];
@@ -211,7 +219,7 @@ public sealed class VisualPackModelWiringTests
 				rows.Add(new PackRow(r + 1, cells));
 			}
 
-			Assert.IsTrue(inData, "表 'VisualPacks' 里找不到 '#data' 标记行（四行表头规约被破坏了）。");
+			Assert.IsTrue(inData, "表 'ArtPacks' 里找不到 '#data' 标记行（四行表头规约被破坏了）。");
 			return new VisualPackSheet(columnOf, rows);
 		}
 
@@ -231,7 +239,7 @@ public sealed class VisualPackModelWiringTests
 		{
 			if (!_columnOf.TryGetValue(columnName, out int column))
 			{
-				throw new AssertFailedException("表 'VisualPacks' 缺少列 '" + columnName + "'（表头漂移）。");
+				throw new AssertFailedException("表 'ArtPacks' 缺少列 '" + columnName + "'（表头漂移）。");
 			}
 			return column < row.Cells.Length ? row.Cells[column] : string.Empty;
 		}

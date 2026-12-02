@@ -294,7 +294,7 @@ public sealed class CharacterSession
 
 ---
 
-## 7. 数据表（Excel，`data/excel/characters.xlsx` 追加 4 个 sheet 段，`tools/data_pipeline/gen_characters_xlsx.py` 同步）
+## 7. 数据表（Excel，`data/excel/characters.xlsx` 追加 sheet 段，`tools/data_pipeline/gen_characters_xlsx.py` 同步；外观包在 `combat.xlsx/ArtPacks`，唯一来源）
 
 | Sheet | 关键列 |
 |---|---|
@@ -302,7 +302,7 @@ public sealed class CharacterSession
 | `StatPacks` | 追加 `test_hero_base`（标准）、`test_hero_tank_base`、`test_hero_agile_base`、`test_hero_lucky_base` |
 | `SkillLoads` | 追加 `test_hero_kit`（左键 = 1101 射击）、`test_hero_tank_kit`（重型射击 1106，慢而痛） |
 | `Weapons`（新） | `pistol_basic` / `smg_light` / `cannon_heavy` / `ricochet_lucky` |
-| `VisualPacks`（新） | `hero_default` / `hero_tank` / `hero_agile` / `hero_lucky` |
+| `ArtPacks`（`combat.xlsx`，外观包唯一来源） | `hero_default` / `hero_tank` / `hero_agile` / `hero_lucky` |
 | `CameraPacks`（新） | `topdown_standard` / `topdown_wide` |
 | `InputPacks`（新） | `kbm_standard` / `kbm_alt` |
 | `VariantAssembly`（新） | 每个变体一行：指向上面各包 + 模块集合 |

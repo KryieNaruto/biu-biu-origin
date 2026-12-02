@@ -195,8 +195,8 @@ Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ Dam
 
 | 文件 | 表 | 职责 |
 |---|---|---|
-| `data/excel/characters.xlsx` | Characters / StatPacks / SkillLoads / Assemblies / VariantAssembly / VisualPacks / CameraPacks / InputPacks / Weapons | 人物与怪物（Actor）、主动技能、人物侧数值与表现 |
-| `data/excel/combat.xlsx` | Weapons / Projectiles / Effects / StatPacks / VisualPacks（T148 后不再有 Objects / Tags / Recipe） | 武器、子弹、特效 |
+| `data/excel/characters.xlsx` | Characters / StatPacks / SkillLoads / Assemblies / VariantAssembly / CameraPacks / InputPacks / Weapons | 人物与怪物（Actor）、主动技能、人物侧数值与表现 |
+| `data/excel/combat.xlsx` | Weapons / Projectiles / Effects / StatPacks / ArtPacks（T148 后不再有 Objects / Tags / Recipe） | 武器、子弹、特效，外观包唯一来源 |
 | **`data/excel/progression.xlsx`** | **Affixes / AffixLinks / Relics / LevelUps / Equipments** | 统一词条（被动 + 行为）、行为宿主链接、肉鸽成长四系统 |
 | `data/excel/l10n.xlsx` | 本地化 | 名字真源 |
 
@@ -237,7 +237,7 @@ Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ Dam
 | `StatLayer` 的 `Equipment` / `Buff` / `Temporary` 三个空层 | 词条栈 | T148 |
 | `VariantAssembly.Weapon` / `SkillLoads.WeaponId` | `Equipments` 是攻击唯一入口 | T145 |
 
-**保留**：`Tags` 作为图鉴/筛选用的标识列（不再是位掩码/配方位），`VisualPacks`、`CameraPacks`、`InputPacks`、`StatPacks`（Base/Growth）。
+**保留**：`Tags` 作为图鉴/筛选用的标识列（不再是位掩码/配方位），`ArtPacks`（外观包，唯一真源在 combat）、`CameraPacks`、`InputPacks`、`StatPacks`（Base/Growth）。
 
 ---
 

@@ -43,7 +43,8 @@ OUT = ROOT / "combat.xlsx"
 # v2（2026-11-09）：新增 VisualPacks 表；Objects 追加 VisualPack 列（外观唯一入口）。
 # v7（T147）：Weapons/Projectiles 数值已扁平化为字面量；规则值表达式仅剩解析器兼容，T152/T153 删除。
 # v3（T183）：删除死表 StatPacks 与 Objects 的 StatPacks/RenderId 两列（运行期零读取）。
-SCHEMA_VERSION = 3
+# v4（T192）：VisualPacks 由 characters.xlsx 合并进来并改名 ArtPacks（外观唯一真源）。
+SCHEMA_VERSION = 4
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -75,13 +76,13 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("Projectile", "string", "子弹契约", "指向 Objects.Id，且该物件必须被某行 Projectiles 引用；空 = 没有子弹契约"),
         ("Actor", "string", "角色契约", "指向 Objects.Id；★ 子弹也能引用怪物（从弹体里喷出怪物）"),
         ("Effect", "string", "特效契约", "指向 Objects.Id；空 = 无"),
-        ("VisualPack", "string", "外观包", "★ 必填，指向 VisualPacks.Id；模型/缩放/染色/动画全在包里。"
+        ("VisualPack", "string", "外观包", "★ 必填，指向 ArtPacks.Id；模型/缩放/染色/动画全在包里。"
                                           "有意不要模型（特效/纯逻辑物件）写 vp_none，不要留空"),
         ("Radius", "float", "半径", "米，碰撞/贴地用"),
         ("Height", "float", "高度", "米"),
         ("Note", "string", "备注", "人读说明"),
     ],
-    "VisualPacks": [
+    "ArtPacks": [
         ("Id", "string", "外观包id", "表现层选模型/材质；本表唯一"),
         ("ModelPath", "string", "模型路径", "项目资源路径（如 res://art/...）；★ 空 = 暂用白模，构建期校验磁盘真实存在"),
         ("Scale", "float", "缩放", "1.0 = 原始大小，必须 > 0"),
@@ -301,12 +302,17 @@ OBJECTS: list[list] = [
 #    ——校验器有「无模型包不许有死字段」的检查，填了会报错。
 # ★ ModelPath 为空 = 「这个包暂时没有模型」，运行期回退白模。
 #    这与「忘了填」的区别在于：`Objects.VisualPack` 必填，谁没配包根本过不了检查。
-VISUAL_PACKS: list[list] = [
+ART_PACKS: list[list] = [
     ["vp_none", "", 1.0, "", "",
      "★ 永远不要模型：特效/纯逻辑物件指这里。与「暂时没模型」的区别是它显式声明、且校验器认它"],
     ["vp_weapon_rifle", "res://assets/models/weapon_rifle.glb", 1.0, "", "",
      "突击步枪：Assault Rifle（归一化到 0.85m）"],
     ["vp_proj_bullet_small", "res://assets/models/proj_bullet_small.glb", 1.0, "", "", "小子弹：Coin 归一化到 0.12m"],
+    ["lit_test_hero", "res://assets/models/hero_humanoid.glb", 1.0, None,
+     "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
+     "标准变体：hero_humanoid（1.8m）"],
+    ["vp_dummy", "res://assets/models/hero_humanoid.glb", 1.0, None, "",
+     "训练假人（白模，不染色）"],
 ]
 
 # 每行：Id, ObjectId, Trigger, Delivery, Aim, FireInterval, BaseDamage, ProjectileSpeed, Range,
@@ -369,7 +375,7 @@ def main() -> int:
     # 这里只做最便宜的一致性检查：行宽与列数一致（否则 openpyxl 会静默错位）。
     for title, rows in (("Tags", TAGS), ("Objects", OBJECTS), ("Weapons", WEAPONS),
                         ("Effects", EFFECTS), ("Projectiles", PROJECTILES),
-                        ("VisualPacks", VISUAL_PACKS)):
+                        ("ArtPacks", ART_PACKS)):
         width = len(COLUMNS[title])
         for i, row in enumerate(rows, start=6):
             if len(row) != width:
@@ -384,7 +390,7 @@ def main() -> int:
     sheet(wb, "Weapons", COLUMNS["Weapons"], WEAPONS)
     sheet(wb, "Effects", COLUMNS["Effects"], EFFECTS)
     sheet(wb, "Projectiles", COLUMNS["Projectiles"], PROJECTILES)
-    sheet(wb, "VisualPacks", COLUMNS["VisualPacks"], VISUAL_PACKS)
+    sheet(wb, "ArtPacks", COLUMNS["ArtPacks"], ART_PACKS)
 
     # Meta：schema 版本（ARCHITECTURE §4.2 校验点 ④）
     meta = wb.create_sheet("_Meta")
@@ -402,7 +408,7 @@ def main() -> int:
     print(f"wrote {OUT}")
     print(f"  Tags={len(TAGS)} Objects={len(OBJECTS)} Weapons={len(WEAPONS)} "
           f"Effects={len(EFFECTS)} Projectiles={len(PROJECTILES)} "
-          f"VisualPacks={len(VISUAL_PACKS)}")
+          f"ArtPacks={len(ART_PACKS)}")
     return 0
 
 

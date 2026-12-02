@@ -343,7 +343,7 @@ class DisplayCatalog:
             add("武器", self._ref_label(
                 "characters", "Weapons", _text(record.get("Weapon"))))
             add("外观包", self._ref_label(
-                "characters", "VisualPacks", _text(record.get("VisualPack"))))
+                "combat", "ArtPacks", _text(record.get("VisualPack"))))
             add("相机包", self._ref_label(
                 "characters", "CameraPacks", _text(record.get("CameraPack"))))
             add("输入包", self._ref_label(
@@ -381,7 +381,7 @@ class DisplayCatalog:
             add("子弹", record_value(records, "Projectile"))
             add("外观包", record_value(records, "VisualPack"))
             add("备注", record_value(records, "Note"))
-        elif sheet == "VisualPacks":
+        elif sheet == "ArtPacks":
             add("模型", record_value(records, "ModelPath"))
             add("缩放", record_value(records, "Scale"))
             add("动画", record_value(records, "AnimClips"))

@@ -41,36 +41,27 @@ MARKER_ROW = 5           # `#data` 标记行
 FIRST_DATA_ROW = 6       # 数据从第 6 行开始
 
 SHEETS_OF_FILE = {
-    # v2（2026-11-09）：新增 VisualPacks（模型/材质外观包）
+    # v2（2026-11-09）：新增外观包表（模型/材质外观包）
     # T48：新增 Effects（命中特效：存活 / 顿帧 / 震屏）
+    # T192：外观包表改名 ArtPacks，成为唯一真源（characters.xlsx 不再有）
     "combat.xlsx": ["Tags", "Objects", "Weapons", "Effects", "Projectiles",
-                    "VisualPacks", "_Meta"],
-    # v4（hero-1）新增：装配 / 变体 / 外观 / 镜头 / 手柄 / 英雄武器
+                    "ArtPacks", "_Meta"],
+    # v4（hero-1）新增：装配 / 变体 / 镜头 / 手柄 / 英雄武器
     "characters.xlsx": ["Characters", "StatPacks", "SkillLoads", "Assemblies", "VariantAssembly",
-                        "VisualPacks", "CameraPacks", "InputPacks", "Weapons", "_Meta"],
+                        "CameraPacks", "InputPacks", "Weapons", "_Meta"],
     # T144：词条（Affixes）是唯一原子效果；遗物 / 升级 / 装备只是词条组装（CONTENT_LAYERS.md）
     "progression.xlsx": ["Affixes", "AffixLinks", "Relics", "LevelUps", "Equipments", "_Meta"],
 }
 
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
-    "combat.xlsx": 3,
-    "characters.xlsx": 6,
+    "combat.xlsx": 4,
+    "characters.xlsx": 7,
     "progression.xlsx": 2,
 }
 
-# ★ 外观包表（combat.xlsx 与 characters.xlsx **同名同构**，共用这一份列定义与同一套校验器）。
-#   这正是「同一套解析器」的落点：两文件各有一张 VisualPacks，列集合必须一模一样。
-VISUAL_PACK_COLUMNS: "list[tuple[str, str, str, str]]" = [
-    ("Id", "string", "外观包id", "表现层选模型/材质；本表唯一"),
-    ("ModelPath", "string", "模型路径", "项目资源路径（如 res://art/...）；★ 空 = 暂用白模，构建期校验磁盘真实存在"),
-    ("Scale", "float", "缩放", "1.0 = 原始大小，必须 > 0"),
-    ("TintHex", "string", "染色", "#RRGGBB；空 = 不染色"),
-    ("AnimClips", "string", "动画片段映射",
-     "state=clip 逗号分隔（idle/walk/run/attack/hurt/dead）；空 = 按状态同名匹配；"
-     "片段名可只写骨骼前缀后的尾巴（如 Idle、Idle_Atta）"),
-    ("Note", "string", "备注", "人读说明"),
-]
+# ★ 外观包表（T192 起只在 combat.xlsx/ArtPacks，列定义以 gen_combat_xlsx.py 为唯一来源）。
+#   characters.xlsx 不再有同名表。
 
 # characters.xlsx 的表头（保持向后兼容：这张表由 gen_characters_xlsx.py 生成，列清单镜像自它）
 CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
@@ -121,7 +112,7 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("GrowthPackage", "string", "成长数值包", "可空"),
         ("EquipmentPackage", "string", "装备数值包", "可空"),
         ("Weapon", "string", "武器", "指向 Weapons.Id"),
-        ("VisualPack", "string", "外观包", "指向 VisualPacks.Id"),
+        ("VisualPack", "string", "外观包", "指向 combat.xlsx/ArtPacks.Id"),
         ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id"),
         ("InputPack", "string", "手柄包", "指向 InputPacks.Id"),
         ("ExtraModules", "string", "附加模块", "额外挂的模块"),
@@ -131,7 +122,6 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("StartingEquipment", "string", "出生装备",
          "指向 progression.xlsx/Equipments.Id；空 = 空手，不能攻击"),
     ],
-    "VisualPacks": VISUAL_PACK_COLUMNS,
     "CameraPacks": [
         ("Id", "string", "镜头包id", "指向 VariantAssembly.CameraPack"),
         ("Distance", "float", "距离", "米"),
@@ -2238,45 +2228,42 @@ def check_capabilities(report: Report, obj_t: Table, weapon_obj: "dict[str, int]
             report.ok()
 
 
-def check_object_visuals(report: Report, obj_t: Table, combat_vp: "set[str]",
-                         chars_vp: "set[str]", packs_with_model: "set[str] | None" = None) -> None:
+def check_object_visuals(report: Report, obj_t: Table, art_packs: "set[str]",
+                         packs_with_model: "set[str] | None" = None) -> None:
     """Objects 的外观列：**每个物件必须恰好有一个外观包**，且外键闭合。
 
-    `VisualPack` 可以指向 **两个文件里任意一张** VisualPacks（两张表同名同构），
-    所以外键闭合要把 combat.xlsx 与 characters.xlsx 的 Id 合起来查。
+    `VisualPack` 指向 `combat.xlsx / ArtPacks`（T192 起外观包的唯一真源）的唯一 Id 集合。
 
     设计口径（2026-11-09 收敛）：外观只走「外观包」这一条路。
     曾经并存过 `AssetPath`（直连模型路径）与 `AssetAnim`（默认动画名）两个旁路列，
     结果同一概念出现三种写法、`Objects` 表里必然长出「有的有、有的没有」——
-    已删除这两列，模型路径/缩放/色调/动画全部收进 `VisualPacks`。
+    已删除这两列，模型路径/缩放/色调/动画全部收进外观包。
 
     「这个物件没有模型」不再用留空表达，而是引用 `vp_none`（包里 ModelPath 留空）：
     **有意为空** 与 **忘了填** 因此在数据上永远可区分，下面这条必填检查才有意义。
     """
     if obj_t.at("VisualPack") < 0:
         return
-    all_packs = combat_vp | chars_vp
     no_model_packs = packs_with_model if packs_with_model is not None else set()
 
     for row, cells in obj_t.rows:
         key = _s(cells[0])
 
-        # ── VisualPack → VisualPacks.Id（必填）──
+        # ── VisualPack → ArtPacks.Id（必填）──
         pack = as_string(report, obj_t, row, "VisualPack", key, t_cell(obj_t, cells, "VisualPack"))
         if not pack:
             report.cell(obj_t.file, obj_t.name, row, obj_t.col("VisualPack"), key, "VisualPack",
                         "没有配外观包。每个物件都必须恰好指向一个外观包："
                         "有模型的指向真包，特效/纯逻辑物件指向 vp_none")
             continue
-        if pack not in all_packs:
+        if pack not in art_packs:
             hint = ""
             lowered = pack.lower()
-            near = sorted(p for p in all_packs if lowered in p.lower() or p.lower() in lowered)[:3]
+            near = sorted(p for p in art_packs if lowered in p.lower() or p.lower() in lowered)[:3]
             if near:
                 hint = f"（是否想写：{' / '.join(near)}）"
             report.cell(obj_t.file, obj_t.name, row, obj_t.col("VisualPack"), key, "VisualPack",
-                        f"引用的外观包「{pack}」在 combat.xlsx 与 characters.xlsx 的 "
-                        f"VisualPacks 里都不存在{hint}")
+                        f"引用的外观包「{pack}」在 combat.xlsx 的 ArtPacks 里不存在{hint}")
             continue
 
         report.ok()
@@ -2299,6 +2286,34 @@ def check_object_visuals(report: Report, obj_t: Table, combat_vp: "set[str]",
                         f"挑好资产后把路径填进该包的 ModelPath 列即可")
         else:
             report.ok()
+
+
+def check_variant_visuals(report: Report, va_t: "Table | None",
+                          art_packs: "set[str]") -> None:
+    """VariantAssembly 的外观列外键：`VisualPack` 必须指向 `combat.xlsx/ArtPacks.Id`。
+
+    T192 起外观包的唯一真源是 combat.xlsx/ArtPacks，characters.xlsx 不再有 VisualPacks 表。
+    这一列是**跨工作簿**的关联键，查不到 = 断链（运行期装配会找不到外观包）；此前的
+    结构校验只看列存在，不查引用闭合，属于外键缺口。
+    """
+    if va_t is None or va_t.at("VisualPack") < 0:
+        return
+    for row, cells in va_t.rows:
+        key = _s(cells[0])
+        pack = _s(va_t.cell(cells, "VisualPack"))
+        if not pack:
+            report.cell(va_t.file, va_t.name, row, va_t.col("VisualPack"), key, "VisualPack",
+                        "必填：characters/VariantAssembly.VisualPack "
+                        "必须指向 combat.xlsx/ArtPacks.Id")
+            continue
+        if pack in art_packs:
+            report.ok()
+            continue
+        hint = _suggest(pack, art_packs)
+        report.cell(va_t.file, va_t.name, row, va_t.col("VisualPack"), key, "VisualPack",
+                    f"characters/VariantAssembly.VisualPack「{pack}」"
+                    f"必须指向 combat.xlsx/ArtPacks.Id（ArtPacks 里不存在该 Id）"
+                    + (f"（是否想写 {hint}?）" if hint else ""))
 
 
 def _object_needs_visible_body(obj_t: Table, cells) -> bool:
@@ -2432,8 +2447,8 @@ def _row_cells(obj_t: Table, row: int) -> "list":
 #
 # 列名与 C# 标识符不一致的列在这里显式登记（只影响形状 B；形状 A 用表头原文匹配）。
 COLUMN_IDENTIFIER_OVERRIDES: "dict[tuple[str, str], list[str]]" = {
-    # characters.xlsx/VisualPacks：表头 `Scale` 在 C# 里叫 `ModelScale`（避免与节点缩放混淆）
-    ("characters.xlsx", "Scale"): ["ModelScale"],
+    # combat.xlsx/ArtPacks：表头 `Scale` 在 C# 里叫 `ModelScale`（避免与节点缩放混淆）
+    ("combat.xlsx", "Scale"): ["ModelScale"],
     # characters.xlsx/CameraPacks：表的 `Height` 是正交相机可视高度，C# 侧叫 `Distance`；
     # 表的 `FovDegrees` 在 C# 侧是俯仰角 `PitchDeg`。两处都只是改名，不是另一个概念。
     ("characters.xlsx", "Height"): ["Distance"],
@@ -2539,11 +2554,9 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("combat.xlsx", "Effects", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
-    ("combat.xlsx", "VisualPacks", "Note"):
+    ("combat.xlsx", "ArtPacks", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("characters.xlsx", "SkillLoads", "Note"):
-        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
-    ("characters.xlsx", "VisualPacks", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("characters.xlsx", "Assemblies", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
@@ -3843,7 +3856,7 @@ def main(argv: "list[str]") -> int:
     w_t = read_sheet(report, combat_path, "Weapons", gen.COLUMNS["Weapons"])
     e_t = read_sheet(report, combat_path, "Effects", gen.COLUMNS["Effects"])
     p_t = read_sheet(report, combat_path, "Projectiles", gen.COLUMNS["Projectiles"])
-    cvp_t = read_sheet(report, combat_path, "VisualPacks", gen.COLUMNS["VisualPacks"])
+    cvp_t = read_sheet(report, combat_path, "ArtPacks", gen.COLUMNS["ArtPacks"])
 
     # ── characters.xlsx（向后兼容：四个业务 Sheet 一起校验）──
     ct_t = read_sheet(report, chars_path, "Characters", CHARACTERS_COLUMNS["Characters"])
@@ -3859,19 +3872,15 @@ def main(argv: "list[str]") -> int:
     equip_t = read_sheet(report, progression_path, "Equipments", prog_cols["Equipments"])
 
     # v4 结构表：read_sheet 已覆盖「列集合 + 类型 + 枚举」，这里再确认 Id 合法
-    chars_vp_t = None
     chars_cam_t = None
     chars_w_t = None
     chars_asm_t = None
     chars_va_t = None
     chars_in_t = None
-    for name in ("Assemblies", "VariantAssembly", "VisualPacks", "CameraPacks", "InputPacks", "Weapons"):
+    for name in ("Assemblies", "VariantAssembly", "CameraPacks", "InputPacks", "Weapons"):
         v4_t = read_sheet(report, chars_path, name, CHARACTERS_COLUMNS[name])
         if v4_t is not None:
-            # VisualPacks 在下面单独走 validate_visual_packs（要查磁盘存在性 + Scale/TintHex）
-            if name == "VisualPacks":
-                chars_vp_t = v4_t
-            elif name == "Weapons":
+            if name == "Weapons":
                 chars_w_t = v4_t
                 validate_structure_only(report, v4_t)
             elif name == "CameraPacks":
@@ -3888,9 +3897,8 @@ def main(argv: "list[str]") -> int:
                     chars_in_t = v4_t
                 validate_structure_only(report, v4_t)
 
-    # ── 外观包（两张同名同构表共用同一套校验器，含 ★ 模型路径磁盘存在性）──
+    # ── 外观包（唯一真源 combat.xlsx/ArtPacks，含 ★ 模型路径磁盘存在性）──
     combat_vp_ids, combat_no_model = validate_visual_packs(report, cvp_t)
-    chars_vp_ids, chars_no_model = validate_visual_packs(report, chars_vp_t)
 
     if any(t is None for t in (tags_t, obj_t, w_t, e_t, p_t, ct_t, chsp_t, sl_t,
                                affix_t, al_t, relic_t, levelup_t, equip_t)):
@@ -3950,8 +3958,9 @@ def main(argv: "list[str]") -> int:
         check_weapon_cooldown_matches_skillload(report, chars_w_t, sl_t)
     check_capabilities(report, obj_t, weapon_obj, projectile_obj)
     check_tag_axes_per_object(report, obj_t, tag_family)
-    check_object_visuals(report, obj_t, combat_vp_ids, chars_vp_ids,
-                         combat_no_model | chars_no_model)
+    check_object_visuals(report, obj_t, combat_vp_ids, combat_no_model)
+    # ★ T192：外观包唯一真源迁到 combat.xlsx/ArtPacks 后，补上跨工作簿外键闭合。
+    check_variant_visuals(report, chars_va_t, combat_vp_ids)
     check_reference_cycles(report, obj_t)
 
     # ── l10n.xlsx：中文名（放最后，此时引用清单才完整）──
@@ -3963,7 +3972,7 @@ def main(argv: "list[str]") -> int:
     dead_scan_tables: "list[Table]" = [
         t for t in (tags_t, obj_t, w_t, e_t, p_t, cvp_t,
                     affix_t, al_t,
-                    ct_t, chsp_t, sl_t, chars_vp_t, chars_cam_t, chars_w_t,
+                    ct_t, chsp_t, sl_t, chars_cam_t, chars_w_t,
                     chars_asm_t, chars_va_t, chars_in_t)
         if t is not None
     ]

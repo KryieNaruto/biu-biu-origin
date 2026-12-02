@@ -94,13 +94,14 @@
 | T183 | 增伤放大改为标签驱动，删除 StatId 白名单 | done | — | affix-tag-amp-t183 | db98c65 |
 | T19 | 武器触发节奏接入技能开火链路（Auto / Semi / Charge 真正生效） | done | — | weapon-trigger-gate | e031176 |
 | T190 | 子弹穿透耗尽后立即消失（视觉不再穿过敌人） | review | — | bullet-pierce-despawn-t190 | — |
-| T191 | 删战斗侧死表/死列：combat.StatPacks + Objects.StatPacks/RenderId | done | — | preset-slim-t183 | 4435d3e |
-| T192 | 公共美术面：单张 ArtPacks（模型/动画/击中/销毁） | todo | — |  | — |
+| T191 | 删战斗侧死表/死列：combat.StatPacks + Objects.StatPacks/RenderId | done | — | preset-slim-t183 | 6eecf96 |
+| T192 | VisualPacks 合并为单张 ArtPacks（纯表合并，零行为） | done | — | preset-slim-t192 | 1cfb8b4 |
 | T193 | 武器单一真源：删 characters.xlsx/Weapons | todo | — |  | — |
 | T194 | 子弹表收缩：删零生产读取列 | todo | — |  | — |
 | T195 | Actors 合表 + 数值面按域必填 | todo | — |  | — |
 | T196 | Options 统一：Relics/LevelUps/Equipments 合并 | todo | — |  | — |
 | T197 | 删 Objects/Tags 位矩阵与能力位（承接 T148） | todo | — |  | — |
+| T198 | ArtPacks 四字段：击中/销毁 + ImpactEffect 迁移 | todo | — |  | 1cfb8b4 |
 | T2 | `MapTileSpawnSystem` 把 `DungeonMap` 变成 ECS 实体 | done | — | dungeon-ecs-spawn | cb98b71 |
 | T20 | 清掉「武器自己开火」死路 | done | — | weapon-dead-path | 3eda0cb |
 | T21 | 操作接入 ECS + 三处方向缺陷（W/S 反、屏幕上方取错轴、朝向偏 90°） | done | — | input-debug | 1b8ceb1 |
@@ -187,5 +188,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 20 / doing 0 / review 14 / done 145
+统计：todo 20 / doing 0 / review 14 / done 146
 分类：T todo 20
