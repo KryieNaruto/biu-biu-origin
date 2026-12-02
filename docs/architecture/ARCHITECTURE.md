@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v106  最后更新: 2026-12-02（**T100/T101 飘字重叠可读性 + 命中体积调试视图**：① 用户反馈「重叠是我要的，但重叠处糊在一起」——连续命中同点同轨迹、`Label3D` 又共用同一 `RenderPriority`，黑描边互相穿插成一块；改为按生成序号的**黄金角扇形错位**（`DamageNumberStaggerMeters` 默认 0.45m，与随机偏移叠加）+ 唯一 `RenderPriority`（`100 + id % 24`，图标 +1，≤127），重叠保留但每条可分辨。② 新增 `HurtboxDebugView`：角色亮绿半透明胶囊（脚底→头顶）、子弹橙红小球，Unshaded + `NoDepthTest` + `RenderPriority=127` 穿透模型常驻最前，`G` 键切换；headless `--hurtbox-debug-probe` 实测 `tracked=2 capsules=2 ok=True`，修复了材质优先级 200 越界报错。build 0/0、test 754/754、守卫 errors=0）
+> 状态: v107  最后更新: 2026-12-02（**§26.13 击退冲量公式（T97–T98）**：用户要求「击退距离和武器击退、怪物抗性、当时移速、武器伤害、暴击联动」。新增零 Godot 纯函数 `KnockbackFormula.Impulse` = 武器击退 × (1−抵抗) × (实际伤害/武器基伤) × (暴击 ? 暴击倍率 : 1)；受击系统 `velocity += push × 冲量`（动量叠加，不清零重设），新增 `KnockbackConsumedStep` 保证同一发命中只推一次（穿透弹不再每帧推）。训练假人抗性夹具改 0.75；`--hit-flash-probe` `hits=9 damage=9 flashViews=1 drift=0.521 ok=True`（灰盒）/ `drift=0.454`（训练房），`--walk` `dummyDrift=0.05m`；build 0/0、test 756/756、守卫 errors=0）
+> 上一版: v106  最后更新: 2026-12-02（**T100/T101 飘字重叠可读性 + 命中体积调试视图**：① 用户反馈「重叠是我要的，但重叠处糊在一起」——连续命中同点同轨迹、`Label3D` 又共用同一 `RenderPriority`，黑描边互相穿插成一块；改为按生成序号的**黄金角扇形错位**（`DamageNumberStaggerMeters` 默认 0.45m，与随机偏移叠加）+ 唯一 `RenderPriority`（`100 + id % 24`，图标 +1，≤127），重叠保留但每条可分辨。② 新增 `HurtboxDebugView`：角色亮绿半透明胶囊（脚底→头顶）、子弹橙红小球，Unshaded + `NoDepthTest` + `RenderPriority=127` 穿透模型常驻最前，`G` 键切换；headless `--hurtbox-debug-probe` 实测 `tracked=2 capsules=2 ok=True`，修复了材质优先级 200 越界报错。build 0/0、test 754/754、守卫 errors=0）
 > 上一版: v105  最后更新: 2026-12-02（**T94/T95 训练假人连续受击 + LoL 风格暴击图标**：① 用户报「10 发/秒只受一次伤害、其余子弹穿过去」——根因是 `Equipment` 是**差量层**，假人数值包里写 `HurtInvulnTime: 0f` 是空操作，仍继承英雄的 0.6s 无敌帧，`HitDetectionSystem` 把无敌目标整个排除出候选集，子弹因此穿透；改为按 Compose 后的基值求差量把无敌帧真正归零，并把假人血量提到 100000，`--hit-flash-probe` 1.5s 窗口命中 **3 → 9**、假人仍存活；② 暴击图标换成程序化 LoL 风格 12 齿爆裂星芒（白热核心 → 橙 → 深红 + 深色描边，128px），默认白色 `Modulate` 使用贴图原色；`--damage-number-probe` `fromDamage=10 icons=2 ok=True`；build 0/0、test 736/736、守卫 errors=0）
 > 上一版: v104  最后更新: 2026-12-01（**§56 伤害飘字重做（T93）**：用户判「没池化、根本看不清」。① 节点**对象池 32 条**预创建，运行时只复用不 new/不 QueueFree，池满回收最旧；② 字号按屏幕比例校准（基准 0.672m，14m 视野约 4.8%、1080p 约 52px），粗体系统字体 + 20px 黑描边；③ 字号映射改**开平方压缩** `clamp(sqrt(伤害/20), 50%, 1000%)`，大伤害不再糊满屏幕；④ 0.35×→1.45×（≈0.11s）→1.0× 快速回弹，70% 后淡出+收缩，上飘 1.6m + 随机水平漂移与 ±10° 滚转；⑤ 暴击星芒随字高 0.75×、金黄、抬到画面前方；⑥ 顺带修掉 headless 探针「外层瞄准源覆盖内层」导致 `--feedback-probe` 长期打空。实测探针 `pool=32 allocated=32 reused=9 labelHeight=3.55 ok=True`、`--feedback-probe ok=True`；build 0/0、test 736/736、守卫 errors=0）
 > 上一版: v103  最后更新: 2026-12-01（**T91 正交相机下的天空盒伪地平线（§14.12.6）**：用户报「场景在世界坐标系是竖着的……天空盒地平线在屏幕正中间」。世界与相机都没错（地面在 XZ 平面、相机是正交俯视）；错的是灰盒/训练房的 `Environment` 用 `ProceduralSkyMaterial`（`background_mode = 2`）。正交投影的视线互相平行，Godot 按屏幕坐标反投影重建的天空方向落在「垂直于视线」的平面里，世界 y=0 那一圈恒映射到屏幕水平中线 → 画面正中多出一条假地平线，与俯角无关。两个 debug 场景改为纯色背景（`background_mode = 1` + `background_color`），`sky` 资源保留给 `ambient_light_source = 3` 取环境光，观感不变）
@@ -2662,10 +2663,49 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 ---
 
+### 26.13 击退冲量公式：5 个输入 + 一次命中只推一次（2026-12-02 落地，T97–T98）
+
+**需求**（用户原话）：「击退距离应该要和武器的击退，怪物的击退抗性，怪物当时的移速，武器的伤害，暴击联动在一起。」
+
+**唯一公式入口**：`scripts/combat/KnockbackFormula.cs` 的 `KnockbackFormula.Impulse`（零 Godot 纯标量函数；`IncomingDamageSystem.ApplyPendingKnockback` 是唯一调用方）：
+
+```
+冲量 = 武器击退 × (1 − 击退抵抗) × (本次实际伤害 / 武器基伤) × (暴击 ? max(1, 暴击倍率) : 1)
+```
+
+| 输入 | 运行期来源 | 语义 |
+|---|---|---|
+| 武器击退 | `DamageProfile.Knockback`（`combat.xlsx/Weapons.Knockback`，开火时快照） | 绝对力度；每把武器独立配 |
+| 击退抵抗 | `IncomingDamage.KnockbackResistance`（数值包 `StatId.KnockbackResist`） | 抵抗比例，≥1 = 完全免疫 |
+| 武器伤害 | `IncomingDamage.LastDamageAmount / DamageProfile.Amount` | 实际伤害相对武器基伤；类型抗性/护甲/暴击自然进入 |
+| 暴击 | `DamageProfile.Critical / CriticalMultiplier` | 暴击在伤害之外**再乘一层**（用户裁定「额外乘算」） |
+| 目标当时移速 | `Velocity.Linear`（系统层 `+=`） | 动量叠加：迎面冲来被抵消/打退，背身逃跑被推得更远；不清零重设 |
+
+**一次命中只推一次**：`IncomingDamage` 新增 `KnockbackConsumedStep`。`ApplyPendingKnockback` 读到有效 `DamageProfile` 后立刻把消费步记为当前 `LastHitStep`；穿透弹在目标体内继续存活时不会每帧重复施加（旧实现只能依赖「弹体恰好已销毁」）。
+
+**退化输入**：武器击退 ≤0 / 抵抗 ≥1 / 基伤或实际伤害 ≤0 / NaN / 结果非有限 → 冲量 0（纯函数里统一兜底，不把非有限值塞进运动系统）。
+
+**假人夹具**：`TrainingRoomScene.DummyKnockbackResistance = 0.75`（debug fixture，不是玩法数值），受击可见小幅后退但不会被推飞。
+
+**验证**（headless，均 exit 0）：
+
+```
+[HitFlashProbe] done frames=90 hits=9 damage=9 flashViews=1 drift=0.521 ok=True   # GreyboxArena
+[HitFlashProbe] done frames=90 hits=9 damage=9 flashViews=1 drift=0.454 ok=True   # TrainingRoom
+[训练房 走查] PASS ... dummyDriftOk=True dummyDrift=0.05m
+```
+
+`dotnet build` 0/0、`dotnet test` 756/756（新增 18 条公式用例 + 2 条接入用例）、架构守卫 errors=0。
+
+**扩展成本**：改公式只改 `KnockbackFormula.cs` 一处；改单把武器力度只改 `combat.xlsx/Weapons.Knockback`；改某类怪抗性只改数值包 `KnockbackResist`；新增一种「击退缩放来源」= 在公式里加一个输入 + 调用方传参（≤2 个文件）。
+
+---
+
 ## 11. 变更日志
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|---|
+| 2026-12-02 | v107 | **击退冲量公式：5 个输入联动 + 一次命中只推一次（T97–T98）** | 用户「击退距离应该要和武器的击退，怪物的击退抗性，怪物当时的移速，武器的伤害，暴击联动在一起」。新增 `KnockbackFormula.Impulse` = 武器击退 × (1−抵抗) × (实际伤害/武器基伤) × (暴击 ? 倍率 : 1)；`IncomingDamageSystem` 用 `velocity += push × 冲量`（动量叠加），新增 `KnockbackConsumedStep` 去重（穿透弹不再每帧推）；假人抗性夹具 0.75。实测灰盒/训练房 `--hit-flash-probe` `hits=9 drift=0.521/0.454 ok=True`、`--walk` `dummyDrift=0.05m`；build 0/0、test 756/756、守卫 errors=0。详见 §26.13。 |
 | 2026-12-02 | v106 | **T100/T101 飘字重叠可读性 + 命中体积调试视图** | 用户报「重叠是我要的效果，但重叠处糊在一起」+「显示碰撞包围盒范围，醒目一点」。① 飘字：连续命中同点同轨迹、所有 `Label3D` 共用同一 `RenderPriority`，黑描边互相穿插成块；改为黄金角扇形错位（`DamageNumberStaggerMeters` 默认 0.45m）+ 每条唯一 `RenderPriority`（`100 + id%24`，图标 +1，≤127）。② 新增 `HurtboxDebugView`：角色亮绿胶囊（脚底→头顶）、子弹橙红小球，Unshaded + NoDepthTest + `RenderPriority=127` 穿透模型，`G` 键切换；`--hurtbox-debug-probe` 实测 `tracked=2 capsules=2 ok=True`（并从 200 越界报错修正到 127）。build 0/0、test 754/754、守卫 errors=0。改动：`DamageNumberLayer.cs`、`GameViewOptions.cs`、`HurtboxDebugView.cs`（新建）、`TrainingRoomScene.cs`、本文档、`BOARD.md`。 |
 | 2026-12-02 | v105 | **T94/T95 训练假人连续受击 + LoL 风格暴击图标** | 用户报「攻速 10 发/秒，假人一秒只受一次伤害，其他子弹穿过去」+「假人血量太少」+「暴击要用 LoL 的图标」。① **吞子弹根因**：假人的 `Equipment` 层是差量层，原来写 `HurtInvulnTime: 0f` 是空操作 → 仍继承英雄 0.6s 无敌帧，命中检测把无敌目标整排除、子弹穿透；改为按 `Compose(Base+Growth)` 基值求差量（无敌帧取负、血量取目标差、击退抗性取 1 的差），假人血量 100000。`--hit-flash-probe` 90 帧命中 **3 → 9**、`drift=0.000`、假人存活。② 暴击图标换成程序化 LoL 风格 12 齿爆裂星芒（白热核心 → 橙 → 深红 + 深色描边，128px），`DamageNumberCritIconColor` 默认白色以使用贴图原色。`--damage-number-probe` `fromDamage=10 icons=2 ok=True`；build 0/0、test 736/736、守卫 errors=0。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/view/DamageNumberLayer.cs`、`scripts/host/GameViewOptions.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v104 | **T93 伤害飘字重做：对象池 + 可读性/手感** | 用户判「没有池化」「根本看不清」。① **池化**：`DamageNumberLayer` 在 `Initialize` 预创建 32 条完整节点（根/`Label3D`/`Sprite3D`），运行时只做赋值，结束只隐藏归还；池空回收最旧一条。② **可读性**：字号 96px × 像素 0.007 = 基准 0.672m（14m 正交视野约 4.8%，1080p 约 52px），`SystemFont` 粗体（Arial Black/Impact/Arial 回退）+ 20px 黑描边。③ **映射压缩**：`clamp(sqrt(伤害/参考伤害), 0.5, 10)`——线性会让 120 伤害暴击（6×1.5）糊满屏幕。④ **动画**：0.35×→1.45×（前 11%）→1.0×（25% 前回落），70% 后收缩到 0.35× 并 alpha→0；上飘 1.6m + 随机方向水平漂移 0.45m + ±10° 滚转（含 2° 摆动）。⑤ **暴击图标**：程序化 4 角星加粗，尺寸 = 字高×0.75、间距 ×0.06、金黄、局部 +Z 0.02 抬到数字前方。⑥ **探针**：两波预览强制复用，新增 `pool/allocated/reused/peakLive/labelHeight/alphaFade/driftMax` 判据；新增 `--damage-number-shot=<png>` 渲染截图。⑦ **顺带修**：`TickFeedbackProbe` 与 `TickDamageNumberProbe` 补 `ForceAimDirection`（外层瞄准源在 headless 下覆盖内层，导致两类探针长期 `fromDamage=0`）。实测 `[DamageNumberProbe] … pool=32 allocated=32 reused=9 labelHeight=3.55 ok=True`、`[FeedbackProbe] … ok=True`；build 0/0、test **736/736**、守卫 errors=0 |
@@ -3731,6 +3771,10 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 `IncomingDamageSystem` 直接免疫），`HurtInvulnTime` / `HitFlashDuration` 差量 0（闪白与无敌帧不变）。
 `--hit-flash-probe` 增加 `drift` 断言（`< 0.05m` 才 ok），`--walk` 的 `dummyDrift` 从 6.12m 归零。
 
+> **T98 已收敛（2026-12-02）**：上面的「完全免疫」只是当时的止血。现在击退走
+> `KnockbackFormula.Impulse`（武器击退 × 抵抗 × 实际伤害/基伤 × 暴击），假人夹具抗性改 `0.75`，
+> 受击可见小幅后退但不被推飞（`--hit-flash-probe` `drift=0.454~0.521m`）。详见 §26.13。
+
 **验证**：
 
 ```
@@ -3741,6 +3785,10 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 ```
 
 `dotnet build` 0 错 0 警；`dotnet test` 735/735；架构守卫 errors=0。
+
+**T98 复验（2026-12-02，假人可击退后）**：同一探针 `hits=9 damage=9 flashViews=1 drift=0.521 ok=True`（灰盒）/
+`drift=0.454 ok=True`（训练房）；`--walk --quit-on-walk` `PASS ... dummyDriftOk=True dummyDrift=0.05m`；
+`dotnet test` 756/756、守卫 errors=0。
 
 **边界**：灰盒仍是 debug 场景（`--quit-after` 自检、探针判据以日志 `ok=True/False` 为准），不是正式关卡；怪物/AI 能力仍在，
 只是灰盒不再生成它们（新增关卡仍可复用 `ActorSpawnRequest`）。
