@@ -616,7 +616,7 @@ def entity_selftest():
 
     expectations = (
         ("characters", 5, ">="),
-        ("weapons", 12, "=="),
+        ("weapons", 13, "=="),  # T150 新增 ak47
         ("projectiles", 7, "=="),
         ("monsters", 5, ">="),
         ("skills", 10, ">="),

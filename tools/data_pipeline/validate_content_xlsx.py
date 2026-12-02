@@ -125,6 +125,11 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id"),
         ("InputPack", "string", "手柄包", "指向 InputPacks.Id"),
         ("ExtraModules", "string", "附加模块", "额外挂的模块"),
+        # T150：局外人物两列（真源是 characters.xlsx；数据由 migrate_variant_progression.py 维护）
+        ("Affixes", "string", "词条列表",
+         "逗号分隔 AffixId；该人物常驻的被动技能/词条"),
+        ("StartingEquipment", "string", "出生装备",
+         "指向 progression.xlsx/Equipments.Id；空 = 空手，不能攻击"),
     ],
     "VisualPacks": VISUAL_PACK_COLUMNS,
     "CameraPacks": [
@@ -2879,6 +2884,14 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
          "表里这一列恒为 `hero`，尚无第二个装配",
          "待「多装配 / 角色-装配分离」任务"),
 
+    # ── T150 局外人物两列：数据先落地，运行期门控由 T151 接 ──
+    ("characters.xlsx", "VariantAssembly", "Affixes"):
+        ("T150 只补数据层；`CharacterVariantSpec` 尚未读取该列",
+         "T151「初代勇者运行期门控」（词条折叠 + 出生装备）"),
+    ("characters.xlsx", "VariantAssembly", "StartingEquipment"):
+        ("T150 只补数据层；`CharacterVariantSpec` 尚未读取该列",
+         "T151「初代勇者运行期门控」（词条折叠 + 出生装备）"),
+
     # ── InputPacks 的 3 列：`CharacterInputPack` 根本没有对应字段 ──
     # 镜像里 `CharacterInputPack` 存的是 5 个 action 名（MoveAction/AimAxisAction/…），
     # 与这 3 列（手感标量）**不是同一个概念** —— 真正的「无镜像载体」，不是漏接。
@@ -3876,14 +3889,15 @@ def _split_affixes(v) -> "list[str]":
 
 def validate_progression(report: Report, affix_t: Table, relic_t: Table,
                          levelup_t: Table, equip_t: Table,
-                         weapon_ids: "set[str] | dict[str, object]") -> None:
+                         character_weapon_ids: "set[str] | dict[str, object] | None") -> None:
     """progression.xlsx：词条是唯一原子效果，其余三表只做组装。
 
     检查口径（与 CONTENT_LAYERS.md 对齐）：
       · AffixId 非空、格式合法、全表唯一；StatId 必须是 StatId 枚举成员；
         Value 必须是有限浮点（as_float 已拒绝 NaN/Inf）。
       · Relics / LevelUps / Equipments 的 Id 各自唯一；Affixes 里每个元素都必须命中 Affixes。
-      · Equipments.WeaponId 必须命中 combat.xlsx/Weapons.Id（外键闭合，不新增假武器）。
+      · Equipments.WeaponId 必须命中 **characters.xlsx/Weapons.Id**（T150 起武器真源在人物表；
+        combat.xlsx/Weapons 只承载战斗契约，由 characters.Weapons.CombatWeaponId 指向）。
     """
     affix_ids: "dict[str, int]" = {}
     for row, cells in affix_t.rows:
@@ -3932,8 +3946,8 @@ def validate_progression(report: Report, affix_t: Table, relic_t: Table,
                          t.cell(cells, "Weight"), required=True)
             if t is equip_t:
                 as_ref(report, t, row, "WeaponId", key,
-                       t.cell(cells, "WeaponId"), weapon_ids,
-                       "combat.xlsx/Weapons.Id", required=True)
+                       t.cell(cells, "WeaponId"), character_weapon_ids,
+                       "characters.xlsx/Weapons.Id", required=True)
 
 
 def main(argv: "list[str]") -> int:
@@ -4034,8 +4048,11 @@ def main(argv: "list[str]") -> int:
     effect_ids = validate_effects(report, e_t, obj_t, obj_tag_map, tag_group)
     weapon_ids = validate_weapons(report, w_t, obj_tag_map, tags, effect_ids)
     projectile_ids = validate_projectiles(report, p_t, obj_tag_map, tags)
-    # ★ T144：词条 → 遗物 / 升级 / 装备。Equipments.WeaponId 用上面刚建好的武器 id 集做外键闭合。
-    validate_progression(report, affix_t, relic_t, levelup_t, equip_t, weapon_ids)
+    # ★ T144：词条 → 遗物 / 升级 / 装备。
+    # ★ T150：Equipments.WeaponId 的外键改向 **characters.xlsx/Weapons.Id**（武器真源在人物表），
+    #   不再指向 combat.xlsx/Weapons。combat 侧只由 characters.Weapons.CombatWeaponId 关联。
+    character_weapon_ids = chars_w_t.by_id if chars_w_t is not None else None
+    validate_progression(report, affix_t, relic_t, levelup_t, equip_t, character_weapon_ids)
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
     combat_packs: "dict[str, dict[str, set[str]]]" = {}

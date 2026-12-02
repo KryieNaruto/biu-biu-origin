@@ -14,7 +14,7 @@ namespace BiuBiuOrigin.Tests.Characters
 	// ==================================================================
 	//
 	// 这一组要证明的是「变体 = 一行数据，0 行代码」，所以断言全部落在**数据**上：
-	//   ① 4 个变体都存在、且能被单独查到；
+	//   ① 6 个变体都存在、且能被单独查到；
 	//   ② 每个变体引用的每一个包（数值/技能/外观/镜头/手柄/武器）都能解析出对象；
 	//   ③ 缺包时**加载期**就抛带中文说明的异常（而不是进游戏变成"血量为 0"）；
 	//   ④ 数值包折叠后，test_hero 标准型的 HP / 移速 / 护甲 / 暴击 落在预期范围 ——
@@ -36,15 +36,16 @@ namespace BiuBiuOrigin.Tests.Characters
 		private static CharacterContentSet NewContent() => new CharacterContentSet().BuildBuiltinV1();
 
 		/// <summary>
-		/// 契约 §0 #6 规定必须能一次生成 5 个变体（标准/重甲/敏捷/幸运/元素）；
+		/// 契约 §0 #6 规定必须能一次生成 6 个变体（标准/重甲/敏捷/幸运/元素/初代勇者）；
 		/// 这里只钉「有哪些 id」，不钉顺序以外的细节。
 		/// </summary>
 		private static readonly string[] HeroVariantIds =
 		{
 			"test_hero", "test_hero_tank", "test_hero_agile", "test_hero_lucky", "test_hero_elemental",
+			"first_hero",
 		};
 
-		// ───────────────────────── ① 5 个变体都存在 ─────────────────────────
+		// ───────────────────────── ① 6 个变体都存在 ─────────────────────────
 
 		[TestMethod]
 		public void HeroAssembly_ExistsAndMatchesContractEntryPoints()
@@ -69,7 +70,7 @@ namespace BiuBiuOrigin.Tests.Characters
 				content.Assemblies.ViewsOf(CharacterContentSet.HeroAssemblyId);
 
 			Assert.AreEqual(HeroVariantIds.Length, views.Count,
-				"契约 §0 #6：一次必须能生成 5 个变体（标准/重甲/敏捷/幸运/元素）。多一个少一个都要改契约");
+				"契约 §0 #6：一次必须能生成 6 个变体（标准/重甲/敏捷/幸运/元素/初代勇者）。多一个少一个都要改契约");
 
 			for (int i = 0; i < HeroVariantIds.Length; i++)
 			{
@@ -120,8 +121,8 @@ namespace BiuBiuOrigin.Tests.Characters
 				seenWeapons.Add(view.Weapon.Id);
 			}
 
-			// 「变体 = 一行数据」的实质：4 个变体的数值包/技能包/武器**互不相同**。
-			// 若哪天 4 个变体共用同一套包，那"变体"就退化成了别名的 4 个名字，需求 6 也就没被证明。
+			// 「变体 = 一行数据」的实质：6 个变体的数值包/技能包/武器**互不相同**。
+			// 若哪天多个变体共用同一套包，那"变体"就退化成了别名的多个名字，需求 6 也就没被证明。
 			Assert.AreEqual(views.Count, seenBasePacks.Count, "每个变体必须有自己的数值包（差异来自数据行）");
 			Assert.AreEqual(views.Count, seenLoadouts.Count, "每个变体必须有自己的技能包（射速/技能 id 不同）");
 			Assert.AreEqual(views.Count, seenWeapons.Count, "每个变体必须有自己的武器行（伤害/射速不同）");
