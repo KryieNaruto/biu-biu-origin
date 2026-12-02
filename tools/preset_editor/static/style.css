@@ -396,6 +396,45 @@ tr.error-row th {
 
 .err-hint { color: var(--err-text); }
 
+/* ── 地块/物件外观递归卡片 ────────────────────────────── */
+.tile-card {
+  margin: 8px 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+
+.tile-card-title {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tile-models {
+  margin: 8px 0 4px 8px;
+}
+
+.tile-models-title {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.scene-readonly {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-color-input {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+  text-transform: uppercase;
+}
+
 /* ── 底部状态区 ───────────────────────────────────────── */
 .status {
   max-height: 180px;

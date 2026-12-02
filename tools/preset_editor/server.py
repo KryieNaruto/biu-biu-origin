@@ -42,15 +42,21 @@ def _read_tile_catalog():
 
 def _json_source(file_key, sheet_name):
     """scene 页签的 JSON 来源；读取失败只标记该 source 的 error，不 500。"""
+    source = {"file": file_key, "sheet": sheet_name}
     if file_key == "json:dungeon_generation":
-        source = {"file": file_key, "sheet": sheet_name}
         try:
             source["scene"] = scene_mod.load_dungeon_form()
         except Exception as exc:
             source["error"] = "读取地牢生成配置失败：%s" % exc
         return source
+    if file_key == "json:tile_catalog":
+        try:
+            source["scene"] = scene_mod.load_tile_form()
+        except Exception as exc:
+            source["error"] = "读取地块外观失败：%s" % exc
+        return source
     catalog = _read_tile_catalog()
-    source = {"file": file_key, "sheet": sheet_name, "json": catalog}
+    source["json"] = catalog
     if isinstance(catalog, dict) and catalog.get("error"):
         source["error"] = catalog["error"]
     return source
@@ -61,6 +67,19 @@ def _restore_bytes(path, data):
         path.write_bytes(data)
     except OSError:
         pass
+
+
+def _restore_all(backups):
+    """按备份还原已写过的文件；None 表示文件原本不存在。"""
+    for name, data in backups.items():
+        path = Path(name)
+        if data is None:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        else:
+            _restore_bytes(path, data)
 
 
 def _sheet_payload(sheet_model):
@@ -231,54 +250,71 @@ class EditorHandler(SimpleHTTPRequestHandler):
                 return self._send_json({"ok": False, "error": "请求体必须是 JSON 对象"})
             edits = body.get("edits")
             scene_edits = body.get("sceneEdits")
+            tile_edits = body.get("tileEdits")
             if edits is None:
                 edits = []
             if scene_edits is None:
                 scene_edits = []
+            if tile_edits is None:
+                tile_edits = []
             if not isinstance(edits, list):
                 return self._send_json({"ok": False, "error": "edits 必须是数组"})
             if not isinstance(scene_edits, list):
                 return self._send_json({"ok": False, "error": "sceneEdits 必须是数组"})
-            if not edits and not scene_edits:
+            if not isinstance(tile_edits, list):
+                return self._send_json({"ok": False, "error": "tileEdits 必须是数组"})
+            if not edits and not scene_edits and not tile_edits:
                 return self._send_json({"ok": False, "error": "没有要保存的修改"})
             generate = bool(body.get("generate", True))
             with _SAVE_LOCK:
-                scene_result = None
-                scene_backup = None
-                scene_path = ROOT / scene_mod.DUNGEON_FILE
-                if scene_edits:
+                backups = {}
+                results = []
+
+                # 顺序固定：场景 → 地块 → xlsx；后者失败时还原前面已写的文件。
+                json_jobs = (
+                    (scene_edits, scene_mod.DUNGEON_FILE, scene_mod.apply_dungeon_edits),
+                    (tile_edits, scene_mod.TILE_FILE, scene_mod.apply_tile_edits),
+                )
+                for job_edits, rel_path, apply_fn in json_jobs:
+                    if not job_edits:
+                        continue
+                    job_path = ROOT / rel_path
                     try:
-                        scene_backup = scene_path.read_bytes()
+                        backups[str(job_path)] = job_path.read_bytes()
                     except OSError:
-                        scene_backup = None
-                    scene_result = scene_mod.apply_dungeon_edits(scene_edits)
-                    if not scene_result.get("ok"):
-                        return self._send_json(scene_result)
+                        backups[str(job_path)] = None
+                    result = apply_fn(job_edits)
+                    if not result.get("ok"):
+                        _restore_all(backups)
+                        return self._send_json(result)
+                    results.append(result)
 
-                if not edits:
-                    return self._send_json(scene_result)
+                if edits:
+                    result = model_mod.WorkbookModel().save_atomic(edits, generate=generate)
+                    if not result.get("ok"):
+                        _restore_all(backups)
+                        if backups:
+                            result["error"] = (
+                                (result.get("error") or "保存失败")
+                                + "；场景/地块修改已还原"
+                            )
+                        return self._send_json(result)
+                    results.append(result)
 
-                result = model_mod.WorkbookModel().save_atomic(edits, generate=generate)
-                if not result.get("ok"):
-                    if scene_result is not None and scene_result.get("ok") and scene_backup is not None:
-                        _restore_bytes(scene_path, scene_backup)
-                        result["error"] = (result.get("error") or "保存失败") + "；场景修改已还原"
-                    return self._send_json(result)
-
-                if scene_result is None:
-                    return self._send_json(result)
+                if len(results) == 1:
+                    return self._send_json(results[0])
 
                 output = "；".join(
-                    part for part in (scene_result.get("output"), result.get("output")) if part
+                    part for part in (item.get("output") for item in results) if part
                 )
-                merged = {
+                changed_files = []
+                for item in results:
+                    changed_files.extend(item.get("changed_files", []))
+                return self._send_json({
                     "ok": True,
                     "output": output,
-                    "changed_files": (
-                        scene_result.get("changed_files", []) + result.get("changed_files", [])
-                    ),
-                }
-                return self._send_json(merged)
+                    "changed_files": changed_files,
+                })
         except (ValueError, UnicodeDecodeError) as exc:
             return self._send_json({"ok": False, "error": "请求解析失败：%s" % exc})
         except Exception as exc:
@@ -299,7 +335,10 @@ def main(argv=None):
         code = model_mod.WorkbookModel().selftest()
         if code != 0:
             return code
-        return scene_mod.scene_selftest()
+        code = scene_mod.scene_selftest()
+        if code != 0:
+            return code
+        return scene_mod.tile_selftest()
 
     handler = functools.partial(EditorHandler, directory=str(STATIC_DIR))
     server = ThreadingHTTPServer((args.host, args.port), handler)
