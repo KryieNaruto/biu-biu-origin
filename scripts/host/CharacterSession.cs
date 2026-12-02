@@ -724,7 +724,7 @@ public sealed class CharacterSession : IDisposable
 
 		// ② 角色装配：队列里的生成请求 → 实体。武器数值与外观都由宿主侧数据源喂进去，
 		//    装配系统本身（Game.Actor）不认识 CharacterContentSet（Game.Data）。
-		_weaponStatsSource = new ContentWeaponStatsSource(_content, _combatContent.Index);
+		_weaponStatsSource = new ContentWeaponStatsSource(_content, _combatContent.Index, TryResolveRuntimeWeapon);
 		_assemblySystem = new ActorAssemblySystem(
 			_content.Definitions,
 			_runtimeLoadouts,
@@ -991,6 +991,164 @@ public sealed class CharacterSession : IDisposable
 
 	private ProgressionContentTable? _progressionContent;
 
+	/// <summary>本局 progression 持有状态（装备/遗物/升级）；<c>null</c> = 尚未接管，保持出生数据行为。</summary>
+	private ProgressionRunState? _runState;
+
+	/// <summary>本局 progression 持有状态（装备界面 T177 的读写入口）。</summary>
+	public ProgressionRunState? RunState => _runState;
+
+	/// <summary>
+	/// 接管本局 progression 状态：设置后立刻按当前状态重算一次玩家词条。
+	/// <para>
+	/// 武器契约由 <see cref="_weaponStatsSource"/> 的运行时回调在解析时读取，
+	/// 因此在接管之前既有出生装备行为完全不变。
+	/// </para>
+	/// </summary>
+	public void AttachRunState(ProgressionRunState state)
+	{
+		_runState = state ?? throw new ArgumentNullException(nameof(state));
+
+		// 继承出生装备：接管后武器解析只看 runstate；若它还不持装备，
+		// 出生装备（如 first_hero 的 equip_ak47）会被「空手」覆盖，玩家开局直接没枪。
+		if (_runState.EquippedEquipmentId is null
+			&& !string.IsNullOrEmpty(_assembly.Variant.StartingEquipmentId))
+		{
+			_runState.TryEquip(_assembly.Variant.StartingEquipmentId);
+		}
+
+		ReapplyPlayerProgression();
+	}
+
+	/// <summary>装备一件装备并重算玩家词条（行不存在返回 <c>false</c>，状态不变）。</summary>
+	public bool TryEquip(string equipmentId)
+	{
+		if (_runState is null || !_runState.TryEquip(equipmentId))
+		{
+			return false;
+		}
+		ReapplyPlayerProgression();
+		return true;
+	}
+
+	/// <summary>卸下当前装备并重算玩家词条（本来就空手返回 <c>false</c>）。</summary>
+	public bool Unequip()
+	{
+		if (_runState is null || !_runState.Unequip())
+		{
+			return false;
+		}
+		ReapplyPlayerProgression();
+		return true;
+	}
+
+	/// <summary>获得遗物并重算玩家词条（行不存在返回 <c>false</c>；已拥有幂等返回 <c>true</c>）。</summary>
+	public bool AddRelic(string relicId)
+	{
+		if (_runState is null || !_runState.AddRelic(relicId))
+		{
+			return false;
+		}
+		ReapplyPlayerProgression();
+		return true;
+	}
+
+	/// <summary>选择升级奖励并重算玩家词条（行不存在返回 <c>false</c>；已选过幂等返回 <c>true</c>）。</summary>
+	public bool ChooseLevelUp(string levelUpId)
+	{
+		if (_runState is null || !_runState.ChooseLevelUp(levelUpId))
+		{
+			return false;
+		}
+		ReapplyPlayerProgression();
+		return true;
+	}
+
+	/// <summary>
+	/// 把当前 <see cref="_runState"/> 的词条**整体替换**进玩家属性表（不在每帧重算，只在动作时一次）。
+	/// <para>
+	/// base 只取人物常驻词条（<see cref="CharacterContentSet.VariantAffixIdsOf"/>）：
+	/// 出生装备词条已由 runstate 的装备项负责，重复计入会让「信念」之类词条翻倍。
+	/// </para>
+	/// </summary>
+	private void ReapplyPlayerProgression()
+	{
+		if (_runState is null || _player.IsNone)
+		{
+			return;
+		}
+
+		int definitionSlot = _assembly.DefinitionSlot;
+		if (!_stats.TryGetOwnerOfDefinition(definitionSlot, out Entity owner))
+		{
+			return;
+		}
+
+		IReadOnlyList<string> affixIds = _runState.CollectAffixIds(_content.VariantAffixIdsOf(definitionSlot));
+		List<AffixEntry> entries = ResolveAffixEntries(affixIds);
+		_stats.ReplaceAffixes(owner, entries.ToArray());
+		ApplyRuntimeWeapon();
+	}
+
+	/// <summary>
+	/// 把当前装备映射成待切换的 weapon 契约槽位，交给 <see cref="WeaponTriggerSystem"/> 下一帧落地。
+	/// <para>
+	/// <b>不直接写 <c>WeaponState.ContractSlot</c></b>：它是武器计时字段，唯一写入方是
+	/// <see cref="WeaponTriggerSystem"/>（J1）。这里只登记 <c>HasPendingSwap/PendingContractSlot</c>，
+	/// 由它统一清阶段/冷却并写 <c>ContractSlot</c>。
+	/// </para>
+	/// <para>
+	/// 玩家实体当前没有 <see cref="Game.Combat.WeaponState"/> 时直接跳过（出生即空手的极端场景）；
+	/// 那种情况下先回到场景再装备，需要重载场景才会获得武器能力。
+	/// </para>
+	/// </summary>
+	private void ApplyRuntimeWeapon()
+	{
+		if (_runState is null || _player.IsNone)
+		{
+			return;
+		}
+		if (!_world.TryGet(_player, out Game.Combat.WeaponState weapon))
+		{
+			return;
+		}
+
+		int slot = Game.Combat.WeaponState.NoContractSlot;
+		string? equipmentId = _runState.EquippedEquipmentId;
+		if (equipmentId is not null)
+		{
+			CharacterWeaponSpec? spec = _content.WeaponOfEquipment(equipmentId);
+			if (spec is not null && !string.IsNullOrEmpty(spec.CombatWeaponId))
+			{
+				int resolved = _combatContent.Index.WeaponSlotOf(spec.CombatWeaponId);
+				if (resolved != ContentIndex.NoneSlot)
+				{
+					slot = resolved;
+				}
+			}
+		}
+
+		weapon.HasPendingSwap = true;
+		weapon.PendingContractSlot = slot;
+		_world.Set(_player, weapon);
+	}
+
+	/// <summary>
+	/// 运行期武器接管：只有玩家定义槽位且已 <see cref="AttachRunState"/> 时才返回 <c>true</c>。
+	/// <para><c>weapon = null</c> 表示空手 —— 必须能覆盖掉出生武器，否则「卸下装备」无从表达。</para>
+	/// </summary>
+	private bool TryResolveRuntimeWeapon(int definitionSlot, out CharacterWeaponSpec? weapon)
+	{
+		weapon = null;
+		if (_runState is null || definitionSlot != _assembly.DefinitionSlot)
+		{
+			return false;
+		}
+
+		string? equipmentId = _runState.EquippedEquipmentId;
+		weapon = equipmentId is null ? null : _content.WeaponOfEquipment(equipmentId);
+		return true;
+	}
+
 	/// <summary>给某个已出生实体追加已解析的词条（升级/遗物/装备的授予入口）。</summary>
 	public bool GrantAffixes(Entity owner, ReadOnlySpan<AffixEntry> affixes) => _stats.GrantAffixes(owner, affixes);
 
@@ -1011,6 +1169,20 @@ public sealed class CharacterSession : IDisposable
 				+ "请先注入 ProgressionContentTable.Build()。");
 		}
 
+		var entries = ResolveAffixEntries(affixIds);
+		return _stats.GrantAffixes(owner, entries.ToArray());
+	}
+
+	/// <summary>把词条 id 解析成 <see cref="AffixEntry"/>；未注入内容源/未知 id 一律抛错（不静默跳过）。</summary>
+	private List<AffixEntry> ResolveAffixEntries(IEnumerable<string> affixIds)
+	{
+		if (ProgressionContent is null)
+		{
+			throw new InvalidOperationException(
+				"未注入 progression 内容源（CharacterSession.ProgressionContent 为 null），无法按 id 解析词条。"
+				+ "请先注入 ProgressionContentTable.Build()。");
+		}
+
 		var entries = new List<AffixEntry>();
 		foreach (string affixId in affixIds)
 		{
@@ -1022,7 +1194,7 @@ public sealed class CharacterSession : IDisposable
 			}
 			entries.Add(new AffixEntry(affix.StatId, affix.Value));
 		}
-		return _stats.GrantAffixes(owner, entries.ToArray());
+		return entries;
 	}
 
 	private string PipelineNameList()
@@ -2148,13 +2320,24 @@ public sealed class CharacterSession : IDisposable
 	/// </summary>
 	private sealed class ContentWeaponStatsSource : IWeaponStatsSource
 	{
+		/// <summary>
+		/// 运行期武器接管回调：返回 <c>true</c> 表示「这个定义槽位由运行期状态决定」，
+		/// <paramref name="weapon"/> 为 <c>null</c> 表示空手（必须能覆盖掉出生武器）。
+		/// </summary>
+		public delegate bool RuntimeWeaponResolver(int definitionSlot, out CharacterWeaponSpec? weapon);
+
 		private readonly CharacterContentSet _content;
 		private readonly ContentIndex _combatIndex;
+		private readonly RuntimeWeaponResolver? _runtimeWeaponOverride;
 
-		public ContentWeaponStatsSource(CharacterContentSet content, ContentIndex combatIndex)
+		public ContentWeaponStatsSource(
+			CharacterContentSet content,
+			ContentIndex combatIndex,
+			RuntimeWeaponResolver? runtimeWeaponOverride = null)
 		{
 			_content = content;
 			_combatIndex = combatIndex;
+			_runtimeWeaponOverride = runtimeWeaponOverride;
 		}
 
 		public bool TryResolve(int definitionSlot, out WeaponStats stats)
@@ -2184,11 +2367,18 @@ public sealed class CharacterSession : IDisposable
 		}
 
 		/// <summary>
-		/// 按定义槽位取武器行：**玩家只认出生装备**（空手返回 null），其余角色走天生武器
+		/// 按定义槽位取武器行：运行期状态接管时优先问回调（空手可覆盖出生武器）；
+		/// 否则**玩家只认出生装备**（空手返回 null），其余角色走天生武器
 		/// （<see cref="CharacterContentSet.WeaponOfActor"/>）。这条分叉就是 T160 的装备门控。
 		/// </summary>
 		private CharacterWeaponSpec? ResolveWeapon(int definitionSlot)
 		{
+			if (_runtimeWeaponOverride is not null
+				&& _runtimeWeaponOverride(definitionSlot, out CharacterWeaponSpec? runtimeWeapon))
+			{
+				return runtimeWeapon;
+			}
+
 			ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
 			if (definition is null)
 			{
@@ -2314,6 +2504,26 @@ internal sealed class StatSnapshotTable
 		{
 			list.Add(affixes[i]);
 		}
+		Rebuild(owner);
+		return true;
+	}
+
+	/// <summary>
+	/// 用给定词条**整体替换**某实体当前累积的词条并重算（装备/遗物/升级的运行期重算入口）。
+	/// 返回 <c>false</c> = 该实体尚未 <see cref="Bind"/>。
+	/// </summary>
+	public bool ReplaceAffixes(Entity owner, ReadOnlySpan<AffixEntry> affixes)
+	{
+		if (!_ids.ContainsKey(owner))
+		{
+			return false;
+		}
+		var list = new List<AffixEntry>(affixes.Length);
+		for (int i = 0; i < affixes.Length; i++)
+		{
+			list.Add(affixes[i]);
+		}
+		_affixes[owner] = list;
 		Rebuild(owner);
 		return true;
 	}
