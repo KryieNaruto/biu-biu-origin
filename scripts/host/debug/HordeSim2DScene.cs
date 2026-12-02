@@ -37,6 +37,12 @@ namespace Game.Host.Debug;
 /// 屏幕方向经 <c>ScreenMoveIntentSystem</c> 换算成世界方向；
 /// <c>--horde-input-probe</c> 用 <c>Input.ActionPress</c> 注入 W 键验证移动。
 /// </para>
+/// <para>
+/// <b>碰撞跑在 2D 数值阶段</b>：<see cref="TileCollisionSystem"/> 挂在 ECS 管线
+/// <see cref="MovementSystem"/> 之后（<c>FixedUpdate</c> 语义），与 3D 主场景共用同一个系统，
+/// 判据是同一份 <see cref="MapCells.IsWalkable"/>——地图格子先摊成实体，阻挡查网格索引，与 Godot 3D 物理无关。
+/// <c>--horde-collision-probe</c> 注入方向键顶着墙走 20 秒，核对玩家从未落进不可走格且确有被阻挡帧。
+/// </para>
 /// </summary>
 public partial class HordeSim2DScene : Godot.Control
 {
@@ -85,10 +91,13 @@ public partial class HordeSim2DScene : Godot.Control
 	private ActorAssemblySystem _assembly = null!;
 	private ActorIntentSystem _intents = null!;
 	private SystemPipeline _pipeline = null!;
+	private MapTileSpawnSystem _tiles = null!;
+	private TileCollisionSystem _collision = null!;
 	private StatReader _stats = null!;
 	private float _cellMeters;
 	private bool _probe;
 	private bool _inputProbe;
+	private bool _collisionProbe;
 	private float _speedMultiplier = 1f; // arch-ok: 调试倍速范围
 	private Vector3 _playerPosition;
 	private bool _hasPlayer;
@@ -133,6 +142,9 @@ public partial class HordeSim2DScene : Godot.Control
 			intentSource: _intents);
 
 		_pipeline = new SystemPipeline(_world);
+		_tiles = new MapTileSpawnSystem(_cellMeters);
+		_tiles.Load(in map);
+		_pipeline.Add(_tiles, 10);
 		_cameraFrame = _world.Create(new CameraFrame
 		{
 			Right = new Vector3(1f, 0f, 0f),     // 屏幕右 = 世界 +X
@@ -147,16 +159,23 @@ public partial class HordeSim2DScene : Godot.Control
 		_pipeline.Add(new AiLocomotionSystem(_stats), 100);
 		_pipeline.Add(new MoveAimSystem(_stats, _stats), 110);
 		_pipeline.Add(new MovementSystem(), 120);
+		_collision = new TileCollisionSystem(_tiles, _cellMeters);
+		_pipeline.Add(_collision, 130);
 		_pipeline.Build();
 
 		SpawnPlayer(in map);
 
 		_speedMultiplier = ReadSpeedMultiplier();
 		_inputProbe = HasCommandLineFlag("--horde-input-probe");
-		_probe = HasCommandLineFlag("--horde-probe") || _inputProbe;
+		_collisionProbe = HasCommandLineFlag("--horde-collision-probe");
+		_probe = HasCommandLineFlag("--horde-probe") || _inputProbe || _collisionProbe;
 		if (_probe)
 		{
-			if (_inputProbe)
+			if (_collisionProbe)
+			{
+				RunCollisionProbe();
+			}
+			else if (_inputProbe)
 			{
 				RunInputProbe();
 			}
@@ -310,6 +329,93 @@ public partial class HordeSim2DScene : Godot.Control
 			+ " moved=" + (moved ? "True" : "False")
 			+ " dirOk=" + (dirOk ? "True" : "False")
 			+ " walkable=" + (walkable ? "True" : "False")
+			+ " ok=" + (ok ? "True" : "False"));
+
+		GetTree().Quit();
+	}
+
+	/// <summary>
+	/// 无头碰撞探针：找一面墙，注入朝墙方向键顶 20 秒，核对玩家全程落在可走格且确有被阻挡帧。
+	/// </summary>
+	private void RunCollisionProbe()
+	{
+		// 先走两个零步长，让地块实体与玩家落地（地图本帧摊装、出生请求下一帧装配）。
+		Step(0f);
+		Step(0f);
+
+		Vector3 start = FindPlayerPosition();
+		int sx = (int)MathF.Floor(start.X / _cellMeters);
+		int sz = (int)MathF.Floor(start.Z / _cellMeters);
+
+		// 按 [right(+X), left(-X), down(+Z), up(-Z)] 四个方向找墙；
+		// 屏幕右 = 世界 +X、屏幕上方 = 世界 -Z（见 CameraFrame），故 +Z 是「下」。
+		int[] stepX = { 1, -1, 0, 0 };
+		int[] stepZ = { 0, 0, 1, -1 };
+		string[] actions = { "actor_move_right", "actor_move_left", "actor_move_down", "actor_move_up" };
+		string[] names = { "right", "left", "down", "up" };
+
+		string dir = "none";
+		string action = string.Empty;
+		bool found = false;
+		for (int d = 0; d < 4 && !found; d++)
+		{
+			int walked = 0;
+			for (int s = 1; s <= 16; s++) // arch-ok: 探针找墙半径（诊断用）
+			{
+				int x = sx + (stepX[d] * s);
+				int z = sz + (stepZ[d] * s);
+				if (_map.KindAt(x, z).IsWalkable())
+				{
+					walked++;
+					continue;
+				}
+
+				// 遇到第一个不可走格：必须至少走过一格可走格，否则玩家已贴着墙、顶不动。
+				if (walked >= 1)
+				{
+					dir = names[d];
+					action = actions[d];
+					found = true;
+				}
+				break;
+			}
+		}
+
+		if (!found)
+		{
+			GD.Print("[HordeCollisionProbe] dir=none walls=0 allWalkable=True blockedTotal=0 ok=False");
+			GetTree().Quit();
+			return;
+		}
+
+		Input.ActionPress(action);
+		bool allWalkable = true;
+		int blockedTotal = 0;
+		for (int i = 0; i < 1200; i++) // arch-ok: 探针时长（诊断用）
+		{
+			Step(ProbeDt);
+			Vector3 p = FindPlayerPosition();
+			int cx = (int)MathF.Floor(p.X / _cellMeters);
+			int cz = (int)MathF.Floor(p.Z / _cellMeters);
+			if (!_map.KindAt(cx, cz).IsWalkable())
+			{
+				allWalkable = false;
+			}
+			blockedTotal += _collision.BlockedCount;
+		}
+		Input.ActionRelease(action);
+		Step(0f);
+
+		Vector3 final = FindPlayerPosition();
+		bool ok = allWalkable && blockedTotal > 0;
+
+		GD.Print(
+			"[HordeCollisionProbe] dir=" + dir
+			+ " walls=1"
+			+ " allWalkable=" + (allWalkable ? "True" : "False")
+			+ " blockedTotal=" + blockedTotal
+			+ " final=(" + final.X.ToString("F3", CultureInfo.InvariantCulture)
+			+ "," + final.Z.ToString("F3", CultureInfo.InvariantCulture) + ")"
 			+ " ok=" + (ok ? "True" : "False"));
 
 		GetTree().Quit();
