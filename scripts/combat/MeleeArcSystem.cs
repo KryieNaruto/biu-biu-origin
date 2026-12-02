@@ -203,6 +203,8 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			{
 				damage *= attackerScale.DamageMul;
 			}
+			// 词条伤害倍率（CONTENT_LAYERS §4）：DamageMul 基底 1.0，无词条时乘 1 不改变现有行为。
+			damage *= _stats.Read(weapon.Owner, StatId.DamageMul, 1f);
 
 			// 暴击：来自角色数值包（幸运/敏捷影响暴击是角色属性），一次挥击只掷一次。
 			float critChance = _stats.Read(weapon.Owner, StatId.CritChance, 0f);
