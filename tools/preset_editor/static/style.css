@@ -254,6 +254,17 @@ td.dirty {
   box-shadow: inset 0 0 0 1px var(--dirty-border);
 }
 
+/* 整行 hover / 选中：dirty 单元格保持黄底（:not(.dirty)） */
+tbody tr:hover td:not(.dirty) { background: rgba(255, 255, 255, .045); }
+
+tbody tr.row-selected td:not(.dirty) { background: rgba(77, 163, 255, .16); }
+
+tbody tr.row-selected .row-num {
+  background: rgba(77, 163, 255, .30);
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
 .cell-input {
   width: 100%;
   min-width: 7ch;
