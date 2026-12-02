@@ -244,8 +244,8 @@ TAG_GROUP_TO_FAMILY: "dict[str, str]" = {
 #    对应表读成功后才被调用（表缺失时 main 提前 return / 该函数跳过）。也就是说
 #    「有一行 as_enum 代码」≠「这条校验今天真的跑了」。只做 AST 检查会得到一个永远为真的假检查。
 ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
-    # 一张表被两个键引用（"Tags" / "StatPacks"）是**有意的**：两张主题文件各有一张同名表，
-    # 两张表读到即算接上（validate_statpacks 对 combat 与 characters 各调一次）。
+    # "StatPacks" 是 characters.xlsx 专有的表名（combat 侧该表已在 T191 删除）；
+    # 只要本次运行真的读到了 characters.xlsx 的 StatPacks，就算这一族接上了线。
     "TagFamily":         {"Tags"},
     "TagCategory":       {"Tags"},
     "TagGroup":          {"Tags"},
@@ -400,7 +400,6 @@ RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_.]{1,47}$")       # 表内业务 Id（Objects/Weapons/… 允许带点）
 TAG_ID_RE = re.compile(r"^tag\.[a-z][a-z0-9_]*$")      # Tags.TagId 必须带 `tag.` 前缀
-PACK_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,47}$")     # 数值包 id（与 characters.xlsx 口径一致）
 
 
 # ════════════════════════════════════════════════════════════════════════════

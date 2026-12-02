@@ -32,7 +32,6 @@ public sealed class ContentBinderTests
 
 	private static string CombatPath => Path.Combine(ExcelRoot, "combat.xlsx");
 
-	
 	// ─────────────────────────────────────────────────────────────
 	// 1. 读表器：五张表都能读出来
 	// ─────────────────────────────────────────────────────────────
@@ -671,7 +670,6 @@ public sealed class ContentBinderTests
 		return false;
 	}
 
-	
 	/// <summary>
 	/// 把 xlsx 的一张 Sheet 转成 <see cref="ContentTable"/>：第 1 行是字段名，第 6 行起是数据。
 	/// <para>跳过 <c>#data</c> 标记行与四行表头（docs/rules/04 §5.2），行号保留 Excel 真实行号。</para>

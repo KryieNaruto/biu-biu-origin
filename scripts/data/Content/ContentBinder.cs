@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Game.Core;
-using Game.Core.Actors;
 using Game.Core.Content;
 
 namespace Game.Data.Content;

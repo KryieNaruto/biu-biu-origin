@@ -129,12 +129,10 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 | `Tags` | string | 逗号分隔的 `TagId`，必须都在 `Tags` 表里 |
 | `Cluster` | string | 可替换簇（熔炉按权重在同簇里随机选一个替换）；空 = 独立不参与熔炉 |
 | `ClusterWeight` | float | 熔炉权重，**必填且 > 0**；同簇内按权重加权随机，越大越常被选中（稀有物件给小值） |
-| `StatPacks` | string | **5 段**用 `;` 分隔：`Base;Growth;Equipment;Buff;Temporary`，指向 `characters.xlsx` 或本文件 `StatPacks` 的 `PackId`；空段 = 该层无包 |
 | `Weapon` | string | → `Weapons.Id`；空 = 没武器 |
 | `Projectile` | string | → **`Objects.Id`**，且该物件必须被某行 `Projectiles` 引用；空 = 没子弹契约 |
 | `Actor` | string | → `Objects.Id`；★ 子弹也能引用怪物 |
 | `Effect` | string | → `Objects.Id`；空 = 无 |
-| `RenderId` | string | 表现层选模型/材质用，逻辑层不解释 |
 | `Radius` / `Height` | float | 米 |
 
 #### 熔炉簇（`Cluster` + `ClusterWeight`）怎么配
@@ -328,8 +326,8 @@ tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|
 | 让某把武器打出另一种子弹 | `Weapons.ProjectileRef` → 填目标 `Objects.Id` |
 | 让子弹具有武器属性 | `Objects` 里那个子弹行的 `Weapon` 列 → 填武器 `Id` |
 | 让子弹里喷出怪物 | `Projectiles.OnExpireActor` → 填怪物 `Objects.Id`，并把 `OnExpire` 设成 `SpawnActor` |
-| 新增一把武器 | ① `Objects` 加一行（`Tags` 含 `tag.weapon` + 一个 `WeaponKind`，`StatPacks` 填 `Base` 包名）<br>② `StatPacks` 加该包的数值行<br>③ `Weapons` 加一行，`ObjectId` 指向①的 `Id` |
-| 新增一种子弹 | ① `Objects` 加一行（`Tags` 含 `tag.projectile`，`StatPacks` 填 `Base` 包名）<br>② `StatPacks` 加数值行<br>③ `Projectiles` 加一行，`ObjectId` 指向①的 `Id`<br>④ 回到武器表 `ProjectileRef` 指向它 |
+| 新增一把武器 | ① `Objects` 加一行（`Tags` 含 `tag.weapon` + 一个 `WeaponKind`）<br>② `Weapons` 加一行，`ObjectId` 指向①的 `Id`，伤害/射速直接写在规则值列 |
+| 新增一种子弹 | ① `Objects` 加一行（`Tags` 含 `tag.projectile`）<br>② `Projectiles` 加一行，`ObjectId` 指向①的 `Id`<br>③ 回到武器表 `ProjectileRef` 指向它 |
 | 新增一个怪物 | ① `characters.xlsx` 的 `Characters` 加一行（`BasePackage` 必填）<br>② `Characters.StatPacks` 加该 Base 包的数值行<br>③ 若要让它拿武器：`weapons`/`combat` 里对应加行并在 `Objects.Weapon` 指向 |
 | 新增一个标签 | `Tags` 表最后加一行（`TagIndex` = 最大值+1，`Family` 填轴，`BitMask` 用没用过的位或 `-1`） |
 | 改中文显示名 | `DisplayKey`（本地化 key），不要直接写中文 |
@@ -345,11 +343,9 @@ tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|
    - `Objects.Weapon` → `Weapons.Id`；`Objects.Projectile/Actor/Effect` → `Objects.Id`
    - `Weapons.ObjectId/ProjectileRef/ActorRef/EffectRef` → 对应表
    - `Projectiles.ObjectId/OnHit*/OnExpire*` → `Objects`
-   - `Objects.StatPacks` 五段 → 两个 `StatPacks` 表里的 `PackId`
 4. **能力位一致**：
    - `Tags` 含 `tag.weapon` ⇔ 有 `Weapons` 行指向它（双向）
    - `Tags` 含 `tag.projectile` ⇔ 有 `Projectiles` 行指向它（双向）
-   - `Tags` 含 `tag.actor` ⇒ `StatPacks` 的 `Base` 段非空
    - 一个物体最多命中一个 `ObjectKind` 标签
 5. **熔炉簇**：`ClusterWeight` 必填且 > 0；同簇候选的能力位（ObjectKind）必须一致；
    无 `Cluster` 时 `ClusterWeight` 只能是 1；单候选簇给 `[提醒]`（不中断）。
@@ -377,7 +373,6 @@ tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|
 | `位 N 已被「tag.x」占用` | 两个标签用了同一个 `BitMask`，换一个没用的位 |
 | `stat: 后面的「X」不是已知 StatId` | 拼写错误（报错里会给提示）或该属性还没登记 |
 | `引用的「X」在 Y 里不存在` | 外键打错字 / 目标行还没加 |
-| `带 tag.actor 的物体必须有非空 Base 段` | `StatPacks` 第 1 段（Base）填包名，并在 `StatPacks` 表里给它填数值 |
 | `Weapons 表第 N 行把它当武器用，但它的 Tags 里没有 tag.weapon` | 能力位不一致，补标签或删武器行 |
 | `规则值列不能为空` | 显式写 `0` |
 | `典型值 … 超出合理范围` | 数值离谱（例如射速写成 1000） |

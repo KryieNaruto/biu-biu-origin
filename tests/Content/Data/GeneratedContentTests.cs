@@ -306,8 +306,12 @@ namespace BiuBiuOrigin.Tests.Content.Data
 			// 本用例顺带钉住这条：跨文档同名的两张表各自独立可查（各自有数据，不是只有一份存在）。
 			GeneratedContentSheet charactersVisualPacks = content.RequireSheet("characters", "VisualPacks");
 			GeneratedContentSheet combatVisualPacks = content.RequireSheet("combat", "VisualPacks");
-			Assert.IsTrue(charactersVisualPacks.Count > 0 && combatVisualPacks.Count > 0,
-				"两份 VisualPacks 都必须有数据：同名 Sheet 在不同工作簿里各自独立，不能只存在一份。");
+			Assert.IsGreaterThan(0, charactersVisualPacks.Count,
+				"characters.xlsx 的 VisualPacks 必须有数据。");
+			Assert.IsGreaterThan(0, combatVisualPacks.Count,
+				"combat.xlsx 的 VisualPacks 必须有数据。");
+			Assert.AreNotEqual(charactersVisualPacks.Count, combatVisualPacks.Count,
+				"两份 VisualPacks 必须各自独立且内容不同：同名 Sheet 在不同工作簿里各自独立，不能只存在一份。");
 		}
 
 		/// <summary>

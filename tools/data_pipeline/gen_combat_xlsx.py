@@ -151,7 +151,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("MaxChainDepth", "int", "链深上限", ">=1"),
         ("Note", "string", "备注", "人读说明"),
     ],
-    }
+}
 
 # ── 数据 ──────────────────────────────────────────────────────────────────────
 
@@ -340,7 +340,6 @@ PROJECTILES: list[list] = [
 ]
 
 
-
 def sheet(wb: Workbook, title: str, columns: list[tuple[str, str, str, str]], data: list[list]):
     """写一张表：4 行表头（字段名/类型/中文名/备注，**每列一条**）+ `#data` 标记行 + 数据行。
 
@@ -393,7 +392,7 @@ def main() -> int:
     meta.append(["SchemaVersion", SCHEMA_VERSION])
     meta.append(["Owner", "design(策划编辑区)"])
     meta.append(["Source", "唯一真源；生成物在 data/generated/，禁止手改"])
-    meta.append(["Updated", "2026-11-09"])
+    meta.append(["Updated", "2026-12-02"])
     for c in range(1, 3):
         meta.cell(row=1, column=c).fill = HEADER_FILL
         meta.cell(row=1, column=c).font = Font(bold=True, color="FFFFFF")

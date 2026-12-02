@@ -34,7 +34,7 @@
 | 来源 | 内容 | 运行期是否生效 |
 |---|---|---|
 | `data/excel/characters.xlsx` | Characters / StatPacks / SkillLoads / Assemblies / VariantAssembly / VisualPacks / CameraPacks / InputPacks / Weapons | 是（经 `characters.json`） |
-| `data/excel/combat.xlsx` | Tags / Objects / Weapons / Effects / Projectiles / StatPacks / VisualPacks | **T115 前否**（C# 静态镜像 `CombatContentTableData`）；T115 后是 |
+| `data/excel/combat.xlsx` | Tags / Objects / Weapons / Effects / Projectiles / VisualPacks | **T115 前否**（C# 静态镜像 `CombatContentTableData`）；T115 后是 |
 | `config/dungeon_generation.json` | 地牢生成常量与随机区间 | T114 起是（`DungeonGenerationPreset` 唯一来源） |
 | `config/tile_catalog.json` | 地块 / 物件白盒外观（颜色/高度/下沉/权重） | 是（`TileCatalogLoader`） |
 | `config/decor_catalog.json` | 装饰素材目录 | 只读展示 |

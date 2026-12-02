@@ -28,7 +28,7 @@
 展开成四条：
 
 1. **数值的写法**：五层数值包（`Base` 绝对值 + `Growth`/`Equipment`/`Buff`/`Temporary` 四层差量）怎么叠成一个最终值；`StatPacks` 表里 `(PackId, Layer, StatId) → Value` 这一行怎么填。
-2. **内容的写法**：`combat.xlsx/Objects` 一行 = 一个物件（人物 / 怪物 / 武器 / 子弹 / 特效**同源**），差异只在 `Tags` 标签组合、`StatPacks` 五段引用、`Weapon/Projectile/Actor/Effect` 四个契约引用、`VisualPack` 外观包。
+2. **内容的写法**：`combat.xlsx/Objects` 一行 = 一个物件（人物 / 怪物 / 武器 / 子弹 / 特效**同源**），差异只在 `Tags` 标签组合、`Weapon/Projectile/Actor/Effect` 四个契约引用、`VisualPack` 外观包。
 3. **规则值的写法**：武器/子弹的所有数值列是**规则值字符串**（字面量 / `stat:` / `wstat:` / `flags:` / `rand:` / `chain:`），表里写「子弹继承武器的伤害」= 0 行代码。
 4. **名字与展示**：`DisplayKey` 只写本地化 key，中文名写在 `l10n.xlsx` 的 `Zh` 列；图鉴 `docs/codex/index.html` 是这些表的**只读可视化**。
 
@@ -150,7 +150,6 @@
 |---|---|
 | `Tags` | 逗号分隔的 `TagId`，必须都在 `Tags` 表里；**最多命中一个 `ObjectKind` 标签**（`tag.actor` / `tag.weapon` / `tag.projectile`），都命不中 = 纯表现物件 |
 | `Cluster` / `ClusterWeight` | 同簇物件会被熔炉互相替换 → **同簇能力位必须一致**（别把子弹和枪配进一个簇）；权重必填 > 0；单候选簇只给 `[提醒]` |
-| `StatPacks` | **五段用 `;` 分隔**：`Base;Growth;Equipment;Buff;Temporary`，空段 = 该层无包；带 `tag.actor` 的物件 `Base` 段必填 |
 | `Weapon` / `Projectile` / `Actor` / `Effect` | 四个契约引用；`Projectile` 指向的物件必须被某行 `Projectiles` 引用；四者构成图**不许成环** |
 | `VisualPack` | ★**必填**；"有意不要模型"（特效 / 纯逻辑物件）写 `vp_none`，**不要留空** |
 
@@ -216,11 +215,11 @@
 ```text
 ① 定位
    先问「这个数在链上哪一层」：
-   · Weapons.BaseDamage 写的是 wstat:WeaponDamage(10) → 实际值在 combat.xlsx/StatPacks 的 wpn_pistol_101(WeaponDamage)
-   · 子弹自己的伤害在 Projectiles.Damage 或 bullet_*_base 的 StatPacks
+   · Weapons.BaseDamage 是直接写在武器行上的字面量（T191 起 combat 侧已无 StatPacks 表）
+   · 子弹自己的伤害在 Projectiles.Damage
    · 角色属性在 characters.xlsx/StatPacks 的 <pack>_base
 ② 改表
-   打开 data/excel/combat.xlsx → StatPacks Sheet → 找到 PackId=wpn_pistol_101, StatId=WeaponDamage 那一行 → 把 Value 改成 12
+   打开 data/excel/combat.xlsx → Weapons Sheet → 找到 Id=pistol_101 那一行 → 把 BaseDamage 的字面量改成 12
    （改的是数据格；表头、_Meta、Sheet 名一律不碰）
 ③ 校验（必跑）
    & $py -B tools\data_pipeline\validate_content_xlsx.py     # $py = DSH 自带 python.exe
@@ -253,7 +252,7 @@
    加 <id>_vis：ModelPath 留空 = 白模；Scale 必填 > 0；TintHex/AnimClips 空着（空模型不许填，校验器报死字段）
 ⑤ 让它能进游戏（二选一）
    · 走 VariantAssembly（当前实际装配路径）：加一行 Id / AssemblyId=hero / DisplayName / VariantTag / BasePackage / SkillLoadout / Weapon / VisualPack / CameraPack / InputPack
-   · 走战斗内容（combat.xlsx/Objects）：加一行 Objects（Tags 含 tag.actor，StatPacks 五段 Base 段填②的包），让刷怪/熔炉能选到它
+   · 走战斗内容（combat.xlsx/Objects）：加一行 Objects（Tags 含 tag.actor），让刷怪/熔炉能选到它
 ⑥ 收尾（三件必做）
    ① l10n.xlsx 加中文名：actor.<Id> → 「中文名」
    ② 跑 validate_content_xlsx.py（OK + 退出码 0）+ gen_codex.py（无缺名警告）+ dotnet test
@@ -269,11 +268,10 @@
 ```text
 ① Objects 加一行
    Tags 必须含 tag.weapon + 一个 WeaponKind 标签（tag.pistol / tag.rifle / tag.bow / tag.melee…）
-   StatPacks 五段：Base 段填 ②的包名（例 mygun_base;;;;）
    VisualPack：★必填，填 ④的外观包；Cluster/ClusterWeight 可选（要进熔炉才填，且同簇能力位必须一致）
-② StatPacks 加数值行
-   combat.xlsx/StatPacks：PackId=mygun_base, Layer=Base, StatId=WeaponDamage/WeaponFireRate/WeaponProjectileSpeed…, Value=…
-   ★ 改数值优先改这里，不要把数字直接写进规则值列
+② 填数值
+   数值直接写在 ③ Weapons 行的规则值列（BaseDamage / FireInterval / ProjectileSpeed…）
+   ★ combat 侧已无 StatPacks 表（T191 删除）；一把武器的数值只有它自己那一行一个来源
 ③ Weapons 加一行
    ObjectId = ①的 Objects.Id
    Trigger(Auto/Semi/…) / Delivery(当前只 Projectile、SpawnActor 生效) / Aim / DamageType / TeamLayer
@@ -343,7 +341,7 @@
 
 | 我想…… | 改哪里 | 详见 |
 |---|---|---|
-| 改手枪伤害 | `combat.xlsx/StatPacks` → `wpn_pistol_101.WeaponDamage` | §4.2 |
+| 改手枪伤害 | `combat.xlsx/Weapons` → `pistol_101.BaseDamage` | §4.2 |
 | 改武器射速手感 | `Weapons.FireInterval` 或 `StatPacks.WeaponFireRate` | 路径 A |
 | 改子弹飞行速度 / 打几下消失 | `Projectiles.Speed` / `Projectiles.Pierce` + `Lifetime` | 路径 A |
 | 改子弹命中后 / 消失后变成什么 | `Projectiles.HitPolicy` + `OnHit*` / `OnExpire` + `OnExpire*` | 路径 C 末段 |
