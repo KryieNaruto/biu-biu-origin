@@ -386,6 +386,9 @@ public sealed class ActorAssemblySystem : SystemBase
 		if (request.IsHorde)
 		{
 			World.Commands.Set(entity, new HordeTag { Entity = entity, Power = request.HordePower });
+			// 离屏群潮不落地模型：移除 View（视图桥只租有 View 的实体），保留 ViewAppearance 作为「外观已备好」。
+			// 进屏由 HordeViewGateSystem 补回 View；两态都不存在「有 View 无 ViewAppearance」。
+			World.Commands.Remove<View>(entity);
 		}
 		return entity;
 	}

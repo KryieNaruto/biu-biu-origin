@@ -1,5 +1,5 @@
 # BiuBiuOrigin ECS 架构（数据导向实现）
-☞☞☞ 状态: v2 | 最后更新: 2026-11-06 | 维护规则: 与 `docs/architecture/ARCHITECTURE.md` **同事务**就地覆盖更新（见 §11） | 版本: ECS-v2
+☞☞☞ 状态: v2 | 最后更新: 2026-12-02 | 维护规则: 与 `docs/architecture/ARCHITECTURE.md` **同事务**就地覆盖更新（见 §11） | 版本: ECS-v8
 
 > **本文件是什么**：`ARCHITECTURE.md` 的**下游章节**，专门承载 ECS（实体-组件-系统）实现层的全部形状。
 > `ARCHITECTURE.md` 仍是唯一入口与总真源；本文件只被 `ARCHITECTURE.md` 的 ECS 相关小节引用。
@@ -165,6 +165,10 @@ Game.UI                  ─▶ Game.Core（只读视图）         ✗ 不得 u
 
 > **新增组件 = 新加 1 个文件（不需要改 `World`/`Query`/注册表）**。这是规则7 在本层的直接体现。
 > **修改组件字段形状 = 必须回写本节 + 变更日志**（存盘/回放兼容性）。
+>
+> **群潮怪的视图两态**：有 `ViewAppearance` 无 `View`（离屏，只算数据）→ `HordeViewGateSystem` 补回 `View`（进屏）；
+> `View` 与 `ViewAppearance` 永不出现单边。出生时 `ActorAssemblySystem` 对群潮请求经
+> `World.Commands.Remove<View>` 剥掉视图，外观包保留不变。
 
 ### 4.3 数值包的挂接（与规则6/05 的关系）
 
@@ -510,6 +514,7 @@ public interface IEcsBatchSolver
 
 | 日期 | 版本 | 任务 | 变更摘要 | 影响文件 |
 |---|---|---|---|---|
+| 2026-12-02 | ECS-v8 | 离屏群潮只算数据（T126） | ① `ActorAssemblySystem.Assemble` 在群潮 `HordeTag` 之后追加 `World.Commands.Remove<View>`（命令顺序 Create → Set HordeTag → Remove View，帧末按序提交），群潮怪出生不租视图但保留 `ViewAppearance`；② 新增 `Game.Spawn.Horde.HordeViewGateSystem`（`FixedUpdate`，实现 `ISpanAction<HordeTag, Transform3>` + `ISpanAction<ActorIdentity, Transform3>`）：以第一个 `Team==Player` 实体为圆心，距离 ≤ `revealRadiusMeters` 且尚无 `View` 的群潮怪经 `World.Commands.Set` 补回 `View`，`RevealedCount` 每帧清零；③ 两态不变式：`View` 与 `ViewAppearance` 永不单边（出生移除 View、进屏补 View，两侧都保留 Appearance） | `docs/architecture/ECS.md`、`scripts/actor/ActorAssemblySystem.cs`、`scripts/spawn/Horde/HordeViewGateSystem.cs`、`tests/Horde/HordeViewGateTests.cs` |
 | 2026-12-02 | ECS-v7 | 怪物数值成长（T125） | ① §4.2 组件表新增 `StatScale`（`scripts/actor/StatScale.cs`，归属 `Game.Actor`，字段 `Entity`/`HpMul`/`DamageMul`/`SpeedMul`，用途：难度曲线经装配期烘进 HP/伤害/移速）；② `CapabilitySets` 的 `[Capability.Health]` 追加 `StatScale`（有血实体 = 角色 + 可破坏场景物，子弹/特效不带）；③ `SpawnInit` 增 `Scale`（`At` 默认 `One`），`CapabilityAssembler` 在全 ≤ 0 时兜底成 `One`；④ `ActorAssemblySystem.BuildInit` 按 `HordePower` 写倍率并把 HP 直接乘进 `Health.Max`（非群潮恒 1，行为不变）；⑤ 三个读取方：`FireProjectileSkill` / `MeleeArcSystem` 乘 `DamageMul`，`MoveAimSystem` 乘 `SpeedMul`（缺组件视为 1） | `docs/architecture/ECS.md`、`scripts/actor/StatScale.cs`、`scripts/actor/ActorAssemblySystem.cs`、`scripts/actor/MoveAimSystem.cs`、`scripts/combat/Factory/CapabilitySets.cs`、`scripts/combat/Factory/CapabilityAssembler.cs`、`scripts/combat/MeleeArcSystem.cs`、`scripts/skill/FireProjectileSkill.cs`、`tests/Horde/StatScaleTests.cs` |
 | 2026-12-02 | ECS-v6 | 群潮生成系统（T124） | ① §4.2 组件表新增 `HordeTag`（`scripts/actor/HordeTag.cs`，归属 `Game.Actor`，字段 `Entity`/`Power`，用途：群潮强度倍率与存活计数）；② `ActorSpawnRequest` 追加可选 `isHorde`/`hordePower`（默认 `false`/`1f`，现有调用不变），`ActorAssemblySystem` 装配成功后经 `World.Commands.Set` 挂 `HordeTag`（不动能力位）；③ 新增 `Game.Spawn.Horde`：`HordeGrid`（房间/可行走接缝）+ `HordeSpawner`（曲线积分预算、屏外选点、同种子同序列）+ `HordeSpawnSystem`（`FixedUpdate`，零 Godot，可裸测）；④ 玩法数值全部来自 `config/horde.json`，代码无半径/曲线常量 | `docs/architecture/ECS.md`、`scripts/actor/HordeTag.cs`、`scripts/actor/ActorAssemblySystem.cs`、`scripts/spawn/Horde/HordeSpawner.cs`、`scripts/spawn/Horde/HordeSpawnSystem.cs`、`tests/Horde/HordeSpawnerTests.cs`、`tests/BiuBiuOrigin.Tests.csproj` |
 | 2026-12-01 | ECS-v5 | 场景物件实体化（ARC §49，T63） | ① §4.2 组件表新增 `MapProp` / `PropStyle` / `PropBlocking` / `PropPickup` / `PropTrap`（`scripts/spawn/rooms/PropComponents.cs`，零 Godot）；② `MapPropSpawnSystem` 把 `DungeonMap.Props` 摊成实体：建筑/实心/可破坏挂 `PropBlocking` 并把占格写进 `MapTileSpawnSystem` 叠加层；可破坏额外挂 `Health/Hurtbox/Team(Destructible)/DeathState/IncomingDamage` 复用现有伤害链路；奖励/陷阱只挂标记；③ `PropReclaimSystem` 回收已死物件并解除占格；④ `PropBatchView` 按颜色/高度/下沉合批，多格建筑用每实例缩放覆盖 footprint | `docs/architecture/ECS.md`、`docs/architecture/ARCHITECTURE.md`、`scripts/spawn/rooms/PropComponents.cs`、`scripts/spawn/rooms/MapPropSpawnSystem.cs`、`scripts/spawn/rooms/PropReclaimSystem.cs`、`scripts/host/PropBatchView.cs` |
