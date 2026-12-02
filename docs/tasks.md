@@ -88,8 +88,8 @@
 | T178 | 预设编辑器保存后实时热更：代次戳 → 游戏自动重载场景 | doing | — | content-hot-reload-t178 | — |
 | T179 | 文档 + 发布 + 人验：四假人 / 装备界面 / 热更 | todo | — |  | — |
 | T18 | 灰盒怪物占位白模改为箭头（朝向一眼可辨） | done | — | monster-arrow / hero-arrow | 4bf7853 |
-| T180 | 新增「增伤放大」属性与词条：所有增伤类效果 +30%（折叠层） | done | — | damage-amp-t180 | 9d15eac |
-| T181 | 伤害链路端到端：增伤放大词条经开火真实抬高子弹伤害 | todo | — |  | dc03c80 |
+| T180 | 新增「增伤放大」属性与词条：所有增伤类效果 +30%（折叠层） | done | — | damage-amp-t180 | e2b82a5 |
+| T181 | 伤害链路端到端：增伤放大词条经开火真实抬高子弹伤害 | doing | — | damage-amp-t181 | dc03c80 |
 | T19 | 武器触发节奏接入技能开火链路（Auto / Semi / Charge 真正生效） | done | — | weapon-trigger-gate | e031176 |
 | T2 | `MapTileSpawnSystem` 把 `DungeonMap` 变成 ECS 实体 | done | — | dungeon-ecs-spawn | cb98b71 |
 | T20 | 清掉「武器自己开火」死路 | done | — | weapon-dead-path | 3eda0cb |
@@ -177,5 +177,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 17 / doing 3 / review 8 / done 141
-分类：T todo 17 / doing 3
+统计：todo 16 / doing 4 / review 8 / done 141
+分类：T todo 16 / doing 4
