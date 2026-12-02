@@ -1454,10 +1454,36 @@ public sealed class CharacterContentSet
 	private void RegisterPack(string packId, StatLayer layer, (StatId Stat, float Value)[] entries)
 	{
 		var items = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<StatId, float>>(entries.Length);
+		var present = new System.Collections.Generic.HashSet<StatId>();
 		for (int i = 0; i < entries.Length; i++)
 		{
 			items.Add(new System.Collections.Generic.KeyValuePair<StatId, float>(entries[i].Stat, entries[i].Value));
+			present.Add(entries[i].Stat);
 		}
+
+		// T129：BuildBuiltinV1 是**测试用对照尺**（GeneratedContentTests.BuildBuiltinV1_IsOnlyCalledFromTests 钉住），
+		// 而 T129 后 characters.xlsx/StatPacks 的每个包都是「StatId 全集」的固定面（57 项）。
+		// 在这里补中性值，避免在代码里手抄 495 个数字，同时让 parity 用例继续按「全属性逐值一致」严格比较。
+		// 固定面口径与 complete_statpacks.py / validate_content_xlsx.py 一致：跳过 None 与 Reserved*。
+		// 缺省值按层区分：Base 是绝对值层，倍率属性（*Mul / CritMultiplier）中性值为 1f；
+		// 非 Base 是差量层（按层相加），中性值一律 0f（补 1f 会叠成 2×）。
+		foreach (StatId stat in System.Enum.GetValues(typeof(StatId)))
+		{
+			string name = stat.ToString();
+			if (stat == StatId.None || name.StartsWith("Reserved", System.StringComparison.Ordinal))
+			{
+				continue;
+			}
+			if (present.Contains(stat))
+			{
+				continue;
+			}
+			bool isMultiplier = name.EndsWith("Mul", System.StringComparison.Ordinal)
+				|| name.Contains("CritMultiplier");
+			float value = layer == StatLayer.Base && isMultiplier ? 1f : 0f;
+			items.Add(new System.Collections.Generic.KeyValuePair<StatId, float>(stat, value));
+		}
+
 		StatPacks.Register(new StatPackageLayer(packId, layer, items));
 		if (!_statPackIds.Contains(packId))
 		{
