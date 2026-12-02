@@ -5,6 +5,7 @@ import argparse
 import functools
 import json
 import sys
+import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -19,6 +20,9 @@ ROOT = model_mod.ROOT
 STATIC_DIR = _HERE / "static"
 TILE_CATALOG = ROOT / "config" / "tile_catalog.json"
 MAX_BODY_BYTES = 10 * 1024 * 1024
+
+#: 串行化保存：ThreadingHTTPServer 下并发保存会互相覆盖磁盘上的临时状态。
+_SAVE_LOCK = threading.Lock()
 
 
 def _json_default(value):
@@ -73,6 +77,7 @@ class EditorHandler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -107,7 +112,8 @@ class EditorHandler(SimpleHTTPRequestHandler):
             if not isinstance(edits, list):
                 return self._send_json({"ok": False, "error": "edits 必须是数组"})
             generate = bool(body.get("generate", True))
-            result = model_mod.WorkbookModel().save_atomic(edits, generate=generate)
+            with _SAVE_LOCK:
+                result = model_mod.WorkbookModel().save_atomic(edits, generate=generate)
             return self._send_json(result)
         except (ValueError, UnicodeDecodeError) as exc:
             return self._send_json({"ok": False, "error": "请求解析失败：%s" % exc})
