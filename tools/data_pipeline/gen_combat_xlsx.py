@@ -373,9 +373,9 @@ OBJECTS: list[list] = [
 ]
 
 # 每行：Id, ModelPath, Scale, TintHex, AnimClips, Note
-# ★ 2026-12-01（T73）已挑选并接入 14 个包的真实模型（`assets/models/`，由
-#    `tools/art/normalize_models.py` 从 `素材/` 归一化产出）；5 个投射物包与 `vp_none`
-#    仍为白模。新增模型只回填 ModelPath 一格（Scale/TintHex/AnimClips/Note 按需，其它列不动）。
+# ★ 2026-12-01（T73）已挑选并接入 19 个包的真实模型（14 个 actor/武器 + 5 个投射物，
+#    `assets/models/`，由 `tools/art/normalize_models.py` 从 `素材/` 归一化产出）；
+#    只剩 `vp_none` 为白模（显式声明「永远不要模型」，非遗漏）。新增模型只回填 ModelPath 一格（Scale/TintHex/AnimClips/Note 按需，其它列不动）。
 # ★ 包壳全部保留（20 个），只为当「桶键」用：`Objects.VisualPack` 的引用一条都不用改，
 #    每个包仍然表达「这一类的物件将来该长什么样」（手枪/箭矢/哥布林各是各的桶）。
 #    ★ 不要把这些包合并成一个 vp_none：合并会丢掉「手枪≠子弹≠哥布林」的分类信息，
@@ -427,11 +427,11 @@ VISUAL_PACKS: list[list] = [
      "大棒：Doublesided Hammer（归一化到 0.90m）"],
     ["vp_weapon_orb", "res://assets/models/weapon_orb.glb", 1.0, "", "",
      "能量法球：Mineral（归一化到 0.25m）"],
-    ["vp_proj_bullet_small", "", 0.4, "", "", "小子弹：待选资产（当前白模）"],
-    ["vp_proj_bullet_heavy", "", 0.5, "", "", "大子弹：待选资产（当前白模）"],
-    ["vp_proj_arrow", "", 1.0, "", "", "箭矢（弓的弹药 + 追踪箭）：待选资产（当前白模）"],
-    ["vp_proj_bomb", "", 1.0, "", "", "炸弹：待选资产（当前白模）"],
-    ["vp_proj_energy", "", 0.6, "", "", "能量弹：待选资产（当前白模）"],
+    ["vp_proj_bullet_small", "res://assets/models/proj_bullet_small.glb", 1.0, "", "", "小子弹：Coin 归一化到 0.12m"],
+    ["vp_proj_bullet_heavy", "res://assets/models/proj_bullet_heavy.glb", 1.0, "", "", "重子弹：Gold Ingots 归一化到 0.18m"],
+    ["vp_proj_arrow", "res://assets/models/proj_arrow.glb", 1.0, "", "", "箭矢：Arrow 归一化到 0.70m"],
+    ["vp_proj_bomb", "res://assets/models/proj_bomb.glb", 1.0, "", "", "炸弹：Bomb 归一化到 0.30m"],
+    ["vp_proj_energy", "res://assets/models/proj_energy.glb", 1.0, "", "", "能量弹：Mineral 归一化到 0.15m"],
 ]
 
 # 每行：Id, ObjectId, Trigger, Delivery, Aim, FireInterval, BaseDamage, ProjectileSpeed, Range,

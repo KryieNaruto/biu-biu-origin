@@ -364,6 +364,10 @@ public sealed class CombatContentParityTests
 		public List<string[]> DataRows(string sheet)
 		{
 			string[][] grid = _reader.ReadSheet(sheet);
+			// 行宽以表头为准：openpyxl 重存 xlsx 时会省略行尾连续空单元格的 <c> 节点，
+			// 数据行因此可能比表头短，但那些格子语义上就是空字符串，不是镜像漂移。
+			// 这里补空到表头宽度；比表头更宽的行保留原样（多出的单元格是真实漂移，要被发现）。
+			int headerWidth = grid.Length > 0 ? grid[0].Length : 0;
 			var rows = new List<string[]>();
 			bool inData = false;
 			for (int r = 0; r < grid.Length; r++)
@@ -382,7 +386,21 @@ public sealed class CombatContentParityTests
 				{
 					continue;
 				}
-				rows.Add(row);
+				int width = Math.Max(headerWidth, row.Length);
+				if (row.Length == width)
+				{
+					rows.Add(row);
+				}
+				else
+				{
+					var padded = new string[width];
+					for (int c = 0; c < width; c++)
+					{
+						padded[c] = string.Empty;
+					}
+					Array.Copy(row, padded, row.Length);
+					rows.Add(padded);
+				}
 			}
 			Assert.IsTrue(inData, "表 '" + sheet + "' 里找不到 '#data' 标记行（四行表头规约被破坏了）。");
 			return rows;

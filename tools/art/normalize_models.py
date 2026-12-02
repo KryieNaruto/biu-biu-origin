@@ -61,6 +61,12 @@ MANIFEST = [
     {"key": "weapon_bow", "source": "RPG武器/Wooden Bow.glb", "kind": "weapon", "target": 1.40},
     {"key": "weapon_club", "source": "RPG武器/Doublesided Hammer.glb", "kind": "weapon", "target": 0.90},
     {"key": "weapon_orb", "source": "RPG武器/Mineral.glb", "kind": "weapon", "target": 0.25},
+    # 投射物也接真实模型（5 个），不再保持白模；target 为其最长边尺寸。
+    {"key": "proj_bullet_small", "source": "RPG武器/Coin.glb", "kind": "weapon", "target": 0.12},
+    {"key": "proj_bullet_heavy", "source": "RPG武器/Gold Ingots.glb", "kind": "weapon", "target": 0.18},
+    {"key": "proj_arrow", "source": "RPG武器/Arrow.glb", "kind": "weapon", "target": 0.70},
+    {"key": "proj_bomb", "source": "马里奥风格平台/Bomb.glb", "kind": "weapon", "target": 0.30},
+    {"key": "proj_energy", "source": "RPG武器/Mineral.glb", "kind": "weapon", "target": 0.15},
 ]
 
 SIZE_TOLERANCE = 0.01   # 回读尺寸与目标的相对误差上限
