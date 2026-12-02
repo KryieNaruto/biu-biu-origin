@@ -79,8 +79,8 @@
 | T17 | 正式入口 + 文档收尾 | done | — |  | be00c36 |
 | T170 | 删除熔炉/配方/簇/位矩阵/空数值层（原 T163b） | done | — | preset-strip-forge-t163 / Claude | 89990b2 |
 | T171 | 砍到最小原型：初代勇者 + AK47 + 普通子弹 + 四条 progression | review | — | preset-minimal-t171 / Claude | b060f78 |
-| T172 | 把训练假人做成怪物预设（怪物页可见、场景走数据装配） | doing | — | preset-dummy-monster-t172 / Claude | — |
-| T173 | HordeSim2D 空怪物池启动崩溃（地图不显示 + 每帧 NRE） | review | — | horde-empty-pool-t173 / Claude | 52f9696 |
+| T172 | 把训练假人做成怪物预设（怪物页可见、场景走数据装配） | review | — | preset-dummy-monster-t172 / Claude | bf6021e |
+| T173 | HordeSim2D 空怪物池启动崩溃（地图不显示 + 每帧 NRE） | review | — | horde-empty-pool-t173 / Claude | b4695b7 |
 | T18 | 灰盒怪物占位白模改为箭头（朝向一眼可辨） | done | — | monster-arrow / hero-arrow | 4bf7853 |
 | T19 | 武器触发节奏接入技能开火链路（Auto / Semi / Charge 真正生效） | done | — | weapon-trigger-gate | e031176 |
 | T2 | `MapTileSpawnSystem` 把 `DungeonMap` 变成 ECS 实体 | done | — | dungeon-ecs-spawn | cb98b71 |
@@ -169,5 +169,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 14 / doing 1 / review 13 / done 133
-分类：T todo 14 / doing 1
+统计：todo 14 / doing 0 / review 14 / done 133
+分类：T todo 14
