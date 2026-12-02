@@ -829,7 +829,7 @@ def entity_selftest():
         ("characters", 1, ">="),
         ("weapons", 1, "=="),
         ("projectiles", 1, "=="),
-        ("monsters", 0, ">="),
+        ("monsters", 1, ">="),
         ("skills", 1, ">="),
     )
     for key, expected, op in expectations:

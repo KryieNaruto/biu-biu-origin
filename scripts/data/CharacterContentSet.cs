@@ -1044,6 +1044,21 @@ public sealed class CharacterContentSet
 			(StatId.HpMax, 10f), (StatId.Strength, 1f),
 		});
 
+		// ── 训练假人 dummy_base：克隆 first_hero_base，只覆盖 5 项 ──
+		RegisterPack("dummy_base", StatLayer.Base, new (StatId, float)[]
+		{
+			(StatId.Hp, 100000f), (StatId.HpMax, 100000f), (StatId.Mana, 80f), (StatId.ManaMax, 80f),
+			(StatId.ManaRegenPerSec, 4f), (StatId.Stamina, 100f), (StatId.StaminaMax, 100f),
+			(StatId.StaminaRegenPerSec, 12f), (StatId.Armor, 6f), (StatId.ArmorK, 100f),
+			(StatId.MoveSpeed, 0f), (StatId.MoveAccelTime, 0.12f), (StatId.TurnResponseTime, 0.1f),
+			(StatId.AimRange, 18f), (StatId.Strength, 5f), (StatId.Dexterity, 6f), (StatId.Luck, 3f),
+			(StatId.CritChance, 0.05f), (StatId.CritMultiplier, 1.75f), (StatId.HurtInvulnTime, 0f),
+			(StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 1f),
+			(StatId.DashSpeedMul, 2.2f), (StatId.DashDuration, 0.18f),
+			(StatId.ResistKinetic, 0.10f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.10f),
+			(StatId.CorpseDelay, 1.5f),
+		});
+
 		// ── 武器行：ak47（combat 契约 rifle_202）──
 		var ak47 = new CharacterWeaponSpec("ak47", 100103, 18f, 22f, 24f, 1.5f, 0.05f, 1.75f, 0.10f, 0.12f, 1, combatWeaponId: "rifle_202"); // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
 		Assemblies.RegisterWeapon(ak47);
@@ -1127,6 +1142,64 @@ public sealed class CharacterContentSet
 			startingEquipmentId: "equip_ak47",
 			startingWeaponId: ak47.Id,
 			affixIds: new[] { "affix_belief" }));
+
+		// ── 训练假人：dummy_kit（五槽全占位，无行为）──
+		Assemblies.RegisterVisualPack(new CharacterVisualPack("vp_dummy",
+			"res://assets/models/hero_humanoid.glb", 1f, VisualSlotDefault, DefaultPalette,
+			string.Empty, string.Empty));
+		var dummyRows = new[]
+		{
+			new CharacterSkillSpec(1009, CharacterSkillSpec.KindData, string.Empty, string.Empty,
+				0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),
+			new CharacterSkillSpec(1119, CharacterSkillSpec.KindData, string.Empty, string.Empty,
+				0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
+			new CharacterSkillSpec(1219, CharacterSkillSpec.KindData, string.Empty, string.Empty,
+				0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
+			new CharacterSkillSpec(1319, CharacterSkillSpec.KindData, string.Empty, string.Empty,
+				0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
+			new CharacterSkillSpec(1419, CharacterSkillSpec.KindData, string.Empty, string.Empty,
+				0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
+		};
+		var dummySkills = new ISkill[dummyRows.Length];
+		for (int i = 0; i < dummyRows.Length; i++)
+		{
+			CharacterSkillSpec row = dummyRows[i];
+			RegisterGlobalSkillRow(row);
+			RegisterSkillRow("dummy_kit", row);
+			RecordLoadoutSlot("dummy_kit", row.Slot, row.SkillId);
+			dummySkills[i] = new DataSkill(row.SkillId, row.ProjectileId, (SkillSlot)row.Slot,
+				row.CooldownSeconds, row.ManaCost);
+		}
+		Loadouts.Register(SkillLoadout.FromSkills("dummy_kit", dummySkills));
+
+		// ── 装配 dummy + 角色定义 test_dummy + 变体 test_dummy ──
+		var dummy = new CharacterAssemblySpec("dummy", "训练假人", new CharacterModuleSet(new[]
+		{
+			"move_standard", "aim_cursor",
+		}), null);
+		Assemblies.RegisterAssembly(dummy);
+
+		Definitions.Register(new ActorDefinition("test_dummy", "char.training_dummy",
+			ActorKind.Monster, TeamId.Enemy, ControlScheme.Script,
+			new StatPackageIds("dummy_base", growth: string.Empty), "dummy_kit",
+			0.45f, 1.8f, 1));
+		Assemblies.RegisterVariant(dummy.Id, new CharacterVariantSpec(
+			id: "test_dummy",
+			displayName: "训练假人",
+			variantTag: "测试对象",
+			definitionId: "test_dummy",
+			basePackageId: "dummy_base",
+			growthPackageId: string.Empty,
+			equipmentPackageId: string.Empty,
+			loadoutId: "dummy_kit",
+			weaponRowId: string.Empty,
+			visualPackId: "vp_dummy",
+			cameraPackId: camera.Id,
+			inputPackId: input.Id,
+			modules: CharacterModuleSet.Empty,
+			startingEquipmentId: string.Empty,
+			startingWeaponId: string.Empty,
+			affixIds: System.Array.Empty<string>()));
 
 		Assemblies.Resolve(this);
 
