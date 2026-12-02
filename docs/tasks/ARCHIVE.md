@@ -751,3 +751,27 @@
 - **验收**：① 武器/子弹实体表单出现「词条」区，列出宿主 AffixLinks（Slot/词条中文名/触发/动作/目标/数值/冷却/次数）；② 「＋ 添加词条」从统一 `progression.xlsx/Affixes` 下拉选择，自动分配 0..3 空闲槽；③ 追加行走 `save_atomic`（备份→写→校验→生成→失败逐字节还原），满 4 条/外键不存在返回中文错误；④ `--selftest` 输出 `affix=ok`；headless DOM 断言子弹表单有词条区与添加按钮
 - **备注**：HTTP 实测 `proj_bullet_501` 添加 slot 3 → `OK: 10712 项检查通过`，第 5 条被拒且 sha256 不变；`--selftest` `sheets=24 categories=9 ... affix=ok entity=ok`；headless DOM 见「3 / 4 条词条」「＋ 添加词条」
 - **备注**：2026-12-02 用户人验通过（置为 done）；HTTP 追加/满槽/回滚与 `affix=ok` 证据见原备注
+
+### T130 · 词条内核：Affixes/AffixLinks + 触发缓冲 + 4 动作  `done`
+- preset-affix-t130 / Claude
+- 来源：用户事件词条需求（弹射/爆炸/中毒/击飞的前置内核）
+- 验收：（看板当时未登记，补登）事件触发缓冲 + 四种动作（SpawnActor/SpawnProjectile/Heal/Knockback）
+- 备注：合并 `5cfa98d`。后被 T153 统一词条模型吸收（`progression.Affixes` 一张表，`ModifyStat` 与事件动作两类），旧 `combat` 词条两表已删除；保留本条仅为编号可追溯
+
+### T145 · 运行期：词条折叠 + DamageMul 接线  `done`
+- 依赖 T144 · preset-affix-fold-t145 / Claude
+- 来源：用户「遗物/升级都是简单粗暴 BUFF」
+- 验收：① 新增 `AffixStack` / `AffixStatView`，`StatSnapshotTable.Bind` 支持叠加词条；② 出生时把人物 `Affixes` + 装备 `Affixes` 折进数值，`DamageMul` 1.0→1.2；③ 运行期 `GrantAffixes` 追加 `affix_belief_ii` 后 = 1.7；④ `FireProjectileSkill` / `MeleeArcSystem` 显式乘 `stats.Get(StatId.DamageMul)`（Base 默认 1.0）；⑤ 单测 + build/test/守卫绿
+- 备注：合并 `acc1a2c`；看板漏回写（一直挂在待人验，但验收全是自动项），2026-12-02 对账补登。纯运行期，不动 characters.xlsx；装备门控与 first_hero 数据拆到 T150
+
+### T147 · 砍规则值：ValueRef → 普通 float  `done`
+- 依赖 T145 · preset-float-data-t147 / Claude
+- 来源：用户裁定「全砍」；CONTENT_LAYERS §7
+- 验收：① 全仓（scripts/ + tools/）对 `ValueRef/ValueSet/ValueSource/ValueResolver/ValueRefParser` 运行期命中 = 0；② `combat.xlsx` 的 Weapons/Projectiles 全部数值列只接受数字，校验器拒绝非数字；③ 生成物与绑定器按 `float` 读取；④ 单测/探针全绿；build/test/守卫绿
+- 备注：分三步落地：T147 数据扁平化（`c04f188`）→ T152 契约 float（`af32c6b`）→ T162 删除 ValueRef 核心（`2231f3c`）。改动面：29 处非字面量（wstat 19 / rand 9 / flags 1），集中在 8 个字段；`orb_501` 现状 0 伤害，保持并登记。看板漏回写，2026-12-02 对账补登
+
+### T150 · 装备门控 + 初代勇者数据  `done`
+- 依赖 T145 · preset-equip-data-t150 / Claude
+- 来源：用户「人物需要装备才能攻击」
+- 验收：① `characters.xlsx/VariantAssembly` 幂等迁移新增 `Affixes` / `StartingEquipment` 两列（不改既有行的既有列）；② 新增 `first_hero`（初代勇者，`Affixes=affix_belief`，`StartingEquipment=equip_ak47`）；③ 未装备时主攻击产出子弹数 = 0，装备后 > 0 且武器来自 `rifle_202`；④ 删除 `VariantAssembly.Weapon` 与 `SkillLoads.WeaponId` 两条并行入口；⑤ 测试 + build/test/守卫绿
+- 备注：数据迁移 `b36c447`（6 变体 + AK47）；运行期门控由 T160 完成（`19510c5`「装备门控 + 出生词条」）。看板漏回写，2026-12-02 对账补登
