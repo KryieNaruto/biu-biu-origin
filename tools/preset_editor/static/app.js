@@ -234,6 +234,7 @@
     var tbody = document.createElement('tbody');
     rows.forEach(function (rowObj) {
       var tr = document.createElement('tr');
+      tr.dataset.row = String(rowObj.row);
       var numCell = document.createElement('th');
       numCell.className = 'row-num';
       numCell.textContent = String(rowObj.row);
@@ -264,6 +265,7 @@
   function buildDataCell(source, rowObj, col) {
     var td = document.createElement('td');
     td.className = 'cell';
+    td.dataset.editor = col.editor || '';
     var key = cellKey(source, rowObj.row, col.name);
     td.textContent = valueToText(effectiveValue(rowObj, col));
     if (state.dirty.has(key)) td.classList.add('dirty');
@@ -294,26 +296,31 @@
   }
 
   // ── 单元格编辑 ─────────────────────────────────────────
+  function addOption(parent, value, text) {
+    var opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = text;
+    parent.appendChild(opt);
+  }
+
+  function normalizeHex(text) {
+    return /^#[0-9a-fA-F]{6}$/.test(text) ? text.toUpperCase() : '';
+  }
+
   function beginEdit(td, source, rowObj, col) {
     if (td.dataset.editing === '1') return;
 
     var key = cellKey(source, rowObj.row, col.name);
     var original = rowObj.values[col.index - 1];
     var currentText = valueToText(effectiveValue(rowObj, col));
+    var editor = col.editor || 'text';
 
     td.dataset.editing = '1';
     td.textContent = '';
 
-    var input = document.createElement('input');
-    input.className = 'cell-input';
-    input.type = isNumeric(col.type) ? 'number' : 'text';
-    if (isNumeric(col.type)) input.step = 'any';
-    input.value = currentText;
-    td.appendChild(input);
-    input.focus();
-    if (input.select) input.select();
-
     var cancelled = false;
+    var focusEl = null;
+    var readValue = function () { return currentText; };
 
     function finish(commit) {
       if (td.dataset.editing !== '1') return;
@@ -323,37 +330,136 @@
         td.textContent = currentText;
         return;
       }
-      commitEdit(source, rowObj, col, original, input.value);
+      commitEdit(source, rowObj, col, original, readValue());
       td.textContent = valueToText(effectiveValue(rowObj, col));
       td.classList.toggle('dirty', state.dirty.has(key));
       updateDirtyUi();
     }
 
-    input.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
+    function attachInput(input) {
+      focusEl = focusEl || input;
+      input.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          finish(true);
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          cancelled = true;
+          finish(false);
+        }
+      });
+      input.addEventListener('blur', function () {
+        if (cancelled) return;
         finish(true);
-      } else if (ev.key === 'Escape') {
-        ev.preventDefault();
-        cancelled = true;
-        finish(false);
+      });
+    }
+
+    if (editor === 'bool') {
+      var boolSelect = document.createElement('select');
+      boolSelect.className = 'cell-input';
+      addOption(boolSelect, '', '（空）');
+      addOption(boolSelect, 'true', 'true');
+      addOption(boolSelect, 'false', 'false');
+      var boolText = currentText.trim().toLowerCase();
+      boolSelect.value = (boolText === 'true' || boolText === 'false') ? boolText : '';
+      readValue = function () { return boolSelect.value; };
+      td.appendChild(boolSelect);
+      attachInput(boolSelect);
+    } else if (editor === 'enum' || editor === 'fk') {
+      var select = document.createElement('select');
+      select.className = 'cell-input';
+      addOption(select, '', '（空）');
+      var options = col.options || [];
+      var found = false;
+      options.forEach(function (option) {
+        var text = String(option);
+        addOption(select, text, text);
+        if (text === currentText) found = true;
+      });
+      if (currentText !== '' && !found) {
+        addOption(
+          select,
+          currentText,
+          editor === 'fk' ? '（不存在：' + currentText + '）' : '（当前值：' + currentText + '）'
+        );
       }
-    });
-    input.addEventListener('blur', function () {
-      if (cancelled) return;
-      finish(true);
-    });
+      select.value = currentText;
+      readValue = function () { return select.value; };
+      td.appendChild(select);
+      attachInput(select);
+    } else if (editor === 'ref-list') {
+      var listId = 'ref-options-' + (++listSeq);
+      var refInput = document.createElement('input');
+      refInput.className = 'cell-input';
+      refInput.type = 'text';
+      refInput.value = currentText;
+      refInput.placeholder = '英文逗号分隔';
+      refInput.setAttribute('list', listId);
+      var datalist = document.createElement('datalist');
+      datalist.id = listId;
+      (col.options || []).forEach(function (option) {
+        addOption(datalist, String(option), String(option));
+      });
+      readValue = function () { return refInput.value; };
+      td.appendChild(refInput);
+      td.appendChild(datalist);
+      attachInput(refInput);
+      focusEl = refInput;
+    } else if (editor === 'color') {
+      var colorInput = document.createElement('input');
+      colorInput.className = 'cell-input';
+      colorInput.type = 'color';
+      colorInput.value = normalizeHex(currentText) || '#000000';
+      var colorChanged = false;
+      var colorCleared = false;
+      colorInput.addEventListener('input', function () { colorChanged = true; });
+      readValue = function () {
+        if (colorCleared) return '';
+        if (!colorChanged) return currentText; // 未动取色器 → 保留原值（含空/非法）
+        return colorInput.value.toUpperCase();
+      };
+      var clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'cell-input color-clear';
+      clearBtn.textContent = '清空';
+      clearBtn.addEventListener('mousedown', function (ev) {
+        ev.preventDefault(); // 别让取色器先失焦提交
+        colorCleared = true;
+        finish(true);
+      });
+      td.appendChild(colorInput);
+      td.appendChild(clearBtn);
+      attachInput(colorInput);
+      focusEl = colorInput;
+    } else {
+      var input = document.createElement('input');
+      input.className = 'cell-input';
+      input.type = isNumeric(col.type) ? 'number' : 'text';
+      if (isNumeric(col.type)) input.step = 'any';
+      input.value = currentText;
+      readValue = function () { return input.value; };
+      td.appendChild(input);
+      attachInput(input);
+      focusEl = input;
+    }
+
+    focusEl.focus();
+    if (focusEl.select && focusEl.tagName === 'INPUT' && focusEl.type !== 'color') {
+      focusEl.select();
+    }
   }
+
+  var listSeq = 0;
 
   function commitEdit(source, rowObj, col, original, entered) {
     var key = cellKey(source, rowObj.row, col.name);
-    if (cellValuesEqual(col.type, original, entered)) {
+    if (cellValuesEqual(col.type, original, entered, col.editor)) {
       state.dirty.delete(key);
       return;
     }
     var value = entered;
-    if (value === '' && isNumeric(col.type)) {
-      value = null; // 清空数字单元格 → 让后端置空
+    if (value === '' && (isNumeric(col.type) || col.editor === 'bool')) {
+      value = null; // 清空数字 / bool 单元格 → 让后端置空
     }
     state.dirty.set(key, {
       file: source.file,
@@ -364,9 +470,12 @@
     });
   }
 
-  function cellValuesEqual(type, original, entered) {
+  function cellValuesEqual(type, original, entered, editor) {
     var a = valueToText(original);
     var b = valueToText(entered);
+    if (editor === 'bool') {
+      return a.trim().toLowerCase() === b.trim().toLowerCase();
+    }
     if (a === b) return true;
     if (isNumeric(type)) {
       var na = parseNum(a);
@@ -461,7 +570,12 @@
       });
     }
 
-    setStatus('err', saveErrorMessage(result), result && result.output ? result.output : '');
+    setStatus(
+      'err',
+      saveErrorMessage(result),
+      result && result.output ? result.output : '',
+      (result && result.errors) || []
+    );
     finishSaving();
   }
 
@@ -510,7 +624,7 @@
   }
 
   // ── 状态区 ─────────────────────────────────────────────
-  function setStatus(kind, text, output) {
+  function setStatus(kind, text, output, errors) {
     els.status.className = 'status ' + kind;
     els.status.textContent = '';
 
@@ -523,6 +637,53 @@
       pre.textContent = output;
       els.status.appendChild(pre);
     }
+
+    if (errors && errors.length) {
+      var list = document.createElement('div');
+      list.className = 'error-list';
+      errors.forEach(function (err) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'error-item';
+        btn.textContent = err.file + ' / ' + err.sheet +
+          ' 第' + err.row + '行' + err.column + '列：' + err.message;
+        btn.addEventListener('click', function () { locateError(err); });
+        list.appendChild(btn);
+      });
+      els.status.appendChild(list);
+    }
+  }
+
+  // ── 错误定位 ───────────────────────────────────────────
+  function locateError(err) {
+    var cat = null;
+    var source = null;
+    for (var i = 0; i < state.categories.length && !source; i++) {
+      var candidate = state.categories[i];
+      for (var j = 0; j < candidate.sources.length; j++) {
+        var src = candidate.sources[j];
+        if (src.file === err.file && src.sheet === err.sheet) {
+          cat = candidate;
+          source = src;
+          break;
+        }
+      }
+    }
+    if (!source) return;
+
+    state.activeCategoryId = cat.id;
+    state.search = '';
+    els.search.value = '';
+    state.activeSource = source;
+    renderTabs();
+    renderSources(cat);
+    showSource();
+
+    var tr = els.tableWrap.querySelector('tr[data-row="' + err.row + '"]');
+    if (!tr) return;
+    tr.scrollIntoView({ block: 'center' });
+    tr.classList.add('error-row');
+    window.setTimeout(function () { tr.classList.remove('error-row'); }, 2000);
   }
 
   // ── 事件 ───────────────────────────────────────────────
