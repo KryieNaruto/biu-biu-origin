@@ -402,15 +402,17 @@ public sealed class MonsterHurtChainTests
 		/// 运行期的落点。这里给它挂一份最小的 <c>DamageProfile</c> 只为了让系统读到那个力度。
 		/// </para>
 		/// </summary>
-		public void Knockback(Entity target, Entity attacker, float strength)
+		public void Knockback(Entity target, Entity attacker, float strength, bool clearPending = true)
 		{
 			Assert.IsTrue(World.TryGet(target, out IncomingDamage incoming),
 				"被击退的目标必须有 IncomingDamage 组件");
 
 			// 攻击者身上的"击退力度"快照（真实来源是武器行的 Knockback 列）。
+			// Amount = 1（不是 0）：新公式用「实际伤害 / 基伤」做缩放，1/1 = 中性伤害比例，
+			// 本用例只测击退与抗性，不测伤害缩放；Amount = 0 会被公式判退化而直接返回 0。
 			World.Set(attacker, new DamageProfile
 			{
-				Amount = 0f,
+				Amount = 1f,
 				Critical = false,
 				CriticalMultiplier = 1f,
 				Type = DamageType.Kinetic,
@@ -425,6 +427,7 @@ public sealed class MonsterHurtChainTests
 
 			incoming.LastAttacker = attacker;
 			incoming.LastHitStep = Frames + 1;
+			incoming.LastDamageAmount = 1f; // 与 profile.Amount = 1 相配，伤害比例 = 1。
 
 			// ★ 只推进**一帧**，而且只推进这一次。
 			//   第一版这里 tick 了两次（本行一次 + 方法末一次），击退速度当场翻倍
@@ -437,7 +440,9 @@ public sealed class MonsterHurtChainTests
 			Incoming.Tick(Dt);
 
 			// 清零快照（= 消耗掉这次"待处理击退"），否则后续任何一次 Tick 都会再推一次。
-			if (World.TryGet(target, out IncomingDamage consumed))
+			// clearPending = false 时保留 LastHitStep，用于验证「同一发命中只推一次」（系统侧的
+			// KnockbackConsumedStep 才是真正的去重依据）。
+			if (clearPending && World.TryGet(target, out IncomingDamage consumed))
 			{
 				consumed.LastHitStep = 0;
 				World.Set(target, consumed);
@@ -934,6 +939,73 @@ public sealed class MonsterHurtChainTests
 
 	/// <summary>用例注入的击退力度（米/秒，固定的检验输入，不是玩法数值）。</summary>
 	private const float knockbackOfWeapon = 8f; // arch-ok: 用例的检验输入值，用来验证公式而非玩法平衡
+
+	/// <summary>
+	/// <b>击退是动量叠加，不是把速度清零重设。</b>
+	/// <para>
+	/// 目标预先带一个已知速度，再挨一发击退。最终速度必须是「原速度 + 推离方向 × 冲量」：
+	/// 迎面冲来的怪被抵消/打退，背身逃跑的怪被推得更远。若实现把 <c>Velocity.Linear</c> 直接赋值，
+	/// 原有的三个分量会被清掉 —— 这条用例的分量断言就是抓那个。
+	/// </para>
+	/// </summary>
+	[TestMethod]
+	public void Knockback_AddsToExistingVelocity_InsteadOfResetting()
+	{
+		using var rig = new Rig();
+		Entity goblin = rig.SpawnActor("goblin_grunt", Vector3.Zero);
+		// 攻击者站在 −Z，推离方向 = 目标 − 攻击者 = +Z。
+		Entity shooter = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, new Vector3(0f, 0f, -2f));
+
+		float resist = rig.StatsOf(goblin).Get(StatId.KnockbackResist);
+		var initial = new Vector3(1f, 0f, 1f); // 已知的原有速度（非零，才测得出是否被清掉）
+		Assert.IsGreaterThan(0f, initial.Length(), "夹具速度必须非零，否则测不出「有没有被清掉」");
+
+		Assert.IsTrue(rig.World.TryGet(goblin, out Velocity velocity), "目标必须有 Velocity 组件");
+		velocity.Linear = initial;
+		rig.World.Set(goblin, velocity);
+		rig.World.Commands.Flush();
+
+		rig.Knockback(goblin, shooter, knockbackOfWeapon);
+
+		float expectedImpulse = knockbackOfWeapon * (1f - resist);
+		var expected = initial + new Vector3(0f, 0f, expectedImpulse);
+
+		Assert.IsTrue(rig.World.TryGet(goblin, out Velocity after), "目标必须有 Velocity 组件");
+		Assert.AreEqual(expected.X, after.Linear.X, Tolerance,
+			"原有 X 速度必须保留（动量叠加，不是清零重设）");
+		Assert.AreEqual(expected.Y, after.Linear.Y, Tolerance, "原有 Y 速度必须保留");
+		Assert.AreEqual(expected.Z, after.Linear.Z, Tolerance,
+			"推离方向的分量必须是「原速度 + 冲量」，而不是只有冲量");
+	}
+
+	/// <summary>
+	/// <b>同一发命中（同一个 LastHitStep）只推一次。</b>
+	/// <para>
+	/// 穿透弹在目标体内继续飞行时会持续命中同一发；系统靠 <c>KnockbackConsumedStep == LastHitStep</c>
+	/// 去重。这里保留快照（<c>clearPending:false</c>）再多 Tick 一次受击系统，速度不得再增加。
+	/// </para>
+	/// </summary>
+	[TestMethod]
+	public void Knockback_IsAppliedOnlyOncePerHitStep()
+	{
+		using var rig = new Rig();
+		Entity goblin = rig.SpawnActor("goblin_grunt", Vector3.Zero);
+		Entity shooter = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, new Vector3(0f, 0f, -2f));
+
+		rig.Knockback(goblin, shooter, knockbackOfWeapon, clearPending: false);
+
+		Assert.IsTrue(rig.World.TryGet(goblin, out Velocity afterFirst), "目标必须有 Velocity 组件");
+		Vector3 speedAfterFirst = afterFirst.Linear;
+		Assert.IsGreaterThan(0f, speedAfterFirst.Length(), "第一次必须真的推了，否则测的是「本来就没推」");
+
+		// 同一 LastHitStep、快照未清，再跑一帧受击系统：不得重复施加。
+		rig.Incoming.Tick(Dt);
+
+		Assert.IsTrue(rig.World.TryGet(goblin, out Velocity afterSecond), "目标必须有 Velocity 组件");
+		Assert.AreEqual(speedAfterFirst.X, afterSecond.Linear.X, Tolerance, "同一发命中不得重复施加击退（X）");
+		Assert.AreEqual(speedAfterFirst.Y, afterSecond.Linear.Y, Tolerance, "同一发命中不得重复施加击退（Y）");
+		Assert.AreEqual(speedAfterFirst.Z, afterSecond.Linear.Z, Tolerance, "同一发命中不得重复施加击退（Z）");
+	}
 
 	// ─────────────────────────────────────────────────────────────
 	// 命题 5：死亡只发生一次

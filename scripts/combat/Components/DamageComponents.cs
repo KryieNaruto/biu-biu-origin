@@ -131,8 +131,12 @@ public struct IncomingDamage
 	/// 击退抵抗比例（<b>0 = 完整承受</b>，<b>1 = 完全免疫</b>）。由数值包的 <c>StatId.KnockbackResist</c> 给（§26.9-4）。
 	/// <para>
 	/// <b>方向只有这一个口径</b>：抵抗 = 1 时推不动，抵抗 = 0 时打一下就飞。
-	/// 运行期公式在 <c>IncomingDamageSystem</c> 里是 <c>velocity += push * (1 - KnockbackResistance)</c>。
-	/// 搬迁前该处把它当承受系数用（<c>push * res</c>），与字段名方向相反 —— 见 <see cref="StatId.KnockbackResist"/> 的注释。
+	/// 运行期公式的唯一真源是 <see cref="KnockbackFormula.Impulse"/>（武器击退 × 抵抗系数 × 实际伤害/基伤 × 暴击），
+	/// 由 <c>IncomingDamageSystem</c> 调用。
+	/// </para>
+	/// <para>
+	/// <b>不要在这里再写 <c>(1 - KnockbackResistance)</c> 的单一口径</b>：那只覆盖了抵抗一项，
+	/// 漏掉「实际伤害 / 基伤」与暴击的缩放，会与真实公式分叉（搬迁前 <c>push * res</c> 方向搞反过一次）。
 	/// </para>
 	/// </summary>
 	public float KnockbackResistance;
@@ -145,6 +149,12 @@ public struct IncomingDamage
 
 	/// <summary>最近一次受击发生在第几步（**0 = 从未受击**；世界固定步计数从 1 起）。</summary>
 	public int LastHitStep;
+
+	/// <summary>
+	/// 击退冲量已经消费到第几步（0 = 尚未消费）。与 <see cref="LastHitStep"/> 相等表示这一发已经推过，
+	/// 不再重复施加 —— 穿透弹在目标体内继续飞行时，靠它保证「一次命中只推一次」。
+	/// </summary>
+	public int KnockbackConsumedStep;
 }
 
 /// <summary>
