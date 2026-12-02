@@ -4,7 +4,8 @@
 
 一句话
 ======
-把 `data/excel/characters.xlsx` 与 `data/excel/combat.xlsx` 的**全部 Sheet 原样**渲成一份
+把 `data/excel/characters.xlsx`、`data/excel/combat.xlsx` 与 `data/excel/progression.xlsx`
+的**全部 Sheet 原样**渲成一份
 可 diff、可机读、带 `schemaVersion` 的 JSON，供 `Game.Data.GeneratedContentSet` 在运行期加载。
 
 为什么是 JSON 而不是 `.tres` / `.bin`
@@ -70,6 +71,7 @@ GENERATOR_FORMAT_VERSION = 1
 WORKBOOKS: tuple[tuple[str, str], ...] = (
     ("characters", os.path.join("data", "excel", "characters.xlsx")),
     ("combat", os.path.join("data", "excel", "combat.xlsx")),
+    ("progression", os.path.join("data", "excel", "progression.xlsx")),
 )
 
 #: 生成物 schema 版本 ← 工作簿 `_Meta.SchemaVersion`。加载器按这个键读。

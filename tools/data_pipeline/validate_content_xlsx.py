@@ -48,12 +48,15 @@ SHEETS_OF_FILE = {
     # v4（hero-1）新增：装配 / 变体 / 外观 / 镜头 / 手柄 / 英雄武器
     "characters.xlsx": ["Characters", "StatPacks", "SkillLoads", "Assemblies", "VariantAssembly",
                         "VisualPacks", "CameraPacks", "InputPacks", "Weapons", "_Meta"],
+    # T144：词条（Affixes）是唯一原子效果；遗物 / 升级 / 装备只是词条组装（CONTENT_LAYERS.md）
+    "progression.xlsx": ["Affixes", "Relics", "LevelUps", "Equipments", "_Meta"],
 }
 
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
     "combat.xlsx": 2,
     "characters.xlsx": 6,
+    "progression.xlsx": 1,
 }
 
 # ★ 外观包表（combat.xlsx 与 characters.xlsx **同名同构**，共用这一份列定义与同一套校验器）。
@@ -274,6 +277,7 @@ ENUM_FAMILY_ALTERNATE_PATH: "dict[str, str]" = {
 TABLE_GENERATORS: "dict[str, Path]" = {
     "combat.xlsx": PIPELINE_DIR / "gen_combat_xlsx.py",
     "characters.xlsx": PIPELINE_DIR / "gen_characters_xlsx.py",
+    "progression.xlsx": PIPELINE_DIR / "gen_progression_xlsx.py",
 }
 
 
@@ -3865,11 +3869,79 @@ def collect_l10n_refs(combat: Path, chars: Path) -> "dict[str, str]":
     return refs
 
 
+def _split_affixes(v) -> "list[str]":
+    """Affixes 列是逗号分隔的 AffixId 列表；空串 = 没有词条。"""
+    return [p.strip() for p in _s(v).split(",") if p.strip()]
+
+
+def validate_progression(report: Report, affix_t: Table, relic_t: Table,
+                         levelup_t: Table, equip_t: Table,
+                         weapon_ids: "set[str] | dict[str, object]") -> None:
+    """progression.xlsx：词条是唯一原子效果，其余三表只做组装。
+
+    检查口径（与 CONTENT_LAYERS.md 对齐）：
+      · AffixId 非空、格式合法、全表唯一；StatId 必须是 StatId 枚举成员；
+        Value 必须是有限浮点（as_float 已拒绝 NaN/Inf）。
+      · Relics / LevelUps / Equipments 的 Id 各自唯一；Affixes 里每个元素都必须命中 Affixes。
+      · Equipments.WeaponId 必须命中 combat.xlsx/Weapons.Id（外键闭合，不新增假武器）。
+    """
+    affix_ids: "dict[str, int]" = {}
+    for row, cells in affix_t.rows:
+        key = _s(affix_t.cell(cells, "AffixId"))
+        if not key:
+            report.cell(affix_t.file, affix_t.name, row, affix_t.col("AffixId"), "",
+                        "AffixId", "必填，不能为空")
+            continue
+        as_id(report, affix_t, row, "AffixId", key)
+        if key in affix_ids:
+            report.cell(affix_t.file, affix_t.name, row, affix_t.col("AffixId"), key,
+                        "AffixId", f"AffixId 重复（第 {affix_ids[key]} 行已出现）")
+        else:
+            affix_ids[key] = row
+            report.ok()
+        as_enum(report, affix_t, row, "StatId", key,
+                affix_t.cell(cells, "StatId"), "StatId")
+        as_float(report, affix_t, row, "Value", key,
+                 affix_t.cell(cells, "Value"), required=True)
+
+    for t in (relic_t, levelup_t, equip_t):
+        seen: "dict[str, int]" = {}
+        for row, cells in t.rows:
+            key = _s(t.cell(cells, "Id"))
+            if not key:
+                report.cell(t.file, t.name, row, t.col("Id"), "", "Id", "必填，不能为空")
+                continue
+            as_id(report, t, row, "Id", key)
+            if key in seen:
+                report.cell(t.file, t.name, row, t.col("Id"), key, "Id",
+                            f"Id 重复（第 {seen[key]} 行已出现）")
+            else:
+                seen[key] = row
+                report.ok()
+
+            affixes = _split_affixes(t.cell(cells, "Affixes"))
+            for affix_id in affixes:
+                if affix_id not in affix_ids:
+                    report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
+                                f"引用的词条「{affix_id}」在 Affixes.AffixId 里不存在")
+                else:
+                    report.ok()
+
+            if t is levelup_t:
+                as_float(report, t, row, "Weight", key,
+                         t.cell(cells, "Weight"), required=True)
+            if t is equip_t:
+                as_ref(report, t, row, "WeaponId", key,
+                       t.cell(cells, "WeaponId"), weapon_ids,
+                       "combat.xlsx/Weapons.Id", required=True)
+
+
 def main(argv: "list[str]") -> int:
     report = Report()
     gen = load_columns()
     combat_path = EXCEL_DIR / "combat.xlsx"
     chars_path = EXCEL_DIR / "characters.xlsx"
+    progression_path = EXCEL_DIR / "progression.xlsx"
 
     if not combat_path.exists():
         print(f"[错误] 找不到 {combat_path}；请先运行 tools/data_pipeline/gen_combat_xlsx.py",
@@ -3878,8 +3950,12 @@ def main(argv: "list[str]") -> int:
     if not chars_path.exists():
         print(f"[错误] 找不到 {chars_path}", file=sys.stderr)
         return 1
+    if not progression_path.exists():
+        print(f"[错误] 找不到 {progression_path}；"
+              f"请先运行 tools/data_pipeline/gen_progression_xlsx.py", file=sys.stderr)
+        return 1
 
-    for path in (combat_path, chars_path):
+    for path in (combat_path, chars_path, progression_path):
         check_sheet_names(report, path)
         check_meta(report, path, SCHEMA_VERSIONS.get(path.name, gen.SCHEMA_VERSION))
 
@@ -3901,6 +3977,13 @@ def main(argv: "list[str]") -> int:
     ct_t = read_sheet(report, chars_path, "Characters", CHARACTERS_COLUMNS["Characters"])
     chsp_t = read_sheet(report, chars_path, "StatPacks", CHARACTERS_COLUMNS["StatPacks"])
     sl_t = read_sheet(report, chars_path, "SkillLoads", CHARACTERS_COLUMNS["SkillLoads"])
+
+    # ── progression.xlsx（词条 → 遗物 / 升级 / 装备；列定义从生成器 import）──
+    prog_cols = _load_pipeline_module(PIPELINE_DIR / "gen_progression_xlsx.py").COLUMNS
+    affix_t = read_sheet(report, progression_path, "Affixes", prog_cols["Affixes"])
+    relic_t = read_sheet(report, progression_path, "Relics", prog_cols["Relics"])
+    levelup_t = read_sheet(report, progression_path, "LevelUps", prog_cols["LevelUps"])
+    equip_t = read_sheet(report, progression_path, "Equipments", prog_cols["Equipments"])
 
     # v4 结构表：read_sheet 已覆盖「列集合 + 类型 + 枚举」，这里再确认 Id 合法
     chars_vp_t = None
@@ -3936,7 +4019,8 @@ def main(argv: "list[str]") -> int:
     combat_vp_ids, combat_no_model = validate_visual_packs(report, cvp_t)
     chars_vp_ids, chars_no_model = validate_visual_packs(report, chars_vp_t)
 
-    if any(t is None for t in (tags_t, obj_t, w_t, e_t, p_t, csp_t, ct_t, chsp_t, sl_t)):
+    if any(t is None for t in (tags_t, obj_t, w_t, e_t, p_t, csp_t, ct_t, chsp_t, sl_t,
+                               affix_t, relic_t, levelup_t, equip_t)):
         return _finish(report)
 
     tags = validate_tags(report, tags_t)
@@ -3950,6 +4034,8 @@ def main(argv: "list[str]") -> int:
     effect_ids = validate_effects(report, e_t, obj_t, obj_tag_map, tag_group)
     weapon_ids = validate_weapons(report, w_t, obj_tag_map, tags, effect_ids)
     projectile_ids = validate_projectiles(report, p_t, obj_tag_map, tags)
+    # ★ T144：词条 → 遗物 / 升级 / 装备。Equipments.WeaponId 用上面刚建好的武器 id 集做外键闭合。
+    validate_progression(report, affix_t, relic_t, levelup_t, equip_t, weapon_ids)
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
     combat_packs: "dict[str, dict[str, set[str]]]" = {}

@@ -184,8 +184,8 @@ Final[stat] = Base[stat] + Σ(所有激活词条的 Value)
 | 删除对象 | 替代 | 落地任务 |
 |---|---|---|
 | `ValueRef` / `ValueSet` / `ValueSource` / `ValueResolver` / `ValueRefParser` | 数值列回归 `float` | T147 |
-| `ObjectCapability` 7 个能力位 + `CapabilityBinder` / `CapabilityAssembler` | 类型化表：人物/怪物、武器、子弹、特效各一张 | T148 |
-| `Objects` 通用表、4 个引用槽（Weapon/Projectile/Actor/Effect）的「任意指向」 | 各表自带 `VisualPack` / `Radius` / `Height`，列引用带类型 | T148 |
+| `ObjectCapability` 7 个能力位 + `CapabilityBinder` | 类型化表：人物/怪物、武器、子弹、特效各一张。**保留运行期的 `Capability` 枚举与 `CapabilityAssembler`**——它们是 ECS 装配路径，与数据侧能力位无关 | T148 |
+| `Objects` 通用表、4 个引用槽（Weapon/Projectile/Actor/Effect）的「任意指向」 | 各表自带 `VisualPack` / `Radius` / `Height`，列引用带类型。**`Objects` 的 actor 行要合入 `characters.xlsx/Characters`（该表当前缺这三列）；`goblin_shaman`/`slime_402` 只存在于 Objects，必须补进 Characters** | T148 |
 | `ForgeRules` / `ForgeCandidate` / `ContentRegistry` 熔炉路径 | 直接引用，不做随机替换 | T148 |
 | `Recipe` 64 位配方字 / `Tags.BitMask` / `ObjectBitMatrix` | 删除 | T148 |
 | `Cluster` / `ClusterWeight` / `IsAdaptive` / `IsAuthoritative` | 删除 | T148 |
