@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v142  最后更新: 2026-12-02（**增伤放大词条（T180/T181）**：新增 `StatId.DamageBonusMul`（追加区 1068，基底 1.0）——它不直接加伤害，而是把**其它增伤类属性的词条增量**再乘一次，作用面唯一登记在 `StatIdExtensions.IsDamageBonusStat`（`DamageMul` / `CritChance` / `CritMultiplier`）。`AffixStatView.Get` 先累加增量、再按 `DamageBonusMul`（`1 + 词条增量`）放大，只放大增量不放大 Base；本视图没有放大词条时直接返回原值，旧行为逐字节不变。数据侧 `progression.xlsx` 新增 `affix_damage_amp`（+0.3），`characters.xlsx` 全部数值包补齐 `DamageBonusMul=1.0` 固定面。例：`DamageMul` 增量 0.2 → `1.0 + 0.2×1.3 = 1.26`）
+> 状态: v143  最后更新: 2026-12-02（**灰盒四假人 + 游戏内装备界面 + 编辑器保存后热更（T175–T178）**：① 灰盒改为 1 名玩家 + 4 个 `test_dummy` 正方形四角站位，半边长由场景导出参数 `DummyOffsetCells` 推导，自检 `actors=5/5 monsters=4/4`；② 新增 `ProgressionRunState` 与 `CharacterSession.TryEquip/Unequip/AddRelic/ChooseLevelUp`，装备/遗物/升级/被动共用「人物常驻 + 装备 + 遗物 + 升级」一套词条栈，整体替换后重算一次；装备/卸下沿 `WeaponState.HasPendingSwap` 落地（空手可覆盖出生武器）；③ 新增 `EquipmentPanel`（Tab 开关）：装备/遗物/升级选项/被动四分区，全部按 `progression` 内容表生成；④ 编辑器保存成功（校验+生成 exit 0）后原子写 `.reload-stamp`，游戏侧 `ContentReloadWatcher` 每 0.5s 轮询并 `ReloadCurrentScene`，改表保存即可看到效果。build 0/0、test **695/695**、守卫 errors=0）
+> 上一版: v142  最后更新: 2026-12-02（**增伤放大词条（T180/T181）**：新增 `StatId.DamageBonusMul`（追加区 1068，基底 1.0）——它不直接加伤害，而是把**其它增伤类属性的词条增量**再乘一次，作用面唯一登记在 `StatIdExtensions.IsDamageBonusStat`（`DamageMul` / `CritChance` / `CritMultiplier`）。`AffixStatView.Get` 先累加增量、再按 `DamageBonusMul`（`1 + 词条增量`）放大，只放大增量不放大 Base；本视图没有放大词条时直接返回原值，旧行为逐字节不变。数据侧 `progression.xlsx` 新增 `affix_damage_amp`（+0.3），`characters.xlsx` 全部数值包补齐 `DamageBonusMul=1.0` 固定面。例：`DamageMul` 增量 0.2 → `1.0 + 0.2×1.3 = 1.26`）
 > 上一版: v141  最后更新: 2026-12-02（**预设编辑器：选中行高亮（T174）**：网格点击任意单元格后整行高亮（`tr.row-selected`），左侧行号列加 2px 强调条；hover 提供轻提示；选中状态按 `file/sheet + 行号` 记住，保存/重渲染后保持；`td:not(.dirty)` 保证脏单元格黄底不被覆盖）
 > 上一版: v140  最后更新: 2026-12-02（**训练假人成为怪物预设（T172）**：假人从 `TrainingRoomScene` 的代码临时注册改为数据行——`Characters` 新增 `test_dummy`（Kind=Monster / Enemy / Script / `dummy_base` / `dummy_kit`），独立 `dummy` 装配 + `test_dummy` 变体 + `vp_dummy` 外观；`dummy_base` 为 10 万血、0 无敌帧、不可击退、移速 0 的训练靶。编辑器「怪物」页出现「训练假人」；灰盒仍按定义 id 生成。build 0/0、test **677/677**、校验 2965 项、编辑器 selftest 全绿）
 > 状态: v139  最后更新: 2026-12-02（**空怪物池不再崩溃（T173）**：`monsters: []` 收敛为显式合法值 = 本局不刷怪；`HordeRules.Validate` 不再拒绝空池，`HordeSpawner` 空池直接返回且不积压预算；`HordeSim2DScene` 改为**先建图 SetMap、再读群潮规则**，规则失败时地图仍可见并在 HUD 显示错误，`_Process` 在未初始化时不再空转；HUD 标注 `pool=EMPTY(不刷怪)`。新增 2 个空池回归用例；三个探针在空池下仍全 `ok=True`、120 帧无 ERROR；build 0/0、test 676/676、守卫 errors=0）
@@ -2815,6 +2816,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-02 | v143 | **灰盒四假人 + 装备界面 + 编辑器热更（T175–T178）** | 用户三件事：灰盒 4 个假人正方形站位、装备/遗物/升级/被动四分区界面、预设编辑器实时热更。① **灰盒**：`TrainingRoomScene` 抽出 `SpawnDummyAt/DummySpawnPoint`；`GreyboxArenaScene.SpawnDummy` 以 `DummyOffsetCells*0.5` 为半边长投 4 个 `test_dummy`（同一 `ActorSpawnRequest` 路径）；自检 `ExpectedActors=5`、`monsters=4`。② **运行期状态**：`ProgressionRunState`（零 Godot）持有装备/遗物/升级；`CharacterSession.AttachRunState` 继承出生装备，`TryEquip/Unequip/AddRelic/ChooseLevelUp` 动作后 `ReplaceAffixes` 整体替换词条并重算；装备/卸下只写 `WeaponState.HasPendingSwap`，由 `WeaponTriggerSystem` 下一帧落地（空手用 `NoContractSlot` 覆盖出生武器）。③ **界面**：`EquipmentPanel`（Tab/Esc，Layer 130）按 `ProgressionContentTable` 生成四个分区，装备可穿/卸、遗物可获得、升级可选、被动显示生效状态与 `DamageMul`；两个宿主在会话构造后挂载。④ **热更**：`save_atomic` 校验+生成成功后原子写 `data/generated/.reload-stamp`；`ContentReloadWatcher` 每 0.5s 轮询，变化即 `ReloadCurrentScene`（不原地重建 `CharacterContentSet`，不用 JSON mtime）。**验证**：build 0/0（0 warning）、test **695/695**（新增 `ProgressionRunStateTests` 8 条、`ContentReloadStampTests` 5 条）、守卫 errors=0；灰盒无头自检与面板效果待人验。 | `scripts/host/ProgressionRunState.cs`、`scripts/host/CharacterSession.cs`、`scripts/data/CharacterContentSet.cs`、`scripts/host/ui/EquipmentPanel.cs`、`scripts/host/ContentReloadWatcher.cs`、`scripts/core/Content/ContentReloadStamp.cs`、`scripts/host/debug/{GreyboxArenaScene,TrainingRoomScene}.cs`、`scripts/host/DungeonGameScene.cs`、`tools/preset_editor/model.py`、`tests/Host/**`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-02 | v142 | **增伤放大词条：所有增伤类效果 +30%（T180/T181）** | 用户「新增词条：将所有增伤类效果提升30%」+「伤害链路也要同步满足要求」。① **新属性** `StatId.DamageBonusMul = 1068`（追加区，基底 1.0）：不直接加伤害，只放大**其它增伤类属性的词条增量**；作用面唯一登记 `StatIdExtensions.IsDamageBonusStat`（`DamageMul` / `CritChance` / `CritMultiplier`——只收伤害链路真正读取的三项）。② **折叠**：`AffixStatView.Get` 改为 `Base + Σ增量 × (1 + Σ放大增量)`，只放大增量不放大 Base；本视图没有放大词条时直接返回旧算式，不读 inner。③ **数据**：`progression.xlsx` 新增 `affix_damage_amp`（ModifyStat/Passive/`DamageBonusMul`/0.3）+ l10n「增伤强化」；`complete_statpacks.py` 给 `characters.xlsx` 三个数值包补齐固定面 `DamageBonusMul=1.0`；生成器样例行同步。**验证**：① `AffixFoldTests` 新增 3 条（0.2 增量在 +0.3 下折叠为 1.26、暴击增量同样放大、手搓视图缺基底时按 1.0 兜底）。② **伤害链路** `AffixDamageIntegrationTests` 新增 A/B/C 三组真实开火对照（同枪同基础数值，唯一变量是词条）：B 只加 `DamageMul+0.2`、C 再加 `DamageBonusMul+0.3`，断言运行期 `DamageProfile.Amount` 的比值 = `(base+0.26)/base` 且 C 严格高于 B；**A/B 实测**把 `AffixStatView` 的放大分支短接后该用例当场变红，还原即绿。build 0/0、test **683/683**、校验 2997 项 exit 0、守卫 errors=0（新增文件零告警）。 | `scripts/core/StatId.cs`、`scripts/core/Actors/AffixStatView.cs`、`tests/Content/AffixFoldTests.cs`、`data/excel/{characters,progression,l10n}.xlsx`、`tools/data_pipeline/gen_progression_xlsx.py`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS}.md` |
 | 2026-12-02 | v141 | **预设编辑器：选中行高亮（T174）** | 用户「选中行后高亮行，不然看不清」。`static/app.js`：`state.selectedRow` 记录 `{sourceKey, row}`；`renderGrid` 给每个 `tr` 绑 click 写入并调用 `applyRowSelection`；新增 `sourceKey(file/sheet)`；`tbody` 填完后重放选中，保存/重渲染后仍高亮。`static/style.css`：`tbody tr:hover td:not(.dirty)` 轻提示、`tbody tr.row-selected td:not(.dirty)` 蓝色高亮、选中行 `.row-num` 加 `inset 2px` 强调条。**验证**：`server.py --selftest` exit 0（progression/entity/display 全绿）；无 headless DOM harness，行高亮行为待人验。 | `tools/preset_editor/static/app.js`、`tools/preset_editor/static/style.css`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-02 | v140 | **训练假人成为怪物预设（T172）** | 用户「将假人放入怪物行列」。① **数据**：`characters.xlsx/Characters` 新增 `test_dummy`（Monster / Enemy / Script / `dummy_base` / `dummy_kit` / 0.45×1.8）；`StatPacks` 新增 `dummy_base`（克隆 `first_hero_base`，覆盖 Hp/HpMax=100000、`HurtInvulnTime=0`、`KnockbackResist=1`、`MoveSpeed=0`）；`SkillLoads` 新增 `dummy_kit` 五槽 `data` 占位（1009/1119/1219/1319/1419）；`Assemblies` 新增 `dummy`（move_standard,aim_cursor）；`VariantAssembly` 新增 `test_dummy`；`VisualPacks` 新增 `vp_dummy`（hero_humanoid，不染色）。② **场景**：删除 `TrainingRoomScene.RegisterDummyVariant` 与相关常量，假人现在从内容集解析（`SpawnDummy`/`SpawnSkyDummy` 不变）；灰盒仍是「勇者 + 假人」。③ **编辑器**：怪物页出现「训练假人」（Kind=Monster），`monsters >= 1`。④ **测试**：新增 `DummyPresetTests` 3 条；通用「每个角色必须有枪」用例改为只约束 `Kind=Player` / 远程投射物行（假人是有意的无武器怪物）。**验证**：校验 2965 项、build 0/0、test **677/677**、编辑器 selftest 全绿。 | `tools/data_pipeline/{gen_characters_xlsx,gen_l10n_xlsx,migrate_variant_progression}.py`、`scripts/data/CharacterContentSet.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Characters/DummyPresetTests.cs`、`tests/{Combat/PresetRowGeneratedTests,Characters/PresetRowCompletenessTests,Content/Data/VisualPackModelWiringTests}.cs`、`tools/preset_editor/entity.py`、`data/excel/{characters,l10n}.xlsx`、`docs/architecture/ARCHITECTURE.md` |
@@ -4000,6 +4002,25 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 五个怪物 Base 包从未配这两项（读出 0）→ 怪物一路走到玩家脚下叠成一堆，瞄准方向退化成竖直。
 补数据：goblin 1.3/0.8、archer 7.0/0.8、ogre 1.8/1.4、slime 5.0/0.9、slime_bomb 6.0/0.9
 （`characters.xlsx` + `CharacterContentSet` 内置镜像同步；校验器 6820 项 exit 0）。
+
+### 14.12.9 灰盒：四个训练假人正方形站位（2026-12-02 落地，T175）
+
+**需求**（用户原话）：「灰盒增加4个假人，正方形分散站立」。
+
+**做法**：
+
+| 改动 | 位置 |
+|---|---|
+| 把「查定义槽位 → `ActorSpawnRequest` → `EnqueueSpawn`」抽成 `SpawnDummyAt(content, position)`，原 `SpawnDummy` 行为不变（仍投中心点一个） | `TrainingRoomScene` |
+| 暴露只读中心点 `DummySpawnPoint`（`PlayerSpawnZ - DummyAheadMeters`） | `TrainingRoomScene` |
+| 覆写 `SpawnDummy`：以 `DummyOffsetCells * 0.5f` 为半边长，在中心点 `(±h, 0, ±h)` 四角各投一个 `test_dummy`，全部走同一条出生路径 | `GreyboxArenaScene` |
+| 自检：新增 `ExpectedDummies = 4`；`ExpectedActors = 1 + ExpectedDummies = 5`；断言 `monsters == ExpectedDummies`，日志模板 `actors={8}/5 monsters={12}/4` | `GreyboxArenaScene` |
+
+**为什么不改数据表**：`characters.xlsx / combat.xlsx` 没有出生坐标/数量字段，`test_dummy` 是同一个数据定义；
+站位是**场景布局参数**，由 `.tscn` 的 `DummyOffsetCells` 驱动（当前 2.0 → 1m 半边长），代码里不新增玩法数值。
+
+**边界**：`--walk` / `--hit-flash-probe` 仍只盯「世界里第一个敌人」（`_dummy`），不逐个校验 4 个假人；
+灰盒仍是 debug 场景，不是正式关卡。
 
 ## 15. 角色抽象（2026-11-05 落地）
 
@@ -9085,6 +9106,16 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 **验证**：`python3 tools/preset_editor/server.py --selftest` 输出
 `sheets=18 categories=5 coverage=ok / valid_edit=ok / invalid_restored=ok`，退出码 0。
 
+**保存后热更（T178）**：`WorkbookModel.save_atomic` 在「校验 exit 0 + `gen_content_json.py` exit 0」之后
+**原子写** `data/generated/.reload-stamp`（内容为 `time.time_ns()`；先写 `.reload-stamp.tmp` 再 `os.replace`；
+校验失败 / 生成失败 / 还原路径一律不写）。运行期 `ContentReloadWatcher`（`scripts/host/`，仅
+`OS.IsDebugBuild()` 启用）每 0.5s 读一次戳，值变化即 `GetTree().ReloadCurrentScene()` ——
+内容仍只在场景 `_Ready` 构建一次（`CharacterContentSet` 明确禁止二次构建），**重载场景是唯一安全的重建边界**。
+刻意不轮询 JSON 的 mtime：生成器逐文件非原子写，mtime 在文件写完前就变了，会读到半文件。
+**前提**：编辑器与游戏必须跑在**同一个检出**（共享同一份 `data/generated/`）；WSL 编辑器 + Windows 游戏
+这种跨检出组合仍然要 `publish_and_build.sh` 同步。纯逻辑判定 `ContentReloadStamp.ShouldReload`
+放在 `scripts/core/Content/`，由 5 条单测钉住真值表（首帧/空值/相同值不重载，不同值重载）。
+
 ---
 
 ## 59. 瞄准射线与三维弹道：光标是「世界落点」而不是「方向」（2026-12-02，T118–T120）
@@ -9361,3 +9392,49 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 - 条件语义是「任意一个 tag 命中」；需要「全部满足」时再加位集组合语义，不改表形状。
 - 武器词条（`OwnerKind=Weapon`）通道已通但暂无种子数据；技能/角色宿主留给后续。
 - `Affixes.DisplayKey` 运行期尚无读取方（图鉴/UI 接线前由死列豁免登记）。
+
+---
+
+## 63. 装备界面与运行期持有状态（2026-12-02，T176/T177）
+
+**一句话**：四系统（装备 / 遗物 / 局内升级 / 被动技能）的数据与折叠管线早已存在（§62 + `CONTENT_LAYERS.md`），
+本轮补的是「**本局玩家持有什么**」的运行期状态与一个 Tab 面板；**不新增 Excel 表、不新增 ECS 组件**。
+
+### 63.1 运行期持有状态（T176）
+
+- `ProgressionRunState`（`scripts/host/`，零 `using Godot`，可裸测）：
+  `EquippedEquipmentId` / `RelicIds` / `LevelUpIds` / `CanAttack`（装备是攻击唯一入口）/ `EquippedWeaponId`；
+  `TryEquip` / `Unequip` / `AddRelic` / `ChooseLevelUp` / `CollectAffixIds(baseAffixIds)`。
+  遗物与升级**幂等**（重复获得只保留一条），未知 id 返回 `false` 且状态不变。
+- `CharacterSession.AttachRunState(state)`：接管时若 state 还没有装备，先继承
+  `VariantAssembly.StartingEquipment`（`first_hero` → `equip_ak47`），**开局行为不变**；随后重算一次。
+- **词条栈只有一份**：人物常驻（`VariantAffixIdsOf`，不含出生装备）+ 装备 + 遗物 + 升级
+  → `CollectAffixIds` 按来源顺序去重 → `StatSnapshotTable.ReplaceAffixes`（**整体替换**，不再只增不减）。
+  动作发生时重算一次，不在每帧求值。
+- **武器**：`ContentWeaponStatsSource.ResolveWeapon` 先问运行期回调；空装备返回 `null`（空手）并**覆盖出生武器**。
+  装备/卸下只写 `WeaponState.HasPendingSwap / PendingContractSlot`，由 `WeaponTriggerSystem` 下一帧落地
+  （J1：计时字段的唯一写入方不变）；卸下写 `NoContractSlot = -1`。
+- **边界**：出生即空手后再装备需要重载场景（实体上没有 `WeaponState` 可迁移）；多装备槽 / 背包 / 存档 / 掉落
+  仍不做（`CONTENT_LAYERS.md` §9）。
+
+### 63.2 装备界面（T177）
+
+- `EquipmentPanel`（`scripts/host/ui/`，`CanvasLayer`，Layer 130）：**Tab 开关 / Esc 关闭**；
+  全屏遮罩 `MouseFilter.Stop` 吃掉游戏点击，打开时不会误开火。
+- 四个分区全部按 `ProgressionContentTable` 循环生成（规则7：新增一行自动出现，不改 UI 代码）：
+  1. **装备**：`Id｜武器 WeaponId｜词条`，按钮「装备 / 卸下」；
+  2. **遗物**：`Id｜词条`，按钮「获得 / 已拥有」；
+  3. **升级选项**：`Id｜权重 Weight｜词条`，按钮「选择 / 已选择」；
+  4. **被动技能**：当前 `DamageMul` 折叠值 + 每条词条 `StatId ±Value` 与「生效 / 未生效」。
+- 挂载：`TrainingRoomScene` 与 `DungeonGameScene` 在 `new CharacterSession(...)` 之后调用
+  `EquipmentPanel.Attach(this, session)`；面板在会话尚未接管时替它建 `ProgressionRunState`，
+  因此**玩家出生前挂载也成立**（出生装备由 `AttachRunState` 继承）。
+- **显示层限制（如实登记）**：`AffixContent` 运行期只保留 `Id / StatId / Value`，不含 `DisplayKey / Note`；
+  所以在接入 l10n 之前，面板显示 id 而不是中文名。要显示中文名，先给 `ProgressionContentTable` 补字段并接线。
+
+### 63.3 验证
+
+- `ProgressionRunStateTests` 8 条：空手 → 装备 → 卸下、遗物/升级幂等、未知 id 不改状态、来源顺序去重。
+- `ContentReloadStampTests` 5 条：首帧/空值/相同值不重载，不同值重载。
+- build 0 error / 0 warning；test **695/695**；架构守卫 errors=0（新增 `EquipmentPanel.cs` GS005 零命中）。
+- 人验：Tab 打开面板 → 装备/卸下 → 遗物获得 → 升级选择 → `DamageMul` 数值随词条变化。
