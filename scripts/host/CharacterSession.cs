@@ -997,6 +997,12 @@ public sealed class CharacterSession : IDisposable
 	/// <summary>本局 progression 持有状态（装备界面 T177 的读写入口）。</summary>
 	public ProgressionRunState? RunState => _runState;
 
+	/// <summary>当前生效的词条 id（人物常驻 + 装备 + 遗物 + 升级）；未接管 runstate 时只返回人物常驻。</summary>
+	public IReadOnlyList<string> ActiveAffixIds =>
+		_runState is null
+			? _content.VariantAffixIdsOf(_assembly.DefinitionSlot)
+			: _runState.CollectAffixIds(_content.VariantAffixIdsOf(_assembly.DefinitionSlot));
+
 	/// <summary>
 	/// 接管本局 progression 状态：设置后立刻按当前状态重算一次玩家词条。
 	/// <para>

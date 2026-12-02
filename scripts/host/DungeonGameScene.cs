@@ -9,6 +9,7 @@ using Game.Data;
 using Game.Data.Content;
 using Game.Host.Debug;
 using Game.Host.Presentation;
+using Game.Host.Ui;
 using Game.Spawn.Rooms;
 
 namespace Game.Host;
@@ -264,8 +265,12 @@ public sealed partial class DungeonGameScene : Node3D
 			combatContent: combat.Set,
 			appEvents: _events);
 
+		// 装备界面（T177）：Tab 开关；面板自己接管 runstate 并继承出生装备。
+		CharacterSession session = _session;
+		EquipmentPanel.Attach(this, session);
+
 		// 记下启动时的相机设置：debug 调参键「0」要能一键回到这里。
-		if (_session.CameraSettings is CameraRigSettings initialCamera)
+		if (session.CameraSettings is CameraRigSettings initialCamera)
 		{
 			_initialCameraSettings = initialCamera;
 		}
