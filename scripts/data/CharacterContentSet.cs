@@ -1003,7 +1003,7 @@ public sealed class CharacterContentSet
 		{
 			(StatId.Hp, 40f), (StatId.HpMax, 40f), (StatId.Mana, 0f), (StatId.ManaMax, 0f),
 			(StatId.Armor, 2f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 3.4f),
-			(StatId.Strength, 3f), (StatId.Dexterity, 3f), (StatId.Luck, 1f), (StatId.HurtInvulnTime, 0.2f),
+			(StatId.Strength, 3f), (StatId.Dexterity, 3f), (StatId.Luck, 1f), (StatId.HurtInvulnTime, 0f), // 2026-12-02：敌人受击无敌帧归零，快速武器每发都结算
 			// AI 感知三件（t4）：看得多远 / 反应多慢 / 记住多久。近战哥布林视野短、反应快 = 冲上来就砍。
 			(StatId.AimRange, 6f), (StatId.AiReactionTime, 0.25f),
 			(StatId.AiTargetMemory, 0.3f), (StatId.AiAimHeight, 0.6f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.1f),
@@ -1018,7 +1018,7 @@ public sealed class CharacterContentSet
 		{
 			(StatId.Hp, 32f), (StatId.HpMax, 32f), (StatId.Mana, 20f), (StatId.ManaMax, 20f),
 			(StatId.Armor, 1f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 3.0f),
-			(StatId.Strength, 2f), (StatId.Dexterity, 5f), (StatId.Luck, 1f), (StatId.HurtInvulnTime, 0.2f),
+			(StatId.Strength, 2f), (StatId.Dexterity, 5f), (StatId.Luck, 1f), (StatId.HurtInvulnTime, 0f), // 2026-12-02：敌人受击无敌帧归零，快速武器每发都结算
 			// 弓手：视野远（14 = 和 bow_goblin 武器行的射程对齐）、反应稍慢、记得更久（放手对射）。
 			(StatId.AimRange, 14f), (StatId.AiReactionTime, 0.5f),
 			(StatId.AiTargetMemory, 0.6f), (StatId.AiAimHeight, 0.6f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.1f),
@@ -1032,7 +1032,7 @@ public sealed class CharacterContentSet
 		{
 			(StatId.Hp, 300f), (StatId.HpMax, 300f), (StatId.Mana, 0f), (StatId.ManaMax, 0f),
 			(StatId.Armor, 25f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 2.2f),
-			(StatId.Strength, 18f), (StatId.Dexterity, 2f), (StatId.Luck, 0f), (StatId.HurtInvulnTime, 0.3f),
+			(StatId.Strength, 18f), (StatId.Dexterity, 2f), (StatId.Luck, 0f), (StatId.HurtInvulnTime, 0f), // 2026-12-02：敌人受击无敌帧归零，快速武器每发都结算
 			// 食人魔：看得近（和 maul_ogre 的 2.2 米近战距离同量级）、反应最慢、瞄准点高。
 			(StatId.AimRange, 3.5f), (StatId.AiReactionTime, 0.7f),
 			(StatId.AiTargetMemory, 0.4f), (StatId.AiAimHeight, 1.4f), (StatId.HitFlashDuration, 0.1f), (StatId.KnockbackResist, 0.75f),
@@ -1241,7 +1241,7 @@ public sealed class CharacterContentSet
 			(StatId.Mana, 0f), (StatId.ManaMax, 0f),
 			(StatId.Armor, 0f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 2.6f),
 			(StatId.Strength, 2f), (StatId.Dexterity, 2f), (StatId.Luck, 1f),
-			(StatId.HurtInvulnTime, 0.15f),
+			(StatId.HurtInvulnTime, 0f), // 2026-12-02：敌人受击无敌帧归零，快速武器每发都结算
 			// AI 感知三件（t4）：史莱姆吐得远但反应慢（"黏糊糊地反应过来"）。
 			(StatId.AimRange, 10f), (StatId.AiReactionTime, 0.6f),
 			(StatId.AiTargetMemory, 0.5f), (StatId.AiAimHeight, 0.4f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.1f),
@@ -1257,7 +1257,7 @@ public sealed class CharacterContentSet
 			(StatId.Mana, 0f), (StatId.ManaMax, 0f),
 			(StatId.Armor, 4f), (StatId.ArmorK, 100f), (StatId.MoveSpeed, 2.2f),
 			(StatId.Strength, 6f), (StatId.Dexterity, 1f), (StatId.Luck, 0f),
-			(StatId.HurtInvulnTime, 0.2f),
+			(StatId.HurtInvulnTime, 0f), // 2026-12-02：敌人受击无敌帧归零，快速武器每发都结算
 			// 炸弹史莱姆：扔得近、反应最快（"憋好了就扔"）。
 			(StatId.AimRange, 8f), (StatId.AiReactionTime, 0.35f),
 			(StatId.AiTargetMemory, 0.5f), (StatId.AiAimHeight, 0.4f), (StatId.HitFlashDuration, 0.05f), (StatId.KnockbackResist, 0.15f),

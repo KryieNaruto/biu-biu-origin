@@ -132,13 +132,13 @@ MONSTER_PACKS: "dict[str, dict[str, object]]" = {
     "slime_base": {
         "Hp": 30, "HpMax": 30, "Mana": 0, "ManaMax": 0,
         "Armor": 0, "ArmorK": 100, "MoveSpeed": 2.6,
-        "Strength": 2, "Dexterity": 2, "Luck": 1, "HurtInvulnTime": 0.15,
+        "Strength": 2, "Dexterity": 2, "Luck": 1, "HurtInvulnTime": 0,
     },
     # 爆炸史莱姆：血稍厚、更慢，死亡爆散 —— 逼你保持距离
     "slime_bomb_base": {
         "Hp": 55, "HpMax": 55, "Mana": 0, "ManaMax": 0,
         "Armor": 4, "ArmorK": 100, "MoveSpeed": 2.2,
-        "Strength": 6, "Dexterity": 1, "Luck": 0, "HurtInvulnTime": 0.2,
+        "Strength": 6, "Dexterity": 1, "Luck": 0, "HurtInvulnTime": 0,
     },
 }
 
