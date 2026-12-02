@@ -119,3 +119,96 @@ def editor_kind(file, sheet, column, type_str) -> str:
     if base in _NUMBER_TYPES:
         return "number"
     return "text"
+
+
+# ── 列富集（唯一实现；server 与 entity 共用） ─────────────────────────────
+def column_values(workbook, file_key, sheet_name, column_name):
+    """目标列现有非空值，按出现顺序去重（用于外键/枚举回退候选）。"""
+    try:
+        sheet_model = workbook.sheet(file_key, sheet_name)
+    except (KeyError, ValueError):
+        return []
+    column = next((c for c in sheet_model.columns if c["name"] == column_name), None)
+    if column is None:
+        return []
+    values = []
+    seen = set()
+    for row in sheet_model.rows:
+        raw = row["values"][column["index"] - 1]
+        if raw is None:
+            continue
+        text = str(raw).strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        values.append(text)
+    return values
+
+
+def ref_list_values(workbook, file_key, sheet_name, column_name):
+    """逗号分隔多值列 → 单个 token 去重（datalist 候选）。"""
+    values = []
+    seen = set()
+    for cell in column_values(workbook, file_key, sheet_name, column_name):
+        for token in cell.split(","):
+            token = token.strip()
+            if token and token not in seen:
+                seen.add(token)
+                values.append(token)
+    return values
+
+
+def editor_options(workbook, sheet_model, column, editor, enum_domains):
+    """按 editor 类型返回 (options, targets)。targets 仅外键列有。"""
+    key = (sheet_model.file, sheet_model.sheet, column["name"])
+    if editor == "enum":
+        name = column["type"].split(":", 1)[1].strip()
+        options = enum_domains.get(name, [])
+        if not options:
+            options = column_values(workbook, key[0], key[1], key[2])
+        return options, None
+    if editor == "fk":
+        options = []
+        seen = set()
+        targets = []
+        for target_file, target_sheet, target_column in FOREIGN_KEYS.get(key, []):
+            targets.append({
+                "file": target_file,
+                "sheet": target_sheet,
+                "column": target_column,
+            })
+            for value in column_values(workbook, target_file, target_sheet, target_column):
+                if value not in seen:
+                    seen.add(value)
+                    options.append(value)
+        return options, targets
+    if editor == "ref-list":
+        return ref_list_values(workbook, key[0], key[1], key[2]), None
+    return [], None
+
+
+def enrich_column(workbook, sheet_model, column, enum_domains, catalog):
+    """返回 dict(column) + editor/options/(targets)/optionMeta。
+
+    ``catalog`` 只用于显示层元数据（``option_meta`` / ``enum_meta``），
+    本模块不 import display，避免循环依赖。
+    """
+    editor = editor_kind(
+        sheet_model.file, sheet_model.sheet, column["name"], column["type"]
+    )
+    options, targets = editor_options(
+        workbook, sheet_model, column, editor, enum_domains
+    )
+    enriched = dict(column)
+    enriched["editor"] = editor
+    enriched["options"] = options
+    if targets is not None:
+        enriched["targets"] = targets
+    if editor == "fk":
+        enriched["optionMeta"] = catalog.option_meta(
+            sheet_model.file, sheet_model.sheet, enriched
+        )
+    elif editor == "enum":
+        name = column["type"].split(":", 1)[1].strip()
+        enriched["optionMeta"] = catalog.enum_meta(name)
+    return enriched

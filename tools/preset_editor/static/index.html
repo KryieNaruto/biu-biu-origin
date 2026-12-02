@@ -11,6 +11,7 @@
     <h1 class="brand">BiuBiuOrigin 预设编辑器</h1>
     <nav id="tabs" class="tabs" aria-label="页签"></nav>
     <div class="actions">
+      <label class="advanced-toggle"><input type="checkbox" id="advanced-toggle"> 高级模式</label>
       <span id="dirty-count" class="dirty-count">未保存 0 处</span>
       <button id="save-btn" class="save-btn" type="button" disabled>保存</button>
     </div>
@@ -18,7 +19,7 @@
 
   <main class="layout">
     <aside class="sources">
-      <h2 class="panel-title">来源表</h2>
+      <h2 id="panel-title" class="panel-title">人物</h2>
       <ul id="source-list" class="source-list"></ul>
     </aside>
 

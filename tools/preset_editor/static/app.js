@@ -5,10 +5,16 @@
   // ── 状态 ───────────────────────────────────────────────
   var state = {
     categories: [],
+    entities: {},       // /api/model 的 entities：五族实体
+    sheets: {},         // /api/model 的 sheets：用于数字列号 → 列名
+    advanced: false,    // 高级模式：额外显示原始分类页签
     activeCategoryId: null,
+    activeFamilyId: null,
+    activeEntityId: null,
+    mode: 'entity',     // 'entity' | 'category'
     activeSource: null, // 当前来源：xlsx 有 columns/rows，场景有 json
     search: '',
-    dirty: new Map(),   // key -> {file, sheet, row, column, value}
+    dirty: new Map(),   // key -> {file, sheet, row, column(列名), value}
     sceneDirty: new Map(), // path -> value（地牢生成配置）
     tileDirty: new Map(),  // path -> value（地块/物件外观）
     metaByKey: new Map(),  // 单元格 key -> {label, description, details}，悬浮窗查询用
@@ -24,6 +30,8 @@
   // ── 初始化 ─────────────────────────────────────────────
   function boot() {
     els.tabs = $('tabs');
+    els.panelTitle = $('panel-title');
+    els.advancedToggle = $('advanced-toggle');
     els.dirtyCount = $('dirty-count');
     els.saveBtn = $('save-btn');
     els.sourceList = $('source-list');
@@ -42,13 +50,20 @@
     updateDirtyUi();
 
     loadModel().then(function () {
-      var first = state.categories[0];
-      if (!first) {
+      var family = state.entities.characters ? 'characters' : familyIds()[0];
+      if (family) {
+        renderTabs();
+        selectFamily(family);
+      } else if (state.categories.length) {
+        // 后端还没提供 entities：退回原始分类视图。
+        state.advanced = true;
+        if (els.advancedToggle) els.advancedToggle.checked = true;
+        renderTabs();
+        selectCategory(state.categories[0].id);
+      } else {
         setStatus('err', '模型里没有任何页签');
         return;
       }
-      renderTabs();
-      selectCategory(first.id);
       setStatus('ok', '已连接服务');
     }).catch(function () {
       // loadModel 已在状态区提示
@@ -64,6 +79,8 @@
           throw new Error((data && data.error) || '未知错误');
         }
         state.categories = data.categories || [];
+        state.entities = data.entities || {};
+        state.sheets = data.sheets || {};
         return data;
       })
       .catch(function (err) {
@@ -73,26 +90,128 @@
   }
 
   // ── 页签 ───────────────────────────────────────────────
+  var FAMILY_ORDER = ['characters', 'monsters', 'weapons', 'projectiles', 'skills'];
+
+  function familyIds() {
+    var ids = [];
+    FAMILY_ORDER.forEach(function (id) {
+      if (state.entities && state.entities[id]) ids.push(id);
+    });
+    Object.keys(state.entities || {}).forEach(function (id) {
+      if (FAMILY_ORDER.indexOf(id) === -1) ids.push(id);
+    });
+    return ids;
+  }
+
   function renderTabs() {
     els.tabs.textContent = '';
-    state.categories.forEach(function (cat) {
+    familyIds().forEach(function (fid) {
+      var fam = state.entities[fid];
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'tab';
-      btn.textContent = cat.title;
-      btn.dataset.categoryId = cat.id;
-      btn.addEventListener('click', function () { selectCategory(cat.id); });
+      btn.textContent = fam.title || fid;
+      btn.dataset.kind = 'entity';
+      btn.dataset.familyId = fid;
+      btn.addEventListener('click', function () { selectFamily(fid); });
       els.tabs.appendChild(btn);
     });
+    if (state.advanced) {
+      state.categories.forEach(function (cat) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tab';
+        btn.textContent = '原始 · ' + (cat.title || cat.id);
+        btn.dataset.kind = 'category';
+        btn.dataset.categoryId = cat.id;
+        btn.addEventListener('click', function () { selectCategory(cat.id); });
+        els.tabs.appendChild(btn);
+      });
+    }
     updateTabActive();
   }
 
   function updateTabActive() {
     var buttons = els.tabs.querySelectorAll('.tab');
     for (var i = 0; i < buttons.length; i++) {
-      var active = buttons[i].dataset.categoryId === state.activeCategoryId;
-      buttons[i].classList.toggle('active', active);
+      var btn = buttons[i];
+      var active;
+      if (btn.dataset.kind === 'category') {
+        active = state.mode === 'category' && btn.dataset.categoryId === state.activeCategoryId;
+      } else {
+        active = state.mode === 'entity' && btn.dataset.familyId === state.activeFamilyId;
+      }
+      btn.classList.toggle('active', active);
     }
+  }
+
+  function selectFamily(id) {
+    state.mode = 'entity';
+    state.activeFamilyId = id;
+    state.search = '';
+    els.search.value = '';
+    var fam = state.entities[id];
+    if (!fam) {
+      renderTabs();
+      clearEditor();
+      return;
+    }
+    var known = false;
+    (fam.list || []).forEach(function (entity) {
+      if (entity.id === state.activeEntityId) known = true;
+    });
+    if (!known) {
+      state.activeEntityId = (fam.list && fam.list[0])
+        ? fam.list[0].id
+        : (Object.keys(fam.forms || {})[0] || null);
+    }
+    renderTabs();
+    renderEntityList();
+    showEntity();
+  }
+
+  function selectEntity(id) {
+    state.activeEntityId = id;
+    renderEntityList();
+    showEntity();
+  }
+
+  function renderEntityList() {
+    var fam = state.entities[state.activeFamilyId];
+    els.sourceList.textContent = '';
+    els.panelTitle.textContent = fam ? (fam.title || state.activeFamilyId) : '';
+    if (!fam) return;
+    (fam.list || []).forEach(function (entity) {
+      var li = document.createElement('li');
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'source-item' + (entity.id === state.activeEntityId ? ' active' : '');
+      var label = document.createElement('span');
+      label.className = 'entity-label';
+      label.textContent = entity.label || entity.id;
+      var id = document.createElement('span');
+      id.className = 'entity-id';
+      id.textContent = entity.id;
+      btn.appendChild(label);
+      btn.appendChild(id);
+      btn.addEventListener('click', function () { selectEntity(entity.id); });
+      li.appendChild(btn);
+      els.sourceList.appendChild(li);
+    });
+  }
+
+  function onAdvancedToggle() {
+    state.advanced = els.advancedToggle.checked;
+    if (!state.advanced && state.mode === 'category') {
+      var fid = state.activeFamilyId && state.entities[state.activeFamilyId]
+        ? state.activeFamilyId
+        : (state.entities.characters ? 'characters' : familyIds()[0]);
+      if (fid) {
+        selectFamily(fid);
+        return;
+      }
+    }
+    renderTabs();
   }
 
   function findCategory(id) {
@@ -103,6 +222,7 @@
   }
 
   function selectCategory(id) {
+    state.mode = 'category';
     state.activeCategoryId = id;
     state.search = '';
     els.search.value = '';
@@ -123,6 +243,7 @@
   // ── 来源列表 ───────────────────────────────────────────
   function renderSources(cat) {
     els.sourceList.textContent = '';
+    els.panelTitle.textContent = '来源表';
     if (!cat) return;
     cat.sources.forEach(function (source) {
       var li = document.createElement('li');
@@ -406,6 +527,205 @@
     els.sceneHint.hidden = false;
     els.sourceTitle.textContent = '';
     els.rowCount.textContent = '';
+  }
+
+  // ── 实体表单（人物/怪物/武器/子弹/技能） ───────────────
+  function showEntity() {
+    var fam = state.entities[state.activeFamilyId];
+    var form = fam && fam.forms ? fam.forms[state.activeEntityId] : null;
+    beginFormPanel();
+    if (!form) {
+      appendFormError('该实体没有可编辑数据');
+      return;
+    }
+    els.sourceTitle.textContent =
+      (fam.title || state.activeFamilyId) + ' / ' + (form.label || state.activeEntityId || '');
+    (form.sections || []).forEach(function (section) {
+      var block = document.createElement('section');
+      block.className = 'scene-section';
+      block.appendChild(sectionTitle(section.title || ''));
+      var fields = section.fields || [];
+      if (!fields.length) {
+        var empty = document.createElement('div');
+        empty.className = 'section-empty';
+        empty.textContent = '（暂无字段）';
+        block.appendChild(empty);
+      } else {
+        var grid = document.createElement('div');
+        grid.className = 'scene-grid';
+        fields.forEach(function (field) {
+          grid.appendChild(buildEntityField(field, state.dirty));
+        });
+        block.appendChild(grid);
+      }
+      els.sceneForm.appendChild(block);
+    });
+  }
+
+  function buildEntityField(field, dirtyMap) {
+    var wrap = document.createElement('div');
+    wrap.className = 'scene-field';
+    wrap.dataset.entityKey = field.key;
+    if (dirtyMap.has(field.key)) wrap.classList.add('dirty');
+
+    var label = document.createElement('span');
+    label.className = 'scene-field-label';
+    label.textContent = field.label || field.key;
+    label.title = field.label || field.key;
+    wrap.appendChild(label);
+
+    if (field.sharedBy && field.sharedBy.length) {
+      var map = entityLabelMap();
+      var badge = document.createElement('span');
+      badge.className = 'shared-badge';
+      badge.textContent = '被 ' + field.sharedBy.length + ' 个实体引用';
+      badge.title = field.sharedBy.map(function (id) {
+        return map[id] || id;
+      }).join('\n');
+      wrap.appendChild(badge);
+    }
+
+    var value = dirtyMap.has(field.key) ? dirtyMap.get(field.key).value : field.value;
+
+    if (field.readonly || field.editor === 'readonly') {
+      var readonly = document.createElement('span');
+      readonly.className = 'scene-readonly';
+      readonly.textContent = valueToText(value);
+      readonly.title = valueToText(value);
+      wrap.appendChild(readonly);
+      return wrap;
+    }
+
+    var editor = field.editor || 'text';
+    if (editor === 'bool') {
+      var check = document.createElement('input');
+      check.type = 'checkbox';
+      check.className = 'scene-input';
+      check.checked = entityBool(value);
+      check.addEventListener('change', function () {
+        setEntityValue(field, check.checked, wrap);
+      });
+      wrap.appendChild(check);
+    } else if (editor === 'enum' || editor === 'fk') {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'scene-combo-btn';
+      btn.textContent = entityOptionLabel(field, value);
+      btn.title = entityOptionLabel(field, value);
+      btn.addEventListener('click', function (ev) {
+        // 下拉挂在按钮内部，只有点到按钮本身才重开。
+        if (ev.target !== btn) return;
+        var pseudo = {
+          editor: field.editor,
+          options: (field.options || []).map(function (o) { return o.value; }),
+          optionMeta: (function () {
+            var m = {};
+            (field.options || []).forEach(function (o) {
+              m[o.value] = { label: o.label, description: '', details: o.details || [] };
+            });
+            return m;
+          })()
+        };
+        var current = dirtyMap.has(field.key)
+          ? dirtyMap.get(field.key).value
+          : field.value;
+        openCombo(btn, pseudo, valueToText(current), function (picked) {
+          setEntityValue(field, picked, wrap);
+          showEntity();
+        }, function () {});
+      });
+      wrap.appendChild(btn);
+    } else {
+      var input = document.createElement('input');
+      input.className = 'scene-input';
+      if (editor === 'number') {
+        input.type = 'number';
+        input.step = 'any';
+      } else {
+        input.type = 'text';
+        if (editor === 'color') input.placeholder = '#RRGGBB';
+      }
+      input.value = valueToText(value);
+      var onInput = function () { setEntityValue(field, input.value, wrap); };
+      input.addEventListener('input', onInput);
+      input.addEventListener('change', onInput);
+      wrap.appendChild(input);
+    }
+    return wrap;
+  }
+
+  function entityOptionLabel(field, value) {
+    var text = valueToText(value);
+    if (text === '') return '（空）';
+    var options = field.options || [];
+    for (var i = 0; i < options.length; i++) {
+      if (valueToText(options[i].value) === text) {
+        return valueToText(options[i].label) || text;
+      }
+    }
+    return text;
+  }
+
+  function entityLabelMap() {
+    var map = {};
+    familyIds().forEach(function (fid) {
+      var fam = state.entities[fid];
+      if (!fam || !fam.list) return;
+      fam.list.forEach(function (entity) {
+        map[entity.id] = entity.label || entity.id;
+      });
+    });
+    return map;
+  }
+
+  function entityBool(value) {
+    if (typeof value === 'boolean') return value;
+    var t = String(value == null ? '' : value).trim().toLowerCase();
+    return t === 'true' || t === '1' || t === 'yes' || t === '是';
+  }
+
+  function entityValuesEqual(field, value) {
+    if (field.editor === 'bool') return entityBool(value) === entityBool(field.value);
+    if (field.editor === 'number') {
+      var okValue = value !== '' && value !== null && value !== undefined;
+      var okField = field.value !== '' && field.value !== null && field.value !== undefined;
+      if (okValue && okField) {
+        var a = Number(field.value);
+        var b = Number(value);
+        if (isFinite(a) && isFinite(b)) return a === b;
+      }
+    }
+    return valueToText(value) === valueToText(field.value);
+  }
+
+  function columnNameFor(field) {
+    var src = state.sheets[field.file + '/' + field.sheet];
+    if (!src) return null;
+    var col = (src.columns || []).filter(function (c) {
+      return c.index === field.column;
+    })[0];
+    return col ? col.name : null;
+  }
+
+  function setEntityValue(field, value, wrap) {
+    var name = columnNameFor(field);
+    if (!name) {
+      setStatus('err', '找不到列：' + field.file + '/' + field.sheet + '#' + field.column);
+      return;
+    }
+    if (entityValuesEqual(field, value)) {
+      state.dirty.delete(field.key);
+    } else {
+      state.dirty.set(field.key, {
+        file: field.file,
+        sheet: field.sheet,
+        row: field.row,
+        column: name,
+        value: value
+      });
+    }
+    wrap.classList.toggle('dirty', state.dirty.has(field.key));
+    updateDirtyUi();
   }
 
   // ── 表格 ───────────────────────────────────────────────
@@ -1106,6 +1426,9 @@
       state.sceneDirty.clear();
       state.tileDirty.clear();
       var snapshot = {
+        mode: state.mode,
+        familyId: state.activeFamilyId,
+        entityId: state.activeEntityId,
         categoryId: state.activeCategoryId,
         source: state.activeSource
           ? { file: state.activeSource.file, sheet: state.activeSource.sheet }
@@ -1144,6 +1467,23 @@
   }
 
   function restoreAfterRefresh(snapshot) {
+    if (snapshot.mode === 'entity' && state.entities[snapshot.familyId]) {
+      var fam = state.entities[snapshot.familyId];
+      state.mode = 'entity';
+      state.activeFamilyId = snapshot.familyId;
+      var entityId = snapshot.entityId;
+      if (!(entityId && fam.forms && fam.forms[entityId])) {
+        entityId = (fam.list && fam.list[0]) ? fam.list[0].id
+          : (Object.keys(fam.forms || {})[0] || null);
+      }
+      state.activeEntityId = entityId || null;
+      renderTabs();
+      renderEntityList();
+      showEntity();
+      return;
+    }
+
+    state.mode = 'category';
     var cat = findCategory(snapshot.categoryId) || state.categories[0];
     if (!cat) {
       state.activeSource = null;
@@ -1206,6 +1546,10 @@
 
   // ── 错误定位 ───────────────────────────────────────────
   function locateError(err) {
+    if (state.mode === 'entity') {
+      locateEntityError(err);
+      return;
+    }
     var cat = null;
     var source = null;
     for (var i = 0; i < state.categories.length && !source; i++) {
@@ -1219,7 +1563,10 @@
         }
       }
     }
-    if (!source) return;
+    if (!source) {
+      locateEntityError(err);
+      return;
+    }
 
     state.activeCategoryId = cat.id;
     state.search = '';
@@ -1236,10 +1583,53 @@
     window.setTimeout(function () { tr.classList.remove('error-row'); }, 2000);
   }
 
+  function locateEntityError(err) {
+    var hit = null;
+    familyIds().forEach(function (fid) {
+      if (hit) return;
+      var fam = state.entities[fid];
+      if (!fam || !fam.forms) return;
+      Object.keys(fam.forms).forEach(function (eid) {
+        if (hit) return;
+        var form = fam.forms[eid];
+        (form.sections || []).forEach(function (section) {
+          if (hit) return;
+          (section.fields || []).forEach(function (field) {
+            if (hit) return;
+            if (field.file === err.file && field.sheet === err.sheet &&
+                field.row === err.row) {
+              hit = { family: fid, entity: eid, field: field };
+            }
+          });
+        });
+      });
+    });
+    if (!hit) return;
+
+    selectFamily(hit.family);
+    selectEntity(hit.entity);
+
+    var nodes = els.sceneForm.querySelectorAll('[data-entity-key]');
+    var target = null;
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].dataset.entityKey === hit.field.key) {
+        target = nodes[i];
+        break;
+      }
+    }
+    if (!target) return;
+    target.scrollIntoView({ block: 'center' });
+    target.classList.add('error-field');
+    window.setTimeout(function () { target.classList.remove('error-field'); }, 2000);
+  }
+
   // ── 事件 ───────────────────────────────────────────────
   function bindEvents() {
     els.saveBtn.addEventListener('click', save);
     els.search.addEventListener('input', onSearch);
+    if (els.advancedToggle) {
+      els.advancedToggle.addEventListener('change', onAdvancedToggle);
+    }
 
     // 悬浮窗：表格单元格 + 下拉选项共用同一个 #hover-card。
     els.tableWrap.addEventListener('mouseover', onCellOver);

@@ -614,3 +614,60 @@ tr.error-row th {
 }
 
 .hover-table td { color: var(--text); }
+
+/* ── 实体视图（人物/怪物/武器/子弹/技能） ─────────────── */
+.advanced-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.entity-label { color: var(--text); }
+
+.entity-id {
+  margin-left: 8px;
+  font-size: .8em;
+  color: var(--muted);
+}
+
+.shared-badge {
+  flex: none;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  cursor: help;
+  white-space: nowrap;
+}
+
+.scene-combo-btn {
+  flex: none;
+  min-width: 120px;
+  max-width: 240px;
+  padding: 3px 6px;
+  background: #10131a;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-combo-btn:hover { border-color: var(--accent); }
+
+.section-empty {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 2px 4px;
+}
+
+.scene-field.error-field {
+  outline: 2px solid #e05a5a;
+  outline-offset: 1px;
+}

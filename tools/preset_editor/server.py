@@ -15,6 +15,7 @@ if str(_HERE) not in sys.path:
 
 import categories as categories_mod  # noqa: E402
 import display as display_mod  # noqa: E402
+import entity as entity_mod  # noqa: E402
 import model as model_mod  # noqa: E402
 import scene as scene_mod  # noqa: E402
 import schema_rules  # noqa: E402
@@ -93,95 +94,12 @@ def _sheet_payload(sheet_model):
     }
 
 
-def _column_values(workbook, file_key, sheet_name, column_name):
-    """目标列现有非空值，按出现顺序去重（用于外键/枚举回退候选）。"""
-    try:
-        sheet_model = workbook.sheet(file_key, sheet_name)
-    except (KeyError, ValueError):
-        return []
-    column = next((c for c in sheet_model.columns if c["name"] == column_name), None)
-    if column is None:
-        return []
-    values = []
-    seen = set()
-    for row in sheet_model.rows:
-        raw = row["values"][column["index"] - 1]
-        if raw is None:
-            continue
-        text = str(raw).strip()
-        if not text or text in seen:
-            continue
-        seen.add(text)
-        values.append(text)
-    return values
-
-
-def _ref_list_values(workbook, file_key, sheet_name, column_name):
-    """逗号分隔多值列 → 单个 token 去重（datalist 候选）。"""
-    values = []
-    seen = set()
-    for cell in _column_values(workbook, file_key, sheet_name, column_name):
-        for token in cell.split(","):
-            token = token.strip()
-            if token and token not in seen:
-                seen.add(token)
-                values.append(token)
-    return values
-
-
-def _editor_options(workbook, sheet_model, column, editor, enum_domains):
-    """按 editor 类型返回 (options, targets)。targets 仅外键列有。"""
-    key = (sheet_model.file, sheet_model.sheet, column["name"])
-    if editor == "enum":
-        name = column["type"].split(":", 1)[1].strip()
-        options = enum_domains.get(name, [])
-        if not options:
-            options = _column_values(workbook, key[0], key[1], key[2])
-        return options, None
-    if editor == "fk":
-        options = []
-        seen = set()
-        targets = []
-        for target_file, target_sheet, target_column in schema_rules.FOREIGN_KEYS.get(key, []):
-            targets.append({
-                "file": target_file,
-                "sheet": target_sheet,
-                "column": target_column,
-            })
-            for value in _column_values(workbook, target_file, target_sheet, target_column):
-                if value not in seen:
-                    seen.add(value)
-                    options.append(value)
-        return options, targets
-    if editor == "ref-list":
-        return _ref_list_values(workbook, key[0], key[1], key[2]), None
-    return [], None
-
-
 def _enrich_columns(workbook, sheet_model, enum_domains, catalog):
-    columns = []
-    for column in sheet_model.columns:
-        editor = schema_rules.editor_kind(
-            sheet_model.file, sheet_model.sheet, column["name"], column["type"]
-        )
-        options, targets = _editor_options(
-            workbook, sheet_model, column, editor, enum_domains
-        )
-        enriched = dict(column)
-        enriched["editor"] = editor
-        enriched["options"] = options
-        if targets is not None:
-            enriched["targets"] = targets
-        # 显示层：下拉候选 / 枚举值都带中文 label 与悬浮 details。
-        if editor == "fk":
-            enriched["optionMeta"] = catalog.option_meta(
-                sheet_model.file, sheet_model.sheet, enriched
-            )
-        elif editor == "enum":
-            name = column["type"].split(":", 1)[1].strip()
-            enriched["optionMeta"] = catalog.enum_meta(name)
-        columns.append(enriched)
-    return columns
+    """逐列走 ``schema_rules.enrich_column``（与 entity 视图共用唯一实现）。"""
+    return [
+        schema_rules.enrich_column(workbook, sheet_model, column, enum_domains, catalog)
+        for column in sheet_model.columns
+    ]
 
 
 def build_model_payload():
@@ -221,6 +139,7 @@ def build_model_payload():
         "categories": result_categories,
         "sheets": all_sheets,
         "enumDomains": enum_domains,
+        "entities": entity_mod.build_entities(workbook, catalog, enum_domains),
     }
 
 
@@ -354,7 +273,10 @@ def main(argv=None):
         code = scene_mod.tile_selftest()
         if code != 0:
             return code
-        return display_mod.selftest()
+        code = display_mod.selftest()
+        if code != 0:
+            return code
+        return entity_mod.entity_selftest()
 
     handler = functools.partial(EditorHandler, directory=str(STATIC_DIR))
     server = ThreadingHTTPServer((args.host, args.port), handler)
