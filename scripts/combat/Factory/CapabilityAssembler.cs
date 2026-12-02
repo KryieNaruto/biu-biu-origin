@@ -65,6 +65,9 @@ public struct SpawnInit
 	/// <summary>生死状态（仅 <see cref="Capability.Health"/>）。</summary>
 	public DeathState Death;
 
+	/// <summary>生成期数值缩放（仅 <see cref="Capability.Health"/>）：HP/伤害/移速倍率。</summary>
+	public StatScale Scale;
+
 	/// <summary>寿命（仅 <see cref="Capability.Lifetime"/>）。</summary>
 	public Lifespan Lifespan;
 
@@ -126,6 +129,8 @@ public struct SpawnInit
 			PaletteSlot = ObjectVisualSentinel.Unresolved,
 			Scale = 1f, // arch-ok: "原始尺寸"的中性填充值（真实缩放来自外观包）
 		};
+		// 数值缩放默认中性：调用方不填 = 行为与"没有这套倍率"完全一致。
+		init.Scale = StatScaleValues.One;
 		return init;
 	}
 }
@@ -395,6 +400,14 @@ public sealed class CapabilityAssembler
 		}
 		if (capabilities.Has(Capability.Health))
 		{
+			// 兜底：三个字段全 ≤ 0 = 调用方没填（default(SpawnInit)），用中性倍率，
+			// 否则实体会拿到 0 倍率而"站着不动、打 0 伤害"（红线 15：0 不能兼作未配置）。
+			StatScale scale = init.Scale;
+			if (scale.HpMul <= 0f && scale.DamageMul <= 0f && scale.SpeedMul <= 0f)
+			{
+				scale = StatScaleValues.One;
+			}
+			commands.Set(entity, scale);
 			commands.Set(entity, init.Health);
 			commands.Set(entity, init.Death);
 		}

@@ -126,6 +126,11 @@ public sealed class MoveAimSystem : SystemBase, ISpanAction<MoveIntent, Velocity
 
 			// ── 1) 意图 → 目标速度（数值来自注入的读取器，不在代码里写移速） ──
 			float speed = _moveStats.MoveSpeed(owner, _tuning.FallbackMoveSpeed);
+			// 生成期移速倍率（群潮强度）：缺组件视为 1，不改变现有实体。
+			if (World.TryGet<StatScale>(owner, out StatScale statScale))
+			{
+				speed *= statScale.SpeedMul;
+			}
 			if (speed <= 0f && _tuning.FallbackMoveSpeed <= 0f)
 			{
 				MissingSpeedCount++;

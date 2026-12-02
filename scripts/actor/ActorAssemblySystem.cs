@@ -450,7 +450,14 @@ public sealed class ActorAssemblySystem : SystemBase
 		init.Appearance = appearance;
 		init.Tag = tag;
 
-		init.Health = new Health { Current = hpMax, Max = hpMax };
+		// 群潮强度倍率：非群潮恒 1.0（行为与之前完全一致）。曲线数值不在这里，
+		// 调用方（HordeSpawnSystem）按数据求出 power 后经 ActorSpawnRequest 传进来。
+		float power = request.IsHorde && request.HordePower > 0f ? request.HordePower : 1f;
+
+		// 数值缩放：HP 在装配期直接乘进 Health；伤害/移速留给读取方逐次乘。
+		init.Scale = new StatScale { HpMul = power, DamageMul = power, SpeedMul = 1f };
+		float scaledHp = hpMax * power;
+		init.Health = new Health { Current = scaledHp, Max = scaledHp };
 		init.Death = DeathResolution.Alive(Entity.None);
 
 		init.Hurtbox = new Hurtbox { Radius = def.HitRadius, Height = def.HitHeight };

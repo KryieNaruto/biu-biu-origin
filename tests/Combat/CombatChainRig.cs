@@ -125,14 +125,17 @@ public class CombatChainRig : IDisposable
 		Vector3 at,
 		TeamId? teamOverride = null,
 		WeaponStats? weaponOverride = null,
-		StatPackageIds? packageOverride = null)
+		StatPackageIds? packageOverride = null,
+		bool isHorde = false,
+		float hordePower = 1f)
 	{
 		int slot = Content.Definitions.SlotOf(definitionId);
 		Assert.IsGreaterThanOrEqualTo(0, slot, $"内容集里必须存在角色定义 '{definitionId}'");
 
 		int pendingBefore = Queue.Pending;
 		int skippedBefore = Assembly.Skipped;
-		Queue.Enqueue(new ActorSpawnRequest(slot, at, teamOverride, weaponOverride: weaponOverride));
+		Queue.Enqueue(new ActorSpawnRequest(
+			slot, at, teamOverride, weaponOverride: weaponOverride, isHorde: isHorde, hordePower: hordePower));
 		Assert.AreEqual(pendingBefore + 1, Queue.Pending, "出生请求必须入队");
 
 		Assembly.Tick(0f);

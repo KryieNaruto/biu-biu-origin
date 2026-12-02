@@ -178,6 +178,11 @@ public sealed class FireProjectileSkill : ISkill
 		}
 		float range = ValueResolver.Resolve(contract.Range, in valueContext);
 		float damage = ValueResolver.Resolve(contract.Damage, in valueContext);
+		// 生成期伤害倍率（群潮强度）：缺组件视为 1，不改变现有实体。
+		if (world.TryGet<StatScale>(ctx.CasterEntity, out StatScale casterScale))
+		{
+			damage *= casterScale.DamageMul;
+		}
 		float knockback = ValueResolver.Resolve(contract.Knockback, in valueContext);
 
 		// 穿透次数来自**武器契约那一行**（combat.xlsx/Weapons.Pierce）。
