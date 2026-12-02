@@ -224,6 +224,18 @@ public partial class TrainingRoomScene : Node3D
 	/// <summary>--anim-probe：本帧读到的玩家引擎片段名（诊断打印用）。</summary>
 	private string? _animProbeLastClip;
 
+	/// <summary>--monster-anim-probe：等四只怪出生后，断言每个怪物条目解析到片段且真的播了 Attack 片段。</summary>
+	private bool _monsterAnimProbeRequested;
+	private int _monsterAnimProbeFrames;
+	private bool _monsterAnimProbeAttackSeen;
+	private bool _monsterAnimProbeMoveSeen;
+	private int _monsterAnimProbeMappedOkMax;
+	private readonly System.Collections.Generic.List<Entity> _monsterAnimProbeMonsters = new();
+	private const int MonsterAnimProbeExpectedMonsters = 4;   // arch-ok: 结构计数（灰盒四怪）
+	private const int MonsterAnimProbeWarmupFrames = 45;      // arch-ok: 探针时序
+	private const int MonsterAnimProbeSampleFrames = 180;     // arch-ok: 探针时序
+	private const int MonsterAnimProbeMaxWaitFrames = 120;    // arch-ok: 探针时序
+
 	/// <summary>--ghost-probe：验证「死弹回收 + 首帧位置正确」（弹道残影回归探针）。</summary>
 	private bool _ghostProbeRequested;
 	private int _ghostProbeFrames;
@@ -379,6 +391,7 @@ public partial class TrainingRoomScene : Node3D
 		_hitFlashProbeRequested = HasCommandLineFlag("--hit-flash-probe");
 		_feedbackProbeRequested = HasCommandLineFlag("--feedback-probe");
 		_animProbeRequested = HasCommandLineFlag("--anim-probe");
+		_monsterAnimProbeRequested = HasCommandLineFlag("--monster-anim-probe");
 		_ghostProbeRequested = HasCommandLineFlag("--ghost-probe");
 		_smoothProbeRequested = HasCommandLineFlag("--smooth-probe");
 		_skillProbeRequested = HasCommandLineFlag("--skill-probe");
@@ -974,6 +987,10 @@ public partial class TrainingRoomScene : Node3D
 	/// <see cref="CharacterSession.FlashingViewCount"/>；同时要求 Feedback 记到真实命中/伤害。
 	/// <para>只读世界 + 伪造输入，不改任何玩法状态；跑完 Quit 并以 ok 决定退出码。</para>
 	/// <para>
+	/// 目标 AI 会被临时置为 <see cref="ControlScheme.Script"/> 并清零速度、把击退抗性临时置 0——这是击退测量的探针夹具，
+	/// 只发生在探针运行的一次性场景里。
+	/// </para>
+	/// <para>
 	/// <b>方向断言</b>：除累计位移 drift 外，还要求位移方向「远离玩家」（<c>dot(delta, fromPlayer) &gt; 0</c>）——
 	/// 专门防「击退方向翻成拉向玩家」（单帧子弹越过目标中心的历史缺陷）。只在 drift 区间内还不够：
 	/// 被反向拉近同样会产生非零位移。
@@ -1013,10 +1030,48 @@ public partial class TrainingRoomScene : Node3D
 			// 真实 ActorIntent 朝向由 CursorAimInputSource 用鼠标世界点覆盖内层源；headless 没有鼠标，
 			// 必须同时钉住外层瞄准源，否则子弹会朝默认方向飞空。
 			_character.ForceAimDirection(direction);
+
+			// 探针夹具：把目标 AI 停住。灰盒里目标是会追人的怪物，AI 位移会盖过击退位移，
+			// 让 drift/away 断言失去意义；这里只改探针目标，不动任何玩法代码路径。
+			if (_world.TryGet(target, out ActorIdentity probeIdentity))
+			{
+				probeIdentity.Control = ControlScheme.Script;
+				_world.Set(target, probeIdentity);
+			}
+			if (_world.TryGet(target, out Velocity probeVelocity))
+			{
+				probeVelocity.Linear = System.Numerics.Vector3.Zero;
+				_world.Set(target, probeVelocity);
+			}
+
+			// 探针夹具：把目标的击退抗性临时置 0、无敌帧归零（保留闪白时长）——不同怪物有抗性与无敌帧，
+			// 会把 drift/hits 压到阈值以下；探针测的是闪白与击退方向，不是抗性。只发生在探针运行的一次性场景里。
+			if (_world.TryGet(target, out IncomingDamage probeIncoming))
+			{
+				probeIncoming.KnockbackResistance = 0f;
+				probeIncoming.InvulnerableRemaining = 0f;
+				probeIncoming.InvulnerableDuration = 0f;
+				_world.Set(target, probeIncoming);
+			}
+
 			_hitFlashProbeTarget = target;
 			_hitFlashProbeStartPosition = targetTransform.Position;
 			GD.Print("[HitFlashProbe] target=", target.Index,
 				" distance=", aim.Length().ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+		}
+
+		// 每帧重瞄：目标被击退后会离开首帧固定弹道，不更新瞄准就会漏掉后续子弹（hits 卡在阈值下）。
+		if (!_hitFlashProbeTarget.IsNone
+			&& _world.TryGet(player, out Transform3 playerNow)
+			&& _world.TryGet(_hitFlashProbeTarget, out Transform3 targetNow))
+		{
+			System.Numerics.Vector3 aimNow = targetNow.Position - playerNow.Position;
+			if (aimNow.LengthSquared() > 1e-6f)
+			{
+				aimNow = System.Numerics.Vector3.Normalize(aimNow);
+				_character.InputIntentSource.ForceAimAndPrimary(new Vector3(aimNow.X, aimNow.Y, aimNow.Z));
+				_character.ForceAimDirection(aimNow);
+			}
 		}
 
 		int flashing = _character.FlashingViewCount;
@@ -1519,6 +1574,99 @@ public partial class TrainingRoomScene : Node3D
 				" player=", _animProbePlayerState.ToString(),
 				" ok=", ok);
 			_animProbeRequested = false;
+			GetTree().Quit(ok ? 0 : 1);
+		}
+	}
+
+	/// <summary>
+	/// 怪物动画探针：等四只怪物全部出生后，逐帧检查每个怪物条目都已解析出片段、
+	/// 且至少有一只怪物真的播到了 Attack 映射片段（证明「预设 → 状态机 → 引擎片段」在怪物侧接通）。
+	/// </summary>
+	private void TickMonsterAnimProbe()
+	{
+		if (_character is null || _world is null)
+		{
+			_monsterAnimProbeRequested = false;
+			return;
+		}
+
+		int f = _monsterAnimProbeFrames++;
+		_monsterAnimProbeMonsters.Clear();
+		Query enemies = _world.Query<Team, ActorIdentity>();
+		enemies.ForEach<Team, ActorIdentity>((Span<Team> teams, Span<ActorIdentity> identities) =>
+		{
+			for (int i = 0; i < teams.Length; i++)
+			{
+				if (teams[i].Value == TeamId.Enemy)
+				{
+					_monsterAnimProbeMonsters.Add(identities[i].Owner);
+				}
+			}
+		});
+
+		int monsters = _monsterAnimProbeMonsters.Count;
+		if (f < MonsterAnimProbeWarmupFrames || monsters < MonsterAnimProbeExpectedMonsters)
+		{
+			if (f > MonsterAnimProbeWarmupFrames + MonsterAnimProbeMaxWaitFrames)
+			{
+				GD.Print("[MonsterAnimProbe] monsters=", monsters, " ok=False reason=wait-timeout");
+				_monsterAnimProbeRequested = false;
+				GetTree().Quit(1);
+			}
+			return;
+		}
+
+		ActorAnimationDirector? animation = _character.Animation;
+		if (animation is null)
+		{
+			GD.Print("[MonsterAnimProbe] monsters=", monsters, " ok=False reason=no-animation-director");
+			_monsterAnimProbeRequested = false;
+			GetTree().Quit(1);
+			return;
+		}
+
+		int mappedOk = 0;
+		for (int i = 0; i < _monsterAnimProbeMonsters.Count; i++)
+		{
+			Entity monster = _monsterAnimProbeMonsters[i];
+			int mapped = animation.ResolvedStateCount(monster);
+			int clips = animation.ClipCountOf(monster);
+			if (mapped >= 4 && clips > 0)
+			{
+				mappedOk++;
+			}
+			string? current = animation.CurrentClipOf(monster);
+			string? attack = animation.ResolvedClipOf(monster, ActorAnimState.Attack);
+			if (current is not null && attack is not null && current == attack)
+			{
+				_monsterAnimProbeAttackSeen = true;
+			}
+			ActorAnimState state = animation.StateOf(monster);
+			if (state == ActorAnimState.Walk || state == ActorAnimState.Run)
+			{
+				_monsterAnimProbeMoveSeen = true;
+			}
+		}
+		if (mappedOk > _monsterAnimProbeMappedOkMax)
+		{
+			_monsterAnimProbeMappedOkMax = mappedOk;
+		}
+
+		if (f >= MonsterAnimProbeWarmupFrames + MonsterAnimProbeSampleFrames)
+		{
+			bool ok = monsters >= MonsterAnimProbeExpectedMonsters
+				&& _monsterAnimProbeMappedOkMax >= MonsterAnimProbeExpectedMonsters
+				&& animation.ClipPlayCount > 0
+				&& _monsterAnimProbeAttackSeen
+				&& _monsterAnimProbeMoveSeen;
+			GD.Print("[MonsterAnimProbe] monsters=", monsters,
+				" models=", _character.ModelViewCount,
+				" mappedOk=", _monsterAnimProbeMappedOkMax,
+				" played=", animation.ClipPlayCount,
+				" attackClipSeen=", _monsterAnimProbeAttackSeen,
+				" moveClipSeen=", _monsterAnimProbeMoveSeen,
+				" ok=", ok);
+			_monsterAnimProbeRequested = false;
 			GetTree().Quit(ok ? 0 : 1);
 		}
 	}
@@ -2453,7 +2601,7 @@ public partial class TrainingRoomScene : Node3D
 			// ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
 			// 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
 			float tickDelta = _smoothProbeRequested ? 1f / 144f
-				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested || _damageNumberProbeRequested || _damageNumberShotRequested ? 1f / 60f
+				: _ghostProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested || _monsterAnimProbeRequested || _damageNumberProbeRequested || _damageNumberShotRequested ? 1f / 60f
 				: (float)delta;
 			_character.Tick(tickDelta);
 			// 飘字与会话共用同一个步长：headless 下渲染 delta 不可信，探针才能按固定时间轴断言。
@@ -2509,6 +2657,11 @@ public partial class TrainingRoomScene : Node3D
 		if (_animProbeRequested && _character is not null && !_character.Player.IsNone)
 		{
 			TickAnimProbe();
+		}
+
+		if (_monsterAnimProbeRequested && _character is not null && !_character.Player.IsNone)
+		{
+			TickMonsterAnimProbe();
 		}
 
 		if (_ghostProbeRequested && _character is not null && !_character.Player.IsNone)
