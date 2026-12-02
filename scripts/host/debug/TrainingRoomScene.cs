@@ -12,6 +12,7 @@ using Game.Data;
 using Game.Data.Content;
 using Game.Host;
 using Game.Host.Presentation;
+using Game.Host.Ui;
 using Game.UI;
 
 namespace Game.Host.Debug;
@@ -500,8 +501,12 @@ public partial class TrainingRoomScene : Node3D
 			combatContent: combatContent.Set,
 			appEvents: _events);
 
+		// 装备界面（T177）：Tab 开关；面板自己接管 runstate 并继承出生装备。
+		CharacterSession character = _character;
+		EquipmentPanel.Attach(this, character);
+
 		// 记下启动时的相机设置：debug 调参键「0」要能一键回到这里。
-		if (_character.CameraSettings is CameraRigSettings initialCamera)
+		if (character.CameraSettings is CameraRigSettings initialCamera)
 		{
 			_initialCameraSettings = initialCamera;
 		}
