@@ -25,12 +25,12 @@
 4. 只追加/修改自己任务的行与小节，不整理别人的（减少合并冲突）。
 5. 表格里只写短字段；验收标准 / 来源 / 备注一律写在「任务详情」小节里。
 
-## 进行中（0）
+## 进行中
 
 | ID | 标题 | 依赖 | 会话 |
 |---|---|---|---|
 
-## 待人验（9）
+## 待人验
 
 | ID | 标题 | 依赖 | 会话 |
 |---|---|---|---|
@@ -41,9 +41,8 @@
 | T90 | 灰盒改造文档 + 人验 + 发布 | T89 | greybox-dummy-t81 / Claude |
 | T96 | 文档 + 发布：假人受击与暴击图标 | T94,T95 | dummy-dps-crit-t94 / Claude |
 | T117 | 文档 + 启动脚本 + 发布 | T112–T116 | preset-editor-docs-t117 / Claude |
-| T145 | 运行期：词条折叠 + DamageMul 接线 | T144 | preset-affix-fold-t145 / Claude |
 
-## 待开工（16）
+## 待开工
 
 | ID | 标题 | 依赖 | 会话 |
 |---|---|---|---|
@@ -58,10 +57,8 @@
 | T134 | 技能独立表 Skills + 技能页 | T129,T153 | — |
 | T135 | 新增实体（模板克隆） | T132,T134 | — |
 | T136 | 文档 + 发布 + 人验：实体视图与词条 | T129–T135 | — |
-| T147 | 砍规则值：ValueRef → 普通 float | T145 | — |
 | T148 | 砍能力位/熔炉：Objects → 类型化表 | T147 | — |
 | T149 | 文档 + 发布 + 人验：分层内容模型 | T146,T148,T150 | — |
-| T150 | 装备门控 + 初代勇者数据 | T145 | — |
 | T151 | 收缩 `ObjectDefId` 语义不一致（weapon/projectile=槽位，effect=哈希） | T141 | — |
 
 ## 任务详情
@@ -107,12 +104,6 @@
 - **来源**：规则3/7
 - **验收**：① `ARCHITECTURE.md` 就地新增编辑器章节 + 变更日志一行、刷新时间戳；`tools/preset_editor/README.md` 含 WSL/Windows 启动命令；② `./tools/publish_and_build.sh` 末行 `[publish] ok commit=… windows=… build=ok`，且脚本把最新 `data/generated/*.json` 同步到 Windows 检出（否则编辑器改表后游戏仍读旧生成物）；③ 人验：五个页签各改一项参数并保存，均提示校验通过且 Excel 对应单元格变化
 - **备注**：自动项：`--selftest` 五项全绿；build 0/0、test 778/778、守卫 errors=0；bash -n 通过；发布证据待人验前填入
-
-### T145 · 运行期：词条折叠 + DamageMul 接线
-- **依赖**：T144 · **会话**：preset-affix-fold-t145 / Claude
-- **来源**：用户「遗物/升级都是简单粗暴 BUFF」
-- **验收**：① 新增 `AffixStack` / `AffixStatView`，`StatSnapshotTable.Bind` 支持叠加词条；② 出生时把人物 `Affixes` + 装备 `Affixes` 折进数值，`DamageMul` 1.0→1.2；③ 运行期 `GrantAffixes` 追加 `affix_belief_ii` 后 = 1.7；④ `FireProjectileSkill` / `MeleeArcSystem` 显式乘 `stats.Get(StatId.DamageMul)`（Base 默认 1.0）；⑤ 单测 + build/test/守卫绿
-- **备注**：纯运行期，不动 characters.xlsx；装备门控与 first_hero 数据拆到 T150
 
 ### T42 · 战斗框架 7/7：整链探针 + 架构文档收口
 - **依赖**：T37–T41
@@ -167,12 +158,6 @@
 - **来源**：规则3/7
 - **验收**：① `ARCHITECTURE.md` 就地新增「固定项 + 词条」章节，新增 `docs/architecture/AFFIX.md`，变更日志一行；② `./tools/publish_and_build.sh` 末行 `[publish] ok commit=… windows=… build=ok`；③ 人验：点开勇者改数值保存生效；新增一颗子弹并挂「消失→史莱姆」词条，游戏内可观察
 
-### T147 · 砍规则值：ValueRef → 普通 float
-- **依赖**：T145
-- **来源**：用户裁定「全砍」；CONTENT_LAYERS §7
-- **验收**：① 全仓（scripts/ + tools/）对 `ValueRef/ValueSet/ValueSource/ValueResolver/ValueRefParser` 运行期命中 = 0；② `combat.xlsx` 的 Weapons/Projectiles 全部数值列只接受数字，校验器拒绝非数字；③ 生成物与绑定器按 `float` 读取；④ 单测/探针全绿；build/test/守卫绿
-- **备注**：改动面已量：29 处非字面量（wstat 19 / rand 9 / flags 1），集中在 8 个字段；生产 `TryWeaponStat` 恒 false、`Flags` 恒 0，故 wstat→括号默认值、flags→0、rand→a 行为等价。14 个测试文件 + 3 个假世界；orb_501 现状 0 伤害，保持并登记
-
 ### T148 · 砍能力位/熔炉：Objects → 类型化表
 - **依赖**：T147
 - **来源**：用户裁定「全砍」；CONTENT_LAYERS §7
@@ -183,12 +168,6 @@
 - **依赖**：T146,T148,T150
 - **来源**：规则 3/7
 - **验收**：① `ARCHITECTURE.md` 就地更新分层模型章节 + 变更日志 + 时间戳；② `./tools/publish_and_build.sh` 末行 `[publish] ok commit=… windows=… build=ok`；③ 人验：编辑器词条页把「信念」从 20% 改成 50%，游戏内伤害随之变化；不带装备时不能开火，装上 AK47 可以
-
-### T150 · 装备门控 + 初代勇者数据
-- **依赖**：T145
-- **来源**：用户「人物需要装备才能攻击」
-- **验收**：① `characters.xlsx/VariantAssembly` 幂等迁移新增 `Affixes` / `StartingEquipment` 两列（不改既有行的既有列）；② 新增 `first_hero`（初代勇者，Kind=Player，克隆 test_hero 的数值/技能/外观，`Affixes=affix_belief`，`StartingEquipment=equip_ak47`）；③ 未装备时主攻击产出子弹数 = 0，装备后 > 0 且武器来自 `rifle_202`；④ 删除 `VariantAssembly.Weapon` 与 `SkillLoads.WeaponId` 两条并行入口；⑤ 测试 + build/test/守卫绿
-- **备注**：数据迁移必须幂等；若生成器会覆盖编辑器改动，用独立迁移脚本而非重跑 gen_characters
 
 ### T151 · 收缩 `ObjectDefId` 语义不一致（weapon/projectile=槽位，effect=哈希）
 - **依赖**：T141 · **会话**：—
