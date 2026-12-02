@@ -64,6 +64,23 @@ public sealed class AnimationClipMapTests
 		Assert.AreEqual("Run", resolved);
 	}
 
+	/// <summary>多段骨骼前缀 + 尾部截断：片段名在中间，按 '|' 分段全等解析。</summary>
+	[TestMethod]
+	public void Resolve_SegmentMatch_HandlesMultiPrefixedTruncatedNames()
+	{
+		AnimationClipMap map = AnimationClipMap.Parse("attack=Punch,hurt=HitReact,dead=Death");
+		string[] clips =
+		{
+			"CharacterArmature|CharacterArmature|CharacterArmature|Death|CharacterArmature|Dea",
+			"CharacterArmature|CharacterArmature|CharacterArmature|HitReact|CharacterArmature|",
+			"CharacterArmature|CharacterArmature|CharacterArmature|Punch|CharacterArmature|Pun",
+		};
+
+		Assert.AreEqual(clips[2], map.Resolve(ActorAnimState.Attack, clips));
+		Assert.AreEqual(clips[1], map.Resolve(ActorAnimState.Hurt, clips));
+		Assert.AreEqual(clips[0], map.Resolve(ActorAnimState.Dead, clips));
+	}
+
 	/// <summary>空映射用默认名：Attack → attack，且能解析到 "...|attack"。</summary>
 	[TestMethod]
 	public void Resolve_EmptyMap_UsesDefaultName()

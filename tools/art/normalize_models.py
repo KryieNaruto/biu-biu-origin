@@ -9,6 +9,7 @@
 - `素材/` 是只读的源素材，本脚本绝不写回。
 - `assets/models/` 是构建产物（`assets/` 已被 .gitignore 忽略），可随时用本脚本重建。
 - 归一化不修改源文件的网格数据，只通过一个 `NormalizedRoot` 空节点统一施加缩放与抬升。
+- 「干净」= 去掉辅助网格；actor 还会删除源模型自带的 `Weapon_*` 烘焙武器网格，避免与运行期武器模型重叠。
 
 运行方式（Windows 的 Blender 5.2，从 WSL 通过 /mnt 调用）：
 
@@ -46,6 +47,10 @@ MANIFEST = [
     {"key": "hero_humanoid", "source": "卡通人物带全套动画/金发白男.glb", "kind": "actor", "target": 1.8},
     {"key": "goblin_humanoid", "source": "卡通人物带全套动画/商人无动画.glb", "kind": "actor", "target": 1.2},
     {"key": "ogre_turret", "source": "炮台/Gun Cannon Turret.glb", "kind": "actor", "target": 2.6},
+    {"key": "monster_skeleton", "source": "海盗场景带动画/Skeleton.glb", "kind": "actor", "target": 1.2},
+    {"key": "monster_captain", "source": "海盗场景带动画/Pirate Captain.glb", "kind": "actor", "target": 2.4},
+    {"key": "monster_sharky", "source": "海盗场景带动画/Sharky.glb", "kind": "actor", "target": 1.0},
+    {"key": "monster_mako", "source": "海盗场景带动画/Mako.glb", "kind": "actor", "target": 1.2},
     {"key": "slime_skull", "source": "RPG武器/Skull.glb", "kind": "actor", "target": 0.7},
     {"key": "slime_bomb", "source": "马里奥风格平台/Bomb.glb", "kind": "actor", "target": 0.8},
     {"key": "weapon_pistol", "source": "枪械/Pistol.glb", "kind": "weapon", "target": 0.28},
@@ -108,6 +113,22 @@ def remove_helper_meshes():
         if obj in custom_shapes or obj.name.startswith("Icosphere"):
             doomed.append(obj)
 
+    for obj in doomed:
+        bpy.data.objects.remove(obj, do_unlink=True)
+    return len(doomed)
+
+
+def remove_baked_weapons():
+    """删除人物源模型里自带的烘焙武器网格（名字前缀 `Weapon_`）。
+
+    海盗包的每个可动角色都烘了一把武器；运行期武器由外观包单独挂到手上，
+    留着会与真实武器模型重叠，也会把 actor 的归一化身高口径量到武器上。
+    只对 `kind == "actor"` 调用；`weapon` 类模型本身就是要保留的那把武器。
+    """
+    doomed = []
+    for obj in list(bpy.context.scene.objects):
+        if obj.type == "MESH" and obj.name.startswith("Weapon_"):
+            doomed.append(obj)
     for obj in doomed:
         bpy.data.objects.remove(obj, do_unlink=True)
     return len(doomed)
@@ -180,6 +201,8 @@ def process_model(item, assets_root, out_dir):
     reset_scene()
     import_glb(source_path)
     remove_helper_meshes()
+    if kind == "actor":
+        remove_baked_weapons()
 
     lo, hi = world_bounds()
     native_size = hi - lo

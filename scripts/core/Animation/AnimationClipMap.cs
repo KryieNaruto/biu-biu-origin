@@ -134,6 +134,7 @@ public sealed class AnimationClipMap
 	/// glTF 导出的片段名会带骨骼前缀（例如
 	/// <c>CharacterArmature|CharacterArmature|CharacterArmature|Idle</c>），
 	/// 数据里只写尾巴 <c>Idle</c>，靠后缀匹配接上。
+	/// 第三档按 <c>|</c> 分段全等，兼容片段名在中间且尾部被截断的导出器。
 	/// </para>
 	/// <para>找不到返回 <c>null</c>，由调用方静默降级（例如保持上一段动画 / 停在绑定姿态）。</para>
 	/// </summary>
@@ -163,6 +164,26 @@ public sealed class AnimationClipMap
 			if (clip != null && clip.EndsWith(suffix, StringComparison.Ordinal))
 			{
 				return clip;
+			}
+		}
+
+		// 第三档：按 '|' 分段全等。部分导出器的片段名是
+		// CharacterArmature|CharacterArmature|CharacterArmature|Death|CharacterArmature|Dea
+		// —— 片段名在中间、尾部被截断，既不是全等也不以 |Death 结尾。
+		for (int i = 0; i < availableClips.Count; i++)
+		{
+			string? clip = availableClips[i];
+			if (clip is null)
+			{
+				continue;
+			}
+			string[] segments = clip.Split('|');
+			for (int s = 0; s < segments.Length; s++)
+			{
+				if (string.Equals(segments[s], wanted, StringComparison.Ordinal))
+				{
+					return clip;
+				}
 			}
 		}
 

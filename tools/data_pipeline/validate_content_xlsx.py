@@ -1092,6 +1092,15 @@ def _glb_animation_names(path: Path) -> "list[str] | None":
         return None
 
 
+def _clip_matches(animation_name: str, clip: str) -> bool:
+    """片段名匹配：全等 / 以 |clip 结尾 / 按 '|' 分段全等。
+
+    第三种兼容「片段名在中间、尾部被截断」的导出器，例如
+    CharacterArmature|CharacterArmature|CharacterArmature|Death|CharacterArmature|Dea。
+    """
+    return animation_name == clip or animation_name.endswith("|" + clip) or clip in animation_name.split("|")
+
+
 def _resolve_asset_path(model_path: str) -> "Path | None":
     """把表里的模型路径解析成磁盘上的真实路径；解析不了返回 None。
 
@@ -1121,7 +1130,7 @@ def validate_visual_packs(report: Report, vt: "Table | None") -> "set[str]":
 
     **AnimClips 语义**：`state=clip` 逗号分隔，状态键只认 idle/walk/run/attack/hurt/dead；
     空 = 按状态同名匹配。片段名允许只写骨骼前缀之后的尾巴（如 `Idle`、`Idle_Atta`），
-    存在性按「全等 或 以 `|clip` 结尾」判定；能读到 glb 时据此报告缺失片段，
+    存在性按「全等 / 以 `|clip` 结尾 / 按 `|` 分段全等」判定；能读到 glb 时据此报告缺失片段，
     读不到则只提醒「无法确认」。
 
     返回 `(所有包 id, 其中没有模型的包 id)`——后者给 `check_object_visuals` 用。
@@ -1248,9 +1257,9 @@ def validate_visual_packs(report: Report, vt: "Table | None") -> "set[str]":
                         f"无法读取模型「{model_path}」的动画清单，无法确认片段是否存在")
                 else:
                     missing = [f"{state}={clip}" for state, clip in mapping.items()
-                               if not any(n == clip or n.endswith("|" + clip) for n in names)]
+                               if not any(_clip_matches(n, clip) for n in names)]
                     if missing:
-                        available = sorted({n.rsplit("|", 1)[-1] for n in names})
+                        available = sorted({seg for n in names for seg in n.split("|") if seg})
                         report.err(
                             f"{vt.file}/{vt.name} 第{row}行{get_column_letter(vt.col('AnimClips'))}列"
                             f"（{key}.AnimClips）",

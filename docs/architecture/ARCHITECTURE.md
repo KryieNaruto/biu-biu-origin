@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v109  最后更新: 2026-12-02（**§26.14 3D 命中几何（T103–T105）**：用户指出「视觉受击面积应是人物宽高，但子弹贴地，只有胶囊底面可命中」，并选定「真 3D」方案、要求顺带修高速子弹漏判。① 新增零 Godot 纯几何 `HitGeometry`：胶囊轴 = 脚底 + `(0,R,0)` → 脚底 + `(0,H−R,0)`，球-胶囊 / 扫掠球-胶囊 / 线段最近点；`HitDetectionSystem` 改为「子弹本帧位移线段 × 竖直胶囊」，修掉判定盒整体下移半个身高、头顶不可命中；② `ProjectileMotion` 新增 `PreviousPosition`（推进系统积分前写入），扫掠判定覆盖一帧跨过目标的穿隧；③ 子弹出生点抬到射手躯干 `脚底 + Hurtbox.Height/2`，竖直维度真正参与命中；④ `MeleeArcSystem` 高度门改为区间重叠；命中记录写接触点，为后续爆头保留高度。build 0/0、test 766/766（新增 9 例）、守卫 errors=0；灰盒 `--hit-flash-probe` `hits=8 drift=0.416 away=True ok=True`）
+> 状态: v110  最后更新: 2026-12-02（**§54.5/§55 带动画怪物资源（T107）**：四个怪物外观包改指海盗包带动画模型（Skeleton / Pirate Captain / Sharky / Mako），`AnimClips` 六态全映射；`AnimationClipMap.Resolve` 新增「按 `|` 分段全等」第三档，接住 `…|Death|CharacterArmature|Dea` 这类片段名在中间且尾部截断的导出；归一化对 actor 删除自带的 `Weapon_*` 烘焙武器网格。Blender 17/17、校验器 6740 项 exit 0、build 0/0、test 767/767）
+> 上一版: v109  最后更新: 2026-12-02（**§26.14 3D 命中几何（T103–T105）**：用户指出「视觉受击面积应是人物宽高，但子弹贴地，只有胶囊底面可命中」，并选定「真 3D」方案、要求顺带修高速子弹漏判。① 新增零 Godot 纯几何 `HitGeometry`：胶囊轴 = 脚底 + `(0,R,0)` → 脚底 + `(0,H−R,0)`，球-胶囊 / 扫掠球-胶囊 / 线段最近点；`HitDetectionSystem` 改为「子弹本帧位移线段 × 竖直胶囊」，修掉判定盒整体下移半个身高、头顶不可命中；② `ProjectileMotion` 新增 `PreviousPosition`（推进系统积分前写入），扫掠判定覆盖一帧跨过目标的穿隧；③ 子弹出生点抬到射手躯干 `脚底 + Hurtbox.Height/2`，竖直维度真正参与命中；④ `MeleeArcSystem` 高度门改为区间重叠；命中记录写接触点，为后续爆头保留高度。build 0/0、test 766/766（新增 9 例）、守卫 errors=0；灰盒 `--hit-flash-probe` `hits=8 drift=0.416 away=True ok=True`）
 > 上一版: v108  最后更新: 2026-12-02（**T98 复查：击退方向翻转（人验「越打离我越近」）**：推离方向原先取「目标 − 子弹当前坐标」，子弹单帧位移 0.42m 与命中半径约 0.4m 同量级，下一帧常已越过目标 → 方向翻转。改为优先用子弹的 `ProjectileMotion.LaunchDirection`（枪口 → 目标），无弹道（近战/脚本）才退回位置差，发射方向为零时也退回位置差；俯视角压平 Y。`--hit-flash-probe` 新增 `away=True` 断言（位移必须远离玩家），并新增「子弹越过目标后仍沿发射方向推」回归用例；build 0/0、test 757/757、守卫 errors=0）
 > 上一版: v107  最后更新: 2026-12-02（**§26.13 击退冲量公式（T97–T98）**：用户要求「击退距离和武器击退、怪物抗性、当时移速、武器伤害、暴击联动」。新增零 Godot 纯函数 `KnockbackFormula.Impulse` = 武器击退 × (1−抵抗) × (实际伤害/武器基伤) × (暴击 ? 暴击倍率 : 1)；受击系统 `velocity += push × 冲量`（动量叠加，不清零重设），新增 `KnockbackConsumedStep` 保证同一发命中只推一次（穿透弹不再每帧推）。训练假人抗性夹具改 0.75；`--hit-flash-probe` `hits=9 damage=9 flashViews=1 drift=0.521 ok=True`（灰盒）/ `drift=0.454`（训练房），`--walk` `dummyDrift=0.05m`；build 0/0、test 756/756、守卫 errors=0）
 > 上一版: v106  最后更新: 2026-12-02（**T100/T101 飘字重叠可读性 + 命中体积调试视图**：① 用户反馈「重叠是我要的，但重叠处糊在一起」——连续命中同点同轨迹、`Label3D` 又共用同一 `RenderPriority`，黑描边互相穿插成一块；改为按生成序号的**黄金角扇形错位**（`DamageNumberStaggerMeters` 默认 0.45m，与随机偏移叠加）+ 唯一 `RenderPriority`（`100 + id % 24`，图标 +1，≤127），重叠保留但每条可分辨。② 新增 `HurtboxDebugView`：角色亮绿半透明胶囊（脚底→头顶）、子弹橙红小球，Unshaded + `NoDepthTest` + `RenderPriority=127` 穿透模型常驻最前，`G` 键切换；headless `--hurtbox-debug-probe` 实测 `tracked=2 capsules=2 ok=True`，修复了材质优先级 200 越界报错。build 0/0、test 754/754、守卫 errors=0）
@@ -2749,7 +2750,8 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 ## 11. 变更日志
 
 | 日期 | 版本 | 任务 | 变更摘要 |
-|---|---|---|---|---|
+|---|---|---|---|
+| 2026-12-02 | v110 | **带动画怪物资源接入：分段片段匹配 + 海盗包怪物模型（T107）** | 用户「接入带动画的怪物资源」。① `AnimationClipMap.Resolve` 新增第三档「按 `\|` 分段全等」：海盗包片段名是 `…\|Death\|CharacterArmature\|Dea`，片段名在中间且尾部被截断，旧的全等/后缀匹配一个都接不上（静默降级为不播动画）；校验器同规则并列出分段候选名。② 四个怪物外观包改指带动画模型：哥布林→Skeleton、食人魔→Pirate Captain、两种史莱姆→Sharky/Mako，`AnimClips` 六态全映射；`normalize_models.py` 新增 4 个 MANIFEST 条目。③ 归一化对 actor 删除源模型自带的 `Weapon_*` 烘焙武器网格：避免与运行期武器模型重叠，并修掉 Skeleton 回读 1.3669 / 目标 1.2 的身高口径漂移。**验证**：Blender 17/17 通过；校验器 6740 项 exit 0；build 0/0、test 767/767（新增 1 例）。详见 §54.5 / §55.2 / §55.6 |---|
 | 2026-12-02 | v109 | **3D 命中几何：扫掠球 × 竖直胶囊 + 躯干出生高度（T103–T105）** | 用户指出「视觉受击面积应是人物宽高，但子弹贴地导致只有胶囊底面可命中」。① 新增零 Godot `HitGeometry`（胶囊轴 = 脚底+R → 脚底+H−R；球-胶囊 / 扫掠球-胶囊 / 线段最近点）；`HitDetectionSystem` 改为扫掠球 × 竖直胶囊，删除下移半身的 ±Height/2 竖直门；② `ProjectileMotion.PreviousPosition` 由推进系统积分前写入，扫掠覆盖高速子弹穿隧；③ 子弹出生点抬到射手躯干 `脚底 + Hurtbox.Height/2`；④ 近战高度门改区间重叠；⑤ 命中记录写接触点，为爆头保留高度。build 0/0、test 766/766（新增 9 例）、守卫 errors=0；灰盒 `--hit-flash-probe` `hits=8 drift=0.416 away=True ok=True`。详见 §26.14。 |
 | 2026-12-02 | v108 | **T98 复查：击退方向翻转（人验「越打离我越近」）** | 推离方向原先取「目标 − 子弹当前坐标」；子弹单帧位移 0.42m 与命中半径约 0.4m 同量级，下一帧常已越过目标，位置差方向翻转。改为优先 `ProjectileMotion.LaunchDirection`（枪口 → 目标），无弹道/零方向才退回位置差，Y 压平。探针新增 `away=True`（位移必须远离玩家）+ 回归用例 `Knockback_PushesAlongLaunchDirection_EvenIfProjectileOvershoots`。实测 `--hit-flash-probe` 灰盒 `hits=8 drift=0.496 away=True ok=True` / 训练房 `hits=9 drift=0.562 away=True ok=True`；build 0/0、test 757/757、守卫 errors=0。 |
 | 2026-12-02 | v107 | **击退冲量公式：5 个输入联动 + 一次命中只推一次（T97–T98）** | 用户「击退距离应该要和武器的击退，怪物的击退抗性，怪物当时的移速，武器的伤害，暴击联动在一起」。新增 `KnockbackFormula.Impulse` = 武器击退 × (1−抵抗) × (实际伤害/武器基伤) × (暴击 ? 倍率 : 1)；`IncomingDamageSystem` 用 `velocity += push × 冲量`（动量叠加），新增 `KnockbackConsumedStep` 去重（穿透弹不再每帧推）；假人抗性夹具 0.75。实测灰盒/训练房 `--hit-flash-probe` `hits=9 drift=0.521/0.454 ok=True`、`--walk` `dummyDrift=0.05m`；build 0/0、test 756/756、守卫 errors=0。详见 §26.13。 |
@@ -8525,10 +8527,14 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
 | key | 源（`素材/`） | 目标 |
 |---|---|---|
 | hero_humanoid | 卡通人物带全套动画/金发白男.glb | 1.8m 高 |
-| goblin_humanoid | 卡通人物带全套动画/商人无动画.glb | 1.2m 高 |
-| ogre_turret | 炮台/Gun Cannon Turret.glb | 2.6m 高 |
-| slime_skull | RPG武器/Skull.glb | 0.7m 高 |
-| slime_bomb | 马里奥风格平台/Bomb.glb | 0.8m 高 |
+| goblin_humanoid | 卡通人物带全套动画/商人无动画.glb | 1.2m 高（NPC 商人，无动画） |
+| ogre_turret | 炮台/Gun Cannon Turret.glb | 2.6m 高（旧占位，已不被外观包引用） |
+| slime_skull | RPG武器/Skull.glb | 0.7m 高（旧占位，已不被外观包引用） |
+| slime_bomb | 马里奥风格平台/Bomb.glb | 0.8m 高（旧占位，已不被外观包引用） |
+| monster_skeleton | 海盗场景带动画/Skeleton.glb | 1.2m 高（哥布林三兄弟，带动画） |
+| monster_captain | 海盗场景带动画/Pirate Captain.glb | 2.4m 高（食人魔精英，带动画） |
+| monster_sharky | 海盗场景带动画/Sharky.glb | 1.0m 高（史莱姆·骷髅型，带动画） |
+| monster_mako | 海盗场景带动画/Mako.glb | 1.2m 高（史莱姆·炸弹型，带动画） |
 | weapon_pistol / revolver / smg / rifle / sniper / bow / club / orb | 枪械/*、RPG武器/* | 0.28 / 0.30 / 0.55 / 0.85 / 1.05 / 1.40 / 0.90 / 0.25m 长 |
 
 朝向：人物源模型面朝 Blender −Y，导入 Godot 后即游戏前方 +Z；枪械枪口沿 +X，挂到角色右手时统一 yaw −90° 对齐 +Z。
@@ -8638,7 +8644,10 @@ idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death
 - **空 = 按状态同名匹配**（`idle`/`walk`/…），不报错：没配置不等于配置错误。
 - **片段名可只写骨骼前缀后的尾巴**：glTF 导出的名字常是 `CharacterArmature|…|Idle`，
   且会被导出器截断到 63 字符（`Idle_Attack` 在 glb 里实际叫 `Idle_Atta`）。
-  运行期按「全等 或 以 `|clip` 结尾」匹配，数据里不写那串前缀。
+  运行期按「全等 或 以 `|clip` 结尾 或 按 `|` 分段全等」匹配，数据里不写那串前缀。
+  第三档（T107）兼容海盗包那种「片段名在中间、尾部被截断」的导出：
+  `CharacterArmature|CharacterArmature|CharacterArmature|Death|CharacterArmature|Dea`
+  里能解析出 `Death` / `HitReact` / `Punch`。
 - **构建期校验**（`validate_content_xlsx.py`）：状态键合法且不重复；片段名必须真实存在于该 glb，
   报错时列出该模型去前缀后的可用片段名。这是唯一能在构建期抓到「片段拼错 → 运行期静默不播」的地方。
 - **数据通路**：`combat.xlsx` / `characters.xlsx` 的 `VisualPacks` → 生成物 JSON →
@@ -8682,7 +8691,12 @@ C# 0 行改动。怪物/武器当前资产没有骨骼动画，所以它们的 `
 
 ### 55.6 已知边界（如实登记）
 
-- 只有主角 `hero_humanoid.glb` 带骨骼动画；哥布林/食人魔/史莱姆/武器的资产无骨骼、无动画。
+- 主角与四类怪物（哥布林 / 食人魔 / 两种史莱姆）都带骨骼动画（T107）；武器与投射物仍为静态模型。
+- 怪物动画片段来自海盗包的 `Skeleton` / `Pirate Captain` / `Sharky` / `Mako`。这些 glb 的动画名是
+  「片段名在中间、尾部再重复一次且被截断」的形状（`…|Death|CharacterArmature|Dea`），
+  靠 §55.2 的第三档「按 `|` 分段全等」接上；数据里仍只写 `Death` / `HitReact` / `Punch` / `Sword`。
+- 海盗包人物模型自带一把烘焙武器网格（`Weapon_*`）；归一化时对 `actor` 删除，
+  避免与运行期单独挂到手上的武器模型重叠，也避免身高口径量到武器上。
 - 过渡只做「切换时交叉淡入」；连续移动混合（按速度在 Idle/Walk/Run 间插值）需要动画图，登记为 T86。
 - 状态机按实体键控，实体回收后每帧清理；它不是 ECS 系统，**不写任何组件**（J4 单向）。
 - 攻击状态读武器阶段，不区分挥击/蓄力；更细的演出需要数据提供动作分类。
