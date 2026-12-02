@@ -595,7 +595,7 @@ def progression_selftest():
         if any(not _text(column["name"]).strip() for column in sheet.columns):
             print("[selftest] progression/%s 存在空列名" % name)
             return 1
-        if not sheet.rows:
+        if not sheet.rows and name != "AffixLinks":
             print("[selftest] progression/%s 没有数据行" % name)
             return 1
         for row in sheet.rows:

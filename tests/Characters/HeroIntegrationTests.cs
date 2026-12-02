@@ -370,10 +370,8 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		[TestMethod]
-		[DataRow("test_hero")]
-		[DataRow("test_hero_tank")]
-		[DataRow("test_hero_agile")]
-		[DataRow("test_hero_lucky")]
+		// T171 最小原型：只剩 first_hero 一个变体。
+		[DataRow("first_hero")]
 		public void EndToEnd_AssemblyProducesPlayableComponentSet(string variantId)
 		{
 			// 需求 3/4/5 的组件基线：光有数据表不够，玩家角色必须**真的带上**这些组件，
@@ -441,41 +439,25 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		[TestMethod]
-		public void EndToEnd_AllFourVariantsMoveAtTheirOwnSpeed()
+		public void EndToEnd_FirstHeroMovesAtItsOwnSpeed()
 		{
-			// 规则6（数值包可互相赋值）的运行时证据：4 个变体的移速差异直接体现为位移差异，
+			// 规则6（数值包可互相赋值）的运行时证据：位移完全由数值包里的移速决定，
 			// 而**代码一行没变** —— 差异全部来自数据。
-			var distances = new Dictionary<string, float>();
-			float[] speeds = new float[4];
-			float[] accels = new float[4];
-			string[] ids = { "test_hero", "test_hero_tank", "test_hero_agile", "test_hero_lucky" };
+			// T171 最小原型：只剩 first_hero 一个变体，原「四变体速度互不相同」不再成立。
+			using var loop = new GameLoop();
+			loop.Boot(CharacterContentSet.HeroDefaultVariantId);
 
-			for (int i = 0; i < ids.Length; i++)
-			{
-				using var loop = new GameLoop();
-				loop.Boot(ids[i]);
-				speeds[i] = loop.Views[loop.Hero].Get(StatId.MoveSpeed);
-				accels[i] = loop.Views[loop.Hero].Get(StatId.MoveAccelTime);
+			float speed = loop.Views[loop.Hero].Get(StatId.MoveSpeed);
+			float accel = loop.Views[loop.Hero].Get(StatId.MoveAccelTime);
 
-				loop.Input.MoveDirection = Vector3.UnitX;
-				Vector3 start = loop.World.Get<Transform3>(loop.Hero).Position;
-				loop.Step(60);
-				distances[ids[i]] = (loop.World.Get<Transform3>(loop.Hero).Position - start).Length();
-			}
+			loop.Input.MoveDirection = Vector3.UnitX;
+			Vector3 start = loop.World.Get<Transform3>(loop.Hero).Position;
+			loop.Step(60);
+			float moved = (loop.World.Get<Transform3>(loop.Hero).Position - start).Length();
 
-			// 每个变体的位移都必须与自己的移速成正比（而不是与某个共同常量成正比）。
-			// 用与上面同一条解析解：加速损失按各自的 MoveAccelTime 算，所以"重甲起步慢"也会被正确衡量。
-			for (int i = 0; i < ids.Length; i++)
-			{
-				float analytic = AnalyticDistance(speeds[i], accels[i], 60);
-				Assert.AreEqual(analytic, distances[ids[i]], MathF.Max(analytic * 0.02f, 0.02f),
-					$"'{ids[i]}' 位移 {distances[ids[i]]:0.000} 必须等于它自己移速 {speeds[i]} 的解析解 {analytic:0.000}");
-			}
-
-			// 至少有一组变体移速不同 —— 否则"装配成不同变体"就毫无意义。
-			var distinct = new HashSet<float>(speeds);
-			Assert.IsGreaterThan(1, distinct.Count,
-				$"4 个变体出现了相同移速 {string.Join("/", speeds)}：数值包没有真正区分开");
+			float analytic = AnalyticDistance(speed, accel, 60);
+			Assert.AreEqual(analytic, moved, MathF.Max(analytic * 0.02f, 0.02f),
+				$"first_hero 位移 {moved:0.000} 必须等于它自己移速 {speed} 的解析解 {analytic:0.000}");
 		}
 
 		[TestMethod]
@@ -537,10 +519,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		[TestMethod]
-		[DataRow("test_hero")]
-		[DataRow("test_hero_tank")]
-		[DataRow("test_hero_agile")]
-		[DataRow("test_hero_lucky")]
+		[DataRow("first_hero")]
 				public void EndToEnd_HostWiresWeaponStatsFromData(string variantId)
 		{
 			// 需求 4（射击）的**前一半**：角色身上必须有武器数值。
@@ -576,10 +555,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		[TestMethod]
-		[DataRow("test_hero")]
-		[DataRow("test_hero_tank")]
-		[DataRow("test_hero_agile")]
-		[DataRow("test_hero_lucky")]
+		[DataRow("first_hero")]
 		public void EndToEnd_MissingWeaponSource_DoesNotCrashButIsCounted(string variantId)
 		{
 			// 护栏：宿主**漏接** IWeaponStatsSource 时，装配不许崩 —— 但要留下可观测的缺口计数。
@@ -599,10 +575,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		[TestMethod]
-		[DataRow("test_hero")]
-		[DataRow("test_hero_tank")]
-		[DataRow("test_hero_agile")]
-		[DataRow("test_hero_lucky")]
+		[DataRow("first_hero")]
 		public void EndToEnd_PrimaryAttackSlotIsFireProjectileSkill(string variantId)
 		{
 			// 需求 4 的数据侧前置：左键槽装的必须是**真开火**技能，不是 DataSkill 占位。
@@ -651,10 +624,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		[TestMethod]
-		[DataRow("test_hero")]
-		[DataRow("test_hero_tank")]
-		[DataRow("test_hero_agile")]
-		[DataRow("test_hero_lucky")]
+		[DataRow("first_hero")]
 		public void HeroSkillRows_DeclareRealProjectileSkillsPointingAtExistingWeapons(string variantId)
 		{
 			// 纯数据层断言（不依赖宿主的 ISkillFactory）：
@@ -720,10 +690,8 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		[TestMethod]
-		[DataRow("test_hero", 1001, 1101, 1201, 1304, 1401)]
-		[DataRow("test_hero_tank", 1001, 1106, 1201, 1305, 1401)]
-		[DataRow("test_hero_agile", 1001, 1107, 1201, 1306, 1401)]
-		[DataRow("test_hero_lucky", 1001, 1108, 1201, 1307, 1401)]
+		// T171 最小原型：只剩 first_hero 一个变体。
+		[DataRow("first_hero", 1002, 1112, 1202, 1309, 1402)]
 		public void HeroSkillLoadouts_HaveCorrectSkillIdAtEverySlot(
 			string variantId, int dash, int primary, int weaponSwap, int signature, int interact)
 		{
@@ -755,63 +723,27 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		[TestMethod]
-		public void HeroSkillLoadoutSlots_FollowVariantStructure()
+		public void HeroSkillLoadoutSlots_AreFullyConfigured()
 		{
-			// 结构性护栏（不依赖任何具体 id），兜住"改了配置但忘了改上面的 DataRow"：
-			//   ・Dash(1) / WeaponSwap(3) / Interact(5) —— 四变体必须**完全相同**
-			//   ・PrimaryAttack(2) / Signature(4)       —— 四变体必须**各不相同**
+			// T171 最小原型：只剩 first_hero 一个变体，原先「四变体共用槽一致、左键/R 互不相同」
+			// 的结构断言不再成立。保留仍然有意义的那部分：五个槽位都必须真的配了技能。
 			//
 			// 这条与 HeroSkillLoadouts_HaveCorrectSkillIdAtEverySlot 分工明确：
-			//   结构断言 = 真实护栏（不随风而变）；
+			//   结构断言 = 真实护栏（不依赖具体 id）；
 			//   具体 id 断言 = 显式确认点（改了就该有人盖章）。
-			//
-			// 为什么左键和 R 必须各不相同：四个变体是"同一角色的四种取向"，
-			// 若某些变体的左键 id 相同，说明有人复制粘贴行忘了改 id，
-			// 此时"装配不同变体"实际装配的是同一个东西 —— 数据看起来正常，行为却重复。
 			var content = new CharacterContentSet().BuildBuiltinV1();
-			string[] variants = { "test_hero", "test_hero_tank", "test_hero_agile", "test_hero_lucky" };
+			string loadoutId = content.Assemblies.Get(CharacterContentSet.HeroDefaultVariantId).Variant.LoadoutId;
 
-			int[] sharedSlotNumbers = { 1, 3, 5 };   // 冲刺 / 切武器 / 交互
-			int[] variantSlotNumbers = { 2, 4 };     // 左键 / R 独有技
+			var ids = content.SkillIdsOf(loadoutId);
+			Assert.AreEqual(CharacterSkillSpecs.SlotCount, ids.Count,
+				$"'{loadoutId}' 必须有 {CharacterSkillSpecs.SlotCount} 个槽位的技能行");
 
-			var idsByVariant = variants
-				.ToDictionary(
-					v => v,
-					v => content.SkillIdsOf(content.Assemblies.Get(v).Variant.LoadoutId));
-
-			// ① 共用槽：四变体必须一致。
-			foreach (int slotNumber in sharedSlotNumbers)
+			for (int slotNumber = CharacterSkillSpecs.MinSlotNumber;
+				 slotNumber <= CharacterSkillSpecs.MaxSlotNumber;
+				 slotNumber++)
 			{
-				int expected = idsByVariant[variants[0]][slotNumber - 1];
-				Assert.AreNotEqual(0, expected,
-					$"槽位 {slotNumber} 必须有技能（0 = 该槽在数据表里没配，宿主会装空槽）");
-
-				foreach (string variantId in variants)
-				{
-					Assert.AreEqual(expected, idsByVariant[variantId][slotNumber - 1],
-						$"'{variantId}' 槽位 {slotNumber} 的技能必须与其他变体相同" +
-						"（冲刺/切武器/交互是四变体共用的，只有左键与 R 随变体不同）。" +
-						"若这是有意改动，请同步 HeroSkillLoadouts_HaveCorrectSkillIdAtEverySlot 的 DataRow。");
-				}
-			}
-
-			// ② 变体槽：四变体必须互不相同。
-			foreach (int slotNumber in variantSlotNumbers)
-			{
-				var values = variants
-					.Select(v => idsByVariant[v][slotNumber - 1])
-					.ToArray();
-
-				foreach (int value in values)
-				{
-					Assert.AreNotEqual(0, value,
-						$"槽位 {slotNumber} 在每个变体上都必须有技能（0 = 数据表漏配）");
-				}
-
-				Assert.AreEqual(values.Length, values.Distinct().Count(),
-					$"槽位 {slotNumber} 的技能 id 在四个变体之间必须互不相同，实际：[" +
-					string.Join(", ", values) + "]。相同意味着有人复制粘贴变体行却没改技能 id ——" +
-					"数据看起来正常，但「换变体」实际换的是同一个技能。");
+				Assert.AreNotEqual(0, ids[slotNumber - 1],
+					$"'{loadoutId}' 槽位 {slotNumber} 必须有技能（0 = 该槽在数据表里没配，宿主会装空槽）");
 			}
 		}
 
@@ -827,9 +759,12 @@ namespace BiuBiuOrigin.Tests.Characters
 			// 照那张表跑，暴击伤害反而更轻，填 0 的两把武器暴击直接零伤害。
 			// 当时 25 处字段不一致、216 条用例全绿，没有一条抓到。
 			//
-			// weapon id 取自 Excel `Weapons` 表主键（四把英雄武器）。
-			string[] weaponIds = { "pistol_basic", "cannon_heavy", "smg_light", "ricochet_lucky" };
+			// T171 最小原型：只剩 first_hero 一把武器。从数据行取 id，不再写死武器清单。
 			var content = new CharacterContentSet().BuildBuiltinV1();
+			string[] weaponIds =
+			{
+				content.Assemblies.Get(CharacterContentSet.HeroDefaultVariantId).Variant.WeaponRowId,
+			};
 
 			foreach (string weaponId in weaponIds)
 			{

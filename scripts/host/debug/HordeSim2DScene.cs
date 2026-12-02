@@ -20,7 +20,11 @@ using Vector3 = System.Numerics.Vector3;
 namespace Game.Host.Debug;
 
 /// <summary>
-/// 群潮 2D 模拟：地牢平面图 + 绿点玩家 + 红点怪（大小/红度随强度）+ 左上角 HUD。
+/// 群潮 2D 模拟：地牢平面图 + 绿点玩家 + 左上角 HUD（怪物红点由群潮反馈，T171 最小原型里不会出现）。
+/// <para>
+/// <b>T171 最小原型</b>：内容集里已经没有怪物，<see cref="HordeSpawnSystem"/> 拿不到角色定义槽位
+/// 就跳过，群潮全程为空——探针核对 <c>monsters=0</c> 而不是预算曲线；红点绘制代码保留但不会命中。
+/// </para>
 /// <para>
 /// <b>只有数据与 ECS，没有 3D</b>：本场景不建 <c>CharacterSession</c>、不接视图桥，
 /// 目的就是把「刷怪预算 → 生成 → 追人 → 位移」这条链放在一张平面图上肉眼可见。
@@ -29,7 +33,7 @@ namespace Game.Host.Debug;
 /// </para>
 /// <para>
 /// <b>无头探针</b>：命令行带 <c>--horde-probe</c> 时，<c>_Ready</c> 内直接跑 600 秒固定步长，
-/// 在 t=0/180/360/540/600 打印「存活 == 累计生成 == 预算/上限，且标记数 == 存活 + 1」；
+/// 在 t=0/180/360/540/600 打印「群潮存活与累计生成都是 0、标记只有玩家一个」（T171 最小原型没有怪物池）；
 /// 不依赖任何渲染帧，由 verify-green 在无显示环境跑。
 /// </para>
 /// <para>
@@ -106,7 +110,6 @@ public partial class HordeSim2DScene : Godot.Control
 	private float _speedMultiplier = 1f; // arch-ok: 调试倍速范围
 	private Vector3 _playerPosition;
 	private bool _hasPlayer;
-	private int _visibleMonsters;
 
 	/// <inheritdoc />
 	public override void _Ready()
@@ -253,24 +256,22 @@ public partial class HordeSim2DScene : Godot.Control
 		return 1f;
 	}
 
-	/// <summary>固定步长跑满 600 秒，按检查点打印核对结果；全部通过才打 <c>ok=True</c>。</summary>
+	/// <summary>固定步长跑满 600 秒，按检查点核对「内容集里没有怪物 → 群潮始终为空」；全部通过才打 <c>ok=True</c>。</summary>
 	private void RunProbe()
 	{
 		// 先走一个零步长，让玩家实体落地（t=0 的标记必须已经有玩家）。
 		Step(0f);
 
-		double integral = 0d;
-		bool ok = Checkpoint(integral);
+		bool ok = Checkpoint();
 		int next = 1;
 
 		for (int tick = 1; tick <= ProbeTicks; tick++)
 		{
 			Step(ProbeDt);
-			integral += _rules.SpawnRatePerSecond.Evaluate(_horde.ElapsedSeconds) * ProbeDt;
 
 			if (next < ProbeCheckpointSeconds.Length && tick == ProbeCheckpointSeconds[next] * 60)
 			{
-				ok &= Checkpoint(integral);
+				ok &= Checkpoint();
 				next++;
 			}
 		}
@@ -279,8 +280,8 @@ public partial class HordeSim2DScene : Godot.Control
 		GetTree().Quit();
 	}
 
-	/// <summary>一个检查点：核对 alive / spawned / 预算上限 / 标记数，并打印一行。</summary>
-	private bool Checkpoint(double integral)
+	/// <summary>一个检查点：核对群潮存活/累计生成/标记里都没有怪（T171 最小原型没有怪物池），并打印一行。</summary>
+	private bool Checkpoint()
 	{
 		// 生成请求在本帧投递，而装配在下一帧（PreUpdate）；补一次零步长把待装配的排队实体落地，
 		// 否则检查点会永远看到「spawned 比 alive 多 1」，那是执行顺序而不是 bug。
@@ -291,21 +292,16 @@ public partial class HordeSim2DScene : Godot.Control
 		int alive = _horde.AliveCount;
 		int spawned = _horde.TotalSpawned;
 		int markers = _markers.Count;
-		int expected = Math.Min(
-			(int)integral,
-			(int)MathF.Floor(_rules.MaxAlive.Evaluate(t)));
 
-		bool ok = alive == spawned
-			&& Math.Abs(alive - expected) <= 1
-			&& markers == alive + 1;
+		// 群潮规则里的怪物 id 已不在内容集，生不出来是预期；这里把它钉成可核对的事实。
+		bool ok = alive == 0 && spawned == 0 && markers == 1;
 
 		GD.Print(
 			"[HordeProbe] t=" + t.ToString("F1", CultureInfo.InvariantCulture)
-			+ " alive=" + alive
+			+ " monsters=" + alive
 			+ " spawned=" + spawned
 			+ " power=" + _horde.CurrentPower.ToString("F3", CultureInfo.InvariantCulture)
 			+ " markers=" + markers
-			+ " inRange=" + _visibleMonsters
 			+ " ok=" + (ok ? "True" : "False"));
 
 		return ok;
@@ -500,7 +496,6 @@ public partial class HordeSim2DScene : Godot.Control
 	{
 		_markers.Clear();
 		_hasPlayer = false;
-		_visibleMonsters = 0;
 
 		_world.Query<ActorIdentity, Transform3>().ForEach(
 			(Span<ActorIdentity> identities, Span<Transform3> transforms) =>
@@ -528,10 +523,6 @@ public partial class HordeSim2DScene : Godot.Control
 					float radius = MonsterMarkerRadiusBaseCells + (MonsterMarkerRadiusPerPower * power); // arch-ok: 2D 标记视觉参数
 					float distance = Vector3.Distance(transforms[i].Position, _playerPosition);
 					bool inRange = _hasPlayer && HordeVisibility.IsInRange(distance, _rules.RevealRadiusMeters);
-					if (inRange)
-					{
-						_visibleMonsters++;
-					}
 
 					Color color;
 					if (inRange)
@@ -573,7 +564,7 @@ public partial class HordeSim2DScene : Godot.Control
 		float t = _horde.ElapsedSeconds;
 		return string.Format(
 			CultureInfo.InvariantCulture,
-			"t={0:F1}s  alive={1}  spawned={2}  spawn={3:F2}/s  power=x{4:F2}",
+			"t={0:F1}s  monsters={1}  spawned={2}  spawn={3:F2}/s  power=x{4:F2}",
 			t,
 			_horde.AliveCount,
 			_horde.TotalSpawned,
@@ -588,14 +579,10 @@ public partial class HordeSim2DScene : Godot.Control
 	/// <summary>在起始房中心投放玩家（阵营 = Player，操控 = 玩家输入；本场景没有输入源，玩家站着不动）。</summary>
 	private void SpawnPlayer(in DungeonMap map)
 	{
-		int slot = _content.Definitions.SlotOf("player_hero");
+		int slot = _content.Definitions.SlotOf(CharacterContentSet.HeroDefaultVariantId);
 		if (slot < 0)
 		{
-			slot = _content.Definitions.SlotOf(CharacterContentSet.HeroDefaultVariantId);
-		}
-		if (slot < 0)
-		{
-			GD.PushError("[HordeSim2D] 找不到玩家角色定义（player_hero / " + CharacterContentSet.HeroDefaultVariantId + "）。");
+			GD.PushError("[HordeSim2D] 找不到玩家角色定义（" + CharacterContentSet.HeroDefaultVariantId + "）。");
 			return;
 		}
 

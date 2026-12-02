@@ -83,9 +83,10 @@ namespace BiuBiuOrigin.Tests.Characters
 				dashChars.Add((def.Id, def.SkillLoadoutId, def.StatPackageIds.Base));
 			}
 
-			Assert.IsTrue(dashChars.Count >= 5, string.Concat(
-				"应当至少扫出 5 个 Kind=dash 的玩家角色（player_hero + chosen_hero + 5 个 test_hero 变体现为 7），",
-				"实际只有 ", dashChars.Count.ToString(), " 个 —— 若确实删减了角色，请同步改这里的最小值"));
+			// T171 最小原型：只剩 first_hero 一个玩家角色，其 first_hero_kit 的 Dash 槽是 Kind=dash。
+			Assert.IsTrue(dashChars.Count >= 1, string.Concat(
+				"应当至少扫出 1 个 Kind=dash 的玩家角色（first_hero），",
+				"实际只有 ", dashChars.Count.ToString(), " 个 —— 冲刺数据是否被整体删掉了？"));
 
 			foreach ((string charId, string kitId, string basePack) in dashChars)
 			{
@@ -231,11 +232,11 @@ namespace BiuBiuOrigin.Tests.Characters
 				checkedRows++;
 			}
 
-			// 真表里 Kind=dash 的行数不小于 5（player_kit + 5 个变体 + chosen_kit 现为 7）。
+			// T171 最小原型：只剩 first_hero_kit 一条 Kind=dash 的技能行。
 			// 写死下限而不是精确值：允许将来删角色，但不允许"冲刺整体消失"。
-			Assert.IsTrue(dashRows >= 5, string.Concat(
+			Assert.IsTrue(dashRows >= 1, string.Concat(
 				"characters.xlsx/SkillLoads 里 Kind=dash 的行只有 ", dashRows.ToString(),
-				" 行（应 >= 5）—— 冲刺技能是否被整体删掉了？"));
+				" 行（应 >= 1）—— 冲刺技能是否被整体删掉了？"));
 			Assert.AreEqual(dashRows, checkedRows);
 		}
 	}

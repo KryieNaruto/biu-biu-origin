@@ -121,9 +121,6 @@ def main(out: "Path | None" = None) -> int:
         [
             ["affix_belief", "affix.belief", "ModifyStat", "Passive", "DamageMul", 0.2, "", "", 0, -1, 0, "信念：伤害 +20%（被动折叠）"],
             ["affix_belief_ii", "affix.belief_ii", "ModifyStat", "Passive", "DamageMul", 0.5, "", "", 0, -1, 0, "信念 II：伤害 +50%（被动折叠）"],
-            ["affix_expire_spawn_slime", "", "SpawnActor", "OnExpire", "", 0, "slime_401", "", 0, 1, 0, "追踪箭寿终时孵化一只史莱姆（A/B 种子）"],
-            ["affix_hit_heal_5", "", "Heal", "OnHit", "", 5, "", "", 0, -1, 0, "命中后给开火者回 5 点血"],
-            ["affix_hit_knock_3", "", "Knockback", "OnHit", "", 3, "", "", 0, -1, 0, "命中后给目标水平冲量 3"],
         ],
     )
 
@@ -131,11 +128,7 @@ def main(out: "Path | None" = None) -> int:
         wb,
         "AffixLinks",
         COLUMNS["AffixLinks"],
-        [
-            ["Projectile", "proj_bullet_501", 0, "affix_hit_heal_5", "能量弹命中回复开火者 5 点血"],
-            ["Projectile", "proj_bullet_501", 1, "affix_hit_knock_3", "能量弹命中推开目标"],
-            ["Projectile", "proj_bullet_501", 2, "affix_expire_spawn_slime", "能量弹寿终孵化史莱姆"],
-        ],
+        [],
     )
 
     sheet(
@@ -166,18 +159,6 @@ def main(out: "Path | None" = None) -> int:
             #   pistol_legacy，combat 契约仍走 rifle_202）。
             ["equip_ak47", "equip.ak47", "ak47", "affix_belief",
              "AK47：发射普通子弹（combat 契约 rifle_202），词条·信念"],
-            # ★ T160：把现有 5 个变体的 VariantAssembly.Weapon 迁成出生装备。
-            # 运行期玩家的武器**只**从 StartingEquipment 解析，So 这些行是它们能开火的前提。
-            ["equip_pistol_basic", "equip.pistol_basic", "pistol_basic", "",
-             "T160 由 VariantAssembly.Weapon 迁移"],
-            ["equip_cannon_heavy", "equip.cannon_heavy", "cannon_heavy", "",
-             "T160 由 VariantAssembly.Weapon 迁移"],
-            ["equip_smg_light", "equip.smg_light", "smg_light", "",
-             "T160 由 VariantAssembly.Weapon 迁移"],
-            ["equip_ricochet_lucky", "equip.ricochet_lucky", "ricochet_lucky", "",
-             "T160 由 VariantAssembly.Weapon 迁移"],
-            ["equip_orb_elemental", "equip.orb_elemental", "orb_elemental", "",
-             "T160 由 VariantAssembly.Weapon 迁移"],
         ],
     )
 

@@ -36,12 +36,11 @@ namespace BiuBiuOrigin.Tests.Characters
 		private static CharacterContentSet NewContent() => new CharacterContentSet().BuildBuiltinV1();
 
 		/// <summary>
-		/// 契约 §0 #6 规定必须能一次生成 6 个变体（标准/重甲/敏捷/幸运/元素/初代勇者）；
+		/// T171 最小可玩原型：装配 <c>hero</c> 只剩一个变体 <c>first_hero</c>。
 		/// 这里只钉「有哪些 id」，不钉顺序以外的细节。
 		/// </summary>
 		private static readonly string[] HeroVariantIds =
 		{
-			"test_hero", "test_hero_tank", "test_hero_agile", "test_hero_lucky", "test_hero_elemental",
 			"first_hero",
 		};
 
@@ -56,21 +55,21 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.IsNotNull(spec, $"装配 '{CharacterContentSet.HeroAssemblyId}' 必须存在（宿主按这个名字装配）");
 			Assert.AreEqual(CharacterContentSet.HeroAssemblyId, spec!.Id);
 
-			// 默认变体 = 表里的第一行 = test_hero（宿主不带 --hero-variant 时生成它）。
+			// 默认变体 = 表里的第一行 = first_hero（宿主不带 --hero-variant 时生成它）。
 			Assert.IsNotNull(spec.DefaultVariant, "装配必须至少有一个变体，否则无法生成");
 			Assert.AreEqual(CharacterContentSet.HeroDefaultVariantId, spec.DefaultVariant!.Id,
-				"默认变体必须是 test_hero（契约 §0 #1：人物槽位就是测试人物）");
+				"默认变体必须是 first_hero（T171 最小原型唯一变体）");
 		}
 
 		[TestMethod]
-		public void HeroAssembly_ExposesExactlyFourResolvableVariants()
+		public void HeroAssembly_ExposesExactlyOneResolvableVariant()
 		{
 			CharacterContentSet content = NewContent();
 			IReadOnlyList<CharacterAssemblyOf<SkillLoadout>> views =
 				content.Assemblies.ViewsOf(CharacterContentSet.HeroAssemblyId);
 
 			Assert.AreEqual(HeroVariantIds.Length, views.Count,
-				"契约 §0 #6：一次必须能生成 6 个变体（标准/重甲/敏捷/幸运/元素/初代勇者）。多一个少一个都要改契约");
+				"T171 最小原型：hero 装配必须恰好有 1 个变体 first_hero");
 
 			for (int i = 0; i < HeroVariantIds.Length; i++)
 			{
@@ -83,7 +82,7 @@ namespace BiuBiuOrigin.Tests.Characters
 
 			// 顺序即「表里的顺序」：默认变体必须是第 0 个（宿主不带参数时生成的就是它）。
 			Assert.AreEqual(CharacterContentSet.HeroDefaultVariantId, views[0].Id,
-				"第 0 个变体必须是默认变体 test_hero");
+				"第 0 个变体必须是默认变体 first_hero");
 		}
 
 		[TestMethod]
@@ -121,7 +120,7 @@ namespace BiuBiuOrigin.Tests.Characters
 				seenWeapons.Add(view.Weapon.Id);
 			}
 
-			// 「变体 = 一行数据」的实质：6 个变体的数值包/技能包/武器**互不相同**。
+			// 「变体 = 一行数据」的实质：每个变体的数值包/技能包/武器**互不相同**。
 			// 若哪天多个变体共用同一套包，那"变体"就退化成了别名的多个名字，需求 6 也就没被证明。
 			Assert.AreEqual(views.Count, seenBasePacks.Count, "每个变体必须有自己的数值包（差异来自数据行）");
 			Assert.AreEqual(views.Count, seenLoadouts.Count, "每个变体必须有自己的技能包（射速/技能 id 不同）");
@@ -194,34 +193,23 @@ namespace BiuBiuOrigin.Tests.Characters
 		public void HeroAssembly_ModulesAreAssemblyUnionVariant()
 		{
 			// 契约 §5：变体实际要装的模块 = 装配模块 ∪ 变体模块（取并集、保序、去重）。
-			// 这里用敏捷变体做样本：它是唯一一个在表里多写了一个模块名的变体。
+			// T171 最小原型只剩 first_hero，它没有变体独有模块，因此并集应当恰好等于装配模块。
 			CharacterContentSet content = NewContent();
 			CharacterAssemblySpec spec = content.Assemblies.FindAssembly(CharacterContentSet.HeroAssemblyId)!;
-			CharacterAssemblyOf<SkillLoadout> agile = content.Assemblies.Get("test_hero_agile");
-			CharacterAssemblyOf<SkillLoadout> standard = content.Assemblies.Get(CharacterContentSet.HeroDefaultVariantId);
+			CharacterAssemblyOf<SkillLoadout> hero = content.Assemblies.Get(CharacterContentSet.HeroDefaultVariantId);
 
-			// 并集必须包含装配的全部模块。
 			for (int i = 0; i < spec.Modules.Count; i++)
 			{
-				Assert.IsTrue(agile.Modules.Contains(spec.Modules.Ids[i]),
-					$"变体 'test_hero_agile' 的模块并集必须包含装配模块 '{spec.Modules.Ids[i]}'");
+				Assert.IsTrue(hero.Modules.Contains(spec.Modules.Ids[i]),
+					$"变体 'first_hero' 的模块并集必须包含装配模块 '{spec.Modules.Ids[i]}'");
 			}
 
-			// 敏捷变体自己的额外模块必须出现，而标准变体不能"蹭"到它 —— 这就是"变体可以多装一套系统"。
-			for (int i = 0; i < agile.Variant.Modules.Count; i++)
-			{
-				string extra = agile.Variant.Modules.Ids[i];
-				Assert.IsTrue(agile.Modules.Contains(extra), $"变体 '{extra}' 必须出现在敏捷变体的并集里");
-				Assert.IsFalse(standard.Modules.Contains(extra),
-					$"变体独有的模块 '{extra}' 不应泄漏到标准变体（否则「变体」就退化成同一套装配）");
-			}
-
-			// 并集不能凭空变多（Count 是不是 Union 的结果，而不是某个包的 Count）。
-			Assert.IsTrue(agile.Modules.Count >= spec.Modules.Count, "并集至少要有装配模块那么多");
+			Assert.AreEqual(spec.Modules.Count, hero.Modules.Count,
+				"first_hero 没有变体独有模块，并集应恰好等于装配模块");
 
 			// 日志行形状（契约 §8 规定 [Hero] ... modules=a,b,c 便于自动校验）。
-			string log = standard.ToLogString();
-			StringAssert.Contains(log, string.Concat("variant=", standard.Id), "ToLogString 必须带 variant=");
+			string log = hero.ToLogString();
+			StringAssert.Contains(log, string.Concat("variant=", hero.Id), "ToLogString 必须带 variant=");
 			StringAssert.Contains(log, string.Concat("assembly=", spec.Id), "ToLogString 必须带 assembly=");
 			StringAssert.Contains(log, "modules=", "ToLogString 必须带 modules=");
 		}
@@ -237,20 +225,20 @@ namespace BiuBiuOrigin.Tests.Characters
 			CharacterContentSet content = NewContent();
 			CharacterAssemblyRepository repo = content.Assemblies;
 
-			const string missing = "test_hero_base_typo";
+			const string missing = "first_hero_base_typo";
 			repo.RegisterVariant(CharacterContentSet.HeroAssemblyId, new CharacterVariantSpec(
-				id: "test_hero_typo_probe",
+				id: "first_hero_typo_probe",
 				displayName: "缺包探针",
 				variantTag: "变体 · 探针",
-				definitionId: "test_hero",          // 定义存在（复用它），只有数值包缺失
+				definitionId: "first_hero",          // 定义存在（复用它），只有数值包缺失
 				basePackageId: missing,
 				growthPackageId: string.Empty,
 				equipmentPackageId: string.Empty,
-				loadoutId: "test_hero_kit",
-				weaponRowId: "pistol_basic",
-				visualPackId: "hero_default",
-				cameraPackId: "topdown_standard",
-				inputPackId: "kbm_standard",
+				loadoutId: "first_hero_kit",
+				weaponRowId: "ak47",
+				visualPackId: "lit_test_hero",
+				cameraPackId: "follow_std",
+				inputPackId: "pad_std",
 				modules: null));
 
 			InvalidOperationException ex = Assert.ThrowsExactly<InvalidOperationException>(
@@ -261,7 +249,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.IsTrue(ContainsCjk(message), "异常信息必须是中文说明（契约要求「带中文说明的异常」）：" + message);
 			StringAssert.Contains(message, missing, "异常必须点名缺失的那个 id：" + missing);
 			StringAssert.Contains(message, "StatPacks", "异常必须指出该去哪张表补：" + message);
-			StringAssert.Contains(message, "test_hero_typo_probe", "异常必须点名是哪个变体出错：" + message);
+			StringAssert.Contains(message, "first_hero_typo_probe", "异常必须点名是哪个变体出错：" + message);
 			StringAssert.Contains(message, CharacterContentSet.HeroAssemblyId, "异常必须点名是哪个装配出错：" + message);
 
 			// 解析失败后，仓库不能留下"半个世界"：views 必须被清空，避免宿主拿它去生成。
@@ -284,18 +272,18 @@ namespace BiuBiuOrigin.Tests.Characters
 			CharacterAssemblyRepository repo = content.Assemblies;
 
 			repo.RegisterVariant(CharacterContentSet.HeroAssemblyId, new CharacterVariantSpec(
-				id: "test_hero_missing_probe",
+				id: "first_hero_missing_probe",
 				displayName: "缺技能包探针",
 				variantTag: string.Empty,
-				definitionId: "test_hero",
-				basePackageId: "test_hero_base",
+				definitionId: "first_hero",
+				basePackageId: "first_hero_base",
 				growthPackageId: string.Empty,
 				equipmentPackageId: string.Empty,
 				loadoutId: "no_such_kit",
-				weaponRowId: "pistol_basic",
-				visualPackId: "hero_default",
-				cameraPackId: "topdown_standard",
-				inputPackId: "kbm_standard",
+				weaponRowId: "ak47",
+				visualPackId: "lit_test_hero",
+				cameraPackId: "follow_std",
+				inputPackId: "pad_std",
 				modules: null));
 
 			InvalidOperationException ex = Assert.ThrowsExactly<InvalidOperationException>(() => repo.Resolve(content));
@@ -312,18 +300,18 @@ namespace BiuBiuOrigin.Tests.Characters
 			CharacterAssemblyRepository repo = content.Assemblies;
 
 			repo.RegisterVariant(CharacterContentSet.HeroAssemblyId, new CharacterVariantSpec(
-				id: "test_hero_weapon_probe",
+				id: "first_hero_weapon_probe",
 				displayName: "缺武器探针",
 				variantTag: string.Empty,
-				definitionId: "test_hero",
-				basePackageId: "test_hero_base",
+				definitionId: "first_hero",
+				basePackageId: "first_hero_base",
 				growthPackageId: string.Empty,
 				equipmentPackageId: string.Empty,
-				loadoutId: "test_hero_kit",
+				loadoutId: "first_hero_kit",
 				weaponRowId: "no_such_weapon",
-				visualPackId: "hero_default",
-				cameraPackId: "topdown_standard",
-				inputPackId: "kbm_standard",
+				visualPackId: "lit_test_hero",
+				cameraPackId: "follow_std",
+				inputPackId: "pad_std",
 				modules: null));
 
 			InvalidOperationException ex = Assert.ThrowsExactly<InvalidOperationException>(() => repo.Resolve(content));
@@ -340,15 +328,15 @@ namespace BiuBiuOrigin.Tests.Characters
 			CharacterAssemblyRepository repo = fresh.Assemblies;
 
 			repo.RegisterVariant(CharacterContentSet.HeroAssemblyId, new CharacterVariantSpec(
-				id: "test_hero_visual_probe",
+				id: "first_hero_visual_probe",
 				displayName: "缺外观探针",
 				variantTag: string.Empty,
-				definitionId: "test_hero",
-				basePackageId: "test_hero_base",
+				definitionId: "first_hero",
+				basePackageId: "first_hero_base",
 				growthPackageId: string.Empty,
 				equipmentPackageId: string.Empty,
-				loadoutId: "test_hero_kit",
-				weaponRowId: "pistol_basic",
+				loadoutId: "first_hero_kit",
+				weaponRowId: "ak47",
 				visualPackId: "no_such_visual",
 				cameraPackId: "no_such_camera",
 				inputPackId: "no_such_input",
@@ -403,20 +391,20 @@ namespace BiuBiuOrigin.Tests.Characters
 			CharacterAssemblyRepository repo = content.Assemblies;
 			int before = repo.Count;
 
-			const string newVariant = "test_hero_probe_fifth";
+			const string newVariant = "first_hero_probe_second";
 			repo.RegisterVariant(CharacterContentSet.HeroAssemblyId, new CharacterVariantSpec(
 				id: newVariant,
-				displayName: "测试人物 · 探针第五变体",
+				displayName: "测试人物 · 探针第二变体",
 				variantTag: "变体 · 探针",
-				definitionId: "test_hero",                       // 复用已存在的定义行（真实场景里 Characters 表也要加一行）
-				basePackageId: "test_hero_base",
-				growthPackageId: "test_hero_growth",
+				definitionId: "first_hero",                      // 复用已存在的定义行（真实场景里 Characters 表也要加一行）
+				basePackageId: "first_hero_base",
+				growthPackageId: "first_hero_growth",
 				equipmentPackageId: string.Empty,
-				loadoutId: "test_hero_kit",
-				weaponRowId: "pistol_basic",
-				visualPackId: "hero_default",
-				cameraPackId: "topdown_standard",
-				inputPackId: "kbm_standard",
+				loadoutId: "first_hero_kit",
+				weaponRowId: "ak47",
+				visualPackId: "lit_test_hero",
+				cameraPackId: "follow_std",
+				inputPackId: "pad_std",
 				modules: new CharacterModuleSet(new[] { "fire_primary_rapid" })));
 
 			// 登记后必须重新 Resolve（数据变了 → 视图失效，这是刻意的：不允许查询到"半新半旧"的清单）。
@@ -436,7 +424,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.IsTrue(added.Modules.Contains("move_standard"),
 				"新变体必须继承装配模块（否则它就不是 hero 装配的一员）");
 
-			// 原有 4 个变体一个不少（新行是追加，不是替换）。
+			// 原有变体一个不少（新行是追加，不是替换）。
 			for (int i = 0; i < HeroVariantIds.Length; i++)
 			{
 				Assert.IsNotNull(repo.Find(HeroVariantIds[i]), $"追加新变体后 '{HeroVariantIds[i]}' 必须仍然存在");
@@ -452,8 +440,8 @@ namespace BiuBiuOrigin.Tests.Characters
 			CharacterAssemblyRepository repo = content.Assemblies;
 
 			InvalidOperationException ex = Assert.ThrowsExactly<InvalidOperationException>(
-				() => repo.Get("test_hero_does_not_exist"));
-			StringAssert.Contains(ex.Message, "test_hero_does_not_exist", "必须点名找不到的那个变体");
+				() => repo.Get("first_hero_does_not_exist"));
+			StringAssert.Contains(ex.Message, "first_hero_does_not_exist", "必须点名找不到的那个变体");
 			StringAssert.Contains(ex.Message, CharacterContentSet.HeroDefaultVariantId,
 				"必须列出已解析的变体，方便对照：" + ex.Message);
 		}
@@ -468,7 +456,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.IsTrue(content.Assemblies.CameraPackCount >= 1, "至少登记 1 个镜头包");
 			Assert.IsTrue(content.Assemblies.InputPackCount >= 1, "至少登记 1 个手柄包");
 			Assert.IsTrue(content.Assemblies.WeaponCount >= HeroVariantIds.Length,
-				"武器行数至少要够 4 个变体各配一把");
+				"武器行数至少要够每个变体各配一把");
 		}
 
 		// ─────────────── ④ 数值包折叠后的预期范围 ───────────────
@@ -519,54 +507,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.IsTrue(view.Get(StatId.CritMultiplier) >= 1f, "暴击倍率至少为 1（暴击不该比不暴击还弱）");
 		}
 
-		[TestMethod]
-		public void HeroStats_FourVariantsDifferInTheDirectionTheDesignTableSays()
-		{
-			// 契约 §7 的设计意图（逐条对应，方向性断言而不是魔数）：
-			//   标准 = 均衡基准 / 重甲 = 血厚移速慢伤害高 / 敏捷 = 移速快射速快伤害低 / 幸运 = 暴击高。
-			CharacterContentSet content = NewContent();
-			StatView s = new StatView(content, "test_hero");
-			StatView tank = new StatView(content, "test_hero_tank");
-			StatView agile = new StatView(content, "test_hero_agile");
-			StatView lucky = new StatView(content, "test_hero_lucky");
-
-			// 重甲：血更厚、护甲更高、跑得更慢、单发伤害更高。
-			Assert.IsTrue(tank.Get(StatId.HpMax) > s.Get(StatId.HpMax), "重甲的血量上限必须高于标准型");
-			Assert.IsTrue(tank.Get(StatId.Armor) > s.Get(StatId.Armor), "重甲的护甲必须高于标准型");
-			Assert.IsTrue(tank.Get(StatId.MoveSpeed) < s.Get(StatId.MoveSpeed), "重甲的移速必须低于标准型");
-			Assert.IsTrue(tank.Weapon!.Damage > s.Weapon!.Damage, "重甲的单发伤害必须高于标准型");
-
-			// 敏捷：跑得更快、射得更快、单发伤害更低。
-			Assert.IsTrue(agile.Get(StatId.MoveSpeed) > s.Get(StatId.MoveSpeed), "敏捷的移速必须高于标准型");
-			Assert.IsTrue(agile.Weapon!.ShotCooldown < s.Weapon!.ShotCooldown, "敏捷的射击间隔必须短于标准型（射速更快）");
-			Assert.IsTrue(agile.Weapon.Damage < s.Weapon.Damage, "敏捷的单发伤害必须低于标准型");
-
-			// 幸运：角色暴击率与暴击倍率都更高（武器暴击率另外算，这里看"这个人"的属性）。
-			Assert.IsTrue(lucky.Get(StatId.CritChance) > s.Get(StatId.CritChance), "幸运的暴击率必须高于标准型");
-			Assert.IsTrue(lucky.Get(StatId.CritMultiplier) > s.Get(StatId.CritMultiplier), "幸运的暴击倍率必须高于标准型");
-
-			// 4 个变体两两之间至少在 (血量上限, 护甲, 移速) 三元组上不同 ——
-			// 证明它们真是 4 行不同的数据，而不是 4 个别名（否则「一次生成 4 个变体」就没被证明）。
-			StatView[] all = { s, tank, agile, lucky };
-			StatId[] shape = { StatId.HpMax, StatId.Armor, StatId.MoveSpeed };
-			for (int i = 0; i < all.Length; i++)
-			{
-				for (int j = i + 1; j < all.Length; j++)
-				{
-					bool same = true;
-					for (int k = 0; k < shape.Length; k++)
-					{
-						if (MathF.Abs(all[i].Get(shape[k]) - all[j].Get(shape[k])) > 1e-6f)
-						{
-							same = false;
-							break;
-						}
-					}
-					Assert.IsFalse(same,
-						$"变体 #{i} 与变体 #{j} 的 (血量上限, 护甲, 移速) 完全相同 —— 它们只是别名，不是不同变体");
-				}
-			}
-		}
+		// T171 最小原型：只剩 first_hero 一个变体，「四个变体方向性差异」不再成立，该用例已移除。
 
 		[TestMethod]
 		public void HeroStats_FoldedViewIsReadOnlyAndCannotBeMutated()

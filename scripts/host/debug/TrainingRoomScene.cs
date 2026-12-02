@@ -105,7 +105,7 @@ public partial class TrainingRoomScene : Node3D
 	[Export]
 	public float WallLightness { get; set; } = 0.34f; // arch-ok: 表现参数（灰阶明度），由 Inspector 覆盖
 
-	/// <summary>人物变体 id（<c>test_hero</c> / <c>test_hero_tank</c> / …）。</summary>
+	/// <summary>人物变体 id（T171 最小原型只剩 <c>first_hero</c>）。</summary>
 	[Export]
 	public string HeroVariantId { get; set; } = CharacterContentSet.HeroDefaultVariantId;
 
@@ -762,7 +762,7 @@ public partial class TrainingRoomScene : Node3D
 	/// <summary>
 	/// 在内容集里登记「测试假人」这一行：角色定义 + 变体 + 灰度白模外观。
 	/// <para>
-	/// 假人<b>复用</b> <c>test_hero</c> 已有的数值包（<c>test_hero_base</c>）与受击盒尺寸 ——
+	/// 假人<b>复用</b>默认人物（<c>first_hero</c>）已有的数值包（<c>first_hero_base</c>）与受击盒尺寸 ——
 	/// 它不是一套新角色，只是同一套东西换了一个阵营。
 	/// 真正「假人该有多少血」要调的时候，换 <c>basePackageId</c> 指向一个专门的数值包即可（改数据，不改这里）。
 	/// </para>
@@ -773,7 +773,7 @@ public partial class TrainingRoomScene : Node3D
 	/// （<c>pistol_basic</c>），也不会被 AI 驱动移动/开火 —— 只挨打闪白。
 	/// </para>
 	/// </summary>
-	/// <exception cref="InvalidOperationException">内置内容集没有 <c>test_hero</c>（说明装配表被改坏了）。</exception>
+	/// <exception cref="InvalidOperationException">内置内容集没有 <c>first_hero</c>（说明装配表被改坏了）。</exception>
 	private static void RegisterDummyVariant(CharacterContentSet content)
 	{
 		CharacterAssemblyOf<SkillLoadout> hero = content.Assemblies.Get(CharacterContentSet.HeroDefaultVariantId);

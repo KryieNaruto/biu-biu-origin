@@ -278,14 +278,15 @@ public sealed class CombatContentParityTests
 	{
 		CombatContentTable content = CombatContentTable.Build();
 
-		Assert.IsGreaterThan(0, content.Index.ObjectCount, "运行期索引里必须有物件");
-		Assert.IsGreaterThan(0, content.Index.WeaponCount, "运行期索引里必须有武器契约");
-		Assert.IsGreaterThan(0, content.Index.ProjectileCount, "运行期索引里必须有子弹契约");
+		// 最小可玩原型的确切规模：4 个物件 / 1 把武器 / 1 颗子弹。
+		Assert.AreEqual(4, content.Index.ObjectCount, "运行期索引应只有 4 个物件");
+		Assert.AreEqual(1, content.Index.WeaponCount, "运行期索引应只有 1 把武器契约");
+		Assert.AreEqual(1, content.Index.ProjectileCount, "运行期索引应只有 1 颗子弹契约");
 
 		// 生产里真会被用到的那几行必须能按 id 查到槽位号（这也是"ID 链路真的接上了"的最小判据）。
-		Assert.IsGreaterThanOrEqualTo(0, content.Index.WeaponSlotOf("pistol_101"), "pistol_101 必须在武器索引里");
-		Assert.IsGreaterThanOrEqualTo(0, content.Index.ProjectileSlotOf("bullet_101"), "bullet_101 必须在子弹索引里");
-		Assert.IsGreaterThanOrEqualTo(0, content.Index.ObjectSlotOf("player_hero"), "player_hero 必须在物件索引里");
+		Assert.IsGreaterThanOrEqualTo(0, content.Index.WeaponSlotOf("rifle_202"), "rifle_202 必须在武器索引里");
+		Assert.IsGreaterThanOrEqualTo(0, content.Index.ProjectileSlotOf("bullet_102"), "bullet_102 必须在子弹索引里");
+		Assert.IsGreaterThanOrEqualTo(0, content.Index.ObjectSlotOf("rifle_202"), "rifle_202 必须在物件索引里");
 
 		// 反向：不存在的 id 必须返回 NoneSlot，而不是 0（0 是合法的第一个槽位）。
 		Assert.AreEqual(ContentIndex.NoneSlot, content.Index.WeaponSlotOf("no_such_weapon"));
@@ -302,7 +303,7 @@ public sealed class CombatContentParityTests
 		CombatContentTable content = CombatContentTable.Build();
 		ContentIndex index = content.Index;
 
-		Assert.AreEqual(2, index.EffectCount, "Effects 表应绑定出 fx_impact_light / fx_impact_heavy 两条契约");
+		Assert.AreEqual(1, index.EffectCount, "Effects 表应只绑定出 fx_impact_light 一条契约");
 
 		EffectContract? light = index.GetEffect(index.EffectSlotOf("fx_impact_light"));
 		Assert.IsTrue(light is not null, "fx_impact_light 必须能按 id 查到");
@@ -310,21 +311,12 @@ public sealed class CombatContentParityTests
 			"Effect.ObjectDefId 必须能用稳定哈希解析回 Objects.Id = fx_hit_spark");
 
 		// Weapons.ImpactEffect 必须真的绑进契约（不是只在字符串里出现）。
-		WeaponContract pistol = index.GetWeapon(index.WeaponSlotOf("pistol_101"))!;
-		Assert.IsFalse(pistol.ImpactEffect.IsEmpty, "pistol_101 的 ImpactEffect 不能为空");
-		int pistolEffectSlot = index.EffectSlotOf(pistol.ImpactEffect);
-		Assert.AreNotEqual(ContentIndex.NoneSlot, pistolEffectSlot,
-			"pistol_101 的 ImpactEffect 必须能在 Effects 索引里命中");
-		Assert.AreEqual("fx_impact_light", index.GetEffect(pistolEffectSlot)!.DefId);
-
-		WeaponContract club = index.GetWeapon(index.WeaponSlotOf("club_401"))!;
-		Assert.AreEqual("fx_impact_heavy", index.GetEffect(index.EffectSlotOf(club.ImpactEffect))!.DefId,
-			"club_401 必须解析到重击特效");
-
-		// 有意留空的武器：空引用 ≠ 未绑定（HasTarget 判据，而不是 DefId 的符号）。
-		WeaponContract orb = index.GetWeapon(index.WeaponSlotOf("orb_501"))!;
-		Assert.IsTrue(orb.ImpactEffect.IsEmpty, "orb_501 的 ImpactEffect 有意留空");
-		Assert.AreEqual(ContentIndex.NoneSlot, index.EffectSlotOf(orb.ImpactEffect), "空引用解析成 NoneSlot");
+		WeaponContract rifle = index.GetWeapon(index.WeaponSlotOf("rifle_202"))!;
+		Assert.IsFalse(rifle.ImpactEffect.IsEmpty, "rifle_202 的 ImpactEffect 不能为空");
+		int rifleEffectSlot = index.EffectSlotOf(rifle.ImpactEffect);
+		Assert.AreNotEqual(ContentIndex.NoneSlot, rifleEffectSlot,
+			"rifle_202 的 ImpactEffect 必须能在 Effects 索引里命中");
+		Assert.AreEqual("fx_impact_light", index.GetEffect(rifleEffectSlot)!.DefId);
 	}
 
 	private static string[] ToArray(IReadOnlyList<string> values)

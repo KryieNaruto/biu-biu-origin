@@ -128,7 +128,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			Entity entity = assembly.LastAssembled[0];
 
 			// 有 VariantAssembly 行：按变体行折叠（base + growth，镜像引擎里的既有口径）。
-			// 没有装配行的早期定义（player_hero / chosen_hero）：按**定义行**的三个包折叠 ——
+			// 没有装配行的定义（如训练假人）：按**定义行**的三个包折叠 ——
 			// 宿主 CharacterSession.BindAssembledStats 用的就是定义行，这里与它同口径。
 			CharacterAssemblyOf<SkillLoadout>? variantView = Content.Assemblies.Find(variantId);
 			if (variantView is not null)
@@ -777,7 +777,7 @@ namespace BiuBiuOrigin.Tests.Characters
 					new Velocity(),
 					new MoveIntent { Velocity = Vector3.UnitZ, Magnitude = 1f });
 
-				box.Views[plain] = content.StatPacks.Compose(new StatPackageIds("test_hero_base", growth: "test_hero_growth"));
+				box.Views[plain] = content.StatPacks.Compose(new StatPackageIds("first_hero_base", growth: "first_hero_growth"));
 				var moveAim = new MoveAimSystem(box.Stats, box.Stats);
 				box.Pipeline.Add(moveAim, 0);
 				box.Pipeline.Add(new MovementSystem(), 1);
@@ -900,7 +900,7 @@ namespace BiuBiuOrigin.Tests.Characters
 				Entity hero = box.SpawnHero(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
 
 				// 换一个"记录型射击技能"：冷却/消耗取自数据表的 PrimaryAttack 行，行为是记录一次开火。
-				SkillLoadout kit = box.Content.Loadouts.Find("test_hero_kit")!;
+				SkillLoadout kit = box.Content.Loadouts.Find("first_hero_kit")!;
 				ISkill original = kit.Get(SkillSlot.PrimaryAttack)!;
 				float cooldown = original.CooldownSeconds;
 				Assert.IsTrue(cooldown > 0f, "测试人物的左键技能必须有正冷却（否则射速会退化成每帧一发）");

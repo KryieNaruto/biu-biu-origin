@@ -255,7 +255,7 @@ public sealed class HitGateTableTests
 	/// 第 N+1 个必须被判定拒绝。判据或记账任何一侧改错，这个计数就会偏 —— 偏一个都在这儿红。
 	/// （写这条时我自己先推成 N+1 错了一版：`PierceLeft` 从 N 减到 0 是 N 次减法，
 	/// 不是 N+1 次。产品代码是对的，是表里的期望值写错了 —— 已按
-	/// `PierceExhaustionTests`「Pierce=3 ⇒ 恰好 3 次」的口径对齐。）
+	/// `PierceExhaustionTests`「Pierce=2 ⇒ 恰好 2 次」的口径对齐。）
 	/// </para>
 	/// <para>
 	/// 注意每轮都换一个<b>不同的</b>目标：同一个目标会被"同目标不连击"挡下，
@@ -266,7 +266,7 @@ public sealed class HitGateTableTests
 	[DataRow(0, 1, DisplayName = "配额0 → 恰好命中 1 个目标（命中即消耗）")]
 	[DataRow(1, 1, DisplayName = "配额1 → 恰好命中 1 个目标")]
 	[DataRow(2, 2, DisplayName = "配额2 → 恰好命中 2 个目标")]
-	[DataRow(3, 3, DisplayName = "配额3 → 恰好命中 3 个目标（与 proj_arrow_202 真实取值对齐）")]
+	[DataRow(3, 3, DisplayName = "配额3 → 恰好命中 3 个目标（通用格，不绑定某一行数据）")]
 	[DataRow(10, 10, DisplayName = "配额10 → 恰好命中 10 个目标")]
 	public void ConsumeThenGate_HitsExactlyTheAllowedNumberOfDistinctTargets(int pierce, int expectedHits)
 	{
