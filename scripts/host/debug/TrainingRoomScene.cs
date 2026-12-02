@@ -477,6 +477,8 @@ public partial class TrainingRoomScene : Node3D
 		// ★ 2026-11-11（t6）：注入 combat 内容源 —— 这是"子弹真的会飞、真的会打中、真的会扣血"的前提。
 		//   没有它，ProjectileMotionSystem 装不上（会话构造会直接抛，不再静默降级）。
 		CombatContentTable combatContent = CombatContentTable.Build();
+		// 内容已构建完成：挂热重载 watcher（预设编辑器保存后戳变化 → 重载本场景，重新读生成物）。
+		ContentReloadWatcher.Attach(this);
 		// 事件出口：与人物会话共用同一个实例，帧末派发给表现层订阅方。
 		_events = new AppEvents();
 		// 表现参数只建一份：会话与伤害飘字层共用，改 .tres / Inspector 后两边同时生效。

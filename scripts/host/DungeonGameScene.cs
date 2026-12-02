@@ -235,6 +235,8 @@ public sealed partial class DungeonGameScene : Node3D
 		// 内容：运行期唯一入口 = data/generated/*.json；缺文件会直接抛，不拿空内容集跑假场景。
 		CharacterContentSet content = CharacterContentSet.BuildFromGeneratedFiles();
 		CombatContentTable combat = CombatContentTable.Build();
+		// 内容已构建完成：挂热重载 watcher（预设编辑器保存后戳变化 → 重载本场景，重新读生成物）。
+		ContentReloadWatcher.Attach(this);
 
 		// 事件出口：与人物会话共用同一个实例，帧末派发给表现层订阅方。
 		_events = new AppEvents();
