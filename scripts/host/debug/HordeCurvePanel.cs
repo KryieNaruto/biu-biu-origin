@@ -8,8 +8,10 @@ using Game.Host.Ui;
 namespace Game.Host.Debug;
 
 /// <summary>
-/// 群潮 2D 调试场景右侧的**难度曲线面板**：三条曲线（生成速率 / 存活上限 / 难度倍率）
-/// 可直接拖点改值、双击加点、右键删点，并把结果写回 <c>config/horde.json</c> 后重开模拟。
+/// 群潮 2D 调试场景右侧的**难度曲线面板**：**两条可编辑**（生成速率 / 难度倍率）
+/// 可直接拖点改值、双击加点、右键删点，并把结果写回 <c>config/horde.json</c> 后重开模拟；
+/// 另有一条**只读推导曲线**（理论累计怪物总数，由生成速率积分得到，用于估算总体难度）。
+/// <c>maxAlive</c>（存活上限）不在此面板编辑，仍由配置文件决定。
 /// <para>
 /// 只做显示 / 输入 / 落盘三件事：曲线形状与校验在 <see cref="HordeCurveDraft"/> 里，
 /// 运行期解析仍由 <see cref="HordeRules"/> 负责 —— 面板自己不定义任何曲线语义。
@@ -24,7 +26,7 @@ public partial class HordeCurvePanel : Godot.Control
 	private const float ButtonHeight = 26f; // arch-ok: 按钮高度（UI 布局尺寸）
 	private const float ChartGap = 6f; // arch-ok: 图之间/图内留白（UI 布局尺寸）
 	private const float ChartTitleHeight = 20f; // arch-ok: 图标题占位高度（UI 布局尺寸）
-	private const float HintHeight = 40f; // arch-ok: 底部提示区高度（UI 布局尺寸）
+	private const float HintHeight = 58f; // arch-ok: 底部提示区高度（UI 布局尺寸，含两行提示 + 错误行）
 	private const float RightGutter = 42f; // arch-ok: 右侧最大值文字占位（UI 布局尺寸）
 	private const float PointRadius = 4f; // arch-ok: 关键帧圆点半径（UI 绘制）
 	private const float HitRadius = 8f; // arch-ok: 关键帧命中半径（UI 交互）
@@ -35,23 +37,21 @@ public partial class HordeCurvePanel : Godot.Control
 	private static readonly Color PanelBackdrop = new(0.08f, 0.09f, 0.11f, 0.88f); // arch-ok: 面板半透明深色底（UI 配色）
 	private static readonly Color ErrorColor = new(1f, 0.38f, 0.32f, 1f); // arch-ok: 错误提示红字（UI 配色）
 	private static readonly Color TimeLineColor = new(1f, 0.85f, 0.2f, 0.9f); // arch-ok: 当前时间竖线（UI 绘制）
-	private static readonly Color ReferenceColor = new(0.35f, 0.65f, 1f, 0.38f); // arch-ok: 累计参考线（UI 绘制）
 	private static readonly Color[] ChartColors =
 	{
 		new(0.42f, 0.72f, 1f),   // arch-ok: 生成速率曲线色（UI 配色）
-		new(0.52f, 0.92f, 0.55f), // arch-ok: 存活上限曲线色（UI 配色）
 		new(1f, 0.68f, 0.32f),   // arch-ok: 难度倍率曲线色（UI 配色）
+		new(0.52f, 0.92f, 0.55f), // arch-ok: 理论累计总数曲线色（UI 配色）
 	};
 
 	private static readonly string[] ChartTitles =
 	{
-		"生成速率 /s（蓝虚线=累计总数参考）",
-		"存活上限（怪物总数）",
-		"难度倍率 x",
+		"生成速率 /s（可编辑）",
+		"难度倍率 x（可编辑）",
+		"理论累计怪物总数（由生成速率推导，只读）",
 	};
 
 	private HordeCurveDraft? _spawnRate;
-	private HordeCurveDraft? _maxAlive;
 	private HordeCurveDraft? _powerMul;
 	private float _duration;
 	private string _configPath = "res://config/horde.json";
@@ -62,7 +62,7 @@ public partial class HordeCurvePanel : Godot.Control
 	private Button _applyButton = null!;
 	private Button _resetButton = null!;
 
-	/// <summary>绑定规则与配置文件路径：三条曲线各拷一份可编辑草稿。</summary>
+	/// <summary>绑定规则与配置文件路径：两条可编辑曲线各拷一份草稿，累计总数由生成速率推导。</summary>
 	/// <param name="rules">已解析的群潮参数。</param>
 	/// <param name="configPath">要写回的配置文件（<c>res://config/horde.json</c>）。</param>
 	public void Bind(HordeRules rules, string configPath)
@@ -74,7 +74,6 @@ public partial class HordeCurvePanel : Godot.Control
 		}
 
 		_spawnRate = new HordeCurveDraft(rules.SpawnRatePerSecond);
-		_maxAlive = new HordeCurveDraft(rules.MaxAlive);
 		_powerMul = new HordeCurveDraft(rules.PowerMul);
 		_duration = rules.DurationSeconds;
 		_configPath = configPath;
@@ -135,7 +134,7 @@ public partial class HordeCurvePanel : Godot.Control
 			DebugUiStyle.FontTitle,
 			DebugUiStyle.TextTitle);
 
-		if (_spawnRate is null || _maxAlive is null || _powerMul is null)
+		if (_spawnRate is null || _powerMul is null)
 		{
 			return;
 		}
@@ -149,7 +148,16 @@ public partial class HordeCurvePanel : Godot.Control
 		DrawString(
 			font,
 			new Vector2(PanelPadding, hintY),
-			"拖点改值 / 双击加点 / 右键删点",
+			"可编辑：生成速率 / 难度倍率（拖点改值、双击加点、右键删点）；怪物总数为推导值。",
+			HorizontalAlignment.Left,
+			-1f,
+			DebugUiStyle.FontBody,
+			DebugUiStyle.TextStatus);
+
+		DrawString(
+			font,
+			new Vector2(PanelPadding, hintY + 16f),
+			"存活上限 maxAlive 仍由 config/horde.json 决定，本面板不编辑。",
 			HorizontalAlignment.Left,
 			-1f,
 			DebugUiStyle.FontBody,
@@ -159,7 +167,7 @@ public partial class HordeCurvePanel : Godot.Control
 		{
 			DrawString(
 				font,
-				new Vector2(PanelPadding, hintY + 18f),
+				new Vector2(PanelPadding, hintY + 32f),
 				_errorMessage,
 				HorizontalAlignment.Left,
 				Size.X - (PanelPadding * 2f),
@@ -171,14 +179,7 @@ public partial class HordeCurvePanel : Godot.Control
 	/// <summary>画一张曲线图：标题 / 网格 / 曲线 / 关键帧 / 当前时间线。</summary>
 	private void DrawChart(int chart, Font font)
 	{
-		HordeCurveDraft? draft = DraftAt(chart);
-		if (draft is null)
-		{
-			return;
-		}
-
 		Rect2 plot = PlotRect(chart);
-		float maxValue = MaxValue(draft);
 		float titleY = ChartFirstTop + (chart * ChartHeight) + 15f;
 
 		DrawString(
@@ -200,33 +201,39 @@ public partial class HordeCurvePanel : Godot.Control
 				1f); // arch-ok: 网格线宽（UI 绘制）
 		}
 
-		DrawString(
-			font,
-			new Vector2(plot.Position.X + plot.Size.X + 6f, plot.Position.Y + font.GetAscent(DebugUiStyle.FontBody)),
-			FormatNumber(maxValue),
-			HorizontalAlignment.Left,
-			-1f,
-			DebugUiStyle.FontBody,
-			DebugUiStyle.TextStatus);
-
-		var curvePoints = new Vector2[draft.Count];
-		for (int i = 0; i < draft.Count; i++)
+		HordeCurveDraft? draft = DraftAt(chart);
+		if (draft is null)
 		{
-			curvePoints[i] = PointPixel(plot, draft.PointAt(i), maxValue);
+			// 图 3 是推导出的只读累计曲线：不画关键帧圆点、不参与拖拽。
+			DrawCumulativeChart(plot, font);
 		}
-		if (curvePoints.Length >= 2)
+		else
 		{
-			DrawPolyline(curvePoints, ChartColors[chart], CurveWidth, true);
-		}
+			float maxValue = MaxValue(draft);
 
-		for (int i = 0; i < curvePoints.Length; i++)
-		{
-			DrawCircle(curvePoints[i], PointRadius, ChartColors[chart]);
-		}
+			DrawString(
+				font,
+				new Vector2(plot.Position.X + plot.Size.X + 6f, plot.Position.Y + font.GetAscent(DebugUiStyle.FontBody)),
+				FormatNumber(maxValue),
+				HorizontalAlignment.Left,
+				-1f,
+				DebugUiStyle.FontBody,
+				DebugUiStyle.TextStatus);
 
-		if (chart == 0)
-		{
-			DrawCumulativeReference(plot, draft);
+			var curvePoints = new Vector2[draft.Count];
+			for (int i = 0; i < draft.Count; i++)
+			{
+				curvePoints[i] = PointPixel(plot, draft.PointAt(i), maxValue);
+			}
+			if (curvePoints.Length >= 2)
+			{
+				DrawPolyline(curvePoints, ChartColors[chart], CurveWidth, true);
+			}
+
+			for (int i = 0; i < curvePoints.Length; i++)
+			{
+				DrawCircle(curvePoints[i], PointRadius, ChartColors[chart]);
+			}
 		}
 
 		float lineX = TimeToPixel(plot, _elapsed);
@@ -238,53 +245,50 @@ public partial class HordeCurvePanel : Godot.Control
 	}
 
 	/// <summary>
-	/// 生成速率的累计总数参考线：<c>∫₀ᵗ spawnRate dt</c>，梯形积分，按自身最大值归一化后画虚线。
+	/// 图 3：由生成速率曲线积分得到的**理论累计怪物总数**（只读）。按自身最大值归一化，
+	/// 只画折线与右侧最大值标签，不画关键帧圆点（它没有可编辑关键帧）。
 	/// </summary>
-	private void DrawCumulativeReference(Rect2 plot, HordeCurveDraft draft)
+	private void DrawCumulativeChart(Rect2 plot, Font font)
 	{
-		if (_duration <= 0f || plot.Size.X <= 0f)
+		if (_spawnRate is null)
 		{
 			return;
 		}
 
-		PiecewiseCurve curve = draft.ToCurve();
-		int samples = ReferenceSampleCount;
-		float dt = _duration / samples;
-		var cumulative = new float[samples + 1];
-		for (int i = 1; i <= samples; i++)
-		{
-			float previous = curve.Evaluate((i - 1) * dt);
-			float current = curve.Evaluate(i * dt);
-			cumulative[i] = cumulative[i - 1] + (0.5f * (previous + current) * dt);
-		}
-
-		float maxCumulative = 0f;
-		for (int i = 0; i <= samples; i++)
-		{
-			maxCumulative = MathF.Max(maxCumulative, cumulative[i]);
-		}
-		if (maxCumulative <= 0f)
+		float[] series = HordeCumulative.Series(_spawnRate.ToCurve(), _duration, ReferenceSampleCount);
+		if (series.Length == 0)
 		{
 			return;
 		}
 
-		var points = new Vector2[samples + 1];
-		for (int i = 0; i <= samples; i++)
+		float maxTotal = series[^1];
+		if (maxTotal <= 0f)
 		{
-			float x = plot.Position.X + (plot.Size.X * i / samples);
-			float y = plot.Position.Y + plot.Size.Y - (plot.Size.Y * cumulative[i] / maxCumulative);
+			return;
+		}
+
+		int count = series.Length;
+		var points = new Vector2[count];
+		for (int i = 0; i < count; i++)
+		{
+			float x = plot.Position.X + (plot.Size.X * i / (count - 1));
+			float y = plot.Position.Y + plot.Size.Y - (plot.Size.Y * series[i] / maxTotal);
 			points[i] = new Vector2(x, y);
 		}
 
-		// DrawPolyline 不支持虚线，按「隔一段画一段」拼出来。
-		for (int i = 0; i + 1 < points.Length; i++)
+		if (points.Length >= 2)
 		{
-			if ((i & 1) != 0)
-			{
-				continue;
-			}
-			DrawLine(points[i], points[i + 1], ReferenceColor, 1f, true); // arch-ok: 参考虚线线宽（UI 绘制）
+			DrawPolyline(points, ChartColors[2], CurveWidth, true);
 		}
+
+		DrawString(
+			font,
+			new Vector2(plot.Position.X + plot.Size.X + 6f, plot.Position.Y + font.GetAscent(DebugUiStyle.FontBody)),
+			FormatNumber(maxTotal),
+			HorizontalAlignment.Left,
+			-1f,
+			DebugUiStyle.FontBody,
+			DebugUiStyle.TextStatus);
 	}
 
 	/// <inheritdoc />
@@ -412,24 +416,22 @@ public partial class HordeCurvePanel : Godot.Control
 	}
 
 	/// <summary>
-	/// 「应用并重开」：先校验三条草稿，再把它们只替换回配置文件里对应的曲线数组（其余字节不动），
-	/// 最后重开当前场景让 <see cref="HordeSim2DScene"/> 重新读配置。
+	/// 「应用并重开」：先校验两条可编辑草稿（生成速率 / 难度倍率），再把它们只替换回
+	/// 配置文件里对应的曲线数组（其余字节不动），最后重开当前场景让
+	/// <see cref="HordeSim2DScene"/> 重新读配置。<c>maxAlive</c> 不在本面板编辑。
 	/// </summary>
 	private void OnApply()
 	{
 		try
 		{
 			HordeCurveDraft spawn = _spawnRate ?? throw new InvalidOperationException("面板尚未绑定群潮参数。");
-			HordeCurveDraft maxAlive = _maxAlive ?? throw new InvalidOperationException("面板尚未绑定群潮参数。");
 			HordeCurveDraft power = _powerMul ?? throw new InvalidOperationException("面板尚未绑定群潮参数。");
 
 			spawn.Validate();
-			maxAlive.Validate();
 			power.Validate();
 
 			string text = ReadConfig();
 			text = ReplaceCurve(text, "spawnRatePerSecond", spawn);
-			text = ReplaceCurve(text, "maxAlive", maxAlive);
 			text = ReplaceCurve(text, "powerMul", power);
 
 			using FileAccess? file = FileAccess.Open(_configPath, FileAccess.ModeFlags.Write);
@@ -524,8 +526,7 @@ public partial class HordeCurvePanel : Godot.Control
 	private HordeCurveDraft? DraftAt(int chart) => chart switch
 	{
 		0 => _spawnRate,
-		1 => _maxAlive,
-		2 => _powerMul,
+		1 => _powerMul,
 		_ => null,
 	};
 
