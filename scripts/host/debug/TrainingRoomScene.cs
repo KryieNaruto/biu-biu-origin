@@ -207,9 +207,6 @@ public partial class TrainingRoomScene : Node3D
 	private float _aimRayProbeGroundHpStart;
 	private float _aimRayProbeMaxBulletY;
 
-	/// <summary>进入地面阶段前已经在飞的玩家子弹：它们的 Y 不计入地面弹道统计。</summary>
-	private readonly System.Collections.Generic.HashSet<Entity> _aimRayProbeIgnoredBullets = new();
-
 	private const float SkyDummyHeightMeters = 3f; // arch-ok: debug fixture 布局参数（高空假人离地高度）
 	private const float SkyDummySideMeters = 5f;   // arch-ok: debug fixture 布局参数（避开地面假人弹道）
 	private const float SkyDummyAheadMeters = 4f;  // arch-ok: debug fixture 布局参数
@@ -217,6 +214,7 @@ public partial class TrainingRoomScene : Node3D
 	private const int AimRayProbeSampleFrames = 60;   // arch-ok: 探针时序
 	private const float AimRayProbeMaxDistance = 200f; // arch-ok: 探针射线长度
 	private const float AimRayProbeGroundBulletMaxY = 2f; // arch-ok: 探针断言阈值（地面弹道不得抬头）
+	private const float AimRayProbeUpwardLaunchY = 0.25f; // arch-ok: 探针断言阈值（区分空中/地面弹道）
 
 	/// <summary>--feedback-probe：命中后顿帧/震屏/特效/闪白四个表现环节同时成立，且特效到期后归零。</summary>
 	private bool _feedbackProbeRequested;
@@ -1144,7 +1142,7 @@ public partial class TrainingRoomScene : Node3D
 
 			_character.ForceAimPoint(groundPoint);
 			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(groundRay.X, 0f, groundRay.Z));
-			BeginAimProbeGroundPhase();
+			_aimRayProbeMaxBulletY = 0f;
 			_aimRayProbePhase = 2;
 			_aimRayProbePhaseFrames = 0;
 			return;
@@ -1244,32 +1242,10 @@ public partial class TrainingRoomScene : Node3D
 			out aimPoint, out _);
 	}
 
-	/// <summary>开始地面阶段：把当前所有玩家子弹记为「旧弹」并清零最高 Y。</summary>
-	private void BeginAimProbeGroundPhase()
-	{
-		_aimRayProbeIgnoredBullets.Clear();
-		if (_world is not null && _character is not null)
-		{
-			World world = _world;
-			Entity player = _character.Player;
-			Query query = world.Query<DamageProfile, Transform3>();
-			query.ForEach<DamageProfile, Transform3>(
-				(Span<DamageProfile> damages, Span<Transform3> transforms) =>
-				{
-					_ = transforms;
-					for (int i = 0; i < damages.Length; i++)
-					{
-						if (damages[i].SourceWeapon.Equals(player))
-						{
-							_aimRayProbeIgnoredBullets.Add(damages[i].Owner);
-						}
-					}
-				});
-		}
-		_aimRayProbeMaxBulletY = 0f;
-	}
-
-	/// <summary>采样玩家子弹到达过的最高 Y（证明空中那一发真的抬头了）。</summary>
+	/// <summary>
+	/// 采样玩家子弹到达过的最高 Y。按**发射方向的 Y 分量**筛选：空中阶段只统计 upward 弹，
+	/// 地面阶段只统计平飞弹 —— 不与「哪一阶段先发射」的时序耦合，上一阶段仍在飞的子弹不会污染本阶段。
+	/// </summary>
 	private void UpdateAimProbeBulletMaxY()
 	{
 		if (_world is null || _character is null)
@@ -1279,18 +1255,24 @@ public partial class TrainingRoomScene : Node3D
 
 		World world = _world;
 		Entity player = _character.Player;
+		bool wantUpward = _aimRayProbePhase == 1;
 		float maxY = _aimRayProbeMaxBulletY;
-		Query query = world.Query<DamageProfile, Transform3>();
-		query.ForEach<DamageProfile, Transform3>(
-			(Span<DamageProfile> damages, Span<Transform3> transforms) =>
+		Query query = world.Query<DamageProfile, ProjectileMotion, Transform3>();
+		query.ForEach<DamageProfile, ProjectileMotion, Transform3>(
+			(Span<DamageProfile> damages, Span<ProjectileMotion> motions, Span<Transform3> transforms) =>
 			{
 				for (int i = 0; i < damages.Length; i++)
 				{
-					if (_aimRayProbeIgnoredBullets.Contains(damages[i].Owner))
+					if (!damages[i].SourceWeapon.Equals(player))
 					{
 						continue;
 					}
-					if (damages[i].SourceWeapon.Equals(player) && transforms[i].Position.Y > maxY)
+					bool upward = motions[i].LaunchDirection.Y > AimRayProbeUpwardLaunchY;
+					if (upward != wantUpward)
+					{
+						continue;
+					}
+					if (transforms[i].Position.Y > maxY)
 					{
 						maxY = transforms[i].Position.Y;
 					}

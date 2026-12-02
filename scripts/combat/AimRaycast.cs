@@ -13,8 +13,8 @@ public static class AimRaycast
 	private const float Epsilon = 1e-6f; // arch-ok: 几何退化阈值
 
 	/// <summary>
-	/// 射线是否命中竖直胶囊；命中时 <paramref name="aimPoint"/> 取胶囊轴上离射线最近的点
-	/// （即目标的躯干/头部位置，而不是射线擦过的边缘）。
+	/// 射线是否命中竖直胶囊；命中时 <paramref name="aimPoint"/> 取胶囊轴中点（躯干中心）；
+	/// 射线只负责选中目标，不吸到擦过的边缘。
 	/// </summary>
 	/// <param name="rayOrigin">射线起点（相机位置）。</param>
 	/// <param name="rayDirection">射线方向（不必归一化）。</param>
@@ -22,7 +22,7 @@ public static class AimRaycast
 	/// <param name="feet">目标脚底（Transform3.Position）。</param>
 	/// <param name="radius">目标受击半径。</param>
 	/// <param name="height">目标受击总高。</param>
-	/// <param name="aimPoint">命中时：胶囊轴上的瞄准点。</param>
+	/// <param name="aimPoint">命中时：胶囊轴中点（躯干中心），不是射线擦过的边缘。</param>
 	/// <param name="rayFraction">命中时：最近点在射线上的参数（0=起点，1=最远）。</param>
 	public static bool TryGetAimPoint(
 		Vector3 rayOrigin, Vector3 rayDirection, float maxDistance,
@@ -52,7 +52,9 @@ public static class AimRaycast
 			return false;
 		}
 
-		aimPoint = axisClosest;
+		// 瞄准点取胶囊轴中点（躯干中心）：射线只负责「选中哪个目标」，
+		// 不把瞄准点吸到射线擦过的顶部/边缘 —— 否则地面目标会被瞄到头顶，长射程下弹道抬头。
+		aimPoint = (axisStart + axisEnd) * 0.5f;
 		rayFraction = s;
 		return true;
 	}

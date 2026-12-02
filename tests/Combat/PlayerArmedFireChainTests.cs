@@ -270,6 +270,29 @@ public sealed class PlayerArmedFireChainTests
 	}
 
 	/// <summary>
+	/// 技能子弹必须显式写「无内容契约」哨兵：默认全 0 会被推进系统当成合法槽位 0，
+	/// 每发子弹寿终都额外派生一枚追踪箭（红线 15：默认值不能兼作合法取值）。
+	/// </summary>
+	[TestMethod]
+	public void SkillBullet_ExplicitlyHasNoContentContract()
+	{
+		using var rig = new Rig();
+		Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
+		rig.Aim(hero, Vector3.UnitZ);
+		Assert.IsTrue(rig.PullTrigger(hero).Success, "扳机必须能扣下去");
+
+		Entity bullet = rig.Projectiles()[0];
+		Assert.IsTrue(rig.World.TryGet(bullet, out ContentSlot slot),
+			"技能子弹必须显式带 ContentSlot（缺组件/默认全 0 会被当成槽位 0）");
+		Assert.AreEqual(ContentSlot.NoSlot, slot.ObjectSlot,
+			"技能子弹的 ObjectSlot 必须是 NoSlot 哨兵，不能是 0");
+		Assert.AreEqual(ContentSlot.NoSlot, slot.ContractSlot,
+			"技能子弹的 ContractSlot 必须是 NoSlot 哨兵，不能是 0");
+		Assert.AreEqual(Capability.None, slot.ContractKind,
+			"技能子弹的 ContractKind 必须是 None（寿终不派生）");
+	}
+
+	/// <summary>
 	/// <b>「换一行数据换个武器、代码 0 行改动」</b>。
 	/// <para>
 	/// <b>实验设计（这是本用例的全部价值所在）</b>：两个角色定义是**同一份代码**装配出来的

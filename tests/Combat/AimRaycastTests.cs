@@ -34,6 +34,20 @@ public sealed class AimRaycastTests
 	}
 
 	[TestMethod]
+	public void RayGrazesHead_AimsAtCapsuleCenter()
+	{
+		// 胶囊：脚底 (0,0,5)，半径 0.5，高 2 → 轴 y ∈ [0.5, 1.5]，中心 1.0。
+		// 射线在 y=1.9 掠过（距轴顶 0.4 < 0.5，命中）：瞄准点必须取轴中点，而不是擦过的顶部。
+		bool hit = AimRaycast.TryGetAimPoint(
+			new Vector3(0f, 1.9f, 0f), Vector3.UnitZ, 100f,
+			new Vector3(0f, 0f, 5f), 0.5f, 2f,
+			out Vector3 point, out _);
+		Assert.IsTrue(hit, "擦过顶部的射线仍应命中胶囊");
+		Assert.AreEqual(1f, point.Y, 1e-3f,
+			"瞄准点必须取胶囊轴中点（躯干中心），避免地面目标被瞄到头顶");
+	}
+
+	[TestMethod]
 	public void DownwardRay_HitsElevatedCapsule_AndKeepsHeight()
 	{
 		// 空中目标：脚底 y=3，胶囊轴 y ∈ [3.5, 4.5]。从 (0,10,0) 朝 (0,4,5) 打。
