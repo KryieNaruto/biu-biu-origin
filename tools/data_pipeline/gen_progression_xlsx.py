@@ -1,0 +1,161 @@
+"""生成 data/excel/progression.xlsx —— 局外成长 / 局内遗物 / 升级 / 装备的数据真源。
+
+契约见 docs/architecture/CONTENT_LAYERS.md：**词条（Affix）是唯一原子效果**，
+其余四张表只是「词条怎么组装」。运行期只读 data/generated/progression.json，
+xlsx 由本脚本生成、由策划直接改（改完重跑 gen_content_json.py）。
+
+Sheets:
+  Affixes     词条：一条 = (StatId, Value)，即「某项属性 +N / +N%」
+  Relics      局内遗物：一行 = 一个遗物，引用若干词条
+  LevelUps    局内升级奖励：一行 = 一个候选，引用若干词条 + 权重
+  Equipments  局外装备：一行 = 一件装备，绑定一把武器 + 若干词条
+  _Meta       schema 版本
+
+为什么用脚本生成 Excel：4 行表头（字段名/类型/中文名/备注）是硬约定，手搓易漏；
+脚本保证第一次就合规，重复运行幂等。生成后 **Excel 就是唯一真源**。
+
+用法:
+    & $py -B tools\\data_pipeline\\gen_progression_xlsx.py
+    & $py -B tools\\data_pipeline\\gen_progression_xlsx.py --out 某目录\\progression.xlsx
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+
+ROOT = Path(__file__).resolve().parents[2] / "data" / "excel"
+OUT = ROOT / "progression.xlsx"
+
+SCHEMA_VERSION = 1
+
+HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
+NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
+TYPE_FILL = PatternFill("solid", fgColor="F2F2F2")
+
+# 表名 → 列定义。校验器（validate_content_xlsx.py）直接 import 本变量，
+# 所以「列定义」只有这一份，生成器与校验器不会漂移。
+COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
+    "Affixes": [
+        ("AffixId", "string", "词条id", "小写下划线，全局唯一；被 Relics/LevelUps/Equipments.Affixes 引用"),
+        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
+        ("StatId", "enum:StatId", "属性id", "必须存在于 StatId 枚举；一条词条只改一项属性"),
+        ("Value", "float", "值", "倍率型（Mul 结尾）按比例，其余按绝对值；必须有限"),
+        ("Note", "string", "备注", "人读说明"),
+    ],
+    "Relics": [
+        ("Id", "string", "遗物id", "小写下划线，全局唯一"),
+        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
+        ("Affixes", "string", "词条列表", "逗号分隔的 AffixId；每个都必须存在于 Affixes"),
+        ("Note", "string", "备注", "人读说明"),
+    ],
+    "LevelUps": [
+        ("Id", "string", "升级奖励id", "小写下划线，全局唯一"),
+        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
+        ("Affixes", "string", "词条列表", "逗号分隔的 AffixId；每个都必须存在于 Affixes"),
+        ("Weight", "float", "权重", ">0 的抽取权重；0 会让该候选永远抽不到"),
+        ("Note", "string", "备注", "人读说明"),
+    ],
+    "Equipments": [
+        ("Id", "string", "装备id", "小写下划线，全局唯一"),
+        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
+        ("WeaponId", "string", "武器id", "指向 combat.xlsx/Weapons.Id；必须是真实存在的武器行"),
+        ("Affixes", "string", "词条列表", "逗号分隔的 AffixId；每个都必须存在于 Affixes"),
+        ("Note", "string", "备注", "人读说明"),
+    ],
+}
+
+# 表名 → (列定义, 数据行)。校验器预览比对用；不写进 xlsx。
+SHEETS: "dict[str, tuple[list, list]]" = {}
+
+
+def sheet(wb, title: str, rows: "list[tuple[str, str, str, str]]", data: "list[list]"):
+    """写一张表：4 行表头 + `#data` 标记行 + 数据行。"""
+    SHEETS[title] = (list(rows), list(data))
+    ws = wb.create_sheet(title)
+    for r in range(1, 5):
+        for c, column in enumerate(rows, start=1):
+            cell = ws.cell(row=r, column=c, value=column[r - 1])
+            cell.fill = HEADER_FILL if r == 1 else (TYPE_FILL if r == 2 else NOTE_FILL)
+            cell.font = Font(bold=(r == 1), color="FFFFFF" if r == 1 else "000000", size=10)
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+    ws.cell(row=5, column=1, value="#data")
+    for i, row in enumerate(data):
+        for c, value in enumerate(row, start=1):
+            ws.cell(row=6 + i, column=c, value=value)
+    for c in range(1, len(rows) + 1):
+        ws.column_dimensions[ws.cell(row=1, column=c).column_letter].width = 24
+    ws.freeze_panes = "A6"
+    return ws
+
+
+def main(out: "Path | None" = None) -> int:
+    """生成 progression.xlsx；``out`` 缺省写 ``data/excel/progression.xlsx``。"""
+    out_path = OUT if out is None else Path(out)
+    wb = Workbook()
+    wb.remove(wb.active)
+
+    sheet(
+        wb,
+        "Affixes",
+        COLUMNS["Affixes"],
+        [
+            ["affix_belief", "affix.belief", "DamageMul", 0.2, "信念：伤害 +20%"],
+            ["affix_belief_ii", "affix.belief_ii", "DamageMul", 0.5, "信念 II：伤害 +50%"],
+        ],
+    )
+
+    sheet(
+        wb,
+        "Relics",
+        COLUMNS["Relics"],
+        [
+            ["relic_belief", "relic.belief", "affix_belief", "遗物·信念"],
+        ],
+    )
+
+    sheet(
+        wb,
+        "LevelUps",
+        COLUMNS["LevelUps"],
+        [
+            ["levelup_belief_ii", "levelup.belief_ii", "affix_belief_ii", 1.0, "升级·信念 II"],
+        ],
+    )
+
+    sheet(
+        wb,
+        "Equipments",
+        COLUMNS["Equipments"],
+        [
+            # ★ 2026-12-02：combat.xlsx/Weapons 里**没有 ak47**，本任务也不新增武器。
+            #   按外键可闭合原则，WeaponId 指向已有的突击步枪 rifle_202，并在 Note 里写清原委。
+            ["equip_ak47", "equip.ak47", "rifle_202", "affix_belief",
+             "AK47：发射普通子弹，词条·信念（combat.xlsx 尚无 ak47，WeaponId 暂指向 rifle_202）"],
+        ],
+    )
+
+    meta = wb.create_sheet("_Meta")
+    meta.append(["Key", "Value"])
+    meta.append(["SchemaVersion", SCHEMA_VERSION])
+    meta.append(["Owner", "design(策划编辑区)"])
+    meta.append(["Source", "唯一真源；生成物在 data/generated/，禁止手改"])
+    for c in range(1, 3):
+        meta.cell(row=1, column=c).fill = HEADER_FILL
+        meta.cell(row=1, column=c).font = Font(bold=True, color="FFFFFF")
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(out_path)
+    if out is None:      # 校验器驱动的预览跑不打印，免得混进校验器输出
+        print(f"wrote {out_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="生成 data/excel/progression.xlsx")
+    parser.add_argument("--out", default=None, help="输出路径（默认 data/excel/progression.xlsx）")
+    args = parser.parse_args()
+    sys.exit(main(Path(args.out) if args.out else None))
