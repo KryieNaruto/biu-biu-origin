@@ -69,6 +69,9 @@ public partial class TrainingRoomScene : Node3D
 	/// <summary>假人的外观包 id（灰色白模，与玩家的蓝色胶囊一眼区分）。</summary>
 	public const string DummyVisualPackId = "dummy_gray";
 
+	/// <summary>训练假人的血量夹具值（打得久，方便看连续伤害飘字/受击反馈；不是玩法数值）。</summary>
+	private const float DummyMaxHealth = 100000f; // arch-ok: 训练假人调试夹具参数（debug fixture），不是玩法数值
+
 	/// <summary>挂在本会话视图池里的角色数（玩家 + 假人）：自检判定「两个都分到视图」用。</summary>
 	private const int ActorCount = 2; // arch-ok: 结构计数（玩家+假人），自检断言用，非玩法数值
 
@@ -176,6 +179,9 @@ public partial class TrainingRoomScene : Node3D
 
 	/// <summary>受击探针期间假人的累计位移上限（米）：训练假人必须钉死不退。</summary>
 	private const float HitFlashProbeMaxDriftMeters = 0.05f; // arch-ok: 探针阈值（假人钉死），不是玩法数值
+
+	/// <summary>90 帧（固定 1/60 步长 = 1.5 秒）内至少应有 8 发命中（手枪 0.12s 间隔 ≈ 12 发）。</summary>
+	private const int HitFlashProbeMinHits = 8; // arch-ok: 探针断言阈值（debug fixture），不是玩法数值
 	private System.Numerics.Vector3 _hitFlashProbeStartPosition;
 	private Entity _hitFlashProbeTarget = Entity.None;
 
@@ -680,19 +686,25 @@ public partial class TrainingRoomScene : Node3D
 			content.Loadouts.Register(new SkillLoadout(DummyVariantId));
 		}
 
-		// 训练假人钉死在地面：专属 Equipment 层把击退抗性补到 >1（完全免疫）。
+		// 训练假人的专属 Equipment 层。**关键：Equipment 是差量层**（Base 才是绝对值，
+		// 其余层按 Delta 相加），所以「写 0」不会关掉基值 —— 必须写成「减去基值」才能真的归零。
+		// 这里：无敌帧取负基值 → 命中不再被无敌帧过滤（否则 10 发/秒的子弹大部分直接穿过去）；
+		// 血量按目标值求差；击退抗性补到 1（完全免疫）；闪白保留基值（所以不写这一项，写了反而会把它改掉）。
 		// 受击仍掉血/闪白；这是 debug 夹具参数，不是玩法数值。
 		const string dummyEquipmentPackId = "test_dummy_equipment";
 		if (content.StatPacks.Find(dummyEquipmentPackId) is null)
 		{
+			IReadOnlyStatView heroStats = content.StatPacks.Compose(
+				new StatPackageIds(hero.Variant.BasePackageId, growth: hero.Variant.GrowthPackageId));
 			content.StatPacks.Register(new StatPackageLayer(
 				dummyEquipmentPackId,
 				StatLayer.Equipment,
 				new System.Collections.Generic.KeyValuePair<StatId, float>[]
 				{
-					new(StatId.HurtInvulnTime, 0f),
-					new(StatId.HitFlashDuration, 0f),
-					new(StatId.KnockbackResist, 1f),
+					new(StatId.Hp, DummyMaxHealth - heroStats.Get(StatId.Hp)),
+					new(StatId.HpMax, DummyMaxHealth - heroStats.Get(StatId.HpMax)),
+					new(StatId.HurtInvulnTime, -heroStats.Get(StatId.HurtInvulnTime)),
+					new(StatId.KnockbackResist, 1f - heroStats.Get(StatId.KnockbackResist)),
 				}));
 		}
 
@@ -986,12 +998,12 @@ public partial class TrainingRoomScene : Node3D
 			{
 				drift = (finalTransform.Position - _hitFlashProbeStartPosition).Length();
 			}
-			bool ok = hits > 0 && damage > 0 && _hitFlashProbeMaxFlashViews > 0
+			bool ok = hits >= HitFlashProbeMinHits && damage > 0 && _hitFlashProbeMaxFlashViews > 0
 				&& drift < HitFlashProbeMaxDriftMeters;
 			_character.StopSmokeFire();
 			_character.ForceAimDirection(null);
 			_hitFlashProbeTarget = Entity.None;
-			GD.Print("[HitFlashProbe] done hits=", hits, " damage=", damage,
+			GD.Print("[HitFlashProbe] done frames=90 hits=", hits, " damage=", damage,
 				" flashViews=", _hitFlashProbeMaxFlashViews, " drift=",
 				drift.ToString("F3", System.Globalization.CultureInfo.InvariantCulture),
 				" ok=", ok);
