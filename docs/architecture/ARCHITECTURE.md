@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v126  最后更新: 2026-12-02（**词条运行期折叠 + DamageMul 接线（T145）**：新增 `AffixEntry` / `AffixStatView` / `AffixFold`（`Final = Base + Σ词条增量`，空词条返回原视图）；`StatSnapshotTable` 增加 per-entity 词条容器与 `GrantAffixes`，授予时从原始数值包重 Compose 再叠加，技能侧经 `ViewOfActorId` 立即读到新值；`FireProjectileSkill` / `MeleeArcSystem` 显式乘 `StatId.DamageMul`（默认 1.0，此前该属性零读取方）。A/B 实测：删掉乘法行，集成用例期望 12 实际 10 当场变红；build 0/0、test **819/819**、守卫 errors=0）
+> 状态: v127  最后更新: 2026-12-02（**武器/子弹 预设→模型→场景全链路（T139–T141）**：① 5 个投射物外观包接真实模型（Coin / Gold Ingots / Arrow / Bomb / Mineral，Blender 22/22），投射物归一化改为**几何居中 + 箭矢绕 X +90° 指向 +Z**（人物/武器仍底面贴地）；② `FireProjectileSkill` 的外观槽位由武器契约 `ProjectileRef → Objects 槽位` 解析为 `ProjectileBase(4096)+槽位`，`CharacterSession.RegisterProjectileStyles` 用同一算法注册，解析不到才回退占位箭头 4095；③ 新增 `GreyboxArena --weapon-chain-probe` 实测 `weaponModels=5 projectileModels=11 damage=5 modelPath=res://assets/models/proj_bullet_small.glb ok=True`；build 0/0、test **814/814**、守卫 errors=0。**探针抓到真 bug**：`ProjectileContract.ObjectDefId` 是 Objects 槽位号不是哈希（与 `EffectContract` 相反），注册改用 `DefId` 解析；遗留语义不一致登记为 T151）
+> 上一版: v126  最后更新: 2026-12-02（**词条运行期折叠 + DamageMul 接线（T145）**：新增 `AffixEntry` / `AffixStatView` / `AffixFold`（`Final = Base + Σ词条增量`，空词条返回原视图）；`StatSnapshotTable` 增加 per-entity 词条容器与 `GrantAffixes`，授予时从原始数值包重 Compose 再叠加，技能侧经 `ViewOfActorId` 立即读到新值；`FireProjectileSkill` / `MeleeArcSystem` 显式乘 `StatId.DamageMul`（默认 1.0，此前该属性零读取方）。A/B 实测：删掉乘法行，集成用例期望 12 实际 10 当场变红；build 0/0、test **819/819**、守卫 errors=0）
 > 上一版: v125  最后更新: 2026-12-02（**分层内容模型定稿（T143）**：新增 `docs/architecture/CONTENT_LAYERS.md` 作为唯一真源——**词条 = `(StatId, +Value)` 是唯一原子效果**；局外人物 / 遗物 / 局内升级 / 装备四张系统表只是词条的组装；运行期 `Final = Base + Σ词条增量`。用户裁定「全砍」：T147 删 `ValueRef` 规则值、T148 删 `ObjectCapability` 能力位/熔炉/配方/簇，数值列回归 `float`、物件拆成类型化表。新增 `data/excel/progression.xlsx`；预设编辑器映射为八个页签）
 > 上一版: v124  最后更新: 2026-12-02（**敌人受击无敌帧归零（T137）**：pistol_101 0.12s 连射被 `ogre_base` 的 0.3s 无敌帧挡住，每 3 发只结算 1 发——用户报「Boss 受击两次，还有一发穿过去」。9 个敌方数值包（characters 5 + combat 4）`HurtInvulnTime=0`，玩家/可选角色保留 0.6s；同一颗子弹仍由 `CanStillHit` 防重复。新增 `RapidPistol_EveryShotSettles_OnBoss`：10 发至少 9 发结算；test 803/803、build 0/0、守卫 errors=0）
 > 上一版: v123  最后更新: 2026-12-02（**T129 数值包固定面**：`characters.xlsx/StatPacks` 的每个 `(PackId, Layer)` 必须是 **57 项 StatId 全集**（排除 `None`/`Reserved*`）——Base 层倍率属性（`*Mul` 与 `CritMultiplier`）缺省 1.0、其余 0；差量层（Growth/Equipment/Buff/Temporary）一律 0。新增 `complete_statpacks.py`（幂等 append + Base 倍率 0→1.0 收敛修复）与校验器 `check_statpack_surface`；实测 303→798 行（+495、修复 17）、既有行逐值不变、校验 9806 项通过。人物实体视图据此可把每个数值包摊成「每属性一个字段」）
@@ -2798,6 +2799,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-02 | v127 | **武器/子弹 预设→模型→场景全链路（T139–T141）** | 用户要求「开始走通武器和子弹 预设-模型-场景 整套链路，要包含逻辑」。① **数据/资产**：5 个投射物外观包填真实模型（Coin / Gold Ingots / Arrow / Bomb / Mineral），`normalize_models.py` 新增 `kind=projectile`——按最长边缩放后**几何居中**，`proj_arrow` 绕 X +90° 指向 +Z；人物/武器/怪物贴地口径不变。② **运行期**：`VisualSlotIds.ProjectileBase=4096`，`FireProjectileSkill` 按武器契约 `ProjectileRef→Objects 槽位` 写外观槽位（解析不到回退 4095），`CharacterSession.RegisterProjectileStyles` 用同一算法注册；每把投射物武器的 `ProjectileRef→Objects→VisualPack→ModelPath` 由用例钉住。③ **探针**：`GreyboxArena --weapon-chain-probe` 实测 `weaponModels=5 projectileModels=11 damage=5 modelPath=res://assets/models/proj_bullet_small.glb ok=True`；`--model-probe` 仍为 `actors=5 models=5 weaponViews=5 fallback=0 ok=True`。④ **探针抓到真 bug**：`ProjectileContract.ObjectDefId` 是 Objects 槽位号不是哈希（与 `EffectContract` 相反），照抄 effect 写法会让外观注册全落空（子弹静默回退箭头）；改用 `DefId` 解析，遗留语义不一致与内容工厂路径审计登记为 T151。build 0/0、test **814/814**、守卫 errors=0。详见 §54.9 | `scripts/skill/FireProjectileSkill.cs`、`scripts/core/ecs/components/OfficialComponents.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/view/ActorViewDirector.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tools/art/normalize_models.py`、`tools/data_pipeline/gen_combat_xlsx.py`、`data/excel/combat.xlsx`、`tests/Combat/ProjectileVisibilityTests.cs`、`tests/Content/Data/VisualPackModelWiringTests.cs`、`tests/Content/Data/CombatContentParityTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-02 | v126 | **词条运行期折叠 + DamageMul 接线（T145）** | 词条从「数据表」接进运行期：① 新增 `scripts/core/Actors/AffixStatView.cs`——`AffixEntry(StatId, Delta)`、`AffixStatView`（`Get` 在原视图上线性叠加，`Has` 取并集，`GetLayerValue` 委托）、`AffixFold.Apply`（空输入返回 inner 本身，不包一层）。② `StatSnapshotTable` 记住每个实体的原始 `StatPackageIds`，新增 per-entity 词条列表与 `GrantAffixes`；授予时**从原始包重 Compose** 再叠加全部词条，同步 `_views`/`_viewsByActorId`，因此 `SessionSkillContext.StatsOf` 立刻可见。③ `CharacterSession` 暴露 `ProgressionContent`（可空注入）与 `GrantAffixesById`（未注入/未知 id 抛中文异常，不静默跳过）。④ **修死属性**：`StatId.DamageMul` 此前零运行期读取方；`FireProjectileSkill` 与 `MeleeArcSystem` 现在显式乘它（默认 1.0，无词条时行为不变）。**A/B 证据**：集成用例读运行期 `DamageProfile.Amount`，删掉 `damage *= casterStats?.Get(StatId.DamageMul) ?? 1f;` 后期望 12 / 实际 10 变红，还原后 819/819 全绿。契约同步：运行期容器是 `StatSnapshotTable` 的列表而非 ECS 组件（避免原型迁移）。 | `scripts/core/Actors/AffixStatView.cs`、`scripts/host/CharacterSession.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/combat/MeleeArcSystem.cs`、`tests/Content/AffixFoldTests.cs`、`tests/Combat/AffixDamageIntegrationTests.cs`、`tests/Combat/CombatChainRig.cs`、`docs/architecture/CONTENT_LAYERS.md`、`docs/tasks/BOARD.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-02 | v125 | **分层内容模型定稿：词条 → 四系统（T143）** | 用户判定「目标太过未来，需要化繁为简」，并裁定删除范围「全砍」。新增 `docs/architecture/CONTENT_LAYERS.md` 作为唯一真源：① **词条（Affix）= `(StatId, +Value)` 是唯一原子效果**，`Value` 永远是增量，`*Mul` 属性基底 1.0；② 四个系统只是词条的具名组装——局外人物复用 `VariantAssembly`（加 `Affixes` / `StartingEquipment` 两列），遗物/升级/装备进新的 `data/excel/progression.xlsx`；③ 运行期 `Final = Base + Σ激活词条增量`，复用现有加法折叠，只有一个 `AffixStack` 组件；④ 删除清单：`ValueRef` 规则值（T147）、`ObjectCapability` 能力位 + 熔炉/配方/簇/位矩阵（T148）、`StatLayer` 三个空层、`VariantAssembly.Weapon`/`SkillLoads.WeaponId` 两条并行入口（T145）。迁移顺序 T144–T149 已写进看板与本文 §8，每步保持 build 0/0、test 全绿、守卫 0 error。 | `docs/architecture/CONTENT_LAYERS.md`、`AGENTS.md`、`docs/tasks/BOARD.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-02 | v122 | **瞄准探针口径 + 技能子弹内容槽位（T120 修复）** | ① `AimRaycast.TryGetAimPoint` 命中后返回胶囊轴中点（躯干中心），不再返回射线擦过的顶部/边缘 —— 俯视射线常擦头顶，旧实现会把地面目标瞄高、长射程下弹道抬头。② `--aim-ray-probe` 统计改为按 `LaunchDirection.Y > 0.25` 区分空中/地面弹，不再依赖「切换阶段时哪些子弹还在飞」的时序。③ **真实玩法 bug**：`FireProjectileSkill` 把 `ContentSlot` 放进组件清单却从未写值，默认全 0 被 `TryContractOf` 当成合法槽位 0（`arrow_202`），每发技能子弹寿终额外派生一枚 `bullet_201` 追踪箭；修为显式写 `NoSlot/NoSlot/None` 哨兵，并新增 `SkillBullet_ExplicitlyHasNoContentContract` 钉住。实测 `sky hpDrop=42.46 bulletMaxY=16.46 ok=True` / `ground hpDrop=50.95 bulletMaxY=0.90 ok=True`、`RayGrazesHead_AimsAtCapsuleCenter` 通过；build 0/0、test 780/780、守卫 errors=0。详见 §59.3/§59.8 |
@@ -8643,21 +8645,26 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
 | monster_sharky | 海盗场景带动画/Sharky.glb | 1.0m 高（史莱姆·骷髅型，带动画） |
 | monster_mako | 海盗场景带动画/Mako.glb | 1.2m 高（史莱姆·炸弹型，带动画） |
 | weapon_pistol / revolver / smg / rifle / sniper / bow / club / orb | 枪械/*、RPG武器/* | 0.28 / 0.30 / 0.55 / 0.85 / 1.05 / 1.40 / 0.90 / 0.25m 长 |
+| proj_bullet_small | RPG武器/Coin.glb | 0.12m 最长边（居中） |
+| proj_bullet_heavy | RPG武器/Gold Ingots.glb | 0.18m 最长边（居中） |
+| proj_arrow | RPG武器/Arrow.glb | 0.70m 最长边（居中；绕 X +90° 指 +Z） |
+| proj_bomb | 马里奥风格平台/Bomb.glb | 0.30m 最长边（居中） |
+| proj_energy | RPG武器/Mineral.glb | 0.15m 最长边（居中） |
 
-朝向：人物源模型面朝 Blender −Y，导入 Godot 后即游戏前方 +Z；枪械枪口沿 +X，挂到角色右手时统一 yaw −90° 对齐 +Z。
+朝向：人物源模型面朝 Blender −Y，导入 Godot 后即游戏前方 +Z；枪械枪口沿 +X，挂到角色右手时统一 yaw −90° 对齐 +Z。投射物在归一化阶段居中并（仅箭矢）转向 +Z，见 §54.9。
 
 ### 54.6 预设数据接线（T73）
 
-- combat 侧 **14 个包**（6 actor + 8 武器）填入 `res://assets/models/<key>.glb`，`Scale` = 1.0；
+- combat 侧 **19 个包**（6 actor + 8 武器 + 5 投射物）填入 `res://assets/models/<key>.glb`，`Scale` = 1.0；`vp_none` 是唯一「有意无模型」的白模包；
 - characters 侧 **5 个英雄变体包**指向同一个 `hero_humanoid.glb`，`Scale` = 1.0 / 1.12 / 0.94 / 1.0 / 1.0；
-- **5 个投射物包 + `vp_none` 保持白模**（本阶段只跑人物/怪物/武器）；
+- 投射物 5 个包的模型与归一化口径见 §54.9（T139–T141），不再保持白模；
 - **种子漂移修复**：`gen_characters_xlsx.py` 里 7 条 `Interact`（F）冷却仍是 0，而真表已是 1.0s（T47 只改 xlsx、漏同步生成器）。不修的话，任何人重跑生成器都会把 F 的 1s 冷却退回 0；本轮补齐并在种子处注明；
 - 用例 `VisualPackModelWiringTests`（3 例）直接读两份真 xlsx：模型包必须 `ModelPath` 前缀 `res://assets/models/`、后缀 `.glb`、`Scale>0`；白模包必须保持空。**验证**：校验器 6719 项 exit 0，build 0/0，test 700/700。
 
 ### 54.7 已知边界（如实登记）
 
 - `assets/models/` 不入库：干净检出必须先跑一次 Blender 脚本，否则校验器报 ModelPath 不存在、运行期回退白模（与 `data/generated/` 的约定一致）。
-- 投射物/特效应仍需白模；动画播放器尚未接（人物 glb 自带 18 条 clip，但视图层没有 `AnimationPlayer`）。
+- 特效仍为白模；投射物已接真实模型（§54.9）；动画播放器已接（见 §55）。
 - 武器挂点/朝向由表现层常量决定（T74），尚未做成表列。
 
 ### 54.8 运行期接线：怪物/武器渲染真实模型（T74）
@@ -8712,8 +8719,45 @@ models >= actors（玩家 + 敌方角色数） && weaponViews > 0 && fallback ==
 #### 54.8.6 已知边界
 
 - `_modelViews/_weaponViews` 只在重建时维护，视图池回收时不主动剔除；探针是静态场景读数，够用。
-- 人物/怪物/武器都**不播动画**（人物 glb 自带 18 条 clip，`AnimationPlayer` 未接，归 T41）。
-- 投射物仍为白模（本阶段只要求人物/怪物/武器）。
+- 人物/怪物/武器的动画见 §55（本节只讨论模型接线）。
+- 投射物已接真实模型（§54.9，T139–T141）；`--model-probe` 的 `models` 仍只统计角色模型，子弹模型由 `--weapon-chain-probe` 的 `projectileModels` 统计。
+
+### 54.9 子弹外观：预设 → 模型 → 视图（2026-12-02，T139–T141）
+
+**链路口径（唯一真源）**：
+
+```
+characters.xlsx/SkillLoads.WeaponId
+  → characters.xlsx/Weapons.CombatWeaponId
+  → combat.xlsx/Weapons.ProjectileRef（Objects.Id，如 bullet_101）
+  → combat.xlsx/Objects.VisualPack（vp_proj_bullet_small）
+  → combat.xlsx/VisualPacks.ModelPath（res://assets/models/proj_bullet_small.glb）
+```
+
+`SkillLoads.ProjectileId`（如 `proj_pistol_basic`）是历史遗留的「子弹外观 id」，在 combat 表里查无此 id、运行期不参与外观选择；外观权威链是武器契约的 `ProjectileRef`。**不要**在它上面另建一套真源。
+
+**运行期槽位**：
+
+- `VisualSlotIds.ProjectileBase = 4096`；子弹外观槽位 = `4096 + Objects 槽位号`。内容表槽位只有几十个，与角色定义槽位 / 武器契约槽位 / 占位 4095 不冲突。
+- `FireProjectileSkill.ResolveProjectileVisualSlot`：`contract.Projectile → ContentIndex.ObjectSlotOf`；解析不到才用 `ProjectilePlaceholder = 4095`（箭头回退）。
+- `CharacterSession.RegisterProjectileStyles` 遍历 `ProjectileCount`，按 `projectile.DefId`（= `Projectiles.ObjectId`）解析同一个 Objects 槽位并注册；外观包没有模型时也注册箭头回退，避免子弹落到默认胶囊。
+
+**资产归一化（`kind = "projectile"`）**：
+
+- 按最长边缩放到目标尺寸；**几何中心平移到原点**（子弹实体位置 = 模型中心，不是底面贴地）；
+- `proj_arrow` 额外绕 X 轴 +90°（源箭矢沿 Blender +Z 竖着，转后指向 Godot +Z）；其它投射物无明确前向，不转向；
+- 人物 / 武器 / 怪物仍按原口径「底面贴地」，行为未变。
+
+**探针**：`GreyboxArena --weapon-chain-probe`（真实开火 90 帧）实测
+`weaponModels=5 projectileModels=11 damage=5 modelPath=res://assets/models/proj_bullet_small.glb ok=True`（exit 0）；
+`--model-probe` 仍为 `actors=5 models=5 weaponViews=5 fallback=0 ok=True`。
+
+**探针抓到的真 bug（记录以防复发）**：`ProjectileContract.ObjectDefId` 在当前绑定器里存的是 **Objects 槽位号**，而 `EffectContract.ObjectDefId` 存的是 FNV 哈希。最初照抄 effect 的 `ObjectSlotOfHash(...)` 写法，导致 0 个投射物外观注册成功、子弹模型为 0（不报错，只是回退箭头）。现统一从 `DefId` 解析；字段语义不一致与 `ContentSpawner` / `ContentRegistry` 中同类调用的审计登记为 T151。
+
+**已知边界**：
+
+- 每颗子弹仍可能触发一次 `PackedScene.Instantiate`（视图池按外观哈希复用：同类型子弹命中同一槽位时跳过重建）。高射速武器若出现卡顿，再做按外观路径的模型实例缓存。
+- 投射物朝向目前只有 `proj_arrow` 在资产侧烘好；未做成 `VisualPacks` 表列。
 
 ## 55. 动画系统：预设 → 状态机 → 显示（2026-12-01 落地，T41 + T78）
 
