@@ -1,0 +1,220 @@
+# 分层内容模型：词条 → 四系统
+
+> 状态: **设计定稿（2026-12-02，T143）** ｜ 唯一真源
+> 上游：`ARCHITECTURE.md` §0 / §11。本文描述「游戏内容怎么分层」；与本文冲突的旧章节（§17 基础物件抽象、§26 能力组合）以本文为准，由 T147/T148 逐步删除旧形态。
+
+---
+
+## 0. 一句话
+
+游戏内容只有两种东西：
+
+1. **词条（Affix）**：对某个 `StatId` 的一个增量。**唯一原子效果**，例如「伤害 +20%」。
+2. **系统（System）**：一组词条的具名组装。系统**不定义效果**，只决定「谁、在什么时机、拿到哪些词条」。
+
+四个系统是同一层并列的四张表：**局外人物 / 遗物 / 局内升级 / 装备**。它们之间没有继承关系，只有「引用同一批词条」这一种关系。
+
+```
+层 1  局外人物   遗物      局内升级    装备
+        │         │           │         │
+        └─────────┴─────┬─────┴─────────┘
+                        ▼
+层 0                 词条 (StatId, +Value)
+                        ▼
+层 2              数值折叠 Final = Base + Σ词条增量
+```
+
+---
+
+## 1. 为什么改（现状的三条并行契约）
+
+| 现状 | 问题 |
+|---|---|
+| `ObjectArchetype` 用 7 个能力位 + 4 个引用槽，一个物件可以同时是人物/武器/子弹 | 同一件事有多种写法；编辑器无法回答「这是什么」 |
+| `ValueRef` 有 10 种取值来源（字面量/属性/武器属性/位矩阵/链深…） | 数值列不是数字，策划看不出填了什么；实际数据几乎全是字面量 |
+| `ForgeRules` + `Recipe` 64 位配方字 + `Cluster` 簇 | 「武器射出子弹再变怪物」的组合自由，当前内容一种都没用 |
+| `StatLayer` 五层，只有 Base / Growth 有数据 | 三个空层是纯预留 |
+| 人物数值分散在 `Characters` / `VariantAssembly` / `StatPacks` / `SkillLoads` / `Weapons` | 改一个数值要先猜它在哪张表 |
+
+本轮目标：**只保留「词条」这一种效果，和「四张系统表」这一层组装**；其余组合自由度删除。
+
+---
+
+## 2. 层 0：词条（`progression.xlsx / Affixes`）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `AffixId` | string | 主键，小写下划线，全局唯一 |
+| `DisplayKey` | string | 本地化 key，如 `affix.belief` |
+| `StatId` | enum | 必须存在于 `Game.Core.StatId` |
+| `Value` | float | **增量**。`*Mul` 结尾的属性基底为 1.0，`Value=0.2` 即 +20% |
+| `Note` | string | 人读说明 |
+
+**契约**
+
+1. **一个词条 = 一个属性**。一个效果要加多个属性，就写多条词条，由系统组合。
+2. **`Value` 永远是增量**，不是覆盖值。`DamageMul` 的基底是 1.0，`MoveSpeed` 的基底来自 Base 层绝对值。
+3. **词条不带触发条件、事件、冷却、持续时间**。这些不是词条；本轮不做（见 §9）。
+4. `AffixId` 与 `StatId` 分离：同一属性可以有许多词条（`belief` +0.2、`belief_ii` +0.5），它们叠加。
+
+**示例**
+
+| AffixId | DisplayKey | StatId | Value |
+|---|---|---|---|
+| `affix_belief` | `affix.belief` | `DamageMul` | 0.2 |
+| `affix_belief_ii` | `affix.belief_ii` | `DamageMul` | 0.5 |
+
+---
+
+## 3. 层 1：四个系统
+
+### 3.1 局外人物（复用 `characters.xlsx / VariantAssembly`）
+
+不新增人物表。局外人物 = 现有的可玩人物行，**新增两列**：
+
+| 新列 | 类型 | 说明 |
+|---|---|---|
+| `Affixes` | 逗号分隔 `AffixId` | 该人物常驻的被动词条（「携带技能·信念」就是这里的一组） |
+| `StartingEquipment` | `Equipments.Id` | 出生时装备的武器；空 = 空手，不能攻击 |
+
+现有列继续生效：`BasePackage`（绝对基础数值）、`GrowthPackage`（成长）、`SkillLoadout`（主动技能五槽）、`VisualPack`、`CameraPack`、`InputPack`。
+
+- **影响基础数值** = `BasePackage` 的绝对值 + `Affixes` 的增量。
+- **调整携带技能** = `Affixes` 管被动，`SkillLoadout` 管主动；两者都只是「引用词条/技能行」，人物行不写效果。
+- `VariantAssembly.Weapon` 在 T145 被 `StartingEquipment` 取代后删除。
+
+### 3.2 遗物（`progression.xlsx / Relics`）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `Id` | string | 主键 |
+| `DisplayKey` | string | 本地化 key |
+| `Affixes` | 逗号分隔 `AffixId` | 持有即生效 |
+| `Note` | string | 人读说明 |
+
+### 3.3 局内升级（`progression.xlsx / LevelUps`）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `Id` | string | 主键 |
+| `DisplayKey` | string | 本地化 key |
+| `Affixes` | 逗号分隔 `AffixId` | 选中后永久累计 |
+| `Weight` | float | 随机抽取权重，必须 > 0 |
+| `Note` | string | 人读说明 |
+
+### 3.4 装备（`progression.xlsx / Equipments`）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `Id` | string | 主键 |
+| `DisplayKey` | string | 本地化 key |
+| `WeaponId` | `combat.xlsx / Weapons.Id` | 攻击手段的唯一来源 |
+| `Affixes` | 逗号分隔 `AffixId` | 穿戴即生效（「AK47 词条·信念」就是这里） |
+| `Note` | string | 人读说明 |
+
+**装备门控**：没有 `StartingEquipment` / 没有穿戴装备时，主攻击技能不产出子弹。装备是攻击的唯一入口；`SkillLoads.WeaponId` 与 `VariantAssembly.Weapon` 在 T145 删除。
+
+### 3.5 示例数据（用户给定，T144 落地）
+
+| 系统 | Id | 组装 |
+|---|---|---|
+| 局外人物 | `first_hero`（初代勇者） | `Affixes=affix_belief` |
+| 遗物 | `relic_belief`（信念） | `Affixes=affix_belief` |
+| 局内升级 | `levelup_belief_ii`（信念 II） | `Affixes=affix_belief_ii` |
+| 装备 | `equip_ak47`（AK47） | `WeaponId=ak47`，`Affixes=affix_belief` |
+
+---
+
+## 4. 层 2：运行时折叠
+
+```
+Final[stat] = Base[stat] + Σ(所有激活词条的 Value)
+```
+
+- 复用现有 `StatPackageRepository` 的加法折叠：Base 是绝对值，其余来源全部是增量。
+- 四个来源只是「往同一个词条栈里追加」：
+
+| 来源 | 何时进入栈 | 何时离开栈 |
+|---|---|---|
+| 局外人物 `Affixes` | 出生装配 | 不离开 |
+| 局内升级 | 选中升级时 | 本局结束 |
+| 遗物 | 获得时 | 本局结束（或丢失） |
+| 装备 `Affixes` | 穿戴时 | 卸下时 |
+
+- 运行期只有一个组件 `AffixStack`（定长 `unmanaged`，容量上限是结构常量），**不为四个系统各建一个组件**。
+- 数值变化时重算一次，不在每帧求值。
+
+---
+
+## 5. 数据文件布局
+
+| 文件 | 表 | 职责 |
+|---|---|---|
+| `data/excel/characters.xlsx` | Characters / StatPacks / SkillLoads / Assemblies / VariantAssembly / VisualPacks / CameraPacks / InputPacks / Weapons | 人物与怪物（Actor）、主动技能、人物侧数值与表现 |
+| `data/excel/combat.xlsx` | Weapons / Projectiles / Effects / StatPacks / VisualPacks（T148 后不再有 Objects / Tags / Recipe） | 武器、子弹、特效 |
+| **`data/excel/progression.xlsx`（新增）** | **Affixes / Relics / LevelUps / Equipments** | 词条与肉鸽成长四系统 |
+| `data/excel/l10n.xlsx` | 本地化 | 名字真源 |
+
+生成物：`data/generated/{characters,combat,progression}.json`，由 `tools/data_pipeline/gen_content_json.py` 统一生成，**禁止手改**。
+
+---
+
+## 6. 预设编辑器映射
+
+编辑器的页签 = 本文的层：
+
+| 页签 | 来源表 |
+|---|---|
+| 人物 | `characters.xlsx / VariantAssembly`（+ 其 Characters 行） |
+| 怪物 | `characters.xlsx / Characters`（Kind=Monster…） |
+| 武器 | `combat.xlsx / Weapons` |
+| 子弹 | `combat.xlsx / Projectiles` |
+| **词条** | `progression.xlsx / Affixes` |
+| **遗物** | `progression.xlsx / Relics` |
+| **升级** | `progression.xlsx / LevelUps` |
+| **装备** | `progression.xlsx / Equipments` |
+| 高级模式 | 原始 sheet 视图（保留全部列） |
+
+词条页必须能回答两个问题：这个效果加在哪个属性上（`StatId` 中文 + 悬浮当前值），加多少（`Value` 直接是百分比/数值）。
+
+---
+
+## 7. 删除清单（用户裁定「全砍」）
+
+| 删除对象 | 替代 | 落地任务 |
+|---|---|---|
+| `ValueRef` / `ValueSet` / `ValueSource` / `ValueResolver` / `ValueRefParser` | 数值列回归 `float` | T147 |
+| `ObjectCapability` 7 个能力位 + `CapabilityBinder` / `CapabilityAssembler` | 类型化表：人物/怪物、武器、子弹、特效各一张 | T148 |
+| `Objects` 通用表、4 个引用槽（Weapon/Projectile/Actor/Effect）的「任意指向」 | 各表自带 `VisualPack` / `Radius` / `Height`，列引用带类型 | T148 |
+| `ForgeRules` / `ForgeCandidate` / `ContentRegistry` 熔炉路径 | 直接引用，不做随机替换 | T148 |
+| `Recipe` 64 位配方字 / `Tags.BitMask` / `ObjectBitMatrix` | 删除 | T148 |
+| `Cluster` / `ClusterWeight` / `IsAdaptive` / `IsAuthoritative` | 删除 | T148 |
+| `StatLayer` 的 `Equipment` / `Buff` / `Temporary` 三个空层 | 词条栈 | T148 |
+| `VariantAssembly.Weapon` / `SkillLoads.WeaponId` | `Equipments` 是攻击唯一入口 | T145 |
+
+**保留**：`Tags` 作为图鉴/筛选用的标识列（不再是位掩码/配方位），`VisualPacks`、`CameraPacks`、`InputPacks`、`StatPacks`（Base/Growth）。
+
+---
+
+## 8. 迁移顺序
+
+| 任务 | 内容 | 判据 |
+|---|---|---|
+| T143 | 本文 + 看板 + `AGENTS.md` 登记 | 文档存在、链接可达、守卫 0 |
+| T144 | `progression.xlsx` 四表 + 校验 + 生成物 + C# 索引 | 校验 exit 0、生成物含四表、示例 4 条可加载 |
+| T145 | `AffixStack` + 折叠 + 装备门控 | 单测：1.0 → 1.2 → 1.7；空手不能攻击 |
+| T146 | 编辑器四个新页签 | headless DOM 断言 + 改词条保存生效 |
+| T147 | 砍 `ValueRef` → `float` | 全仓零命中、测试全绿 |
+| T148 | 砍能力位/熔炉 → 类型化表 | `Objects` 消失、探针全绿 |
+| T149 | 文档 + 发布 + 人验 | `[publish] ok …` + 人验回填 |
+
+每一步都必须保持 `dotnet build` 0 错、`dotnet test` 全绿、架构守卫 0 error；**删除类任务不允许带红合并**。
+
+---
+
+## 9. 明确不做（本轮）
+
+- 词条的**事件 / 条件 / 触发 / 冷却 / 持续时间**（原 T130 方向）。词条只做被动数值增量；主动效果仍走技能。
+- 遗物/升级的**抽取 UI、掉落、背包、存档**。本轮只到「数据 + 运行时折叠 + 探针/单测」。
+- **多装备槽**。先只有 `StartingEquipment` 一个武器槽。
+- 人物/怪物与 `VariantAssembly` 的合表。留到 T148 一并评估。
