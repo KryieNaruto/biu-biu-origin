@@ -72,6 +72,8 @@ public partial class TrainingRoomScene : Node3D
 	/// <summary>训练假人的血量夹具值（打得久，方便看连续伤害飘字/受击反馈；不是玩法数值）。</summary>
 	private const float DummyMaxHealth = 100000f; // arch-ok: 训练假人调试夹具参数（debug fixture），不是玩法数值
 
+	private const float DummyKnockbackResistance = 0.75f; // arch-ok: 训练假人调试夹具参数（debug fixture），留出可见但不夸张的击退
+
 	/// <summary>挂在本会话视图池里的角色数（玩家 + 假人）：自检判定「两个都分到视图」用。</summary>
 	private const int ActorCount = 2; // arch-ok: 结构计数（玩家+假人），自检断言用，非玩法数值
 
@@ -177,8 +179,11 @@ public partial class TrainingRoomScene : Node3D
 	private int _hitFlashProbeFrames;
 	private int _hitFlashProbeMaxFlashViews;
 
-	/// <summary>受击探针期间假人的累计位移上限（米）：训练假人必须钉死不退。</summary>
-	private const float HitFlashProbeMaxDriftMeters = 0.05f; // arch-ok: 探针阈值（假人钉死），不是玩法数值
+	/// <summary>受击探针期间假人的累计位移下限（米）：确认击退真的发生了。</summary>
+	private const float HitFlashProbeMinDriftMeters = 0.01f; // arch-ok: 探针阈值（确认击退真的发生），不是玩法数值
+
+	/// <summary>受击探针期间假人的累计位移上限（米）：击退不得夸张到把假人推飞。</summary>
+	private const float HitFlashProbeMaxDriftMeters = 2f; // arch-ok: 探针阈值（击退不得夸张），不是玩法数值
 
 	/// <summary>90 帧（固定 1/60 步长 = 1.5 秒）内至少应有 8 发命中（手枪 0.12s 间隔 ≈ 12 发）。</summary>
 	private const int HitFlashProbeMinHits = 8; // arch-ok: 探针断言阈值（debug fixture），不是玩法数值
@@ -551,6 +556,9 @@ public partial class TrainingRoomScene : Node3D
 	/// <summary>走查开始后至少走多少米才算「真的走动了」（判定「没动」的阈值，不是速度）。</summary>
 	private const float WalkMinimumMeters = 0.3f; // arch-ok: 自检阈值（位移判定），非玩法数值
 
+	/// <summary>走查结束时假人位移的上限（米）：挨了子弹可以退一点，但不得被推飞。</summary>
+	private const float WalkDummyMaxDriftMeters = 2f; // arch-ok: 自检阈值（击退上限），非玩法数值
+
 	/// <summary>命中判定：假人离哪个世界点这么近就算「子弹打到了它附近」（自检阈值）。</summary>
 	private const float DummyHitRadiusMeters = 1.0f; // arch-ok: 自检阈值（命中距离），非玩法数值
 
@@ -689,7 +697,7 @@ public partial class TrainingRoomScene : Node3D
 		// 训练假人的专属 Equipment 层。**关键：Equipment 是差量层**（Base 才是绝对值，
 		// 其余层按 Delta 相加），所以「写 0」不会关掉基值 —— 必须写成「减去基值」才能真的归零。
 		// 这里：无敌帧取负基值 → 命中不再被无敌帧过滤（否则 10 发/秒的子弹大部分直接穿过去）；
-		// 血量按目标值求差；击退抗性补到 1（完全免疫）；闪白保留基值（所以不写这一项，写了反而会把它改掉）。
+		// 血量按目标值求差；击退抗性取夹具值 0.75（能看见小幅后退）；闪白保留基值（所以不写这一项，写了反而会把它改掉）。
 		// 受击仍掉血/闪白；这是 debug 夹具参数，不是玩法数值。
 		const string dummyEquipmentPackId = "test_dummy_equipment";
 		if (content.StatPacks.Find(dummyEquipmentPackId) is null)
@@ -704,7 +712,7 @@ public partial class TrainingRoomScene : Node3D
 					new(StatId.Hp, DummyMaxHealth - heroStats.Get(StatId.Hp)),
 					new(StatId.HpMax, DummyMaxHealth - heroStats.Get(StatId.HpMax)),
 					new(StatId.HurtInvulnTime, -heroStats.Get(StatId.HurtInvulnTime)),
-					new(StatId.KnockbackResist, 1f - heroStats.Get(StatId.KnockbackResist)),
+					new(StatId.KnockbackResist, DummyKnockbackResistance - heroStats.Get(StatId.KnockbackResist)),
 				}));
 		}
 
@@ -999,7 +1007,7 @@ public partial class TrainingRoomScene : Node3D
 				drift = (finalTransform.Position - _hitFlashProbeStartPosition).Length();
 			}
 			bool ok = hits >= HitFlashProbeMinHits && damage > 0 && _hitFlashProbeMaxFlashViews > 0
-				&& drift < HitFlashProbeMaxDriftMeters;
+				&& drift > HitFlashProbeMinDriftMeters && drift < HitFlashProbeMaxDriftMeters;
 			_character.StopSmokeFire();
 			_character.ForceAimDirection(null);
 			_hitFlashProbeTarget = Entity.None;
@@ -2618,15 +2626,15 @@ public partial class TrainingRoomScene : Node3D
 			: System.Numerics.Vector2.Distance(
 				new System.Numerics.Vector2(dummyPos.X, dummyPos.Z),
 				new System.Numerics.Vector2(0f, PlayerSpawnZ - DummyAheadMeters));
-		bool dummyStill = dummyDrift < WalkMinimumMeters;
+		bool dummyDriftOk = dummyDrift < WalkDummyMaxDriftMeters;
 
 		string summary = string.Format(
 			System.Globalization.CultureInfo.InvariantCulture,
-			"walked={0} moved={1:F2}m frameMax={10:F3}s from=({2:F2},{3:F2}) to=({4:F2},{5:F2}) shots={6} hitsNearDummy={7} dummyInPlace={8} dummyDrift={9:F2}m",
+			"walked={0} moved={1:F2}m frameMax={10:F3}s from=({2:F2},{3:F2}) to=({4:F2},{5:F2}) shots={6} hitsNearDummy={7} dummyDriftOk={8} dummyDrift={9:F2}m",
 			walked, moved,
 			_walkStartPos.X, _walkStartPos.Z, end.X, end.Z,
-			_shotsSeen, _shotsHitDummy, dummyStill, dummyDrift, _maxFrameSeconds);
-		bool ok = walked && fired && (!WalkRequiresDummyChecks || (hit && dummyStill));
+			_shotsSeen, _shotsHitDummy, dummyDriftOk, dummyDrift, _maxFrameSeconds);
+		bool ok = walked && fired && (!WalkRequiresDummyChecks || (hit && dummyDriftOk));
 		// 三态：测不了 ≠ 不通过。输入被抽帧抽掉时判 FAIL，会把环境问题记成功能坏了。
 		string verdict = _walkInconclusive ? "INCONCLUSIVE" : (ok ? "PASS" : "FAIL");
 
