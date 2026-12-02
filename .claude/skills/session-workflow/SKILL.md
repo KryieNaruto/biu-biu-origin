@@ -42,6 +42,7 @@ cd ..\.worktrees\<会话名>
 dotnet build
 .\tools\check_architecture.ps1
 dotnet test tests\BiuBiuOrigin.Tests.csproj
+python3 tools/tasks.py set <ID> --status review   # 任务状态只走脚本，不手改看板
 # 覆盖更新 docs/architecture/ARCHITECTURE.md + 追加变更日志一行
 
 # ④ 逐文件暂存后提交（不要 git add -A）

@@ -1,6 +1,6 @@
 ---
 name: drive-task
-description: 输入需求后自动拆解为 3~7 个可独立验收的任务、写入 docs/tasks/BOARD.md 并申领第一个开始执行。用法：/drive-task <需求描述>。拆解、排期、看板、开工、验收、合并、推送的完整闭环；有「人工检验点」的改动（人物/场景/手感等）合并后自动 push 并让 Windows 侧检出拉取，再交人验。
+description: 输入需求后自动拆解为 3~7 个可独立验收的任务、写入 docs/tasks.md（由 tools/tasks.py 生成）并申领第一个开始执行。用法：/drive-task <需求描述>。拆解、排期、看板、开工、验收、合并、推送的完整闭环；有「人工检验点」的改动（人物/场景/手感等）合并后自动 push 并让 Windows 侧检出拉取，再交人验。
 ---
 
 # /drive-task · 需求驱动开工
@@ -12,7 +12,7 @@ description: 输入需求后自动拆解为 3~7 个可独立验收的任务、�
 ## 硬规则（违反即停下上报）
 
 0. **不在 main 上开工**。每个任务通过 `session-workflow` 开独立 worktree；一个任务一个 worktree。
-1. **看板是唯一任务真源**：`docs/tasks/BOARD.md`。拆出来的任务必须先写进看板再动手；
+1. **看板是唯一任务真源**：`docs/tasks.md` 由 `tools/tasks.py` 从 `docs/tasks/<ID>.md` 生成，**禁止手改**；拆出来的任务必须先 `tasks.py add` 再动手；
    没有验收标准的任务视为非法任务，不得申领。
 2. **开工前读入口，不通读代码**：`AGENTS.md` → `docs/architecture/ARCHITECTURE.md` 相关章节 →
    本次对应的 `docs/rules/NN-*.md`；玩法改动另读 `docs/architecture/ECS.md` 的 J1~J7。
@@ -53,24 +53,24 @@ description: 输入需求后自动拆解为 3~7 个可独立验收的任务、�
 
 拆不动的地方不要猜：只拆能拆的，剩余写进任务描述并问用户一次。
 
-### 3. 写看板
+### 3. 写看板（只走脚本，禁止手改）
 
-编辑 `docs/tasks/BOARD.md`，每个任务写两处：
+看板与任务详情由 `tools/tasks.py` 维护（复刻 god-paint）：每个任务一个 `docs/tasks/<ID>.md`，
+`docs/tasks.md` 是生成物。**不要**直接编辑这两个地方的任何文件。
 
-1. **状态小表**：在对应状态分组（`进行中` / `待人验` / `待开工`）的表格里追加一行短字段：
-   `| ID | 标题 | 依赖 | 会话 |`
-2. **任务详情**：在「任务详情」里追加同名小节，长文本只放这里：
-
-```markdown
-### T123 · 标题
-- **依赖**：T120 · **会话**：session-name / Claude
-- **来源**：ARCHITECTURE §x / 用户原话
-- **验收**：一条可执行、可判定的标准
-- **备注**：阻塞原因 / 证据
+```bash
+python3 tools/tasks.py add --id T123 --title "标题" --accept "一条可执行、可判定的标准" \
+    --link "ARCHITECTURE §x / 用户原话" --status todo
+python3 tools/tasks.py claim T123 --owner <会话名>      # todo → doing
+python3 tools/tasks.py list [--status todo]             # 还剩什么
+python3 tools/tasks.py show T123                        # 详情全文
+python3 tools/tasks.py set T123 --status review         # 合并后待人验
+python3 tools/tasks.py set T123 --status done           # 人验通过
 ```
 
-状态只用：`todo` / `doing` / `review` / `done`。表格里**不许**写验收标准/备注长文本。
-看板改动随任务提交一起合并，**不要**在 main 上直接改。
+- 状态只用：`todo` / `doing` / `review` / `done`（看板按此排序，done 沉底）。
+- 脚本不碰 git：改动随任务在 worktree 内提交、合并。
+- 看板改动不要手改，也**不要**在 main 上直接跑脚本。
 
 ### 4. 确认并申领
 
@@ -134,7 +134,7 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj
 - 推送/拉取失败：停下如实上报；禁止强推，禁止在 Windows 侧覆盖本地改动。
 - Windows 检出：`E:\workspace\myspace\godot_game\biu-biu-origin`（WSL 侧 `/mnt/e/...`；访问要带 `-c safe.directory='*'`）。
 
-看板状态：先置 `review`；全部检验点通过后置 `done` —— 同时把该任务的状态表行与详情小节**整节搬到 `docs/tasks/ARCHIVE.md`**，BOARD 里不留 `done`。
+看板状态：先 `python3 tools/tasks.py set <ID> --status review`；全部检验点通过后 `set <ID> --status done`。
 **没有人工检验点的任务**，自动核验通过即可置 `done`，不必停下等人。
 
 ### 8. 回报（固定格式）
