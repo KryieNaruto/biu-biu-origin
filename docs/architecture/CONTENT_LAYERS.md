@@ -73,10 +73,11 @@
 7. **`Tags` 是给流派聚合用的分类标签**（与行为词条的 `ConditionTags` 语义不同：后者是运行时命中条件，前者只是归属）。
    `ModifyStat` 词条必须至少一个标签；目前只有 `tag.affix_damage`（增伤类）。运行期读 `AffixContent.Tags`，
    装备面板会把它显示在被动词条行上；后续流派规则按这些标签聚合，不必再按 StatId 猜分类。
-8. **`DamageBonusMul` 是「增伤放大」**：它不直接加伤害，而是把**其它增伤类属性的词条增量**再乘一次。
-   作用面唯一登记在 `StatIdExtensions.IsDamageBonusStat`（当前 `DamageMul` / `CritChance` / `CritMultiplier`）。
-   基底 1.0；`Value=0.3` 即「增伤类效果 +30%」：`DamageMul` 增量 0.2 → `1.0 + 0.2 × 1.3 = 1.26`。
-   只放大**词条增量**、不放大 Base；没有这条词条时折叠行为与以前逐字节一致。
+8. **`DamageBonusMul` 是「增伤放大」**：它不直接加伤害，而是把**带 `tag.affix_damage` 的词条增量**再乘一次。
+   判定是**词条级**的：`AffixContent.AmplifiesDamage`（= `Tags` 是否含 `tag.affix_damage`）随 `AffixEntry` 进入折叠；
+   **旧的 StatId 白名单（`IsDamageBonusStat`）已删除**——属性本身不再决定是否被放大，未打标的 `DamageMul` 词条不会放大。
+   基底 1.0；`Value=0.3` 即「增伤类效果 +30%」：打标增量 0.2 → `1.0 + 0.2 × 1.3 = 1.26`。
+   只放大**词条增量**、不放大 Base；放大器自身（`DamageBonusMul`）不放大自己；没有放大词条时折叠行为逐字节不变。
 
 **示例**
 
@@ -168,12 +169,12 @@
 ```
 Final[stat] = Base[stat] + Σ(所有激活词条的 Value)
 
-# 「增伤类」属性（DamageMul / CritChance / CritMultiplier）额外过一层放大：
-Final[stat] = Base[stat] + Σ(词条 Value) × (1 + Σ DamageBonusMul 词条 Value)
+# 带 tag.affix_damage 的「增伤类」词条额外过一层放大：
+Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ DamageBonusMul 词条 Value)
 ```
 
-**只放大词条增量**：Base 是「这个属性本来是多少」，不应被「增伤 +30%」改写；否则 `DamageMul` 的基底 1.0
-会被放大成 1.3，等于凭空多出 30% 伤害，与「词条效果 +30%」的语义不符。
+**只放大带标签的词条增量**：Base 是「这个属性本来是多少」，不应被「增伤 +30%」改写；属性本身也不再是判据
+——是否放大由词条的 `Tags` 决定，所以同一属性上「打标」与「未打标」的增量可以共存、分别处理。
 
 - 复用现有 `StatPackageRepository` 的加法折叠：Base 是绝对值，其余来源全部是增量。
 - 四个来源只是「往同一个词条栈里追加」：

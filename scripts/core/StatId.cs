@@ -274,7 +274,8 @@ public enum StatId : ushort
 	/// 增伤放大倍率（默认 1.0）：放大**其它增伤类属性的词条增量**，0.3 = 增伤类效果 +30%。
 	/// <para>为什么独立成一个属性、而不是让每条增伤词条自己乘一次：策划只想改一个格子，
 	/// 且它必须对「之后获得的任何增伤词条」都生效，而不能只放大授予那一刻的一条。</para>
-	/// <para>作用面唯一登记在 <see cref="StatIdExtensions.IsDamageBonusStat"/>；默认 1.0 来自
+	/// <para>作用面由词条数据决定：<c>progression.xlsx/Affixes.Tags</c> 含 <c>tag.affix_damage</c>
+	/// 的词条增量才会被放大（见 <c>AffixContent.AmplifiesDamage</c>）；默认 1.0 来自
 	/// 数值包固定面（tools/data_pipeline/complete_statpacks.py），0 不是合法倍率。</para>
 	/// </summary>
 	DamageBonusMul = 1068,
@@ -288,20 +289,6 @@ public static class StatIdExtensions
 
 	/// <summary>是否落在「追加区」（≥ <see cref="StatIdRanges.AppendStart"/>）：发布后新增的属性必须在这里。</summary>
 	public static bool IsAppendZone(this StatId id) => (int)id >= StatIdRanges.AppendStart;
-
-	/// <summary>
-	/// 是否「增伤类」属性：<see cref="StatId.DamageBonusMul"/> 会把这些属性的**词条增量**再放大。
-	/// <para>只登记伤害链路真正读取的属性（FireProjectileSkill / MeleeArcSystem 读的就是这三项）；
-	/// 新增一类伤害属性时，必须同时在这里登记并补上伤害链路的读取方，
-	/// 否则「增伤放大」词条对它静默无效（规则5 §3.4-D）。</para>
-	/// </summary>
-	public static bool IsDamageBonusStat(this StatId id) => id switch
-	{
-		StatId.DamageMul => true,
-		StatId.CritChance => true,
-		StatId.CritMultiplier => true,
-		_ => false,
-	};
 
 	/// <summary>取该 id 所属号段的起点；不在任何号段内返回 0（构建期校验会把它判为非法）。</summary>
 	public static int RangeOf(this StatId id)

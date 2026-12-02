@@ -63,7 +63,7 @@ public sealed class AffixDamageIntegrationTests
 			// 与生产侧的授予语义一致：原视图 + 一条词条（不碰 Base）。
 			rig.Views[hero] = AffixFold.Apply(
 				rig.Views[hero],
-				new[] { new AffixEntry(StatId.DamageMul, DamageMulAffix) });
+				new[] { new AffixEntry(StatId.DamageMul, DamageMulAffix, amplifiesDamage: true) });
 			Assert.AreEqual(baseMultiplier + DamageMulAffix, rig.Views[hero].Get(StatId.DamageMul), 1e-4f,
 				"替换后的数值视图里 DamageMul 必须真的是 Base + 0.2");
 
@@ -126,7 +126,7 @@ public sealed class AffixDamageIntegrationTests
 			Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
 			rig.Views[hero] = AffixFold.Apply(rig.Views[hero], new[]
 			{
-				new AffixEntry(StatId.DamageMul, damageMulAffix),
+				new AffixEntry(StatId.DamageMul, damageMulAffix, amplifiesDamage: true),
 			});
 			Assert.AreEqual(baseMultiplier + damageMulAffix, rig.Views[hero].Get(StatId.DamageMul), 1e-4f,
 				"没有放大词条时，普通增伤仍是纯加法");
@@ -145,8 +145,8 @@ public sealed class AffixDamageIntegrationTests
 			Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
 			rig.Views[hero] = AffixFold.Apply(rig.Views[hero], new[]
 			{
-				new AffixEntry(StatId.DamageMul, damageMulAffix),
-				new AffixEntry(StatId.DamageBonusMul, DamageBonusAffix),
+				new AffixEntry(StatId.DamageMul, damageMulAffix, amplifiesDamage: true),
+				new AffixEntry(StatId.DamageBonusMul, DamageBonusAffix, amplifiesDamage: true),
 			});
 			Assert.AreEqual(baseMultiplier + damageMulAffix * (1f + DamageBonusAffix),
 				rig.Views[hero].Get(StatId.DamageMul), 1e-4f,
