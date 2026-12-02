@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v110  最后更新: 2026-12-02（**§54.5/§55 带动画怪物资源（T107）**：四个怪物外观包改指海盗包带动画模型（Skeleton / Pirate Captain / Sharky / Mako），`AnimClips` 六态全映射；`AnimationClipMap.Resolve` 新增「按 `|` 分段全等」第三档，接住 `…|Death|CharacterArmature|Dea` 这类片段名在中间且尾部截断的导出；归一化对 actor 删除自带的 `Weapon_*` 烘焙武器网格。Blender 17/17、校验器 6740 项 exit 0、build 0/0、test 767/767）
+> 状态: v111  最后更新: 2026-12-02（**§14.12.7 灰盒恢复四怪 + 怪物动画探针（T108）**：灰盒重新生成 goblin_grunt / goblin_archer / slime_401 / ogre_brute 四只带动画怪物，走同一 `ActorSpawnRequest`；新增 `--monster-anim-probe` 断言每个怪物解析到片段、真的播到 Attack 且在走/跑（`monsters=4 models=5 mappedOk=4 played=109 attackClipSeen=True moveClipSeen=True ok=True`）；恢复怪物后修好 `--hit-flash-probe`（目标 AI 停住/抗性 0/无敌帧 0/每帧重瞄）与灰盒自检（视图槽计数）。build 0/0、test 767/767、守卫 errors=0）
+> 上一版: v110  最后更新: 2026-12-02（**§54.5/§55 带动画怪物资源（T107）**：四个怪物外观包改指海盗包带动画模型（Skeleton / Pirate Captain / Sharky / Mako），`AnimClips` 六态全映射；`AnimationClipMap.Resolve` 新增「按 `|` 分段全等」第三档，接住 `…|Death|CharacterArmature|Dea` 这类片段名在中间且尾部截断的导出；归一化对 actor 删除自带的 `Weapon_*` 烘焙武器网格。Blender 17/17、校验器 6740 项 exit 0、build 0/0、test 767/767）
 > 上一版: v109  最后更新: 2026-12-02（**§26.14 3D 命中几何（T103–T105）**：用户指出「视觉受击面积应是人物宽高，但子弹贴地，只有胶囊底面可命中」，并选定「真 3D」方案、要求顺带修高速子弹漏判。① 新增零 Godot 纯几何 `HitGeometry`：胶囊轴 = 脚底 + `(0,R,0)` → 脚底 + `(0,H−R,0)`，球-胶囊 / 扫掠球-胶囊 / 线段最近点；`HitDetectionSystem` 改为「子弹本帧位移线段 × 竖直胶囊」，修掉判定盒整体下移半个身高、头顶不可命中；② `ProjectileMotion` 新增 `PreviousPosition`（推进系统积分前写入），扫掠判定覆盖一帧跨过目标的穿隧；③ 子弹出生点抬到射手躯干 `脚底 + Hurtbox.Height/2`，竖直维度真正参与命中；④ `MeleeArcSystem` 高度门改为区间重叠；命中记录写接触点，为后续爆头保留高度。build 0/0、test 766/766（新增 9 例）、守卫 errors=0；灰盒 `--hit-flash-probe` `hits=8 drift=0.416 away=True ok=True`）
 > 上一版: v108  最后更新: 2026-12-02（**T98 复查：击退方向翻转（人验「越打离我越近」）**：推离方向原先取「目标 − 子弹当前坐标」，子弹单帧位移 0.42m 与命中半径约 0.4m 同量级，下一帧常已越过目标 → 方向翻转。改为优先用子弹的 `ProjectileMotion.LaunchDirection`（枪口 → 目标），无弹道（近战/脚本）才退回位置差，发射方向为零时也退回位置差；俯视角压平 Y。`--hit-flash-probe` 新增 `away=True` 断言（位移必须远离玩家），并新增「子弹越过目标后仍沿发射方向推」回归用例；build 0/0、test 757/757、守卫 errors=0）
 > 上一版: v107  最后更新: 2026-12-02（**§26.13 击退冲量公式（T97–T98）**：用户要求「击退距离和武器击退、怪物抗性、当时移速、武器伤害、暴击联动」。新增零 Godot 纯函数 `KnockbackFormula.Impulse` = 武器击退 × (1−抵抗) × (实际伤害/武器基伤) × (暴击 ? 暴击倍率 : 1)；受击系统 `velocity += push × 冲量`（动量叠加，不清零重设），新增 `KnockbackConsumedStep` 保证同一发命中只推一次（穿透弹不再每帧推）。训练假人抗性夹具改 0.75；`--hit-flash-probe` `hits=9 damage=9 flashViews=1 drift=0.521 ok=True`（灰盒）/ `drift=0.454`（训练房），`--walk` `dummyDrift=0.05m`；build 0/0、test 756/756、守卫 errors=0）
@@ -2751,6 +2752,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-02 | v111 | **灰盒恢复四怪 + 怪物动画端到端探针（T108）** | 用户「优化怪物视觉效果」。① 灰盒 `SpawnDummy` 恢复四只怪（`goblin_grunt` / `goblin_archer` / `slime_401` / `ogre_brute`），走同一 `ActorSpawnRequest` 路径；`ExpectedActors=5`、自检 `monsters=4/4`。② 新增 `--monster-anim-probe`：每个怪物条目解析到 ≥4 个片段、`played>0`、至少一只真的播到 Attack 映射片段且在走/跑；实测 `monsters=4 models=5 mappedOk=4 played=109 attackClipSeen=True moveClipSeen=True ok=True`。③ 恢复怪物后两个既有夹具先失效后修好：`--hit-flash-probe` 把目标 AI 停住、速度清零、击退抗性 0、无敌帧 0 并每帧重瞄（`hits=9 flashViews=1 drift=0.163 away=True ok=True`）；灰盒自检角色数改用 ECS 视图槽计数（子弹视图有一帧滞后）。build 0/0、test 767/767、守卫 errors=0。详见 §14.12.7 |
 | 2026-12-02 | v110 | **带动画怪物资源接入：分段片段匹配 + 海盗包怪物模型（T107）** | 用户「接入带动画的怪物资源」。① `AnimationClipMap.Resolve` 新增第三档「按 `\|` 分段全等」：海盗包片段名是 `…\|Death\|CharacterArmature\|Dea`，片段名在中间且尾部被截断，旧的全等/后缀匹配一个都接不上（静默降级为不播动画）；校验器同规则并列出分段候选名。② 四个怪物外观包改指带动画模型：哥布林→Skeleton、食人魔→Pirate Captain、两种史莱姆→Sharky/Mako，`AnimClips` 六态全映射；`normalize_models.py` 新增 4 个 MANIFEST 条目。③ 归一化对 actor 删除源模型自带的 `Weapon_*` 烘焙武器网格：避免与运行期武器模型重叠，并修掉 Skeleton 回读 1.3669 / 目标 1.2 的身高口径漂移。**验证**：Blender 17/17 通过；校验器 6740 项 exit 0；build 0/0、test 767/767（新增 1 例）。详见 §54.5 / §55.2 / §55.6 |---|
 | 2026-12-02 | v109 | **3D 命中几何：扫掠球 × 竖直胶囊 + 躯干出生高度（T103–T105）** | 用户指出「视觉受击面积应是人物宽高，但子弹贴地导致只有胶囊底面可命中」。① 新增零 Godot `HitGeometry`（胶囊轴 = 脚底+R → 脚底+H−R；球-胶囊 / 扫掠球-胶囊 / 线段最近点）；`HitDetectionSystem` 改为扫掠球 × 竖直胶囊，删除下移半身的 ±Height/2 竖直门；② `ProjectileMotion.PreviousPosition` 由推进系统积分前写入，扫掠覆盖高速子弹穿隧；③ 子弹出生点抬到射手躯干 `脚底 + Hurtbox.Height/2`；④ 近战高度门改区间重叠；⑤ 命中记录写接触点，为爆头保留高度。build 0/0、test 766/766（新增 9 例）、守卫 errors=0；灰盒 `--hit-flash-probe` `hits=8 drift=0.416 away=True ok=True`。详见 §26.14。 |
 | 2026-12-02 | v108 | **T98 复查：击退方向翻转（人验「越打离我越近」）** | 推离方向原先取「目标 − 子弹当前坐标」；子弹单帧位移 0.42m 与命中半径约 0.4m 同量级，下一帧常已越过目标，位置差方向翻转。改为优先 `ProjectileMotion.LaunchDirection`（枪口 → 目标），无弹道/零方向才退回位置差，Y 压平。探针新增 `away=True`（位移必须远离玩家）+ 回归用例 `Knockback_PushesAlongLaunchDirection_EvenIfProjectileOvershoots`。实测 `--hit-flash-probe` 灰盒 `hits=8 drift=0.496 away=True ok=True` / 训练房 `hits=9 drift=0.562 away=True ok=True`；build 0/0、test 757/757、守卫 errors=0。 |
@@ -3861,6 +3863,28 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 **边界**：以后新增「天空盒背景 + 正交相机」的 debug 场景会复现同一现象；要么用纯色背景，要么改用透视。这是场景/数据层修复，不碰相机数学。
 
 **判据记**：这个现象很像「世界轴错了」（用户第一反应就是「摄像机在 XZ 平面」）。区分方法：如果世界真的竖着，**人物也会侧躺**、地面格的纵横比会变；而这里「所有东西看着都正常」，只有背景多了一条水平线 —— 说明问题在背景而不是几何。
+
+### 14.12.7 灰盒恢复四怪 + 怪物动画端到端探针（2026-12-02 落地，T108）
+
+**需求**（用户原话）：「开始优化怪物的视觉效果。1. 接入带动画的怪物资源 2. 怪物预设工作正确：怪物-武器-开火-正确伤害链路」。
+
+**T108 只做第 1 步的场景侧**（动画资源本身在 T107 已接入）：灰盒 `SpawnDummy` 重新生成四只怪
+（`goblin_grunt` / `goblin_archer` / `slime_401` / `ogre_brute`），全部走与玩家相同的
+`ActorSpawnRequest` 路径；自检 `ExpectedActors=5`、`monsters=4/4`。角色视图数改用
+「ECS 里 `ActorIdentity + View.Slot > 0` 的实体数」计算——可见节点数会被子弹视图的单帧挂接/回收滞后干扰。
+
+**新增 `--monster-anim-probe`**（`GreyboxArena.tscn`）：等四只怪全部出生后，逐帧检查每个怪物在
+`ActorAnimationDirector` 里有条目、解析到至少 `idle/walk/run/attack` 四个真实片段，并记录
+「至少一只怪真的播到了 Attack 映射片段」与「至少一只怪在走/跑」。判据：
+`monsters>=4 && mappedOk>=4 && played>0 && attackClipSeen && moveClipSeen`。
+实测：`[MonsterAnimProbe] monsters=4 models=5 mappedOk=4 played=109 attackClipSeen=True moveClipSeen=True ok=True`；
+自检 `actors=5/5 actorViews=5 monsters=4/4 arrowViews=5`。
+
+**探针夹具修正（不是玩法改动）**：灰盒的目标现在会自己追人，两个既有夹具先失效后修好：
+
+- `--hit-flash-probe` 先把目标 AI 置 `ControlScheme.Script`、速度清零、击退抗性置 0、无敌帧归零
+  （保留闪白时长），并**每帧重瞄**——测的是闪白与击退方向，不是 AI 追击或抗性；
+- 灰盒自检的角色数不再用可见节点数（子弹视图有一帧挂接/回收滞后），改用 ECS 视图槽计数。
 
 ## 15. 角色抽象（2026-11-05 落地）
 
