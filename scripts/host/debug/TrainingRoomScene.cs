@@ -194,6 +194,12 @@ public partial class TrainingRoomScene : Node3D
 	private System.Numerics.Vector3 _hitFlashProbeStartPosition;
 	private Entity _hitFlashProbeTarget = Entity.None;
 
+	/// <summary>--weapon-chain-probe：真实开火，验证「持枪模型 → 子弹模型 → 命中伤害」整条链。</summary>
+	private bool _weaponChainProbeRequested;
+	private int _weaponChainProbeFrames;
+	private Entity _weaponChainProbeTarget = Entity.None;
+	private int _weaponChainProbeMaxProjectileModels;
+
 	/// <summary>--aim-ray-probe：相机射线命中空中目标 → 三维弹道命中 → 掉血；再验证地面弹道平飞。</summary>
 	private bool _aimRayProbeRequested;
 	/// <summary>--sky-dummy / --aim-ray-probe：额外生成一个离地假人，供人验与探针使用。</summary>
@@ -440,6 +446,7 @@ public partial class TrainingRoomScene : Node3D
 		_walkActive = WalkThroughWanted();
 		_clickProbeRequested = HasCommandLineFlag("--click-probe");
 		_hitFlashProbeRequested = HasCommandLineFlag("--hit-flash-probe");
+		_weaponChainProbeRequested = HasCommandLineFlag("--weapon-chain-probe");
 		_feedbackProbeRequested = HasCommandLineFlag("--feedback-probe");
 		_animProbeRequested = HasCommandLineFlag("--anim-probe");
 		_monsterAnimProbeRequested = HasCommandLineFlag("--monster-anim-probe");
@@ -1419,6 +1426,106 @@ public partial class TrainingRoomScene : Node3D
 				" away=", away,
 				" ok=", ok);
 			_hitFlashProbeRequested = false;
+			GetTree().Quit(ok ? 0 : 1);
+		}
+	}
+
+	/// <summary>
+	/// --weapon-chain-probe：真实开火 90 帧，验证「持枪模型 → 子弹模型 → 命中伤害」整条链。
+	/// 判据：weaponModels &gt; 0、projectileModels &gt; 0、damage &gt; 0、最近子弹模型路径含 "/proj_"。
+	/// </summary>
+	private void TickWeaponChainProbe()
+	{
+		if (_character is null || _world is null)
+		{
+			_weaponChainProbeRequested = false;
+			return;
+		}
+
+		int f = _weaponChainProbeFrames++;
+		Entity player = _character.Player;
+
+		if (f == 0)
+		{
+			Entity target = FirstEnemyActor();
+			if (target.IsNone
+				|| !_world.TryGet(player, out Transform3 playerTransform)
+				|| !_world.TryGet(target, out Transform3 targetTransform))
+			{
+				GD.Print("[WeaponChainProbe] no target ok=False");
+				_weaponChainProbeRequested = false;
+				GetTree().Quit(1);
+				return;
+			}
+
+			System.Numerics.Vector3 aim = targetTransform.Position - playerTransform.Position;
+			System.Numerics.Vector3 direction = aim.LengthSquared() > 1e-6f
+				? System.Numerics.Vector3.Normalize(aim)
+				: System.Numerics.Vector3.UnitZ;
+			_character.InputIntentSource.ForceAimAndPrimary(new Vector3(direction.X, direction.Y, direction.Z));
+			_character.ForceAimDirection(direction);
+
+			// 与 hit-flash 探针相同的一次性夹具：停住目标 AI/速度、临时清无敌帧，保证 90 帧内稳定出伤害。
+			if (_world.TryGet(target, out ActorIdentity probeIdentity))
+			{
+				probeIdentity.Control = ControlScheme.Script;
+				_world.Set(target, probeIdentity);
+			}
+			if (_world.TryGet(target, out Velocity probeVelocity))
+			{
+				probeVelocity.Linear = System.Numerics.Vector3.Zero;
+				_world.Set(target, probeVelocity);
+			}
+			if (_world.TryGet(target, out IncomingDamage probeIncoming))
+			{
+				probeIncoming.KnockbackResistance = 0f;
+				probeIncoming.InvulnerableRemaining = 0f;
+				probeIncoming.InvulnerableDuration = 0f;
+				_world.Set(target, probeIncoming);
+			}
+
+			_weaponChainProbeTarget = target;
+			GD.Print("[WeaponChainProbe] target=", target.Index,
+				" distance=", aim.Length().ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+		}
+
+		// 目标被击退后重新瞄准（与 hit-flash 探针相同的每帧重瞄）。
+		if (!_weaponChainProbeTarget.IsNone
+			&& _world.TryGet(player, out Transform3 playerNow)
+			&& _world.TryGet(_weaponChainProbeTarget, out Transform3 targetNow))
+		{
+			System.Numerics.Vector3 aimNow = targetNow.Position - playerNow.Position;
+			if (aimNow.LengthSquared() > 1e-6f)
+			{
+				aimNow = System.Numerics.Vector3.Normalize(aimNow);
+				_character.InputIntentSource.ForceAimAndPrimary(new Vector3(aimNow.X, aimNow.Y, aimNow.Z));
+				_character.ForceAimDirection(aimNow);
+			}
+		}
+
+		if (_character.ProjectileModelViewCount > _weaponChainProbeMaxProjectileModels)
+		{
+			_weaponChainProbeMaxProjectileModels = _character.ProjectileModelViewCount;
+		}
+
+		if (f >= 90)
+		{
+			int weaponModels = _character.WeaponViewCount;
+			int projectileModels = _weaponChainProbeMaxProjectileModels;
+			int damage = _character.Feedback?.DamageCount ?? 0;
+			string modelPath = _character.LastProjectileModelPath ?? string.Empty;
+			bool pathOk = modelPath.Contains("/proj_", StringComparison.Ordinal);
+			bool ok = weaponModels > 0 && projectileModels > 0 && damage > 0 && pathOk;
+
+			_character.StopSmokeFire();
+			_character.ForceAimDirection(null);
+			_weaponChainProbeTarget = Entity.None;
+			GD.Print("[WeaponChainProbe] weaponModels=", weaponModels,
+				" projectileModels=", projectileModels,
+				" damage=", damage,
+				" modelPath=", modelPath,
+				" ok=", ok);
+			_weaponChainProbeRequested = false;
 			GetTree().Quit(ok ? 0 : 1);
 		}
 	}
@@ -3175,7 +3282,7 @@ public partial class TrainingRoomScene : Node3D
 			// ghost-probe 用固定步长：headless 下 _Process 会跑到几千帧/秒，
 			// 用真实 delta 的话 240 帧也走不完一次子弹寿命（探针会永远等不到到期）。
 			float tickDelta = _smoothProbeRequested ? 1f / 144f
-				: _ghostProbeRequested || _aimRayProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested || _monsterAnimProbeRequested || _monsterCombatProbeRequested || _damageNumberProbeRequested || _damageNumberShotRequested ? 1f / 60f
+				: _ghostProbeRequested || _aimRayProbeRequested || _skillProbeRequested || _clickProbeRequested || _hitFlashProbeRequested || _weaponChainProbeRequested || _meleeProbeRequested || _feedbackProbeRequested || _animProbeRequested || _monsterAnimProbeRequested || _monsterCombatProbeRequested || _damageNumberProbeRequested || _damageNumberShotRequested ? 1f / 60f
 				: (float)delta;
 			_character.Tick(tickDelta);
 			// 飘字与会话共用同一个步长：headless 下渲染 delta 不可信，探针才能按固定时间轴断言。
@@ -3271,6 +3378,11 @@ public partial class TrainingRoomScene : Node3D
 		if (_modelProbeRequested && _character is not null && !_character.Player.IsNone)
 		{
 			TickModelProbe();
+		}
+
+		if (_weaponChainProbeRequested && _character is not null && !_character.Player.IsNone)
+		{
+			TickWeaponChainProbe();
 		}
 
 		if (_damageNumberProbeRequested && _character is not null && !_character.Player.IsNone)

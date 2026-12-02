@@ -71,6 +71,12 @@ public sealed class ActorViewDirector
 	/// <summary>当前挂武器模型的视图数。</summary>
 	public int WeaponViewCount => _weaponViews.Count;
 
+	/// <summary>累计构建过真实模型的投射物视图数（探针用；视图池复用不重复计数）。</summary>
+	public int ProjectileModelBuildCount { get; private set; }
+
+	/// <summary>最近一次构建的投射物模型路径（探针用；null = 还没建过）。</summary>
+	public string? LastProjectileModelPath { get; private set; }
+
 	/// <summary>白模网格缓存（Box / Capsule 各一份，按尺寸索引）。</summary>
 	private readonly Dictionary<(ActorBodyShape, int, int), Mesh> _meshCache = new();
 
@@ -325,6 +331,11 @@ public sealed class ActorViewDirector
 
 		// ⑤ 读数与武器挂点。
 		if (built) _modelViews.Add(viewSlot); else _modelViews.Remove(viewSlot);
+		if (built && style.VisualSlot >= VisualSlotIds.ProjectileBase && !string.IsNullOrEmpty(style.ModelPath))
+		{
+			ProjectileModelBuildCount++;
+			LastProjectileModelPath = style.ModelPath;
+		}
 		if (attachWeaponModel)
 		{
 			AttachWeaponModel(viewSlot, root, weaponStyle);
