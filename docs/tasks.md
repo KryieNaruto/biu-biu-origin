@@ -86,7 +86,7 @@
 | T176 | 装备/遗物/升级/被动：运行期持有状态与授予接口 | review | — | equip-state-t176 | d8b5d9c |
 | T177 | 装备界面：装备/遗物/升级/被动四分区面板 | review | — | equip-panel-t177 | d8b5d9c |
 | T178 | 预设编辑器保存后实时热更：代次戳 → 游戏自动重载场景 | review | — | content-hot-reload-t178 | d8b5d9c |
-| T179 | 文档 + 发布 + 人验：四假人 / 装备界面 / 热更 | doing | — | docs-publish-t179 | — |
+| T179 | 文档 + 发布 + 人验：四假人 / 装备界面 / 热更 | review | — | docs-publish-t179 | 86b3aca |
 | T18 | 灰盒怪物占位白模改为箭头（朝向一眼可辨） | done | — | monster-arrow / hero-arrow | 4bf7853 |
 | T180 | 新增「增伤放大」属性与词条：所有增伤类效果 +30%（折叠层） | done | — | damage-amp-t180 | e2b82a5 |
 | T181 | 伤害链路端到端：增伤放大词条经开火真实抬高子弹伤害 | done | — | damage-amp-t181 | ac2acbb |
@@ -177,5 +177,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 14 / doing 1 / review 12 / done 142
-分类：T todo 14 / doing 1
+统计：todo 14 / doing 0 / review 13 / done 142
+分类：T todo 14
