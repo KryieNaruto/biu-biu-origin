@@ -11,6 +11,7 @@ using Game.Core.Randomness;
 using Game.Core.Skills;
 using Game.Data;
 using Game.Data.Content;
+using Game.Host.Control;
 using Game.Skill;
 using Game.Spawn.Horde;
 using Game.Spawn.Rooms;
@@ -30,6 +31,11 @@ namespace Game.Host.Debug;
 /// <b>无头探针</b>：命令行带 <c>--horde-probe</c> 时，<c>_Ready</c> 内直接跑 600 秒固定步长，
 /// 在 t=0/180/360/540/600 打印「存活 == 累计生成 == 预算/上限，且标记数 == 存活 + 1」；
 /// 不依赖任何渲染帧，由 verify-green 在无显示环境跑。
+/// </para>
+/// <para>
+/// <b>玩家输入</b>：玩家由 <c>PlayerInputIntentSource</c> 驱动（WASD），
+/// 屏幕方向经 <c>ScreenMoveIntentSystem</c> 换算成世界方向；
+/// <c>--horde-input-probe</c> 用 <c>Input.ActionPress</c> 注入 W 键验证移动。
 /// </para>
 /// </summary>
 public partial class HordeSim2DScene : Godot.Control
@@ -70,6 +76,8 @@ public partial class HordeSim2DScene : Godot.Control
 	private readonly List<MapMarker> _markers = new List<MapMarker>();
 
 	private DungeonMap2DView _view = null!;
+	private Entity _cameraFrame;
+	private DungeonMap _map;
 	private CharacterContentSet _content = null!;
 	private HordeRules _rules = null!;
 	private DungeonGenerationRules _generationRules = null!;
@@ -80,6 +88,7 @@ public partial class HordeSim2DScene : Godot.Control
 	private StatReader _stats = null!;
 	private float _cellMeters;
 	private bool _probe;
+	private bool _inputProbe;
 	private float _speedMultiplier = 1f; // arch-ok: 调试倍速范围
 	private Vector3 _playerPosition;
 	private bool _hasPlayer;
@@ -93,6 +102,7 @@ public partial class HordeSim2DScene : Godot.Control
 		_rules = LoadHordeRules();
 		_generationRules = LoadGenerationRules();
 		DungeonMap map = BuildMap();
+		_map = map;
 
 		_view.SetMap(in map);
 		_view.ShowLegend = false;
@@ -112,7 +122,8 @@ public partial class HordeSim2DScene : Godot.Control
 			request => _queue.Enqueue(request));
 
 		var ai = new AiIntentSource(_world, _stats);
-		_intents = new ActorIntentSystem(NullIntentSource.Instance, ai, NullIntentSource.Instance);
+		var playerInput = new PlayerInputIntentSource();
+		_intents = new ActorIntentSystem(playerInput, ai, NullIntentSource.Instance);
 		_assembly = new ActorAssemblySystem(
 			_content.Definitions,
 			new SkillLoadoutRegistry(),
@@ -122,10 +133,17 @@ public partial class HordeSim2DScene : Godot.Control
 			intentSource: _intents);
 
 		_pipeline = new SystemPipeline(_world);
+		_cameraFrame = _world.Create(new CameraFrame
+		{
+			Right = new Vector3(1f, 0f, 0f),     // 屏幕右 = 世界 +X
+			Forward = new Vector3(0f, 0f, -1f),  // 屏幕上方 = 世界 -Z（2D 地图上 = 北上）
+			Valid = 1,
+		});
 		_pipeline.Add(new HordeChaseSystem(), 19);
 		_pipeline.Add(_intents, 20);
 		_pipeline.Add(_assembly, 21);
 		_pipeline.Add(_horde, 22);
+		_pipeline.Add(new ScreenMoveIntentSystem(_cameraFrame), 99);
 		_pipeline.Add(new AiLocomotionSystem(_stats), 100);
 		_pipeline.Add(new MoveAimSystem(_stats, _stats), 110);
 		_pipeline.Add(new MovementSystem(), 120);
@@ -134,10 +152,18 @@ public partial class HordeSim2DScene : Godot.Control
 		SpawnPlayer(in map);
 
 		_speedMultiplier = ReadSpeedMultiplier();
-		_probe = HasCommandLineFlag("--horde-probe");
+		_inputProbe = HasCommandLineFlag("--horde-input-probe");
+		_probe = HasCommandLineFlag("--horde-probe") || _inputProbe;
 		if (_probe)
 		{
-			RunProbe();
+			if (_inputProbe)
+			{
+				RunInputProbe();
+			}
+			else
+			{
+				RunProbe();
+			}
 		}
 	}
 
@@ -248,6 +274,71 @@ public partial class HordeSim2DScene : Godot.Control
 			+ " ok=" + (ok ? "True" : "False"));
 
 		return ok;
+	}
+
+	/// <summary>无头输入探针：注入 W 键推进 30 步，核对玩家确实朝世界 -Z 移动且落在可行走格。</summary>
+	private void RunInputProbe()
+	{
+		// 先走两个零步长，让玩家实体落地（出生请求本帧投递、下一帧装配）。
+		Step(0f);
+		Step(0f);
+
+		Vector3 before = FindPlayerPosition();
+
+		Input.ActionPress("actor_move_up"); // W = 屏幕上方
+		for (int i = 0; i < 30; i++) // arch-ok: 探针时长（诊断用）
+		{
+			Step(ProbeDt);
+		}
+		Input.ActionRelease("actor_move_up");
+		Step(0f);
+
+		Vector3 after = FindPlayerPosition();
+		Vector3 delta = after - before;
+
+		bool moved = delta.Length() > 0.01f; // arch-ok: 位移判据下限（诊断用）
+		bool dirOk = delta.Z < 0f; // 按 W 应往世界 -Z 走
+		int cx = (int)MathF.Floor(after.X / _cellMeters);
+		int cz = (int)MathF.Floor(after.Z / _cellMeters);
+		bool walkable = _map.KindAt(cx, cz).IsWalkable();
+		bool ok = moved && dirOk && walkable;
+
+		GD.Print(
+			"[HordeInputProbe] before=(" + before.X.ToString("F3", CultureInfo.InvariantCulture) + "," + before.Z.ToString("F3", CultureInfo.InvariantCulture) + ")"
+			+ " after=(" + after.X.ToString("F3", CultureInfo.InvariantCulture) + "," + after.Z.ToString("F3", CultureInfo.InvariantCulture) + ")"
+			+ " delta=(" + delta.X.ToString("F3", CultureInfo.InvariantCulture) + "," + delta.Z.ToString("F3", CultureInfo.InvariantCulture) + ")"
+			+ " moved=" + (moved ? "True" : "False")
+			+ " dirOk=" + (dirOk ? "True" : "False")
+			+ " walkable=" + (walkable ? "True" : "False")
+			+ " ok=" + (ok ? "True" : "False"));
+
+		GetTree().Quit();
+	}
+
+	/// <summary>玩家（Team == Player）的位置；找不到返回 <see cref="Vector3.Zero"/>。</summary>
+	private Vector3 FindPlayerPosition()
+	{
+		Vector3 found = Vector3.Zero;
+		bool has = false;
+		_world.Query<ActorIdentity, Transform3>().ForEach(
+			(Span<ActorIdentity> identities, Span<Transform3> transforms) =>
+			{
+				if (has)
+				{
+					return;
+				}
+				for (int i = 0; i < identities.Length; i++)
+				{
+					if (identities[i].Team != TeamId.Player)
+					{
+						continue;
+					}
+					found = transforms[i].Position;
+					has = true;
+					return;
+				}
+			});
+		return found;
 	}
 
 	// ─────────────────────────────────────────────────────────────
