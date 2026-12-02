@@ -337,6 +337,10 @@ public partial class GameViewOptions : Resource
 	[Export(PropertyHint.Range, "0,2,0.01")]
 	public float DamageNumberRandomOffsetMeters { get; set; } = DamageNumberRandomOffsetMetersDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
+	/// <summary>确定性扇形错位半径（米）：连续命中同一目标时，每条新飘字按黄金角推到该半径的环上，仍重叠但不再完全重合。</summary>
+	[Export(PropertyHint.Range, "0,2,0.05")]
+	public float DamageNumberStaggerMeters { get; set; } = DamageNumberStaggerMetersDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
 	/// <summary>飘字锚点相对受击盒顶部的额外抬升（米）。</summary>
 	[Export(PropertyHint.Range, "0,2,0.01")]
 	public float DamageNumberHeadOffsetMeters { get; set; } = DamageNumberHeadOffsetMetersDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
@@ -860,6 +864,9 @@ public partial class GameViewOptions : Resource
 
 	/// <summary>暴击图标间距相对字高的比例默认值。</summary>
 	public const float DamageNumberCritIconGapRatioDefault = 0.06f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>确定性扇形错位半径默认值。</summary>
+	public const float DamageNumberStaggerMetersDefault = 0.45f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 }
 
 /// <summary>

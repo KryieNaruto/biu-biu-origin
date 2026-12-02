@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v105  最后更新: 2026-12-02（**T94/T95 训练假人连续受击 + LoL 风格暴击图标**：① 用户报「10 发/秒只受一次伤害、其余子弹穿过去」——根因是 `Equipment` 是**差量层**，假人数值包里写 `HurtInvulnTime: 0f` 是空操作，仍继承英雄的 0.6s 无敌帧，`HitDetectionSystem` 把无敌目标整个排除出候选集，子弹因此穿透；改为按 Compose 后的基值求差量把无敌帧真正归零，并把假人血量提到 100000，`--hit-flash-probe` 1.5s 窗口命中 **3 → 9**、假人仍存活；② 暴击图标换成程序化 LoL 风格 12 齿爆裂星芒（白热核心 → 橙 → 深红 + 深色描边，128px），默认白色 `Modulate` 使用贴图原色；`--damage-number-probe` `fromDamage=10 icons=2 ok=True`；build 0/0、test 736/736、守卫 errors=0）
+> 状态: v106  最后更新: 2026-12-02（**T100/T101 飘字重叠可读性 + 命中体积调试视图**：① 用户反馈「重叠是我要的，但重叠处糊在一起」——连续命中同点同轨迹、`Label3D` 又共用同一 `RenderPriority`，黑描边互相穿插成一块；改为按生成序号的**黄金角扇形错位**（`DamageNumberStaggerMeters` 默认 0.45m，与随机偏移叠加）+ 唯一 `RenderPriority`（`100 + id % 24`，图标 +1，≤127），重叠保留但每条可分辨。② 新增 `HurtboxDebugView`：角色亮绿半透明胶囊（脚底→头顶）、子弹橙红小球，Unshaded + `NoDepthTest` + `RenderPriority=127` 穿透模型常驻最前，`G` 键切换；headless `--hurtbox-debug-probe` 实测 `tracked=2 capsules=2 ok=True`，修复了材质优先级 200 越界报错。build 0/0、test 754/754、守卫 errors=0）
+> 上一版: v105  最后更新: 2026-12-02（**T94/T95 训练假人连续受击 + LoL 风格暴击图标**：① 用户报「10 发/秒只受一次伤害、其余子弹穿过去」——根因是 `Equipment` 是**差量层**，假人数值包里写 `HurtInvulnTime: 0f` 是空操作，仍继承英雄的 0.6s 无敌帧，`HitDetectionSystem` 把无敌目标整个排除出候选集，子弹因此穿透；改为按 Compose 后的基值求差量把无敌帧真正归零，并把假人血量提到 100000，`--hit-flash-probe` 1.5s 窗口命中 **3 → 9**、假人仍存活；② 暴击图标换成程序化 LoL 风格 12 齿爆裂星芒（白热核心 → 橙 → 深红 + 深色描边，128px），默认白色 `Modulate` 使用贴图原色；`--damage-number-probe` `fromDamage=10 icons=2 ok=True`；build 0/0、test 736/736、守卫 errors=0）
 > 上一版: v104  最后更新: 2026-12-01（**§56 伤害飘字重做（T93）**：用户判「没池化、根本看不清」。① 节点**对象池 32 条**预创建，运行时只复用不 new/不 QueueFree，池满回收最旧；② 字号按屏幕比例校准（基准 0.672m，14m 视野约 4.8%、1080p 约 52px），粗体系统字体 + 20px 黑描边；③ 字号映射改**开平方压缩** `clamp(sqrt(伤害/20), 50%, 1000%)`，大伤害不再糊满屏幕；④ 0.35×→1.45×（≈0.11s）→1.0× 快速回弹，70% 后淡出+收缩，上飘 1.6m + 随机水平漂移与 ±10° 滚转；⑤ 暴击星芒随字高 0.75×、金黄、抬到画面前方；⑥ 顺带修掉 headless 探针「外层瞄准源覆盖内层」导致 `--feedback-probe` 长期打空。实测探针 `pool=32 allocated=32 reused=9 labelHeight=3.55 ok=True`、`--feedback-probe ok=True`；build 0/0、test 736/736、守卫 errors=0）
 > 上一版: v103  最后更新: 2026-12-01（**T91 正交相机下的天空盒伪地平线（§14.12.6）**：用户报「场景在世界坐标系是竖着的……天空盒地平线在屏幕正中间」。世界与相机都没错（地面在 XZ 平面、相机是正交俯视）；错的是灰盒/训练房的 `Environment` 用 `ProceduralSkyMaterial`（`background_mode = 2`）。正交投影的视线互相平行，Godot 按屏幕坐标反投影重建的天空方向落在「垂直于视线」的平面里，世界 y=0 那一圈恒映射到屏幕水平中线 → 画面正中多出一条假地平线，与俯角无关。两个 debug 场景改为纯色背景（`background_mode = 1` + `background_color`），`sky` 资源保留给 `ambient_light_source = 3` 取环境光，观感不变）
 > 上一版: v102  最后更新: 2026-12-01（**T89 追加：训练假人钉死不退**：人验「击退这么夸张」——假人复用主角数值包 `KnockbackResist=0.35`，手枪每发 `5×0.65=3.25m/s` 冲量，站桩后一路滑走（`--walk` 14 发漂 6.12m）。改为假人专属 `Equipment` 层数值包把 `KnockbackResist` 补到 >1（完全免疫），`--hit-flash-probe` 新增 `drift<0.05m` 断言。实测 `drift=0.000`、`dummyDrift=0.00m`；build 0/0、test 735/735、守卫 errors=0）
@@ -2665,6 +2666,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|---|
+| 2026-12-02 | v106 | **T100/T101 飘字重叠可读性 + 命中体积调试视图** | 用户报「重叠是我要的效果，但重叠处糊在一起」+「显示碰撞包围盒范围，醒目一点」。① 飘字：连续命中同点同轨迹、所有 `Label3D` 共用同一 `RenderPriority`，黑描边互相穿插成块；改为黄金角扇形错位（`DamageNumberStaggerMeters` 默认 0.45m）+ 每条唯一 `RenderPriority`（`100 + id%24`，图标 +1，≤127）。② 新增 `HurtboxDebugView`：角色亮绿胶囊（脚底→头顶）、子弹橙红小球，Unshaded + NoDepthTest + `RenderPriority=127` 穿透模型，`G` 键切换；`--hurtbox-debug-probe` 实测 `tracked=2 capsules=2 ok=True`（并从 200 越界报错修正到 127）。build 0/0、test 754/754、守卫 errors=0。改动：`DamageNumberLayer.cs`、`GameViewOptions.cs`、`HurtboxDebugView.cs`（新建）、`TrainingRoomScene.cs`、本文档、`BOARD.md`。 |
 | 2026-12-02 | v105 | **T94/T95 训练假人连续受击 + LoL 风格暴击图标** | 用户报「攻速 10 发/秒，假人一秒只受一次伤害，其他子弹穿过去」+「假人血量太少」+「暴击要用 LoL 的图标」。① **吞子弹根因**：假人的 `Equipment` 层是差量层，原来写 `HurtInvulnTime: 0f` 是空操作 → 仍继承英雄 0.6s 无敌帧，命中检测把无敌目标整排除、子弹穿透；改为按 `Compose(Base+Growth)` 基值求差量（无敌帧取负、血量取目标差、击退抗性取 1 的差），假人血量 100000。`--hit-flash-probe` 90 帧命中 **3 → 9**、`drift=0.000`、假人存活。② 暴击图标换成程序化 LoL 风格 12 齿爆裂星芒（白热核心 → 橙 → 深红 + 深色描边，128px），`DamageNumberCritIconColor` 默认白色以使用贴图原色。`--damage-number-probe` `fromDamage=10 icons=2 ok=True`；build 0/0、test 736/736、守卫 errors=0。 | `scripts/host/debug/TrainingRoomScene.cs`、`scripts/host/view/DamageNumberLayer.cs`、`scripts/host/GameViewOptions.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-12-01 | v104 | **T93 伤害飘字重做：对象池 + 可读性/手感** | 用户判「没有池化」「根本看不清」。① **池化**：`DamageNumberLayer` 在 `Initialize` 预创建 32 条完整节点（根/`Label3D`/`Sprite3D`），运行时只做赋值，结束只隐藏归还；池空回收最旧一条。② **可读性**：字号 96px × 像素 0.007 = 基准 0.672m（14m 正交视野约 4.8%，1080p 约 52px），`SystemFont` 粗体（Arial Black/Impact/Arial 回退）+ 20px 黑描边。③ **映射压缩**：`clamp(sqrt(伤害/参考伤害), 0.5, 10)`——线性会让 120 伤害暴击（6×1.5）糊满屏幕。④ **动画**：0.35×→1.45×（前 11%）→1.0×（25% 前回落），70% 后收缩到 0.35× 并 alpha→0；上飘 1.6m + 随机方向水平漂移 0.45m + ±10° 滚转（含 2° 摆动）。⑤ **暴击图标**：程序化 4 角星加粗，尺寸 = 字高×0.75、间距 ×0.06、金黄、局部 +Z 0.02 抬到数字前方。⑥ **探针**：两波预览强制复用，新增 `pool/allocated/reused/peakLive/labelHeight/alphaFade/driftMax` 判据；新增 `--damage-number-shot=<png>` 渲染截图。⑦ **顺带修**：`TickFeedbackProbe` 与 `TickDamageNumberProbe` 补 `ForceAimDirection`（外层瞄准源在 headless 下覆盖内层，导致两类探针长期 `fromDamage=0`）。实测 `[DamageNumberProbe] … pool=32 allocated=32 reused=9 labelHeight=3.55 ok=True`、`[FeedbackProbe] … ok=True`；build 0/0、test **736/736**、守卫 errors=0 |
 | 2026-12-01 | v103 | **T91 正交相机下的天空盒伪地平线（灰盒/训练房 → 纯色背景）** | 用户报「场景在世界坐标系是竖着的……天空盒地平线在屏幕正中间」。① **结论**：世界与相机都没错——地面在 XZ 平面、相机是正交俯视（headless DebugPanel `pitch=60 camPitch=-60 distance=12 ortho=14`）；错的是背景。② **根因**：灰盒/训练房 `Environment` 用 `ProceduralSkyMaterial`（`background_mode = 2`），正交投影的平行视线让天空方向反投影落在「垂直于视线」的平面里，世界 y=0 恒映射到屏幕水平中线 → 假地平线永远在屏幕正中，与俯角无关；透视图不会有。③ **修法**：两个场景 `background_mode = 1`（Color）+ `background_color = Color(0.3, 0.33, 0.38, 1)`，`sky` 资源保留给 `ambient_light_source = 3` 取环境光。④ **判据**：`rg "background_mode = 2" scenes/` 零命中；headless 自检 `actors=2/2 monsters=1/1`；人验屏幕中线无地平线。**验证**：build 0/0、test 735/735、守卫 errors=0（50 条既有 GS005 warning）。| `scenes/debug/GreyboxArena.tscn`、`scenes/debug/TrainingRoom.tscn`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
@@ -8644,19 +8646,23 @@ Node3D 根        位置 = 锚点 + 随机初偏移 + 上飘 + 漂移；每帧 B
 - **随机**：滚转 `±10°` + 生命周期内 `sin(2πt)×2°` 轻微摆动；水平初偏移 `±0.18m`，每个飘字独立。
 - **暴击图标随字高缩放**：图标高度 = 当前字高 × `DamageNumberCritIconHeightRatio`（默认 0.75），
   间距 = 字高 × `DamageNumberCritIconGapRatio`（默认 0.06），放在数字左侧。
+- **重叠可读性（T100）**：连续命中同一目标时，每条新飘字按生成序号做**黄金角扇形错位**
+  （半径 `DamageNumberStaggerMeters`，默认 0.45m，与随机偏移叠加），并分配唯一 `RenderPriority`
+  （`100 + id % 24`，图标 +1，均 ≤ Godot 的 `RENDER_PRIORITY_MAX = 127`）——新数字完整压住旧数字，
+  黑色描边不再互相穿插叠成一块。重叠仍然存在（这是要的效果），但每一条都能分辨。
 - **关键坑（已结构性规避）**：不要用 `Label3D.Billboard` + 节点 `Scale` 做动画。Billboard 在渲染期替换
   基向量，节点 Scale 会被**静默吃掉**——编译、日志、节点属性读回全都正常，只有画面不动。
   因此朝向由父节点 `Basis` 负责，缩放只写在子 `Label3D.Scale` 上。
 
 ### 56.5 参数在哪改
 
-`GameViewOptions` →「伤害飘字」组（21 项）：`DamageNumberReferenceDamage`、`DamageNumberMinScale`、
+`GameViewOptions` →「伤害飘字」组（22 项）：`DamageNumberReferenceDamage`、`DamageNumberMinScale`、
 `DamageNumberMaxScale`、`DamageNumberCritScale`、`DamageNumberCritColor`、`DamageNumberFallbackColor`、
 `DamageTypeColors[]`、`DamageNumberFontSize`、`DamageNumberPixelSize`、`DamageNumberOutlineSize`、
 `DamageNumberOutlineColor`、`DamageNumberLifetime`、`DamageNumberRiseMeters`、
-`DamageNumberRandomRollDegrees`、`DamageNumberRandomOffsetMeters`、`DamageNumberHeadOffsetMeters`、
-`DamageNumberPoolSize`、`DamageNumberDriftMeters`、`DamageNumberCritIconHeightRatio`、
-`DamageNumberCritIconGapRatio`、`DamageNumberCritIconColor`。
+`DamageNumberRandomRollDegrees`、`DamageNumberRandomOffsetMeters`、`DamageNumberStaggerMeters`、
+`DamageNumberHeadOffsetMeters`、`DamageNumberPoolSize`、`DamageNumberDriftMeters`、
+`DamageNumberCritIconHeightRatio`、`DamageNumberCritIconGapRatio`、`DamageNumberCritIconColor`。
 
 ### 56.6 扩展成本（规则 7）
 
@@ -8676,7 +8682,7 @@ Node3D 根        位置 = 锚点 + 随机初偏移 + 上飘 + 漂移；每帧 B
 
   ```text
   [DamageNumberProbe] spawned=18 fromDamage=10 crits=2 icons=2 outlined=18 maxScale=5.29
-                      rollMax=8.40 offsetMax=0.229 riseMax=1.60 shrank=True
+                      rollMax=9.10 offsetMax=0.584 riseMax=1.60 shrank=True
                       critStyle=True colors=4 live=0 pool=32 allocated=32 reused=18 peakLive=10
                       recycledOldest=0 labelHeight=3.55 alphaFade=True driftMax=0.450 ok=True
   ```
@@ -8709,3 +8715,45 @@ Node3D 根        位置 = 锚点 + 随机初偏移 + 上飘 + 漂移；每帧 B
   闪白不写（保留基值）。
 - **验据**：`--hit-flash-probe` 90 帧窗口 `hits=9`（修复前 3）、`drift=0.000`、假人存活；
   `--damage-number-probe` 的 `fromDamage=10` 同时证明真实命中数上来了。
+
+## 57. 命中体积调试可视化（2026-12-02，T101）
+
+> 用户口径：「显示碰撞包围盒范围，醒目一点，方便调试」。
+
+### 57.1 一句话
+
+`HurtboxDebugView` 每帧只读 `Hurtbox + Transform3`：角色画**亮绿半透明胶囊**（脚底 → 头顶），
+子弹画**橙红小球**；Unshaded + `NoDepthTest` + `RenderPriority = 127`，模型/墙体挡不住；`G` 键切换显隐。
+
+### 57.2 几何口径（画的就是判定数据）
+
+| 对象 | 画法 |
+|---|---|
+| 角色（`Height > 0`） | 中心 = `Position.Y + Height/2`，高度 = `Height`，水平半径 = `Radius`（脚底到头顶的身体体积） |
+| 子弹/纯球体（`Height = 0`） | 中心 = `Position`，半径 = `max(Radius, 0.03)`（极小判定也看得见） |
+
+- `HitDetectionSystem` 的水平判据是**球-球**（`Radius + 子弹 Radius`），竖直判据是
+  `|dy| ≤ Height/2 + 子弹半径`（以 `Position` 为中心）。当前俯视角下子弹 Y≈0，所以视图把胶囊画在
+  「脚底 → 头顶」更直观；真正的平面判定半径就是 `Radius`。
+- 颜色：角色 `(0.1, 1, 0.35, 0.22)`，子弹 `(1, 0.45, 0.1, 0.5)`；均为 `Unshaded + Alpha + CullMode.Disabled`。
+
+### 57.3 节点与边界
+
+- 共享单位 `CylinderMesh` / `SphereMesh`，靠节点 `Scale` 表达每个盒的大小；`MeshInstance3D` 复用到
+  不够时才新建，多余节点只隐藏不销毁，`Dispose()` 才 `QueueFree`。
+- **只在 debug 场景接线**：`TrainingRoomScene` 创建并每帧 `Tick`，`GreyboxArenaScene` 继承即生效；
+  玩法层零改动（只读世界快照，J4 单向）。
+- 材质 `RenderPriority = 127`（Godot 的 `RENDER_PRIORITY_MAX`）；写 200 会在运行期报
+  `p_priority > RENDER_PRIORITY_MAX`——已在实测中踩到并改正。
+- 颜色/透明度/节点上限/探针帧数都是 `HurtboxDebugView` 内部常量（调试夹具），不占 `GameViewOptions`。
+
+### 57.4 验证
+
+- headless `TrainingRoom.tscn --hurtbox-debug-probe`：
+
+  ```text
+  [HurtboxDebugProbe] frames=1 tracked=2 capsules=2 spheres=0 ok=True
+  ```
+
+  `tracked=2` = 玩家 + 假人；`capsules=2` = 两个角色都画成了胶囊；子弹的小球在开火时出现。
+- 游戏内按 `G` 切换显隐；`--hit-flash-probe` / `--damage-number-probe` 均无 `ERROR:` 行。
