@@ -10,7 +10,7 @@ namespace Game.Host.Debug;
 
 /// <summary>
 /// **灰盒试验场**：模块化 blockout 场地（24m 大地面 + 1m/2m 网格线 + 高台/斜坡/台阶 + 立柱 + 掩体箱 + 人高标尺）
-/// + 一个可操作人物 + 一个训练假人 + HUD，用于测试人物手感与特效——画面上像 TA 作品集里的灰盒关卡。
+/// + 一个可操作人物 + 四个训练假人（正方形四角站位）+ HUD，用于测试人物手感与特效——画面上像 TA 作品集里的灰盒关卡。
 /// <para>
 /// <b>边界</b>：人物 / 假人 / 出生 / 每帧推进<b>全部沿用</b> <see cref="TrainingRoomScene"/>，本类
 /// <b>只换场地</b>，0 行玩法逻辑。所以调数值（血/甲/速度/伤害）仍然是改表，不是改这里。
@@ -28,8 +28,11 @@ public partial class GreyboxArenaScene : TrainingRoomScene
 	/// <summary>材质球命名前缀（自检单独数它们；不带 <c>Piece_</c> 前缀便于区分）。</summary>
 	private const string SpherePrefix = "MaterialSphere_";
 
-	/// <summary>自检期望的在场角色数（玩家 + 一个训练假人）。</summary>
-	private const int ExpectedActors = 2; // arch-ok: 结构计数（玩家 + 假人），自检断言用，非玩法数值
+	/// <summary>训练假人数（正方形四角站位）。</summary>
+	private const int ExpectedDummies = 4; // arch-ok: 结构计数（4 个训练假人），自检断言用
+
+	/// <summary>自检期望的在场角色数（玩家 + 四个训练假人）。</summary>
+	private const int ExpectedActors = 1 + ExpectedDummies; // arch-ok: 结构计数（玩家 + 假人），自检断言用，非玩法数值
 
 	/// <inheritdoc />
 	protected override bool EnableFollowCamera => true;
@@ -75,11 +78,20 @@ public partial class GreyboxArenaScene : TrainingRoomScene
 		AddFxAnchor(anchors, "Impact_Cover", new Vector3(8f, 1f, 7.8f));      // arch-ok: 场景布局参数（掩体后靶命中点）
 	}
 
-	// T171 最小原型：内容集里已没有怪物，灰盒场与训练房一样只摆一个训练假人。
-	// 假人的登记/出生全部沿用基类（ActorSpawnRequest 同一路径），本类不再自带怪物清单。
+	// T175：假人从 1 个改为 4 个，按正方形四角站位（半边长 = DummyOffsetCells * 0.5f）。
+	// 假人的登记/出生全部沿用基类 SpawnDummyAt（ActorSpawnRequest 同一路径），本类不再自带怪物清单。
 
 	/// <inheritdoc />
-	protected override Entity SpawnDummy(CharacterContentSet content) => base.SpawnDummy(content);
+	protected override Entity SpawnDummy(CharacterContentSet content)
+	{
+		float h = DummyOffsetCells * 0.5f;
+		System.Numerics.Vector3 center = DummySpawnPoint;
+		SpawnDummyAt(content, center + new System.Numerics.Vector3(-h, 0f, -h));
+		SpawnDummyAt(content, center + new System.Numerics.Vector3(h, 0f, -h));
+		SpawnDummyAt(content, center + new System.Numerics.Vector3(-h, 0f, h));
+		SpawnDummyAt(content, center + new System.Numerics.Vector3(h, 0f, h));
+		return Entity.None;
+	}
 
 	/// <summary>建一个特效挂点（Marker3D），并加入 <c>fx_anchor</c> 组供自检/后续 VFX 查询。</summary>
 	private static void AddFxAnchor(Node3D root, string name, Vector3 position)
@@ -427,16 +439,16 @@ public partial class GreyboxArenaScene : TrainingRoomScene
 		// 特效挂点（Muzzle + 三个命中点）：场景树里真实存在的 Marker3D 数量。
 		int fxAnchors = GetTree().GetNodesInGroup(FxAnchorGroup).Count;
 
-		// T171 最小原型：灰盒场不再有怪物（monsters 必须为 0），靶只有一个训练假人。
+		// T175：灰盒场有 ExpectedDummies 个训练假人（四角站位），没有其他怪物。
 			bool ok = pieces == built && materialSpheres == 9 && lights >= 3 // arch-ok: 结构计数（9 个材质球 / 至少 3 盏灯），自检断言用
-				&& heroOk && actorViewSlots == ExpectedActors && monsters == 0 // arch-ok: 结构计数（角色视图槽数 = ExpectedActors），自检断言用
+				&& heroOk && actorViewSlots == ExpectedActors && monsters == ExpectedDummies // arch-ok: 结构计数（角色视图槽数 = ExpectedActors），自检断言用
 				&& fxAnchors >= 3 // arch-ok: 结构计数（至少 3 个特效挂点），自检断言用
 				&& hudOk;
 
 		string summary = string.Format(
 			System.Globalization.CultureInfo.InvariantCulture,
-			"pieces={0}/{1} materialSpheres={2} lights={3} hero={4} view={5} dummy={6} dummyView={7} actors={8}/{9} actorViews={15} monsters={12}/0 camera={13} fxAnchors={10} hud={11} arrowViews={14}", // arch-ok: 自检日志模板（T171：无怪物，monsters 恒 0）
-			pieces, built, materialSpheres, lights, heroOk, heroView, dummyOk, dummyView, actors, ExpectedActors + projectiles, fxAnchors, hudOk, monsters, camera, arrowViews, actorViewSlots);
+			"pieces={0}/{1} materialSpheres={2} lights={3} hero={4} view={5} dummy={6} dummyView={7} actors={8}/{9} actorViews={15} monsters={12}/{16} camera={13} fxAnchors={10} hud={11} arrowViews={14}", // arch-ok: 自检日志模板（T175：monsters 期望 ExpectedDummies）
+			pieces, built, materialSpheres, lights, heroOk, heroView, dummyOk, dummyView, actors, ExpectedActors + projectiles, fxAnchors, hudOk, monsters, camera, arrowViews, actorViewSlots, ExpectedDummies);
 		GD.Print("[灰盒 自检] " + summary);
 
 		PrintDebugPanelSelfCheck();

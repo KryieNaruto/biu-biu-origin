@@ -752,7 +752,37 @@ public partial class TrainingRoomScene : Node3D
 	}
 
 	/// <summary>
-	/// 把假人放进玩家的世界：找到它在内容集里的定义槽位 → 入队 → 返回占位实体号。
+	/// 假人中心点：玩家出生点的屏幕前方（见 <see cref="DummyAheadMeters"/>）。
+	/// 子类以它为基准推导站位，站位数值只由 <see cref="DummyOffsetCells"/> 推导。
+	/// </summary>
+	protected System.Numerics.Vector3 DummySpawnPoint =>
+		new(0f, 0f, PlayerSpawnZ - DummyAheadMeters);
+
+	/// <summary>
+	/// 在指定位置入队一个训练假人：查定义槽位 → 构造出生请求 → 入队。
+	/// <para>返回 <c>false</c> 表示没入队（会话未就绪 / 内容集缺定义）；成功入队返回 <c>true</c>。</para>
+	/// </summary>
+	protected bool SpawnDummyAt(CharacterContentSet content, System.Numerics.Vector3 position)
+	{
+		if (_character is null)
+		{
+			return false;
+		}
+
+		int definitionSlot = content.Definitions.SlotOf(DummyVariantId);
+		if (definitionSlot < 0)
+		{
+			GD.PushError("[训练房] 内容集里没有假人定义 '" + DummyVariantId + "'，假人不会出生。");
+			return false;
+		}
+
+		_character.EnqueueSpawn(new ActorSpawnRequest(
+			definitionSlot, position, teamOverride: TeamId.Enemy));
+		return true;
+	}
+
+	/// <summary>
+	/// 把假人放进玩家的世界（默认在 <see cref="DummySpawnPoint"/> 处一个）。
 	/// <para>
 	/// 返回的 <see cref="Entity"/> 是<b>出生前</b>的占位：调用方拿到的是「等它出生的那个号」，
 	/// 真正的实体由装配系统创建。所以这里的号只用于日志；出生后的号由自检按
@@ -761,23 +791,7 @@ public partial class TrainingRoomScene : Node3D
 	/// </summary>
 	protected virtual Entity SpawnDummy(CharacterContentSet content)
 	{
-		if (_character is null)
-		{
-			return Entity.None;
-		}
-
-		int definitionSlot = content.Definitions.SlotOf(DummyVariantId);
-		if (definitionSlot < 0)
-		{
-			GD.PushError("[训练房] 内容集里没有假人定义 '" + DummyVariantId + "'，假人不会出生。");
-			return Entity.None;
-		}
-
-		var spawn = new ActorSpawnRequest(
-			definitionSlot,
-			new System.Numerics.Vector3(0f, 0f, PlayerSpawnZ - DummyAheadMeters),
-			teamOverride: TeamId.Enemy);
-		_character.EnqueueSpawn(spawn);
+		SpawnDummyAt(content, DummySpawnPoint);
 		return Entity.None;
 	}
 
