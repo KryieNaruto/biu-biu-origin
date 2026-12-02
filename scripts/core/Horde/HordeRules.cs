@@ -27,7 +27,8 @@ public sealed class HordeMonster
 /// 群潮参数的**唯一真源**（<c>config/horde.json</c> 的运行期形状）。
 /// <para>
 /// 零 Godot 依赖：宿主只负责读文本，解析与校验都在这里，单测可直接喂字符串。
-/// 刻意不提供缺省值兜底——缺字段或类型不对一律抛中文异常，避免配置错误静默生效。
+/// 刻意不提供缺省值兜底——缺字段或类型不对一律抛中文异常，避免配置错误静默生效；
+/// 但 <c>monsters: []</c> 是<u>显式合法值</u>，表示本局不刷怪。
 /// </para>
 /// </summary>
 public sealed class HordeRules
@@ -59,7 +60,7 @@ public sealed class HordeRules
 	/// <summary>强度随机浮动比例，落在 [0,1]。</summary>
 	public float PowerVariance { get; init; }
 
-	/// <summary>怪物权重池。</summary>
+	/// <summary>怪物权重池。空列表是<u>合法</u>配置，含义是「本局不刷怪」。</summary>
 	public IReadOnlyList<HordeMonster> Monsters { get; init; } = Array.Empty<HordeMonster>();
 
 	/// <summary>权重之和。</summary>
@@ -169,7 +170,6 @@ public sealed class HordeRules
 		Require(PowerVariance >= 0f && PowerVariance <= 1f,
 			nameof(PowerVariance) + " 必须落在 [0,1]，实际 " + PowerVariance);
 
-		Require(Monsters.Count > 0, nameof(Monsters) + " 不能为空");
 		for (int i = 0; i < Monsters.Count; i++)
 		{
 			HordeMonster monster = Monsters[i];

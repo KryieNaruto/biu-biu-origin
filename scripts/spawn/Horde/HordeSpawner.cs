@@ -135,7 +135,7 @@ public sealed class HordeSpawner
 	/// 推进一个时间步并产出本步的刷怪请求。
 	/// <para>
 	/// 玩家不在网格内 / 不在任何房间 → 本步不刷（预算也不累积）。到达存活上限时<u>清零预算</u>，
-	/// 避免封顶期间攒出「上限一放开就一次性爆发」。
+	/// 避免封顶期间攒出「上限一放开就一次性爆发」。怪物池为空时本步直接返回（不刷怪、不积压预算）。
 	/// </para>
 	/// </summary>
 	/// <param name="deltaTime">时间步（秒）。</param>
@@ -151,6 +151,13 @@ public sealed class HordeSpawner
 
 		results.Clear();
 		_elapsed += deltaTime;
+
+		// 空怪物池 = 本局不刷怪：不累计预算、不调用 PickMonster（否则 TotalWeight=0 会抛）。
+		if (_rules.TotalWeight <= 0)
+		{
+			_budget = 0d;
+			return;
+		}
 
 		int px = (int)MathF.Floor(playerPosition.X / _grid.CellSizeMeters);
 		int pz = (int)MathF.Floor(playerPosition.Z / _grid.CellSizeMeters);
