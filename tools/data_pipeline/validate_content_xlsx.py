@@ -43,7 +43,7 @@ FIRST_DATA_ROW = 6       # 数据从第 6 行开始
 SHEETS_OF_FILE = {
     # v2（2026-11-09）：新增 VisualPacks（模型/材质外观包）
     # T48：新增 Effects（命中特效：存活 / 顿帧 / 震屏）
-    "combat.xlsx": ["Tags", "Objects", "Weapons", "Effects", "Projectiles", "StatPacks",
+    "combat.xlsx": ["Tags", "Objects", "Weapons", "Effects", "Projectiles",
                     "VisualPacks", "_Meta"],
     # v4（hero-1）新增：装配 / 变体 / 外观 / 镜头 / 手柄 / 英雄武器
     "characters.xlsx": ["Characters", "StatPacks", "SkillLoads", "Assemblies", "VariantAssembly",
@@ -54,7 +54,7 @@ SHEETS_OF_FILE = {
 
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
-    "combat.xlsx": 2,
+    "combat.xlsx": 3,
     "characters.xlsx": 6,
     "progression.xlsx": 2,
 }
@@ -1191,7 +1191,7 @@ def _int_or(v, default: int) -> int:
 
 
 def validate_objects(report: Report, t: Table, tags: "dict[str, int]") -> None:
-    """Objects 逐行类型 / Tags 存在 / StatPacks 两段格式 / 尺寸。外键与能力位在后面专门校验。"""
+    """Objects 逐行类型 / Tags 存在 / 尺寸。外键与能力位在后面专门校验。"""
     seen: "dict[str, int]" = {}
     for row, cells in t.rows:
         key = _s(cells[0])
@@ -1223,26 +1223,6 @@ def validate_objects(report: Report, t: Table, tags: "dict[str, int]") -> None:
         if not bad:
             report.ok()
 
-        raw_sp = _s(t.cell(cells, "StatPacks"))
-        sp_ok = True
-        if raw_sp:
-            parts = raw_sp.split(";")
-            if len(parts) != 2:
-                report.cell(t.file, t.name, row, t.col("StatPacks"), key, "StatPacks",
-                            f"必须 2 段（Base;Growth），"
-                            f"实际 {len(parts)} 段：「{raw_sp}」")
-                sp_ok = False
-            else:
-                report.ok()
-                for i, seg in enumerate(parts):
-                    seg = seg.strip()
-                    if seg and not PACK_ID_RE.match(seg):
-                        report.cell(t.file, t.name, row, t.col("StatPacks"), key, "StatPacks",
-                                    f"第 {i + 1} 段的包名「{seg}」格式非法")
-                        sp_ok = False
-        _ = sp_ok
-
-        as_string(report, t, row, "RenderId", key, t.cell(cells, "RenderId"))
         for f in ("Radius", "Height"):
             v = as_float(report, t, row, f, key, t.cell(cells, f))
             if v is not None and v < 0:
@@ -1778,19 +1758,16 @@ def validate_dash_kit_stats(report: Report, sl_t: Table,
                 report.ok()
 
 
-def _pack_table(pack_id: str, chsp_t: Table, csp_t: Table) -> "Table | None":
-    """数值包落在哪张 StatPacks 表里（characters.xlsx 优先，再查 combat.xlsx）。"""
+def _pack_table(pack_id: str, chsp_t: Table) -> "Table | None":
+    """数值包落在 characters.xlsx/StatPacks 时返回该表，否则 None。"""
     if _first_row_of_pack(chsp_t, pack_id) is not None:
         return chsp_t
-    if _first_row_of_pack(csp_t, pack_id) is not None:
-        return csp_t
     return None
 
 
 def validate_character_base_resist_group(report: Report, char_t: Table,
-                                         chsp_t: Table, csp_t: Table,
-                                         char_packs: "dict[str, dict[str, set[str]]]",
-                                         combat_packs: "dict[str, dict[str, set[str]]]") -> None:
+                                         chsp_t: Table,
+                                         char_packs: "dict[str, dict[str, set[str]]]") -> None:
     """★ 角色 Base 数值包的「三抗 + 尸体延迟」四件套成组存在（T48）。
 
     【病历】伤害管线按 `DamageType` 读 `ResistKinetic/ResistEnergy/ResistFire`，
@@ -1801,7 +1778,7 @@ def validate_character_base_resist_group(report: Report, char_t: Table,
     【判据】只看 `Characters.BasePackage` 引用到的包（谁真的被当角色装配，谁就必须有）：
       · 四行必须同时存在，缺哪个就在错误里点名哪个；
       · `Resist*` ∈ [-1, 1]（负值 = 易伤）；`CorpseDelay >= 0`；
-      · 包可能落在 characters.xlsx 或 combat.xlsx 的 StatPacks 里，两张表合起来查。
+      · 包一律落在 characters.xlsx 的 StatPacks 里（combat.xlsx 侧已无该表）。
 
     【行号指向哪】包存在时报在**数值包那一行**（要改的是 StatPacks）；包整个不存在时
     由 `validate_characters` 报过，这里不重复刷屏。
@@ -1816,15 +1793,14 @@ def validate_character_base_resist_group(report: Report, char_t: Table,
 
     for pid in sorted(users):
         _row, cid = users[pid]
-        if pid not in char_packs and pid not in combat_packs:
+        if pid not in char_packs:
             continue  # 包不存在 → validate_characters 已报「Base 层缺失」
 
         present: "set[str]" = set()
-        for src in (char_packs, combat_packs):
-            for stats in src.get(pid, {}).values():
-                present |= stats
+        for stats in char_packs.get(pid, {}).values():
+            present |= stats
 
-        table = _pack_table(pid, chsp_t, csp_t)
+        table = _pack_table(pid, chsp_t)
         if table is None:
             continue  # 集合与表不一致（理论上不会发生），不在这里制造假错
 
@@ -2223,15 +2199,13 @@ def t_cell(t: Table, cells: "list", field: str):
 
 def check_capabilities(report: Report, obj_t: Table, weapon_obj: "dict[str, int]",
                        projectile_obj: "dict[str, int]") -> None:
-    """能力位一致：Objects.Tags 含 tag.weapon ⇔ 被某 Weapons 行引用；tag.projectile 同理；
-    含 tag.actor ⇔ StatPacks 的 Base 段非空。"""
+    """能力位一致：Objects.Tags 含 tag.weapon ⇔ 被某 Weapons 行引用；tag.projectile 同理。"""
     for row, cells in obj_t.rows:
         key = _s(cells[0])
         names = _tag_list(t_cell(obj_t, cells, "Tags"))
         col = obj_t.col("Tags")
         has_w = "tag.weapon" in names
         has_p = "tag.projectile" in names
-        has_a = "tag.actor" in names
 
         kinds = [n for n in ("tag.actor", "tag.weapon", "tag.projectile") if n in names]
         if len(kinds) > 1:
@@ -2262,21 +2236,6 @@ def check_capabilities(report: Report, obj_t: Table, weapon_obj: "dict[str, int]
                             f"Projectiles 表第 {projectile_obj[key]} 行把「{key}」当子弹用，"
                             f"但它的 Tags 里没有 tag.projectile")
         else:
-            report.ok()
-
-        raw_sp = _s(t_cell(obj_t, cells, "StatPacks"))
-        parts = raw_sp.split(";") if raw_sp else []
-        base = parts[0].strip() if len(parts) == 2 else ""
-        if has_a:
-            # 只有 tag.actor 的物体以「非空 Base 段」作为「这是个角色」的证据。
-            if not base:
-                report.cell(obj_t.file, obj_t.name, row, obj_t.col("StatPacks"), key, "StatPacks",
-                            "带 tag.actor 的物体必须有非空 Base 段（否则装配出来没血没速度）")
-            else:
-                report.ok()
-        else:
-            # 武器/子弹/纯特效也能带 Base 数值包：数值挂在物体上，契约（Weapons/Projectiles）
-            # 用 wstat:* 去读它。这是「子弹数值也能引用武器数值」的前提，因此不判错。
             report.ok()
 
 
@@ -2412,67 +2371,6 @@ def _row_cells(obj_t: Table, row: int) -> "list":
         if r == row:
             return cells
     return [""]
-
-
-def check_object_statpacks(report: Report, obj_t: Table,
-                           char_packs: "dict[str, dict[str, set[str]]]",
-                           combat_packs: "dict[str, dict[str, set[str]]]") -> None:
-    """Objects.StatPacks 两段里的每个非空包名，必须在 characters.xlsx / combat.xlsx 的 StatPacks 里存在。"""
-    known = set(char_packs) | set(combat_packs)
-    for row, cells in obj_t.rows:
-        key = _s(cells[0])
-        parts = _s(t_cell(obj_t, cells, "StatPacks")).split(";")
-        if len(parts) != 2:
-            continue  # 已由逐行校验报过
-        for i, seg in enumerate(parts):
-            seg = seg.strip()
-            if not seg:
-                continue
-            if seg in known:
-                report.ok()
-            else:
-                hint = _suggest(seg, known)
-                report.cell(obj_t.file, obj_t.name, row, obj_t.col("StatPacks"), key, "StatPacks",
-                            f"第 {i + 1} 段的数值包「{seg}」在 characters.xlsx / combat.xlsx 的 "
-                            f"StatPacks 里都不存在" + (f"（是否想写 {hint}?）" if hint else ""))
-
-
-def check_weapon_has_base_pack(report: Report, w_t: Table, obj_t: Table,
-                               char_packs: "dict[str, dict[str, set[str]]]",
-                               combat_packs: "dict[str, dict[str, set[str]]]") -> None:
-    """武器应有 Base 数值包（wstat:* 的落点）；缺 Base 时 wstat 全部回落默认值，多半是漏填。"""
-    known = set(char_packs) | set(combat_packs)
-    for row, cells in w_t.rows:
-        key = _s(cells[0])
-        obj = _s(t_cell(w_t, cells, "ObjectId"))
-        if obj not in obj_t.by_id:
-            continue
-        parts = _s(t_cell(obj_t, obj_t.by_id[obj][1], "StatPacks")).split(";")
-        base = parts[0].strip() if len(parts) == 2 else ""
-        if not base:
-            report.cell(w_t.file, w_t.name, row, w_t.col("ObjectId"), key, "ObjectId",
-                        f"Objects「{obj}」没有 Base 数值包：本行所有 wstat:* 都会回落到括号默认值")
-        elif base in known:
-            report.ok()
-
-
-def check_projectile_has_base_pack(report: Report, p_t: Table, obj_t: Table,
-                                   char_packs: "dict[str, dict[str, set[str]]]",
-                                   combat_packs: "dict[str, dict[str, set[str]]]") -> None:
-    """子弹应有 Base 数值包（ProjectileLifeTime / Damage … 的落点）。"""
-    known = set(char_packs) | set(combat_packs)
-    for row, cells in p_t.rows:
-        key = _s(cells[0])
-        obj = _s(t_cell(p_t, cells, "ObjectId"))
-        if obj not in obj_t.by_id:
-            continue
-        parts = _s(t_cell(obj_t, obj_t.by_id[obj][1], "StatPacks")).split(";")
-        base = parts[0].strip() if len(parts) == 2 else ""
-        if not base and any(k.startswith("Projectile") for k in known):
-            report.cell(p_t.file, p_t.name, row, p_t.col("ObjectId"), key, "ObjectId",
-                        f"Objects「{obj}」没有 Base 数值包：弹体数值（寿命/半径/弹跳）无处可填")
-        else:
-            report.ok()
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -3946,7 +3844,6 @@ def main(argv: "list[str]") -> int:
     w_t = read_sheet(report, combat_path, "Weapons", gen.COLUMNS["Weapons"])
     e_t = read_sheet(report, combat_path, "Effects", gen.COLUMNS["Effects"])
     p_t = read_sheet(report, combat_path, "Projectiles", gen.COLUMNS["Projectiles"])
-    csp_t = read_sheet(report, combat_path, "StatPacks", gen.COLUMNS["StatPacks"])
     cvp_t = read_sheet(report, combat_path, "VisualPacks", gen.COLUMNS["VisualPacks"])
 
     # ── characters.xlsx（向后兼容：四个业务 Sheet 一起校验）──
@@ -3996,7 +3893,7 @@ def main(argv: "list[str]") -> int:
     combat_vp_ids, combat_no_model = validate_visual_packs(report, cvp_t)
     chars_vp_ids, chars_no_model = validate_visual_packs(report, chars_vp_t)
 
-    if any(t is None for t in (tags_t, obj_t, w_t, e_t, p_t, csp_t, ct_t, chsp_t, sl_t,
+    if any(t is None for t in (tags_t, obj_t, w_t, e_t, p_t, ct_t, chsp_t, sl_t,
                                affix_t, al_t, relic_t, levelup_t, equip_t)):
         return _finish(report)
 
@@ -4020,15 +3917,11 @@ def main(argv: "list[str]") -> int:
                          projectile_ids)
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
-    combat_packs: "dict[str, dict[str, set[str]]]" = {}
-    validate_statpacks(report, csp_t, combat_packs)
     validate_statpacks(report, chsp_t, char_packs)
     # ★ T129：角色/怪物数值包必须是 StatId 全集的固定面（只查 characters.xlsx；
     #   combat.xlsx 的固定面由 Weapons/Projectiles 列表达）。
     check_statpack_surface(report, chsp_t)
-    # ★ 受击反馈三件套成组存在性（t5）：两张表的数值包都要查 ——
-    #   角色装配走 characters，物件/契约造人走 combat，任一侧漏配都会静默退化成 0。
-    validate_hurt_feedback_group(report, csp_t, combat_packs)
+    # ★ 受击反馈三件套成组存在性（t5）：角色数值包在 characters.xlsx。
     validate_hurt_feedback_group(report, chsp_t, char_packs)
     loadouts: "dict[str, set[str]]" = {}
     validate_skillloads(report, sl_t, loadouts,
@@ -4040,7 +3933,7 @@ def main(argv: "list[str]") -> int:
     validate_dash_kit_stats(report, sl_t, ct_t, chsp_t, char_packs)
     # ★ T48：角色 Base 包的三抗 + 尸体延迟四件套。缺项运行期读成 0，
     #   而 0 在四项上都是合法值 —— 「没配」与「配成 0」不可区分（红线 15）。
-    validate_character_base_resist_group(report, ct_t, chsp_t, csp_t, char_packs, combat_packs)
+    validate_character_base_resist_group(report, ct_t, chsp_t, char_packs)
 
     # ── 跨表 ──
     weapon_obj = {_s(t_cell(w_t, c, "ObjectId")): r for r, c in w_t.rows
@@ -4061,9 +3954,6 @@ def main(argv: "list[str]") -> int:
     check_object_visuals(report, obj_t, combat_vp_ids, chars_vp_ids,
                          combat_no_model | chars_no_model)
     check_reference_cycles(report, obj_t)
-    check_object_statpacks(report, obj_t, char_packs, combat_packs)
-    check_weapon_has_base_pack(report, w_t, obj_t, char_packs, combat_packs)
-    check_projectile_has_base_pack(report, p_t, obj_t, char_packs, combat_packs)
 
     # ── l10n.xlsx：中文名（放最后，此时引用清单才完整）──
     validate_l10n(report, l10n_path, l10n_refs)
@@ -4072,7 +3962,7 @@ def main(argv: "list[str]") -> int:
     # 表清单 = 「本次读成功了的全部业务表」，**不硬编码**：新增一张表只要进了这个列表就自动被查，
     # 新增一列也一样。_Meta / l10n 这类纯元数据表不在其中（它们不是玩法数据）。
     dead_scan_tables: "list[Table]" = [
-        t for t in (tags_t, obj_t, w_t, e_t, p_t, csp_t, cvp_t,
+        t for t in (tags_t, obj_t, w_t, e_t, p_t, cvp_t,
                     affix_t, al_t,
                     ct_t, chsp_t, sl_t, chars_vp_t, chars_cam_t, chars_w_t,
                     chars_asm_t, chars_va_t, chars_in_t)

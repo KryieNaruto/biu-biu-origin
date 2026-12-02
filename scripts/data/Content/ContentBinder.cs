@@ -104,13 +104,11 @@ public sealed class ContentSet
 	public ContentSet(
 		ContentRules rules,
 		ContentIndex index,
-		StatPackageRepository? statPacks,
 		ObjectTagGrid objectTags,
 		ContentIndex? projectileObjects)
 	{
 		Rules = rules ?? throw new ArgumentNullException(nameof(rules));
 		Index = index ?? throw new ArgumentNullException(nameof(index));
-		StatPacks = statPacks;
 		ObjectTags = objectTags ?? throw new ArgumentNullException(nameof(objectTags));
 		ProjectileObjects = projectileObjects;
 	}
@@ -120,9 +118,6 @@ public sealed class ContentSet
 
 	/// <summary>编址后的内容表：热路径查物件 / 武器 / 子弹的唯一入口。</summary>
 	public ContentIndex Index { get; }
-
-	/// <summary>本文件 StatPacks 表注册出来的数值包仓库（调用方负责与 characters.xlsx 的仓库合并）。</summary>
-	public StatPackageRepository? StatPacks { get; }
 
 	/// <summary>物件 × 标签位网格（行号 = <see cref="ContentIndex"/> 里的物件槽位号）。</summary>
 	public ObjectTagGrid ObjectTags { get; }
@@ -143,7 +138,7 @@ public sealed class ContentSet
 }
 
 /// <summary>
-/// <b>内容装配器</b>：把 <c>combat.xlsx</c> 的 Tags / Objects / Weapons / Projectiles / Effects / StatPacks
+/// <b>内容装配器</b>：把 <c>combat.xlsx</c> 的 Tags / Objects / Weapons / Projectiles / Effects
 /// 绑定成运行期的 <see cref="ContentRules"/> + <see cref="ContentIndex"/> 一组对象。
 /// <para>
 /// <b>两阶段绑定（为什么必须分两步）</b>：
@@ -178,8 +173,8 @@ public sealed class ContentBinder
 	/// <summary>Objects 表必需列。</summary>
 	private static readonly string[] ObjectColumns =
 	{
-		"Id", "DisplayKey", "Tags", "StatPacks", "Weapon", "Projectile", "Actor", "Effect",
-		"RenderId", "Radius", "Height",
+		"Id", "DisplayKey", "Tags", "Weapon", "Projectile", "Actor", "Effect",
+		"Radius", "Height",
 	};
 
 	/// <summary>
@@ -228,32 +223,10 @@ public sealed class ContentBinder
 		"Id", "ObjectId", "Lifetime", "HitStopMs", "ShakeIntensity",
 	};
 
-	/// <summary>StatPacks 表必需列。</summary>
-	private static readonly string[] StatPackColumns = { "PackId", "Layer", "StatId", "Value" };
-
-	/// <summary>两层数值包在 <c>StatPacks</c> 列里的分隔符（<c>Base;Growth</c>）。</summary>
-	private const char PackSeparator = ';';
-
 	/// <summary>Tags / 引用列表列的分隔符。</summary>
 	private const char ListSeparator = ',';
 
-	/// <summary>
-	/// 两层数值包的层数（Base/Growth）。
-	/// 这是 <c>StatPacks</c> 列的**格式约定**（docs/rules/04 §5.4），不是游戏数值。
-	/// </summary>
-	private const int PackLayerCount = 2; // arch-ok: StatPacks 列格式固定 2 层，规则4 规定的表格式
-
-	/// <summary>
-	/// <c>StatPacks</c> 列里两段在 <see cref="StatLayer"/> 顺序下的位置。
-	/// 数值等于层号（Base=0 / Growth=1），命名后与枚举顺序的绑定关系显式可见。
-	/// </summary>
-	private const int BaseLayerIndex = 0;
-
-	/// <summary>第 2 段 = Growth。</summary>
-	private const int GrowthLayerIndex = 1;
-
 	private readonly ContentRules _rules;
-	private readonly IStatPackageRepository? _packages;
 	private readonly Dictionary<string, int> _tagIndexById;
 
 	// 槽位号（按表内行序稳定发号）
@@ -273,7 +246,7 @@ public sealed class ContentBinder
 	private readonly Dictionary<string, ProjectileContract> _projectilesByDefId = new Dictionary<string, ProjectileContract>(StringComparer.Ordinal);
 	private readonly Dictionary<string, EffectContract> _effectsByDefId = new Dictionary<string, EffectContract>(StringComparer.Ordinal);
 
-	// 本次绑定是否提供了 Effects 表。与 packages: null 同类：只关心物件/武器规则的测试不消费该表，
+	// 本次绑定是否提供了 Effects 表。与「不传可选表」同类：只关心物件/武器规则的测试不消费该表，
 	// 此时 Weapons.ImpactEffect 一律取 default（跳过外键解析）；生产路径必须传表。
 	private bool _hasEffectsTable;
 
@@ -296,12 +269,9 @@ public sealed class ContentBinder
 	private static readonly int[] NoAffixSlots =
 		{ ContentIndex.NoneSlot, ContentIndex.NoneSlot, ContentIndex.NoneSlot, ContentIndex.NoneSlot };
 
-	private StatPackageRepository? _packs;
-
-	private ContentBinder(ContentRules rules, IStatPackageRepository? packages)
+	private ContentBinder(ContentRules rules)
 	{
 		_rules = rules ?? throw new ArgumentNullException(nameof(rules));
-		_packages = packages;
 		_tagIndexById = new Dictionary<string, int>(_rules.TagCount, StringComparer.Ordinal);
 		for (int i = 0; i < _rules.TagCount; i++)
 		{
@@ -317,13 +287,9 @@ public sealed class ContentBinder
 	// 工厂入口
 	// ─────────────────────────────────────────────────────────────
 
-	/// <summary>
-	/// 由 <see cref="ContentRules"/> + 数值包仓库构造绑定器。
-	/// <paramref name="packages"/> 用于校验 <c>Objects.StatPacks</c> 里写的包 id 真的存在
-	/// （combat.xlsx 会引用 characters.xlsx 的包，跨表引用最容易拼错）。传 <c>null</c> 跳过该检查（纯绑定单测）。
-	/// </summary>
-	public static ContentBinder Create(ContentRules rules, IStatPackageRepository? packages) =>
-		new ContentBinder(rules, packages);
+	/// <summary>由 <see cref="ContentRules"/> 构造绑定器。</summary>
+	public static ContentBinder Create(ContentRules rules) =>
+		new ContentBinder(rules);
 
 	/// <summary>
 	/// Tags 表 → <see cref="ContentRules"/>：tag 名按 <c>TagIndex</c> 排位。
@@ -421,25 +387,22 @@ public sealed class ContentBinder
 	}
 
 	/// <summary>
-	/// 一步到位：从五张表构建内容集。
-	/// <para>顺序是"先 Tags → 再 StatPacks → 再三张内容表"，因为后者都依赖前两者的校验结果。</para>
+	/// 一步到位：从四张表构建内容集。
+	/// <para>顺序是"先 Tags → 再内容表"，因为后者依赖 Tag 的校验结果。</para>
 	/// </summary>
 	public static ContentSet BuildFrom(
 		ContentTable tags,
 		ContentTable objects,
 		ContentTable weapons,
 		ContentTable projectiles,
-		ContentTable? statPacks = null,
-		IStatPackageRepository? packages = null,
 		ContentTable? effects = null,
 		ContentTable? affixes = null,
 		ContentTable? affixLinks = null)
 	{
 		ContentRules rules = LoadRules(tags);
-		var binder = new ContentBinder(rules, packages);
+		var binder = new ContentBinder(rules);
 		binder.LoadTagGroups(tags);
-		StatPackageRepository? packs = statPacks is null ? null : binder.BindStatPacks(statPacks);
-		return binder.BindAll(objects, weapons, projectiles, packs, effects, affixes, affixLinks);
+		return binder.BindAll(objects, weapons, projectiles, effects, affixes, affixLinks);
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -536,75 +499,6 @@ public sealed class ContentBinder
 	}
 
 	// ─────────────────────────────────────────────────────────────
-	// StatPacks 表
-	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>
-	/// 绑定 StatPacks 表：同一个 <c>PackId</c> 的多行汇总成一层 <see cref="StatPackageLayer"/>。
-	/// <para>
-	/// <b>为什么这里产出一份新仓库而不是直接注册进传入的仓库</b>：combat.xlsx 与 characters.xlsx 各有一张
-	/// StatPacks 表，两者必须合并到<b>同一个</b>仓库（角色引用 combat 的包、子弹引用角色的包）。
-	/// 合并是调用方的决定，所以绑定器只产出一份"待合并"的仓库；<see cref="Create"/> 传入的仓库只用于
-	/// "包名是否撞车"的检查 —— 同名不同内容静默覆盖会让"角色血量突然变了"变成无法追查的 bug。
-	/// </para>
-	/// </summary>
-	public StatPackageRepository BindStatPacks(ContentTable statPacks)
-	{
-		EnsureColumns(statPacks, StatPackColumns);
-		var registry = new StatPackageRepository();
-		var order = new List<string>();
-		var grouped = new Dictionary<string, List<KeyValuePair<StatId, float>>>(StringComparer.Ordinal);
-		var layerOf = new Dictionary<string, StatLayer>(StringComparer.Ordinal);
-
-		for (int i = 0; i < statPacks.Rows.Count; i++)
-		{
-			ContentRow row = statPacks.Rows[i];
-			string packId = Required(row, "PackId");
-			StatLayer layer = ParseEnumCell<StatLayer>(row, "Layer");
-			StatId stat = ParseEnumCell<StatId>(row, "StatId");
-			float value = ParseFloatCell(row, "Value");
-
-			if (!grouped.TryGetValue(packId, out List<KeyValuePair<StatId, float>>? items))
-			{
-				items = new List<KeyValuePair<StatId, float>>();
-				grouped.Add(packId, items);
-				layerOf.Add(packId, layer);
-				order.Add(packId);
-			}
-			else if (layerOf[packId] != layer)
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf("Layer"), "：数值包 '", packId, "' 同时出现 ", layerOf[packId].ToString(), " 与 ",
-					layer.ToString(), " 两层（一个包只能属于一层）。"));
-			}
-			items.Add(new KeyValuePair<StatId, float>(stat, value));
-		}
-
-		for (int i = 0; i < order.Count; i++)
-		{
-			string packId = order[i];
-			if (_packages is not null && _packages.TryGet(packId, out _))
-			{
-				throw new ContentException(string.Concat(
-					statPacks.Name, "：数值包 id '", packId,
-					"' 已存在于数值包仓库（characters.xlsx 与本表用了同一个包名，必须改名或合并）。"));
-			}
-			try
-			{
-				registry.Register(new StatPackageLayer(packId, layerOf[packId], grouped[packId]));
-			}
-			catch (ArgumentException ex)
-			{
-				throw new ContentException(string.Concat(
-					statPacks.Name, "：数值包 '", packId, "' 绑定失败 —— ", ex.Message), ex);
-			}
-		}
-
-		_packs = registry;
-		return registry;
-	}
-
-	// ─────────────────────────────────────────────────────────────
 	// 阶段二：逐行绑定
 	// ─────────────────────────────────────────────────────────────
 
@@ -682,13 +576,9 @@ public sealed class ContentBinder
 		// 由 TableRules 记录；本文件只认"组"这个结构，不认具体 tag。
 		capability |= CapabilitiesOf(row, "Tags");
 
-		StatPackageIds packIds = ParseStatPacksColumn(row);
-
 		return new ObjectArchetype(
 			id: id,
 			capabilities: capability,
-			stats: packIds,
-			renderId: row.Get("RenderId").Trim(),
 			radius: ParseFloatCellOr(row, "Radius", 0f),
 			height: ParseFloatCellOr(row, "Height", 0f),
 			weapon: weaponRef,
@@ -772,7 +662,7 @@ public sealed class ContentBinder
 			recoveryTime: ParseFloatCell(row, "RecoveryTime"),
 			// 命中特效是可选列（老表没有它）：缺列 → Empty，不报错；有值就必须指向 Effects.Id。
 			//
-			// 未传 Effects 表的绑定（与 packages: null 同类的「本次绑定不消费该表」约定，
+			// 未传 Effects 表的绑定（与「不传可选表」同类的「本次绑定不消费该表」约定，
 			// 历史单测只关心物件/武器规则）直接取 default，不解析外键；
 			// 生产路径（CombatContentTable / 真 xlsx 绑定）必须传表，数据完整性由校验器 + 生产绑定用例钉住。
 			impactEffect: _hasEffectsTable ? ResolveRef(row, "ImpactEffect", RefDomain.Effects) : default(ContentRef),
@@ -1207,7 +1097,6 @@ public sealed class ContentBinder
 		ContentTable objects,
 		ContentTable weapons,
 		ContentTable projectiles,
-		StatPackageRepository? packs = null,
 		ContentTable? effects = null,
 		ContentTable? affixes = null,
 		ContentTable? affixLinks = null)
@@ -1357,7 +1246,7 @@ public sealed class ContentBinder
 			index.RegisterEffect(effect);
 		}
 
-		return new ContentSet(_rules, index, packs, objectTags, projectileObjects);
+		return new ContentSet(_rules, index, objectTags, projectileObjects);
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -1611,46 +1500,6 @@ public sealed class ContentBinder
 	{
 		string text = row.Get(column).Trim();
 		return text.Length == 0 ? fallback : ParseEnumCell<TEnum>(row, column);
-	}
-
-	private StatPackageIds ParseStatPacksColumn(ContentRow row)
-	{
-		string text = row.Get("StatPacks").Trim();
-		if (text.Length == 0)
-		{
-			return default;
-		}
-
-		string[] parts = text.Split(PackSeparator);
-		if (parts.Length != PackLayerCount)
-		{
-			throw new ContentException(string.Concat(
-				row.WhereOf("StatPacks"), "：两层格式 Base;Growth 必须是 ",
-				PackLayerCount.ToString(CultureInfo.InvariantCulture), " 段，实际 ",
-				parts.Length.ToString(CultureInfo.InvariantCulture), " 段（'", text, "'）。"));
-		}
-
-		// 逐段取两层：用语义命名的常量而不是魔法下标 —— 下标本身就是 StatLayer 的层号。
-		var ids = new StatPackageIds(
-			parts[BaseLayerIndex].Trim(),
-			parts[GrowthLayerIndex].Trim());
-
-		if (_packages is not null)
-		{
-			for (int layer = 0; layer < PackLayerCount; layer++)
-			{
-				string packId = ids.IdOf((StatLayer)layer);
-				if (packId.Length > 0 && !_packages.TryGet(packId, out _))
-				{
-					throw new ContentException(string.Concat(
-						row.WhereOf("StatPacks"), "：第 ", (layer + 1).ToString(CultureInfo.InvariantCulture),
-						" 段引用的数值包 '", packId,
-						"' 在数值包仓库里不存在（characters.xlsx 与 combat.xlsx 的 StatPacks 表都没有它）。"));
-				}
-			}
-		}
-
-		return ids;
 	}
 
 	// ─────────────────────────────────────────────────────────────

@@ -1,5 +1,4 @@
 using System;
-using Game.Core.Actors;
 
 namespace Game.Core.Content;
 
@@ -196,8 +195,6 @@ public sealed class ObjectArchetype
 	public ObjectArchetype(
 		string id,
 		ObjectCapability capabilities = ObjectCapability.None,
-		in StatPackageIds stats = default,
-		string renderId = "",
 		float radius = 0f,
 		float height = 0f,
 		in ContentRef weapon = default,
@@ -220,8 +217,6 @@ public sealed class ObjectArchetype
 		IdHash = ContentHash.Fnv1a32(id);
 		DisplayKey = displayKey ?? string.Empty;
 		Capabilities = capabilities;
-		Stats = stats;
-		RenderId = renderId ?? string.Empty;
 		Radius = radius;
 		Height = height;
 		Weapon = weapon;
@@ -246,19 +241,6 @@ public sealed class ObjectArchetype
 
 	/// <summary>能力位：这个 Def 能扮演哪些角色（可同时是武器 + 发射器 + 子弹）。</summary>
 	public ObjectCapability Capabilities { get; }
-
-	/// <summary>数值包组合（两层）：人物 / 怪物 / 武器 / 子弹走同一套（规则6）。</summary>
-	public StatPackageIds Stats { get; }
-
-	/// <summary>
-	/// 表现资源 id（视图槽位池 / 模型 id；逻辑层不知道它长什么样）。
-	/// <para>
-	/// <b>它不是路径</b>：只是一串标识符（如 <c>capsule_player</c> / <c>orb_small</c>），
-	/// 全工程没有任何代码能靠它找到磁盘上的模型文件。要找模型请看
-	/// <see cref="VisualPackId"/> —— 那是唯一的入口。
-	/// </para>
-	/// </summary>
-	public string RenderId { get; }
 
 	/// <summary>
 	/// 外观包 id（指向 <c>VisualPacks.Id</c>）。<b>这是模型的唯一入口</b>。
@@ -298,7 +280,7 @@ public sealed class ObjectArchetype
 	/// <summary>子物件引用：它的表现特效（命中 / 销毁 / 拾取）。</summary>
 	public ContentRef Effect { get; }
 
-	/// <summary>视图槽位号（表现层选模型用，与 <see cref="RenderId"/> 二选一或并用）。</summary>
+	/// <summary>视图槽位号（表现层选模型用，与 <see cref="VisualPackId"/> 二选一或并用）。</summary>
 	public int VisualSlot { get; }
 
 	/// <summary>武器契约（<see cref="ObjectCapability.Weapon"/> 位有效时才有意义；否则为 <c>null</c>）。</summary>

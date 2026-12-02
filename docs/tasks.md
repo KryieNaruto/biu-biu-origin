@@ -90,7 +90,7 @@
 | T18 | 灰盒怪物占位白模改为箭头（朝向一眼可辨） | done | — | monster-arrow / hero-arrow | 4bf7853 |
 | T180 | 新增「增伤放大」属性与词条：所有增伤类效果 +30%（折叠层） | done | — | damage-amp-t180 | e2b82a5 |
 | T181 | 伤害链路端到端：增伤放大词条经开火真实抬高子弹伤害 | done | — | damage-amp-t181 | ac2acbb |
-| T182 | 词条标签：Affixes 加 Tags 列 + tag.affix_damage（流派分类基础） | done | — | affix-tags-t182 | ccc552f |
+| T182 | 词条标签：Affixes 加 Tags 列 + tag.affix_damage（流派分类基础） | done | — | affix-tags-t182 | c3a03bd |
 | T19 | 武器触发节奏接入技能开火链路（Auto / Semi / Charge 真正生效） | done | — | weapon-trigger-gate | e031176 |
 | T2 | `MapTileSpawnSystem` 把 `DungeonMap` 变成 ECS 实体 | done | — | dungeon-ecs-spawn | cb98b71 |
 | T20 | 清掉「武器自己开火」死路 | done | — | weapon-dead-path | 3eda0cb |

@@ -29,7 +29,6 @@ namespace BiuBiuOrigin.Tests.Content
 			var pistol = new ObjectArchetype(
 				id: "weapon_pistol",
 				capabilities: ObjectCapability.Actor | ObjectCapability.Weapon,
-				stats: new StatPackageIds("pistol_base"),
 				radius: 0.2f,
 				height: 0.3f,
 				projectile: ContentRef.To("bullet_pistol"),
@@ -39,7 +38,6 @@ namespace BiuBiuOrigin.Tests.Content
 			var bullet = new ObjectArchetype(
 				id: "bullet_pistol",
 				capabilities: ObjectCapability.Projectile,
-				stats: new StatPackageIds("pistol_bullet_base"),
 				radius: 0.05f,
 				height: 0.05f,
 				effect: ContentRef.To("fx_hit_basic"),
@@ -49,7 +47,6 @@ namespace BiuBiuOrigin.Tests.Content
 			var goblin = new ObjectArchetype(
 				id: "goblin_shooter",
 				capabilities: ObjectCapability.Actor | ObjectCapability.Weapon | ObjectCapability.Emitter,
-				stats: new StatPackageIds("goblin_base"),
 				radius: 0.4f,
 				height: 1.2f,
 				weapon: ContentRef.To("weapon_pistol", weight: 3f),
@@ -91,7 +88,6 @@ namespace BiuBiuOrigin.Tests.Content
 			var turret = new ObjectArchetype(
 				id: "turret_cannon",
 				capabilities: ObjectCapability.Structure | ObjectCapability.Weapon | ObjectCapability.Emitter,
-				stats: new StatPackageIds("turret_base"),
 				projectile: ContentRef.To("bullet_cannon"),
 				weaponContract: BuildPistolContract(),
 				projectileContract: BuildBulletContract());
@@ -106,7 +102,6 @@ namespace BiuBiuOrigin.Tests.Content
 			var livingBullet = new ObjectArchetype(
 				id: "bullet_living",
 				capabilities: ObjectCapability.Projectile | ObjectCapability.Actor,
-				stats: new StatPackageIds("living_bullet_base"),
 				projectileContract: BuildBulletContract());
 
 			Assert.IsTrue(livingBullet.HasCapability(ObjectCapability.Projectile));

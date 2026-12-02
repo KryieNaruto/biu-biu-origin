@@ -75,7 +75,6 @@ FOREIGN_KEYS = {
 LIST_REFS = {
     ("characters", "VariantAssembly", "Affixes"),
     ("combat", "Objects", "Tags"),
-    ("combat", "Objects", "StatPacks"),
     ("progression", "Relics", "Affixes"),
     ("progression", "LevelUps", "Affixes"),
     ("progression", "Equipments", "Affixes"),
