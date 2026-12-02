@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v113  最后更新: 2026-12-02（**预设编辑器 T112 五页签 UI**：`tools/preset_editor/static/` 落地原生 JS 界面——人物/场景/怪物/武器/子弹五页签、来源表切换、全列可编辑网格、搜索、脏值计数、Ctrl/Cmd+S 保存；成功后刷新模型，校验失败原样展示中文错误并保留脏值（磁盘已由后端还原）。headless Chrome 实测五页签与 13 列（Characters 12 + 行号）正确渲染）
+> 状态: v114  最后更新: 2026-12-02（**§14.12.8 怪物战斗链路探针（T109）**：AI 瞄准只写 `ActorIntent`、射击/转向读 `AimTarget` 的分叉导致怪物所有子弹朝 +Z 飞 —— AI 意图现在落成同一 `AimTarget`；五个怪物 Base 包补 `PreferredRange`/`SeparationRadius`，不再贴脸叠堆。新增 `--monster-combat-probe`：`monsters=4 armedMonsters=4 weaponViews=5 enemyShots=7 rangedShooters=2 damageMatched=3 ratioSpread=0.0000 damageMatchesContract=True playerHpDrop=15.28 damageSum=15.28 hpAccounting=True monsterHpDrop=96.60 monsterHits=13 ok=True`。build 0/0、test 767/767、守卫 errors=0、校验器 6820 项 exit 0）
+> 上一版: v113  最后更新: 2026-12-02（**预设编辑器 T112 五页签 UI**：`tools/preset_editor/static/` 落地原生 JS 界面——人物/场景/怪物/武器/子弹五页签、来源表切换、全列可编辑网格、搜索、脏值计数、Ctrl/Cmd+S 保存；成功后刷新模型，校验失败原样展示中文错误并保留脏值（磁盘已由后端还原）。headless Chrome 实测五页签与 13 列（Characters 12 + 行号）正确渲染）
 > 上一版: v112  最后更新: 2026-12-02（**预设编辑器 T111 底座**：新增 `tools/preset_editor/` 本地网页编辑器与设计稿 `docs/architecture/PRESET_EDITOR.md`。真源仍是 `data/excel/*.xlsx`；编辑器按 4 行表头反射出人物/场景/怪物/武器/子弹五页签，保存 = 写单元格 → 校验 → 生成，失败逐字节还原。自检 `sheets=18 categories=5 coverage=ok / valid_edit=ok / invalid_restored=ok`）
 > 上一版: v111  最后更新: 2026-12-02（**§14.12.7 灰盒恢复四怪 + 怪物动画探针（T108）**：灰盒重新生成 goblin_grunt / goblin_archer / slime_401 / ogre_brute 四只带动画怪物，走同一 `ActorSpawnRequest`；新增 `--monster-anim-probe` 断言每个怪物解析到片段、真的播到 Attack 且在走/跑（`monsters=4 models=5 mappedOk=4 played=109 attackClipSeen=True moveClipSeen=True ok=True`）；恢复怪物后修好 `--hit-flash-probe`（目标 AI 停住/抗性 0/无敌帧 0/每帧重瞄）与灰盒自检（视图槽计数）。build 0/0、test 767/767、守卫 errors=0）
 > 上一版: v110  最后更新: 2026-12-02（**§54.5/§55 带动画怪物资源（T107）**：四个怪物外观包改指海盗包带动画模型（Skeleton / Pirate Captain / Sharky / Mako），`AnimClips` 六态全映射；`AnimationClipMap.Resolve` 新增「按 `|` 分段全等」第三档，接住 `…|Death|CharacterArmature|Dea` 这类片段名在中间且尾部截断的导出；归一化对 actor 删除自带的 `Weapon_*` 烘焙武器网格。Blender 17/17、校验器 6740 项 exit 0、build 0/0、test 767/767）
@@ -2754,6 +2755,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-02 | v114 | **怪物战斗链路探针：AI 瞄准落成 AimTarget + 站位数值（T109）** | 用户「怪物预设工作正确：怪物-武器-开火-正确伤害链路」。① **根因1**：`ActorIntentSystem` 只把 AI 瞄准写进 `ActorIntent`，而 `FireProjectileSkill` 与 `MoveAimSystem` 读的是 `AimTarget.Direction`；怪物的 AimTarget 停在出生默认 +Z，于是「开火了但所有子弹朝 +Z 飞、玩家一滴血不掉」。修：AI 有非零瞄准意图时把归一化方向写进同一 `AimTarget`（`HasTarget=false`，AimAtCursor 不重算），转向与弹道共用唯一组件。② **根因2**：五个怪物 Base 数值包从未配 `PreferredRange` / `SeparationRadius`（读出 0）→ 怪物走到玩家脚下叠成一堆、朝正上方开枪。补数据（goblin 1.3/0.8、archer 7/0.8、ogre 1.8/1.4、slime 5/0.9、slime_bomb 6/0.9；xlsx + 内置镜像同步）。③ 新增 `--monster-combat-probe`：逐帧采样敌方子弹的 DamageProfile 快照，核对「原始伤害 × 暴击 × 恒定减伤 = 玩家实际掉血」、双向掉血、武器视图与 HP 记账。实测 `monsters=4 armedMonsters=4 weaponViews=5 enemyShots=7 rangedShooters=2 damageMatched=3 ratioSpread=0.0000 damageMatchesContract=True playerHpDrop=15.28 damageSum=15.28 hpAccounting=True monsterHpDrop=96.60 monsterHits=13 ok=True`。build 0/0、test 767/767、守卫 errors=0；校验器 6820 项 exit 0。详见 §14.12.8 |
 | 2026-12-02 | v113 | **预设编辑器五页签 UI（T112）** | ① `static/index.html/app.js/style.css`：顶栏五页签（人物/场景/怪物/武器/子弹，顺序与用户口径一致）、左侧来源表列表（Sheet + 行数）、右侧全列网格；列头取第 3 行中文名、副标题为第 2 行类型、`title` 为第 4 行备注；点击单元格就地编辑，数字列用 number 输入，脏值黄底 + 顶栏计数，改回原值自动消除；搜索按任意列子串过滤。② 保存：POST `/api/save` → 成功刷新模型并显示 `OK:`；校验失败显示后端中文错误（磁盘已还原）且保留脏值。③ `server.py` 加保存互斥锁 + `Cache-Control: no-store`；场景页只读展示 `tile_catalog.json`。**实测**：selftest 三项全绿；headless Chrome DOM `tabs=人物/场景/怪物/武器/子弹`、默认表 13 列；HTTP 合法编辑 `OK: 6740 项检查通过` 且 `git diff` 仅目标文件，非法编辑返回 `[错误] ... BasePackage` 并还原。 |
 | 2026-12-02 | v112 | **预设编辑器底座（T111）** | 新增 `tools/preset_editor/`（纯 Python + openpyxl，本地网页）与 `PRESET_EDITOR.md` 设计稿。① `model.py` 按 4 行表头（字段名/类型/中文名/备注）解析 characters 10 + combat 8 共 18 张表，行身份=Excel 物理行号；② `save_atomic`：备份→写单元格→`validate_content_xlsx.py`→`gen_content_json.py`，任一失败按字节还原（含 data/generated）；③ `categories.py` 五页签映射，`coverage()` 钉住 18 张表无死角；④ `server.py` 提供 `/api/model`、`/api/save`、`--selftest`。实跑：自检三项全绿、HTTP `/api/model` 返回 18 表 （Characters 12 列 / Objects 15 列）；selftest 后 `git diff data/excel` 为空、generated JSON sha256 与主检出一致。**未做**：五页签 UI（T112）、combat 静态镜像（T115）。 |
 | 2026-12-02 | v111 | **灰盒恢复四怪 + 怪物动画端到端探针（T108）** | 用户「优化怪物视觉效果」。① 灰盒 `SpawnDummy` 恢复四只怪（`goblin_grunt` / `goblin_archer` / `slime_401` / `ogre_brute`），走同一 `ActorSpawnRequest` 路径；`ExpectedActors=5`、自检 `monsters=4/4`。② 新增 `--monster-anim-probe`：每个怪物条目解析到 ≥4 个片段、`played>0`、至少一只真的播到 Attack 映射片段且在走/跑；实测 `monsters=4 models=5 mappedOk=4 played=109 attackClipSeen=True moveClipSeen=True ok=True`。③ 恢复怪物后两个既有夹具先失效后修好：`--hit-flash-probe` 把目标 AI 停住、速度清零、击退抗性 0、无敌帧 0 并每帧重瞄（`hits=9 flashViews=1 drift=0.163 away=True ok=True`）；灰盒自检角色数改用 ECS 视图槽计数（子弹视图有一帧滞后）。build 0/0、test 767/767、守卫 errors=0。详见 §14.12.7 |
@@ -3889,6 +3891,30 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 - `--hit-flash-probe` 先把目标 AI 置 `ControlScheme.Script`、速度清零、击退抗性置 0、无敌帧归零
   （保留闪白时长），并**每帧重瞄**——测的是闪白与击退方向，不是 AI 追击或抗性；
 - 灰盒自检的角色数不再用可见节点数（子弹视图有一帧挂接/回收滞后），改用 ECS 视图槽计数。
+
+### 14.12.8 怪物战斗链路探针：AI 瞄准落成 AimTarget + 站位数值（2026-12-02 落地，T109）
+
+**需求**（用户原话）：「怪物预设工作正确：怪物-武器-开火-正确伤害链路」。
+
+**探针 `--monster-combat-probe`**：灰盒四怪出生后锁定阵容（之后死掉的怪不再影响门控），逐帧：
+① 采样新出现的敌方子弹的 `DamageProfile` 快照（射手 / 原始伤害 / 暴击）；
+② 让玩家瞄准最近的活怪开火；③ 订阅 `DamageApplied`。结束判据：
+- 四只怪都有武器契约（`WeaponState.ContractSlot >= 0`）、锁定阵容时武器视图数 ≥ 武装怪数；
+- 至少两名单射怪（弓手 / 史莱姆）真的开火；
+- 玩家每次受击都来自怪物，`最终伤害 = 原始伤害 × (暴击倍率) × 一个恒定减伤比例`（同一目标，比例波动 ≤ 0.05）；
+- 玩家掉血 = 伤害事件之和（HP 记账）；玩家也把怪物打掉血。
+实测：`monsters=4 armedMonsters=4 weaponViews=5 enemyShots=7 rangedShooters=2 damageMatched=3 ratioSpread=0.0000 damageMatchesContract=True playerHpDrop=15.28 damageSum=15.28 hpAccounting=True monsterHpDrop=96.60 monsterHits=13 ok=True`。
+
+**根因 1（AI 瞄准与射击读的是两份数据）**：`ActorIntentSystem` 只把 AI 瞄准写进 `ActorIntent`；
+而 `FireProjectileSkill.AimDirectionOf` 与 `MoveAimSystem` 读的是 `AimTarget.Direction`。
+怪物出生时 `AimTarget` 是装配默认 `+Z`，之后无人更新 —— 于是「怪物开火了，但所有子弹朝 +Z 飞，玩家一滴血不掉」，
+怪物也一直面朝 +Z。修法：AI 有非零瞄准意图时，把归一化方向写进**同一个** `AimTarget`
+（`HasTarget=false`，让 `AimAtCursorSystem` 不拿 Point 重算/压平），转向与弹道从此共用唯一组件。
+
+**根因 2（站位数值是死字段）**：`AiLocomotionSystem` 读 `StatId.PreferredRange` / `SeparationRadius`，
+五个怪物 Base 包从未配这两项（读出 0）→ 怪物一路走到玩家脚下叠成一堆，瞄准方向退化成竖直。
+补数据：goblin 1.3/0.8、archer 7.0/0.8、ogre 1.8/1.4、slime 5.0/0.9、slime_bomb 6.0/0.9
+（`characters.xlsx` + `CharacterContentSet` 内置镜像同步；校验器 6820 项 exit 0）。
 
 ## 15. 角色抽象（2026-11-05 落地）
 

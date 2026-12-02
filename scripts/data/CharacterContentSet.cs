@@ -1010,6 +1010,8 @@ public sealed class CharacterContentSet
 			// T37 抗性 + 尸体延迟
 			(StatId.ResistKinetic, 0.00f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.00f),
 			(StatId.CorpseDelay, 2.0f),
+			// T109：AI 站位。PreferredRange = 理想交战距离；SeparationRadius = 与其他怪物保持的最小间距。
+			(StatId.PreferredRange, 1.3f), (StatId.SeparationRadius, 0.8f),
 		});
 
 		RegisterPack("goblin_archer_base", StatLayer.Base, new (StatId, float)[]
@@ -1023,6 +1025,7 @@ public sealed class CharacterContentSet
 			// T37 抗性 + 尸体延迟
 			(StatId.ResistKinetic, 0.05f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.00f),
 			(StatId.CorpseDelay, 2.0f),
+			(StatId.PreferredRange, 7.0f), (StatId.SeparationRadius, 0.8f),
 		});
 
 		RegisterPack("ogre_base", StatLayer.Base, new (StatId, float)[]
@@ -1036,6 +1039,7 @@ public sealed class CharacterContentSet
 			// T37 抗性 + 尸体延迟（食人魔：动能抗性高、无能量抗性）
 			(StatId.ResistKinetic, 0.30f), (StatId.ResistEnergy, 0.00f), (StatId.ResistFire, 0.10f),
 			(StatId.CorpseDelay, 3.0f),
+			(StatId.PreferredRange, 1.8f), (StatId.SeparationRadius, 1.4f),
 			// ★ 2026-11-12（t12）：食人魔**刻意没有** DashSpeedMul / DashDuration。
 			//   `ogre_kit` 的 Signature 槽备注写着「冲锋（精英独有）」，但那行配的技能
 			//   (1302) 是 Kind=data（占位、不产出）—— 表里声明的是「不做」，代码也没做，
@@ -1244,6 +1248,7 @@ public sealed class CharacterContentSet
 			// T37 抗性 + 尸体延迟（分裂史莱姆：动能抗性、火焰易伤）
 			(StatId.ResistKinetic, 0.20f), (StatId.ResistEnergy, 0.00f), (StatId.ResistFire, -0.25f),
 			(StatId.CorpseDelay, 1.5f),
+			(StatId.PreferredRange, 5.0f), (StatId.SeparationRadius, 0.9f),
 		});
 		// 爆炸史莱姆：血稍厚、更慢，死亡爆散
 		RegisterPack("slime_bomb_base", StatLayer.Base, new (StatId, float)[]
@@ -1259,6 +1264,7 @@ public sealed class CharacterContentSet
 			// T37 抗性 + 尸体延迟（爆炸史莱姆：火焰抗性高）
 			(StatId.ResistKinetic, 0.00f), (StatId.ResistEnergy, 0.00f), (StatId.ResistFire, 0.50f),
 			(StatId.CorpseDelay, 1.0f),
+			(StatId.PreferredRange, 6.0f), (StatId.SeparationRadius, 0.9f),
 		});
 
 		// ── 武器行（WeaponStats 的数据来源） ──

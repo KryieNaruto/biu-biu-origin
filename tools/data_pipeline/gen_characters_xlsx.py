@@ -344,6 +344,8 @@ def main(out: "Path | None" = None) -> int:
             ["goblin_base", "Base", "ResistEnergy", 0.10],
             ["goblin_base", "Base", "ResistFire", 0.00],
             ["goblin_base", "Base", "CorpseDelay", 2.0],
+            ["goblin_base", "Base", "PreferredRange", 1.3],
+            ["goblin_base", "Base", "SeparationRadius", 0.8],
             # ── 哥布林弓手 ──
             ["goblin_archer_base", "Base", "Hp", 32],
             ["goblin_archer_base", "Base", "HpMax", 32],
@@ -367,6 +369,8 @@ def main(out: "Path | None" = None) -> int:
             ["goblin_archer_base", "Base", "ResistEnergy", 0.10],
             ["goblin_archer_base", "Base", "ResistFire", 0.00],
             ["goblin_archer_base", "Base", "CorpseDelay", 2.0],
+            ["goblin_archer_base", "Base", "PreferredRange", 7.0],
+            ["goblin_archer_base", "Base", "SeparationRadius", 0.8],
             # ── 食人魔精英 ──
             ["ogre_base", "Base", "Hp", 300],
             ["ogre_base", "Base", "HpMax", 300],
@@ -390,6 +394,8 @@ def main(out: "Path | None" = None) -> int:
             ["ogre_base", "Base", "ResistEnergy", 0.00],
             ["ogre_base", "Base", "ResistFire", 0.10],
             ["ogre_base", "Base", "CorpseDelay", 3.0],
+            ["ogre_base", "Base", "PreferredRange", 1.8],
+            ["ogre_base", "Base", "SeparationRadius", 1.4],
             # ★ 2026-11-12（t12）：`ogre_kit` 的 **Signature 槽**备注写着「冲锋（精英独有）」，
             #   但它配的技能行（1302）是 `Kind=data`（占位，施放不产出），并不是 `dash`。
             #   也就是说**表里声明的是「不做」，代码也没有做** —— 两处一致，因此本包刻意
@@ -475,6 +481,8 @@ def main(out: "Path | None" = None) -> int:
             ["slime_base", "Base", "ResistEnergy", 0.00],
             ["slime_base", "Base", "ResistFire", -0.25],
             ["slime_base", "Base", "CorpseDelay", 1.5],
+            ["slime_base", "Base", "PreferredRange", 5.0],
+            ["slime_base", "Base", "SeparationRadius", 0.9],
             # ── 爆炸史莱姆 ──
             ["slime_bomb_base", "Base", "Hp", 55],
             ["slime_bomb_base", "Base", "HpMax", 55],
@@ -498,6 +506,8 @@ def main(out: "Path | None" = None) -> int:
             ["slime_bomb_base", "Base", "ResistEnergy", 0.00],
             ["slime_bomb_base", "Base", "ResistFire", 0.50],
             ["slime_bomb_base", "Base", "CorpseDelay", 1.0],
+            ["slime_bomb_base", "Base", "PreferredRange", 6.0],
+            ["slime_bomb_base", "Base", "SeparationRadius", 0.9],
         ],
     )
 
