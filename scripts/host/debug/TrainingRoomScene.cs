@@ -277,6 +277,13 @@ public partial class TrainingRoomScene : Node3D
 	/// <summary>伤害飘字层：玩法表现，不受 <see cref="ShowDebugPanel"/> 影响。</summary>
 	private DamageNumberLayer? _damageNumbers;
 
+	/// <summary>命中体积调试视图：角色亮绿胶囊、子弹橙红小球，穿透模型常驻最前；G 键切换。</summary>
+	private HurtboxDebugView? _hurtboxDebug;
+
+	/// <summary>--hurtbox-debug-probe：等角色出生后读回调试视图追踪的受击盒数量。</summary>
+	private bool _hurtboxDebugProbeRequested;
+	private int _hurtboxDebugProbeFrames;
+
 	/// <summary>--damage-number-probe：打怪 + 确定性预览，读回飘字的样式/动画/回收统计。</summary>
 	private bool _damageNumberProbeRequested;
 	private int _damageNumberProbeFrames;
@@ -371,6 +378,7 @@ public partial class TrainingRoomScene : Node3D
 		_damageNumberProbeRequested = HasCommandLineFlag("--damage-number-probe");
 		_damageNumberShotPath = ReadArgValue("--damage-number-shot=");
 		_damageNumberShotRequested = !string.IsNullOrEmpty(_damageNumberShotPath);
+		_hurtboxDebugProbeRequested = HasCommandLineFlag("--hurtbox-debug-probe");
 
 		// 人物：整块交给 CharacterSession（组合根），本场景只负责"造一个会话、每帧推一下"。
 		// 出生点放在房间靠后一侧，给前面的假人留出射线空间。
@@ -426,6 +434,11 @@ public partial class TrainingRoomScene : Node3D
 		_damageNumbers = new DamageNumberLayer { Name = "DamageNumberLayer" };
 		AddChild(_damageNumbers);
 		_damageNumbers.Initialize(_events.Bus, _world, _camera, _viewOptions!);
+
+		// 命中体积调试视图：角色亮绿胶囊、子弹橙红小球，穿透模型常驻最前；G 键切换。
+		_hurtboxDebug = new HurtboxDebugView { Name = "HurtboxDebugView" };
+		AddChild(_hurtboxDebug);
+		_hurtboxDebug.Initialize(_world);
 
 		// 近战挥击面片：挂在场景根下（不属于视图池），每帧在 Tick 之后按会话快照刷新。
 		// 放在这里而不是 ShowDebugPanel 分支里：面片是玩法表现，关掉调试面板也得看得见。
@@ -828,6 +841,13 @@ public partial class TrainingRoomScene : Node3D
 
 		if (@event is not InputEventKey { Pressed: true, Echo: false } key)
 		{
+			return;
+		}
+		// G 键切换命中体积可视化：放在角色判空之前，没角色时也能开关。
+		if (key.Keycode == Godot.Key.G && _hurtboxDebug is not null)
+		{
+			_hurtboxDebug.Visible = !_hurtboxDebug.Visible;
+			GetViewport().SetInputAsHandled();
 			return;
 		}
 		if (_character is null)
@@ -1909,6 +1929,35 @@ public partial class TrainingRoomScene : Node3D
 		GetTree().Quit(ok ? 0 : 1);
 	}
 
+	/// <summary>--hurtbox-debug-probe 最多等多少帧（约 4 秒 @60fps，足够角色/假人出生）。</summary>
+	private const int HurtboxDebugProbeMaxFrames = 240; // arch-ok: 探针时序参数，不是玩法数值
+
+	/// <summary>
+	/// --hurtbox-debug-probe：等场上出现至少两个受击盒（训练房 = 玩家 + 假人），
+	/// 读回调试视图的追踪数 / 胶囊数 / 小球数，用数值证明「可视化真的从 ECS 读到了东西」。
+	/// <para>判据：<c>tracked &gt;= 2 &amp;&amp; capsules &gt;= 2</c>（两个角色都该是胶囊）。</para>
+	/// </summary>
+	private void TickHurtboxDebugProbe()
+	{
+		_hurtboxDebugProbeFrames++;
+
+		int tracked = _hurtboxDebug?.TrackedCount ?? 0;
+		int capsules = _hurtboxDebug?.CapsuleCount ?? 0;
+		int spheres = _hurtboxDebug?.SphereCount ?? 0;
+
+		// 出生是异步的：还没凑够两个就先等，超时如实判失败。
+		if (tracked < 2 && _hurtboxDebugProbeFrames < HurtboxDebugProbeMaxFrames)
+		{
+			return;
+		}
+
+		bool ok = tracked >= 2 && capsules >= 2;
+		GD.Print("[HurtboxDebugProbe] frames=", _hurtboxDebugProbeFrames,
+			" tracked=", tracked, " capsules=", capsules, " spheres=", spheres, " ok=", ok);
+		_hurtboxDebugProbeRequested = false;
+		GetTree().Quit(ok ? 0 : 1);
+	}
+
 	/// <summary>近战探针的贴身距离（米）：玩家站在敌人「后方」多少米处挥击。</summary>
 	private const float MeleeProbeStandoffMeters = 1.5f; // arch-ok: 探针站位（非玩法数值）
 
@@ -2381,6 +2430,8 @@ public partial class TrainingRoomScene : Node3D
 			_character.Tick(tickDelta);
 			// 飘字与会话共用同一个步长：headless 下渲染 delta 不可信，探针才能按固定时间轴断言。
 			_damageNumbers?.Tick(tickDelta);
+			// 命中体积可视化：在 ECS 本帧位置写完后再采样，画出来的才是当帧几何。
+			_hurtboxDebug?.Tick();
 		}
 
 		// 截图模式优先并直接接管：生成 → 等弹入完成 → 存图 → 退出，不跑其它探针。
@@ -2460,6 +2511,11 @@ public partial class TrainingRoomScene : Node3D
 		if (_damageNumberProbeRequested && _character is not null && !_character.Player.IsNone)
 		{
 			TickDamageNumberProbe();
+		}
+
+		if (_hurtboxDebugProbeRequested)
+		{
+			TickHurtboxDebugProbe();
 		}
 
 		RefreshDebugPanel();
@@ -2706,6 +2762,8 @@ public partial class TrainingRoomScene : Node3D
 		// 先退订飘字（不依赖节点释放顺序），再解散会话。
 		_damageNumbers?.Dispose();
 		_damageNumbers = null;
+		_hurtboxDebug?.Dispose();
+		_hurtboxDebug = null;
 		_character?.Dispose();
 		_character = null;
 	}

@@ -69,6 +69,9 @@ public sealed partial class DamageNumberLayer : Node3D
 	/// <summary>飘字与图标的绘制优先级（高于常规几何体，避免被角色/子弹覆盖）。</summary>
 	private const int RenderPriority = 100; // arch-ok: 表现层绘制顺序
 
+	/// <summary>黄金角（弧度）：按生成序号把连续飘字均匀铺到环上，避免同点完全重合。</summary>
+	private const float StaggerAngleRadians = 2.39996323f; // arch-ok: 表现层错位形状（数学常量）
+
 	/// <summary>暴击星芒贴图的边长（像素，程序化生成）。</summary>
 	private const int StarTextureSize = 128; // arch-ok: 贴图尺寸
 
@@ -371,17 +374,30 @@ public sealed partial class DamageNumberLayer : Node3D
 			RecycledOldestCount++;
 		}
 
+		// 生成序号先定下来：确定性扇形错位与渲染优先级都按它算。
+		floater.Id = _nextId++;
+
 		// 轻微随机：水平初偏移让连续伤害不重叠，随机方向给漂移一条弧线，滚转让同一批数字不僵硬。
 		float offsetX = ((GD.Randf() * 2f) - 1f) * _options.DamageNumberRandomOffsetMeters;
 		float offsetZ = ((GD.Randf() * 2f) - 1f) * _options.DamageNumberRandomOffsetMeters;
 		float rollDegrees = ((GD.Randf() * 2f) - 1f) * _options.DamageNumberRandomRollDegrees;
 		float driftAngle = GD.Randf() * Mathf.Tau;
 
+		// 确定性扇形错位：连续命中同一目标时仍然重叠，但每条数字错开，黑色描边不再叠成一块。
+		float staggerRadius = _options.DamageNumberStaggerMeters * (0.55f + (0.45f * ((floater.Id % 3) * 0.5f)));
+		float staggerAngle = floater.Id * StaggerAngleRadians;
+		offsetX += Mathf.Cos(staggerAngle) * staggerRadius;
+		offsetZ += Mathf.Sin(staggerAngle) * staggerRadius;
+
+		// 每条飘字一个稳定的渲染优先级：同一帧/同一深度时前后关系确定，新数字完整压住旧数字（不再互相穿插）。
+		// 24 保证加上图标 +1 后仍不超过 Godot 的 RENDER_PRIORITY_MAX(127)（100 + 23 = 123，图标 124）。
+		floater.Label.RenderPriority = RenderPriority + (floater.Id % 24);
+		floater.Sprite.RenderPriority = floater.Label.RenderPriority + 1;
+
 		int displayValue = Mathf.Max(1, Mathf.RoundToInt(amount));
 		string text = displayValue.ToString(CultureInfo.InvariantCulture);
 		Vector3 start = anchor + new Vector3(offsetX, 0f, offsetZ);
 
-		floater.Id = _nextId++;
 		floater.Root.Position = start;
 		floater.Root.Visible = true;
 		floater.Label.Text = text;
