@@ -913,6 +913,8 @@ public sealed class CharacterSession : IDisposable
 		RegisterEnemyPlaceholderStyles();
 		// 武器外观：键 = 武器契约槽位号，与 WeaponState.ContractSlot 同源。
 		RegisterWeaponStyles();
+		// 投射物外观：键 = VisualSlotIds.ProjectileBase + 投射物的 Objects 槽位，与技能写入的槽位同源。
+		RegisterProjectileStyles();
 
 		_viewQuery = world.Query<Transform3, View>();
 		_appearanceQuery = world.Query<View, ViewAppearance>();
@@ -1859,21 +1861,50 @@ public sealed class CharacterSession : IDisposable
 	private ActorViewStyle BuildCombatViewStyle(int visualSlot, string definitionId)
 	{
 		int objectSlot = _combatContent.Index.ObjectSlotOf(definitionId);
-		if (objectSlot != ContentIndex.NoneSlot)
+		if (objectSlot == ContentIndex.NoneSlot)
 		{
-			ObjectArchetype? archetype = _combatContent.Index.GetObject(objectSlot);
-			string packId = archetype?.VisualPackId ?? string.Empty;
-			if (!string.IsNullOrEmpty(packId)
-				&& _content.CombatVisualPacks.TryGet(packId, out VisualPackSpec spec)
-				&& !string.IsNullOrEmpty(spec.ModelPath))
-			{
-				return new ActorViewStyle(
-					visualSlot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow,
-					0f, 0f, default, false, 1f, AnimationClipMap.Parse(spec.AnimClips));
-			}
+			return ArrowFallbackStyle(visualSlot);
 		}
-		return new ActorViewStyle(
-			visualSlot, null, 1f, ActorBodyShape.Arrow, 0f, 0f, default, false, 1f, AnimationClipMap.Empty);
+		return BuildCombatObjectViewStyle(visualSlot, objectSlot);
+	}
+
+	/// <summary>按 Objects 槽位造外观：外观包有 ModelPath 就用模型，否则箭头回退。</summary>
+	private ActorViewStyle BuildCombatObjectViewStyle(int visualSlot, int objectSlot)
+	{
+		ObjectArchetype? archetype = _combatContent.Index.GetObject(objectSlot);
+		string packId = archetype?.VisualPackId ?? string.Empty;
+		if (!string.IsNullOrEmpty(packId)
+			&& _content.CombatVisualPacks.TryGet(packId, out VisualPackSpec spec)
+			&& !string.IsNullOrEmpty(spec.ModelPath))
+		{
+			return new ActorViewStyle(
+				visualSlot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow,
+				0f, 0f, default, false, 1f, AnimationClipMap.Parse(spec.AnimClips));
+		}
+		return ArrowFallbackStyle(visualSlot);
+	}
+
+	private static ActorViewStyle ArrowFallbackStyle(int visualSlot) =>
+		new(visualSlot, null, 1f, ActorBodyShape.Arrow, 0f, 0f, default, false, 1f, AnimationClipMap.Empty);
+
+	/// <summary>
+	/// 给每个投射物注册外观：键 = VisualSlotIds.ProjectileBase + 该投射物的 Objects 槽位，
+	/// 与 FireProjectileSkill 写入 ViewAppearance.VisualSlotIndex 的算法同源。
+	/// 外观包没有模型时仍注册箭头回退，避免子弹落到默认胶囊。
+	/// </summary>
+	private void RegisterProjectileStyles()
+	{
+		if (_viewDirector is null) return;
+		ContentIndex index = _combatContent.Index;
+		for (int slot = 0; slot < index.ProjectileCount; slot++)
+		{
+			ProjectileContract? projectile = index.GetProjectile(slot);
+			if (projectile is null) continue;
+			int objectSlot = index.ObjectSlotOfHash(projectile.ObjectDefId);
+			if (objectSlot == ContentIndex.NoneSlot) continue;
+			int visualSlot = VisualSlotIds.ProjectileBase + objectSlot;
+			_viewDirector.Register(visualSlot, BuildCombatObjectViewStyle(visualSlot, objectSlot));
+		}
 	}
 
 	/// <summary>给每把武器注册外观：键 = 武器契约槽位号（与 <c>WeaponState.ContractSlot</c> 同源）。</summary>

@@ -392,9 +392,20 @@ public struct ViewAppearance
 /// 但又必须带一个宿主认识的槽位号，否则会回退到默认白模。取一个远大于内容表槽位号段
 /// （定义槽位只有几十个）的整数，既不会和真实外观包撞号，也能让宿主只注册一次就全局生效。
 /// </para>
+/// <para>
+/// 现在有两类保留槽：<see cref="ProjectilePlaceholder"/> = 4095（解析不到真实投射物时用），
+/// 以及 4096 起的真实投射物槽位（<see cref="ProjectileBase"/> + 该投射物的 Objects 槽位号）。
+/// 后者让「一支箭」「一颗子」可以各自有模型，而不是所有子弹共用一个占位箭头。
+/// </para>
 /// </summary>
 public static class VisualSlotIds
 {
-	/// <summary>技能直接生成的抛射物占位外观（细长箭头）。</summary>
+	/// <summary>技能直接生成的抛射物占位外观（细长箭头；只在解析不到真实投射物时使用）。</summary>
 	public const int ProjectilePlaceholder = 4095;
+
+	/// <summary>
+	/// 投射物外观槽位段起点：真实槽位 = <c>ProjectileBase + Objects 槽位号</c>。
+	/// <para>内容表槽位只有几十个，4096 起不会与角色定义槽位/武器契约槽位/占位槽 4095 撞号。</para>
+	/// </summary>
+	public const int ProjectileBase = 4096;
 }

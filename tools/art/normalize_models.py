@@ -62,11 +62,11 @@ MANIFEST = [
     {"key": "weapon_club", "source": "RPG武器/Doublesided Hammer.glb", "kind": "weapon", "target": 0.90},
     {"key": "weapon_orb", "source": "RPG武器/Mineral.glb", "kind": "weapon", "target": 0.25},
     # 投射物也接真实模型（5 个），不再保持白模；target 为其最长边尺寸。
-    {"key": "proj_bullet_small", "source": "RPG武器/Coin.glb", "kind": "weapon", "target": 0.12},
-    {"key": "proj_bullet_heavy", "source": "RPG武器/Gold Ingots.glb", "kind": "weapon", "target": 0.18},
-    {"key": "proj_arrow", "source": "RPG武器/Arrow.glb", "kind": "weapon", "target": 0.70},
-    {"key": "proj_bomb", "source": "马里奥风格平台/Bomb.glb", "kind": "weapon", "target": 0.30},
-    {"key": "proj_energy", "source": "RPG武器/Mineral.glb", "kind": "weapon", "target": 0.15},
+    {"key": "proj_bullet_small", "source": "RPG武器/Coin.glb", "kind": "projectile", "target": 0.12},
+    {"key": "proj_bullet_heavy", "source": "RPG武器/Gold Ingots.glb", "kind": "projectile", "target": 0.18},
+    {"key": "proj_arrow", "source": "RPG武器/Arrow.glb", "kind": "projectile", "target": 0.70, "rotate_x_deg": 90.0},
+    {"key": "proj_bomb", "source": "马里奥风格平台/Bomb.glb", "kind": "projectile", "target": 0.30},
+    {"key": "proj_energy", "source": "RPG武器/Mineral.glb", "kind": "projectile", "target": 0.15},
 ]
 
 SIZE_TOLERANCE = 0.01   # 回读尺寸与目标的相对误差上限
@@ -165,8 +165,13 @@ def measure_extent(size, kind):
     return max(size.x, size.y, size.z)
 
 
-def attach_to_root(scale, min_z):
-    """把所有根对象挂到 NormalizedRoot 下，用根节点统一缩放并让底面贴地。"""
+def attach_to_root(scale, lo, hi, kind, rotate_x_deg=0.0):
+    """把所有根对象挂到 NormalizedRoot 下，用根节点统一缩放。
+
+    actor / weapon 保持原有行为：底面贴 Blender 世界 Z=0（`location.z = -min_z * scale`）。
+    projectile 则把模型几何中心平移到原点（子弹实体位置即模型中心），并可选绕 X 轴转向
+    （`rotate_x_deg`，源箭矢沿 +Z 竖着，需 +90° 落到 Blender -Y = Godot +Z 的运行期前方）。
+    """
     scene = bpy.context.scene
     root = bpy.data.objects.new("NormalizedRoot", None)
     scene.collection.objects.link(root)
@@ -180,7 +185,17 @@ def attach_to_root(scale, min_z):
         obj.matrix_parent_inverse = parent_inverse
 
     root.scale = (scale, scale, scale)
-    root.location = (0.0, 0.0, -min_z * scale)
+    root.rotation_mode = "XYZ"
+    if rotate_x_deg != 0.0:
+        root.rotation_euler = (math.radians(rotate_x_deg), 0.0, 0.0)
+
+    if kind == "projectile":
+        bpy.context.view_layer.update()
+        lo2, hi2 = world_bounds()
+        center = (lo2 + hi2) * 0.5
+        root.location = (-center.x, -center.y, -center.z)
+    else:
+        root.location = (0.0, 0.0, -lo.z * scale)
 
 
 def export_glb(path):
@@ -218,7 +233,7 @@ def process_model(item, assets_root, out_dir):
 
     scale = target / native_extent
     out_size = native_size * scale
-    attach_to_root(scale, lo.z)
+    attach_to_root(scale, lo, hi, kind, item.get("rotate_x_deg", 0.0))
     export_glb(out_path)
 
     # 回读自检：重新导入刚导出的文件，量世界包围盒
@@ -230,13 +245,21 @@ def process_model(item, assets_root, out_dir):
     lo_again, hi_again = world_bounds()
     measured = measure_extent(hi_again - lo_again, kind)
     relative_error = abs(measured - target) / target
-    if relative_error > SIZE_TOLERANCE or abs(lo_again.z) > GROUND_TOLERANCE:
+    if kind == "projectile":
+        # 投射物居中对齐：回读包围盒中心到原点的距离
+        center_again = (lo_again + hi_again) * 0.5
+        anchor = "center={}".format(format_vec(center_again))
+        anchor_bad = center_again.length > GROUND_TOLERANCE
+    else:
+        anchor = "min_z={:.4f}".format(lo_again.z)
+        anchor_bad = abs(lo_again.z) > GROUND_TOLERANCE
+    if relative_error > SIZE_TOLERANCE or anchor_bad:
         raise RuntimeError(
-            "measured={:.4f} target={:.4f} min_z={:.4f}".format(measured, target, lo_again.z)
+            "measured={:.4f} target={:.4f} {}".format(measured, target, anchor)
         )
 
     print(
-        "[OK] {} source={} native={} scale={:.6f} out_size={} target={} measured={:.4f} min_z={:.4f}".format(
+        "[OK] {} source={} native={} scale={:.6f} out_size={} target={} measured={:.4f} {}".format(
             key,
             item["source"],
             format_vec(native_size),
@@ -244,7 +267,7 @@ def process_model(item, assets_root, out_dir):
             format_vec(out_size),
             target,
             measured,
-            lo_again.z,
+            anchor,
         ),
         flush=True,
     )

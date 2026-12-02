@@ -164,6 +164,10 @@ public sealed class FireProjectileSkill : ISkill
 		// 技能行的 ProjectileId 为空时退回契约自己指向的抛射物行，而不是判失败。
 		string projectileId = !string.IsNullOrEmpty(_projectileId) ? _projectileId : contract.Projectile.Id;
 
+		// 外观槽位：按武器契约的 ProjectileRef → Objects 槽位选真实外观包，
+		// 解析不到才回退占位箭头（与宿主 RegisterProjectileStyles 的算法同源）。
+		int bulletVisualSlot = ResolveProjectileVisualSlot(contract);
+
 		ValueContext valueContext = new ValueContext(
 			new ForgeValueWorld(_content!.Index, registry: null!, chainDepth: 0, chainCount: 0, viableCount: 1,
 				random: ctx.World.Random!),
@@ -235,7 +239,7 @@ public sealed class FireProjectileSkill : ISkill
 		for (int shot = 0; shot < pellets; shot++)
 		{
 			Vector3 shotDirection = ApplySpread(direction, spread, random);
-			SpawnProjectile(world, ctx, projectileId, shotDirection, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius, contract.DamageType,
+			SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, shotDirection, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius, contract.DamageType,
 				effectSlot, hitStopMs, shakeIntensity);
 		}
 
@@ -311,6 +315,23 @@ public sealed class FireProjectileSkill : ISkill
 		shakeIntensity = effect.ShakeIntensity;
 	}
 
+	/// <summary>
+	/// 子弹外观槽位：武器契约的 ProjectileRef → Objects 槽位 → ProjectileBase + 槽位。
+	/// 没有 ProjectileRef / 查不到 Objects 行时回退占位箭头（显式回退，不静默画错）。
+	/// </summary>
+	private int ResolveProjectileVisualSlot(in WeaponContract contract)
+	{
+		if (!contract.Projectile.IsEmpty)
+		{
+			int objectSlot = _content!.Index.ObjectSlotOf(contract.Projectile);
+			if (objectSlot != ContentIndex.NoneSlot)
+			{
+				return VisualSlotIds.ProjectileBase + objectSlot;
+			}
+		}
+		return VisualSlotIds.ProjectilePlaceholder;
+	}
+
 	/// <inheritdoc />
 	public void Tick(float deltaTime, in SkillContext ctx)
 	{
@@ -332,6 +353,7 @@ public sealed class FireProjectileSkill : ISkill
 		World world,
 		in SkillContext ctx,
 		string projectileId,
+		int visualSlot,
 		Vector3 direction,
 		Vector3 origin,
 		float damage,
@@ -446,12 +468,13 @@ public sealed class FireProjectileSkill : ISkill
 
 		// 可见性：技能直接造的子弹不经过内容工厂，必须自己带上 View + ViewAppearance。
 		// 少了这两样，VisualBridge 按 <View> 租节点时永远轮不到它 —— 子弹在 ECS 里飞、画面上什么都没有，
-		// 而且没有任何报错（T33 的根因）。槽位用宿主约定的占位外观（细长箭头）。
+		// 而且没有任何报错（T33 的根因）。外观槽位由武器契约的投射物解析成真实外观包；
+		// 占位箭头只在解析不到真实投射物时作为显式回退（不再所有子弹共用同一支箭头）。
 		world.Commands.Set(entity, new View { Slot = 0, Kind = 0, Dirty = true });
 		world.Commands.Set(entity, new ViewAppearance
 		{
 			VisualKey = 0,
-			VisualSlotIndex = VisualSlotIds.ProjectilePlaceholder,
+			VisualSlotIndex = visualSlot,
 			PaletteSlot = -1,
 			Scale = 1f, // arch-ok: 原始尺寸的中性填充值（真实尺寸来自外观样式）
 		});
