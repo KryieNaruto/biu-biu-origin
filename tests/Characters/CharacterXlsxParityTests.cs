@@ -379,21 +379,13 @@ namespace BiuBiuOrigin.Tests.Characters
 					got.DefaultSlot, "（来自 C# 镜像）"));
 				AssertFloat(want.CooldownSeconds, got.CooldownSeconds, where, "CooldownSeconds");
 
-				// ★ 2026-11-30（T27）：Kind / WeaponId 现在有运行期载体（SkillRowOf），
-				//   必须纳入比对 —— 这正是「真表怪物行还是 Kind=data 占位、C# 镜像早已真开火」
-				//   能长期分叉的缺口。
-				//    比的是**真表原始列**（Cell 直读）与镜像的技能行 —— 不经过测试侧 binder，
-				//    因为 binder 只登记 (slot, skillId, cooldown, mana)，Kind/WeaponId 会被它丢掉。
-				string tableKind = Cell(row, "Kind");
-				string tableWeapon = Cell(row, "WeaponId");
+				// T208：技能行不再携带 Kind / WeaponId（技能 = 词条 + 视觉，行为由 Skills 表描述）。
+				// 这里只钉「技能行仍然指向一个真实技能 id」；词条动作的正确性由 Skills 加载用例覆盖。
 				CharacterSkillSpec? specCode = Builtin.SkillRowOf(loadoutId, CharacterSkillSpecs.ToSlotNumber(slot));
 				Assert.IsNotNull(specCode, string.Concat(where, " 内置副本没有技能行（SkillRowOf 返回 null）"));
-				Assert.AreEqual(tableKind, specCode!.Value.Kind,
-					string.Concat(where, " 字段 Kind 不一致：期望 '", tableKind,
-						"'（来自 characters.xlsx），实际 '", specCode.Value.Kind, "（来自 C# 镜像）"));
-				Assert.AreEqual(tableWeapon, specCode.Value.WeaponId,
-					string.Concat(where, " 字段 WeaponId 不一致：期望 '", tableWeapon,
-						"'（来自 characters.xlsx），实际 '", specCode.Value.WeaponId, "（来自 C# 镜像）"));
+				Assert.IsTrue(specCode!.Value.SkillId > 0,
+					string.Concat(where, " 技能行必须指向一个真实技能 id，实际 ", specCode.Value.SkillId.ToString(),
+						"（0/负数 = 空槽占位，运行期按了没反应）"));
 				checkedCount++;
 			}
 

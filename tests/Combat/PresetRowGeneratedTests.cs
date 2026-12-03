@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using System.Linq;
 using Game.Core;
 using Game.Core.Actors;
+using Game.Core.Content;
 using Game.Core.Skills;
 using Game.Data;
 using Game.Host.Composition;
@@ -37,7 +39,7 @@ public sealed class PresetRowGeneratedTests
 			CharacterSkillSpec? primary = content.SkillRowOf(
 				definition!.SkillLoadoutId,
 				CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
-			if (primary is null || !primary.Value.IsProjectile)
+			if (primary is null || primary.Value.SkillId <= 0)
 			{
 				continue;
 			}
@@ -53,13 +55,20 @@ public sealed class PresetRowGeneratedTests
 	[DynamicData(nameof(AllRows), DynamicDataSourceType.Property)]
 	public void EveryGeneratedRow_RunsFullChain(string definitionId)
 	{
-		using var rig = new CombatChainRig(CharacterContentSet.BuildFromGeneratedFiles());
+		CharacterContentSet content = CharacterContentSet.BuildFromGeneratedFiles();
+		// T208：没有武器的角色不参与全链路用例 —— Firers 能力位不等于配了武器。
+		// （test_dummy 的 Firers 位来自 CapabilitySets 默认组合，Actors.Weapon 为空，不该被要求出子弹。）
+		if (string.IsNullOrEmpty(content.WeaponOfActor(definitionId)))
+		{
+			return;
+		}
+		using var rig = new CombatChainRig(content);
 		PresetChainAssertions.AssertFullChain(rig, definitionId);
 	}
 
 	/// <summary>
 	/// <b>宿主接线守卫</b>：<see cref="ContentSkillSet.BuildAll"/>（宿主的唯一实例化入口）
-	/// 必须把**每一个远程角色的左键**都实例化成真 <see cref="FireProjectileSkill"/>。
+	/// 必须把**每一个远程角色的左键**都实例化成带 WeaponAttack 词条的 <see cref="AffixSkill"/>。
 	/// <para>
 	/// 这条用例钉的是「宿主只给玩家建技能包」这起静默失效：数据对了、内置镜像也对，
 	/// 但灰盒里怪物仍拿 <c>DataSkill</c> 占位，一颗子弹都不出。
@@ -82,9 +91,9 @@ public sealed class PresetRowGeneratedTests
 				continue;
 			}
 
-			CharacterSkillSpec? row = content.SkillRowOf(
-				definition.SkillLoadoutId, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
-			if (row is null || !row.Value.IsProjectile)
+			// T208：没有武器的角色没有远程攻击，不在本用例范围
+			// （test_dummy 没配武器、PrimaryAttack 是空技能 1119）。
+			if (string.IsNullOrEmpty(content.WeaponOfActor(definition.Id)))
 			{
 				continue;
 			}
@@ -93,9 +102,10 @@ public sealed class PresetRowGeneratedTests
 			Assert.IsNotNull(built,
 				"技能包「" + definition.SkillLoadoutId + "」没有经 BuildAll 实例化 —— 宿主只会给它装 DataSkill 占位。");
 			ISkill? primary = built!.Get(SkillSlot.PrimaryAttack);
-			Assert.IsInstanceOfType(primary, typeof(FireProjectileSkill),
-				"角色「" + definition.Id + "」的左键在生成物里是 fire_projectile，但 BuildAll 产出的是 "
-				+ (primary?.GetType().Name ?? "null") + " —— 宿主没有把怪物技能包过工厂。");
+			var affixSkill = primary as AffixSkill;
+			Assert.IsNotNull(affixSkill, "左键槽必须是词条技能（T208：技能 = 词条 + 视觉）。");
+			Assert.IsTrue(affixSkill!.Affixes.Any(a => a.ActionKind == AffixAction.WeaponAttack),
+				"左键技能必须挂 WeaponAttack 词条，否则按左键不会攻击。");
 			rangedRows++;
 		}
 

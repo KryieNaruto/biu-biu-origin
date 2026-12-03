@@ -42,18 +42,22 @@ namespace BiuBiuOrigin.Tests.Characters
 				CharacterSkillSpec? row = content.SkillRowOf(
 					def.SkillLoadoutId, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash));
 
-				if (row is not CharacterSkillSpec dashRow || dashRow.Kind != CharacterSkillSpec.KindDash)
+				// T208：技能行不再有 Kind。Dash 槽只要有技能行，就说明该角色装配了冲刺槽；
+				// 「这一行的词条动作确实是 Dash」由 Skills 表加载用例覆盖（BuildBuiltinV1 不含 Skills 表）。
+				if (row is not CharacterSkillSpec dashRow)
 				{
 					continue;
 				}
 
 				playersWithDash++;
+				Assert.IsTrue(dashRow.SkillId > 0,
+					$"角色「{def.Id}」的 Dash 槽技能 id 必须 > 0（当前 {dashRow.SkillId}）");
 				Assert.AreEqual((int)SkillSlot.Dash, dashRow.Slot,
 					$"角色「{def.Id}」的 dash 技能行必须占 Dash 槽（当前 Slot={dashRow.Slot}）");
 			}
 
 			Assert.IsTrue(playersWithDash >= 1,
-				"应当至少有一个玩家角色的 Dash 槽声明 Kind=dash（first_hero）—— 冲刺是否被整体删掉了？");
+				"应当至少有一个玩家角色的 Dash 槽有技能行（first_hero）—— 冲刺是否被整体删掉了？");
 		}
 	}
 }

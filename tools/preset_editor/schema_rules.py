@@ -31,9 +31,15 @@ FOREIGN_KEYS = {
     # StartingEquipment 是单值外键。
     ("characters", "Actors", "Affixes"): [("progression", "Affixes", "AffixId")],
     ("characters", "Actors", "StartingEquipment"): [("progression", "Options", "Id")],
-    ("characters", "SkillLoads", "WeaponId"): [("combat", "Weapons", "Id")],
+    # T208：技能定义表。Affixes 是多值列表（同时登记在 LIST_REFS），Vfx 为单值特效引用。
+    ("characters", "Skills", "Affixes"): [("progression", "Affixes", "AffixId")],
+    ("characters", "Skills", "Vfx"): [("combat", "Effects", "Id")],
+    # T208：技能包行只存技能 id（原 Kind / WeaponId 已删除）。
+    ("characters", "SkillLoads", "SkillId"): [("characters", "Skills", "Id")],
     # ── combat（T197：Objects 表已删除）───────────────────────────
     ("combat", "Weapons", "ProjectileRef"): [("combat", "Projectiles", "Id")],
+    # T208：武器绑定技能包（SkillLoadout → SkillLoads.LoadoutId）。
+    ("combat", "Weapons", "SkillLoadout"): [("characters", "SkillLoads", "LoadoutId")],
     # T211：Weapons 直接挂词条列表（逗号分隔 AffixId，只允许 ModifyStat）。
     ("combat", "Weapons", "Affixes"): [("progression", "Affixes", "AffixId")],
     ("combat", "ArtPacks", "HitVisual"): [("combat", "Effects", "Id")],
@@ -53,6 +59,7 @@ FOREIGN_KEYS = {
 #: 同时在 FOREIGN_KEYS 登记目标的列，候选值取自目标列（如 Affixes → AffixId）。
 LIST_REFS = {
     ("characters", "Actors", "Affixes"),
+    ("characters", "Skills", "Affixes"),
     ("progression", "Options", "Affixes"),
     # T211：武器自带的词条列表。
     ("combat", "Weapons", "Affixes"),

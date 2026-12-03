@@ -44,6 +44,9 @@ public struct WeaponState
 	/// <summary>「无武器」哨兵。**不能用 0**：0 是武器表里合法的第一个槽位号（规则5 §3.4.2）。</summary>
 	public const int NoContractSlot = -1;
 
+	/// <summary>「无限弹药」哨兵（负值，与任何合法弹匣容量都不撞）。</summary>
+	public const int AmmoUnlimited = -1;
+
 	/// <summary>实体自引用（内核在生成/迁移时自动写入，系统只读）。</summary>
 	[Identity] public Entity Owner;
 
@@ -62,6 +65,14 @@ public struct WeaponState
 
 	/// <summary>待切换到的武器契约槽位（仅 <see cref="HasPendingSwap"/> = true 时有效）。</summary>
 	public int PendingContractSlot;
+
+	// T208：弹药只有「弹匣」一层，换弹 = AffixAction.Reload。
+
+	/// <summary>当前弹匣剩余发数（仅 <see cref="AmmoMax"/> &gt; 0 时有意义）。</summary>
+	public int AmmoCurrent;
+
+	/// <summary>弹匣容量（来自 combat.xlsx/Weapons.MagazineSize；<see cref="AmmoUnlimited"/> = 不限弹）。</summary>
+	public int AmmoMax;
 
 	/// <summary>冷却剩余时长（秒）；&gt; 0 时本帧不能开火（唯一节奏 = FireInterval）。</summary>
 	public float CooldownRemaining;

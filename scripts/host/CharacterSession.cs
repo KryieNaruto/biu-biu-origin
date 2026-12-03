@@ -70,8 +70,10 @@ public sealed class CharacterSession : IDisposable
 	/// </para>
 	/// </summary>
 	private readonly ContentSkillSet _skillSet;
+	/// <summary>武器契约来源：技能工厂与装配系统（弹匣容量）共用同一个实例。</summary>
+	private readonly IWeaponContractSource _weaponContracts;
 	private readonly SkillLoadoutRegistry _runtimeLoadouts = new SkillLoadoutRegistry();
-	private readonly SkillLoadout _playerLoadout;
+	private SkillLoadout _playerLoadout;
 	private readonly StatSnapshotTable _stats;
 	private readonly ActorStatReader _statReader;
 
@@ -114,6 +116,12 @@ public sealed class CharacterSession : IDisposable
 	/// （构造 <see cref="SessionSkillContext"/> 时它还没建好，所以走委托而不是直接引用）。
 	/// </summary>
 	private ContentSpawner? _spawner;
+
+	/// <summary>
+	/// 词条动作执行器（T208）：Reload 词条需要它把当前武器备弹补满。
+	/// <para>与 <see cref="_spawner"/> 同处创建；技能工厂通过延迟委托取它（构造工厂时它还没建好）。</para>
+	/// </summary>
+	private AffixActionExecutor? _affixExecutor;
 
 	/// <summary>
 	/// combat 内容源（<c>data/generated/combat.json</c> → <c>ContentIndex</c>）。<c>null</c> = 本会话没有 combat 内容，
@@ -274,8 +282,11 @@ public sealed class CharacterSession : IDisposable
 		// 技能工厂在这里就把武器契约来源接上：契约的唯一真源是 combat 内容索引。
 		// ★ T193：characters.xlsx/Weapons 已删除，技能行/变体/装备里的 WeaponId 直接就是 combat 武器 id，
 		//   不再需要「characters 武器行 → combat 武器行」的关联表。
+		// ★ T208：技能 = 词条 + 视觉；工厂需要内容索引解析技能挂的词条，
+		//   并通过延迟委托取词条执行器（执行器要到管线装配阶段才建得出来）。
+		_weaponContracts = new ContentIndexWeaponContracts(_combatContent.Index);
 		_skillSet = new ContentSkillSet(
-			new ContentSkillFactory(new ContentIndexWeaponContracts(_combatContent.Index)));
+			new ContentSkillFactory(_weaponContracts, _combatContent.Index, () => _affixExecutor));
 		SpawnPosition = spawnPosition;
 
 		// ① 属性表：装配期把"折叠后的最终属性"缓存起来，HUD 与技能门控都读它（运行期零查表）。
@@ -729,7 +740,8 @@ public sealed class CharacterSession : IDisposable
 			_spawnQueue,
 			_intentSystem,
 			_weaponStatsSource,
-			new ContentActorDecorSource(_content, _combatContent.Index));
+			new ContentActorDecorSource(_content, _combatContent.Index),
+			weaponContracts: _weaponContracts);
 		pipeline.Add(_assemblySystem, CharacterSessionRail.Assembly);
 
 		// ③ 技能施放：门控 → 施放 → 扣法力。技能实例已由工厂造好并注册进运行时技能包仓库。
@@ -802,6 +814,9 @@ public sealed class CharacterSession : IDisposable
 				IRandomProvider combatRandom = new DeterministicRandom(CombatContentSeed);
 				ContentSpawner spawner = new ContentSpawner(world, _combatContent.Index, _statReader, combatRandom);
 				_spawner = spawner;
+				// T208：Reload 词条的执行载体。它与词条触发系统各自持有一个执行器实例即可
+				// （执行器无状态，只操作世界；分开建比跨系统传引用简单）。
+				_affixExecutor = new AffixActionExecutor(world, spawner);
 				_projectileExpires = new ProjectileExpireBuffer();
 				_projectileMotion = new ProjectileMotionSystem(_combatContent.Index, _projectileExpires);
 				pipeline.AddModule(CharacterModules.Fire, _projectileMotion);
@@ -1119,6 +1134,8 @@ private void OnProjectileDespawn(
 		List<AffixEntry> entries = ResolveAffixEntries(affixIds);
 		_stats.ReplaceAffixes(owner, entries.ToArray());
 		ApplyRuntimeWeapon();
+		// T208：武器换了 ⇒ 它的 SkillLoadoutId 也可能换了，技能包必须跟着重建（否则换枪后左键还是老技能）。
+		RebuildPlayerLoadout();
 	}
 
 	/// <summary>把当前武器行的 Affixes 追加进词条列表（去重保序）。武器可能正在换枪，取 PendingContractSlot 优先。</summary>
@@ -1842,97 +1859,125 @@ private void OnProjectileDespawn(
 			return new SkillLoadout(_assembly.Id + "_empty");
 		}
 
-		// 技能行（Excel SkillLoads）只说「哪个槽位装哪个 skillId / 什么种类」，
-		// 「种类 → 实现类」的绑定由组合根完成（见 ContentSkillSet / ContentSkillFactory）。
-		var rows = new List<CharacterSkillSpec>(CharacterSkillSpecs.SlotCount);
+		// 技能行（Excel SkillLoads）：先收人物自己的槽位行，再让**当前武器的技能包覆盖同槽**。
+		// 覆盖在装配期完成；运行期换武器后由 RebuildPlayerLoadout 重新走这条路径。
+		var rowsBySlot = new Dictionary<int, CharacterSkillSpec>(CharacterSkillSpecs.SlotCount);
 		for (int slotNumber = CharacterSkillSpecs.MinSlotNumber; slotNumber <= CharacterSkillSpecs.MaxSlotNumber; slotNumber++)
 		{
 			CharacterSkillSpec? row = _content.SkillRowOf(loadoutId, slotNumber);
 			if (row is not null)
 			{
-				rows.Add(row.Value);
+				rowsBySlot[slotNumber] = row.Value;
+			}
+		}
+
+		string weaponLoadoutId = ResolveWeaponLoadoutId();
+		if (!string.IsNullOrEmpty(weaponLoadoutId))
+		{
+			for (int slotNumber = CharacterSkillSpecs.MinSlotNumber; slotNumber <= CharacterSkillSpecs.MaxSlotNumber; slotNumber++)
+			{
+				CharacterSkillSpec? row = _content.SkillRowOf(weaponLoadoutId, slotNumber);
+				if (row is not null)
+				{
+					rowsBySlot[slotNumber] = row.Value;
+				}
+			}
+		}
+
+		var rows = new List<CharacterSkillSpec>(rowsBySlot.Count);
+		for (int slotNumber = CharacterSkillSpecs.MinSlotNumber; slotNumber <= CharacterSkillSpecs.MaxSlotNumber; slotNumber++)
+		{
+			if (rowsBySlot.TryGetValue(slotNumber, out CharacterSkillSpec row))
+			{
+				rows.Add(row);
 			}
 		}
 
 		SkillLoadout? built = _skillSet.BuildWithReport(
-			loadoutId, rows, out List<int> skippedSlots, out List<int> placeholderSlots);
+			_content, loadoutId, rows, out List<int> skippedSlots);
 		if (built is null)
 		{
 			GD.PushWarning("[Hero] 技能包 ", loadoutId, " 没有任何可用技能。");
 			return new SkillLoadout(loadoutId);
 		}
 
-		// ★ 「槽位非法」与「种类未实现」是两件完全不同的事，必须分开报：
-		//   前者是数据/解析错（槽位号越界，能打到就是数据坏了），后者是**玩法还没做**（数据完全合法）。
-		//   以前两者共用一个 skipped 列表，日志写的是「跳过了 3 行（槽位非法）：1201,1304,1401」，
-		//   而那三行槽位 3/4/5 完全合法 —— 于是排查方向被日志引得去改表，而真因是技能没实现。
 		if (skippedSlots.Count > 0)
 		{
 			GD.PushWarning("[Hero] 技能包 ", loadoutId, " 跳过了 ", skippedSlots.Count,
 				" 行（槽位号非法，行没能进技能包）：", string.Join(",", skippedSlots));
 		}
 
-		// ★ 2026-11-11（t7 复核）：这里以前把「五槽里有几槽非空」报成「实例化了 N 个真技能」。
-		//   五槽里可以坐着 NullSkill（技能行存在、但 kind 没有实现），它也占一格 ——
-		//   于是数据里只有 2 个真技能、3 个占位时，日志照样说「5 个真技能」。
-		//   **日志说谎比没有日志更糟**：它会让人以为"数据接线通了"，从而不去查为什么按 R 没反应。
-		//   口径改成两条分开报：真实现（能被施放）+ 占位（占着槽位但施放是空操作）。
-		//   两个数相加恒等于槽位数（若五槽全填），所以也不会掩盖"槽位是空的"这种第三种情况。
-		CountSkills(built, out int realSkills, out int placeholderSkills, out int emptySlots);
-		if (placeholderSkills > 0)
-		{
-			GD.PushWarning("[Hero] 技能包 ", loadoutId, " 有 ", placeholderSkills,
-				" 个占位技能（行存在、槽位合法，但 kind 还没实现，施放是空操作）：槽位 ",
-				string.Join(",", placeholderSlots));
-		}
-
-		GD.Print("[Hero] 技能包 ", loadoutId, " 实例化了 ", realSkills, " 个真技能 + ",
-			placeholderSkills, " 个占位、", emptySlots, " 个空槽（工厂=", _skillSet.Factory.GetType().Name, "）");
+		CountSkills(built, out int realSkills, out int emptySlots);
+		GD.Print("[Hero] 技能包 ", loadoutId, " 实例化了 ", realSkills, " 个技能、",
+			emptySlots, " 个空槽（工厂=", _skillSet.Factory.GetType().Name, "）");
 		return built;
 	}
 
 	/// <summary>
-	/// 统计技能包的四个口径：真实现 / 占位 / 空槽。
-	/// <para>
-	/// 为什么要分「真实现」和「占位」：<see cref="NullSkill"/> 表示"这一行有数据、但没有对应的实现类"，
-	/// 它占住五槽之一且冷却/法力语义完整，所以它<b>在结构上是齐的、在玩法上是空的</b>。
-	/// 把它们算成一个数，正是上一版日志说谎的来源。
-	/// </para>
+	/// 当前武器技能包 id：优先读玩家实体身上生效/待切换的武器，否则回退到装配期的出生武器。
+	/// <para>空串 = 该武器没有配技能包（不覆盖人物自己的技能行）。</para>
 	/// </summary>
-	private static void CountSkills(SkillLoadout loadout, out int real, out int placeholder, out int empty)
+	private string ResolveWeaponLoadoutId()
 	{
-		real = 0;
-		placeholder = 0;
-		empty = 0;
-		for (int slotNumber = CharacterSkillSpecs.MinSlotNumber; slotNumber <= CharacterSkillSpecs.MaxSlotNumber; slotNumber++)
+		int contractSlot = WeaponState.NoContractSlot;
+		if (!_player.IsNone && _world.TryGet(_player, out WeaponState weapon))
 		{
-			switch (loadout.Get((SkillSlot)slotNumber))
+			contractSlot = weapon.HasPendingSwap ? weapon.PendingContractSlot : weapon.ContractSlot;
+		}
+		if (contractSlot < 0)
+		{
+			// 实体还没出生（构造期）或身上没有 WeaponState：回落到装配行的出生武器。
+			string startingWeaponId = _assembly.Variant.StartingWeaponId;
+			if (!string.IsNullOrEmpty(startingWeaponId))
 			{
-				case null:
-					empty++;
-					break;
-				case NullSkill:
-					placeholder++;
-					break;
-				default:
-					real++;
-					break;
+				contractSlot = _combatContent.Index.WeaponSlotOf(startingWeaponId);
+			}
+		}
+		if (contractSlot < 0)
+		{
+			return string.Empty;
+		}
+		return _combatContent.Index.GetWeapon(contractSlot)?.SkillLoadoutId ?? string.Empty;
+	}
+
+	/// <summary>运行期换武器后重建玩家技能包（装备/卸下时调用；只在玩家已出生时生效）。</summary>
+	private void RebuildPlayerLoadout()
+	{
+		if (_player.IsNone)
+		{
+			return;
+		}
+		SkillLoadout rebuilt = BuildRuntimeLoadout();
+		_playerLoadout = rebuilt;
+		// 技能包 id 不变，仓库里原地替换成带新武器技能行的版本；槽位号因此保持不变。
+		_skillSet.PublishTo(_runtimeLoadouts);
+		if (_world.TryGet(_player, out SkillState state))
+		{
+			int slot = _runtimeLoadouts.SlotOf(rebuilt.Id);
+			if (slot >= 0 && slot != state.LoadoutSlot)
+			{
+				state.LoadoutSlot = slot;
+				_world.Set(_player, state);
 			}
 		}
 	}
 
-	/// <summary>把「哪几槽是占位」写成 <c>槽名(行id)</c> 列表，让警告能直接指到数据行。</summary>
-	private static string DescribePlaceholderSlots(SkillLoadout loadout)
+	/// <summary>统计技能包的两个口径：真技能 / 空槽（T208 起不再有占位技能）。</summary>
+	private static void CountSkills(SkillLoadout loadout, out int real, out int empty)
 	{
-		var names = new List<string>();
+		real = 0;
+		empty = 0;
 		for (int slotNumber = CharacterSkillSpecs.MinSlotNumber; slotNumber <= CharacterSkillSpecs.MaxSlotNumber; slotNumber++)
 		{
-			if (loadout.Get((SkillSlot)slotNumber) is NullSkill)
+			if (loadout.Get((SkillSlot)slotNumber) is null)
 			{
-				names.Add(slotNumber.ToString() + "(" + ((SkillSlot)slotNumber).ToString() + ")");
+				empty++;
+			}
+			else
+			{
+				real++;
 			}
 		}
-		return string.Join(",", names);
 	}
 
 	private void BuildHudSnapshot()

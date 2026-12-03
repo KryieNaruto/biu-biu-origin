@@ -50,7 +50,8 @@ SHEETS_OF_FILE = {
     # v4（hero-1）新增：装配 / 变体 / 镜头 / 手柄 / 英雄武器
     # T193：删除 Weapons（武器唯一真源迁到 combat.xlsx/Weapons）
     # T195：Characters + Assemblies + VariantAssembly 合并为 Actors
-    "characters.xlsx": ["Actors", "StatPacks", "SkillLoads",
+    # T208：新增 Skills（技能 = 词条 + 视觉表现）
+    "characters.xlsx": ["Actors", "StatPacks", "Skills", "SkillLoads",
                         "CameraPacks", "_Meta"],
     # T144：词条（Affixes）是唯一原子效果；T196 起遗物 / 升级 / 装备合并为 Options（Type 区分）。
     "progression.xlsx": ["Affixes", "Options", "_Meta"],
@@ -61,8 +62,9 @@ SCHEMA_VERSIONS = {
     # T211：Weapons 收缩 + Rarity/Affixes；Projectiles 加 Radius、删 Lifetime；
     #       Effects 删 HitStopMs/ShakeIntensity；ArtPacks 删 TintHex。
     # T212：Weapons 加 DisplayKey/FireRateMul；Projectiles 加 DisplayKey。
-    "combat.xlsx": 11,
-    "characters.xlsx": 11,
+    # T208：Weapons 加 SkillLoadout/MagazineSize；characters.xlsx 加 Skills、SkillLoads 收缩为 5 列。
+    "combat.xlsx": 12,
+    "characters.xlsx": 12,
     "progression.xlsx": 4,
 }
 
@@ -100,13 +102,20 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("StatId", "enum:StatId", "属性id", "必须在 StatId 枚举内"),
         ("Value", "float", "值", "倍率型默认 1.0"),
     ],
+    # T208：技能 = 词条（progression.xlsx/Affixes 的行为动作）+ 视觉表现（combat.xlsx/Effects）。
+    "Skills": [
+        ("Id", "int", "技能id", "> 0；被 SkillLoads.SkillId 引用（0 = 留空）"),
+        ("DisplayKey", "string", "显示名key", "本地化 key"),
+        ("Affixes", "string", "词条列表",
+         "逗号分隔 AffixId；每个必须是行为动作（非 ModifyStat）且 Trigger=OnCast；空 = 无动作"),
+        ("Vfx", "string", "视觉表现", "指向 combat.xlsx/Effects.Id；空 = 无特效"),
+        ("Note", "string", "备注", "说明"),
+    ],
     "SkillLoads": [
         ("LoadoutId", "string", "技能包id", "指向 Actors.SkillLoadout"),
         ("Slot", "enum:SkillSlot", "槽位", "Dash/PrimaryAttack/WeaponSwap/Signature/Interact"),
-        ("SkillId", "int", "技能id", "0 = 留空"),
+        ("SkillId", "int", "技能id", "指向 Skills.Id；0 = 留空"),
         ("CooldownSeconds", "float", "冷却", "秒"),
-        ("Kind", "enum:SkillKind", "实现种类", "fire_projectile / data"),
-        ("WeaponId", "string", "武器行id", "哪把枪；非射击技能留空"),
         ("Note", "string", "备注", "说明"),
     ],
     # ── v4 新增（hero-1：镜头），T195 后只剩这一张结构表 ──
@@ -160,10 +169,12 @@ ENUMS: "dict[str, list[str]]" = {
     # ★ 2026-11-12（t11）：原来只有 data / fire_projectile，漏了 dash ——
     #   而表里 7 行真的写着 dash、运行期 `ContentSkillFactory.KindDash` 也真的实现了它。
     #   两者不一致不报错的原因见 `validate_skillloads` 里 Kind 那一段的注释。
-    "SkillKind": ["data", "fire_projectile", "dash", "weapon_swap"],
+    # T208：SkillLoads.Kind 列已删除（技能行为改由 Skills.Affixes 决定），SkillKind 族随之下线。
     # T130 词条系统（Affixes；T196 起 AffixLinks 已删除）
-    "AffixTrigger": ["OnHit", "OnExpire", "Passive"],
-    "AffixAction": ["SpawnProjectile", "Heal", "Knockback", "ModifyStat"],
+    # T208：Trigger 增 OnCast（技能施放时触发）；ActionKind 增技能动作 Dash/WeaponAttack/SwapWeapon/Reload。
+    "AffixTrigger": ["OnHit", "OnExpire", "OnCast", "Passive"],
+    "AffixAction": ["SpawnProjectile", "Heal", "Knockback", "ModifyStat",
+                    "Dash", "WeaponAttack", "SwapWeapon", "Reload"],
 }
 
 
@@ -193,8 +204,7 @@ ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
     "ActorKind":         {"Actors"},
     "ControlScheme":     {"Actors"},
     "SkillSlot":         {"SkillLoads"},
-    # ★ t11 补上的那一格：Kind 列从此真的被 as_enum 读过。
-    "SkillKind":         {"SkillLoads"},
+    # T208：SkillLoads.Kind 删除，SkillKind 族下线。
     # T130 词条系统
     "AffixTrigger":      {"Affixes"},
     "AffixAction":       {"Affixes"},
@@ -993,7 +1003,8 @@ def _collect_affix_kinds(affix_t: "Table | None") -> "dict[str, str]":
 
 def validate_weapons(report: Report, t: Table, projectile_ids: "set[str] | None" = None,
                      art_pack_ids: "set[str] | None" = None,
-                     affix_kinds: "dict[str, str] | None" = None) -> "set[str]":
+                     affix_kinds: "dict[str, str] | None" = None,
+                     loadout_ids: "set[str] | None" = None) -> "set[str]":
     seen: "dict[str, int]" = {}
     ids: "set[str]" = set()
     for row, cells in t.rows:
@@ -1044,6 +1055,18 @@ def validate_weapons(report: Report, t: Table, projectile_ids: "set[str] | None"
                                 "武器只能挂 ModifyStat 词条")
                 else:
                     report.ok()
+
+        # T208：武器技能包 —— 空 = 不带技能；非空必须闭合到 characters.xlsx/SkillLoads.LoadoutId。
+        as_ref(report, t, row, "SkillLoadout", key, t.cell(cells, "SkillLoadout"),
+               loadout_ids, "characters.xlsx/SkillLoads.LoadoutId")
+
+        # T208：弹匣容量 —— -1 = 无限；> 0 = 每匣发数（0 表示弹匣为零，无意义）。
+        mag = as_int(report, t, row, "MagazineSize", key, t.cell(cells, "MagazineSize"))
+        if mag is not None and mag < -1:
+            report.cell(t.file, t.name, row, t.col("MagazineSize"), key, "MagazineSize",
+                        f"必须 >= -1（-1 = 无限），实际 {mag}")
+        elif mag is not None:
+            report.ok()
 
         as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
     return ids
@@ -1466,7 +1489,16 @@ def validate_characters(report: Report, t: Table, packs: "dict[str, dict[str, se
 
 
 def validate_skillloads(report: Report, t: Table, loadouts: "dict[str, set[str]]",
-                        weapon_ids: "set[str] | None" = None) -> None:
+                        skill_ids: "set[int] | None" = None) -> None:
+    """SkillLoads：技能包只声明「哪个槽装哪个技能 + 冷却」。
+
+    T208：Kind / WeaponId 两列已删除 —— 技能行为改由 `Skills.Affixes` 的词条决定，
+    技能包不再携带实现种类或武器行引用。
+    规则：
+      · (LoadoutId, Slot) 唯一；
+      · SkillId 必须存在于 characters.xlsx/Skills.Id（0 = 留空，沿用旧语义）；
+      · CooldownSeconds >= 0。
+    """
     seen: "dict[tuple[str, str], int]" = {}
     for row, cells in t.rows:
         lid = _s(cells[0])
@@ -1476,42 +1508,24 @@ def validate_skillloads(report: Report, t: Table, loadouts: "dict[str, set[str]]
         as_id(report, t, row, "LoadoutId", lid)
         slot = as_enum(report, t, row, "Slot", lid, t.cell(cells, "Slot"), "SkillSlot")
 
-        # ★ 2026-11-12（t11）：Kind 列**以前从来没被校验过**。
-        #
-        # 病历：`ENUMS["SkillKind"]` 里只写了 data / fire_projectile，而表里 7 行真的是 `dash`
-        # （运行期 `ContentSkillFactory.KindDash` 也真的实现了 dash）。校验器却一路 OK:5380，
-        # 因为 `validate_skillloads` 从头到尾没有对这一列调用过一次 `as_enum` ——
-        # **白名单登记得对不对根本不影响结果，因为它压根没被读过**。
-        # 这是红线 14 的典型形态：「校验器声称自己有白名单，实际那句话没生效」。
-        #
-        # 为什么必须在建表期查，而不是等运行期：
-        # `ContentSkillSet.Build` 把认不出的 Kind 交给 `ISkillFactory`，工厂对未知种类返回
-        # `NullSkill`（占住槽位、冷却照走、施放不产出），只把它记进 `skipped` 列表。
-        # 也就是说写错一个字母的后果是「这个槽按下去没反应」——不抛异常、控制台干净、最难排查。
-        kind = as_enum(report, t, row, "Kind", lid, t.cell(cells, "Kind"), "SkillKind")
+        skill_id = as_int(report, t, row, "SkillId", lid, t.cell(cells, "SkillId"), required=True)
+        # ★ 外键闭合（T208 补）：SkillId 0 = 该槽留空，其余必须指向 Skills.Id。
+        #   运行期按 SkillId 取技能定义，查不到 = 该槽按下去没反应且不报错，最难排查。
+        if skill_id is not None and skill_id != 0 and skill_ids is not None:
+            if skill_id not in skill_ids:
+                report.cell(t.file, t.name, row, t.col("SkillId"), lid, "SkillId",
+                            f"引用的技能 id {skill_id} 在 characters.xlsx/Skills.Id 里不存在"
+                            f"（0 = 该槽留空）")
+            else:
+                report.ok()
 
-        as_int(report, t, row, "SkillId", lid, t.cell(cells, "SkillId"), required=True)
-        for f in ("CooldownSeconds",):
-            v = as_float(report, t, row, f, lid, t.cell(cells, f))
-            if v is not None:
-                if v < 0:
-                    report.cell(t.file, t.name, row, t.col(f), lid, f, f"不能为负（实际 {v}）")
-                else:
-                    report.ok()
-        weapon_id = as_string(report, t, row, "WeaponId", lid, t.cell(cells, "WeaponId"))
-
-        # ★ 外键闭合（2026-11-12 补；T193 起目标改为 combat.xlsx/Weapons.Id）：
-        # SkillLoads.WeaponId 必须指向 combat.xlsx/Weapons.Id（武器唯一真源）。
-        #
-        # 为什么必须在建表期查，而不是等运行期：这条链是「角色持枪射击构型」的命门 ——
-        # 技能包说"我用这把枪"，但 combat 表里没有这一行时，运行期查不到武器数值，
-        # 表现是**开火没反应 / 伤害为 0**，不报错、不抛异常，控制台干净，最难排查。
-        #
-        # 真实案例：test_hero_elemental_kit 的 WeaponId='orb_elemental' 指向一行**在 Weapons 表里不存在**
-        # 的武器。这个断链在 5377 项检查全绿的版本里存活了很久，因为本函数当时根本没查这一列。
-        if weapon_id and weapon_ids is not None:
-            as_ref(report, t, row, "WeaponId", lid, weapon_id, weapon_ids,
-                   "combat.xlsx/Weapons.Id")
+        v = as_float(report, t, row, "CooldownSeconds", lid, t.cell(cells, "CooldownSeconds"))
+        if v is not None:
+            if v < 0:
+                report.cell(t.file, t.name, row, t.col("CooldownSeconds"), lid,
+                            "CooldownSeconds", f"不能为负（实际 {v}）")
+            else:
+                report.ok()
 
         if slot:
             k = (lid, slot)
@@ -1521,6 +1535,86 @@ def validate_skillloads(report: Report, t: Table, loadouts: "dict[str, set[str]]
             else:
                 seen[k] = row
             loadouts.setdefault(lid, set()).add(slot)
+
+
+def _collect_affix_defs(affix_t: "Table | None") -> "dict[str, tuple[str, str]]":
+    """progression.xlsx/Affixes 的 `AffixId → (ActionKind, Trigger)`，供 Skills 校验用。
+
+    单独读取而不复用 `validate_progression` 内部状态，避免依赖两处调用顺序。
+    """
+    defs: "dict[str, tuple[str, str]]" = {}
+    if affix_t is None:
+        return defs
+    for _row, cells in affix_t.rows:
+        aid = _s(affix_t.cell(cells, "AffixId"))
+        if aid:
+            defs[aid] = (_s(affix_t.cell(cells, "ActionKind")),
+                         _s(affix_t.cell(cells, "Trigger")))
+    return defs
+
+
+# T208：技能 OnCast 能执行的动作集合（与 AffixSkill 的实现一一对应；改这里 = 改技能能力）。
+SKILL_CAST_ACTIONS = {"Reload", "WeaponAttack", "Dash", "SwapWeapon"}
+
+
+def validate_skills(report: Report, t: "Table | None",
+                    affix_defs: "dict[str, tuple[str, str]]",
+                    effect_ids: "set[str]") -> "set[int]":
+    """Skills：技能 = 若干词条（行为动作）+ 视觉表现。
+
+    T208：技能行为不再由 Kind 字符串决定，而是由引用的 Affixes 词条决定。因此这里硬性要求：
+      · Affixes 里每个 id 都必须存在于 progression.xlsx/Affixes；
+      · 该词条必须是**行为动作**（ActionKind != ModifyStat，被动词条不能当技能行为）；
+      · 该词条的 Trigger 必须是 OnCast（技能施放时触发）。
+    Vfx 若填写，必须闭合到 combat.xlsx/Effects.Id。
+    返回 Id 集合供 SkillLoads.SkillId 外键闭合。
+    """
+    ids: "set[int]" = set()
+    if t is None:
+        return ids
+    seen: "dict[int, int]" = {}
+    for row, cells in t.rows:
+        raw = cells[0]
+        key = _s(raw)
+        sid = as_int(report, t, row, "Id", key, raw, required=True)
+        if sid is not None:
+            if sid <= 0:
+                report.cell(t.file, t.name, row, t.col("Id"), key, "Id",
+                            f"技能 id 必须 > 0（实际 {sid}）")
+            elif sid in seen:
+                report.cell(t.file, t.name, row, t.col("Id"), key, "Id",
+                            f"Id 重复（与第 {seen[sid]} 行相同）")
+            else:
+                seen[sid] = row
+                ids.add(sid)
+                report.ok()
+
+        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"), required=True)
+
+        for affix_id in _split_affixes(t.cell(cells, "Affixes")):
+            if affix_id not in affix_defs:
+                report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
+                            f"引用的词条「{affix_id}」在 progression.xlsx/Affixes.AffixId 里不存在")
+                continue
+            action, trigger = affix_defs[affix_id]
+            if action == "ModifyStat":
+                report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
+                            f"词条「{affix_id}」是被动属性词条（ModifyStat），不能当技能行为")
+            elif action not in SKILL_CAST_ACTIONS:
+                report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
+                            f"词条「{affix_id}」的动作 {action} 不是技能施放动作"
+                            f"（可用：{'/'.join(sorted(SKILL_CAST_ACTIONS))}）")
+            elif trigger != "OnCast":
+                report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
+                            f"词条「{affix_id}」的 Trigger 是 {trigger!r}，技能行为必须是 OnCast")
+            else:
+                report.ok()
+
+        as_ref(report, t, row, "Vfx", key, t.cell(cells, "Vfx"),
+               effect_ids, "combat.xlsx/Effects.Id")
+
+        as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
+    return ids
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -1811,6 +1905,8 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
     ("combat.xlsx", "ArtPacks", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("characters.xlsx", "SkillLoads", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    ("characters.xlsx", "Skills", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("characters.xlsx", "Actors", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
@@ -2792,9 +2888,10 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
     统一词条按 ActionKind 分两类，同一行只能属于一类：
       · ModifyStat + Trigger=Passive：被动属性增量。StatId 必填、Value 必须是字面量数值、
         Target/ConditionTags 必须为空、CooldownSeconds=0、MaxTriggers=-1。
-      · SpawnProjectile/Heal/Knockback + Trigger=OnHit/OnExpire：行为词条。
+      · SpawnProjectile/Heal/Knockback/Dash/WeaponAttack/SwapWeapon/Reload + Trigger=OnHit/OnExpire/OnCast：行为词条。
         StatId 必须为空；SpawnProjectile 的 Target 必须闭合到 Projectiles.Id（T197）；Value 用规则值；
         CooldownSeconds>=0、MaxTriggers>=-1。（SpawnActor 已在 T205 删除。）
+        T208：Dash/WeaponAttack/SwapWeapon/Reload 是技能动作词条，供 characters.xlsx/Skills 在 OnCast 时驱动技能行为。
     Options 只能引用 ModifyStat 词条。
 
     ★ T204：Relics / LevelUps / Equipments 合并为 `Options`，用 `Type` 枚举列
@@ -2862,11 +2959,18 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
             as_int(report, affix_t, row, "Priority", key,
                    affix_t.cell(cells, "Priority"), required=True)
 
-        elif action in ("SpawnProjectile", "Heal", "Knockback"):
+        elif action in ("SpawnProjectile", "Heal", "Knockback",
+                        "Dash", "WeaponAttack", "SwapWeapon", "Reload"):
             affix_kind[key] = "Behavior"
-            if trigger not in ("OnHit", "OnExpire"):
+            if action in ("Dash", "WeaponAttack", "SwapWeapon", "Reload"):
+                if trigger != "OnCast":
+                    report.cell(affix_t.file, affix_t.name, row, affix_t.col("Trigger"), key,
+                                "Trigger", f"ActionKind={action} 是技能施放动作，Trigger 必须是 OnCast")
+                else:
+                    report.ok()
+            elif trigger not in ("OnHit", "OnExpire", "OnCast"):
                 report.cell(affix_t.file, affix_t.name, row, affix_t.col("Trigger"), key,
-                            "Trigger", "行为动作的 Trigger 必须是 OnHit 或 OnExpire")
+                            "Trigger", "行为动作的 Trigger 必须是 OnHit / OnExpire / OnCast")
             if stat_raw:
                 report.cell(affix_t.file, affix_t.name, row, affix_t.col("StatId"), key,
                             "StatId", "只有 ActionKind=ModifyStat 能填 StatId")
@@ -3031,6 +3135,7 @@ def main(argv: "list[str]") -> int:
     # ── characters.xlsx（T195：Characters + Assemblies + VariantAssembly → Actors）──
     ct_t = read_sheet(report, chars_path, "Actors", CHARACTERS_COLUMNS["Actors"])
     chsp_t = read_sheet(report, chars_path, "StatPacks", CHARACTERS_COLUMNS["StatPacks"])
+    sk_t = read_sheet(report, chars_path, "Skills", CHARACTERS_COLUMNS["Skills"])
     sl_t = read_sheet(report, chars_path, "SkillLoads", CHARACTERS_COLUMNS["SkillLoads"])
 
     # ── progression.xlsx（词条 → 可选奖励 Options；列定义从生成器 import）──
@@ -3050,7 +3155,7 @@ def main(argv: "list[str]") -> int:
     # ── 外观包（唯一真源 combat.xlsx/ArtPacks，含 ★ 模型路径磁盘存在性）──
     combat_vp_ids, combat_no_model = validate_visual_packs(report, cvp_t)
 
-    if any(t is None for t in (w_t, e_t, p_t, ct_t, chsp_t, sl_t,
+    if any(t is None for t in (w_t, e_t, p_t, ct_t, chsp_t, sk_t, sl_t,
                                affix_t, opt_t)):
         return _finish(report)
 
@@ -3062,7 +3167,10 @@ def main(argv: "list[str]") -> int:
     # ★ T198：Weapons.ArtPack 指向 combat.xlsx/ArtPacks.Id。
     # ★ T211：Weapons.Affixes 闭合到 progression.xlsx/Affixes.AffixId（只允许 ModifyStat）。
     affix_kinds = _collect_affix_kinds(affix_t)
-    weapon_ids = validate_weapons(report, w_t, projectile_ids, combat_vp_ids, affix_kinds)
+    # T208：Weapons.SkillLoadout 闭合到 characters.xlsx/SkillLoads.LoadoutId。
+    loadout_ids = {_s(c[0]) for _, c in sl_t.rows}
+    weapon_ids = validate_weapons(report, w_t, projectile_ids, combat_vp_ids,
+                                  affix_kinds, loadout_ids)
     # ★ T153：一张统一词条表（ModifyStat 被动折叠 + 行为动作）+ 可选奖励 Options。
     # ★ T204：Options.Type / Rarity 改为枚举族（OptionType / Rarity）；
     #   Options.GrantWeaponId 指向 combat.xlsx/Weapons.Id（武器唯一真源）。
@@ -3077,14 +3185,14 @@ def main(argv: "list[str]") -> int:
     # ★ 受击反馈两件套成组存在性（t5）：角色数值包在 characters.xlsx。
     validate_hurt_feedback_group(report, chsp_t, char_packs)
     loadouts: "dict[str, set[str]]" = {}
-    validate_skillloads(report, sl_t, loadouts, weapon_ids)
+    # T208：Skills 先行校验出 Id 集合，SkillLoads.SkillId 再闭合到它。
+    skill_ids = validate_skills(report, sk_t, _collect_affix_defs(affix_t), effect_ids)
+    validate_skillloads(report, sl_t, loadouts, skill_ids)
     validate_characters(report, ct_t, char_packs, loadouts)
 
     # ── 跨表 ──
-    # ★ 2026-11-12：combat.xlsx/Weapons.FireInterval == 引用它的 SkillLoads 行 CooldownSeconds
-    #   （两张表各自的表头都写了这句，此前一条都没查 —— 见 check_weapon_cooldown_matches_skillload 注释）
-    if w_t is not None and sl_t is not None:
-        check_weapon_cooldown_matches_skillload(report, w_t, sl_t)
+    # T208：SkillLoads.WeaponId 已删除（技能行为改由 Skills.Affixes 决定），
+    #   「武器 FireInterval == 左键技能冷却」这条跨表约束不再成立，check_weapon_cooldown_matches_skillload 停用。
     # ★ T192/T195：外观包唯一真源迁到 combat.xlsx/ArtPacks 后，补上跨工作簿外键闭合。
     check_variant_visuals(report, ct_t, combat_vp_ids)
     # ★ T195：Actors 其余外键（武器 / 镜头 / 出生装备 / 词条）也必须闭合。
@@ -3105,7 +3213,7 @@ def main(argv: "list[str]") -> int:
     dead_scan_tables: "list[Table]" = [
         t for t in (w_t, e_t, p_t, cvp_t,
                     affix_t, opt_t,
-                    ct_t, chsp_t, sl_t, chars_cam_t)
+                    ct_t, chsp_t, sk_t, sl_t, chars_cam_t)
         if t is not None
     ]
     check_dead_columns(report, dead_scan_tables)

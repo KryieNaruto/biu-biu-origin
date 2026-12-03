@@ -154,7 +154,7 @@
 | `Affixes` | 逗号分隔 `AffixId` | 穿戴即生效（「AK47 词条·信念」就是这里） |
 | `Note` | string | 人读说明 |
 
-**装备门控**：没有 `StartingEquipment` / 没有穿戴装备时，主攻击技能不产出子弹。装备是攻击的唯一入口；`SkillLoads.WeaponId` 与 `VariantAssembly.Weapon` 在 T145 删除。
+**装备门控**：没有 `StartingEquipment` / 没有穿戴装备时，主攻击技能不产出子弹。装备是攻击的唯一入口；`SkillLoads.WeaponId` 在 T208 随「技能 = 词条 + 视觉」删除，技能行只剩 `LoadoutId/Slot/SkillId/CooldownSeconds`，武器由实体 `WeaponState.ContractSlot` 提供。
 
 ### 3.5 示例数据（用户给定，T144 落地）
 
@@ -198,7 +198,7 @@ Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ Dam
 
 | 文件 | 表 | 职责 |
 |---|---|---|
-| `data/excel/characters.xlsx` | Actors / StatPacks / SkillLoads / CameraPacks | 人物与怪物（Actor）、主动技能、人物侧数值与表现 |
+| `data/excel/characters.xlsx` | Actors / StatPacks / **Skills** / SkillLoads / CameraPacks | 人物与怪物（Actor）、**技能（= 词条 + 视觉）**、技能包装配（Loadout）、人物侧数值与表现 |
 | `data/excel/combat.xlsx` | Weapons / Projectiles / Effects / StatPacks / ArtPacks（T148 后不再有 Objects / Tags / Recipe） | 武器、子弹、特效，外观包唯一来源 |
 | **`data/excel/progression.xlsx`** | **Affixes / Options** | 统一词条（被动 + 行为）与可选奖励（遗物/升级/装备三类，按 `Type` 区分） |
 | `data/excel/l10n.xlsx` | 本地化 | 名字真源 |
@@ -261,7 +261,7 @@ Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ Dam
 ## 9. 明确不做（本轮）
 
 - 行为词条的**动作扩展**（弹射 / 爆炸 / 中毒 / 击飞）与**持续时间类效果**。首批只实现 `SpawnProjectile` / `Heal` / `Knockback` / `ModifyStat`（T130；`SpawnActor` 已随 T197 删除）；新增成员必须同时补执行分支。
-- 行为词条挂在**角色或技能**宿主上：T196 删除 `AffixLinks` 之前只收 `Projectile` / `Weapon`，现在数据侧无该入口。
+- 行为词条挂在**角色或技能**宿主上：T196 删除 `AffixLinks` 之前只收 `Projectile` / `Weapon`；T208 起 `AffixOwnerKind` 增加 `Skill`，技能词条必须是 `Trigger=OnCast` 且动作属于 `Reload/WeaponAttack/Dash/SwapWeapon`（由 `Skills.Affixes` 引用）。
 - 遗物/升级的**抽取 UI、掉落、背包、存档**。本轮只到「数据 + 运行时折叠 + 探针/单测」。
 - **多装备槽**。先只有 `StartingEquipment` 一个武器槽。
 - 人物/怪物与 `VariantAssembly` 的合表。留到 T148 一并评估。

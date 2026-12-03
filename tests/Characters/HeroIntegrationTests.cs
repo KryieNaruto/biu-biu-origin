@@ -6,6 +6,7 @@ using Game.Actor;
 using Game.Combat;
 using Game.Core;
 using Game.Core.Actors;
+using Game.Core.Content;
 using Game.Core.Ecs;
 using Game.Core.Randomness;
 using Game.Core.Skills;
@@ -207,14 +208,17 @@ namespace BiuBiuOrigin.Tests.Characters
 				}
 
 				var set = new ContentSkillSet(new Game.Host.Composition.ContentSkillFactory(BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent()));
-				SkillLoadout? real = set.Build(row.LoadoutId, rows, out List<int> skipped);
+				SkillLoadout? real = set.Build(Content, row.LoadoutId, rows, out List<int> skipped);
 				Assert.IsNotNull(real, $"技能包 '{row.LoadoutId}' 必须能实例化出真技能");
 
-				// 左键槽必须是**真的** FireProjectileSkill —— 这是本组用例成立的前提。
+				// 左键槽必须是带 WeaponAttack 词条的 AffixSkill —— 这是本组用例成立的前提。
 				// 其余四槽（冲刺/切武器/独有/交互）在 v1 里还是 KindData 占位（未实现），
 				// 它们会以 NullSkill 占住槽位并进 skipped —— 这是预期行为，不是缺陷。
-				Assert.IsInstanceOfType<FireProjectileSkill>(real!.Get(SkillSlot.PrimaryAttack),
-					$"技能包 '{row.LoadoutId}' 的左键槽必须是真的 FireProjectileSkill");
+				var primarySkill = real!.Get(SkillSlot.PrimaryAttack) as AffixSkill;
+				Assert.IsNotNull(primarySkill,
+					$"技能包 '{row.LoadoutId}' 的左键槽必须是词条技能（T208）。");
+				Assert.IsTrue(primarySkill!.Affixes.Any(a => a.ActionKind == AffixAction.WeaponAttack),
+					$"技能包 '{row.LoadoutId}' 的左键技能必须挂 WeaponAttack 词条，否则按左键不会攻击。");
 
 				// 关键：技能槽位号均来自 Content.Loadouts 的注册顺序
 				// （ActorAssemblySystem 按那个仓库处理 loadoutId → slot）。
@@ -359,6 +363,26 @@ namespace BiuBiuOrigin.Tests.Characters
 				}
 				contractSlot = slot;
 				return true;
+			}
+
+			/// <summary>T208：技能行不再带武器 id，开火必须能按实体武器契约槽位查到武器。</summary>
+			public int ContractSlotOf(int definitionSlot)
+			{
+				ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
+				if (definition is null)
+				{
+					return WeaponState.NoContractSlot;
+				}
+				string? weaponId = _content.WeaponOfActor(definition.Id);
+				if (string.IsNullOrEmpty(weaponId))
+				{
+					return WeaponState.NoContractSlot;
+				}
+				var contracts = BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent();
+				return contracts.TryResolveByDefId(weaponId!, out Game.Core.Content.WeaponContract? contract)
+					&& contract is not null
+					? contracts.Index.WeaponSlotOf(contract.DefId)
+					: WeaponState.NoContractSlot;
 			}
 		}
 
@@ -580,23 +604,15 @@ namespace BiuBiuOrigin.Tests.Characters
 			ISkill primary = loadout.Get(SkillSlot.PrimaryAttack)
 				?? throw new AssertFailedException($"'{variantId}' 左键槽必须装技能");
 
-			// ② 数据侧（**真正的契约**）：左键槽那一行必须声明成"真开火"。
+			// ② 数据侧（**真正的契约**）：左键槽那一行必须真实存在，且指向一个非空技能 id。
 			//
-			// 为什么改查数据行而不是断言 `primary is FireProjectileSkill`：
-			// 架构整改后数据层**不再构造具体技能实例**（声明与构造分离，见 CharacterSkillSpec 的注释），
-			// 它只产出一行 `CharacterSkillSpec{Kind="fire_projectile"}`，由宿主的 ISkillFactory
-			// 在组合根实例化。所以"这是不是真开火"的权威表述在**数据行**上，
-			// 而不是测试里握着的那个 ISkill 实例的 CLR 类型。
-			// 若断言运行期类型，本用例会被"宿主还没接工厂"误报成数据错误，反而失去诊断价值。
+			// T208 起不再有 Kind / WeaponId：技能行为由 Skills 表挂的词条描述，
+			// 武器来自变体（variant.WeaponRowId）。词条动作的正确性由 Skills 加载用例覆盖。
 			int primarySkillId = primary.Id;
 			Assert.AreNotEqual(0, primarySkillId, $"'{variantId}' 左键槽必须有技能 id");
 
 			Assert.IsTrue(loop.Content.SkillRows.TryGetValue(primarySkillId, out CharacterSkillSpec primaryRow),
 				$"'{variantId}' 左键技能 id={primarySkillId} 必须在 SkillRows 里有数据行");
-
-			Assert.IsTrue(primaryRow.IsProjectile,
-				$"'{variantId}' 左键槽必须声明为 Kind={CharacterSkillSpec.KindFireProjectile}，" +
-				$"实际 Kind='{primaryRow.Kind}'（退化成占位技能 = 左键不出子弹）");
 
 			Assert.IsTrue(primaryRow.TryGetSlot(out SkillSlot declaredSlot) && declaredSlot == SkillSlot.PrimaryAttack,
 				$"'{variantId}' 该技能行的 Slot 必须就是 PrimaryAttack");
@@ -635,18 +651,17 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.AreEqual(PrimaryAttackSlotNumber, row.Slot,
 				$"'{variantId}' 该技能行的 Slot 必须就是 PrimaryAttack");
 
-			Assert.IsTrue(row.IsProjectile,
-				$"'{variantId}' 左键技能行必须声明 Kind='{CharacterSkillSpec.KindFireProjectile}'，实际 '{row.Kind}'");
+			Assert.IsTrue(row.SkillId > 0,
+				$"'{variantId}' 左键技能行必须指向一个真实技能 id（当前 {row.SkillId}）");
 
 			Assert.IsTrue(row.TryGetSlot(out SkillSlot slot) && slot == SkillSlot.PrimaryAttack,
 				$"'{variantId}' 该行的 Slot 必须能翻成 SkillSlot.PrimaryAttack");
 
-			// 左键技能行只声明「哪把枪」（WeaponId）；子弹外观唯一来源 = WeaponContract.Projectile。
-			Assert.IsFalse(string.IsNullOrEmpty(row.WeaponId),
-				$"'{variantId}' 射击技能的 WeaponId 不能为空（靠它查武器数值）");
+			// T208：武器不再由技能行声明，唯一来源是变体（variant.WeaponRowId）；
+			// 子弹外观唯一来源仍是武器契约的 Projectile。
 			var contracts = BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent();
-			Assert.IsTrue(contracts.TryResolveByDefId(row.WeaponId, out Game.Core.Content.WeaponContract? contract),
-				$"'{variantId}' 的 WeaponId='{row.WeaponId}' 必须指向 combat 表里存在的武器");
+			Assert.IsTrue(contracts.TryResolveByDefId(variant.WeaponRowId, out Game.Core.Content.WeaponContract? contract),
+				$"'{variantId}' 的变体武器 '{variant.WeaponRowId}' 必须指向 combat 表里存在的武器");
 
 			Assert.IsGreaterThan(0f, row.CooldownSeconds,
 				$"'{variantId}' 射击技能行冷却必须 > 0（0 = 可以无限连发）");
@@ -924,7 +939,7 @@ namespace BiuBiuOrigin.Tests.Characters
 					heroRows.Add(row.Value);
 				}
 			}
-			set.Build(heroKitId, heroRows, out _);
+			set.Build(content, heroKitId, heroRows, out _);
 			set.PublishTo(registry);
 
 			// ① 内容集里的每一项在原槽位上仍然查得到（槽位号没有因为"只注册自己"而整体前移）。
@@ -954,8 +969,11 @@ namespace BiuBiuOrigin.Tests.Characters
 
 			// ③ 该槽位上已是真实现（不是 DataSkill 占位）。
 			SkillLoadout heroLoadout = registry.Get(heroSlot)!;
-			Assert.IsInstanceOfType<FireProjectileSkill>(heroLoadout.Get(SkillSlot.PrimaryAttack),
-				$"英雄技能包槽位 {heroSlot} 的左键必须是 FireProjectileSkill");
+			var heroPrimary = heroLoadout.Get(SkillSlot.PrimaryAttack) as AffixSkill;
+			Assert.IsNotNull(heroPrimary,
+				$"英雄技能包槽位 {heroSlot} 的左键必须是词条技能（T208）。");
+			Assert.IsTrue(heroPrimary!.Affixes.Any(a => a.ActionKind == AffixAction.WeaponAttack),
+				$"英雄技能包槽位 {heroSlot} 的左键技能必须挂 WeaponAttack 词条");
 		}
 	}
 }
