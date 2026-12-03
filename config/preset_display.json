@@ -47,7 +47,19 @@
     "WeaponProjectileCount": "武器弹数",
     "WeaponProjectileSpeed": "武器弹速",
     "WeaponRange": "武器射程",
-    "WeaponSpread": "武器散布"
+    "WeaponSpread": "武器散布",
+    "ArmorFlat": "护甲值",
+    "DamageBonusMul": "伤害加成",
+    "DamageMul": "伤害倍率",
+    "DexterityMul": "敏捷倍率",
+    "LuckMul": "幸运倍率",
+    "MoveSpeedMul": "移速倍率",
+    "ProjectileBounce": "子弹弹跳",
+    "ProjectileGravity": "子弹重力",
+    "ProjectileHomingSpeed": "子弹追踪速度",
+    "StrengthMul": "力量倍率",
+    "WeaponCritMultiplier": "武器暴击倍率",
+    "WeaponRecoil": "武器后坐力"
   },
   "layers": {
     "Base": "基础",
@@ -147,6 +159,17 @@
       "dash": "冲刺",
       "weapon_swap": "切武器"
     },
+    "TagCategory": {
+      "Kind": "种类",
+      "Stat": "属性",
+      "Element": "元素",
+      "Ability": "能力",
+      "Trigger": "触发"
+    },
+    "TagTier": {
+      "Logic": "逻辑",
+      "Identity": "标识"
+    },
     "TagFamily": {
       "Kind": "种类",
       "WeaponKind": "武器类",
@@ -163,7 +186,8 @@
       "Faction": "阵营",
       "Theme": "主题",
       "Aura": "光环",
-      "Craft": "制作"
+      "Craft": "制作",
+      "OptionType": "可选类型"
     },
     "TagGroup": {
       "None": "无",
@@ -177,21 +201,20 @@
       "Rarity": "稀有度",
       "Race": "种族",
       "Role": "定位",
-      "Effect": "效果"
+      "Effect": "效果",
+      "OptionType": "可选类型"
     },
     "AffixTrigger": {
       "OnHit": "命中",
-      "OnExpire": "消失"
+      "OnExpire": "消失",
+      "Passive": "被动"
     },
     "AffixAction": {
       "SpawnActor": "生成怪物",
       "SpawnProjectile": "生成子弹",
       "Heal": "回血",
-      "Knockback": "击退"
-    },
-    "AffixOwnerKind": {
-      "Projectile": "子弹",
-      "Weapon": "武器"
+      "Knockback": "击退",
+      "ModifyStat": "修改属性"
     }
   }
 }

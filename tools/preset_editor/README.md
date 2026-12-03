@@ -5,7 +5,10 @@
 真源仍是这些 xlsx：编辑器只负责「读表 → 改单元格 → 校验 → 重新生成」，不引入第二份数据。
 `progression.xlsx` 由 T144 生成；**文件缺失时对应页签显示「表未生成（等待 T144）」**，其余页签照常可用。
 
-当前为 **T111 底座**：模型、原子保存、七页签分组、健康检查与占位页。完整编辑界面在 T112。
+当前覆盖 T111–T117 的全部编辑能力，并已对齐 T193–T198 化简后的内容模型：
+`characters.xlsx` 只剩 Actors / StatPacks / SkillLoads / CameraPacks / InputPacks，
+`combat.xlsx` 只剩 Tags / Weapons / Effects / Projectiles / ArtPacks，
+`progression.xlsx` 只剩 Affixes / Options。
 
 ## 依赖
 
@@ -78,7 +81,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 python3 tools/preset_editor/server.py --selftest
 ```
 
-检查：三个工作簿共 16 张 Sheet、七类页签全覆盖；在 `progression/Options` 做一次合法编辑
+检查：三个工作簿共 15 张 Sheet、七类页签全覆盖；在 `progression/Options` 做一次合法编辑
 （升级行的 `Weight` 递增）并断言校验器输出 `OK:`；再做一次非法编辑（`Type` 指向不存在的
 `tag.option_selftest_missing`）并断言文件被逐字节还原。随后检查 `progression.xlsx`：存在则断言
 两表（Affixes / Options）都有列与数据行，且 Options 的 `tag.option_relic/levelup/equipment`
@@ -89,13 +92,14 @@ python3 tools/preset_editor/server.py --selftest
 Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒且文件字节不变。
 自检结束后磁盘内容与开始时一致（含 `data/generated/`、场景 JSON 与地块 JSON）。
 随后跑显示层自检（见下节）：断言 `player_base` 的中文名含「数值包」、details ≥ 5 条、
-`Hp → 生命`、`ActorKind.Player → 玩家`，并打印 `display=ok`。
+`Hp → 生命`、`ActorKind.Player → 玩家`，并断言校验器 `ENUMS` 的每个成员都有中文 label、
+`preset_display.json` 里没有已失效的枚举族，最后打印 `display=ok`。
 
 ## 显示层（id → 中文 + 悬浮数值）
 
 `config/preset_display.json` 是 **id → 中文的唯一映射表**，编辑器下拉候选与悬浮窗优先读它：
 
-- `stats`：46 个 `StatId` 的中文名（`Hp → 生命`、`WeaponFireRate → 武器射速`…；T194 删去子弹弹跳/重力/追踪速度三项）；
+- `stats`：58 个 `StatId` 的中文名（`Hp → 生命`、`WeaponFireRate → 武器射速`…；T202 补齐 `DamageMul`、`ArmorFlat` 等 12 项）；
 - `layers` / `slots` / `skillKinds`：数值包层、技能槽位、技能实现种类；
 - `enums`：各枚举族的成员中文（`ActorKind`、`WeaponTrigger`、`ProjectileMotion`…）；
 - 可选的 `names`：对任意 id 的直接中文覆盖。
@@ -112,6 +116,10 @@ Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒�
 
 **命中特效列（T198）**：`ArtPacks.HitVisual/DeathVisual` 指向 `combat.xlsx/Effects.Id`（空 = 无），
 编辑器外观包详情展示这两列；`Weapons` 已删除 `EffectRef/ImpactEffect`，命中特效的唯一来源是外观包。
+
+**T202 字段同步**：补 `OptionType`（TagFamily/TagGroup）、`ModifyStat`（AffixAction）、
+`Passive`（AffixTrigger）四个枚举中文；删除失效的 `AffixOwnerKind`；移除武器/子弹页恒空的
+「词条」分区（`AffixLinks` 已删）。显示层自检现在会把「校验器有、显示配置没有」判为失败。
 
 ## 保存语义（原子）
 
