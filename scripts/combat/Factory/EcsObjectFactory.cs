@@ -90,7 +90,7 @@ public sealed class EcsObjectFactory : IObjectFactory
 	private bool SpawnProjectileOf(in CastRequest request, WeaponContract weapon, out Entity produced)
 	{
 		int projectileSlot = _index.ProjectileSlotOf(weapon.Projectile);
-		TeamId team = weapon.TeamLayer != TeamId.Neutral ? weapon.TeamLayer : request.Team;
+		TeamId team = request.Team;
 		return _spawner.TrySpawnProjectile(
 			projectileSlot,
 			in request.Origin,

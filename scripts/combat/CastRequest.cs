@@ -43,7 +43,7 @@ public readonly struct CastRequest
 	/// <summary>瞄准方向（已归一化；由调用方保证，系统不再归一化以省一次开方）。</summary>
 	public readonly NVector3 AimDirection;
 
-	/// <summary>瞄准点（世界坐标；<see cref="WeaponAimKind.AimPoint"/> 类武器靠它定方向）。</summary>
+	/// <summary>瞄准点（世界坐标；瞄准点类武器靠它定方向）。</summary>
 	public readonly NVector3 AimPoint;
 
 	/// <summary>发射它的武器实体（可为 <see cref="Entity.None"/>）；用于「子弹继承武器属性」的链式求值。</summary>

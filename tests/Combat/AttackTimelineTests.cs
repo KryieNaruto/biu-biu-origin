@@ -73,7 +73,6 @@ public sealed class AttackTimelineTests
 			defId: "weapon_under_test",
 			trigger: trigger,
 			delivery: WeaponDelivery.Projectile,
-			aim: WeaponAimKind.AimPoint,
 			projectile: ContentRef.To("proj_under_test"),
 			fireDelay: fireDelay,
 			chargeTime: chargeTime,

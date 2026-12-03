@@ -39,9 +39,9 @@ public enum ProjectileMotionKind : byte
 }
 
 /// <summary>
-/// <b>投射物契约</b>：子弹的运动 + 速度/半径/寿命/伤害/穿透（T194）。
+/// <b>投射物契约</b>：子弹的运动方式 + 寿命（T203）。
 /// <para>
-/// 命中行为只有一条固定规则：**打中即判定，按 <see cref="Pierce"/> 继续或结束**（T190）。
+/// 命中行为只有一条固定规则：**打中即判定，按武器的穿透数继续或结束**（T190）。
 /// 没有命中策略 / 消亡行为的分支。
 /// </para>
 /// <para>
@@ -61,30 +61,20 @@ public sealed class ProjectileContract
 		int id,
 		string defId,
 		ProjectileMotionKind motion = ProjectileMotionKind.Straight,
-		float speed = 0f,
-		float radius = 0f,
 		float lifetime = 0f,
-		float damage = 0f,
-		float pierce = 0f,
 		int affixSlot0 = ContentIndex.NoneSlot,
 		int affixSlot1 = ContentIndex.NoneSlot,
 		int affixSlot2 = ContentIndex.NoneSlot,
 		int affixSlot3 = ContentIndex.NoneSlot,
 		int affixCount = 0,
-		string artPack = "",
-		string displayKey = "")
+		string artPack = "")
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
 		Motion = motion;
 		ArtPack = artPack ?? string.Empty;
-		DisplayKey = displayKey ?? string.Empty;
 
-		Speed = speed;
-		Radius = radius;
 		Lifetime = lifetime;
-		Damage = damage;
-		Pierce = pierce;
 
 		AffixSlot0 = affixSlot0;
 		AffixSlot1 = affixSlot1;
@@ -102,26 +92,11 @@ public sealed class ProjectileContract
 	/// <summary>指向 ArtPacks.Id（T197 起子弹外观唯一来源）。</summary>
 	public string ArtPack { get; }
 
-	/// <summary>本地化展示键（空 = 用 DefId 兜底）。</summary>
-	public string DisplayKey { get; }
-
-	/// <summary>运动学。</summary>
+	/// <summary>运动方式（唯一来源：combat.xlsx/Projectiles.Motion）。</summary>
 	public ProjectileMotionKind Motion { get; }
 
-	/// <summary>初速（米/秒）；未给出时可用武器 Speed。</summary>
-	public float Speed { get; }
-
-	/// <summary>碰撞半径（命中判定厚度）。</summary>
-	public float Radius { get; }
-
-	/// <summary>存活时长（秒）。</summary>
+	/// <summary>存活时长（秒，子弹寿命唯一来源：combat.xlsx/Projectiles.Lifetime）。</summary>
 	public float Lifetime { get; }
-
-	/// <summary>伤害。</summary>
-	public float Damage { get; }
-
-	/// <summary>穿透次数。</summary>
-	public float Pierce { get; }
 
 	/// <summary>本投射物挂的词条数量（0..4）。</summary>
 	public int AffixCount { get; }

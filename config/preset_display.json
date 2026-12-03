@@ -100,33 +100,14 @@
     "WeaponTrigger": {
       "Auto": "自动",
       "Semi": "半自动",
-      "Burst": "点射",
       "Charge": "蓄力",
       "Hold": "按住",
       "Triggered": "触发",
       "Manual": "手动"
     },
     "WeaponDelivery": {
-      "Instant": "即时",
       "Projectile": "子弹",
-      "Beam": "射线",
-      "Melee": "近战",
-      "Aura": "光环",
-      "SpawnActor": "生成角色",
-      "Throw": "投掷"
-    },
-    "WeaponAimKind": {
-      "Forward": "朝前",
-      "AimPoint": "瞄准点",
-      "AimLock": "锁定",
-      "Orbit": "环绕",
-      "RandomSpread": "随机散布",
-      "Grid": "网格",
-      "TargetSeek": "追踪目标",
-      "Ground": "地面",
-      "ScreenEdge": "屏幕边缘",
-      "AroundSelf": "自身周围",
-      "Cursor": "光标"
+      "Melee": "近战"
     },
     "ProjectileMotion": {
       "Straight": "直线",

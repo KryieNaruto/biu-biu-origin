@@ -125,19 +125,7 @@ public sealed class WeaponFireRulesTests
 			Eval(WeaponTrigger.Charge, pressed: false, held: true, cooldown: 0.05f, chargeElapsed: ChargeTime, isCharging: true));
 	}
 
-	// ── 串射 / 持续 / 事件驱动 ──
-
-	[TestMethod]
-	public void Burst_Pressed_Fires()
-	{
-		Assert.AreEqual(WeaponFireDecision.Fire, Eval(WeaponTrigger.Burst, pressed: true, held: false));
-	}
-
-	[TestMethod]
-	public void Burst_HeldWithoutPress_IsIdle()
-	{
-		Assert.AreEqual(WeaponFireDecision.Idle, Eval(WeaponTrigger.Burst, pressed: false, held: true));
-	}
+	// ── 持续 / 事件驱动 ──
 
 	[TestMethod]
 	public void Hold_Held_Fires()
@@ -163,7 +151,6 @@ public sealed class WeaponFireRulesTests
 	[DataTestMethod]
 	[DataRow(WeaponTrigger.Auto)]
 	[DataRow(WeaponTrigger.Semi)]
-	[DataRow(WeaponTrigger.Burst)]
 	[DataRow(WeaponTrigger.Charge)]
 	[DataRow(WeaponTrigger.Hold)]
 	public void EmptyAmmo_BlocksEveryInputDrivenTrigger(WeaponTrigger trigger)

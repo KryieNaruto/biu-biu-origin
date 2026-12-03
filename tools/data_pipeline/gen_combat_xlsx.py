@@ -16,12 +16,12 @@ Sheets（Sheet 名 = 表名，见 docs/architecture/ARCHITECTURE.md §4.3）:
   _Meta       SchemaVersion / Owner / Source / Updated
 
 ★ T197：`Objects` 表已删除。它曾经是「人物/怪物/武器/子弹同源」的原型表，但能力位推导与
-  四引用拼装链路已下线；现在武器/子弹/特效各自是 typed 表，靠 `DisplayKey` + `ArtPack` 表达显示名与外观，
+  四引用拼装链路已下线；现在武器/子弹/特效各自是 typed 表，靠 `ArtPack` 表达外观，
   不再经由一个通用 Objects.Id 中转。
 
 设计要点（给后面接手的程序看）:
   · Weapons.ProjectileRef 指向 **Projectiles.Id**（发射的子弹契约，不是武器自己的 Id）。
-  · Weapons/Projectiles/Effects 都有 `DisplayKey`（本地化 key，不写中文）与 `ArtPack`（外观包，指向 ArtPacks.Id）。
+  · Weapons/Projectiles/Effects 都有 `ArtPack`（外观包，指向 ArtPacks.Id）。
   · Weapons/Projectiles 的数值列已扁平化为 float（T152）；规则值语法与其求值环境已在 T153 删除。
   · VisualPacks.AnimClips 是「**规范动画状态 → 模型里的动画片段名**」的映射，写 `state=clip`、
     逗号分隔，合法状态键只有 idle/walk/run/attack/hurt/dead。空 = 按状态同名匹配。
@@ -87,11 +87,8 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     ],
     "Weapons": [
         ("Id", "string", "武器id", "小写下划线，本表唯一"),
-        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
-        ("Trigger", "enum:WeaponTrigger", "触发方式", "Auto/Semi/Burst/Charge/Hold/Triggered/Manual"),
-        ("Delivery", "enum:WeaponDelivery", "投送方式", "Instant/Projectile/Beam/Melee/Aura/SpawnActor/Throw"),
-        ("Aim", "enum:WeaponAimKind", "瞄准方式",
-         "Forward/AimPoint/AimLock/Orbit/RandomSpread/Grid/TargetSeek/Ground/ScreenEdge/AroundSelf/Cursor"),
+        ("Trigger", "enum:WeaponTrigger", "触发方式", "Auto/Semi/Charge/Hold/Triggered/Manual"),
+        ("Delivery", "enum:WeaponDelivery", "投送方式", "Projectile/Melee"),
         ("FireInterval", "float", "射击间隔", "秒"),
         ("BaseDamage", "float", "基础伤害", "数字"),
         ("ProjectileSpeed", "float", "弹速", "米/秒"),
@@ -108,15 +105,10 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("ProjectileRef", "string", "发射的子弹", "指向 combat.xlsx/Projectiles.Id；Delivery=Projectile 时必填"),
         ("ArtPack", "string", "外观包", "指向 ArtPacks.Id；武器模型/缩放的唯一来源，必填"),
         ("DamageType", "enum:DamageType", "伤害类型", "None/Kinetic/Energy/Fire"),
-        ("TeamLayer", "enum:TeamId", "阵营层", "Neutral/Player/Enemy"),
-        ("InheritWeaponStats", "bool", "继承武器数值", "TRUE = 发射出去的子弹吃武器的 wstat:*"),
-        ("ChainDepthLimit", "int", "链深上限", ">=1"),
-        ("ChainShrink", "float", "链深衰减", "0..1，每深一层乘一次"),
         ("Note", "string", "备注", "人读说明"),
     ],
     "Effects": [
         ("Id", "string", "特效id", "小写字母开头；本表唯一，被 ArtPacks.HitVisual / DeathVisual 引用"),
-        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
         ("ArtPack", "string", "外观包", "指向 ArtPacks.Id；纯表现的特效可指向 vp_none"),
         ("Lifetime", "float", "存活时长", "秒；必须 > 0（表现层到点回收）"),
         ("HitStopMs", "float", "顿帧时长", "毫秒；0 = 不顿帧，必须 >= 0"),
@@ -125,14 +117,9 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     ],
     "Projectiles": [
         ("Id", "string", "子弹id", "小写下划线，本表唯一"),
-        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
         ("ArtPack", "string", "外观包", "指向 ArtPacks.Id；子弹模型/缩放的唯一来源，必填"),
         ("Motion", "enum:ProjectileMotion", "运动方式", "Straight/Wave/Boomerang/Orbit/Spiral/Anchor"),
-        ("Speed", "float", "速度", "米/秒"),
-        ("Radius", "float", "半径", "米"),
         ("Lifetime", "float", "存活时长", "秒"),
-        ("Damage", "float", "伤害", "数字"),
-        ("Pierce", "float", "穿透", "数字"),
         ("Note", "string", "备注", "人读说明"),
     ],
 }
@@ -273,30 +260,24 @@ ART_PACKS: list[list] = [
      "训练假人（白模，不染色）"],
 ]
 
-# 每行：Id, DisplayKey, Trigger, Delivery, Aim, FireInterval, BaseDamage, ProjectileSpeed, Range,
+# 每行：Id, Trigger, Delivery, FireInterval, BaseDamage, ProjectileSpeed, Range,
 #       SpreadDeg, PelletsPerShot, Pierce, Knockback, HitRadius, ChargeTime, WindupTime,
-#       ActiveTime, RecoveryTime, ProjectileRef, ArtPack, DamageType, TeamLayer,
-#       InheritWeaponStats, ChainDepthLimit, ChainShrink, Note
+#       ActiveTime, RecoveryTime, ProjectileRef, ArtPack, DamageType, Note
 WEAPONS: list[list] = [
-    ["rifle_202", "item.rifle_202", "Auto", "Projectile", "RandomSpread",
-     "0.14", "12",
-     "28", "24",
-     "2", "1", "0", "1", "0.05", "0", "0.03", "0", "0.05",
-     "proj_bullet_102", "vp_weapon_rifle", "Kinetic", "Player", "TRUE", 2, 0.85,
-     "突击步枪：常见长枪"],
+    ["rifle_202", "Auto", "Projectile", "0.14", "12", "28", "24", "2", "1", "0", "1", "0.05", "0", "0.03", "0", "0.05", "proj_bullet_102", "vp_weapon_rifle", "Kinetic", "突击步枪：常见长枪"],
 ]
 
-# 每行：Id, DisplayKey, ArtPack, Lifetime, HitStopMs, ShakeIntensity, Note
+# 每行：Id, ArtPack, Lifetime, HitStopMs, ShakeIntensity, Note
 # ★ 命中特效 = 「打中了」的三个表现参数（存活 / 顿帧 / 震屏），被 ArtPacks.HitVisual / DeathVisual 按行引用。
 #   轻击与重击**共用同一个特效**（fx_impact_light），差异只在这三个数 ——
 #   同一种手感换一组数即可复用，不必为每把武器各写一份。
 EFFECTS: list[list] = [
-    ["fx_impact_light", "fx.hit_spark", "vp_none", 0.25, 25, 0.15, "普通命中火花（手枪/步枪/弓）"],
+    ["fx_impact_light", "vp_none", 0.25, 25, 0.15, "普通命中火花（手枪/步枪/弓）"],
 ]
 
-# 每行：Id, DisplayKey, ArtPack, Motion, Speed, Radius, Lifetime, Damage, Pierce, Note
+# 每行：Id, ArtPack, Motion, Lifetime, Note
 PROJECTILES: list[list] = [
-    ["proj_bullet_102", "proj.bullet_102", "vp_proj_bullet_small", "Straight", "22", "0.05", "1.2", "4", "2", "冲锋枪弹：穿透 2"],
+    ["proj_bullet_102", "vp_proj_bullet_small", "Straight", "1.2", "冲锋枪弹：命中即消耗"],
 ]
 
 

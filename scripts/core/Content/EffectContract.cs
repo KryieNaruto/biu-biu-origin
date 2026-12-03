@@ -22,15 +22,13 @@ public sealed class EffectContract
 	/// <param name="hitStopMs">命中顿帧时长（毫秒；0 = 不顿帧）。</param>
 	/// <param name="shakeIntensity">震屏强度（表现层幅度，0 = 不震）。</param>
 	/// <param name="artPack">指向 ArtPacks.Id（空 = 无模型）。</param>
-	/// <param name="displayKey">本地化展示键（空 = 用 DefId 兜底）。</param>
 	public EffectContract(
 		int id,
 		string defId,
 		float lifetimeSeconds,
 		float hitStopMs,
 		float shakeIntensity,
-		string artPack = "",
-		string displayKey = "")
+		string artPack = "")
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
@@ -38,7 +36,6 @@ public sealed class EffectContract
 		HitStopMs = hitStopMs;
 		ShakeIntensity = shakeIntensity;
 		ArtPack = artPack ?? string.Empty;
-		DisplayKey = displayKey ?? string.Empty;
 	}
 
 	/// <summary>内容索引里的槽位号（= 表内行序；热路径只存这个 int）。</summary>
@@ -49,9 +46,6 @@ public sealed class EffectContract
 
 	/// <summary>指向 ArtPacks.Id（T197 起特效外观唯一来源；空 = 无模型）。</summary>
 	public string ArtPack { get; }
-
-	/// <summary>本地化展示键（空 = 用 DefId 兜底）。</summary>
-	public string DisplayKey { get; }
 
 	/// <summary>特效存活时长（秒）。来自 <c>Effects.Lifetime</c>。</summary>
 	public float LifetimeSeconds { get; }

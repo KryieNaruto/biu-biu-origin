@@ -155,10 +155,8 @@ ENUMS: "dict[str, list[str]]" = {
                  "Trigger", "Rarity", "Race", "Role", "Effect",
                  # T196：可选奖励类型（progression.xlsx/Options.Type 引用本组 tag）
                  "OptionType"],
-    "WeaponTrigger": ["Auto", "Semi", "Burst", "Charge", "Hold", "Triggered", "Manual"],
-    "WeaponDelivery": ["Instant", "Projectile", "Beam", "Melee", "Aura", "SpawnActor", "Throw"],
-    "WeaponAimKind": ["Forward", "AimPoint", "AimLock", "Orbit", "RandomSpread", "Grid",
-                      "TargetSeek", "Ground", "ScreenEdge", "AroundSelf", "Cursor"],
+    "WeaponTrigger": ["Auto", "Semi", "Charge", "Hold", "Triggered", "Manual"],
+    "WeaponDelivery": ["Projectile", "Melee"],
     "ProjectileMotion": ["Straight", "Wave", "Boomerang", "Orbit", "Spiral", "Anchor"],
     "DamageType": ["None", "Kinetic", "Energy", "Fire"],
     "TeamId": ["Neutral", "Player", "Enemy"],
@@ -214,7 +212,6 @@ ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
     "TagGroup":          {"Tags"},
     "WeaponTrigger":     {"Weapons"},
     "WeaponDelivery":    {"Weapons"},
-    "WeaponAimKind":     {"Weapons"},
     "DamageType":        {"Weapons"},
     "TeamId":            {"Weapons", "Actors"},
     "ProjectileMotion":  {"Projectiles"},
@@ -354,9 +351,6 @@ RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
     "WindupTime": (0.0, 10.0, True, True, " 秒"),
     "ActiveTime": (0.0, 10.0, True, True, " 秒"),
     "RecoveryTime": (0.0, 10.0, True, True, " 秒"),
-    "Speed": (0.0, 1000.0, True, True, " 米/秒"),
-    "Radius": (0.0, 50.0, True, True, " 米"),
-    "Damage": (-1000.0, 100000.0, True, True, " 点"),
 }
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_.]{1,47}$")       # 表内业务 Id（Objects/Weapons/… 允许带点）
@@ -1127,9 +1121,9 @@ def validate_effects(report: Report, t: Table,
                      art_pack_ids: "set[str] | None" = None) -> "set[str]":
     """Effects（T48 命中特效表）逐行校验，返回本表 Id 集合供 ArtPacks.HitVisual / DeathVisual 外键用。
 
-    T197：删除 ObjectId（Objects 表已下线）；新增 DisplayKey（必填）与 ArtPack（必填，→ ArtPacks.Id）。
+    T197：删除 ObjectId（Objects 表已下线）；新增 ArtPack（必填，→ ArtPacks.Id）。
     规则：
-      · Id 必填、本表唯一；DisplayKey 必填；
+      · Id 必填、本表唯一；
       · ArtPack 必填、外键闭合到 `combat.xlsx/ArtPacks.Id`（纯表现特效可指向 vp_none）；
       · Lifetime > 0（0 秒特效永远看不见）；
       · HitStopMs >= 0（0 = 不顿帧，合法）；
@@ -1145,7 +1139,6 @@ def validate_effects(report: Report, t: Table,
         else:
             seen[key] = row
 
-        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"), required=True)
         as_ref(report, t, row, "ArtPack", key, t.cell(cells, "ArtPack"), art_pack_ids,
                "combat.xlsx/ArtPacks.Id", required=True)
 
@@ -1213,7 +1206,6 @@ def validate_weapons(report: Report, t: Table, projectile_ids: "set[str] | None"
             seen[key] = row
         ids.add(key)
 
-        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"), required=True)
         as_enum(report, t, row, "Trigger", key, t.cell(cells, "Trigger"), "WeaponTrigger")
         delivery = as_enum(report, t, row, "Delivery", key, t.cell(cells, "Delivery"), "WeaponDelivery")
         weapon_floats = {}
@@ -1223,7 +1215,6 @@ def validate_weapons(report: Report, t: Table, projectile_ids: "set[str] | None"
             value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
             check_float_range(report, t, row, f, key, value)
             weapon_floats[f] = value
-        as_enum(report, t, row, "Aim", key, t.cell(cells, "Aim"), "WeaponAimKind")
 
         # ★ attack-timeline：近战必须有判定窗口（前摇结束后要有判定窗口产出命中）。
         active_value = weapon_floats.get("ActiveTime")
@@ -1243,24 +1234,6 @@ def validate_weapons(report: Report, t: Table, projectile_ids: "set[str] | None"
                "combat.xlsx/ArtPacks.Id", required=True)
 
         as_enum(report, t, row, "DamageType", key, t.cell(cells, "DamageType"), "DamageType")
-        as_enum(report, t, row, "TeamLayer", key, t.cell(cells, "TeamLayer"), "TeamId")
-        as_bool(report, t, row, "InheritWeaponStats", key, t.cell(cells, "InheritWeaponStats"))
-
-        cdl = as_int(report, t, row, "ChainDepthLimit", key, t.cell(cells, "ChainDepthLimit"),
-                     required=True)
-        if cdl is not None:
-            if cdl < 1:
-                report.cell(t.file, t.name, row, t.col("ChainDepthLimit"), key, "ChainDepthLimit",
-                            f"必须 >= 1（实际 {cdl}）")
-            else:
-                report.ok()
-        shrink = as_float(report, t, row, "ChainShrink", key, t.cell(cells, "ChainShrink"))
-        if shrink is not None:
-            if not (0.0 <= shrink <= 1.0):
-                report.cell(t.file, t.name, row, t.col("ChainShrink"), key, "ChainShrink",
-                            f"必须在 0..1（每深一层乘一次，实际 {shrink}）")
-            else:
-                report.ok()
 
         as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
     return ids
@@ -1280,15 +1253,14 @@ def validate_projectiles(report: Report, t: Table,
             seen[key] = row
         ids.add(key)
 
-        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"), required=True)
         as_ref(report, t, row, "ArtPack", key, t.cell(cells, "ArtPack"), art_pack_ids,
                "combat.xlsx/ArtPacks.Id", required=True)
 
         as_enum(report, t, row, "Motion", key, t.cell(cells, "Motion"), "ProjectileMotion")
 
-        for f in ("Speed", "Radius", "Lifetime", "Damage", "Pierce"):
-            value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
-            check_float_range(report, t, row, f, key, value)
+        lifetime = as_float(report, t, row, "Lifetime", key, t.cell(cells, "Lifetime"),
+                            required=True)
+        check_float_range(report, t, row, "Lifetime", key, lifetime)
 
         as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
     return ids
@@ -2248,7 +2220,7 @@ _KEY_ARG_FUNCS = (
     "Rule(", "Required(", "OptionalCell(", "Optional(",
     "ParseIntCell(", "ParseFloatCell(", "ParseBoolCell(", "ParseEnumCell(",
     "ParseEnumOrCell(",
-    # `*CellOr` 是带缺省值的同名家族（`ParseIntCellOr(row, "ChainDepthLimit", 0)`），
+    # `*CellOr` 是带缺省值的同名家族（`ParseIntCellOr(row, "TagIndex", 0)`），
     # 名字里含 `ParseIntCell` 但接的是 `Or(` 而不是 `( `，子串匹配对不上 —— 必须显式列出。
     "ParseIntCellOr(", "ParseFloatCellOr(", "ParseBoolCellOr(", "ParseEnumOrCellOr(",
     "Cell(", "ReadSheet(", "GetColumn(", "ColumnOf(", "IndexOf(",
@@ -3273,20 +3245,6 @@ def collect_l10n_refs(combat: Path, chars: Path) -> "dict[str, str]":
     def hdr_of(ws) -> "dict[str, int]":
         return {_s(ws.cell(row=1, column=c).value): c
                 for c in range(1, ws.max_column + 1) if ws.cell(row=1, column=c).value}
-
-    # T197：Objects 表已删除，显示名分散到 Weapons / Projectiles / Effects 三张 typed 表。
-    for sheet_name in ("Weapons", "Projectiles", "Effects"):
-        if sheet_name not in wb.sheetnames:
-            continue
-        ws = wb[sheet_name]
-        hdr = hdr_of(ws)
-        if "DisplayKey" not in hdr:
-            continue
-        for r in range(6, ws.max_row + 1):
-            dk = _s(ws.cell(row=r, column=hdr["DisplayKey"]).value)
-            if dk:
-                refs.setdefault(
-                    dk, f"{sheet_name}.{_s(ws.cell(row=r, column=hdr.get('Id', 1)).value)}")
 
     if "Tags" in wb.sheetnames:
         ws = wb["Tags"]

@@ -45,10 +45,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				id: 0,
 				defId: "bullet_pistol",
 				motion: ProjectileMotionKind.Straight,
-				speed: 20f,
-				lifetime: 1f,
-				damage: 5f,
-				radius: 0.1f);
+				lifetime: 1f);
 			index.RegisterProjectile(pistolBullet);
 
 			var pistolWeapon = new WeaponContract(
@@ -56,7 +53,6 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				defId: "weapon_pistol",
 				trigger: WeaponTrigger.Auto,
 				delivery: WeaponDelivery.Projectile,
-				aim: WeaponAimKind.AimPoint,
 				projectile: ContentRef.To("bullet_pistol"),
 				fireDelay: 0.2f);
 			index.RegisterWeapon(pistolWeapon);
@@ -162,7 +158,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				new ProjectileMotion
 				{
 					Mode = contract.Motion,
-					BaseSpeed = contract.Speed > 0f ? 1f : 0f,
+					BaseSpeed = 1f,
 					LaunchDirection = NVector3.UnitX,
 				},
 				new Velocity { Linear = velocity, Angular = NVector3.Zero },

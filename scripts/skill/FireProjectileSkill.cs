@@ -156,6 +156,9 @@ public sealed class FireProjectileSkill : ISkill
 		// 注意不能用技能行的 ProjectileId 字符串（那是表现层旧 id），契约的唯一真源是 WeaponContract.Projectile。
 		int projectileContractSlot = _content!.Index.ProjectileSlotOf(contract.Projectile);
 
+		// 子弹契约只承载「寿命 / 运动方式 / 外观包」；战斗数值仍来自武器契约。
+		ProjectileContract? bulletContract = _content!.Index.GetProjectile(projectileContractSlot);
+
 		// ★ T64（Q 切武器）：近战判定改看**契约的 Delivery**，不再看技能行的 ProjectileId 是否为空。
 		//   切到大锤这类近战武器时，技能行仍是同一份数据，靠字符串猜"是不是近战"会猜错。
 		if (contract.Delivery == WeaponDelivery.Melee)
@@ -227,10 +230,15 @@ public sealed class FireProjectileSkill : ISkill
 		float baseDamage = damage;
 		float spread = muzzle.SpreadDegrees;
 
-		// 生命周期 = 射程 / 弹速（由数据算出来，不在代码里写秒数）。
-		// 射程未配置时用"存活到本帧结束"的极小值兜底，由寿命系统立即回收 ——
+		// 生命周期：子弹寿命的唯一来源是 Projectiles.Lifetime；缺契约时沿用「射程 / 弹速」兜底，
+		// 保持旧行为不变。射程未配置时用"存活到本帧结束"的极小值兜底，由寿命系统立即回收 ——
 		// 这样"数据漏配射程"不会留下永远飞行的实体。
-		float lifetime = range > 0f ? range / speed : 0f;
+		float lifetime = bulletContract is not null && bulletContract.Lifetime > 0f
+			? bulletContract.Lifetime
+			: (range > 0f && speed > 0f ? range / speed : 0f);
+
+		// 运动方式来自子弹契约；缺契约时退回直线。
+		ProjectileMotionKind motion = bulletContract?.Motion ?? ProjectileMotionKind.Straight;
 
 		int pellets = muzzle.ProjectileCount > 0 ? muzzle.ProjectileCount : 1;
 
@@ -242,7 +250,7 @@ public sealed class FireProjectileSkill : ISkill
 		{
 			Vector3 shotDirection = ApplySpread(direction, spread, random);
 			SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, shotDirection, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius, contract.DamageType,
-				effectSlot, hitStopMs, shakeIntensity, projectileContractSlot);
+				effectSlot, hitStopMs, shakeIntensity, projectileContractSlot, motion);
 		}
 
 		LastCastSpawned = true;
@@ -363,7 +371,8 @@ public sealed class FireProjectileSkill : ISkill
 		int effectSlot,
 		float hitStopMs,
 		float shakeIntensity,
-		int projectileContractSlot)
+		int projectileContractSlot,
+		ProjectileMotionKind motionKind)
 	{
 		Quaternion rotation = MoveAimSystem.LookTowards(direction);
 		var at = new SpawnPoint(origin, rotation);
@@ -393,7 +402,7 @@ public sealed class FireProjectileSkill : ISkill
 
 		var motion = new ProjectileMotion
 		{
-			Mode = Game.Core.Content.ProjectileMotionKind.Straight,
+			Mode = motionKind,
 			BaseSpeed = speed,
 			RangeMeters = range,
 			Traveled = 0f,

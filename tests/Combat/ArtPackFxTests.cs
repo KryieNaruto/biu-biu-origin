@@ -93,10 +93,7 @@ public sealed class ArtPackFxTests
 			id: 0,
 			defId: "bullet_artpack_priority",
 			motion: Game.Core.Content.ProjectileMotionKind.Straight,
-			speed: 10f,
-			radius: 0.05f,
 			lifetime: 1f,
-			damage: 5f,
 			artPack: "pack_bullet");
 		Assert.AreNotEqual(ContentIndex.NoneSlot, index.RegisterProjectile(projectile), "子弹契约必须注册成功");
 

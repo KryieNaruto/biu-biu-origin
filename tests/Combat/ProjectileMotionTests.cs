@@ -43,6 +43,7 @@ public sealed class ProjectileMotionKindTests
 		public ProjectileMotionSystem Advance = null!;
 		public SystemPipeline Pipeline = null!;
 		public ContentIndex Index = null!;
+		public float Speed;
 	}
 
 	/// <summary>建一个只含「一颗指定运动的子弹」世界。</summary>
@@ -54,10 +55,7 @@ public sealed class ProjectileMotionKindTests
 			id: 901,
 			defId: "proj_under_test",
 			motion: motion,
-			speed: speed,
-			lifetime: lifetime,
-			damage: 1f,
-			radius: 0.1f);
+			lifetime: lifetime);
 
 		index.RegisterProjectile(contract);
 
@@ -67,7 +65,7 @@ public sealed class ProjectileMotionKindTests
 		var pipeline = new SystemPipeline(world);
 		pipeline.Add(advance, 0);
 
-		return new Rig { World = world, Advance = advance, Pipeline = pipeline, Index = index };
+		return new Rig { World = world, Advance = advance, Pipeline = pipeline, Index = index, Speed = speed };
 	}
 
 	/// <summary>
@@ -84,7 +82,7 @@ public sealed class ProjectileMotionKindTests
 		ProjectileContract contract = rig.Index.GetProjectile(slot)!;
 
 		// 运动学参数全部从契约读，与 ContentSpawner 的装配保持一致（避免测试与产线两套填法）。
-		float speed = contract.Speed;
+		float speed = rig.Speed;
 		float lifetime = contract.Lifetime;
 
 		// ★ 2026-11-11（ARCH §26.5）：子弹不再挂 ProjectileState（已废弃），改为三份各司其职的组件：

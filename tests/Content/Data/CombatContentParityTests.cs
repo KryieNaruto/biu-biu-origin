@@ -238,11 +238,9 @@ public sealed class CombatContentParityTests
 
 			Assert.AreEqual(expected.Trigger, generated.Trigger, "武器 '" + generated.DefId + "' 的 Trigger 必须一致");
 			Assert.AreEqual(expected.Delivery, generated.Delivery, "武器 '" + generated.DefId + "' 的 Delivery 必须一致");
-			Assert.AreEqual(expected.Aim, generated.Aim, "武器 '" + generated.DefId + "' 的 Aim 必须一致");
 			Assert.AreEqual(expected.Projectile.Id, generated.Projectile.Id,
 				"武器 '" + generated.DefId + "' 的 ProjectileRef 必须一致");
 			Assert.AreEqual(expected.ArtPack, generated.ArtPack, "武器 '" + generated.DefId + "' 的 ArtPack 必须一致");
-			Assert.AreEqual(expected.DisplayKey, generated.DisplayKey, "武器 '" + generated.DefId + "' 的 DisplayKey 必须一致");
 			Assert.AreEqual(expected.FireDelay, generated.FireDelay, 1e-6f,
 				"武器 '" + generated.DefId + "' 的 FireDelay 必须一致");
 			Assert.AreEqual(expected.Damage, generated.Damage, 1e-6f,
@@ -258,11 +256,8 @@ public sealed class CombatContentParityTests
 
 			Assert.AreEqual(expected.Motion, generated.Motion, "子弹 '" + generated.DefId + "' 的 Motion 必须一致");
 			Assert.AreEqual(expected.ArtPack, generated.ArtPack, "子弹 '" + generated.DefId + "' 的 ArtPack 必须一致");
-			Assert.AreEqual(expected.DisplayKey, generated.DisplayKey, "子弹 '" + generated.DefId + "' 的 DisplayKey 必须一致");
-			Assert.AreEqual(expected.Speed, generated.Speed, 1e-6f, "子弹 '" + generated.DefId + "' 的 Speed 必须一致");
 			Assert.AreEqual(expected.Lifetime, generated.Lifetime, 1e-6f,
 				"子弹 '" + generated.DefId + "' 的 Lifetime 必须一致");
-			Assert.AreEqual(expected.Damage, generated.Damage, 1e-6f, "子弹 '" + generated.DefId + "' 的 Damage 必须一致");
 		}
 
 		for (int i = 0; i < fromGenerated.Index.EffectCount; i++)
@@ -279,8 +274,6 @@ public sealed class CombatContentParityTests
 			Assert.AreEqual(expected.ShakeIntensity, generated.ShakeIntensity, 1e-6f,
 				"特效 '" + generated.DefId + "' 的 ShakeIntensity 必须一致");
 			Assert.AreEqual(expected.ArtPack, generated.ArtPack, "特效 '" + generated.DefId + "' 的 ArtPack 必须一致");
-			Assert.AreEqual(expected.DisplayKey, generated.DisplayKey,
-				"特效 '" + generated.DefId + "' 的 DisplayKey 必须一致");
 		}
 	}
 
