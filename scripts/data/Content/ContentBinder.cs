@@ -711,9 +711,6 @@ public sealed class ContentBinder
 		return new ArtPackContract(
 			slot,
 			id,
-			modelPath: OptionalCell(row, "ModelPath"),
-			scale: ParseFloatCellOr(row, "Scale", 1f),
-			animClips: OptionalCell(row, "AnimClips"),
 			hitVisual: hitVisual,
 			deathVisual: deathVisual);
 	}

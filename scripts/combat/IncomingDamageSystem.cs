@@ -111,14 +111,13 @@ public sealed class IncomingDamageSystem : SystemBase
 	}
 
 	/// <summary>
-	/// 击退：<see cref="IncomingDamage.LastAttacker"/> 指向的产物的 <c>DamageProfile</c> 提供输入，
-	/// 经 <see cref="KnockbackFormula.Impulse"/> 换算成标量冲量，叠加到本实体当前速度的推离方向上。
+	/// 击退：强度直接取 <see cref="IncomingDamage.LastKnockbackImpulse"/>（由
+	/// <see cref="DamageResolutionSystem"/> 在命中结算时按 <see cref="KnockbackFormula.Impulse"/> 算好并写入），
+	/// 叠加到本实体当前速度的推离方向上。
 	/// <para>
-	/// <b>公式的 5 个输入</b>：① 武器击退力度（<c>DamageProfile.Knockback</c>）；② 目标抵抗比例
-	/// （<c>IncomingDamage.KnockbackResistance</c>）；③ 这一发实际伤害（<c>LastDamageAmount</c>，含暴击/类型抗性/护甲）；
-	/// ④ 这一发是否暴击及其倍率（<c>DamageProfile.Critical / CriticalMultiplier</c>）；
-	/// ⑤ 目标当前速度 —— 只作用于叠加方式：<c>velocity.Linear += push * strength</c>，即动量叠加，
-	/// 迎面冲来的怪被抵消/打退、背身逃跑的怪被推得更远，而不是把当前速度清零后重设。
+	/// <b>为什么强度不再是本系统自己从攻击者 <c>DamageProfile</c> 二次查</b>：公式的输入（武器击退力度、
+	/// 抵抗、实际伤害、暴击）在结算那一刻全部齐备，算一次即可；受击系统只负责把这份标量冲量落成速度，
+	/// 不再回查攻击者组件 —— 攻击者可能已被销毁，二次查会丢击退。
 	/// </para>
 	/// <para>
 	/// <b>推离方向</b>：优先用<b>子弹的发射方向</b>（<see cref="Game.Combat.ProjectileMotion.LaunchDirection"/>，
@@ -128,8 +127,7 @@ public sealed class IncomingDamageSystem : SystemBase
 	/// 俯视角下再压平 Y，击退只走水平面。
 	/// </para>
 	/// <para>
-	/// <b>为什么从"攻击者"读强度而不是在受击系统里存一份</b>：击退力度是**武器数据**
-	/// （<c>Weapons.Knockback</c>，搬迁前 0 消费者的死列）。攻击者身上才有它 —— 受击方只是承受者。
+	/// <b>击退力度来源</b>：<c>StatId.KnockbackPower</c>（数值包），由命中侧读出并随命中记录传入结算。
 	/// </para>
 	/// <para>
 	/// <b>同一 <c>LastHitStep</c> 只推一次</b>：读到有效击退后立刻把 <c>KnockbackConsumedStep</c>
@@ -144,10 +142,6 @@ public sealed class IncomingDamageSystem : SystemBase
 			return;
 		}
 		if (incoming.LastHitStep == incoming.KnockbackConsumedStep)
-		{
-			return;
-		}
-		if (!World.TryGet(incoming.LastAttacker, out DamageProfile profile) || profile.Knockback <= 0f)
 		{
 			return;
 		}
@@ -191,15 +185,9 @@ public sealed class IncomingDamageSystem : SystemBase
 		}
 		push /= System.MathF.Sqrt(lengthSquared);
 
-		// ★ 冲量的唯一计算公式在 KnockbackFormula.Impulse（武器击退 × 抵抗 × 实际伤害/基伤 × 暴击）。
-		//   不要在这里再展开 `(1 - res)` —— 那会漏掉伤害比例与暴击两层缩放，与公式分叉。
-		float strength = KnockbackFormula.Impulse(
-			profile.Knockback,
-			incoming.KnockbackResistance,
-			incoming.LastDamageAmount,
-			profile.Amount,
-			profile.Critical,
-			profile.CriticalMultiplier);
+		// ★ 强度已由 DamageResolutionSystem 按 KnockbackFormula 算好写入 LastKnockbackImpulse，
+		//   这里直接施加，不再从攻击者 DamageProfile 二次查。
+		float strength = incoming.LastKnockbackImpulse;
 		if (strength <= 0f)
 		{
 			return;

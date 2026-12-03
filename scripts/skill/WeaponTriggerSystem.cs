@@ -87,6 +87,14 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 		{
 			ref WeaponState weapon = ref weapons[i];
 
+			// T213：三段时序已删除，Active 只是「本帧开火」的单帧脉冲。
+			// 上一步置的 Active 在本步开头复位，否则 Animation 的 isAttacking 会永久为 true。
+			if (weapon.Phase == AttackPhase.Active)
+			{
+				weapon.Phase = AttackPhase.Idle;
+				weapon.MeleeHitDone = false;
+			}
+
 			// 切武器请求落地：改契约槽位并清掉上把武器的冷却 / 开火请求 / 近战结算标记。
 			if (weapon.HasPendingSwap)
 			{

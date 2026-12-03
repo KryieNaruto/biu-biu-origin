@@ -149,7 +149,6 @@ public sealed class ContentSpawner
 			Age = 0f,
 			// 出生点即上一帧位置，避免首帧从世界原点拉出一条幽灵扫掠线段。
 			PreviousPosition = position,
-			PierceLeft = 0, // arch-ok: Weapons.Pierce 已删（T211），无穿透
 			ChainDepth = chainDepth,
 			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
 			//   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
@@ -171,8 +170,8 @@ public sealed class ContentSpawner
 			Type = damageType,
 			SourceWeaponSlot = DamageProfile.NoSourceWeapon,
 			SourceWeapon = sourceWeapon,
-			// Weapons.Knockback 列已从 combat 表删除（T211）：运行期按中性值 0（不击退）。
-			Knockback = 0f, // arch-ok: 表列已删，中性值 0
+			// 击退力度来自数值包 StatId.KnockbackPower（T213）。
+			Knockback = _stats is not null ? _stats.Read(source, StatId.KnockbackPower, 0f) : 0f,
 			EffectSlot = effectSlot,
 			// Effects.HitStopMs / ShakeIntensity 列已删除（T211）：保留字段，按中性值 0 传递。
 			HitStopMs = 0f, // arch-ok: 表列已删，中性值 0

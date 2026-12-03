@@ -83,14 +83,6 @@ public struct DamageProfile
 	/// （规则5 §3.4.2 —— 用 0 兼做「没配」与「配的是第 0 号」会让这两种情况永远无法区分）。
 	/// </summary>
 	public const int NoSourceWeapon = -1;
-
-	// ★ 2026-11-11（captain 裁定「删」）：本组件原先还有一个 `PierceLeft` 字段，已删除。
-	//   理由是红线 11 的变种——**同一概念（穿透配额）在两处各存一份，只有一处被读**：
-	//   真正被命中检测消费的是 `ProjectileMotion.PierceLeft`（它随命中递减），
-	//   而这里的副本从头到尾没有任何运行期读取方。留着它的唯一效果，
-	//   是给下一个改穿透逻辑的人留一个"看起来该改这里"的陷阱——
-	//   尤其旧注释还写着"0 = 命中即消耗"，读者会以为改这里有作用。
-	//   穿透配额**唯一真源** = ProjectileMotion.PierceLeft（含 Infinite 哨兵）。
 }
 
 /// <summary>
@@ -146,6 +138,9 @@ public struct IncomingDamage
 
 	/// <summary>最近一次伤害快照（**护甲前**的数值；复活/统计/护盾回放用）。</summary>
 	public float LastDamageAmount;
+
+	/// <summary>最近一次命中结算出的击退冲量（0 = 不击退）。由 DamageResolutionSystem 按 KnockbackFormula 算好，IncomingDamageSystem 直接施加。</summary>
+	public float LastKnockbackImpulse;
 
 	/// <summary>最近一次受击发生在第几步（**0 = 从未受击**；世界固定步计数从 1 起）。</summary>
 	public int LastHitStep;

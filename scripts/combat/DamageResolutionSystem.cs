@@ -243,6 +243,15 @@ public sealed class DamageResolutionSystem : SystemBase
 
 		incoming.LastAttacker = record.Projectile;
 		incoming.LastDamageAmount = final;
+		incoming.LastKnockbackImpulse = record.Knockback > 0f
+			? KnockbackFormula.Impulse(
+				record.Knockback,
+				incoming.KnockbackResistance,
+				final,
+				record.Damage,
+				record.Critical,
+				record.CriticalMultiplier)
+			: 0f;
 		incoming.LastHitStep = record.Step > 0 ? record.Step : 1;
 
 		// 无敌帧与闪白：本系统的"受击"事件把它们重新拉满。

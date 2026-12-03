@@ -210,6 +210,9 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			ArtPackContract.TryResolveHitVisual(
 				_index, contract.ArtPack, out int effectSlot, out float hitStopMs, out float shakeIntensity);
 
+			// 击退力度：来自攻击者数值包（近战没有弹体，随命中记录传给结算系统）。
+			float knockback = _stats.Read(weapon.Owner, StatId.KnockbackPower, 0f);
+
 			// ── 几何：以攻击者为原点的圆形判定（T211：Weapons 不再有 SpreadDeg/HitRadius，近战用 Range 作半径）──
 			Vector3 origin = transforms[i].Position;
 
@@ -256,7 +259,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 
 				
 				_hits.Add(new HitRecord(
-					Entity.None,
+					weapon.Owner,
 					weapon.Owner.Index,
 					weapon.Owner.Generation,
 					target.Entity,
@@ -269,7 +272,8 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 					critMultiplier,
 					effectSlot,
 					hitStopMs,
-					shakeIntensity));
+					shakeIntensity,
+					knockback: knockback));
 				TotalHits++;
 			}
 
