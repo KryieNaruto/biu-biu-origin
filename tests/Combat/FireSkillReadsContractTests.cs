@@ -51,8 +51,14 @@ public sealed class FireSkillReadsContractTests
 
 		Assert.AreEqual("bullet_102", contract.Projectile.Id,
 			"rifle_202 的 ProjectileRef 必须指向 bullet_102");
-		Assert.AreEqual("fx_impact_light", contract.ImpactEffect.Id,
-			"rifle_202 的 ImpactEffect 必须指向 fx_impact_light");
+
+		// T198：命中特效不再挂在 Weapons 表上，唯一来源 = 发射方产物的外观包（有弹体看子弹包）。
+		int bulletPackSlot = table.Index.ArtPackSlotOf("vp_proj_bullet_small");
+		ArtPackContract? bulletPack = table.Index.GetArtPack(bulletPackSlot);
+		Assert.IsNotNull(bulletPack,
+			"子弹 bullet_102 的外观包 vp_proj_bullet_small 必须在 ArtPacks 索引里");
+		Assert.AreEqual("fx_impact_light", bulletPack!.HitVisual.Id,
+			"子弹外观包的 HitVisual 必须指向 fx_impact_light（命中特效应由子弹包解析）");
 	}
 
 	/// <summary>

@@ -11,7 +11,7 @@ Sheets（Sheet 名 = 表名，见 docs/architecture/ARCHITECTURE.md §4.3）:
   Tags        位矩阵的列定义 = 「属性/标签字典」（TagId / TagIndex / Category / Group / BitMask）
   Objects     唯一的「物体原型」表：人物 / 怪物 / 武器 / 子弹都在这里（这就是「同源」）
   Weapons     武器契约：怎么发射、发射什么、命中干什么（时序/伤害等数值均为 float 列）
-  Effects     命中特效契约：存活时长 / 顿帧 / 震屏强度（被 Weapons.ImpactEffect 按行引用）
+  Effects     命中特效契约：存活时长 / 顿帧 / 震屏强度（被 ArtPacks.HitVisual / DeathVisual 按行引用）
   Projectiles 子弹契约：怎么飞、飞多快、伤害/穿透（数值同样为 float 列）
   _Meta       SchemaVersion / Owner / Source / Updated
 
@@ -46,7 +46,8 @@ OUT = ROOT / "combat.xlsx"
 # v4（T192）：VisualPacks 由 characters.xlsx 合并进来并改名 ArtPacks（外观唯一真源）。
 # v5（T193）：Weapons 吸收 PelletsPerShot 与 ArtPack（characters.xlsx/Weapons 删除）。
 # v6（T194）：Projectiles 收缩为 Id/ObjectId/Motion/Speed/Radius/Lifetime/Damage/Pierce/Note；删除命中策略/弹射/范围伤害/事件派生列。
-SCHEMA_VERSION = 6
+# v7（T198）：ArtPacks 新增 HitVisual/DeathVisual；Weapons 删除 EffectRef/ImpactEffect（命中特效唯一来源=ArtPack.HitVisual）。
+SCHEMA_VERSION = 7
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -90,6 +91,8 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("Scale", "float", "缩放", "1.0 = 原始大小，必须 > 0"),
         ("TintHex", "string", "染色", "#RRGGBB；空 = 不染色"),
         ("AnimClips", "string", "动画片段映射", "state=clip 逗号分隔（idle/walk/run/attack/hurt/dead）；空 = 按状态同名匹配；片段名可只写骨骼前缀后的尾巴（如 Idle、Idle_Atta）"),
+        ("HitVisual", "string", "击中特效", "指向 Effects.Id；空 = 无。命中时播放（有弹体看子弹包，近战/即时看武器包）"),
+        ("DeathVisual", "string", "销毁/死亡特效", "指向 Effects.Id；空 = 无。子弹销毁 / 人物死亡时播放"),
         ("Note", "string", "备注", "人读说明"),
     ],
     "Weapons": [
@@ -114,7 +117,6 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("RecoveryTime", "float", "后摇时长", "秒，0 = 无后摇"),
         ("ProjectileRef", "string", "发射的子弹", "指向 Objects.Id（该 Objects 的 Tags 应含 tag.projectile）"),
         ("ActorRef", "string", "生成的物体", "指向 Objects.Id；空 = 无"),
-        ("EffectRef", "string", "特效", "指向 Objects.Id；空 = 无"),
         ("ArtPack", "string", "外观包", "指向 ArtPacks.Id；武器模型/缩放的唯一来源"),
         ("DamageType", "enum:DamageType", "伤害类型", "None/Kinetic/Energy/Fire"),
         ("TeamLayer", "enum:TeamId", "阵营层", "Neutral/Player/Enemy"),
@@ -122,11 +124,9 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("ChainDepthLimit", "int", "链深上限", ">=1"),
         ("ChainShrink", "float", "链深衰减", "0..1，每深一层乘一次"),
         ("Note", "string", "备注", "人读说明"),
-        # ★ T48：命中特效引用。指向 Effects.Id；空 = 这把武器没有命中特效。
-        ("ImpactEffect", "string", "命中特效", "指向 Effects.Id；空 = 无命中特效"),
     ],
     "Effects": [
-        ("Id", "string", "特效id", "小写字母开头；本表唯一，被 Weapons.ImpactEffect 引用"),
+        ("Id", "string", "特效id", "小写字母开头；本表唯一，被 ArtPacks.HitVisual / DeathVisual 引用"),
         ("ObjectId", "string", "物体原型",
          "必填，指向 Objects.Id；该物件必须带 Group=Effect 的标签（EffectBurst 能力位）"),
         ("Lifetime", "float", "存活时长", "秒；必须 > 0（表现层到点回收）"),
@@ -276,7 +276,7 @@ OBJECTS: list[list] = [
      "vp_none", 0.10, 0.10, "命中火花"],
 ]
 
-# 每行：Id, ModelPath, Scale, TintHex, AnimClips, Note
+# 每行：Id, ModelPath, Scale, TintHex, AnimClips, HitVisual, DeathVisual, Note
 # ★ 2026-12-01（T73）已挑选并接入 19 个包的真实模型（14 个 actor/武器 + 5 个投射物，
 #    `assets/models/`，由 `tools/art/normalize_models.py` 从 `素材/` 归一化产出）；
 #    只剩 `vp_none` 为白模（显式声明「永远不要模型」，非遗漏）。新增模型只回填 ModelPath 一格（Scale/TintHex/AnimClips/Note 按需，其它列不动）。
@@ -296,33 +296,34 @@ OBJECTS: list[list] = [
 # ★ ModelPath 为空 = 「这个包暂时没有模型」，运行期回退白模。
 #    这与「忘了填」的区别在于：`Objects.VisualPack` 必填，谁没配包根本过不了检查。
 ART_PACKS: list[list] = [
-    ["vp_none", "", 1.0, "", "",
+    ["vp_none", "", 1.0, "", "", "", "",
      "★ 永远不要模型：特效/纯逻辑物件指这里。与「暂时没模型」的区别是它显式声明、且校验器认它"],
-    ["vp_weapon_rifle", "res://assets/models/weapon_rifle.glb", 1.0, "", "",
+    ["vp_weapon_rifle", "res://assets/models/weapon_rifle.glb", 1.0, "", "", "fx_impact_light", "",
      "突击步枪：Assault Rifle（归一化到 0.85m）"],
-    ["vp_proj_bullet_small", "res://assets/models/proj_bullet_small.glb", 1.0, "", "", "小子弹：Coin 归一化到 0.12m"],
+    ["vp_proj_bullet_small", "res://assets/models/proj_bullet_small.glb", 1.0, "", "", "fx_impact_light", "", "小子弹：Coin 归一化到 0.12m"],
     ["lit_test_hero", "res://assets/models/hero_humanoid.glb", 1.0, None,
      "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
+     "fx_impact_light", "fx_impact_light",
      "标准变体：hero_humanoid（1.8m）"],
-    ["vp_dummy", "res://assets/models/hero_humanoid.glb", 1.0, None, "",
+    ["vp_dummy", "res://assets/models/hero_humanoid.glb", 1.0, None, "", "fx_impact_light", "fx_impact_light",
      "训练假人（白模，不染色）"],
 ]
 
 # 每行：Id, ObjectId, Trigger, Delivery, Aim, FireInterval, BaseDamage, ProjectileSpeed, Range,
 #       SpreadDeg, PelletsPerShot, Pierce, Knockback, HitRadius, ChargeTime, WindupTime,
-#       ActiveTime, RecoveryTime, ProjectileRef, ActorRef, EffectRef, ArtPack, DamageType, TeamLayer,
-#       InheritWeaponStats, ChainDepthLimit, ChainShrink, Note, ImpactEffect
+#       ActiveTime, RecoveryTime, ProjectileRef, ActorRef, ArtPack, DamageType, TeamLayer,
+#       InheritWeaponStats, ChainDepthLimit, ChainShrink, Note
 WEAPONS: list[list] = [
     ["rifle_202", "rifle_202", "Auto", "Projectile", "RandomSpread",
      "0.14", "12",
      "28", "24",
      "2", "1", "0", "1", "0.05", "0", "0.03", "0", "0.05",
-     "bullet_102", "", "fx_muzzle_small", "vp_weapon_rifle", "Kinetic", "Player", "TRUE", 2, 0.85,
-     "突击步枪：常见长枪", "fx_impact_light"],
+     "bullet_102", "", "vp_weapon_rifle", "Kinetic", "Player", "TRUE", 2, 0.85,
+     "突击步枪：常见长枪"],
 ]
 
 # 每行：Id, ObjectId, Lifetime, HitStopMs, ShakeIntensity, Note
-# ★ 命中特效 = 「打中了」的三个表现参数（存活 / 顿帧 / 震屏），被 Weapons.ImpactEffect 按行引用。
+# ★ 命中特效 = 「打中了」的三个表现参数（存活 / 顿帧 / 震屏），被 ArtPacks.HitVisual / DeathVisual 按行引用。
 #   轻击与重击**共用同一个物体**（fx_hit_spark），差异只在这三个数 ——
 #   同一种手感换一组数即可复用，不必为每把武器各写一份。
 EFFECTS: list[list] = [

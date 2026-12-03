@@ -107,6 +107,9 @@ Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒�
 关键数值清单（数值包逐属性、技能包逐槽位、武器/子弹/外观包逐字段），最多 60 条；
 数值来源就是目标行本身，不引入第二份数据。
 
+**命中特效列（T198）**：`ArtPacks.HitVisual/DeathVisual` 指向 `combat.xlsx/Effects.Id`（空 = 无），
+编辑器外观包详情展示这两列；`Weapons` 已删除 `EffectRef/ImpactEffect`，命中特效的唯一来源是外观包。
+
 ## 保存语义（原子）
 
 `POST /api/save` 的 `{edits:[{file, sheet, row, column, value}], generate:true}` 依次执行：

@@ -703,7 +703,10 @@ public sealed class CharacterContentSet
 				VisualSlotDefault,
 				DefaultPalette,
 				row.Text("TintHex"),
-				row.Text("AnimClips")));
+				row.Text("AnimClips"),
+				// T198 可选新列：缺列 = 不配这类特效，不是数据错误。
+				row.Has("HitVisual") ? row.Text("HitVisual") : string.Empty,
+				row.Has("DeathVisual") ? row.Text("DeathVisual") : string.Empty));
 		}
 	}
 

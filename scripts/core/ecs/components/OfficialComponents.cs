@@ -372,6 +372,14 @@ public struct ViewAppearance
 	/// <summary>配色档位号（表现层取色用；-1 = 默认配色）。</summary>
 	public int PaletteSlot;
 
+	/// <summary>
+	/// 外观包在运行期 <c>ContentIndex</c> 里的槽位号（-1 = 未解析）。
+	/// <para>
+	/// <b>必须显式写 -1</b>：0 是合法槽位，default 结构体的 0 会被当成「第一个外观包」。
+	/// </para>
+	/// </summary>
+	public int ArtPackSlot;
+
 	/// <summary>视图缩放（相对预制体原始尺寸；1 = 原尺寸）。表现层专用，不参与任何判定。</summary>
 	public float Scale;
 }

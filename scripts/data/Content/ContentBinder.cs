@@ -191,7 +191,7 @@ public sealed class ContentBinder
 	{
 		"Id", "ObjectId", "Trigger", "Delivery", "Aim", "FireInterval", "BaseDamage", "ProjectileSpeed", "Range",
 		"SpreadDeg", "Pierce", "Knockback", "HitRadius", "ChargeTime",
-		"ProjectileRef", "ActorRef", "EffectRef", "DamageType", "TeamLayer", "InheritWeaponStats",
+		"ProjectileRef", "ActorRef", "DamageType", "TeamLayer", "InheritWeaponStats",
 		"ChainDepthLimit", "ChainShrink",
 	};
 
@@ -220,6 +220,18 @@ public sealed class ContentBinder
 		"Id", "ObjectId", "Lifetime", "HitStopMs", "ShakeIntensity",
 	};
 
+	/// <summary>
+	/// ArtPacks 表列清单。T198 新增 <c>HitVisual</c> / <c>DeathVisual</c>（指向 Effects.Id）。
+	/// <para>
+	/// <b>只有 <c>Id</c> 是必需列</b>：老生成物 / 老表没有这两个新列时必须照样能装配
+	/// （缺列 = 不配这类特效），否则「加一列表现字段」会让所有旧表失效。
+	/// </para>
+	/// </summary>
+	private static readonly string[] ArtPackColumns =
+	{
+		"Id", "HitVisual", "DeathVisual",
+	};
+
 	/// <summary>Tags / 引用列表列的分隔符。</summary>
 	private const char ListSeparator = ',';
 
@@ -237,6 +249,10 @@ public sealed class ContentBinder
 	private readonly List<ContentRow> _weaponRows = new List<ContentRow>();
 	private readonly List<ContentRow> _projectileRows = new List<ContentRow>();
 	private readonly List<ContentRow> _effectRows = new List<ContentRow>();
+	private readonly List<ContentRow> _artPackRows = new List<ContentRow>();
+	private readonly Dictionary<string, int> _artPackSlotById = new Dictionary<string, int>(StringComparer.Ordinal);
+
+	private readonly List<ArtPackContract> _artPackContracts = new List<ArtPackContract>();
 
 	// 已绑定的契约定（物件要挂它们）
 	private readonly Dictionary<string, WeaponContract> _weaponsByDefId = new Dictionary<string, WeaponContract>(StringComparer.Ordinal);
@@ -394,12 +410,13 @@ public sealed class ContentBinder
 		ContentTable projectiles,
 		ContentTable? effects = null,
 		ContentTable? affixes = null,
-		ContentTable? affixLinks = null)
+		ContentTable? affixLinks = null,
+		ContentTable? artPacks = null)
 	{
 		ContentRules rules = LoadRules(tags);
 		var binder = new ContentBinder(rules);
 		binder.LoadTagGroups(tags);
-		return binder.BindAll(objects, weapons, projectiles, effects, affixes, affixLinks);
+		return binder.BindAll(objects, weapons, projectiles, effects, affixes, affixLinks, artPacks);
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -493,6 +510,29 @@ public sealed class ContentBinder
 			_effectRows.Add(row);
 		}
 		return _effectSlotById;
+	}
+
+	/// <summary>建立 ArtPacks 表的 id 索引；重复 id 抛中文异常。</summary>
+	public IReadOnlyDictionary<string, int> IndexArtPacks(ContentTable artPacks)
+	{
+		// 只有 Id 是必需列（HitVisual / DeathVisual 是 T198 的可选新列）。
+		EnsureColumns(artPacks, new[] { ArtPackColumns[0] });
+		_artPackRows.Clear();
+		_artPackSlotById.Clear();
+		for (int i = 0; i < artPacks.Rows.Count; i++)
+		{
+			ContentRow row = artPacks.Rows[i];
+			string id = Required(row, "Id");
+			if (_artPackSlotById.TryGetValue(id, out int existing))
+			{
+				throw new ContentException(string.Concat(
+					row.WhereOf("Id"), "：ArtPacks 表 id '", id, "' 重复（第 ",
+					_artPackRows[existing].RowNumber.ToString(CultureInfo.InvariantCulture), " 行已有同名外观包）。"));
+			}
+			_artPackSlotById.Add(id, i);
+			_artPackRows.Add(row);
+		}
+		return _artPackSlotById;
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -645,7 +685,6 @@ public sealed class ContentBinder
 			chainShrink: chainShrink,
 			projectile: ResolveRef(row, "ProjectileRef", RefDomain.Objects),
 			actor: ResolveRef(row, "ActorRef", RefDomain.Objects),
-			effect: ResolveRef(row, "EffectRef", RefDomain.Objects),
 			fireDelay: ParseFloatCell(row, "FireInterval"),
 			damage: ParseFloatCell(row, "BaseDamage"),
 			speed: ParseFloatCell(row, "ProjectileSpeed"),
@@ -659,13 +698,7 @@ public sealed class ContentBinder
 			windupTime: ParseFloatCell(row, "WindupTime"),
 			activeTime: ParseFloatCell(row, "ActiveTime"),
 			recoveryTime: ParseFloatCell(row, "RecoveryTime"),
-			// 命中特效是可选列（老表没有它）：缺列 → Empty，不报错；有值就必须指向 Effects.Id。
-			//
-			// 未传 Effects 表的绑定（与「不传可选表」同类的「本次绑定不消费该表」约定，
-			// 历史单测只关心物件/武器规则）直接取 default，不解析外键；
-			// 生产路径（CombatContentTable / 真 xlsx 绑定）必须传表，数据完整性由校验器 + 生产绑定用例钉住。
-			impactEffect: _hasEffectsTable ? ResolveRef(row, "ImpactEffect", RefDomain.Effects) : default(ContentRef),
-			// 武器外观：可选列（T197 删除 Objects 后成为唯一来源；本任务只落字段）。
+			// 武器外观：可选列（T197 删除 Objects 后成为唯一来源；T198 起命中特效也由它指向的外观包描述）。
 			artPack: OptionalCell(row, "ArtPack"),
 			affixSlot0: slots[0],
 			affixSlot1: slots[1],
@@ -992,6 +1025,34 @@ public sealed class ContentBinder
 			shakeIntensity: ParseFloatCell(row, "ShakeIntensity"));
 	}
 
+	/// <summary>
+	/// 绑定 ArtPacks 表的一行（T198：命中 / 销毁特效的唯一来源）。
+	/// <para>
+	/// <c>HitVisual</c> / <c>DeathVisual</c> 是可选列：老表缺列 = 不配这类特效。
+	/// 有列且有值时必须是真实 <c>Effects.Id</c>；未传 Effects 表的绑定（纯物件/武器规则单测）
+	/// 跳过外键解析，与外键口径的既有约定一致。
+	/// </para>
+	/// </summary>
+	public ArtPackContract BindArtPack(ContentRow row)
+	{
+		if (row is null)
+		{
+			throw new ArgumentNullException(nameof(row));
+		}
+
+		string id = Required(row, "Id");
+		int slot = SlotIn(_artPackRows, row, "ArtPacks");
+
+		ContentRef hitVisual = _hasEffectsTable
+			? ResolveRef(row, "HitVisual", RefDomain.Effects)
+			: default;
+		ContentRef deathVisual = _hasEffectsTable
+			? ResolveRef(row, "DeathVisual", RefDomain.Effects)
+			: default;
+
+		return new ArtPackContract(slot, id, hitVisual, deathVisual);
+	}
+
 	// ─────────────────────────────────────────────────────────────
 	// 全量装配
 	// ─────────────────────────────────────────────────────────────
@@ -1003,7 +1064,8 @@ public sealed class ContentBinder
 		ContentTable projectiles,
 		ContentTable? effects = null,
 		ContentTable? affixes = null,
-		ContentTable? affixLinks = null)
+		ContentTable? affixLinks = null,
+		ContentTable? artPacks = null)
 	{
 		// 阶段一：建索引（后面所有外键都靠它）
 		IndexObjects(objects);
@@ -1017,9 +1079,18 @@ public sealed class ContentBinder
 		else
 		{
 			// 没有 Effects 表 = 这张表不被本次绑定消费（老调用方 / 纯绑定单测）。
-			// 此时 Weapons.ImpactEffect 一律取 default，不解析外键（见 BindWeapon 的说明）。
+			// 此时 ArtPacks.HitVisual / DeathVisual 一律取 default，不解析外键（见 BindArtPack 的说明）。
 			_effectRows.Clear();
 			_effectSlotById.Clear();
+		}
+
+		// 外观包（T198）：老调用方不传表 = 本次绑定不消费它，外观包索引为空。
+		_artPackRows.Clear();
+		_artPackSlotById.Clear();
+		_artPackContracts.Clear();
+		if (artPacks is not null)
+		{
+			IndexArtPacks(artPacks);
 		}
 
 		// 词条：在索引建好之后、绑定 Weapons/Projectiles 之前装配。
@@ -1054,6 +1125,10 @@ public sealed class ContentBinder
 			{
 				throw new ContentException(string.Concat("Effects 表：命中特效 '", effect.DefId, "' 绑定两次（索引与行不一致）。"));
 			}
+		}
+		for (int i = 0; i < _artPackRows.Count; i++)
+		{
+			_artPackContracts.Add(BindArtPack(_artPackRows[i]));
 		}
 
 		// 子弹契约的**主键口径**必须与所有引用列一致，否则运行时按引用查不到槽位：
@@ -1148,6 +1223,11 @@ public sealed class ContentBinder
 		{
 			EffectContract effect = _effectsByDefId[Required(_effectRows[i], "Id")];
 			index.RegisterEffect(effect);
+		}
+		// 外观包同样按表内行序全部登记（Objects.VisualPack 的运行期解析靠它）。
+		for (int i = 0; i < _artPackContracts.Count; i++)
+		{
+			index.RegisterArtPack(_artPackContracts[i]);
 		}
 
 		return new ContentSet(_rules, index, objectTags, projectileObjects);

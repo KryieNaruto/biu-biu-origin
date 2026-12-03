@@ -115,9 +115,9 @@ public sealed class ContentSpawner
 			LastHitTarget = Entity.None,
 		};
 
-		// 命中表现（特效槽位 / 顿帧 / 震屏）随伤害一起快照：链上武器实体身上那份契约指向的 Effects 行。
-		// 无武器实体 / 契约没配 ImpactEffect 时取中性值（NoneSlot + 0 + 0）。
-		ResolveImpact(sourceWeapon, out int effectSlot, out float hitStopMs, out float shakeIntensity);
+		// 命中表现（特效槽位 / 顿帧 / 震屏）随伤害一起快照：先取子弹自身外观包的 HitVisual，
+		// 没配再回落武器契约的 ArtPack；都查不到时取中性值（NoneSlot + 0 + 0）。
+		ResolveImpact(archetypeSlot, sourceWeapon, out int effectSlot, out float hitStopMs, out float shakeIntensity);
 
 		// 伤害快照：开火那一刻定死，之后随产物飞（命中结算只读它）。
 		init.Damage = new DamageProfile
@@ -168,20 +168,26 @@ public sealed class ContentSpawner
 	/// <summary>
 	/// 从链上武器实体解析命中表现三件套。
 	/// <para>
-	/// <b>为什么从 <paramref name="sourceWeapon"/> 读武器契约</b>：本方法造的子弹已经脱离「技能开火」路径
-	/// （分裂 / 到期派生），手上没有 <c>WeaponContract</c> 引用；链上武器实体身上的
-	/// <see cref="WeaponState.ContractSlot"/> 是唯一还能找到那份契约的地方。
+	/// <b>命中特效的唯一来源是外观包</b>（T198）：先看子弹自身物件的 <c>VisualPack</c>，
+	/// 没有配再回落到武器契约的 <see cref="WeaponContract.ArtPack"/>。不再读武器上的旧命中特效列。
 	/// </para>
 	/// <para>
-	/// 无武器实体 / 槽位无效 / 契约没配 <see cref="WeaponContract.ImpactEffect"/> / 特效行查不到 ——
-	/// 一律取中性值（<see cref="ContentIndex.NoneSlot"/> + 0 + 0），表示「不播命中表现」，不是错误。
+	/// <b>为什么还要 <paramref name="sourceWeapon"/></b>：拆分 / 到期派生的子弹脱离「技能开火」路径，
+	/// 手上没有 <c>WeaponContract</c> 引用；链上武器实体身上的 <see cref="WeaponState.ContractSlot"/>
+	/// 是唯一还能找到那份契约的地方（仅作外观包回退用）。
+	/// </para>
+	/// <para>
+	/// 无外观包 / 特效行查不到 —— 一律取中性值（<see cref="ContentIndex.NoneSlot"/> + 0 + 0），
+	/// 表示「不播命中表现」，不是错误。
 	/// </para>
 	/// </summary>
-	private void ResolveImpact(Entity sourceWeapon, out int effectSlot, out float hitStopMs, out float shakeIntensity)
+	private void ResolveImpact(int archetypeSlot, Entity sourceWeapon, out int effectSlot, out float hitStopMs, out float shakeIntensity)
 	{
-		effectSlot = ContentIndex.NoneSlot;
-		hitStopMs = 0f;
-		shakeIntensity = 0f;
+		string bulletPack = _index.GetObject(archetypeSlot)?.VisualPackId ?? string.Empty;
+		if (ArtPackContract.TryResolveHitVisual(_index, bulletPack, out effectSlot, out hitStopMs, out shakeIntensity))
+		{
+			return;
+		}
 
 		if (sourceWeapon.IsNone || !_world.TryGet(sourceWeapon, out WeaponState weaponState))
 		{
@@ -189,21 +195,12 @@ public sealed class ContentSpawner
 		}
 
 		WeaponContract? weapon = _index.GetWeapon(weaponState.ContractSlot);
-		if (weapon is null || weapon.ImpactEffect.IsEmpty)
+		if (weapon is null)
 		{
 			return;
 		}
 
-		int slot = _index.EffectSlotOf(weapon.ImpactEffect);
-		EffectContract? effect = _index.GetEffect(slot);
-		if (effect is null)
-		{
-			return;
-		}
-
-		effectSlot = slot;
-		hitStopMs = effect.HitStopMs;
-		shakeIntensity = effect.ShakeIntensity;
+		ArtPackContract.TryResolveHitVisual(_index, weapon.ArtPack, out effectSlot, out hitStopMs, out shakeIntensity);
 	}
 
 	/// <summary>
@@ -300,6 +297,7 @@ public sealed class ContentSpawner
 	{
 		ObjectArchetype? archetype = _index.GetObject(objectSlot);
 		int visualSlot = archetype is null ? ContentIndex.NoneSlot : archetype.VisualSlot;
+		string packId = archetype?.VisualPackId ?? string.Empty;
 
 		init.View = new View { Slot = 0, Kind = 0, Dirty = true };
 		init.Appearance = new ViewAppearance
@@ -307,6 +305,7 @@ public sealed class ContentSpawner
 			VisualKey = archetype is null ? 0 : archetype.IdHash,
 			VisualSlotIndex = visualSlot,
 			PaletteSlot = ObjectVisualSentinel.Unresolved,
+			ArtPackSlot = _index.ArtPackSlotOf(packId),
 			Scale = 1f, // arch-ok: "原始尺寸"的中性填充值（真实缩放来自外观包）
 		};
 	}

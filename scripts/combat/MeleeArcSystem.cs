@@ -208,20 +208,9 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			bool critical = critChance > 0f && _random.NextFloat() < critChance;
 
 			// 命中表现快照：与子弹同口径 —— 一次挥击解析一次，命中阶段不再查表。
-			int effectSlot = ContentIndex.NoneSlot;
-			float hitStopMs = 0f;
-			float shakeIntensity = 0f;
-			if (!contract.ImpactEffect.IsEmpty)
-			{
-				int slot = _index.EffectSlotOf(contract.ImpactEffect);
-				EffectContract? effect = _index.GetEffect(slot);
-				if (effect is not null)
-				{
-					effectSlot = slot;
-					hitStopMs = effect.HitStopMs;
-					shakeIntensity = effect.ShakeIntensity;
-				}
-			}
+			// T198：近战没有弹体，命中特效来源就是武器契约的外观包。
+			ArtPackContract.TryResolveHitVisual(
+				_index, contract.ArtPack, out int effectSlot, out float hitStopMs, out float shakeIntensity);
 
 			// ── 几何：以攻击者为原点，朝 ActiveDirection 的水平扇形 ──
 			Vector3 origin = transforms[i].Position;

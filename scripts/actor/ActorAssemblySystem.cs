@@ -449,6 +449,9 @@ public sealed class ActorAssemblySystem : SystemBase
 		bool hasDecor = _decor is not null && _decor.TryResolve(request.DefinitionSlot, out appearance, out tag);
 		if (!hasDecor)
 		{
+			// 装饰源解析失败时它可能留下 default 结构体（ArtPackSlot = 0 是合法槽位）——
+			// 必须显式写回「未解析」哨兵，否则会被当成第一个外观包。
+			appearance.ArtPackSlot = ObjectVisualSentinel.Unresolved;
 			appearance.Scale = 1f; // arch-ok: 中性的"原始尺寸"填充值；真实缩放来自数据行（1 = 不缩放）
 			tag.AssemblySlot = request.DefinitionSlot;
 			tag.VariantIndex = request.DefinitionSlot;

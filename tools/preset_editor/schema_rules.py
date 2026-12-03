@@ -50,8 +50,8 @@ FOREIGN_KEYS = {
     ("combat", "Weapons", "ObjectId"): [("combat", "Objects", "Id")],
     ("combat", "Weapons", "ProjectileRef"): [("combat", "Projectiles", "Id")],
     ("combat", "Weapons", "ActorRef"): [("combat", "Objects", "Id")],
-    ("combat", "Weapons", "EffectRef"): [("combat", "Effects", "Id")],
-    ("combat", "Weapons", "ImpactEffect"): [("combat", "Effects", "Id")],
+    ("combat", "ArtPacks", "HitVisual"): [("combat", "Effects", "Id")],
+    ("combat", "ArtPacks", "DeathVisual"): [("combat", "Effects", "Id")],
     ("combat", "Projectiles", "ObjectId"): [("combat", "Objects", "Id")],
     ("combat", "Effects", "ObjectId"): [("combat", "Objects", "Id")],
     # ── progression（T144 生成；缺失时列富集自动回退空候选） ──────────

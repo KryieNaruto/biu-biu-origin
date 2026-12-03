@@ -56,7 +56,7 @@ SHEETS_OF_FILE = {
 
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
-    "combat.xlsx": 6,
+    "combat.xlsx": 7,
     "characters.xlsx": 8,
     "progression.xlsx": 3,
 }
@@ -1224,7 +1224,7 @@ def _object_capabilities(tag_names: "list[str]", tag_group: "dict[str, str]") ->
 def validate_effects(report: Report, t: Table, obj_t: Table,
                      obj_tag_map: "dict[str, list[str]]",
                      tag_group: "dict[str, str]") -> "set[str]":
-    """Effects（T48 命中特效表）逐行校验，返回本表 Id 集合供 Weapons.ImpactEffect 外键用。
+    """Effects（T48 命中特效表）逐行校验，返回本表 Id 集合供 ArtPacks.HitVisual / DeathVisual 外键用。
 
     规则：
       · Id 必填、本表唯一；
@@ -1289,8 +1289,26 @@ def validate_effects(report: Report, t: Table, obj_t: Table,
     return set(seen)
 
 
+def check_artpack_visuals(report: Report, artpack_t: "Table | None",
+                          effect_ids: "set[str]") -> None:
+    """ArtPacks.HitVisual / DeathVisual → Effects.Id 外键闭合（空 = 无特效）。
+
+    这两列在 `validate_visual_packs` 里只做结构校验（列集合/类型），值本身允许为空；
+    外键必须在 Effects 的 Id 集合就绪之后再查，所以放在 main 里单独调用。
+    """
+    if artpack_t is None:
+        return
+    for row, cells in artpack_t.rows:
+        key = _s(cells[0])
+        for field in ("HitVisual", "DeathVisual"):
+            if artpack_t.at(field) < 0:
+                continue
+            as_ref(report, artpack_t, row, field, key, t_cell(artpack_t, cells, field),
+                   effect_ids, "combat.xlsx/Effects.Id")
+
+
 def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
-                     effect_ids: "set[str] | None" = None) -> "set[str]":
+                     art_pack_ids: "set[str] | None" = None) -> "set[str]":
     seen: "dict[str, int]" = {}
     ids: "set[str]" = set()
     for row, cells in t.rows:
@@ -1336,15 +1354,9 @@ def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
                         f"Objects「{pref}」的 Tags 不含 tag.projectile（实际 {obj_tags[pref]}）")
 
         as_ref(report, t, row, "ActorRef", key, t.cell(cells, "ActorRef"), obj_tags, "Objects")
-        as_ref(report, t, row, "EffectRef", key, t.cell(cells, "EffectRef"), obj_tags, "Objects")
-
-        # ★ T48：ImpactEffect → Effects.Id 外键闭合（空 = 这把武器没有命中特效）。
-        impact = as_string(report, t, row, "ImpactEffect", key, t.cell(cells, "ImpactEffect"))
-        if impact and effect_ids is not None and impact not in effect_ids:
-            hint = _suggest(impact, effect_ids)
-            report.cell(t.file, t.name, row, t.col("ImpactEffect"), key, "ImpactEffect",
-                        f"引用的命中特效「{impact}」在 Effects.Id 里不存在"
-                        + (f"（是否想写 {hint}?）" if hint else ""))
+        # ★ T198：武器外观包外键（空 = 没有外观包；非空必须命中 ArtPacks.Id）。
+        as_ref(report, t, row, "ArtPack", key, t.cell(cells, "ArtPack"), art_pack_ids,
+               "combat.xlsx/ArtPacks.Id")
 
         as_enum(report, t, row, "DamageType", key, t.cell(cells, "DamageType"), "DamageType")
         as_enum(report, t, row, "TeamLayer", key, t.cell(cells, "TeamLayer"), "TeamId")
@@ -2394,10 +2406,9 @@ COLUMN_IDENTIFIER_OVERRIDES: "dict[tuple[str, str], list[str]]" = {
     ("combat.xlsx", "Scale"): ["ModelScale"],
     # T193：characters.xlsx/Weapons 删除后，武器数值/外观迁入 combat.xlsx/Weapons 两列。
     #   · PelletsPerShot → C# 侧写成 `MuzzleLaunch.ProjectileCount`（`ProjectileCount = weapon.PelletsPerShot`），
-    #     由 FireProjectileSkill 消费；
-    #   · ArtPack → 武器外观包 id，由外观解析读成 `VisualPackId`（与 Objects.VisualPack 共用 ArtPacks 包表）。
+    #     由 FireProjectileSkill 消费。
+    # T198：ArtPack 不再需要 override —— 运行期直接读 `WeaponContract.ArtPack`。
     ("combat.xlsx", "PelletsPerShot"): ["ProjectileCount"],
-    ("combat.xlsx", "ArtPack"): ["VisualPackId"],
     # characters.xlsx/CameraPacks：表的 `Height` 是正交相机可视高度，C# 侧叫 `Distance`；
     # 表的 `FovDegrees` 在 C# 侧是俯仰角 `PitchDeg`。两处都只是改名，不是另一个概念。
     ("characters.xlsx", "Height"): ["Distance"],
@@ -2440,8 +2451,8 @@ _KEY_ARG_FUNCS = (
     # `row.WhereOf("StatPacks")`）—— 这才是 scripts/ 里最常见的「读某一列」的写法。
     "Get(", "Has(", "WhereOf(",
     # `ContentBinder` 的引用解析：`ResolveRef(row, "ProjectileRef", RefDomain.Objects)` ——
-    # 第二个实参就是列名，值被解析成 `ContentRef`。漏掉它会把 ProjectileRef/ActorRef/EffectRef
-    # 三列误判成死列（实测踩过）。
+    # 第二个实参就是列名，值被解析成 `ContentRef`。漏掉它会把 ProjectileRef/ActorRef
+    # 两列误判成死列（实测踩过）。
     "ResolveRef(",
     # `CharacterAssemblySpec` 的包引用校验：`CheckPack(owner, "BasePackage", variant.BasePackageId, …)`
     # —— 第二个实参是列名，第三个实参是该列的值，是真读取。
@@ -3821,9 +3832,11 @@ def main(argv: "list[str]") -> int:
     obj_tag_map = {_s(c[0]): _tag_list(t_cell(obj_t, c, "Tags")) for _, c in obj_t.rows}
 
     validate_objects(report, obj_t, tags)
-    # ★ T48：Effects 表（命中特效）。返回的 Id 集合供 Weapons.ImpactEffect 做外键闭合。
+    # ★ T48：Effects 表（命中特效）。返回的 Id 集合供 ArtPacks.HitVisual / DeathVisual 做外键闭合。
     effect_ids = validate_effects(report, e_t, obj_t, obj_tag_map, tag_group)
-    weapon_ids = validate_weapons(report, w_t, obj_tag_map, effect_ids)
+    check_artpack_visuals(report, cvp_t, effect_ids)
+    # ★ T198：Weapons.ArtPack 指向 combat.xlsx/ArtPacks.Id（空 = 无外观包）。
+    weapon_ids = validate_weapons(report, w_t, obj_tag_map, combat_vp_ids)
     projectile_ids = validate_projectiles(report, p_t, obj_tag_map)
     # ★ T153：一张统一词条表（ModifyStat 被动折叠 + 行为动作），并校验两个消费者各自的引用侧。
     # ★ T193：Equipments.WeaponId 与 AffixLinks 的 Weapon 宿主都指向 combat.xlsx/Weapons.Id

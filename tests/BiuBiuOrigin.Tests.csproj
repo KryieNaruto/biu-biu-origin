@@ -175,6 +175,13 @@
       不整目录 `scripts\host\**` 编进来：那会连 CharacterSession（`using Godot`）一起拖进来。
     -->
     <Compile Include="..\scripts\host\view\CombatFeedbackDirector.cs" Link="Game.Host.Presentation\CombatFeedbackDirector.cs" />
+    <!--
+      ★ T198 验收：ActorFxDirector 把 DamageApplied / ActorKilled 翻成外观包特效。
+      它只依赖 Game.Core.Content + Game.Core.Ecs + Game.Core.Events + Game.Core.Skills（零 Godot），
+      编进来才能在裸进程里钉住「受击/死亡特效来源是受害者自身 ArtPack」。一旦它出现 using Godot，
+      本工程立刻编译失败 —— 与 CombatFeedbackDirector 同一道硬守卫。
+    -->
+    <Compile Include="..\scripts\host\view\ActorFxDirector.cs" Link="Game.Host.Presentation\ActorFxDirector.cs" />
 
     <!--
       ★ T176 装备运行期状态：ProgressionRunState 只依赖 ProgressionContentTable（零 Godot），
