@@ -40,9 +40,9 @@ public sealed class AppEvents : HostEventSink, IDisposable
 
 	/// <inheritdoc />
 	public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
-		int effectSlot, float hitStopMs, float shakeIntensity)
+		int effectSlot)
 		=> Queue.Enqueue(new DamageApplied(source, target, amount, isCrit, type, default, 0L,
-			effectSlot, hitStopMs, shakeIntensity));
+			effectSlot));
 
 	/// <inheritdoc />
 	public void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type)

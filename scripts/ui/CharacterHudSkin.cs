@@ -221,14 +221,6 @@ public partial class CharacterHudSkin : Resource
 	[Export(PropertyHint.Range, "0,1,0.01")]
 	public float HealthLowThreshold { get; set; } = HealthLowThresholdDefault;
 
-	/// <summary>法力色。</summary>
-	[Export]
-	public Color ManaColor { get; set; } = DefaultManaColor;
-
-	/// <summary>体力色。</summary>
-	[Export]
-	public Color StaminaColor { get; set; } = DefaultStaminaColor;
-
 	/// <summary>掉血闪色（短暂覆盖在血条上，制造「挨打」的瞬时反馈）。</summary>
 	[Export]
 	public Color HealthFlashColor { get; set; } = DefaultHealthFlashColor;
@@ -499,12 +491,6 @@ public partial class CharacterHudSkin : Resource
 
 	/// <summary>低血阈值默认值。</summary>
 	public const float HealthLowThresholdDefault = 0.35f;
-
-	/// <summary>法力色默认值（玩具蓝）。</summary>
-	public static readonly Color DefaultManaColor = new Color(0.29f, 0.6f, 0.97f, 1f);
-
-	/// <summary>体力色默认值（玩具绿）。</summary>
-	public static readonly Color DefaultStaminaColor = new Color(0.44f, 0.83f, 0.4f, 1f);
 
 	/// <summary>掉血闪色默认值。</summary>
 	public static readonly Color DefaultHealthFlashColor = new Color(1f, 0.945f, 0.878f, 1f);

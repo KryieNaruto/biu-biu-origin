@@ -192,6 +192,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			// 角色数值（暴击）走下面的 IActorStatReader，两条来源不混用。
 			float range = contract.Range;
 			float damage = contract.BaseDamage;
+			damage += _stats.Read(weapon.Owner, StatId.Damage, 0f);
 			// 生成期伤害倍率（群潮强度）：攻击者 = 武器持有者；缺组件视为 1。
 			if (World.TryGet<StatScale>(weapon.Owner, out StatScale attackerScale))
 			{
@@ -207,8 +208,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 
 			// 命中表现快照：与子弹同口径 —— 一次挥击解析一次，命中阶段不再查表。
 			// T198：近战没有弹体，命中特效来源就是武器契约的外观包。
-			ArtPackContract.TryResolveHitVisual(
-				_index, contract.ArtPack, out int effectSlot, out float hitStopMs, out float shakeIntensity);
+			ArtPackContract.TryResolveHitVisual(_index, contract.ArtPack, out int effectSlot);
 
 			// 击退力度：来自攻击者数值包（近战没有弹体，随命中记录传给结算系统）。
 			float knockback = _stats.Read(weapon.Owner, StatId.KnockbackPower, 0f);
@@ -271,8 +271,6 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 					World.Commands.FlushCount,
 					critMultiplier,
 					effectSlot,
-					hitStopMs,
-					shakeIntensity,
 					knockback: knockback));
 				TotalHits++;
 			}

@@ -18,7 +18,7 @@ namespace BiuBiuOrigin.Tests.Combat;
 /// <summary>
 /// <b>T48 命中载荷链路</b>：发射方产物外观包的 <c>HitVisual</c>（T198）→ 开火快照 → 命中记录 → <c>DamageApplied</c> → 表现订阅者。
 /// <para>
-/// 这一组用例钉的是「数据三列（EffectSlot / HitStopMs / ShakeIntensity）真的被读到」——
+/// 这一组用例钉的是「特效槽位 EffectSlot 真的被读到」——
 /// 只生成组件、只写事件、却没有任何运行期读取方的列，是本项目明令的红线 13。
 /// </para>
 /// </summary>
@@ -36,7 +36,7 @@ public sealed class HitPayloadTests
 
 	/// <summary>
 	/// <b>开火 → 命中 → 事件</b>：结算事件里的 <c>EffectSlot</c> 必须等于子弹外观包
-	/// <c>HitVisual</c> 指向的槽位，且 <c>HitStopMs &gt; 0</c>（这两个值来自真实内容镜像，不手写）。
+	/// <c>HitVisual</c> 指向的槽位（来自真实内容镜像，不手写）。
 	/// </summary>
 	[TestMethod]
 	public void FireHit_DamageAppliedCarriesImpactPayloadFromWeaponContract()
@@ -44,7 +44,7 @@ public sealed class HitPayloadTests
 		using var rig = new CombatChainRig();
 		ContentIndex index = rig.Contracts.Index;
 
-		// ① 在真实内容里找一个「武器射出的子弹外观包配了 HitVisual 且特效行有顿帧」的角色。
+		// ① 在真实内容里找一个「武器射出的子弹外观包配了 HitVisual」的角色。
 		//    T198：命中特效来源是**发射方产物的外观包**（有弹体看子弹包），不再是 Weapons.ImpactEffect。
 		string? definitionId = null;
 		int expectedSlot = ContentIndex.NoneSlot;
@@ -63,7 +63,7 @@ public sealed class HitPayloadTests
 			string bulletPackId = projectileSlot == ContentIndex.NoneSlot
 				? string.Empty
 				: index.GetProjectile(projectileSlot)?.ArtPack ?? string.Empty;
-			if (!ArtPackContract.TryResolveHitVisual(index, bulletPackId, out int slot, out _, out _))
+			if (!ArtPackContract.TryResolveHitVisual(index, bulletPackId, out int slot))
 			{
 				continue;
 			}
@@ -105,7 +105,7 @@ public sealed class HitPayloadTests
 
 	/// <summary>
 	/// <b>表现订阅者读回载荷</b>：<see cref="CombatFeedbackDirector"/> 收到伤害事件后，
-	/// 顿帧样本/最大值与特效样本都要被消费，且派发仍在命令队列清空之后（<c>afterFlush</c> 保持 true）。
+	/// 特效样本要被消费，且派发仍在命令队列清空之后（<c>afterFlush</c> 保持 true）。
 	/// </summary>
 	[TestMethod]
 	public void CombatFeedbackDirector_ReadsHitPayloadAndKeepsAfterFlush()
@@ -115,23 +115,13 @@ public sealed class HitPayloadTests
 		using var director = new CombatFeedbackDirector(bus, () => 0);
 
 		const int effectSlot = 3; // 测试载荷里的槽位号（任意合法槽位，不是玩法数值）
-		const float hitStopMs = 80f;
-		const float shake = 0.6f;
 
 		bus.Publish(new DamageApplied(default, default, 10f, false, DamageType.Kinetic,
-			default, 0L, effectSlot, hitStopMs, shake));
+			default, 0L, effectSlot));
 
-		Assert.IsGreaterThanOrEqualTo(1, director.HitStopSamples,
-			"每条伤害事件都应记一次顿帧样本");
-		Assert.IsGreaterThan(0f, director.HitStopMax,
-			"HitStopMax 必须读到载荷里的非零顿帧时长");
 		Assert.IsGreaterThanOrEqualTo(1, director.EffectSamples,
 			"EffectSlot != NoneSlot 时必须计入特效样本");
-		Assert.IsGreaterThan(0f, director.ShakeMax,
-			"ShakeMax 必须读到载荷里的非零震屏强度");
 		Assert.IsTrue(director.SawAfterFlush,
 			"事件派发必须仍在命令队列清空之后（afterFlush=True）");
-		StringAssert.Contains(director.Summary, "hitStopMax=",
-			"Summary 必须打印新字段（T36 探针 grep [Feedback] 的格式兼容）");
 	}
 }

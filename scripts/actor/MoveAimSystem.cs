@@ -131,6 +131,8 @@ public sealed class MoveAimSystem : SystemBase, ISpanAction<MoveIntent, Velocity
 			{
 				speed *= statScale.SpeedMul;
 			}
+			// 数值包移速倍率（基底 1.0）。
+			speed *= _moveStats.MoveSpeedMul(owner, 1f);
 			if (speed <= 0f && _tuning.FallbackMoveSpeed <= 0f)
 			{
 				MissingSpeedCount++;

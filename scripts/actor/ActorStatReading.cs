@@ -47,6 +47,9 @@ public interface IMoveStatReader
 	/// <summary>移速（米/秒）；读不到时返回 <paramref name="fallback"/>。</summary>
 	float MoveSpeed(Entity entity, float fallback);
 
+	/// <summary>移速倍率（基底 1.0）；读不到时返回 <paramref name="fallback"/>。</summary>
+	float MoveSpeedMul(Entity entity, float fallback);
+
 	/// <summary>
 	/// 从意图速度逼近目标速度的响应时间（秒）。&lt;= 0 表示"瞬间到位"。
 	/// <para>为什么不写死一个 lerp 系数：加速手感是纯玩法数值（重甲起步慢、敏捷起步快），
@@ -139,6 +142,9 @@ public sealed class ActorStatReader : IActorStatReader, IMoveStatReader, IAimSta
 
 	/// <inheritdoc />
 	public float MoveSpeed(Entity entity, float fallback) => Read(entity, StatId.MoveSpeed, fallback);
+
+	/// <inheritdoc />
+	public float MoveSpeedMul(Entity entity, float fallback) => Read(entity, StatId.MoveSpeedMul, fallback);
 
 	/// <inheritdoc />
 	/// <remarks>

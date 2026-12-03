@@ -28,9 +28,6 @@ public enum AttackPhase : byte
 
 	/// <summary>判定：远程在进入本阶段的当帧投递开火；近战在本阶段窗口内判定。</summary>
 	Active = 2,
-
-	/// <summary>后摇：判定结束、尚不能接受下一次起手。</summary>
-	Recovery = 3,
 }
 
 /// <summary>
@@ -171,12 +168,6 @@ public readonly struct HitRecord
 	/// <summary>命中特效槽位号（<see cref="ContentIndex.NoneSlot"/> = 不播特效；随 <see cref="DamageProfile"/> 快照而来）。</summary>
 	public readonly int EffectSlot;
 
-	/// <summary>命中顿帧时长（毫秒；0 = 不顿帧；随快照而来）。</summary>
-	public readonly float HitStopMs;
-
-	/// <summary>命中震屏强度（0 = 不震屏；随快照而来）。</summary>
-	public readonly float ShakeIntensity;
-
 	/// <summary>命中发生时的命令提交计数（调试/乱序检测用）。</summary>
 	public readonly int Step;
 
@@ -197,8 +188,6 @@ public readonly struct HitRecord
 		int step,
 		float criticalMultiplier = 1f,
 		int effectSlot = ContentIndex.NoneSlot,
-		float hitStopMs = 0f,
-		float shakeIntensity = 0f,
 		float knockback = 0f)
 	{
 		Projectile = projectile;
@@ -212,8 +201,6 @@ public readonly struct HitRecord
 		DamageType = damageType;
 		WeaponSlot = weaponSlot;
 		EffectSlot = effectSlot;
-		HitStopMs = hitStopMs;
-		ShakeIntensity = shakeIntensity;
 		Knockback = knockback;
 		Step = step;
 	}

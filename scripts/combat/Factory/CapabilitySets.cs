@@ -117,13 +117,10 @@ public static class CapabilitySets
 		},
 
 		// 阵营与数值包槽位。StatLayerSlots 缺 → 数值读取退化成硬编码。
-		// Mana 跟着 Affiliation 走：它是"角色这条数据行的资源值"（技能门控要读），
-		// 与阵营/数值包同属"我是一个有资源的实体"这一层。
 		[Capability.Affiliation] = new[]
 		{
 			typeof(Team),
 			typeof(StatLayerSlots),
-			typeof(Mana),
 		},
 
 		// ActorIntent 是输入/AI 的写入目标；缺了则 WeaponTriggerSystem 的 Query<WeaponState, ActorIntent> 直接把它排除。
