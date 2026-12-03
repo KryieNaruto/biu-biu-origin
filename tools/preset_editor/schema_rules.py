@@ -14,6 +14,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 VALIDATOR = ROOT / "tools" / "data_pipeline" / "validate_content_xlsx.py"
 
+#: 资源路径列：候选不是“列里已有的值”，而是磁盘上的运行期模型目录 ``assets/models/*.glb``。
+ASSET_COLUMNS = {("combat", "ArtPacks", "ModelPath")}
+ASSET_DIR = ROOT / "assets" / "models"
+
+
+def asset_paths():
+    """扫描 ``assets/models/*.glb``，按文件名排序返回 ``res://`` 路径。绝不抛。"""
+    try:
+        names = sorted(
+            entry.name
+            for entry in ASSET_DIR.iterdir()
+            if entry.is_file() and entry.suffix.lower() == ".glb"
+        )
+    except OSError:
+        return []
+    return ["res://assets/models/%s" % name for name in names]
+
 #: 词条表的唯一真源位置；T153 会把它们迁到 progression.xlsx，届时只改这两行。
 AFFIX_FILE = "progression"
 AFFIX_DEFS_SHEET = "Affixes"
@@ -99,7 +116,7 @@ def load_enum_domains() -> dict:
 
 
 def editor_kind(file, sheet, column, type_str) -> str:
-    """返回 ``color | bool | enum | fk | ref-list | number | text``。"""
+    """返回 ``color | bool | enum | fk | ref-list | asset | number | text``。"""
     key = (file, sheet, column)
     if key in COLOR_COLUMNS:
         return "color"
@@ -115,6 +132,8 @@ def editor_kind(file, sheet, column, type_str) -> str:
         return "ref-list"
     if key in FOREIGN_KEYS:
         return "fk"
+    if key in ASSET_COLUMNS:
+        return "asset"
     if base in _NUMBER_TYPES:
         return "number"
     return "text"
@@ -160,6 +179,8 @@ def ref_list_values(workbook, file_key, sheet_name, column_name):
 def editor_options(workbook, sheet_model, column, editor, enum_domains):
     """按 editor 类型返回 (options, targets)。targets 仅外键列有。"""
     key = (sheet_model.file, sheet_model.sheet, column["name"])
+    if editor == "asset":
+        return asset_paths(), None
     if editor == "enum":
         name = column["type"].split(":", 1)[1].strip()
         options = enum_domains.get(name, [])

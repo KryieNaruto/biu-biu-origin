@@ -131,8 +131,10 @@ ART_PACKS: list[list] = [
      "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
      "fx_impact_light", "fx_impact_light",
      "标准变体：hero_humanoid（1.8m）"],
-    ["vp_dummy", "res://assets/models/hero_humanoid.glb", 1.0, "", "fx_impact_light", "fx_impact_light",
-     "训练假人（白模，不染色）"],
+    ["vp_dummy", "res://assets/models/hero_humanoid.glb", 1.0,
+     "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
+     "fx_impact_light", "fx_impact_light",
+     "训练假人：与勇者同模型 hero_humanoid，动画映射同 lit_test_hero"],
 ]
 
 # 每行：Id, DisplayKey, Trigger, Delivery, DamageType, Rarity, BaseDamage, FireInterval,

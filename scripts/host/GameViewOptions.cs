@@ -866,6 +866,12 @@ public enum ActorBodyShape
 
 	/// <summary>三角棱柱，尖端指向 +X；占位体本身就带朝向。</summary>
 	Arrow = 2,
+
+	/// <summary>
+	/// 不画任何白模占位：没有模型就什么都不显示，只有存在真实模型时才可见。
+	/// <para>副作用：无模型 = 隐身。用于「纯表现产物」（如命中特效）不该被三角棱柱占位的场合。</para>
+	/// </summary>
+	None = 3,
 }
 
 /// <summary>

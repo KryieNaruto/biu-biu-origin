@@ -556,12 +556,21 @@ tr.error-row th {
 
 .combo-option {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding: 4px 10px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.combo-option-thumb {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  object-fit: contain;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 4px;
 }
 
 .combo-option:hover,
@@ -671,6 +680,16 @@ tr.error-row th {
 }
 
 .scene-combo-btn:hover { border-color: var(--accent); }
+
+.scene-asset-thumb {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 4px;
+  margin-right: 8px;
+  vertical-align: middle;
+}
 
 .section-empty {
   color: var(--muted);

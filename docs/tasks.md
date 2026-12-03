@@ -113,7 +113,7 @@
 | T205 | 已删概念死代码清除 | done | — | field-deadcode-t205 | 2c421fb |
 | T206 | 伤害结算正确性：按步游标 + 派生子弹统一入口 | done | — | field-damage-t206 | b66cef1 |
 | T207 | 美术接入闭环：怪物/特效样式、染色、命中特效单源 | done | — | field-art-t207 | 04db290 |
-| T208 | 技能 = 词条 + 视觉；人物/武器可挂载 | todo | — |  | — |
+| T208 | 技能 = 词条 + 视觉；人物/武器可挂载 | todo | — |  | 640461e |
 | T209 | 角色域收口：删 InputPacks 与 Actors 死列 | done | — | field-character-t209 | 8a79447 |
 | T21 | 操作接入 ECS + 三处方向缺陷（W/S 反、屏幕上方取错轴、朝向偏 90°） | done | — | input-debug | 1b8ceb1 |
 | T210 | 人物数值面按原始清单收口：StatPacks 58 → 15 | done | — | field-stats-t210 | 75ce01a |
@@ -122,6 +122,8 @@
 | T213 | T211 行为退化与死字段收尾 | done | — | field-deadcode-t213 | 3865674 |
 | T214 | T210/T211 死系统收尾：顿帧震屏、Mana 链、孤儿 CastRequest | done | — | field-deadcode-t214 | 23b5b35 |
 | T215 | 武器相位与充能死字段清理：PhaseRemaining / PhaseDuration / ChargeElapsed / Recoil / SpreadSeed | todo | — |  | — |
+| T218 | 预设编辑器：外观路径素材下拉框 + 浏览器实时缩略图 | done | — | visual-config-t218 | — |
+| T219 | 表现修复：无模型特效不再画三角占位；假人外观包补动画映射 | done | — | visual-config-t218 | — |
 | T22 | 预设组合测试组：共享整链测试台 + 全角色矩阵 | done | — | combat-chain-fixture | a9be09b |
 | T23 | 数据陈旧导致整族系统不注册时启动即失败 | done | — | stale-content-guard | 1b8ceb1 |
 | T24 | 准星旁的朝向箭头方向错误 | done | — | t24-crosshair-aim | 1b8ceb1 |
@@ -205,5 +207,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 16 / doing 0 / review 14 / done 167
+统计：todo 16 / doing 0 / review 14 / done 169
 分类：T todo 16

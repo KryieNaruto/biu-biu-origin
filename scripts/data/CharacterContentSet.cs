@@ -1028,7 +1028,7 @@ public sealed class CharacterContentSet
 		// ── 训练假人：dummy_kit（五槽全占位，无行为）──
 		Assemblies.RegisterVisualPack(new CharacterVisualPack("vp_dummy",
 			"res://assets/models/hero_humanoid.glb", 1f, VisualSlotDefault, DefaultPalette,
-			string.Empty, string.Empty));
+			string.Empty, "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death"));
 		var dummyRows = new[]
 		{
 			new CharacterSkillSpec(1009, CharacterSkillSpec.KindData, string.Empty,

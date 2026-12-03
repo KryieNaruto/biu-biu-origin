@@ -64,6 +64,10 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
   `Esc` 取消。改回原值会自动从待保存列表移除，脏单元格高亮为黄色。
 - 颜色列自动换取色器（可清空），`enum:` 列与外键列自动换下拉（外键选项来自目标列现有值），
   逗号分隔的列表引用列提供候选提示。校验失败时底部错误可点击，直接跳到对应页签并高亮该行。
+- 资源路径列（当前 `combat/ArtPacks.ModelPath`）换成**素材下拉**：候选是磁盘上的
+  `assets/models/*.glb`，选项与当前值用浏览器端 three.js 实时渲染缩略图（`static/thumbs.js`，
+  three.js 离线 vendor 在 `static/vendor/`，不联网）。`assets/` 被 `.gitignore` 忽略，
+  换机器后先跑 `tools/art/normalize_models.py` 产出模型，否则候选为空。
 - 顶部搜索框按任意列子串过滤（大小写不敏感），并显示「可见 / 总」行数。
 - 「保存」按钮（或 `Ctrl/Cmd+S`）提交全部待保存改动，语义与 `POST /api/save`
   一致：**原子保存**——先校验，失败则磁盘原样还原并在底部红色显示校验器中文错误；
@@ -140,4 +144,5 @@ Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒�
 | GET | `/api/health` | `{ok:true}` |
 | GET | `/api/model` | 七个页签及其来源；scene 页签返回地牢生成与地块外观两份可编辑表单 |
 | POST | `/api/save` | 原子保存 xlsx（`edits`）与/或地牢生成（`sceneEdits`）、地块外观（`tileEdits`），见上 |
+| GET | `/assets/...` | 运行期模型/贴图（仅 `assets/` 内、仅 `.glb/.gltf/.bin/.png`），给缩略图渲染与素材下拉用 |
 | GET | 其它 | `static/` 下的静态文件，`/` 返回 `index.html` |

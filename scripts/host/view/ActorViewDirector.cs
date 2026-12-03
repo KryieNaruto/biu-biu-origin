@@ -301,12 +301,13 @@ public sealed class ActorViewDirector
 
 		// ③ 回退白模：方块 / 胶囊 + 外观包颜色（或配色档位保底色）。
 		//   有真实武器模型时不画占位箭头，避免箭头与模型同时出现。
+		//   ActorBodyShape.None = 不画占位（无模型即隐身），因此既不算「回落白模」，也不递增 FallbackCount。
 		ActorViewStyle weaponStyle = default;
 		bool attachWeaponModel = hasWeapon
 			&& weaponContractSlot >= 0
 			&& _weaponStyles.TryGetValue(weaponContractSlot, out weaponStyle)
 			&& !string.IsNullOrEmpty(weaponStyle.ModelPath);
-		if (!built)
+		if (!built && style.BodyShape != ActorBodyShape.None)
 		{
 			BuildPrimitive(style, appearance, root, hasWeapon && !attachWeaponModel);
 			if (!string.IsNullOrEmpty(style.ModelPath))
@@ -352,6 +353,12 @@ public sealed class ActorViewDirector
 	/// <summary>造白模：身体 + 朝向指示（鼻子），颜色来自外观包或配色档位。</summary>
 	private void BuildPrimitive(in ActorViewStyle style, in ViewAppearance appearance, Node3D root, bool hasWeapon)
 	{
+		// None = 不画占位（无模型即隐身）。调用方已保证不会走到这里，这里再防一层。
+		if (style.BodyShape == ActorBodyShape.None)
+		{
+			return;
+		}
+
 		Color color = ResolveColor(style, appearance);
 		StandardMaterial3D material = GetMaterial(color);
 
@@ -542,6 +549,9 @@ public sealed class ActorViewDirector
 		{
 			ActorBodyShape.Capsule => BuildCapsuleMesh(radius, height),
 			ActorBodyShape.Arrow => BuildArrowMesh(radius, height),
+			// None 由调用方保证不进这里（ApplyTo 只在非 None 时调用 BuildPrimitive）；不静默返回方块。
+			ActorBodyShape.None => throw new ArgumentOutOfRangeException(
+				nameof(shape), shape, "ActorBodyShape.None 没有白模网格。"),
 			_ => BuildBoxMesh(radius, height),
 		};
 		_meshCache[(shape, r, h)] = mesh;
