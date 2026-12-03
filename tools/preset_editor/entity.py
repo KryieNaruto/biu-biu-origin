@@ -119,6 +119,7 @@ def _field(workbook, sheet_model, row_record, column, enum_domains, catalog,
         "column": column["index"],
         "editor": editor,
         "type": column.get("type", ""),
+        "columnName": column.get("name"),
         "options": options,
         "sharedBy": [],
         "readonly": readonly,
@@ -242,6 +243,33 @@ def _character_sections(workbook, catalog, enum_domains, owners, entity_id, row_
     return sections
 
 
+def _art_pack_fields(workbook, catalog, enum_domains, owners, entity_id,
+                     sheet, row_record, column_name="ArtPack"):
+    """把某行引用的 ArtPacks 行展开成完整外观字段。
+
+    与人物页「外观 · …」同一套字段/标签前缀：实体页不该只看到一个外键。
+    引用为空或目标行不存在时返回 []（不抛）。
+    """
+    column = _col(sheet, column_name)
+    pack_id = _text(_cell(row_record, column)) if column else ""
+    if not pack_id:
+        return []
+    pack_sheet = _get_sheet(workbook, "combat", "ArtPacks")
+    pack_row = _sheet_row(pack_sheet, pack_id)
+    if pack_row is None:
+        return []
+    _register(owners, "combat", "ArtPacks", pack_row, entity_id)
+    fields = []
+    for pack_column in pack_sheet.columns:
+        if pack_column["index"] == 1:  # 跳过 Id
+            continue
+        fields.append(_field(
+            workbook, pack_sheet, pack_row, pack_column, enum_domains, catalog,
+            label="外观 · " + (pack_column.get("label") or pack_column["name"]),
+        ))
+    return fields
+
+
 def _character_appearance(workbook, catalog, enum_domains, owners, entity_id,
                           char_sheet, char_row):
     """外观：T195 后 VisualPack/CameraPack/Weapon 都在 Actors 同一行。"""
@@ -250,26 +278,27 @@ def _character_appearance(workbook, catalog, enum_domains, owners, entity_id,
         enum_domains, catalog,
     )
 
-    for column_name, target_file, target_sheet, prefix in (
-        ("VisualPack", "combat", "ArtPacks", "外观 · "),
-        ("CameraPack", "characters", "CameraPacks", "相机 · "),
-    ):
-        column = _col(char_sheet, column_name)
-        pack_id = _text(_cell(char_row, column)) if column else ""
-        if not pack_id:
-            continue
-        pack_sheet = _get_sheet(workbook, target_file, target_sheet)
-        pack_row = _sheet_row(pack_sheet, pack_id)
-        if pack_row is None:
-            continue
-        _register(owners, target_file, target_sheet, pack_row, entity_id)
-        for pack_column in pack_sheet.columns:
-            if pack_column["index"] == 1:  # 跳过 Id
-                continue
-            fields.append(_field(
-                workbook, pack_sheet, pack_row, pack_column, enum_domains, catalog,
-                label=prefix + (pack_column.get("label") or pack_column["name"]),
-            ))
+    fields.extend(_art_pack_fields(
+        workbook, catalog, enum_domains, owners, entity_id,
+        char_sheet, char_row, "VisualPack",
+    ))
+
+    camera_column = _col(char_sheet, "CameraPack")
+    camera_id = _text(_cell(char_row, camera_column)) if camera_column else ""
+    if camera_id:
+        camera_sheet = _get_sheet(workbook, "characters", "CameraPacks")
+        camera_row = _sheet_row(camera_sheet, camera_id)
+        if camera_row is not None:
+            _register(owners, "characters", "CameraPacks", camera_row, entity_id)
+            for pack_column in camera_sheet.columns:
+                if pack_column["index"] == 1:  # 跳过 Id
+                    continue
+                fields.append(_field(
+                    workbook, camera_sheet, camera_row, pack_column,
+                    enum_domains, catalog,
+                    label="相机 · "
+                    + (pack_column.get("label") or pack_column["name"]),
+                ))
 
     weapon_column = _col(char_sheet, "Weapon")
     weapon_id = _text(_cell(char_row, weapon_column)) if weapon_column else ""
@@ -292,6 +321,11 @@ def _weapon_sections(workbook, catalog, enum_domains, owners, entity_id, row_rec
             workbook, sheet, row_record, enum_domains, catalog
         ),
     }]
+    sections.append({
+        "title": "外观",
+        "fields": _art_pack_fields(
+            workbook, catalog, enum_domains, owners, entity_id, sheet, row_record),
+    })
     return sections
 
 
@@ -305,6 +339,12 @@ def _projectile_sections(workbook, catalog, enum_domains, owners, entity_id, row
             workbook, sheet, row_record, enum_domains, catalog
         ),
     }]
+    sections.append({
+        "title": "外观",
+        "fields": _art_pack_fields(
+            workbook, catalog, enum_domains, owners, entity_id, sheet, row_record,
+            "ArtPack"),
+    })
     return sections
 
 
@@ -528,6 +568,22 @@ def entity_selftest():
                         print("[entity selftest] %s/%s 失败：%s"
                               % (key, entity_id, reason))
                         return 1
+
+    # 漂移断言：实体只要引用了非空外观包（ArtPack/VisualPack），
+    # 表单里就必须出现展开后的「外观 · 」字段；否则等于只给用户一个外键。
+    for key, _ in _FAMILY_TITLES:
+        for entity_id, form in entities[key]["forms"].items():
+            fields = [f for s in form["sections"] for f in s["fields"]]
+            has_pack = any(
+                f.get("columnName") in ("ArtPack", "VisualPack")
+                and _text(f.get("value"))
+                for f in fields
+            )
+            expanded = any(f["label"].startswith("外观 · ") for f in fields)
+            if has_pack and not expanded:
+                print("[entity selftest] %s/%s 引用了外观包但没有展开外观字段"
+                      % (key, entity_id))
+                return 1
 
     counts = _option_counts(workbook)
     if counts is not None:

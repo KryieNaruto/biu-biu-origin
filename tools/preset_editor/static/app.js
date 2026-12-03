@@ -679,12 +679,11 @@
 
     if (field.sharedBy && field.sharedBy.length) {
       var map = entityLabelMap();
+      var names = field.sharedBy.map(function (id) { return map[id] || id; });
       var badge = document.createElement('span');
       badge.className = 'shared-badge';
-      badge.textContent = '被 ' + field.sharedBy.length + ' 个实体引用';
-      badge.title = field.sharedBy.map(function (id) {
-        return map[id] || id;
-      }).join('\n');
+      badge.textContent = '同源：' + names.slice(0, 3).join('、') + (names.length > 3 ? ' 等' : '');
+      badge.title = '该行同时被' + names.map(function (n) { return '「' + n + '」'; }).join('') + '使用，改动会同时生效';
       wrap.appendChild(badge);
     }
 
