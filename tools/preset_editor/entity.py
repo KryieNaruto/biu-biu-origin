@@ -77,8 +77,13 @@ def _register(owners, file_key, sheet_name, row_record, entity_id):
 # ── Field 构造 ──────────────────────────────────────────────────────────
 def _field_options(enriched):
     editor = enriched.get("editor")
-    if editor not in ("enum", "fk", "ref-list"):
+    if editor not in ("enum", "fk", "ref-list", "asset"):
         return []
+    if editor == "asset":
+        return [
+            {"value": path, "label": path.rsplit("/", 1)[-1], "details": []}
+            for path in enriched.get("options") or []
+        ]
     if editor == "ref-list":
         return [{"value": token, "label": token, "details": []}
                 for token in enriched.get("options") or []]

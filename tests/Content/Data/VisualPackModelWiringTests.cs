@@ -137,7 +137,8 @@ public sealed class VisualPackModelWiringTests
 		{
 			("lit_test_hero", "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
 				"标准变体：hero_humanoid（1.8m）"),
-			("vp_dummy", "", "训练假人（白模，不染色）"),
+			("vp_dummy", "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
+				"训练假人：与勇者同模型 hero_humanoid，动画映射同 lit_test_hero"),
 		};
 
 		foreach ((string id, string clips, string note) in expected)

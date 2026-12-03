@@ -47,7 +47,7 @@ xlsx 布局（`validate_content_xlsx.py:39-41`）：第 1 行字段名、第 2 �
 
 ```text
 tools/preset_editor/
-├─ server.py          # stdlib ThreadingHTTPServer；静态文件 + /api/*
+├─ server.py          # stdlib ThreadingHTTPServer；静态文件 + /api/* + /assets/*（模型文件）
 ├─ model.py           # xlsx 读取/写回（openpyxl）、类型转换、原子保存
 ├─ categories.py      # 七类页签 → Sheet 分组（列/行由表头反射，不手写字段清单）
 ├─ scene.py           # dungeon_generation.json / tile_catalog.json 的 schema 与校验
@@ -98,6 +98,12 @@ tools/preset_editor/
   （T211 删除 `ArtPacks.TintHex` 后暂无取色列）。
 - 外键列（`GrantWeaponId`/`ProjectileRef`/`VisualPack`/`BasePackage` 等）
   → 下拉，选项来自目标列现有值 + 空值。
+- 资源路径列（`schema_rules.ASSET_COLUMNS`，当前 `combat/ArtPacks.ModelPath`）
+  → 下拉，候选是磁盘上的运行期模型 `assets/models/*.glb`（不是列里已有的值）；
+  选项与当前值由浏览器端 three.js 实时渲染缩略图（`static/thumbs.js`，依赖离线 vendor 在
+  `static/vendor/`），模型文件经同一服务的 `GET /assets/...` 回传。
+  `assets/` 被 `.gitignore` 忽略：候选为空时下拉只剩「（空）」，先跑 `tools/art/normalize_models.py`
+  把模型产出到 `assets/models/`。
 - 其余 → 文本/数字输入；未知列兜底为文本框。
 
 ## 5. 场景参数数据化（T114）

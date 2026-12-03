@@ -6,6 +6,7 @@ import functools
 import json
 import sys
 import threading
+import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -24,6 +25,14 @@ ROOT = model_mod.ROOT
 STATIC_DIR = _HERE / "static"
 TILE_CATALOG = ROOT / "config" / "tile_catalog.json"
 MAX_BODY_BYTES = 10 * 1024 * 1024
+
+#: /assets/ 下允许回传的扩展名 → Content-Type（glTF 及其贴图/二进制附件）。
+_ASSET_CONTENT_TYPES = {
+    ".glb": "model/gltf-binary",
+    ".gltf": "model/gltf+json",
+    ".bin": "application/octet-stream",
+    ".png": "image/png",
+}
 
 #: 串行化保存：ThreadingHTTPServer 下并发保存会互相覆盖磁盘上的临时状态。
 _SAVE_LOCK = threading.Lock()
@@ -172,8 +181,42 @@ class EditorHandler(SimpleHTTPRequestHandler):
     def _path(self):
         return self.path.split("?", 1)[0]
 
+    def _send_not_found(self):
+        body = b"not found"
+        self.send_response(404)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _serve_asset(self, path):
+        """/assets/ 下的模型 / 贴图 / 二进制文件；越界或不存在一律 404。"""
+        decoded = urllib.parse.unquote(path)
+        content_type = _ASSET_CONTENT_TYPES.get(Path(decoded).suffix.lower())
+        if content_type is None:
+            return self._send_not_found()
+        assets_root = (ROOT / "assets").resolve()
+        try:
+            target = (ROOT / decoded.lstrip("/")).resolve()
+        except OSError:
+            return self._send_not_found()
+        if not target.is_relative_to(assets_root) or not target.is_file():
+            return self._send_not_found()
+        try:
+            data = target.read_bytes()
+        except OSError:
+            return self._send_not_found()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "max-age=60")
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
         path = self._path()
+        if path.startswith("/assets/"):
+            return self._serve_asset(path)
         try:
             if path == "/api/health":
                 return self._send_json({"ok": True})

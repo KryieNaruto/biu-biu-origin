@@ -2198,22 +2198,29 @@ private void OnProjectileDespawn(
 		}
 	}
 
-	/// <summary>按外观包造样式：包里有 ModelPath 就用模型，否则箭头白模。</summary>
-	private ActorViewStyle BuildArtPackViewStyle(int visualSlot, string artPackId)
+	/// <summary>按外观包造样式：包里有 ModelPath 就用模型，否则用 <paramref name="fallbackShape"/> 白模。</summary>
+	/// <param name="visualSlot">外观槽位号。</param>
+	/// <param name="artPackId">外观包 id（空 / 不存在 = 用回退白模）。</param>
+	/// <param name="fallbackShape">
+	/// 没有模型时的白模形状，默认箭头。特效传 <see cref="ActorBodyShape.None"/>：纯表现产物没有模型就不画占位。
+	/// </param>
+	private ActorViewStyle BuildArtPackViewStyle(
+		int visualSlot, string artPackId, ActorBodyShape fallbackShape = ActorBodyShape.Arrow)
 	{
 		if (string.IsNullOrEmpty(artPackId)
 			|| !_content.CombatVisualPacks.TryGet(artPackId, out VisualPackSpec spec))
 		{
-			return ArrowFallbackStyle(visualSlot);
+			return ArrowFallbackStyle(visualSlot, fallbackShape);
 		}
 		// TintHex 列已删（T210）：不再染色，统一 default + hasColor:false。
 		return new ActorViewStyle(
-			visualSlot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow,
+			visualSlot, spec.ModelPath, spec.Scale, fallbackShape,
 			0f, 0f, default, false, 1f, AnimationClipMap.Parse(spec.AnimClips));
 	}
 
-	private static ActorViewStyle ArrowFallbackStyle(int visualSlot) =>
-		new(visualSlot, null, 1f, ActorBodyShape.Arrow, 0f, 0f, default, false, 1f, AnimationClipMap.Empty);
+	private static ActorViewStyle ArrowFallbackStyle(
+		int visualSlot, ActorBodyShape bodyShape = ActorBodyShape.Arrow) =>
+		new(visualSlot, null, 1f, bodyShape, 0f, 0f, default, false, 1f, AnimationClipMap.Empty);
 
 	/// <summary>
 	/// 给每个投射物注册外观：键 = VisualSlotIds.ProjectileBase + 投射物契约槽位，
@@ -2236,6 +2243,10 @@ private void OnProjectileDespawn(
 	/// <summary>
 	/// 给每个特效注册外观：键 = VisualSlotIds.EffectBase + 特效契约槽位，
 	/// 与 ContentSpawner.TrySpawnEffect 写入 ViewAppearance.VisualSlotIndex 的算法同源。
+	/// <para>
+	/// 特效是纯表现产物：外观包没有模型时**不画白模占位**（<see cref="ActorBodyShape.None"/>），
+	/// 于是 vp_none 真正隐形，而不是回落到三角棱柱。
+	/// </para>
 	/// </summary>
 	private void RegisterEffectStyles()
 	{
@@ -2246,7 +2257,8 @@ private void OnProjectileDespawn(
 			EffectContract? effect = index.GetEffect(slot);
 			if (effect is null) continue;
 			int visualSlot = VisualSlotIds.EffectBase + slot;
-			_viewDirector.Register(visualSlot, BuildArtPackViewStyle(visualSlot, effect.ArtPack));
+			_viewDirector.Register(
+				visualSlot, BuildArtPackViewStyle(visualSlot, effect.ArtPack, ActorBodyShape.None));
 		}
 	}
 

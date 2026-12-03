@@ -709,7 +709,14 @@
         setEntityValue(field, check.checked, wrap);
       });
       wrap.appendChild(check);
-    } else if (editor === 'enum' || editor === 'fk') {
+    } else if (editor === 'enum' || editor === 'fk' || editor === 'asset') {
+      if (editor === 'asset' && valueToText(value) !== '') {
+        var assetThumb = document.createElement('img');
+        assetThumb.className = 'scene-asset-thumb';
+        assetThumb.alt = '';
+        loadThumb(valueToText(value), assetThumb);
+        wrap.appendChild(assetThumb);
+      }
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'scene-combo-btn';
@@ -1055,6 +1062,14 @@
     card.textContent = '';
   }
 
+  // ── 模型缩略图（资源路径 → dataURL，结果由 thumbs.js 缓存） ──
+  function loadThumb(path, img) {
+    if (!window.EditorThumbs) return;
+    window.EditorThumbs.thumb(path).then(function (src) {
+      if (src) img.src = src;
+    }).catch(function () {});
+  }
+
   // ── 自定义下拉（fk / enum）：原生 select 无法给选项挂悬浮窗 ──
   function openCombo(td, col, currentText, onPick, onCancel) {
     var rect = td.getBoundingClientRect();
@@ -1157,6 +1172,13 @@
         visible.push(item);
         var opt = document.createElement('div');
         opt.className = 'combo-option';
+        if (col.editor === 'asset' && item.value) {
+          var thumb = document.createElement('img');
+          thumb.className = 'combo-option-thumb';
+          thumb.alt = '';
+          loadThumb(item.value, thumb);
+          opt.appendChild(thumb);
+        }
         var lab = document.createElement('span');
         lab.className = 'combo-option-label';
         lab.textContent = item.label;
@@ -1339,7 +1361,7 @@
       readValue = function () { return boolSelect.value; };
       td.appendChild(boolSelect);
       attachInput(boolSelect);
-    } else if (editor === 'enum' || editor === 'fk') {
+    } else if (editor === 'enum' || editor === 'fk' || editor === 'asset') {
       // 自定义 combobox：原生 select 无法给选项挂悬浮窗。
       var comboValue = currentText;
       readValue = function () { return comboValue; };
