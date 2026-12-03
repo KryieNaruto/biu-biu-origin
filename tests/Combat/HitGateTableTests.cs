@@ -1,5 +1,6 @@
 using System;
 using Game.Combat;
+using Game.Core.Content;
 using Game.Core.Ecs;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -38,6 +39,9 @@ public sealed class HitGateTableTests
 	/// <summary>构造一个运动组件（只填本判据关心的三个字段）。</summary>
 	private static ProjectileMotion Motion(int pierceLeft, bool spent, Entity lastHit) => new ProjectileMotion
 	{
+		// 本表只测「穿透配额」这条判据，必须显式声明 Pierce：
+		// 默认值 Single 会在首次 ConsumeHit 时直接置 PierceSpent，绕过这里想验证的递减逻辑。
+		HitPolicy = ProjectileHitPolicy.Pierce,
 		PierceLeft = pierceLeft,
 		PierceSpent = spent,
 		LastHitTarget = lastHit,

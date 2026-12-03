@@ -102,9 +102,10 @@
 | T196 | Options 统一：Relics/LevelUps/Equipments 合并 | todo | — |  | — |
 | T197 | 删 Objects/Tags 位矩阵与能力位（承接 T148） | todo | — |  | — |
 | T198 | ArtPacks 四字段：击中/销毁 + ImpactEffect 迁移 | todo | — |  | 1cfb8b4 |
-| T199 | 子弹出生首帧幽灵扫掠：PreviousPosition 未初始化 + 命中检测先于推进 | review | — |  | — |
+| T199 | 子弹出生首帧幽灵扫掠：PreviousPosition 未初始化 + 命中检测先于推进 | review | — |  | 4c941de |
 | T2 | `MapTileSpawnSystem` 把 `DungeonMap` 变成 ECS 实体 | done | — | dungeon-ecs-spawn | cb98b71 |
 | T20 | 清掉「武器自己开火」死路 | done | — | weapon-dead-path | 3eda0cb |
+| T200 | 弹道命中策略运行期结算（HitPolicy 8 成员） | review | — | projectile-hit-policies | 8c3cdd2 |
 | T21 | 操作接入 ECS + 三处方向缺陷（W/S 反、屏幕上方取错轴、朝向偏 90°） | done | — | input-debug | 1b8ceb1 |
 | T22 | 预设组合测试组：共享整链测试台 + 全角色矩阵 | done | — | combat-chain-fixture | a9be09b |
 | T23 | 数据陈旧导致整族系统不注册时启动即失败 | done | — | stale-content-guard | 1b8ceb1 |
@@ -189,5 +190,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 20 / doing 0 / review 15 / done 146
+统计：todo 20 / doing 0 / review 16 / done 146
 分类：T todo 20

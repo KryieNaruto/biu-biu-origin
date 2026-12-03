@@ -55,7 +55,7 @@ SHEETS_OF_FILE = {
 
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
-    "combat.xlsx": 4,
+    "combat.xlsx": 5,
     "characters.xlsx": 7,
     "progression.xlsx": 2,
 }
@@ -386,6 +386,9 @@ RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
     "Damage": (-1000.0, 100000.0, True, True, " 点"),
     "Gravity": (-1000.0, 1000.0, True, True, " 米/秒²"),
     "HomingTurn": (0.0, 3600.0, True, True, " 度/秒"),
+    "BounceRadius": (0.0, 100.0, True, True, " 米"),
+    "AreaRadius": (0.0, 100.0, True, True, " 米"),
+    "AreaDamageScale": (0.0, 100.0, True, True, " ×"),
 }
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_.]{1,47}$")       # 表内业务 Id（Objects/Weapons/… 允许带点）
@@ -1413,14 +1416,38 @@ def validate_projectiles(report: Report, t: Table, obj_tags: "dict[str, list[str
                         f"Objects「{obj}」的 Tags 不含 tag.projectile（实际 {obj_tags[obj]}）")
 
         as_enum(report, t, row, "Motion", key, t.cell(cells, "Motion"), "ProjectileMotion")
-        as_enum(report, t, row, "HitPolicy", key, t.cell(cells, "HitPolicy"),
-                "ProjectileHitPolicy")
+        hit_policy = as_enum(report, t, row, "HitPolicy", key, t.cell(cells, "HitPolicy"),
+                             "ProjectileHitPolicy")
         as_enum(report, t, row, "OnExpire", key, t.cell(cells, "OnExpire"), "ProjectileDeath")
 
         for f in ("Speed", "Radius", "Lifetime", "Damage", "Pierce", "Bounce",
-                  "Gravity", "HomingTurn"):
+                  "Gravity", "HomingTurn", "BounceRadius", "AreaRadius", "AreaDamageScale"):
             value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
             check_float_range(report, t, row, f, key, value)
+
+        # ★ 按 HitPolicy 收紧跨列约束（其他策略不禁止这些列非零，避免误伤既有行）
+        if hit_policy == "Bounce":
+            for f, msg in (
+                ("Bounce", "HitPolicy=Bounce 时弹跳次数必须 > 0（否则命中即结束）"),
+                ("BounceRadius", "HitPolicy=Bounce 时弹射搜索半径必须 > 0（否则第 2 跳无目标可找）"),
+            ):
+                value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
+                check_float_range(report, t, row, f, key, value)
+                if value is not None and value <= 0:
+                    report.cell(t.file, t.name, row, t.col(f), key, f, msg)
+                elif value is not None:
+                    report.ok()
+        elif hit_policy in ("Splash", "Explode", "Chain"):
+            for f, msg in (
+                ("AreaRadius", f"HitPolicy={hit_policy} 时范围伤害半径必须 > 0"),
+                ("AreaDamageScale", f"HitPolicy={hit_policy} 时范围伤害倍率必须 > 0"),
+            ):
+                value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
+                check_float_range(report, t, row, f, key, value)
+                if value is not None and value <= 0:
+                    report.cell(t.file, t.name, row, t.col(f), key, f, msg)
+                elif value is not None:
+                    report.ok()
 
         for f in ("OnHitProjectile", "OnHitActor", "OnExpireProjectile", "OnExpireActor"):
             as_ref(report, t, row, f, key, t.cell(cells, f), obj_tags, "Objects")

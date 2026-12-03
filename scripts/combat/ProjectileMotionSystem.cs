@@ -37,6 +37,7 @@ public sealed class ProjectileMotionSystem : SystemBase
 {
 	private readonly ContentIndex _index;
 	private readonly ProjectileExpireBuffer _expires;
+	private readonly AreaDamageBuffer _areas;
 	private Query _query = null!;
 
 	// 追踪弹的候选目标池（有受击状态 + 位置的东西才是可被追踪的"人"）。
@@ -62,9 +63,19 @@ public sealed class ProjectileMotionSystem : SystemBase
 	/// <param name="index">内容表（读契约的到期行为）。</param>
 	/// <param name="expires">寿终缓冲（到期事实写进去，由词条触发系统消费）。</param>
 	public ProjectileMotionSystem(ContentIndex index, ProjectileExpireBuffer expires)
+		: this(index, expires, new AreaDamageBuffer())
+	{
+	}
+
+	/// <summary>构造：额外注入范围伤害缓冲（到期爆炸的请求写进它，由 <see cref="AreaDamageSystem"/> 消费）。</summary>
+	/// <param name="index">内容表（读契约的到期行为）。</param>
+	/// <param name="expires">寿终缓冲（到期事实写进去，由词条触发系统消费）。</param>
+	/// <param name="areas">范围伤害请求缓冲（必须与 <see cref="AreaDamageSystem"/> 用的是同一个实例）。</param>
+	public ProjectileMotionSystem(ContentIndex index, ProjectileExpireBuffer expires, AreaDamageBuffer areas)
 	{
 		_index = index ?? throw new System.ArgumentNullException(nameof(index));
 		_expires = expires ?? throw new System.ArgumentNullException(nameof(expires));
+		_areas = areas ?? throw new System.ArgumentNullException(nameof(areas));
 		_pass = new Pass(this);
 	}
 
@@ -166,6 +177,22 @@ public sealed class ProjectileMotionSystem : SystemBase
 				continue;
 			}
 
+			// 命中系统请求改向（Bounce / Return）：Velocity 的唯一写入方仍是本系统，
+			// 命中系统只写 RedirectRequested + LaunchDirection，这里在积分前把它们落成真正的速度。
+			if (motion.RedirectRequested)
+			{
+				NVector3 redirect = motion.LaunchDirection;
+				float redirectLengthSquared = redirect.LengthSquared();
+				redirect = redirectLengthSquared > 0f
+					? redirect / System.MathF.Sqrt(redirectLengthSquared)
+					: NVector3.UnitZ;  // 退化输入（零方向）当成 +Z，与 AdvanceMotion 的兜底一致
+				velocity.Linear = redirect * motion.BaseSpeed;
+				// 表现层从 Transform3.Rotation 插值朝向：Bounce / Return 改向后子弹模型必须跟着转，
+				// 否则会出现"位置折向、模型仍朝旧方向飞"的观感。
+				transform.Rotation = LookRotation(in redirect);
+				motion.RedirectRequested = false;
+			}
+
 			// 契约只在"到期后派生什么"时用得到；推进本身只依赖 ProjectileMotion（发射瞬间定死的快照）。
 			ProjectileContract? contract = TryContractOf(in motion, out int contractSlot);
 
@@ -185,6 +212,21 @@ public sealed class ProjectileMotionSystem : SystemBase
 			}
 
 			// ③ 到期：按契约的词条决定去向（数据驱动，代码里没有 if (kind == 爆炸)）。
+			//    Explode 策略在消亡点投递一条范围伤害请求，由 AreaDamageSystem 展开成命中记录。
+			//    没有 DamageProfile 就不投递（没有伤害数值的爆炸没有意义），但子弹照样判死。
+			if (motion.HitPolicy == ProjectileHitPolicy.Explode
+				&& motion.AreaRadius > 0f
+				&& World.TryGet(motion.Owner, out DamageProfile profile))
+			{
+				DamageProfile area = profile;
+				area.Amount *= motion.AreaDamageScale;
+				TeamId team = World.TryGet(motion.Owner, out Team ownerTeam) ? ownerTeam.Value : TeamId.Neutral;
+				Entity shooter = World.TryGet(motion.Owner, out SpawnTrace trace) ? trace.Source : Entity.None;
+				_areas.Add(new AreaDamageRequest(
+					area, motion.Owner, shooter, Entity.None, transform.Position,
+					motion.AreaRadius, 0, team, World.Commands.FlushCount));
+			}
+
 			_expired++;
 			ProjectileContract? deathContract = contract;
 			ResolveDeath(in motion, in lifespan, rangeOver);

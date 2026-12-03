@@ -113,6 +113,13 @@ public sealed class ContentSpawner
 			PierceLeft = (int)contract.Pierce,
 			BounceLeft = (int)contract.Bounce,
 			ChainDepth = chainDepth,
+			// 命中策略与参数同属发射瞬间快照：之后命中系统只读本组件，不再回表。
+			HitPolicy = contract.HitPolicy,
+			BounceRadius = contract.BounceRadius,
+			AreaRadius = contract.AreaRadius,
+			AreaDamageScale = contract.AreaDamageScale,
+			ChainLeft = contract.MaxChainDepth,
+			Returning = false,
 			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
 			//   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
 			LastHitTarget = Entity.None,

@@ -44,7 +44,8 @@ OUT = ROOT / "combat.xlsx"
 # v7（T147）：Weapons/Projectiles 数值已扁平化为字面量；规则值表达式仅剩解析器兼容，T152/T153 删除。
 # v3（T183）：删除死表 StatPacks 与 Objects 的 StatPacks/RenderId 两列（运行期零读取）。
 # v4（T192）：VisualPacks 由 characters.xlsx 合并进来并改名 ArtPacks（外观唯一真源）。
-SCHEMA_VERSION = 4
+# v5：Projectiles 新增 BounceRadius / AreaRadius / AreaDamageScale 三列（弹射搜索半径 / 范围伤害半径 / 范围伤害倍率）。
+SCHEMA_VERSION = 5
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -150,6 +151,9 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("OnExpireProjectile", "string", "消散生成子弹", "指向 Objects.Id；空 = 无"),
         ("OnExpireActor", "string", "消散生成物体", "指向 Objects.Id；空 = 无"),
         ("MaxChainDepth", "int", "链深上限", ">=1"),
+        ("BounceRadius", "float", "弹射搜索半径", "米；HitPolicy=Bounce 时必填 >0：命中后搜索下一个敌对目标的半径"),
+        ("AreaRadius", "float", "范围伤害半径", "米；Splash/Explode/Chain 使用；这些策略必填 >0"),
+        ("AreaDamageScale", "float", "范围伤害倍率", "×Damage；Splash/Explode/Chain 使用；必填 >0"),
         ("Note", "string", "备注", "人读说明"),
     ],
 }
@@ -273,6 +277,9 @@ OBJECTS: list[list] = [
     ["bullet_102", "proj.bullet_102",
      "tag.projectile,tag.kinetic,tag.pierce,tag.bounce,tag.uncommon", "", "", "", "",
      "vp_proj_bullet_small", 0.05, 0.05, "冲锋枪弹"],
+    ["bullet_bounce", "proj.bullet_bounce",
+     "tag.projectile,tag.kinetic,tag.bounce,tag.uncommon", "", "", "", "",
+     "vp_proj_bullet_small", 0.05, 0.05, "弹射演示弹：命中后折向 8m 内下一个目标"],
     # ── 特效（也是物体：Effect 引用谁都可以指向这里；无 Kind 标签 → Capability = None）──
     # ★ 特效不挂模型：视觉由 shader/粒子负责，三个 fx_* 的模型列全部留空（有意为之，非遗漏）。
     ["fx_muzzle_small", "fx.muzzle_small",
@@ -338,11 +345,14 @@ EFFECTS: list[list] = [
 
 # 每行：Id, ObjectId, Motion, HitPolicy, OnExpire, Speed, Radius, Lifetime, Damage, Pierce, Bounce,
 #       Gravity, HomingTurn, OnHitProjectile, OnHitActor, OnExpireProjectile, OnExpireActor,
-#       MaxChainDepth, Note
+#       MaxChainDepth, BounceRadius, AreaRadius, AreaDamageScale, Note
 PROJECTILES: list[list] = [
     ["proj_bullet_102", "bullet_102", "Straight", "Pierce", "None",
      "22", "0.05", "1.2", "4", "2", "0", "0", "0",
-     "", "", "", "", 2, "冲锋枪弹：穿透 2"],
+     "", "", "", "", 2, 0, 0, 0, "冲锋枪弹：穿透 2"],
+    ["proj_bullet_bounce", "bullet_bounce", "Straight", "Bounce", "None",
+     "22", "0.05", "1.2", "4", "0", "3", "0", "0",
+     "", "", "", "", 2, 8, 0, 0, "弹射弹：3 次弹射，搜索半径 8m"],
 ]
 
 

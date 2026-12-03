@@ -63,7 +63,11 @@ public struct MuzzleLaunch
 /// <b>运动参数在发射瞬间定一次</b>：契约里的 <c>rand:</c> 类规则值若每步重算，弹道会逐帧漂移
 /// （"速度"变成了随机的噪声）。所以本组件是**发射瞬间的快照**，之后只累加 <see cref="Traveled"/> / <see cref="Age"/>。
 /// </para>
-/// <para>唯一运行期写入方：<c>ProjectileMotionSystem</c>。</para>
+/// <para>
+/// <b>写入方按字段划分</b>：命中响应字段（<see cref="PierceLeft"/> / <see cref="PierceSpent"/> /
+/// <see cref="BounceLeft"/> / <see cref="ChainLeft"/> / <see cref="Returning"/> / <see cref="LastHitTarget"/>）
+/// 由 <c>HitDetectionSystem</c> 写，其余运动学字段由 <c>ProjectileMotionSystem</c> 写。
+/// </para>
 /// </summary>
 public struct ProjectileMotion
 {
@@ -155,6 +159,36 @@ public struct ProjectileMotion
 
 	/// <summary>熔炉链深度（顶层 0；子弹再射子弹 +1，防无限递归）。</summary>
 	public int ChainDepth;
+
+	/// <summary>命中策略（发射瞬间的数据快照；命中响应语义由 <c>HitDetectionSystem</c> 按它分派）。</summary>
+	public ProjectileHitPolicy HitPolicy;
+
+	/// <summary>米；<see cref="ProjectileHitPolicy.Bounce"/> 策略搜索下一个目标的半径。</summary>
+	public float BounceRadius;
+
+	/// <summary>米；<see cref="ProjectileHitPolicy.Splash"/> / <see cref="ProjectileHitPolicy.Explode"/> / <see cref="ProjectileHitPolicy.Chain"/> 的范围半径。</summary>
+	public float AreaRadius;
+
+	/// <summary>× <see cref="DamageProfile.Amount"/>；范围伤害倍率（与 <see cref="AreaRadius"/> 配套）。</summary>
+	public float AreaDamageScale;
+
+	/// <summary><see cref="ProjectileHitPolicy.Chain"/> 策略剩余可传递目标数（来自 <see cref="ProjectileContract.MaxChainDepth"/>）。</summary>
+	public int ChainLeft;
+
+	/// <summary><see cref="ProjectileHitPolicy.Return"/> 策略：已进入返程。</summary>
+	public bool Returning;
+
+	/// <summary>
+	/// 改向请求：<c>HitDetectionSystem</c> 在命中策略（Return / Bounce）需要折向时置位，
+	/// <c>ProjectileMotionSystem</c> 在下一步开头应用并清零。
+	/// <para>
+	/// <b>为什么不能只改 <see cref="LaunchDirection"/></b>：Straight 模式的初速只在发射瞬间写一次，
+	/// 之后速度是"发射时的快照 + 本帧不重算"，只改发射方向并不会让子弹真的折向；
+	/// 而 <see cref="Velocity"/> 的唯一写入方是推进系统（J1），命中系统不能直接写速度。
+	/// 于是用一个请求位把"我要折向哪"交给速度的合法写入方落地。
+	/// </para>
+	/// </summary>
+	public bool RedirectRequested;
 
 	/// <summary>
 	/// 「无限」哨兵（穿透 / 弹跳共用）。**不能用 0**：0 是合法且最常见的取值（命中即消耗）。

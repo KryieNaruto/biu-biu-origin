@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v149  最后更新: 2026-12-03（**子弹出生首帧幽灵扫掠修复（T199）**：用户报「站在假人同一水平线上朝反方向射击仍消费了击中，黄色小球在人物面前一闪」。根因：`HitDetectionSystem` 与 `ProjectileMotionSystem` 之间没有定序，命中检测按注册顺序先执行；子弹出生后第一步 `ProjectileMotion.PreviousPosition` 仍是默认 `(0,0,0)`，命中检测把「世界原点 → 枪口」当成本帧扫掠线段，打中站在这条连线上的目标（Pierce=0 时当场置死，表现为子弹在枪口消失）。修法：① 命中检测加 `[UpdateAfter(typeof(ProjectileMotionSystem))]`，恢复「先推进、再判定」；② 三个铸造点（`FireProjectileSkill` / `ContentSpawner` / `SpawnDirectorSystem`）出生时显式写 `PreviousPosition = 出生点`。回归用例 `SpawnFrame_SweepStartsAtSpawnPoint_NotWorldOrigin`（修复前 hits=1 / 修复后 0）。build 0/0、test **699/699**、守卫 errors=0）
+> 状态: v150  最后更新: 2026-12-03（**弹道命中策略运行期结算（T200）**：`ProjectileHitPolicy` 八个成员首次全部有执行分支；`Bounce`/`BounceRadius`/`AreaRadius`/`AreaDamageScale` 接入数据与运行期；新增 `HitPolicy/AreaDamage.cs`（`AreaDamageBuffer` + `AreaDamageSystem`）；新增演示内容 `bullet_bounce` + `proj_bullet_bounce`。build 0/0、test **709/709**、校验 3022 项、守卫 errors=0）
+> 上一版: v149  最后更新: 2026-12-03（**子弹出生首帧幽灵扫掠修复（T199）**：用户报「站在假人同一水平线上朝反方向射击仍消费了击中，黄色小球在人物面前一闪」。根因：`HitDetectionSystem` 与 `ProjectileMotionSystem` 之间没有定序，命中检测按注册顺序先执行；子弹出生后第一步 `ProjectileMotion.PreviousPosition` 仍是默认 `(0,0,0)`，命中检测把「世界原点 → 枪口」当成本帧扫掠线段，打中站在这条连线上的目标（Pierce=0 时当场置死，表现为子弹在枪口消失）。修法：① 命中检测加 `[UpdateAfter(typeof(ProjectileMotionSystem))]`，恢复「先推进、再判定」；② 三个铸造点（`FireProjectileSkill` / `ContentSpawner` / `SpawnDirectorSystem`）出生时显式写 `PreviousPosition = 出生点`。回归用例 `SpawnFrame_SweepStartsAtSpawnPoint_NotWorldOrigin`（修复前 hits=1 / 修复后 0）。build 0/0、test **699/699**、守卫 errors=0）
 > 上一版: v148  最后更新: 2026-12-03（**外观包合并为单张 combat.ArtPacks（T192）**：characters.xlsx 的 `VisualPacks` 与 combat.xlsx 的 `VisualPacks` 合并为单张 `combat.xlsx/ArtPacks`（5 行），characters 侧删除；运行期外观包唯一入口统一到 `CharacterContentSet.CombatVisualPacks`，诊断文案改指 ArtPacks；validator 新增 `VariantAssembly.VisualPack → ArtPacks.Id` 跨工作簿外键；validator/build/test/守卫全绿）
 > 上一版: v147  最后更新: 2026-12-02（**删除 combat 侧死表/死列（T191）**：删除 `combat.xlsx/StatPacks` 表与 `Objects.StatPacks` / `Objects.RenderId` 两列；characters 侧数值包体系不变。同步生成器、校验器注释、数据管线 README、策划手册与 `PRESET_EDITOR.md`；validator/build/test/守卫全绿）
 > 上一版: v146  最后更新: 2026-12-02（**子弹穿透耗尽即销毁（T190）**：用户报「子弹只伤害第一个敌人，视觉上却穿过去」。两个独立根因：① 玩家开火只读 `Weapons.Pierce`（`rifle_202 = 0`），子弹行 `Projectiles.Pierce = 2` 在该路径不生效；② 配额耗尽后没有任何系统销毁子弹（`PierceSpent` 只有命中检测自己写/读），子弹继续飞到寿命/射程尽头。修法：`HitDetectionSystem` 在 `ConsumeHit` 之后若 `PierceSpent` 为真则 `DeathResolution.KillDeferred(..., DeathCause.Despawned, ...)`，由 `TransientReclaimSystem` 当帧回收并触发 §39.6 销毁特效；无限穿透（`PierceLeft == Infinite`）不受影响。口径按用户裁定：穿透以**武器行**为准。合并 T183 后复跑：build 0/0、test **699/699**、守卫 errors=0）
@@ -2251,7 +2252,7 @@ public struct ContentSlot
 | `Velocity` | `MovementSystem` | 表现层插值、命中检测（不读） |
 | `WeaponState` | `FiringSystem` | HUD |
 | `MuzzleLaunch` | （装配写入，运行期零写入） | `FiringSystem` |
-| `ProjectileMotion` | `ProjectileMotionSystem` | `HitDetectionSystem`、表现层 |
+| `ProjectileMotion` | `ProjectileMotionSystem`（运动学）/ `HitDetectionSystem`（命中响应字段：`PierceLeft/PierceSpent/BounceLeft/ChainLeft/Returning/LastHitTarget/RedirectRequested`） | 表现层 |
 | `DamageProfile` | （装配写入，运行期零写入） | `DamageResolutionSystem`、`FeedbackSystem` |
 | `IncomingDamage` | `IncomingDamageSystem` | `HitDetectionSystem`（读无敌帧）、`FeedbackSystem` |
 | `Health` | `DamageResolutionSystem` | HUD、`DeathState` 派生 |
@@ -2272,6 +2273,7 @@ public struct ContentSlot
 | 新增一种能力「灼烧」（伤害 Tick） | `Capability` 加一位 + `CapabilitySets` 加一行（组件 `BurnState`）+ 一个 `BurnSystem.cs` | **2**（规则7 预算上限） |
 | 新增一种能力「击退」（无新状态） | `Capability` 加一位 + `CapabilitySets` 加一行 | **0**（复用 `Velocity`） |
 | 新增一件武器 / 一个特效 | Excel 加行 | **0** |
+| 新增一种命中策略 | `ProjectileHitPolicy` 加成员 + `HitDetectionSystem.ConsumeHit` 加分支（范围类复用 `AreaDamageBuffer`） | **1~2** |
 
 ### 26.8 显式「无」取值表（约束②的落地清单）
 
@@ -2818,10 +2820,38 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 ---
 
+### 26.15 弹道命中策略运行期结算（HitPolicy 八成员，2026-12-03 落地，T200）
+
+**问题**：`Projectiles.HitPolicy` 与 `Bounce` 从骨架期起就在表里，但运行期零读取方：命中检测只认穿透配额，`BounceLeft` 只写不读，八成员中有七种策略没有执行分支（规则 5 §3.4-D 的违规形状）。T194/T56 曾计划把这两列当"死列"删除；本轮的正解是**让策略真正成为唯一分派点**，而不是删列。
+
+**唯一分派点**：`HitDetectionSystem.ConsumeHit` 按 `ProjectileMotion.HitPolicy` 决定"这一发命中之后组件变成什么"；`CanStillHit` 只额外拒绝 `Ignore`。改向/掉头由 `RedirectRequested` 请求、`ProjectileMotionSystem` 在下一步落成 `Velocity`（速度的唯一写入方不变，Straight 模式的速度不会只改方向而不改速度）。`switch` 的 `default` 直接抛异常，禁止静默。
+
+| 策略 | 命中后的行为 | 消耗字段 |
+|---|---|---|
+| `Single` | 直接伤害一次，弹体销毁 | — |
+| `Pierce` | 直接伤害，配额减 1；归零销毁（原行为） | `PierceLeft/PierceSpent` |
+| `Bounce` | 直接伤害；扣 1 次弹射，在 `BounceRadius` 内找最近的其他敌对目标折向；配额尽或找不到目标 → 销毁 | `BounceLeft` |
+| `Splash` | 直接伤害 + 以接触点为心的范围伤害（排除主目标），销毁 | `AreaRadius/AreaDamageScale` |
+| `Explode` | 不做直接命中，只在接触点做范围伤害（含主目标），销毁；飞行中未命中则在寿终点爆炸 | 同上 |
+| `Chain` | 直接伤害 + 从接触点向最近 `ChainLeft` 个目标传递范围伤害（排除主目标），销毁 | `ChainLeft`（= `MaxChainDepth`）+ 范围列 |
+| `Return` | 首次命中掉头、重置射程预算；返程再命中才销毁 | `Returning` |
+| `Ignore` | 不进入命中判定，只受寿命/射程约束 | — |
+
+**范围伤害的唯一管线**：`AreaDamageBuffer` 收请求（命中系统投递 Splash/Explode/Chain、推进系统投递 Explode 寿终），`AreaDamageSystem` 在 `HitDetectionSystem` / `ProjectileMotionSystem` 之后、`DamageResolutionSystem` 之前统一展开成 `HitRecord`，写回同一个 `HitBuffer`。范围目标口径与命中检测完全一致（`IncomingDamage+Hurtbox+Team+Transform3`、无敌帧跳过、敌我判定、球×胶囊几何）；`MaxTargets = 0` 不限、`> 0` 取最近 N 个（`Chain`）。`Explode` **不写直接命中记录**，否则主目标会同时吃直接伤害与爆炸伤害。
+
+**数据**：`combat.xlsx/Projectiles` 新增 `BounceRadius` / `AreaRadius` / `AreaDamageScale`（schema 4→5）。校验器按策略收紧：`Bounce` 要求 `Bounce > 0 && BounceRadius > 0`；`Splash/Explode/Chain` 要求 `AreaRadius > 0 && AreaDamageScale > 0`。新增演示内容 `bullet_bounce` + `proj_bullet_bounce`（Bounce=3 / BounceRadius=8）：把武器的 `Projectile` 指过去即可试玩，默认步枪行为不变。
+
+**验证**：`dotnet build` 0 错 0 警；`dotnet test tests/BiuBiuOrigin.Tests.csproj` **709/709**（新增 `HitPolicyTests` 9 例 + 真表绑定 1 例）；`validate_content_xlsx.py` **3022 项**通过；架构守卫 `errors=0`（50 条既有 GS005 warning，均为 UI 颜色字面量）。
+
+**扩展成本**：新增一种命中策略 = `ProjectileHitPolicy` 加成员 + `ConsumeHit` 加分支（范围类复用 `AreaDamageBuffer`），1~2 个文件；新增一个范围参数 = 加一列 + 生成器/校验器/绑定器/契约各补一处读取方。
+
+---
+
 ## 11. 变更日志
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-03 | v150 | **弹道命中策略运行期结算（T200）** | 用户「设计并接入弹射等一系列弹道相关逻辑」。`ProjectileHitPolicy` 八成员从「零运行期读取」改为全部有执行分支：`Single` 即死 / `Pierce` 原配额 / `Bounce` 命中后扣 1 次并在 `BounceRadius` 内折向最近的其他敌对目标 / `Splash` 直接 + 范围（排除主目标）/ `Explode` 只做范围（含主目标，未命中则寿终爆炸）/ `Chain` 直接 + 最近 `MaxChainDepth` 个 / `Return` 首次命中掉头、返程再命中销毁 / `Ignore` 不判定。① 数据：`Projectiles` 新增 `BounceRadius/AreaRadius/AreaDamageScale`（schema 4→5），校验器按策略收紧；新增演示内容 `bullet_bounce` + `proj_bullet_bounce`（Bounce=3 / 半径 8m）。② 组件：`ProjectileMotion` 增加策略快照与 `RedirectRequested`；改向由命中系统请求、推进系统落成 `Velocity` + `Rotation`（速度写入方不变）。③ 管线：新增 `AreaDamageBuffer` + `AreaDamageSystem`（Splash/Explode/Chain 唯一范围展开点，排命中之后、结算之前，写回同一 `HitBuffer`）。**验证**：build 0/0、test **709/709**、校验 3022 项、守卫 errors=0。详见 §26.15 | `scripts/combat/HitPolicy/AreaDamage.cs`、`scripts/combat/HitDetectionSystem.cs`、`scripts/combat/ProjectileMotionSystem.cs`、`scripts/combat/Components/LaunchComponents.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/combat/Factory/ContentSpawner.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/spawn/SpawnDirectorSystem.cs`、`scripts/core/Content/ProjectileContract.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/data/GeneratedContentSet.cs`、`scripts/host/CharacterSession.cs`、`data/excel/{combat,l10n}.xlsx`、`tools/data_pipeline/{gen_combat_xlsx,gen_l10n_xlsx,validate_content_xlsx,fill_core_roster}.py`、`tests/Combat/{HitPolicyTests,HitGateTableTests,PierceExhaustionTests}.cs`、`tests/Content/Data/{ContentBinderTests,CombatContentParityTests}.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-03 | v149 | **子弹出生首帧幽灵扫掠（T199）** | 用户报「站在假人同一水平线上朝反方向射击仍消费了击中，黄色小球在人物面前一闪」。根因：`HitDetectionSystem` 与 `ProjectileMotionSystem` 之间没有定序（注册顺序让命中检测先跑），子弹出生首帧 `PreviousPosition` 仍是默认 `(0,0,0)`，扫掠线段变成「世界原点 → 枪口」。修法：命中检测加 `[UpdateAfter(typeof(ProjectileMotionSystem))]` + 三个铸造点（`FireProjectileSkill` / `ContentSpawner` / `SpawnDirectorSystem`）出生时写 `PreviousPosition = 出生点`；回归用例 `SpawnFrame_SweepStartsAtSpawnPoint_NotWorldOrigin` 修复前 hits=1 / 修复后 0。build 0/0、test 699/699、守卫 errors=0 |
 | 2026-12-03 | v148 | **VisualPacks 合并为单张 combat.ArtPacks（5 行），characters 侧删除；两边读取入口统一；validator/build/test/守卫全绿（T192）** | 两处 `VisualPacks` 表合一：`characters.xlsx` 侧删除，唯一真源改为 `combat.xlsx/ArtPacks`（`vp_none` / `vp_weapon_rifle` / `vp_proj_bullet_small` / `lit_test_hero` / `vp_dummy`）。① 运行期诊断文案 `CharacterAssemblySpec` 的 `AddUnique(..., "VisualPacks")` 改为 `"ArtPacks"`，缺 Id 错误明确指向 `combat.xlsx/ArtPacks`；`CharacterContentSet` 类注释同步。② `validate_content_xlsx.py` 新增 `VariantAssembly.VisualPack → ArtPacks.Id` 跨工作簿外键（`check_variant_visuals`），删除 `check_object_visuals` 里的 `all_packs = art_packs` 冗余别名。③ `VisualPackModelWiringTests` 新增 `MigratedPacks_PinFieldValues`，用真表钉住 `lit_test_hero` / `vp_dummy` 的 `TintHex` / `AnimClips` / `Note`；`CharacterXlsxParityTests` 注释缩进修正。④ 文档同步：data_pipeline README（characters=7 / combat=4）、PRESET_EDITOR、CONTENT_LAYERS、策划/地编 README、character-hud-contract、本文 §17.10/§18.2。**未动**：`HitVisual`/`DeathVisual`（T198）、`Effects`/`ImpactEffect`、玩法数值、xlsx/`data/generated`、历史变更日志。 | `scripts/data/CharacterAssemblySpec.cs`、`scripts/data/CharacterContentSet.cs`、`tools/data_pipeline/validate_content_xlsx.py`、`tests/Content/Data/VisualPackModelWiringTests.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`tools/data_pipeline/README.md`、`docs/architecture/{ARCHITECTURE,PRESET_EDITOR,CONTENT_LAYERS}.md`、`docs/modules/{策划,地编}/README.md`、`docs/design/character-hud-contract.md` |
 | 2026-12-02 | v147 | **删除 combat 侧死表/死列（T191）** | 删除 `combat.xlsx/StatPacks` 表与 `Objects.StatPacks` / `Objects.RenderId` 两列；characters 侧数值包体系不变。同步生成器（`gen_combat_xlsx.py`）、校验器注释、数据管线 README、策划手册与 `PRESET_EDITOR.md`；§17.2 现状改为「已删除」。validator/build/test/守卫全绿。 | `data/excel/combat.xlsx`、`scripts/data/GeneratedContentSet.cs`、`scripts/data/Content/ContentBinder.cs`、`tools/data_pipeline/{gen_combat_xlsx,validate_content_xlsx}.py`、`tools/data_pipeline/README.md`、`docs/modules/策划/README.md`、`docs/architecture/{ARCHITECTURE,PRESET_EDITOR}.md`、`tests/Content/Data/{ContentBinderTests,GeneratedContentTests}.cs` |

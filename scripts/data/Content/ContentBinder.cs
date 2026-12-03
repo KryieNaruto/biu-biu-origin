@@ -200,7 +200,7 @@ public sealed class ContentBinder
 	{
 		"Id", "ObjectId", "Motion", "HitPolicy", "OnExpire", "Speed", "Radius", "Lifetime", "Damage", "Pierce",
 		"Bounce", "Gravity", "HomingTurn", "OnHitProjectile", "OnHitActor", "OnExpireProjectile", "OnExpireActor",
-		"MaxChainDepth",
+		"MaxChainDepth", "BounceRadius", "AreaRadius", "AreaDamageScale",
 	};
 
 	/// <summary>Affixes 表必需列。</summary>
@@ -715,7 +715,10 @@ public sealed class ContentBinder
 			affixSlot1: slots[1],
 			affixSlot2: slots[2],
 			affixSlot3: slots[3],
-			affixCount: CountAffixSlots(slots));
+			affixCount: CountAffixSlots(slots),
+			bounceRadius: ParseFloatCell(row, "BounceRadius"),
+			areaRadius: ParseFloatCell(row, "AreaRadius"),
+			areaDamageScale: ParseFloatCell(row, "AreaDamageScale"));
 	}
 
 	/// <summary>
