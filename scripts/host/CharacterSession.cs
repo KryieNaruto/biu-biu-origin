@@ -805,7 +805,7 @@ public sealed class CharacterSession : IDisposable
 				// 战斗内容求值用的随机源：与会话同一个（同 seed 同结果，R9）。
 				// 熔炉在簇内按权重抽签时用它；用确定性源而不是 system random。
 				IRandomProvider combatRandom = new DeterministicRandom(CombatContentSeed);
-				ContentSpawner spawner = new ContentSpawner(world, _combatContent.Index);
+				ContentSpawner spawner = new ContentSpawner(world, _combatContent.Index, _statReader, combatRandom);
 				_spawner = spawner;
 				_projectileExpires = new ProjectileExpireBuffer();
 				_projectileMotion = new ProjectileMotionSystem(_combatContent.Index, _projectileExpires);

@@ -39,6 +39,10 @@ namespace Game.Combat;
 /// <para>
 /// <b>零分配</b>：<see cref="HitBuffer"/> 是复用数组，遍历走 <c>ReadOnlySpan</c>，不 new 任何东西。
 /// </para>
+/// <para>
+/// <b>掉帧幂等</b>：缓冲只在 Update 组清空，一个渲染帧跑多个固定步时，本系统按步消费游标
+/// 前进，同一批命中不会被重复扣血（与 <c>AffixTriggerSystem</c> 共用同一条消费语义）。
+/// </para>
 /// </summary>
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
 [UpdateAfter(typeof(HitDetectionSystem))]
@@ -53,6 +57,10 @@ public sealed class DamageResolutionSystem : SystemBase
 	private int _applied;
 	private int _killed;
 	private int _ignored;
+
+	// 按步消费游标：HitBuffer 由 Update 组的 ImpactEventSystem 清空，一个渲染帧可能跑多个固定步。
+	// 记住本步之前已消费的位置，避免同一批命中在掉帧时被重复结算（见 AffixTriggerSystem 的同款写法）。
+	private int _hitCursor;
 
 	/// <summary>构造。</summary>
 	/// <param name="hits">与 <see cref="HitDetectionSystem"/> 共享的命中缓冲。</param>
@@ -95,6 +103,12 @@ public sealed class DamageResolutionSystem : SystemBase
 	/// <summary>
 	/// 结算一帧的命中。
 	/// <para>
+	/// <b>按步消费游标，防止同批命重在掉帧时重复结算</b>：<see cref="HitBuffer"/> 只在 Update 组的
+	/// <c>ImpactEventSystem</c> 清空，而一个渲染帧可能跑 2~4 个固定步；若每步都从 0 遍历，
+	/// 同一批 <see cref="HitRecord"/> 会被扣血多次。游标记住本步之前已消费的位置，只在真正清空
+	/// （<see cref="HitBuffer.Count"/> 变小）时归零。
+	/// </para>
+	/// <para>
 	/// <b>为什么不清空 <see cref="HitBuffer"/></b>：清空归 <c>ImpactEventSystem</c>（表现的消费方）。
 	/// 两个消费者共享一个缓冲时，"谁清"必须只有一个 —— 否则先跑的那个把记录清掉，后跑的就永远看不到命中，
 	/// 而且不报错。
@@ -107,11 +121,17 @@ public sealed class DamageResolutionSystem : SystemBase
 		_killed = 0;
 		_ignored = 0;
 
+		int hitCount = _hits.Count;
+		if (hitCount < _hitCursor)
+		{
+			_hitCursor = 0;
+		}
 		ReadOnlySpan<HitRecord> records = _hits.Records;
-		for (int i = 0; i < records.Length; i++)
+		for (int i = _hitCursor; i < records.Length; i++)
 		{
 			Resolve(in records[i]);
 		}
+		_hitCursor = hitCount;
 
 		AppliedLastFrame = _applied;
 		KilledLastFrame = _killed;

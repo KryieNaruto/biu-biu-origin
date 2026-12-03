@@ -1,3 +1,4 @@
+using Game.Actor;
 using Game.Core;
 using Game.Core.Content;
 using Game.Core.Ecs;
@@ -34,14 +35,20 @@ public sealed class ContentSpawner
 	private readonly World _world;
 	private readonly ContentIndex _index;
 	private readonly CapabilityAssembler _assembler;
+	private readonly IActorStatReader? _stats;
+	private readonly IRandomProvider? _random;
 
 	/// <summary>构造。</summary>
 	/// <param name="world">目标世界。</param>
 	/// <param name="index">内容表（契约与物件原型）。</param>
-	public ContentSpawner(World world, ContentIndex index)
+	/// <param name="stats">数值读取接缝（角色 DamageMul / 暴击率从这里读；<c>null</c> = 不读）。</param>
+	/// <param name="random">随机源（暴击掷骰用；<c>null</c> = 不掷、恒不暴击）。</param>
+	public ContentSpawner(World world, ContentIndex index, IActorStatReader? stats = null, IRandomProvider? random = null)
 	{
 		_world = world ?? throw new System.ArgumentNullException(nameof(world));
 		_index = index ?? throw new System.ArgumentNullException(nameof(index));
+		_stats = stats;
+		_random = random;
 		_assembler = new CapabilityAssembler(world);
 	}
 
@@ -106,7 +113,22 @@ public sealed class ContentSpawner
 			return false;
 		}
 		float radius = weapon.HitRadius;
-		float damage = weapon.Damage * damageScale;
+
+		// 派生子弹与首发共用同一套数值入口：武器基础值 × 链上衰减 × 角色伤害倍率 × 暴击。
+		// StatScale 是装配期烘进实体的倍率，IActorStatReader 是数值包接缝（两者都为 null 时退化为原行为）。
+		float statDamageMul = 1f;
+		if (_world.TryGet<Game.Actor.StatScale>(source, out Game.Actor.StatScale scale))
+		{
+			statDamageMul *= scale.DamageMul;
+		}
+		if (_stats is not null)
+		{
+			statDamageMul *= _stats.Read(source, Game.Core.StatId.DamageMul, 1f);
+		}
+		float critChance = _stats is not null ? _stats.Read(source, Game.Core.StatId.CritChance, 0f) : 0f;
+		float critMultiplier = _stats is not null ? _stats.Read(source, Game.Core.StatId.CritMultiplier, 1f) : 1f;
+		bool critical = _random is not null && critChance > 0f && _random.NextFloat() < critChance;
+		float damage = weapon.Damage * damageScale * statDamageMul;
 
 		SpawnInit init = SpawnInit.At(position, team);
 		init.Transform.Rotation = LookRotation(in direction);
@@ -139,8 +161,8 @@ public sealed class ContentSpawner
 		init.Damage = new DamageProfile
 		{
 			Amount = damage,
-			Critical = false,
-			CriticalMultiplier = 1f, // arch-ok: "不暴击"的中性倍率（暴击由开火方写；契约式路径不定暴击）
+			Critical = critical,
+			CriticalMultiplier = critMultiplier,
 			// 来自武器契约或链上一段子弹的快照，不在工厂里硬编码。
 			Type = damageType,
 			SourceWeaponSlot = DamageProfile.NoSourceWeapon,
