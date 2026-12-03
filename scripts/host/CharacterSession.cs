@@ -150,6 +150,12 @@ public sealed class CharacterSession : IDisposable
 	/// </summary>
 	public IReadOnlyList<string> MissingRequiredSystems => _missingRequiredSystems;
 
+	/// <summary>幸运闪屏累计触发次数（探针用；未装配表现层时为 0）。</summary>
+	public int LuckyFlashCount => _screenFlash?.LuckyFlashCount ?? 0;
+
+	/// <summary>幸运闪屏历史峰值不透明度（探针用；闪屏结束后仍可读到）。</summary>
+	public float LuckyFlashPeakAlpha => _screenFlash?.PeakAlpha ?? 0f;
+
 	private DashSystem? _dashSystem;
 
 	private MoveAimSystem? _moveAim;
@@ -215,6 +221,8 @@ public sealed class CharacterSession : IDisposable
 
 	/// <summary>震屏状态（纯表现；销毁会话时置空）。</summary>
 	private ScreenShakeState? _screenShake;
+	/// <summary>幸运一击全屏闪屏（纯表现；与 HUD 开关无关，始终创建）。</summary>
+	private ScreenFlashLayer? _screenFlash;
 	/// <summary>震屏参数包（构造期从 <see cref="GameViewOptions"/> 取一次快照）。</summary>
 	private readonly ScreenShakeTuning _shakeTuning;
 	/// <summary>伤害事件订阅令牌（未注入 <see cref="AppEvents"/> 时保持默认值，不参与退订）。</summary>
@@ -289,7 +297,7 @@ public sealed class CharacterSession : IDisposable
 		_screenShake = new ScreenShakeState(_viewOptions.ScreenShakeFrequencyHz);
 		if (appEvents is not null)
 		{
-			_shakeToken = appEvents.Bus.Subscribe<DamageApplied>(OnDamageForScreenShake);
+			_shakeToken = appEvents.Bus.Subscribe<DamageApplied>(OnPlayerDamageFeedback);
 		}
 		_assembly = _content.Assemblies.Get(variantId);
 		_combatContent = combatContent ?? throw new ArgumentException(
@@ -1497,6 +1505,9 @@ private void OnProjectileDespawn(
 			}
 		}
 
+		// 幸运闪屏是屏幕空间表现，与相机是否接管无关：固定在这里推进，保证 headless 也走同一条时间线。
+		_screenFlash?.Tick(deltaSeconds);
+
 		// ⑥ 准星：落在鼠标的世界点上（这个世界点同时也是子弹会飞过去的方向）。
 		if (_crosshair is not null && _cursorAim is not null)
 		{
@@ -1567,13 +1578,17 @@ private void OnProjectileDespawn(
 	}
 
 	/// <summary>
-	/// 伤害事件 → 震屏请求。只有<b>玩家造成的伤害</b>才震：敌人打玩家不震，
-	/// 否则挨打与出手的画面反馈混在一起，读不出「这一下是我打出去的」。
+	/// 伤害事件 → 玩家侧表现反馈（震屏 + 幸运闪屏）。只有<b>玩家造成的伤害</b>才触发：
+	/// 敌人打玩家不震也不闪，否则挨打与出手的画面反馈混在一起，读不出「这一下是我打出去的」。
+	/// <para>
+	/// <b>闪屏为什么复用这一条订阅</b>：再订阅一次 <see cref="DamageApplied"/> 会有两条同源过滤逻辑，
+	/// 日后改过滤条件必然只改一条 —— 表现分叉且不报错。震屏与闪屏是同一件「玩家出手」的两层反馈。
+	/// </para>
 	/// </summary>
 	/// <param name="payload">结算完成后的伤害事件。</param>
-	private void OnDamageForScreenShake(DamageApplied payload)
+	private void OnPlayerDamageFeedback(DamageApplied payload)
 	{
-		if (_screenShake is null || _player.IsNone)
+		if (_player.IsNone)
 		{
 			return;
 		}
@@ -1581,7 +1596,12 @@ private void OnProjectileDespawn(
 		{
 			return;
 		}
-		_screenShake.Trigger(ScreenShakeStyles.Resolve(payload.Amount, payload.IsCrit, in _shakeTuning));
+
+		_screenShake?.Trigger(ScreenShakeStyles.Resolve(payload.Amount, payload.IsCrit, in _shakeTuning));
+		if (payload.IsLucky)
+		{
+			_screenFlash?.TriggerLuckyFlash();
+		}
 	}
 
 	/// <summary>释放：解绑输入回调、清空内部表（节点由场景树负责销毁）。</summary>
@@ -1603,6 +1623,9 @@ private void OnProjectileDespawn(
 			_appEvents.Bus.Unsubscribe(in _shakeToken);
 		}
 		_screenShake = null;
+		_screenFlash?.Dispose();
+		_screenFlash?.QueueFree();
+		_screenFlash = null;
 		Feedback?.Dispose();
 		_actorFx?.Dispose();
 		_actorFx = null;
@@ -2146,6 +2169,12 @@ private void OnProjectileDespawn(
 			_crosshair = new HeroCrosshair(_viewOptions);
 			_owner.AddChild(_crosshair);
 		}
+
+		// 幸运闪屏：与 HUD 开关无关（headless 探针也要能验证），因此放在 enableHud 早退之前。
+		// 它只是一层整屏 ColorRect，不依赖相机/HUD 任何一个节点。
+		_screenFlash = new ScreenFlashLayer { Name = "LuckyScreenFlash" };
+		_owner.AddChild(_screenFlash);
+		_screenFlash.Initialize(_viewOptions);
 
 		if (!enableHud)
 		{

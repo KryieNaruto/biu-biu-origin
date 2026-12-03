@@ -275,6 +275,14 @@ public partial class GameViewOptions : Resource
 	[Export]
 	public Color DamageNumberCritColor { get; set; } = new Color("ff3b30"); // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
+	/// <summary>幸运一击在档位基础上的叠乘系数（与暴击可同时发生，两者叠乘）。</summary>
+	[Export(PropertyHint.Range, "1,5,0.05")]
+	public float DamageNumberLuckyScale { get; set; } = DamageNumberLuckyScaleDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>幸运一击颜色（金：优先于暴击红与类型色）。</summary>
+	[Export]
+	public Color DamageNumberLuckyColor { get; set; } = new Color("ffd60a"); // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
 	/// <summary>伤害类型没配颜色时的留桩色（白）。</summary>
 	[Export]
 	public Color DamageNumberFallbackColor { get; set; } = new Color("ffffff"); // arch-ok: 表现参数默认值，可被 .tres 覆盖
@@ -394,6 +402,30 @@ public partial class GameViewOptions : Resource
 	/// <summary>震动频率（Hz）：决定每秒抖动几个来回。</summary>
 	[Export(PropertyHint.Range, "1,60,0.5")]
 	public float ScreenShakeFrequencyHz { get; set; } = ScreenShakeFrequencyHzDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	// =========================================================================
+	// 幸运闪屏（只在玩家打出幸运一击时触发；与伤害类型无关）
+	// =========================================================================
+
+	/// <summary>幸运闪屏的底色（淡金：与幸运飘字同色系，但更柔和以免盖住画面）。</summary>
+	[ExportGroup("幸运闪屏")]
+	[Export]
+	public Color ScreenFlashColor { get; set; } = new Color("fff3b0"); // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>幸运闪屏的峰值不透明度（0 = 不闪；1 = 全屏实色）。</summary>
+	[Export(PropertyHint.Range, "0,1,0.01")]
+	public float ScreenFlashMaxAlpha { get; set; } = ScreenFlashMaxAlphaDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>幸运闪屏从峰值线性衰减到 0 的时长（秒）。</summary>
+	[Export(PropertyHint.Range, "0.01,2,0.01")]
+	public float ScreenFlashDurationSeconds { get; set; } = ScreenFlashDurationSecondsDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>
+	/// 幸运闪屏所在的 <see cref="CanvasLayer"/> 层号。
+	/// 必须高于 HUD（<see cref="HudCanvasLayerDefault"/> = 10）而低于调试面板，保证闪屏盖住玩法 HUD、不盖住调试信息。
+	/// </summary>
+	[Export(PropertyHint.Range, "0,128,1")]
+	public int ScreenFlashCanvasLayer { get; set; } = ScreenFlashCanvasLayerDefault; // arch-ok: 结构性常量（图层顺序），可被 .tres 覆盖
 
 	/// <summary>
 	/// 「在走」判定的速度阈值（米/秒）：实体线速度超过它才算离开 <c>Idle</c>。
@@ -867,6 +899,9 @@ public partial class GameViewOptions : Resource
 	/// <summary>伤害飘字暴击叠乘默认值。</summary>
 	public const float DamageNumberCritScaleDefault = 1.5f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
+	/// <summary>伤害飘字幸运叠乘默认值。</summary>
+	public const float DamageNumberLuckyScaleDefault = 1.35f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
 	/// <summary>伤害飘字字号默认值（字体像素）。96 × 0.007 = 0.672m 基准字高。</summary>
 	public const int DamageNumberFontSizeDefault = 96; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
@@ -929,6 +964,15 @@ public partial class GameViewOptions : Resource
 
 	/// <summary>震屏频率默认值（Hz）。</summary>
 	public const float ScreenShakeFrequencyHzDefault = 18f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>幸运闪屏峰值不透明度默认值。</summary>
+	public const float ScreenFlashMaxAlphaDefault = 0.35f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>幸运闪屏衰减时长默认值（秒）。</summary>
+	public const float ScreenFlashDurationSecondsDefault = 0.16f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>幸运闪屏图层默认层号（高于 HUD=10，低于调试面板）。</summary>
+	public const int ScreenFlashCanvasLayerDefault = 11; // arch-ok: 结构性常量（图层顺序），可被 .tres 覆盖
 }
 
 /// <summary>
