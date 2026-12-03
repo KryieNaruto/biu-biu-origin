@@ -30,7 +30,6 @@ public interface ISkillFactory
 	/// </summary>
 	/// <param name="skillId">技能 id（= 数据行主键）。</param>
 	/// <param name="kind">实现种类（数据行 <c>Kind</c>，如 <c>fire_projectile</c>）。</param>
-	/// <param name="projectileId">抛射物定义 id（<u>不是</u>武器 id；命令门面据此选外观）。</param>
 	/// <param name="cooldownSeconds">冷却秒数（数据行原值，不许在这里换算）。</param>
 	/// <param name="manaCost">法力消耗（数据行原值）。</param>
 	/// <param name="slot">安装到技能包的哪个槽（与数据行槽位一致）。</param>
@@ -39,7 +38,6 @@ public interface ISkillFactory
 	ISkill Create(
 		int skillId,
 		string kind,
-		string projectileId,
 		float cooldownSeconds,
 		float manaCost,
 		SkillSlot slot,
@@ -59,12 +57,11 @@ public sealed class NullSkillFactory : ISkillFactory
 	public ISkill Create(
 		int skillId,
 		string kind,
-		string projectileId,
 		float cooldownSeconds,
 		float manaCost,
 		SkillSlot slot,
 		string weaponId = "") =>
-		new NullSkill(skillId, projectileId, cooldownSeconds, manaCost, slot);
+		new NullSkill(skillId, cooldownSeconds, manaCost, slot);
 }
 
 /// <summary>
@@ -75,14 +72,13 @@ public sealed class NullSkill : ISkill
 {
 	/// <summary>构造。</summary>
 	/// <param name="id">技能 id。</param>
-	/// <param name="projectileId">数据行的定义 id（空串 = 无独立配置）。</param>
-	/// <param name="cooldownSeconds">冷却秒数。</param>
-	/// <param name="manaCost">法力消耗。</param>
-	/// <param name="slot">安装槽。</param>
-	public NullSkill(int id, string projectileId, float cooldownSeconds, float manaCost, SkillSlot slot)
+/// <param name="cooldownSeconds">冷却秒数。</param>
+/// <param name="manaCost">法力消耗。</param>
+/// <param name="slot">安装槽。</param>
+	public NullSkill(int id, float cooldownSeconds, float manaCost, SkillSlot slot)
 	{
 		Id = id;
-		DefId = projectileId ?? string.Empty;
+		DefId = string.Empty;
 		CooldownSeconds = cooldownSeconds > 0f ? cooldownSeconds : 0f;
 		ManaCost = manaCost > 0f ? manaCost : 0f;
 		DefaultSlot = slot;

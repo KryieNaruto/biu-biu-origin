@@ -30,7 +30,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			public ISkill Create(
 				int skillId,
 				string kind,
-				string projectileId,
 				float cooldownSeconds,
 				float manaCost,
 				SkillSlot slot,
@@ -42,7 +41,7 @@ namespace BiuBiuOrigin.Tests.Characters
 					// 需要一个"真技能"占位：用技能层现成的 DataSkill（有冷却/法力，非空实现）。
 					return new DataSkill(skillId, "skill_" + skillId.ToString(), slot, cooldownSeconds, manaCost);
 				}
-				return new NullSkill(skillId, projectileId, cooldownSeconds, manaCost, slot);
+				return new NullSkill(skillId, cooldownSeconds, manaCost, slot);
 			}
 		}
 
@@ -118,7 +117,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		[TestMethod]
 		public void NullSkill_OnCooldown_IsRejected()
 		{
-			var skill = new NullSkill(1201, string.Empty, 2f, 0f, SkillSlot.WeaponSwap);
+			var skill = new NullSkill(1201, 2f, 0f, SkillSlot.WeaponSwap);
 
 			var ready = new SkillContext(1, TeamId.Player, ActorKind.Player, SkillSlot.WeaponSwap,
 				System.Numerics.Vector3.UnitZ, System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero,
@@ -132,7 +131,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		private static CharacterSkillSpec Row(int skillId, string kind, int slot) =>
-			new(skillId, kind, WeaponId: string.Empty, ProjectileId: string.Empty,
+			new(skillId, kind, WeaponId: string.Empty,
 				CooldownSeconds: 0f, ManaCost: 0f, Slot: slot);
 	}
 }

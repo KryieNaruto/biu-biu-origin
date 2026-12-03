@@ -408,8 +408,7 @@ public readonly record struct WeaponReading(
 	int Pierce,
 	float ShotCooldown,
 	float CooldownSeconds,
-	bool IsMelee,
-	string ProjectileId);
+	bool IsMelee);
 
 /// <summary>
 /// 从数据行读出运行期会用的那组数（断言的期望值全部从这里来，不写死）。
@@ -428,11 +427,7 @@ public static class CombatChainReadings
 			$"武器 '{weaponId}' 必须能在 combat 表里查到契约");
 		Assert.IsNotNull(contract, $"武器 '{weaponId}' 查到的契约不能为空");
 
-		// 左键技能行：它决定 ProjectileId（近战 = 留空，显式取值，红线 15）与技能冷却。
-		ActorDefinition definition = content.Definitions.Find(definitionId)!;
-		CharacterSkillSpec? row = content.SkillRowOf(definition.SkillLoadoutId, PrimarySlotNumber);
-		Assert.IsNotNull(row, $"角色 '{definitionId}' 的技能包 '{definition.SkillLoadoutId}' 必须配左键行");
-
+		// 近战/远程的唯一判据来自武器契约（WeaponContract.Delivery）。
 		return new WeaponReading(
 			contract!.Damage,
 			contract.Speed,
@@ -441,8 +436,7 @@ public static class CombatChainReadings
 			(int)contract.Pierce,
 			contract.FireDelay,
 			contract.FireDelay,
-			row is null || string.IsNullOrEmpty(row.Value.ProjectileId),
-			row?.ProjectileId ?? string.Empty);
+			contract!.Delivery == WeaponDelivery.Melee);
 	}
 }
 

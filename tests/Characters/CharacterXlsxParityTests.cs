@@ -81,8 +81,8 @@ namespace BiuBiuOrigin.Tests.Characters
 	/// <b>覆盖范围（本轮补齐）</b>：Actors / StatPacks / SkillLoads 逐字段比对
 	/// （T195 起 Characters / Assemblies / VariantAssembly 合并为 Actors；
 	/// <c>Weapons</c> 表已随 T193 删除，武器真源在 combat 侧，parity 由 combat 用例覆盖）；
-	/// CameraPacks / InputPacks 只做**身份集合**比对（原因见各自用例的注释，
-	/// 一句话：镜像里这两类包的字段语义与表列**根本不同**，硬比会得到一个只会误报的断言）。
+	/// CameraPacks 只做**身份集合**比对（原因见用例的注释，
+	/// 一句话：镜像里这类包的字段语义与表列**根本不同**，硬比会得到一个只会误报的断言）。
 	/// 外观包自 T192 起迁到 <c>combat.xlsx/ArtPacks</c>，已不在 characters.xlsx 的覆盖范围内。
 	/// </para>
 	/// </summary>
@@ -189,7 +189,6 @@ namespace BiuBiuOrigin.Tests.Characters
 				Assert.AreEqual(fromCode.SkillLoadoutId, fromTable.SkillLoadoutId, fromTable.Id + ".SkillLoadout");
 				Assert.AreEqual(fromCode.HitRadius, fromTable.HitRadius, 1e-6f, fromTable.Id + ".HitRadius");
 				Assert.AreEqual(fromCode.HitHeight, fromTable.HitHeight, 1e-6f, fromTable.Id + ".HitHeight");
-				Assert.AreEqual(fromCode.VisualSlot, fromTable.VisualSlot, fromTable.Id + ".VisualSlot");
 				Assert.AreEqual(fromCode.StatPackageIds.Base, fromTable.StatPackageIds.Base, fromTable.Id + ".BasePackage");
 				checkedCount++;
 			}
@@ -323,12 +322,12 @@ namespace BiuBiuOrigin.Tests.Characters
 		/// 任何一格与镜像不符，症状都是"按了没反应"而不是报错。
 		/// </para>
 		/// <para>
-		/// <b>可比的有 7 列</b>：<c>SkillId</c> / <c>Slot</c> / <c>CooldownSeconds</c> / <c>ManaCost</c>
-		/// 走技能包对象比对；<c>Kind</c> / <c>WeaponId</c> / <c>ProjectileId</c> 走
+		/// <b>可比的有 6 列</b>：<c>SkillId</c> / <c>Slot</c> / <c>CooldownSeconds</c> / <c>ManaCost</c>
+		/// 走技能包对象比对；<c>Kind</c> / <c>WeaponId</c> 走
 		/// <c>CharacterContentSet.SkillRowOf(loadoutId, slot)</c>（技能行的唯一运行期载体）比对。
 		/// <para>
-		/// <c>ProjectileId</c> 只在 <c>fire_projectile</c> 行比对：<c>data</c> 占位行镜像侧合成
-		/// "skill_"+id、真表侧留空，来源不同，硬比只会产生噪音。
+		/// 子弹外观不再由技能行声明：唯一来源是武器契约的 <c>WeaponContract.Projectile</c>。
+		/// （T209 起技能行不再有这一列。）
 		/// </para>
 		/// <para>
 		/// <c>Note</c> 是备注列，运行期有意不读，不参与比对。
@@ -370,8 +369,7 @@ namespace BiuBiuOrigin.Tests.Characters
 				// ★ 为什么不比 `DefId`：真表侧 binder 用 `RegisterLoadoutRow` 建技能包，它**只收**
 				//   (slot, skillId, cooldown, mana) —— `DefId` 由 binder 自己合成（"skill_" + id）；
 				//   而镜像侧 `RegisterHeroKit` / `RegisterMonsterKit` 显式传 `proj_*` 作为 DefId。
-				//   两者来源不同，比它只会得到一条噪音。`DefId` 的真值在 SkillLoads.ProjectileId 列，
-				//   那一列是否有运行期消费方由 validate_content_xlsx.py 的死列检查负责。
+				//   两者来源不同，比它只会得到一条噪音。
 				Assert.AreEqual(want!.Id, got!.Id, string.Concat(where,
 					" 字段 SkillId 不一致：期望 ", want.Id, "（来自 characters.xlsx），实际 ", got.Id,
 					"（来自 C# 镜像）"));
@@ -381,14 +379,13 @@ namespace BiuBiuOrigin.Tests.Characters
 				AssertFloat(want.CooldownSeconds, got.CooldownSeconds, where, "CooldownSeconds");
 				AssertFloat(want.ManaCost, got.ManaCost, where, "ManaCost");
 
-				// ★ 2026-11-30（T27）：Kind / WeaponId / ProjectileId 现在有运行期载体（SkillRowOf），
+				// ★ 2026-11-30（T27）：Kind / WeaponId 现在有运行期载体（SkillRowOf），
 				//   必须纳入比对 —— 这正是「真表怪物行还是 Kind=data 占位、C# 镜像早已真开火」
-				//   能长期分叉的缺口。ProjectileId 只在 fire_projectile 行比（data 占位行两侧合成方式不同）。
+				//   能长期分叉的缺口。
 				//    比的是**真表原始列**（Cell 直读）与镜像的技能行 —— 不经过测试侧 binder，
-				//    因为 binder 只登记 (slot, skillId, cooldown, mana)，Kind/WeaponId/ProjectileId 会被它丢掉。
+				//    因为 binder 只登记 (slot, skillId, cooldown, mana)，Kind/WeaponId 会被它丢掉。
 				string tableKind = Cell(row, "Kind");
 				string tableWeapon = Cell(row, "WeaponId");
-				string tableProjectile = Cell(row, "ProjectileId");
 				CharacterSkillSpec? specCode = Builtin.SkillRowOf(loadoutId, CharacterSkillSpecs.ToSlotNumber(slot));
 				Assert.IsNotNull(specCode, string.Concat(where, " 内置副本没有技能行（SkillRowOf 返回 null）"));
 				Assert.AreEqual(tableKind, specCode!.Value.Kind,
@@ -397,12 +394,6 @@ namespace BiuBiuOrigin.Tests.Characters
 				Assert.AreEqual(tableWeapon, specCode.Value.WeaponId,
 					string.Concat(where, " 字段 WeaponId 不一致：期望 '", tableWeapon,
 						"'（来自 characters.xlsx），实际 '", specCode.Value.WeaponId, "（来自 C# 镜像）"));
-				if (string.Equals(tableKind, CharacterSkillSpec.KindFireProjectile, StringComparison.OrdinalIgnoreCase))
-				{
-					Assert.AreEqual(tableProjectile, specCode.Value.ProjectileId,
-						string.Concat(where, " 字段 ProjectileId 不一致：期望 '", tableProjectile,
-							"'（来自 characters.xlsx），实际 '", specCode.Value.ProjectileId, "（来自 C# 镜像）"));
-				}
 				checkedCount++;
 			}
 
@@ -419,34 +410,31 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		// ────────────────────────────────────────────────────────────────────────
-		// CameraPacks / InputPacks
+		// CameraPacks
 		// ────────────────────────────────────────────────────────────────────────
 
 		/// <summary>
-		/// <c>CameraPacks</c> / <c>InputPacks</c> 这 2 张表**当前无法建立 parity**，本用例把这件事自动化记录下来。
+		/// <c>CameraPacks</c> **当前无法建立 parity**，本用例把这件事自动化记录下来。
 		/// <para>
 		/// <b>为什么建不起来（实测依据，不是推测）</b>：
 		/// <list type="number">
 		/// <item><b>真表侧没有读取器</b>：<c>tests/Characters/CharacterXlsxBinder.cs</c> 只
 		///   <c>ReadSheet</c> 了 StatPacks / SkillLoads / Actors。
-		///   这 2 张表**一次都没被读过**，所以「真表解析结果」在测试里根本不存在，
+		///   这张表**一次都没被读过**，所以「真表解析结果」在测试里根本不存在，
 		///   无从与镜像比对。</item>
 		/// <item><b>镜像侧的载体也不来自这几张表</b>：<c>CharacterContentSet</c> 用 C# 常量
 		///   （<c>HeroRow</c> 数组、硬编码模块名）直接写字面量，
 		///   与表行没有解析关系 —— 即使补一个读取器，比对的也是「两份手抄」谁更像。</item>
-		/// <item><b>词表确实不同</b>（最硬的一条）：<c>InputPacks</c> 表列仍是摇杆手感参数
-		///   （LookSensitivity/StickDeadZone/AimAssistStrength），
-		///   镜像 <c>CharacterInputPack</c> 里全是 InputMap 动作名，**零交集**。</item>
 		/// </list>
 		/// </para>
 		/// <para>
-		/// <b>那它们现在靠什么保障</b>：① 这 2 张表的列全部纳入
+		/// <b>那它现在靠什么保障</b>：① 这张表的列全部纳入
 		/// <c>validate_content_xlsx.py</c> 的死数据列检查，没消费方的列会被**列出来**并登记豁免；
 		/// ② 表内一致性（外键闭合、枚举合法、量纲约束）由同一个校验器逐列检查。
-		/// 唯独「表 = 运行期」这条 parity 契约，这 2 张表**暂时没有**。
+		/// 唯独「表 = 运行期」这条 parity 契约，这张表**暂时没有**。
 		/// </para>
 		/// <para>
-		/// <b>本用例的守卫作用</b>：一旦有人给 binder 补上这 2 张表的读取器
+		/// <b>本用例的守卫作用</b>：一旦有人给 binder 补上这张表的读取器
 		/// （= 这条 parity 变得可建立），本用例立刻红，提醒他把裁决改成真正的逐字段比对 ——
 		/// 而不是让这段"已知缺口"的说明悄悄过期、变成一句骗人的话。
 		/// </para>
@@ -454,9 +442,9 @@ namespace BiuBiuOrigin.Tests.Characters
 		[TestMethod]
 		public void CameraAndInputPacksHaveNoTableSideReader_SoParityIsNotEstablished()
 		{
-			string[] unread = { "CameraPacks", "InputPacks" };
+			string[] unread = { "CameraPacks" };
 
-			// 这些表在真表侧必须都**有数据行**（否则"没读取器"是废话，那只是空表）
+			// 这张表在真表侧必须**有数据行**（否则"没读取器"是废话，那只是空表）
 			foreach (string sheet in unread)
 			{
 				List<Dictionary<string, string>> rows = ReadRows(sheet);
@@ -475,7 +463,7 @@ namespace BiuBiuOrigin.Tests.Characters
 					binderSource.Contains("ReadSheet(\"" + sheet + "\")", StringComparison.Ordinal),
 					string.Concat(
 						"CharacterXlsxBinder 现在开始读 characters.xlsx/", sheet, " 了 —— ",
-						"说明这 2 张表的 parity **已经可以建立**。请把本用例改写成真正的逐字段比对",
+						"说明这张表的 parity **已经可以建立**。请把本用例改写成真正的逐字段比对",
 						"（参照 EveryCharacter_FromXlsx_MatchesBuiltinFieldByField），不要再保留",
 						"「没有读取器、建不起来」的裁决。"));
 			}

@@ -82,7 +82,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		{
 			CharacterContentSet content = NewContentWithProgression();
 			int slot = RegisterProbeVariant(content, "test_hero_affix_only_probe",
-				startingEquipmentId: string.Empty, affixIds: new[] { "affix_belief" }, visualSlot: 98);
+				startingEquipmentId: string.Empty, affixIds: new[] { "affix_belief" });
 
 			Assert.AreEqual(1.2f, DamageMulOf(content, slot), 1e-6f,
 				"只有人物词条、没有装备时 DamageMul = 1.0 + 0.2 = 1.2。");
@@ -93,7 +93,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		{
 			CharacterContentSet content = NewContentWithProgression();
 			int slot = RegisterProbeVariant(content, "test_hero_equip_affix_only_probe",
-				startingEquipmentId: "equip_ak47", affixIds: Array.Empty<string>(), visualSlot: 97);
+				startingEquipmentId: "equip_ak47", affixIds: Array.Empty<string>());
 
 			Assert.AreEqual(1.2f, DamageMulOf(content, slot), 1e-6f,
 				"只有装备词条、人物无词条时 DamageMul = 1.0 + 0.2 = 1.2（装备词条必须折叠）。");
@@ -105,7 +105,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			// 人物词条与出生装备都为空：空数组是合法状态，且不该因此去加载 progression。
 			CharacterContentSet content = NewContent();
 			int slot = RegisterProbeVariant(content, "test_hero_no_affix_probe",
-				startingEquipmentId: string.Empty, affixIds: Array.Empty<string>(), visualSlot: 96);
+				startingEquipmentId: string.Empty, affixIds: Array.Empty<string>());
 
 			Assert.AreEqual(0, content.AffixesOf(slot).Length,
 				"人物与装备都没有词条时必须返回空数组，而不是抛异常或凭空造词条。");
@@ -153,7 +153,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			CharacterContentSet content = NewContent();
 			const string probeId = "test_hero_bare_hands_probe";
 			int slot = RegisterProbeVariant(content, probeId,
-				startingEquipmentId: string.Empty, affixIds: Array.Empty<string>(), visualSlot: 99);
+				startingEquipmentId: string.Empty, affixIds: Array.Empty<string>());
 
 			Assert.IsNull(content.StartingWeaponOf(slot),
 				"StartingEquipment 为空的玩家必须是空手（StartingWeaponOf 返回 null）。");
@@ -171,7 +171,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			CharacterContentSet content = NewContent();
 			const string probeId = "test_hero_bare_hands_probe";
 			int slot = RegisterProbeVariant(content, probeId,
-				startingEquipmentId: string.Empty, affixIds: Array.Empty<string>(), visualSlot: 99);
+				startingEquipmentId: string.Empty, affixIds: Array.Empty<string>());
 
 			Assert.IsNull(content.WeaponOfActor(probeId),
 				"StartingWeaponId 为空的玩家，WeaponOfActor 必须返回 null（空手）。");
@@ -221,11 +221,11 @@ namespace BiuBiuOrigin.Tests.Characters
 		/// </summary>
 		private static int RegisterProbeVariant(
 			CharacterContentSet content, string id, string startingEquipmentId,
-			string[] affixIds, int visualSlot, string startingWeaponId = "")
+			string[] affixIds, string startingWeaponId = "")
 		{
 			content.Definitions.Register(new ActorDefinition(id, string.Concat("actor.", id),
 				ActorKind.Player, TeamId.Player, ControlScheme.PlayerInput,
-				new StatPackageIds("first_hero_base"), "first_hero_kit", 0.45f, 1.8f, visualSlot));
+				new StatPackageIds("first_hero_base"), "first_hero_kit", 0.45f, 1.8f));
 			content.Assemblies.RegisterVariant(CharacterContentSet.HeroAssemblyId, new CharacterVariantSpec(
 				id: id,
 				displayName: id,
@@ -233,12 +233,10 @@ namespace BiuBiuOrigin.Tests.Characters
 				definitionId: id,
 				basePackageId: "first_hero_base",
 				growthPackageId: string.Empty,
-				equipmentPackageId: string.Empty,
 				loadoutId: "first_hero_kit",
 				weaponRowId: string.Empty,
 				visualPackId: "lit_test_hero",
 				cameraPackId: "follow_std",
-				inputPackId: "pad_std",
 				modules: null,
 				startingEquipmentId: startingEquipmentId,
 				startingWeaponId: startingWeaponId,

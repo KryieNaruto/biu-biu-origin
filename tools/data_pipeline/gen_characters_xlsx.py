@@ -5,11 +5,10 @@
 生成之后 **Excel 就是唯一真源**，改数值请直接改 xlsx（或本脚本后重跑），不要改 data/generated/。
 
 Sheets:
-  Actors           角色定义：每个可生成角色一行（类型 + 阵营 + 控制 + 数值包 + 技能包 + 装配模块 + 外观/镜头/手柄）
+  Actors           角色定义：每个可生成角色一行（类型 + 阵营 + 控制 + 数值包 + 技能包 + 装配模块 + 外观/镜头）
   StatPacks        数值包：每行 = 某个包在某一层里的一项数值（(PackId, Layer, StatId) 唯一）
-  SkillLoads       技能包：每行 = 某个包在某槽位装哪个技能（含 Kind/WeaponId/ProjectileId）
+  SkillLoads       技能包：每行 = 某个包在某槽位装哪个技能（含 Kind/WeaponId）
   CameraPacks      镜头包：跟随参数
-  InputPacks       手柄包：灵敏度/死区
   _Meta            schema 版本
 
   武器表不在本文件：唯一真源 = combat.xlsx/Weapons（T193 删除 characters.xlsx/Weapons）。
@@ -42,7 +41,8 @@ OUT = ROOT / "characters.xlsx"
 # v7（T192）：VisualPacks 表迁到 combat.xlsx/ArtPacks（外观唯一真源）。
 # v8（T193）：删除 Weapons 表，武器唯一真源=combat.xlsx/Weapons；SkillLoads/VariantAssembly 直接引用 combat 武器 id。
 # v9（T195）：Characters+Assemblies+VariantAssembly 合并为 Actors（每个可生成角色一行）。
-SCHEMA_VERSION = 9
+# v10（T209）：删除 InputPacks 表与 Actors.EquipmentPackage/VisualSlot/InputPack、SkillLoads.ProjectileId、CameraPacks.Height/FovDegrees。
+SCHEMA_VERSION = 10
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -100,33 +100,30 @@ def main(out: "Path | None" = None) -> int:
              "装配模块 ∪ 变体追加模块（逗号分隔的 CharacterModuleSet 成员；宿主按它挂系统族）"),
             ("BasePackage", "string", "基础数值包", "必填，指向 StatPacks.Base"),
             ("GrowthPackage", "string", "成长数值包", "可空"),
-            ("EquipmentPackage", "string", "装备数值包", "可空"),
             ("SkillLoadout", "string", "技能包", "指向 SkillLoads.LoadoutId"),
             ("Weapon", "string", "武器行", "指向 combat.xlsx/Weapons.Id；空 = 不带武器"),
             ("VisualPack", "string", "外观包", "指向 combat.xlsx/ArtPacks.Id"),
             ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id；空 = 用默认"),
-            ("InputPack", "string", "手柄包", "指向 InputPacks.Id；空 = 用默认"),
             ("Affixes", "string", "词条列表",
              "逗号分隔 AffixId；该人物常驻的被动技能/词条"),
             ("StartingEquipment", "string", "出生装备",
              "指向 progression.xlsx/Equipments.Id；空 = 空手，不能攻击"),
             ("HitRadius", "float", "受击半径", "米"),
             ("HitHeight", "float", "受击高度", "米"),
-            ("VisualSlot", "int", "视图槽位", "表现层选模型用；逻辑层不解释"),
             ("Note", "string", "备注", "说明这个角色为什么这么配"),
         ],
         [
             ["first_hero", "char.first_hero", "初代勇者", "变体 · 标准", "hero", "Player", "Player",
              "PlayerInput",
              "move_standard,aim_cursor,fire_primary,input_cursor,camera_ortho_topdown,hud_character",
-             "first_hero_base", "first_hero_growth", "", "first_hero_kit", "rifle_202", "lit_test_hero",
-             "follow_std", "pad_std", "affix_belief", "equip_ak47", 0.45, 1.8, 1,
+             "first_hero_base", "first_hero_growth", "first_hero_kit", "rifle_202", "lit_test_hero",
+             "follow_std", "affix_belief", "equip_ak47", 0.45, 1.8,
              "初代勇者（测试人物装配）"],
             ["test_dummy", "char.training_dummy", "训练假人", "测试对象", "dummy", "Monster", "Enemy",
              "Script",
              "move_standard,aim_cursor",
-             "dummy_base", "", "", "dummy_kit", "", "vp_dummy", "follow_std", "pad_std", "", "",
-             0.45, 1.8, 1, "训练假人"],
+             "dummy_base", "", "dummy_kit", "", "vp_dummy", "follow_std", "", "",
+             0.45, 1.8, "训练假人"],
         ],
     )
 
@@ -287,20 +284,19 @@ def main(out: "Path | None" = None) -> int:
             ("ManaCost", "float", "法力消耗", "本行覆盖技能默认消耗"),
             ("Kind", "enum:SkillKind", "实现种类", "fire_projectile=投射物射击 / dash=冲刺（参数读数值包 DashSpeedMul·DashDuration，不写在本表） / data=占位（施放不产出）。数据层只声明种类，实例化由宿主 ISkillFactory 做"),
             ("WeaponId", "string", "武器行id", "哪把枪（指向 combat.xlsx/Weapons.Id）；查伤害/弹速/射程用。非射击技能留空"),
-            ("ProjectileId", "string", "子弹外观id", "子弹长什么样（如 proj_pistol_basic），只给射击技能/命令门面用。非射击技能留空。不得与 WeaponId 填成一样"),
             ("Note", "string", "备注", "说明这个槽为什么这么配"),
         ],
         [
-            ["first_hero_kit", "Dash", 1002, 1.2, 8, "dash", "", "", "冲刺（Shift）"],
-            ["first_hero_kit", "PrimaryAttack", 1112, 0.14, 0, "fire_projectile", "rifle_202", "proj_pistol_basic", "瞄准射击（左键）"],
-            ["first_hero_kit", "WeaponSwap", 1202, 1.0, 0, "weapon_swap", "", "", "切换武器（Q）"],
-            ["first_hero_kit", "Signature", 1309, 12.0, 25, "data", "", "", "角色独有技能（R）"],
-            ["first_hero_kit", "Interact", 1402, 1.0, 0, "data", "", "", "交互（F）"],
-            ["dummy_kit", "Dash", 1009, 0, 0, "data", "", "", "假人无技能"],
-            ["dummy_kit", "PrimaryAttack", 1119, 0, 0, "data", "", "", "假人无技能"],
-            ["dummy_kit", "WeaponSwap", 1219, 0, 0, "data", "", "", "假人无技能"],
-            ["dummy_kit", "Signature", 1319, 0, 0, "data", "", "", "假人无技能"],
-            ["dummy_kit", "Interact", 1419, 0, 0, "data", "", "", "假人无技能"],
+            ["first_hero_kit", "Dash", 1002, 1.2, 8, "dash", "", "冲刺（Shift）"],
+            ["first_hero_kit", "PrimaryAttack", 1112, 0.14, 0, "fire_projectile", "rifle_202", "瞄准射击（左键）"],
+            ["first_hero_kit", "WeaponSwap", 1202, 1.0, 0, "weapon_swap", "", "切换武器（Q）"],
+            ["first_hero_kit", "Signature", 1309, 12.0, 25, "data", "", "角色独有技能（R）"],
+            ["first_hero_kit", "Interact", 1402, 1.0, 0, "data", "", "交互（F）"],
+            ["dummy_kit", "Dash", 1009, 0, 0, "data", "", "假人无技能"],
+            ["dummy_kit", "PrimaryAttack", 1119, 0, 0, "data", "", "假人无技能"],
+            ["dummy_kit", "WeaponSwap", 1219, 0, 0, "data", "", "假人无技能"],
+            ["dummy_kit", "Signature", 1319, 0, 0, "data", "", "假人无技能"],
+            ["dummy_kit", "Interact", 1419, 0, 0, "data", "", "假人无技能"],
         ],
     )
 
@@ -311,33 +307,16 @@ def main(out: "Path | None" = None) -> int:
         [
             ("Id", "string", "镜头包id", "指向 Actors.CameraPack"),
             ("Distance", "float", "距离", "米"),
-            ("Height", "float", "高度", "米"),
             ("FollowRatePerSecond", "float", "跟随收敛速率",
              "每秒收敛速率，必须 > 0；越大越跟手（帧率无关）。"
              "★不是每帧 lerp 系数：代码按 1-exp(-rate*dt) 算，填 0.14 会慢到几乎不动"),
-            ("FovDegrees", "float", "视场角", "度"),
             ("LookAheadRatio", "float", "瞄准偏移幅度",
              "按可视高度的比例；0 = 不偏移。越大准星方向看得越远"),
             ("LookAheadMaxMeters", "float", "瞄准偏移上限",
              "米；0 = 不封顶。防止大视野下偏移把角色推出屏幕"),
         ],
         [
-            ["follow_std", 12.0, 9.0, 10.0, 55, 0.18, 1.6],
-        ],
-    )
-
-    # ─────────────────────────────── InputPacks ───────────────────────────────
-    sheet(
-        wb,
-        "InputPacks",
-        [
-            ("Id", "string", "手柄包id", "指向 Actors.InputPack"),
-            ("LookSensitivity", "float", "视角灵敏度", "倍率"),
-            ("StickDeadZone", "float", "摇杆死区", "0~1"),
-            ("AimAssistStrength", "float", "瞄准辅助强度", "0~1"),
-        ],
-        [
-            ["pad_std", 1.0, 0.18, 0.35],
+            ["follow_std", 12.0, 10.0, 0.18, 1.6],
         ],
     )
 

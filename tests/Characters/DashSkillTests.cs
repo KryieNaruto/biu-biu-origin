@@ -144,10 +144,10 @@ namespace BiuBiuOrigin.Tests.Characters
 		{
 			var factory = new ContentSkillFactory(BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent());
 
-			ISkill dash = factory.Create(1001, ContentSkillFactory.KindDash, string.Empty, 1.2f, 8f, SkillSlot.Dash);
+			ISkill dash = factory.Create(1001, ContentSkillFactory.KindDash, 1.2f, 8f, SkillSlot.Dash);
 			Assert.IsInstanceOfType(dash, typeof(DashSkill), "kind=dash 必须造出 DashSkill（不是 NullSkill 占位）");
 
-			ISkill placeholder = factory.Create(1002, CharacterSkillSpec.KindData, string.Empty, 1f, 1f, SkillSlot.Signature);
+			ISkill placeholder = factory.Create(1002, CharacterSkillSpec.KindData, 1f, 1f, SkillSlot.Signature);
 			Assert.IsInstanceOfType(placeholder, typeof(NullSkill), "data 种类仍然退化成 NullSkill（不阻挡整局启动）");
 		}
 

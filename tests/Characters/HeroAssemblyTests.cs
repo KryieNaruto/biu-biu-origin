@@ -119,7 +119,6 @@ namespace BiuBiuOrigin.Tests.Characters
 				Assert.IsTrue(weaponContract.FireDelay > 0f, $"变体 '{view.Id}' 的射击间隔必须为正（否则会出现除零/无限射速）");
 				Assert.IsTrue(view.Visual.VisualKey != 0, $"变体 '{view.Id}' 的外观包必须有非零 VisualKey（0 是「无外观」哨兵）");
 				Assert.IsNotNull(view.Camera, $"变体 '{view.Id}' 必须解析出镜头包（空列时用默认镜头）");
-				Assert.IsNotNull(view.Input, $"变体 '{view.Id}' 必须解析出手柄包（空列时用默认手柄）");
 
 				seenBasePacks.Add(view.Variant.BasePackageId);
 				seenLoadouts.Add(view.Loadout.Id);
@@ -163,7 +162,7 @@ namespace BiuBiuOrigin.Tests.Characters
 						$"变体 '{row.Id}' 的 GrowthPackageId='{row.GrowthPackageId}' 必须能查到");
 				}
 
-				// 技能包 / 武器 / 外观 / 镜头 / 手柄：一律按 id 再查一遍（和 Resolve 走的是同一条查询路径）。
+				// 技能包 / 武器 / 外观 / 镜头：一律按 id 再查一遍（和 Resolve 走的是同一条查询路径）。
 				Assert.IsNotNull(content.Loadouts.Find(row.LoadoutId),
 					$"变体 '{row.Id}' 的 LoadoutId='{row.LoadoutId}' 必须能在技能包仓库里查到");
 				if (row.WeaponRowId.Length > 0)
@@ -177,11 +176,6 @@ namespace BiuBiuOrigin.Tests.Characters
 				{
 					Assert.IsNotNull(content.Assemblies.FindCameraPack(row.CameraPackId),
 						$"变体 '{row.Id}' 的 CameraPackId='{row.CameraPackId}' 必须能查到");
-				}
-				if (row.InputPackId.Length > 0)
-				{
-					Assert.IsNotNull(content.Assemblies.FindInputPack(row.InputPackId),
-						$"变体 '{row.Id}' 的 InputPackId='{row.InputPackId}' 必须能查到");
 				}
 			}
 		}
@@ -230,12 +224,10 @@ namespace BiuBiuOrigin.Tests.Characters
 				definitionId: "first_hero",          // 定义存在（复用它），只有数值包缺失
 				basePackageId: missing,
 				growthPackageId: string.Empty,
-				equipmentPackageId: string.Empty,
 				loadoutId: "first_hero_kit",
 				weaponRowId: "ak47",
 				visualPackId: "lit_test_hero",
 				cameraPackId: "follow_std",
-				inputPackId: "pad_std",
 				modules: null));
 
 			InvalidOperationException ex = Assert.ThrowsExactly<InvalidOperationException>(
@@ -275,12 +267,10 @@ namespace BiuBiuOrigin.Tests.Characters
 				definitionId: "first_hero",
 				basePackageId: "first_hero_base",
 				growthPackageId: string.Empty,
-				equipmentPackageId: string.Empty,
 				loadoutId: "no_such_kit",
 				weaponRowId: "ak47",
 				visualPackId: "lit_test_hero",
 				cameraPackId: "follow_std",
-				inputPackId: "pad_std",
 				modules: null));
 
 			InvalidOperationException ex = Assert.ThrowsExactly<InvalidOperationException>(() => repo.Resolve(content));
@@ -306,12 +296,10 @@ namespace BiuBiuOrigin.Tests.Characters
 				definitionId: "first_hero",
 				basePackageId: "first_hero_base",
 				growthPackageId: string.Empty,
-				equipmentPackageId: string.Empty,
 				loadoutId: "first_hero_kit",
 				weaponRowId: "no_such_weapon",
 				visualPackId: "lit_test_hero",
 				cameraPackId: "follow_std",
-				inputPackId: "pad_std",
 				modules: null));
 
 			repo.Resolve(content);
@@ -335,18 +323,15 @@ namespace BiuBiuOrigin.Tests.Characters
 				definitionId: "first_hero",
 				basePackageId: "first_hero_base",
 				growthPackageId: string.Empty,
-				equipmentPackageId: string.Empty,
 				loadoutId: "first_hero_kit",
 				weaponRowId: "ak47",
 				visualPackId: "no_such_visual",
 				cameraPackId: "no_such_camera",
-				inputPackId: "no_such_input",
 				modules: null));
 
 			InvalidOperationException ex = Assert.ThrowsExactly<InvalidOperationException>(() => repo.Resolve(fresh));
 			StringAssert.Contains(ex.Message, "no_such_visual", "必须点名缺失的外观包");
 			StringAssert.Contains(ex.Message, "no_such_camera", "必须点名缺失的镜头包");
-			StringAssert.Contains(ex.Message, "no_such_input", "必须点名缺失的手柄包");
 		}
 
 		[TestMethod]
@@ -400,12 +385,10 @@ namespace BiuBiuOrigin.Tests.Characters
 				definitionId: "first_hero",                      // 复用已存在的定义行（真实场景里 Characters 表也要加一行）
 				basePackageId: "first_hero_base",
 				growthPackageId: "first_hero_growth",
-				equipmentPackageId: string.Empty,
 				loadoutId: "first_hero_kit",
 				weaponRowId: "rifle_202",
 				visualPackId: "lit_test_hero",
 				cameraPackId: "follow_std",
-				inputPackId: "pad_std",
 				modules: new CharacterModuleSet(new[] { "fire_primary_rapid" })));
 
 			// 登记后必须重新 Resolve（数据变了 → 视图失效，这是刻意的：不允许查询到"半新半旧"的清单）。
@@ -418,7 +401,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.AreEqual(newVariant, added.Id);
 			Assert.AreEqual("rifle_202", added.WeaponDefId, "新变体必须解析出武器（combat 武器 id）");
 			Assert.IsNotNull(added.Camera, "新变体必须解析出镜头包");
-			Assert.IsNotNull(added.Input, "新变体必须解析出手柄包");
+			// 手柄包（InputPack）随 T209 删除。
 			Assert.IsTrue(added.DefinitionSlot >= 0, "新变体必须解析出角色定义槽位（可直接投 ActorSpawnRequest）");
 			Assert.IsTrue(added.Modules.Contains("fire_primary_rapid"),
 				"新变体自己声明的模块必须并进它的模块集合（换一套系统 = 改一个模块名）");
@@ -448,14 +431,12 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		[TestMethod]
-		public void HeroAssembly_DefaultCameraAndInput_AreRegistered()
+		public void HeroAssembly_DefaultCamera_IsRegistered()
 		{
-			// 变体的镜头/手柄列留空时用默认值；「默认未设置」是数据错误而不是悄悄为 null。
+			// 变体的镜头列留空时用默认值；「默认未设置」是数据错误而不是悄悄为 null。
 			CharacterContentSet content = NewContent();
 			Assert.IsNotNull(content.Assemblies.DefaultCamera, "必须设置默认镜头包（空列兜底）");
-			Assert.IsNotNull(content.Assemblies.DefaultInput, "必须设置默认手柄包（空列兜底）");
 			Assert.IsTrue(content.Assemblies.CameraPackCount >= 1, "至少登记 1 个镜头包");
-			Assert.IsTrue(content.Assemblies.InputPackCount >= 1, "至少登记 1 个手柄包");
 			for (int i = 0; i < HeroVariantIds.Length; i++)
 			{
 				Assert.IsFalse(string.IsNullOrEmpty(content.Assemblies.Get(HeroVariantIds[i]).WeaponDefId),

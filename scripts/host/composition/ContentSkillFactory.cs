@@ -64,7 +64,6 @@ public sealed class ContentSkillFactory : ISkillFactory
 	public ISkill Create(
 		int skillId,
 		string kind,
-		string projectileId,
 		float cooldownSeconds,
 		float manaCost,
 		SkillSlot slot,
@@ -72,10 +71,10 @@ public sealed class ContentSkillFactory : ISkillFactory
 	{
 		if (string.Equals(kind, KindFireProjectile, StringComparison.OrdinalIgnoreCase))
 		{
-			// projectileId 在数据里存的是**武器行 id**（见 CharacterSkillSpec 的注释），
+			// weaponId 是武器行 id（见 CharacterSkillSpec 的注释），
 			// 正好当 IWeaponContractSource 的字符串主键用：实体还没编址时按它查契约。
 			return new FireProjectileSkill(
-				skillId, projectileId, cooldownSeconds, manaCost, slot,
+				skillId, cooldownSeconds, manaCost, slot,
 				content: _weaponContracts, weaponDefId: weaponId);
 		}
 
@@ -92,6 +91,6 @@ public sealed class ContentSkillFactory : ISkillFactory
 		// 其余种类（"data" 占位、以及将来新增但运行时尚未实现的）走空技能：
 		// 槽位照样占住、冷却照样倒计时，绝不因为一行数据配错就让整局起不来。
 		// 调用方（ContentSkillSet）会把这些 id 记进 skipped，让"配了却没实现"在日志与测试里可见。
-		return new NullSkill(skillId, projectileId, cooldownSeconds, manaCost, slot);
+		return new NullSkill(skillId, cooldownSeconds, manaCost, slot);
 	}
 }

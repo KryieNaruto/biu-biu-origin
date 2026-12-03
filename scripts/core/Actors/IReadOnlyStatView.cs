@@ -75,9 +75,6 @@ public sealed class ActorDefinition
 	/// <summary>受击盒高度（米）；来自 Excel <c>Characters.HitHeight</c> 列。</summary>
 	public float HitHeight { get; }
 
-	/// <summary>视图槽位号（表现层用它选模型；逻辑层不知道它长什么样）。</summary>
-	public int VisualSlot { get; }
-
 	/// <summary>构造一个角色定义（全部字段来自数据表一行）。</summary>
 	public ActorDefinition(
 		string id,
@@ -88,8 +85,7 @@ public sealed class ActorDefinition
 		StatPackageIds statPackageIds,
 		string skillLoadoutId,
 		float hitRadius,
-		float hitHeight,
-		int visualSlot)
+		float hitHeight)
 	{
 		if (string.IsNullOrEmpty(id))
 		{
@@ -104,7 +100,6 @@ public sealed class ActorDefinition
 		SkillLoadoutId = skillLoadoutId ?? string.Empty;
 		HitRadius = hitRadius;
 		HitHeight = hitHeight;
-		VisualSlot = visualSlot;
 	}
 
 	/// <inheritdoc />
