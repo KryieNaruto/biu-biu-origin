@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace Game.Core.Content;
 
 /// <summary>
@@ -32,7 +35,7 @@ public enum WeaponTrigger : byte
 /// 武器的**投送方式**：这一次发射"把什么送到哪个目标"。
 /// <para>
 /// 它描述「开火后生成什么」：<c>Projectile</c> 指向 Projectiles.Id；
-/// <c>Melee</c> 用 HitRadius 与 SpreadDegrees 描述扇形判定。
+/// <c>Melee</c> 走近战判定（具体判定形状由运行期系统决定，不再由本契约携带）。
 /// </para>
 /// </summary>
 public enum WeaponDelivery : byte
@@ -40,7 +43,7 @@ public enum WeaponDelivery : byte
 	/// <summary>发射投射物（最常见）。</summary>
 	Projectile = 1,
 
-	/// <summary>近战挥击（扇形 / 矩形判定，由 HitRadius 与 SpreadDegrees 描述）。</summary>
+	/// <summary>近战挥击（扇形 / 矩形判定）。</summary>
 	Melee = 3,
 }
 
@@ -64,22 +67,15 @@ public sealed class WeaponContract
 		string defId,
 		WeaponTrigger trigger = WeaponTrigger.Auto,
 		WeaponDelivery delivery = WeaponDelivery.Projectile,
-		int multiProjectile = 0,
 		DamageType damageType = DamageType.None,
-		in ContentRef projectile = default,
+		in ContentRef projectileRef = default,
 		string artPack = "",
-		float fireDelay = 0f,
-		float damage = 0f,
-		float speed = 0f,
+		float fireInterval = 0f,
+		float baseDamage = 0f,
+		float projectileSpeed = 0f,
 		float range = 0f,
-		float spreadDegrees = 0f,
-		float hitRadius = 0f,
-		float knockback = 0f,
-		float pierce = 0f,
-		float chargeTime = 0f,
-		float windupTime = 0f,
-		float activeTime = 0f,
-		float recoveryTime = 0f,
+		Rarity rarity = Rarity.None,
+		IReadOnlyList<string>? affixIds = null,
 		int affixSlot0 = ContentIndex.NoneSlot,
 		int affixSlot1 = ContentIndex.NoneSlot,
 		int affixSlot2 = ContentIndex.NoneSlot,
@@ -90,23 +86,16 @@ public sealed class WeaponContract
 		DefId = defId ?? string.Empty;
 		Trigger = trigger;
 		Delivery = delivery;
-		MultiProjectile = multiProjectile;
 		DamageType = damageType;
-		Projectile = projectile;
+		ProjectileRef = projectileRef;
 		ArtPack = artPack ?? string.Empty;
 
-		FireDelay = fireDelay;
-		Damage = damage;
-		Speed = speed;
+		FireInterval = fireInterval;
+		BaseDamage = baseDamage;
+		ProjectileSpeed = projectileSpeed;
 		Range = range;
-		SpreadDegrees = spreadDegrees;
-		HitRadius = hitRadius;
-		Knockback = knockback;
-		Pierce = pierce;
-		ChargeTime = chargeTime;
-		WindupTime = windupTime;
-		ActiveTime = activeTime;
-		RecoveryTime = recoveryTime;
+		Rarity = rarity;
+		AffixIds = affixIds ?? Array.Empty<string>();
 
 		AffixSlot0 = affixSlot0;
 		AffixSlot1 = affixSlot1;
@@ -127,16 +116,11 @@ public sealed class WeaponContract
 	/// <summary>投送方式。</summary>
 	public WeaponDelivery Delivery { get; }
 
-	/// <summary>
-	/// 一次发射的弹数：0 = 单发；&gt;0 = 固定枚数（表里直接写死的档位，便于策划做"双管 / 三连发"）。
-	/// </summary>
-	public int MultiProjectile { get; }
-
 	/// <summary>伤害类型（抗性查表用）。</summary>
 	public DamageType DamageType { get; }
 
-	/// <summary>子引用：发射的投射物。</summary>
-	public ContentRef Projectile { get; }
+	/// <summary>子引用：发射的投射物（combat.xlsx/Weapons.ProjectileRef）。</summary>
+	public ContentRef ProjectileRef { get; }
 
 	/// <summary>
 	/// 指向 ArtPacks.Id；T197 删除 Objects 后成为武器外观唯一来源。
@@ -144,40 +128,25 @@ public sealed class WeaponContract
 	public string ArtPack { get; }
 
 	/// <summary>开火间隔（秒）。这是"射速"的唯一来源，代码里不出现任何射速常量。</summary>
-	public float FireDelay { get; }
+	public float FireInterval { get; }
 
 	/// <summary>单发伤害。</summary>
-	public float Damage { get; }
+	public float BaseDamage { get; }
 
 	/// <summary>投射物初速（米/秒）。</summary>
-	public float Speed { get; }
+	public float ProjectileSpeed { get; }
 
 	/// <summary>有效射程（超过后由 Expire 规则处理）。</summary>
 	public float Range { get; }
 
-	/// <summary>散布角度（度）。</summary>
-	public float SpreadDegrees { get; }
+	/// <summary>稀有度（来自 combat.xlsx/Weapons.Rarity；缺省 <see cref="Rarity.None"/>）。</summary>
+	public Rarity Rarity { get; }
 
-	/// <summary>命中判定半径（投射物半径 / 近战判定厚度）。</summary>
-	public float HitRadius { get; }
-
-	/// <summary>击退力度（传给受击方，具体位移由移动系统按质量换算）。</summary>
-	public float Knockback { get; }
-
-	/// <summary>穿透次数（穿过 N 个目标后才结束）。</summary>
-	public float Pierce { get; }
-
-	/// <summary>蓄力时间（仅 <see cref="WeaponTrigger.Charge"/> 有效）。</summary>
-	public float ChargeTime { get; }
-
-	/// <summary>前摇时长（秒，来自 combat.xlsx/Weapons.WindupTime；0 = 瞬发）。</summary>
-	public float WindupTime { get; }
-
-	/// <summary>判定窗口时长（秒；近战用它做挥击判定窗口，必须 &gt; 0；远程通常 0 = 当帧结算）。</summary>
-	public float ActiveTime { get; }
-
-	/// <summary>后摇时长（秒；0 = 无后摇）。</summary>
-	public float RecoveryTime { get; }
+	/// <summary>
+	/// 本武器直接挂载的词条 id 列表（来自 combat.xlsx/Weapons.Affixes 的逗号分隔列）。
+	/// 空列表 = 不挂词条。
+	/// </summary>
+	public IReadOnlyList<string> AffixIds { get; }
 
 	/// <summary>本武器挂的词条数量（0..4）。</summary>
 	public int AffixCount { get; }

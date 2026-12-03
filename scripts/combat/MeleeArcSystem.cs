@@ -10,7 +10,7 @@ using Game.Core.Randomness;
 namespace Game.Combat;
 
 /// <summary>
-/// <b>近战扇形判定</b>：在武器判定窗口（<see cref="AttackPhase.Active"/>）里，对施法者前方一个扇形内的
+/// <b>近战半径判定</b>：在武器判定窗口（<see cref="AttackPhase.Active"/>）里，对施法者 Range 半径内的
 /// 敌对目标各结算一次命中。
 /// <para>
 /// <b>为什么由 <see cref="WeaponState"/> 的阶段状态机驱动，而不是施放事件</b>：
@@ -78,7 +78,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 	/// <summary>
 	/// 构造。
 	/// </summary>
-	/// <param name="index">内容表（读武器契约的 Range / SpreadDegrees / HitRadius / Damage / ImpactEffect）。</param>
+	/// <param name="index">内容表（读武器契约的 Range / BaseDamage / ArtPack）。</param>
 	/// <param name="hits">命中缓冲（与子弹命中共享；由 DamageResolutionSystem 消费）。</param>
 	/// <param name="stats">角色数值读取（暴击率/暴击倍率来自数值包，不在武器契约里）。</param>
 	/// <param name="random">确定性随机源（暴击骰；同 seed 同结果）。</param>
@@ -191,9 +191,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			// ── 数值读取：每把武器只读一次，供本挥击的全部目标共用 ──
 			// 角色数值（暴击）走下面的 IActorStatReader，两条来源不混用。
 			float range = contract.Range;
-			float arcDegrees = contract.SpreadDegrees;
-			float hitRadius = contract.HitRadius;
-			float damage = contract.Damage;
+			float damage = contract.BaseDamage;
 			// 生成期伤害倍率（群潮强度）：攻击者 = 武器持有者；缺组件视为 1。
 			if (World.TryGet<StatScale>(weapon.Owner, out StatScale attackerScale))
 			{
@@ -212,17 +210,8 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			ArtPackContract.TryResolveHitVisual(
 				_index, contract.ArtPack, out int effectSlot, out float hitStopMs, out float shakeIntensity);
 
-			// ── 几何：以攻击者为原点，朝 ActiveDirection 的水平扇形 ──
+			// ── 几何：以攻击者为原点的圆形判定（T211：Weapons 不再有 SpreadDeg/HitRadius，近战用 Range 作半径）──
 			Vector3 origin = transforms[i].Position;
-			Vector3 direction = weapon.ActiveDirection;
-			direction.Y = 0f;
-			float directionLengthSquared = direction.LengthSquared();
-			direction = directionLengthSquared > 1e-6f
-				? direction / MathF.Sqrt(directionLengthSquared)
-				: new Vector3(0f, 0f, 1f);
-
-			// 扇形角是全角（与武器数据的 SpreadDegrees 同义），半角 = 全角 / 2。
-			float cosHalfArc = MathF.Cos(arcDegrees * MathF.PI / 360f); // arch-ok: 角度制→弧度的单位换算（PI/180 × 1/2），不是玩法数值
 
 			for (int t = 0; t < _targetCount; t++)
 			{
@@ -247,11 +236,10 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 					continue;
 				}
 
-				// 竖直方向：近战扇形在 origin.Y 高度、判定厚度 hitRadius；目标胶囊从脚底到头顶。
-				// 两个竖直区间必须重叠，不做水平距离判断（水平由下面的射程 + 扇形角负责）。
+				// 竖直方向：攻击者所在的 Y 平面必须落在目标胶囊 [脚底, 头顶] 内。
 				float targetBottom = target.Position.Y;
 				float targetTop = target.Position.Y + target.Height;
-				if (origin.Y + hitRadius < targetBottom || origin.Y - hitRadius > targetTop)
+				if (origin.Y < targetBottom || origin.Y > targetTop)
 				{
 					continue;
 				}
@@ -266,17 +254,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 					continue;
 				}
 
-				// 扇形角：重叠在攻击者身上的目标（距离 ≈ 0）直接算命中，避免除零且符合"贴身必中"。
-				if (distanceSquared >= 1e-6f)
-				{
-					float inverseDistance = 1f / MathF.Sqrt(distanceSquared);
-					float dot = (dx * inverseDistance) * direction.X + (dz * inverseDistance) * direction.Z;
-					if (dot < cosHalfArc)
-					{
-						continue;
-					}
-				}
-
+				
 				_hits.Add(new HitRecord(
 					Entity.None,
 					weapon.Owner.Index,

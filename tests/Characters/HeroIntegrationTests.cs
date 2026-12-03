@@ -357,11 +357,11 @@ namespace BiuBiuOrigin.Tests.Characters
 					return false;
 				}
 
-				// T193 起 WeaponStats 只剩两个字段，数值全部来自 combat 契约。
+				// T211：武器契约不再承载散布 / 多发，运行期是零散布、单发。
 				stats = new WeaponStats
 				{
-					SpreadDegrees = contract.SpreadDegrees,
-					PelletsPerShot = contract.MultiProjectile > 0 ? contract.MultiProjectile : 1,
+					SpreadDegrees = 0f,
+					PelletsPerShot = 1,
 				};
 				return true;
 			}
@@ -545,10 +545,10 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.AreEqual(weaponId, contract!.DefId,
 				"查到的契约必须正是变体行 WeaponRowId 指向的那一行（关联没有走样）");
 
-			Assert.IsGreaterThan(0f, contract.Damage, $"'{variantId}' 的武器契约必须配了伤害规则");
-			Assert.IsGreaterThan(0f, contract.Speed, $"'{variantId}' 的武器契约必须配了弹速规则");
+			Assert.IsGreaterThan(0f, contract.BaseDamage, $"'{variantId}' 的武器契约必须配了伤害规则");
+			Assert.IsGreaterThan(0f, contract.ProjectileSpeed, $"'{variantId}' 的武器契约必须配了弹速规则");
 			Assert.IsGreaterThan(0f, contract.Range, $"'{variantId}' 的武器契约必须配了射程规则");
-			Assert.IsGreaterThan(0f, contract.FireDelay, $"'{variantId}' 的武器契约必须配了射击间隔规则");
+			Assert.IsGreaterThan(0f, contract.FireInterval, $"'{variantId}' 的武器契约必须配了射击间隔规则");
 		}
 
 		[TestMethod]
@@ -611,12 +611,12 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.IsTrue(contracts.TryResolveByDefId(variant.WeaponRowId, out Game.Core.Content.WeaponContract? contract),
 				$"'{variantId}' 的武器 '{variant.WeaponRowId}' 必须能查到 combat 契约");
 			Assert.IsNotNull(contract);
-			Assert.AreEqual(contract!.FireDelay, primaryRow.CooldownSeconds, 1e-4f,
-				$"'{variantId}' 开火技能行冷却必须等于契约 FireDelay（单真源）");
+			Assert.AreEqual(contract!.FireInterval, primaryRow.CooldownSeconds, 1e-4f,
+				$"'{variantId}' 开火技能行冷却必须等于契约 FireInterval（单真源）");
 
 			// ④ 运行时实例的冷却同样等于契约 —— 这条钉住 ISkillFactory 没有把冷却改走样。
-			Assert.AreEqual(contract.FireDelay, primary.CooldownSeconds, 1e-4f,
-				$"'{variantId}' 实例化后的技能冷却必须仍等于契约 FireDelay");
+			Assert.AreEqual(contract.FireInterval, primary.CooldownSeconds, 1e-4f,
+				$"'{variantId}' 实例化后的技能冷却必须仍等于契约 FireInterval");
 		}
 
 		[TestMethod]
@@ -658,8 +658,8 @@ namespace BiuBiuOrigin.Tests.Characters
 
 			// 冷却单真源：技能行冷却 == 该变体武器的 combat 契约 FireDelay。
 			Assert.IsNotNull(contract);
-			Assert.AreEqual(contract!.FireDelay, row.CooldownSeconds, 1e-4f,
-				$"'{variantId}' 技能行冷却必须等于契约 FireDelay");
+			Assert.AreEqual(contract!.FireInterval, row.CooldownSeconds, 1e-4f,
+				$"'{variantId}' 技能行冷却必须等于契约 FireInterval");
 		}
 
 		[TestMethod]
@@ -743,20 +743,14 @@ namespace BiuBiuOrigin.Tests.Characters
 					&& contract is not null,
 					$"武器 '{weaponId}' 必须在 combat 表里存在");
 
-				Assert.IsGreaterThan(0f, contract!.Damage,
-					$"武器 '{weaponId}' 的 Damage={contract.Damage} 必须 > 0（否则这把枪打不死任何东西）");
-				Assert.IsGreaterThan(0f, contract.Speed,
-					$"武器 '{weaponId}' 的 Speed={contract.Speed} 必须 > 0（否则子弹不动）");
+				Assert.IsGreaterThan(0f, contract!.BaseDamage,
+					$"武器 '{weaponId}' 的 BaseDamage={contract.BaseDamage} 必须 > 0（否则这把枪打不死任何东西）");
+				Assert.IsGreaterThan(0f, contract.ProjectileSpeed,
+					$"武器 '{weaponId}' 的 ProjectileSpeed={contract.ProjectileSpeed} 必须 > 0（否则子弹不动）");
 				Assert.IsGreaterThan(0f, contract.Range,
 					$"武器 '{weaponId}' 的 Range={contract.Range} 必须 > 0");
-				Assert.IsGreaterThan(0f, contract.FireDelay,
-					$"武器 '{weaponId}' 的 FireDelay={contract.FireDelay} 必须 > 0（0 = 无限连发）");
-				Assert.IsGreaterThanOrEqualTo(0, contract.MultiProjectile,
-					$"武器 '{weaponId}' 的 MultiProjectile={contract.MultiProjectile} 不能为负（0 = 单发）");
-				Assert.IsGreaterThanOrEqualTo(0f, contract.SpreadDegrees,
-					$"武器 '{weaponId}' 的 SpreadDegrees={contract.SpreadDegrees} 不能为负");
-				Assert.IsGreaterThanOrEqualTo(0f, contract.HitRadius,
-					$"武器 '{weaponId}' 的 HitRadius={contract.HitRadius} 不能为负");
+				Assert.IsGreaterThan(0f, contract.FireInterval,
+					$"武器 '{weaponId}' 的 FireInterval={contract.FireInterval} 必须 > 0（0 = 无限连发）");
 			}
 		}
 
@@ -820,17 +814,11 @@ namespace BiuBiuOrigin.Tests.Characters
 			int bulletCount = loop.World.Query<DamageProfile, Transform3>().Count;
 			Assert.IsGreaterThan(0, bulletCount, "按下左键后世界里必须出现子弹实体（带 DamageProfile）");
 
-			// 单发武器：按一次左键应恰好出 PelletsPerShot 颗子弹（v1 全 = 1）。
-			// 这条钉住 PelletsPerShot 真的被用上了 —— 否则将来做霰弹时
-			// 即使把数据改成 5，开一枪还是只出 1 颗，而且不会有任何报错。
-			CharacterVariantSpec heroVariant = loop.Content.Assemblies.Get(loop.VariantId).Variant;
-			string heroWeaponId = heroVariant.WeaponRowId;
-			var heroContracts = BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent();
-			Assert.IsTrue(heroContracts.TryResolveByDefId(heroWeaponId, out Game.Core.Content.WeaponContract? heroContract),
-				$"武器 '{heroWeaponId}' 必须能查到 combat 契约");
-			int expectedBullets = heroContract!.MultiProjectile > 0 ? heroContract.MultiProjectile : 1;
+			// 单发武器：按一次左键应恰好出一颗子弹（T211：武器契约不再有多发列，运行期就是单发）。
+			// 这条钉住「一次施放只产出一颗弹」—— 若退回多发而数据无法表达，就说明契约与运行期分叉了。
+			int expectedBullets = 1;
 			Assert.AreEqual(expectedBullets, bulletCount,
-				$"按一次左键应出 {expectedBullets} 颗子弹（武器 '{heroWeaponId}' 的 MultiProjectile）");
+				$"按一次左键应出 {expectedBullets} 颗子弹（T211 单发语义）");
 
 			// 取第一颗子弹（世界里只有英雄，所以它是唯一/第一颗）。
 			Entity? bullet = null;
@@ -875,11 +863,16 @@ namespace BiuBiuOrigin.Tests.Characters
 			//
 			//   这仍然是那条最重要的守卫：如果宿主把技能行的 WeaponId 接错，
 			//   技能会查到另一把枪的契约，下面的比值/伤害就会对不上。
+			CharacterVariantSpec heroVariant = loop.Content.Assemblies.Get(loop.VariantId).Variant;
+			string heroWeaponId = heroVariant.WeaponRowId;
+			var heroContracts = BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent();
+			Assert.IsTrue(heroContracts.TryResolveByDefId(heroWeaponId, out Game.Core.Content.WeaponContract? heroContract),
+				$"武器 '{heroWeaponId}' 必须能查到 combat 契约");
 			Game.Core.Content.WeaponContract contract = heroContract!;
 
-			float contractSpeed = contract.Speed;
+			float contractSpeed = contract.ProjectileSpeed;
 			float contractRange = contract.Range;
-			float contractDamage = contract.Damage;
+			float contractDamage = contract.BaseDamage;
 
 			// ① 弹速/射程必须同时来自**同一份契约** —— 用比值而非绝对值（避开暴击浮点等差异）。
 			Assert.AreEqual(contractRange / contractSpeed,

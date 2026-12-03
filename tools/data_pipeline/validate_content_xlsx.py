@@ -58,7 +58,9 @@ SHEETS_OF_FILE = {
 
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
-    "combat.xlsx": 9,
+    # T211：Weapons 收缩 + Rarity/Affixes；Projectiles 加 Radius、删 Lifetime；
+    #       Effects 删 HitStopMs/ShakeIntensity；ArtPacks 删 TintHex。
+    "combat.xlsx": 10,
     "characters.xlsx": 11,
     "progression.xlsx": 4,
 }
@@ -131,7 +133,8 @@ L10N_COLUMNS = [
 ENUMS: "dict[str, list[str]]" = {
     # T204：Tags 整表删除；Options 的 Type / Rarity 改为枚举族。
     "OptionType": ["Relic", "LevelUp", "Equipment"],
-    "Rarity": ["Common", "Uncommon", "Rare", "Legendary"],
+    # T211：Rarity 增加 None（与 scripts/core/Content/ProgressionEnums.cs 对齐），供 Weapons.Rarity 表达「未配置」。
+    "Rarity": ["None", "Common", "Uncommon", "Rare", "Legendary"],
     "WeaponTrigger": ["Auto", "Semi", "Charge", "Hold", "Triggered", "Manual"],
     "WeaponDelivery": ["Projectile", "Melee"],
     "ProjectileMotion": ["Straight", "Wave", "Boomerang", "Orbit", "Spiral", "Anchor"],
@@ -178,7 +181,8 @@ ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
     # "StatPacks" 是 characters.xlsx 专有的表名（combat 侧该表已在 T191 删除）；
     # 只要本次运行真的读到了 characters.xlsx 的 StatPacks，就算这一族接上了线。
     "OptionType":        {"Options"},
-    "Rarity":            {"Options"},
+    # T211：Rarity 现由 Options 与 Weapons 两表共同承载。
+    "Rarity":            {"Options", "Weapons"},
     "WeaponTrigger":     {"Weapons"},
     "WeaponDelivery":    {"Weapons"},
     "DamageType":        {"Weapons"},
@@ -287,16 +291,9 @@ RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
     "BaseDamage": (-1000.0, 100000.0, True, True, " 点"),
     "ProjectileSpeed": (0.0, 1000.0, True, True, " 米/秒"),
     "Range": (0.0, 500.0, True, True, " 米"),
-    "SpreadDeg": (0.0, 360.0, True, True, " 度"),
-    "Pierce": (0.0, 100.0, True, True, " 次"),
-    # Bounce 列已随 Projectiles.T194 与 Weapons 一并删除，故不再有范围项
-    "Knockback": (0.0, 1000.0, True, True, " 米/秒"),
-    "HitRadius": (0.0, 50.0, True, True, " 米"),
+    # T211：Weapons 已删除 SpreadDeg/Pierce/Knockback/HitRadius/ChargeTime/WindupTime/
+    #       ActiveTime/RecoveryTime，对应范围项一并移除。
     "Lifetime": (0.0, 120.0, False, True, " 秒"),
-    "ChargeTime": (0.0, 30.0, True, True, " 秒"),
-    "WindupTime": (0.0, 10.0, True, True, " 秒"),
-    "ActiveTime": (0.0, 10.0, True, True, " 秒"),
-    "RecoveryTime": (0.0, 10.0, True, True, " 秒"),
 }
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_.]{1,47}$")       # 表内业务 Id（Objects/Weapons/… 允许带点）
@@ -729,7 +726,7 @@ def _resolve_asset_path(model_path: str) -> "Path | None":
 
 
 def validate_visual_packs(report: Report, vt: "Table | None") -> "set[str]":
-    """外观包表：Scale > 0 / TintHex 形如 #RRGGBB / ★ 模型路径必须真实存在 /
+    """外观包表：Scale > 0 / ★ 模型路径必须真实存在 /
     ★ AnimClips 是「状态→片段」映射且映射里的片段必须真实存在于模型。
 
     这是本轮最关键的一条检查：正是因为「模型路径存在性」从未被校验过，
@@ -786,10 +783,10 @@ def validate_visual_packs(report: Report, vt: "Table | None") -> "set[str]":
             else:
                 report.ok()
         else:
-            # 无模型的包，Scale/TintHex/AnimClips 全是死字段，填了纯属误解
+            # 无模型的包，Scale/AnimClips 全是死字段，填了纯属误解
             report.ok()
             no_model.add(key)
-            for dead in ("TintHex", "AnimClips"):
+            for dead in ("AnimClips",):
                 if as_string(report, vt, row, dead, key, t_cell(vt, cells, dead)):
                     report.cell(vt.file, vt.name, row, vt.col(dead), key, dead,
                                 f"这个外观包没有 ModelPath（有意无模型），"
@@ -803,14 +800,6 @@ def validate_visual_packs(report: Report, vt: "Table | None") -> "set[str]":
                             f"缩放必须 > 0（实际 {scale:g}）；0 或负数会让模型塌成一点或镜像翻转")
             else:
                 report.ok()
-
-        # ── 染色 #RRGGBB（可空）──
-        tint = as_string(report, vt, row, "TintHex", key, t_cell(vt, cells, "TintHex"))
-        if tint and not re.fullmatch(r"#[0-9A-Fa-f]{6}", tint):
-            report.cell(vt.file, vt.name, row, vt.col("TintHex"), key, "TintHex",
-                        f"必须是 #RRGGBB 形式（实际「{tint}」）；空 = 不染色")
-        else:
-            report.ok()
 
         # ── 动画片段映射：state=clip 逗号分隔；空 = 按状态同名匹配 ──
         #    合法状态键只有 ANIM_STATES 六个；片段名允许只写骨骼前缀后的尾巴（如 Idle、
@@ -878,16 +867,15 @@ def validate_visual_packs(report: Report, vt: "Table | None") -> "set[str]":
                     else:
                         report.ok()
 
-    # 表内「同一路径 + 同一染色 + 同一缩放」的重复包 = 冗余（不算错，只提醒）
+    # 表内「同一路径 + 同一缩放」的重复包 = 冗余（不算错，只提醒）
     sig: "dict[tuple, str]" = {}
     for row, cells in vt.rows:
         key = _s(cells[0])
-        s = (_s(t_cell(vt, cells, "ModelPath")), _s(t_cell(vt, cells, "Scale")),
-             _s(t_cell(vt, cells, "TintHex")))
+        s = (_s(t_cell(vt, cells, "ModelPath")), _s(t_cell(vt, cells, "Scale")))
         if s in sig and s[0]:
             report.warn(f"{vt.file}/{vt.name} 第{row}行（{key}）",
-                        f"与「{sig[s]}」的 ModelPath/Scale/TintHex 完全相同，"
-                        f"两个外观包视觉上一模一样（改 TintHex 或 Scale 才有区分意义）")
+                        f"与「{sig[s]}」的 ModelPath/Scale 完全相同，"
+                        f"两个外观包视觉上一模一样（改 Scale 才有区分意义）")
         else:
             sig.setdefault(s, key)
         report.ok()
@@ -938,9 +926,7 @@ def validate_effects(report: Report, t: Table,
     规则：
       · Id 必填、本表唯一；
       · ArtPack 必填、外键闭合到 `combat.xlsx/ArtPacks.Id`（纯表现特效可指向 vp_none）；
-      · Lifetime > 0（0 秒特效永远看不见）；
-      · HitStopMs >= 0（0 = 不顿帧，合法）；
-      · ShakeIntensity ∈ [0, 1]（0 = 不震屏）。
+      · Lifetime > 0（0 秒特效永远看不见）。
     """
     seen: "dict[str, int]" = {}
     for row, cells in t.rows:
@@ -961,25 +947,6 @@ def validate_effects(report: Report, t: Table,
             if lifetime <= 0:
                 report.cell(t.file, t.name, row, t.col("Lifetime"), key, "Lifetime",
                             f"必须 > 0（实际 {lifetime:g}）：0 秒特效永远看不见")
-            else:
-                report.ok()
-
-        hit_stop = as_float(report, t, row, "HitStopMs", key, t.cell(cells, "HitStopMs"),
-                            required=True)
-        if hit_stop is not None:
-            if hit_stop < 0:
-                report.cell(t.file, t.name, row, t.col("HitStopMs"), key, "HitStopMs",
-                            f"不能为负（实际 {hit_stop:g}；0 = 不顿帧）")
-            else:
-                report.ok()
-
-        shake = as_float(report, t, row, "ShakeIntensity", key,
-                         t.cell(cells, "ShakeIntensity"), required=True)
-        if shake is not None:
-            if not (0.0 <= shake <= 1.0):
-                report.cell(t.file, t.name, row, t.col("ShakeIntensity"), key,
-                            "ShakeIntensity",
-                            f"必须在 0..1（实际 {shake:g}；0 = 不震屏）")
             else:
                 report.ok()
 
@@ -1005,8 +972,25 @@ def check_artpack_visuals(report: Report, artpack_t: "Table | None",
                    effect_ids, "combat.xlsx/Effects.Id")
 
 
+def _collect_affix_kinds(affix_t: "Table | None") -> "dict[str, str]":
+    """progression.xlsx/Affixes 的 `AffixId → ActionKind`（原始值）映射。
+
+    供 Weapons.Affixes 的外键闭合 + 「只允许 ModifyStat」校验用；单独读取而不复用
+    `validate_progression` 内部的局部字典，是为了让两处互不依赖调用顺序。
+    """
+    kinds: "dict[str, str]" = {}
+    if affix_t is None:
+        return kinds
+    for _row, cells in affix_t.rows:
+        aid = _s(affix_t.cell(cells, "AffixId"))
+        if aid:
+            kinds[aid] = _s(affix_t.cell(cells, "ActionKind"))
+    return kinds
+
+
 def validate_weapons(report: Report, t: Table, projectile_ids: "set[str] | None" = None,
-                     art_pack_ids: "set[str] | None" = None) -> "set[str]":
+                     art_pack_ids: "set[str] | None" = None,
+                     affix_kinds: "dict[str, str] | None" = None) -> "set[str]":
     seen: "dict[str, int]" = {}
     ids: "set[str]" = set()
     for row, cells in t.rows:
@@ -1021,19 +1005,13 @@ def validate_weapons(report: Report, t: Table, projectile_ids: "set[str] | None"
 
         as_enum(report, t, row, "Trigger", key, t.cell(cells, "Trigger"), "WeaponTrigger")
         delivery = as_enum(report, t, row, "Delivery", key, t.cell(cells, "Delivery"), "WeaponDelivery")
-        weapon_floats = {}
-        for f in ("FireInterval", "BaseDamage", "ProjectileSpeed", "Range", "SpreadDeg",
-                  "Pierce", "Knockback", "HitRadius",
-                  "ChargeTime", "WindupTime", "ActiveTime", "RecoveryTime"):
+        as_enum(report, t, row, "DamageType", key, t.cell(cells, "DamageType"), "DamageType")
+        # T211：稀有度枚举（None/Common/Uncommon/Rare/Legendary，见 ProgressionEnums.cs）。
+        as_enum(report, t, row, "Rarity", key, t.cell(cells, "Rarity"), "Rarity")
+
+        for f in ("BaseDamage", "FireInterval", "ProjectileSpeed", "Range"):
             value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
             check_float_range(report, t, row, f, key, value)
-            weapon_floats[f] = value
-
-        # ★ attack-timeline：近战必须有判定窗口（前摇结束后要有判定窗口产出命中）。
-        active_value = weapon_floats.get("ActiveTime")
-        if delivery == "Melee" and active_value is not None and active_value <= 0:
-            report.cell(t.file, t.name, row, t.col("ActiveTime"), key, "ActiveTime",
-                        "Delivery=Melee 时判定窗口必须 > 0（前摇结束后要有判定窗口产出命中）")
 
         # T197：ProjectileRef 直接指向 combat.xlsx/Projectiles.Id（Objects 表已删除）。
         pref = as_ref(report, t, row, "ProjectileRef", key, t.cell(cells, "ProjectileRef"),
@@ -1046,7 +1024,19 @@ def validate_weapons(report: Report, t: Table, projectile_ids: "set[str] | None"
         as_ref(report, t, row, "ArtPack", key, t.cell(cells, "ArtPack"), art_pack_ids,
                "combat.xlsx/ArtPacks.Id", required=True)
 
-        as_enum(report, t, row, "DamageType", key, t.cell(cells, "DamageType"), "DamageType")
+        # T211：Affixes = 逗号分隔 AffixId，每条都必须存在于 progression.xlsx/Affixes
+        #   且只允许 ModifyStat 词条（与 Options 的被动折叠口径一致）。空 = 无词条。
+        if affix_kinds is not None:
+            for affix_id in _split_affixes(t.cell(cells, "Affixes")):
+                if affix_id not in affix_kinds:
+                    report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
+                                f"引用的词条「{affix_id}」在 progression.xlsx/Affixes.AffixId 里不存在")
+                elif affix_kinds[affix_id] != "ModifyStat":
+                    report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
+                                f"词条「{affix_id}」是行为词条（ActionKind != ModifyStat），"
+                                "武器只能挂 ModifyStat 词条")
+                else:
+                    report.ok()
 
         as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
     return ids
@@ -1071,9 +1061,15 @@ def validate_projectiles(report: Report, t: Table,
 
         as_enum(report, t, row, "Motion", key, t.cell(cells, "Motion"), "ProjectileMotion")
 
-        lifetime = as_float(report, t, row, "Lifetime", key, t.cell(cells, "Lifetime"),
-                            required=True)
-        check_float_range(report, t, row, "Lifetime", key, lifetime)
+        # T211：Radius = 子弹碰撞半径（米），必填且必须 > 0。
+        radius = as_float(report, t, row, "Radius", key, t.cell(cells, "Radius"),
+                          required=True)
+        if radius is not None:
+            if radius <= 0:
+                report.cell(t.file, t.name, row, t.col("Radius"), key, "Radius",
+                            f"碰撞半径必须 > 0（实际 {radius:g}）：0 半径的子弹永远撞不到东西")
+            else:
+                report.ok()
 
         as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
     return ids
@@ -1688,17 +1684,15 @@ def check_actor_refs(report: Report, actors_t: "Table | None",
 #       ② `obj.X` 且它不是「同行赋值语句的右值来源」（见 `_identifier_reads` 的注释）。
 #       声明（`public T X { get; }`）、直接赋值（`X = …`）、纯出现都**不算**。
 #   (C) 转存进组件字段 —— `Lhs = obj.X`，且 `Lhs` 这个字段**另有一处真正的读取点**
-#       （由 `_component_field_is_read` 判）。`ProjectileCount = weapon.PelletsPerShot` 属此类。
+#       （由 `_component_field_is_read` 判）。`Lhs = obj.列名` 这类转存属此类。
 #   (C') 作为构造实参 —— `obj.X` 传进某个类型，该类型把它存进「有人读」的形参/字段
 #       （由 `_ctor_arg_used_in_file` + `_ctor_param_name` 判，必须**整文件跨行**匹配）。
 #
-# ★ 为什么不能只按「列名出现几次」或「出现过读取位置」判 —— 本轮实测的两个反例：
-#   · `SpreadDegrees = weapon.SpreadDegrees`（→ `MuzzleLaunch.SpreadDegrees`）与
-#     `ProjectileCount = weapon.PelletsPerShot`（→ `MuzzleLaunch.ProjectileCount`）
-#     **上游写法完全相同**，区别只在下游有没有人读那个目标字段 → 必须走 (C) 的下一跳。
-#   · `ProjectileMotion.RangeMeters` 与 `WeaponContract.Range` 是**两个不同结构里的射程字段**
-#     （语义同源、结构不同）；只按名字/语义匹配会把 `characters.xlsx/Weapons.RangeMeters`
-#     误判成活的（真正喂 `ProjectileMotion.RangeMeters` 的是 `contract.Range` = combat.xlsx，不是它）。
+# ★ 为什么不能只按「列名出现几次」或「出现过读取位置」判 —— 两个上游写法完全相同的反例：
+#   · `Lhs = obj.列A` 与 `Lhs = obj.列B` 都是「把表里的值转存进组件字段」，
+#     区别只在下游有没有人读那个目标字段 → 必须走 (C) 的下一跳。
+#   · `ProjectileMotion.RangeMeters` 与武器行的 `Range` 是**两个不同结构里的射程字段**
+#     （语义同源、结构不同）；只按名字/语义匹配会把真正没人读的那一列误判成活的。
 #     所以 (B) 的判定天然只能给出「疑似有消费方」，最终结论要靠本表的豁免清单来收敛 ——
 #     清单是**人工确认过的结论**，且每次运行都打印（被看见的豁免）。
 #
@@ -1730,11 +1724,8 @@ def check_actor_refs(report: Report, actors_t: "Table | None",
 COLUMN_IDENTIFIER_OVERRIDES: "dict[tuple[str, str], list[str]]" = {
     # combat.xlsx/ArtPacks：表头 `Scale` 在 C# 里叫 `ModelScale`（避免与节点缩放混淆）
     ("combat.xlsx", "Scale"): ["ModelScale"],
-    # T193：characters.xlsx/Weapons 删除后，武器数值/外观迁入 combat.xlsx/Weapons 两列。
-    #   · PelletsPerShot → C# 侧写成 `MuzzleLaunch.ProjectileCount`（`ProjectileCount = weapon.PelletsPerShot`），
-    #     由 FireProjectileSkill 消费。
     # T198：ArtPack 不再需要 override —— 运行期直接读 `WeaponContract.ArtPack`。
-    ("combat.xlsx", "PelletsPerShot"): ["ProjectileCount"],
+    # T211：Weapons.PelletsPerShot 已删除，原 `→ ProjectileCount` 的 override 随之移除。
     # characters.xlsx/Actors（T195 合并自 VariantAssembly）：表列 `Weapon` 在 C# 侧是 `WeaponRowId`
     ("characters.xlsx", "Weapon"): ["WeaponRowId"],
     # 同表的引用列在 C# 侧统一加了 `Id` 后缀（`CharacterVariantSpec.CameraPackId`），
@@ -1879,9 +1870,8 @@ def _identifier_reads(line: str, ident: str) -> bool:
       ② 成员取值：`obj.ident`，且 `ident` **不是本行赋值的来源**。
 
     ★ ②为什么要排除「本行赋值来源」：这是被实测逼出来的。
-      `SpreadDegrees = weapon.SpreadDegrees`（→ `MuzzleLaunch.SpreadDegrees`，下游无人读）
-      与 `ProjectileCount = weapon.PelletsPerShot`（→ `MuzzleLaunch.ProjectileCount`，
-      被 `FireProjectileSkill` 消费）在**语法上是同一种写法**，单看一行分不出来。
+      `Lhs = obj.列A`（转存进无人读的组件字段）与 `Lhs = obj.列B`（转存进有人读的字段）
+      在**语法上是同一种写法**，单看一行分不出来。
       所以「转存进字段」这一类统一走形状 C / C' 的下一跳去判；形状 B 只认
       「读出来直接用」的样子（`if (skill.CooldownSeconds <= 0f)`、
       `float ratio = remaining / skill.CooldownSeconds;`、`new DataSkill(…, row.CooldownSeconds, …)`）。
@@ -1894,7 +1884,7 @@ def _identifier_reads(line: str, ident: str) -> bool:
         lhs_name = m.group(1)
         member = _MEMBER_OF_RE.match(m.group(2).lstrip())
         # 只有「**同名字段** = obj.ident」这种纯转存才算赋值来源；
-        # `SpreadDegrees = weapon.SpreadDegrees` → 转存（走形状 C 判下一跳）；
+        # `obj.X = other.X`（同名字段转存） → 转存（走形状 C 判下一跳）；
         # `float spread = muzzle.SpreadDegrees` / `float cooldown = skill.CooldownSeconds`
         # → 读出来赋给**别的**变量（局部量/另一个字段），下游会不会用是下一跳的事，
         #   但对「这个字段有没有人读」而言，**这里就是一处读取**。
@@ -1924,15 +1914,15 @@ def _identifier_reads(line: str, ident: str) -> bool:
 def _field_flows_to_reader(line: str, ident: str) -> bool:
     """形状 C：`obj.ident` 的取值在这一行**被转存进一个有名组件字段**，且那个字段有人读。
 
-    `ProjectileCount = weapon.PelletsPerShot` 的写法：`ident` 后面除了 `,` / 运算符没有别的，
+    `Lhs = obj.ident` 的写法：`ident` 后面除了 `,` / 运算符没有别的，
     左边是 `Lhs =` 或 `Lhs =` 在 `{ … }` 初始化器里 —— 值被写进组件 `Lhs`。
-    只判「有没有写进组件」仍然不够（`SpreadDegrees = weapon.SpreadDegrees` 同形），
+    只判「有没有写进组件」仍然不够（`Lhs = obj.其他列` 同为转存），
     所以真正去重的是下一跳：`Lhs` 必须能走到一个**读取点**。
     这一跳由 `_component_field_is_read` 完成；本函数只负责找出 `Lhs` 候选。
     """
     for m in _ASSIGN_LHS_RE.finditer(line):
         rhs = m.group(2)
-        # RHS 必须以 `obj.ident` 开头（允许 `weapon.PelletsPerShot > 0 ? …` 这类后续运算）
+        # RHS 必须以 `obj.ident` 开头（允许 `obj.ident > 0 ? …` 这类后续运算）
         if not _MEMBER_OF_RE.match(rhs, 0):
             continue
         if _MEMBER_OF_RE.match(rhs, 0).group("field") != ident:
@@ -2263,9 +2253,8 @@ def _column_has_consumer(field: str, idents: "list[str]",
                     return hit_path
 
     # (C) 的下一跳：写进的那个组件字段，必须有一个「不是本行写入」的读取点。
-    # 这一跳决定 `PelletsPerShot`（→ MuzzleLaunch.ProjectileCount，被 FireProjectileSkill 读）
-    # 算活，而 `SpreadDegrees`（→ MuzzleLaunch.ProjectileCount 之外的 MuzzleLaunch.SpreadDegrees，
-    # 无人读）算死 —— 两者上游写法完全一样，区别只在下游。
+    # 这一跳决定「转存进有人读的字段的列」算活，转存进无人读字段的列算死 ——
+    # 两者上游写法完全一样，区别只在下游。
     for lhs in dict.fromkeys(pending_lhs):
         hit = _component_field_is_read(lhs, sources, exclude_type=exclude_type)
         if hit is not None:
@@ -3060,7 +3049,9 @@ def main(argv: "list[str]") -> int:
     # T197：Projectiles 先校验出 Id 集合，Weapons.ProjectileRef 直接闭合到 Projectiles.Id。
     projectile_ids = validate_projectiles(report, p_t, combat_vp_ids)
     # ★ T198：Weapons.ArtPack 指向 combat.xlsx/ArtPacks.Id。
-    weapon_ids = validate_weapons(report, w_t, projectile_ids, combat_vp_ids)
+    # ★ T211：Weapons.Affixes 闭合到 progression.xlsx/Affixes.AffixId（只允许 ModifyStat）。
+    affix_kinds = _collect_affix_kinds(affix_t)
+    weapon_ids = validate_weapons(report, w_t, projectile_ids, combat_vp_ids, affix_kinds)
     # ★ T153：一张统一词条表（ModifyStat 被动折叠 + 行为动作）+ 可选奖励 Options。
     # ★ T204：Options.Type / Rarity 改为枚举族（OptionType / Rarity）；
     #   Options.GrantWeaponId 指向 combat.xlsx/Weapons.Id（武器唯一真源）。

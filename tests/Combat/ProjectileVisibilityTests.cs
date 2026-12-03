@@ -75,7 +75,7 @@ public sealed class ProjectileVisibilityTests
 			resolved = rig.Contracts.TryResolveByDefId(heroWeaponId!, out contract);
 		}
 		Assert.IsTrue(resolved, "英雄的武器必须能解析出 combat 契约");
-		int projectileSlot = rig.Contracts.Index.ProjectileSlotOf(contract!.Projectile);
+		int projectileSlot = rig.Contracts.Index.ProjectileSlotOf(contract!.ProjectileRef);
 		int expectedSlot = VisualSlotIds.ProjectileBase + projectileSlot;
 
 		Assert.AreEqual(expectedSlot, appearance.VisualSlotIndex,
@@ -116,10 +116,10 @@ public sealed class ProjectileVisibilityTests
 			}
 			checkedWeapons++;
 
-			Assert.IsFalse(weapon.Projectile.IsEmpty,
+			Assert.IsFalse(weapon.ProjectileRef.IsEmpty,
 				$"武器 '{weapon.DefId}'（槽位 {slot}）是投射物武器，ProjectileRef 不能为空");
 
-			int projectileSlot = index.ProjectileSlotOf(weapon.Projectile);
+			int projectileSlot = index.ProjectileSlotOf(weapon.ProjectileRef);
 			Assert.AreNotEqual(ContentIndex.NoneSlot, projectileSlot,
 				$"武器 '{weapon.DefId}' 的 ProjectileRef 查不到 Projectiles 行");
 

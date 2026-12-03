@@ -268,6 +268,18 @@ class DisplayCatalog:
         entry = self.row_meta(file, sheet).get(rid)
         return entry.get("label") if entry else rid
 
+    def _ref_list_label(self, file, sheet, cell):
+        """逗号分隔引用列表 → 逐项解析成中文 label（缺项回退原 id）。"""
+        text = _text(cell)
+        if not text:
+            return ""
+        labels = []
+        for token in text.split(","):
+            token = token.strip()
+            if token:
+                labels.append(self._ref_label(file, sheet, token))
+        return "、".join(labels)
+
     def _ref_details(self, file, sheet, rid):
         """引用 id → 目标行的 details（用于人物行内嵌数值包属性）。"""
         if not rid:
@@ -339,13 +351,13 @@ class DisplayCatalog:
             add("射程", record_value(records, "Range"))
             add("射击间隔", record_value(records, "FireInterval"))
             add("弹速", record_value(records, "ProjectileSpeed"))
-            add("穿透", record_value(records, "Pierce"))
-            add("弹数", record_value(records, "PelletsPerShot"))
+            add("稀有度", self._enum_label("Rarity", _text(records[0].get("Rarity"))))
+            add("词条", self._ref_list_label("progression", "Affixes", records[0].get("Affixes")))
             add("子弹", record_value(records, "ProjectileRef"))
         elif sheet == "Projectiles":
             add("外观包", record_value(records, "ArtPack"))
             add("运动", self._enum_label("ProjectileMotion", _text(records[0].get("Motion"))))
-            add("寿命", record_value(records, "Lifetime"))
+            add("半径", record_value(records, "Radius"))
         elif sheet == "ArtPacks":
             add("模型", record_value(records, "ModelPath"))
             add("缩放", record_value(records, "Scale"))
@@ -356,8 +368,6 @@ class DisplayCatalog:
         elif sheet == "Effects":
             add("外观包", record_value(records, "ArtPack"))
             add("寿命", record_value(records, "Lifetime"))
-            add("顿帧", record_value(records, "HitStopMs"))
-            add("震屏", record_value(records, "ShakeIntensity"))
             add("备注", record_value(records, "Note"))
         elif sheet == schema_rules.AFFIX_DEFS_SHEET:
             add("触发", self._enum_label(

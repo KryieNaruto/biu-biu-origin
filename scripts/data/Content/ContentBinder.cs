@@ -135,18 +135,17 @@ public sealed class ContentBinder
 {
 	// ── 列清单：与 combat.xlsx 第 1 行并行维护（结构性标识，不是游戏数值）──────────
 
-	/// <summary>Weapons 表必需列。</summary>
+	/// <summary>Weapons 表必需列（T211：删除 SpreadDeg/Pierce/Knockback/HitRadius/ChargeTime，新增 Rarity/Affixes）。</summary>
 	private static readonly string[] WeaponColumns =
 	{
-		"Id", "Trigger", "Delivery", "FireInterval", "BaseDamage", "ProjectileSpeed", "Range",
-		"SpreadDeg", "Pierce", "Knockback", "HitRadius", "ChargeTime",
-		"ProjectileRef", "DamageType",
+		"Id", "Trigger", "Delivery", "DamageType", "BaseDamage", "FireInterval", "ProjectileSpeed", "Range",
+		"ProjectileRef",
 	};
 
-	/// <summary>Projectiles 表必需列（T203：Id 即契约主键，外观随行携带）。</summary>
+	/// <summary>Projectiles 表必需列（T211：删除 Lifetime，新增 Radius；Id 即契约主键，外观随行携带）。</summary>
 	private static readonly string[] ProjectileColumns =
 	{
-		"Id", "Motion", "Lifetime", "ArtPack",
+		"Id", "Motion", "Radius", "ArtPack",
 	};
 
 	/// <summary>Affixes 表必需列。</summary>
@@ -162,22 +161,23 @@ public sealed class ContentBinder
 		"OwnerKind", "OwnerId", "Slot", "AffixId", "Note",
 	};
 
-	/// <summary>Effects 表必需列（命中特效：存活时长 / 顿帧 / 震屏 / 外观全部来自表）。</summary>
+	/// <summary>Effects 表必需列（T211：删除 HitStopMs/ShakeIntensity，命中特效只剩存活时长 + 外观）。</summary>
 	private static readonly string[] EffectColumns =
 	{
-		"Id", "Lifetime", "HitStopMs", "ShakeIntensity", "ArtPack",
+		"Id", "Lifetime", "ArtPack",
 	};
 
 	/// <summary>
-	/// ArtPacks 表列清单。T198 新增 <c>HitVisual</c> / <c>DeathVisual</c>（指向 Effects.Id）。
+	/// ArtPacks 表列清单。T211：契约承载 <c>ModelPath</c> / <c>Scale</c> / <c>AnimClips</c>
+	/// 与 <c>HitVisual</c> / <c>DeathVisual</c>（指向 Effects.Id）。
 	/// <para>
-	/// <b>只有 <c>Id</c> 是必需列</b>：老生成物 / 老表没有这两个新列时必须照样能装配
-	/// （缺列 = 不配这类特效），否则「加一列表现字段」会让所有旧表失效。
+	/// <b>只有 <c>Id</c> 是必需列</b>：老生成物 / 老表没有这些列时必须照样能装配
+	/// （缺列 = 不配该表现），否则「加一列表现字段」会让所有旧表失效。
 	/// </para>
 	/// </summary>
 	private static readonly string[] ArtPackColumns =
 	{
-		"Id", "HitVisual", "DeathVisual",
+		"Id", "ModelPath", "Scale", "AnimClips", "HitVisual", "DeathVisual",
 	};
 
 	// 槽位号（按表内行序稳定发号）
@@ -368,6 +368,8 @@ public sealed class ContentBinder
 		WeaponTrigger trigger = ParseEnumCell<WeaponTrigger>(row, "Trigger");
 		WeaponDelivery delivery = ParseEnumCell<WeaponDelivery>(row, "Delivery");
 		DamageType damageType = ParseEnumOrCell(row, "DamageType", DamageType.None);
+		// 稀有度：可选列，缺省 / 空白 = Rarity.None；非空非法值抛中文异常。
+		Rarity rarity = ParseEnumOrCell(row, "Rarity", Rarity.None);
 
 		int[] slots = AffixSlotsOf(AffixOwnerKind.Weapon, Required(row, "Id"));
 
@@ -377,22 +379,13 @@ public sealed class ContentBinder
 			trigger: trigger,
 			delivery: delivery,
 			damageType: damageType,
-			// 旧表没有 PelletsPerShot 列：缺列 = 0 = 单发（与契约的「0 = 单发」语义一致）。
-			multiProjectile: ParseIntCellOr(row, "PelletsPerShot", 0),
-			projectile: ResolveRef(row, "ProjectileRef", RefDomain.Projectiles),
-			fireDelay: ParseFloatCell(row, "FireInterval"),
-			damage: ParseFloatCell(row, "BaseDamage"),
-			speed: ParseFloatCell(row, "ProjectileSpeed"),
+			projectileRef: ResolveRef(row, "ProjectileRef", RefDomain.Projectiles),
+			fireInterval: ParseFloatCell(row, "FireInterval"),
+			baseDamage: ParseFloatCell(row, "BaseDamage"),
+			projectileSpeed: ParseFloatCell(row, "ProjectileSpeed"),
 			range: ParseFloatCell(row, "Range"),
-			spreadDegrees: ParseFloatCell(row, "SpreadDeg"),
-			hitRadius: ParseFloatCell(row, "HitRadius"),
-			knockback: ParseFloatCell(row, "Knockback"),
-			pierce: ParseFloatCell(row, "Pierce"),
-			chargeTime: ParseFloatCell(row, "ChargeTime"),
-			// 三段时序列是可选列：缺列 = 0（瞬发），由校验器保证真表必填。
-			windupTime: ParseFloatCell(row, "WindupTime"),
-			activeTime: ParseFloatCell(row, "ActiveTime"),
-			recoveryTime: ParseFloatCell(row, "RecoveryTime"),
+			rarity: rarity,
+			affixIds: ParseAffixIdList(row, "Affixes"),
 			// 武器外观：可选列（T197 删除 Objects 后成为唯一来源；T198 起命中特效也由它指向的外观包描述）。
 			artPack: OptionalCell(row, "ArtPack"),
 			affixSlot0: slots[0],
@@ -419,7 +412,7 @@ public sealed class ContentBinder
 			id: slot,
 			defId: id,
 			motion: ParseEnumCell<ProjectileMotionKind>(row, "Motion"),
-			lifetime: ParseFloatCell(row, "Lifetime"),
+			radius: ParseFloatCell(row, "Radius"),
 			affixSlot0: slots[0],
 			affixSlot1: slots[1],
 			affixSlot2: slots[2],
@@ -684,8 +677,6 @@ public sealed class ContentBinder
 			id: slot,
 			defId: id,
 			lifetimeSeconds: ParseFloatCell(row, "Lifetime"),
-			hitStopMs: ParseFloatCell(row, "HitStopMs"),
-			shakeIntensity: ParseFloatCell(row, "ShakeIntensity"),
 			artPack: OptionalCell(row, "ArtPack"));
 	}
 
@@ -714,7 +705,40 @@ public sealed class ContentBinder
 			? ResolveRef(row, "DeathVisual", RefDomain.Effects)
 			: default;
 
-		return new ArtPackContract(slot, id, hitVisual, deathVisual);
+		return new ArtPackContract(
+			slot,
+			id,
+			modelPath: OptionalCell(row, "ModelPath"),
+			scale: ParseFloatCellOr(row, "Scale", 1f),
+			animClips: OptionalCell(row, "AnimClips"),
+			hitVisual: hitVisual,
+			deathVisual: deathVisual);
+	}
+
+	/// <summary>
+	/// 解析逗号分隔的词条 id 列（<c>Weapons.Affixes</c>）。
+	/// <para>缺列 / 空单元格 = 不挂词条；逐项 trim 后丢弃空项。不在此处做外键校验 ——
+	/// 词条闭合由校验器与运行期执行器各自保证，本列表只是原样承载。</para>
+	/// </summary>
+	private static IReadOnlyList<string> ParseAffixIdList(ContentRow row, string column)
+	{
+		string text = OptionalCell(row, column);
+		if (text.Length == 0)
+		{
+			return Array.Empty<string>();
+		}
+
+		string[] parts = text.Split(',');
+		var result = new List<string>(parts.Length);
+		for (int i = 0; i < parts.Length; i++)
+		{
+			string affixId = parts[i].Trim();
+			if (affixId.Length > 0)
+			{
+				result.Add(affixId);
+			}
+		}
+		return result;
 	}
 
 	// ─────────────────────────────────────────────────────────────

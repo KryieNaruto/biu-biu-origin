@@ -48,7 +48,6 @@ public sealed class HitPayloadTests
 		//    T198：命中特效来源是**发射方产物的外观包**（有弹体看子弹包），不再是 Weapons.ImpactEffect。
 		string? definitionId = null;
 		int expectedSlot = ContentIndex.NoneSlot;
-		EffectContract? expectedEffect = null;
 		foreach (string candidate in CandidateDefinitions)
 		{
 			string? weaponId = rig.Content.WeaponOfActor(candidate);
@@ -60,29 +59,27 @@ public sealed class HitPayloadTests
 			{
 				continue;
 			}
-			int projectileSlot = index.ProjectileSlotOf(contract.Projectile);
+			int projectileSlot = index.ProjectileSlotOf(contract.ProjectileRef);
 			string bulletPackId = projectileSlot == ContentIndex.NoneSlot
 				? string.Empty
 				: index.GetProjectile(projectileSlot)?.ArtPack ?? string.Empty;
-			if (!ArtPackContract.TryResolveHitVisual(index, bulletPackId, out int slot, out float hitStopMs, out _))
+			if (!ArtPackContract.TryResolveHitVisual(index, bulletPackId, out int slot, out _, out _))
 			{
 				continue;
 			}
 			EffectContract? effect = index.GetEffect(slot);
-			if (effect is null || effect.HitStopMs <= 0f || hitStopMs <= 0f)
+			if (effect is null)
 			{
 				continue;
 			}
 			definitionId = candidate;
 			expectedSlot = slot;
-			expectedEffect = effect;
 			break;
 		}
 
 		Assert.IsNotNull(definitionId,
-			"内容集里必须至少有一个候选角色，其子弹外观包配了 HitVisual 且特效行 HitStopMs > 0；"
+			"内容集里必须至少有一个候选角色，其子弹外观包配了 HitVisual；"
 			+ "否则这条链路没有可断言的数据（T198 的 ArtPacks.HitVisual 没生效）");
-		Assert.IsNotNull(expectedEffect);
 
 		// ② 用真实装配路径造角色，朝一个靶子开火并跑到第一次命中。
 		Entity hero = rig.SpawnActor(definitionId!, Vector3.Zero);
@@ -104,12 +101,6 @@ public sealed class HitPayloadTests
 
 		Assert.AreEqual(expectedSlot, payload.EffectSlot,
 			"事件里的 EffectSlot 必须等于子弹外观包 HitVisual 指向的槽位");
-		Assert.IsGreaterThan(0f, payload.HitStopMs,
-			"事件里的 HitStopMs 必须 > 0（来自 Effects 行，不是默认 0）");
-		Assert.AreEqual(expectedEffect!.HitStopMs, payload.HitStopMs, 1e-4f,
-			"HitStopMs 必须逐值来自 Effects 行");
-		Assert.AreEqual(expectedEffect.ShakeIntensity, payload.ShakeIntensity, 1e-4f,
-			"ShakeIntensity 必须逐值来自 Effects 行");
 	}
 
 	/// <summary>

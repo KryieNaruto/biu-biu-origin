@@ -44,6 +44,7 @@ public sealed class ProjectileMotionKindTests
 		public SystemPipeline Pipeline = null!;
 		public ContentIndex Index = null!;
 		public float Speed;
+		public float Lifetime;
 	}
 
 	/// <summary>建一个只含「一颗指定运动的子弹」世界。</summary>
@@ -55,7 +56,7 @@ public sealed class ProjectileMotionKindTests
 			id: 901,
 			defId: "proj_under_test",
 			motion: motion,
-			lifetime: lifetime);
+			radius: 0.05f);
 
 		index.RegisterProjectile(contract);
 
@@ -65,7 +66,7 @@ public sealed class ProjectileMotionKindTests
 		var pipeline = new SystemPipeline(world);
 		pipeline.Add(advance, 0);
 
-		return new Rig { World = world, Advance = advance, Pipeline = pipeline, Index = index, Speed = speed };
+		return new Rig { World = world, Advance = advance, Pipeline = pipeline, Index = index, Speed = speed, Lifetime = lifetime };
 	}
 
 	/// <summary>
@@ -83,7 +84,8 @@ public sealed class ProjectileMotionKindTests
 
 		// 运动学参数全部从契约读，与 ContentSpawner 的装配保持一致（避免测试与产线两套填法）。
 		float speed = rig.Speed;
-		float lifetime = contract.Lifetime;
+		// T211：弹体契约只保留 Radius（Lifetime 列已删），台架的存活时长由本文件显式给出。
+		float lifetime = rig.Lifetime;
 
 		// ★ 2026-11-11（ARCH §26.5）：子弹不再挂 ProjectileState（已废弃），改为三份各司其职的组件：
 		//   ProjectileMotion（怎么飞）/ Lifespan（活多久）/ ContentSlot（我是表里哪一行）。

@@ -129,17 +129,18 @@ public sealed class VisualPackModelWiringTests
 	public void MigratedPacks_PinFieldValues()
 	{
 		// T192 把 lit_test_hero / vp_dummy 从 characters.xlsx/VisualPacks 合并进 combat.xlsx/ArtPacks，
-		// 逐字段钉住迁移后的真表取值：合并时静默丢字段（TintHex/AnimClips/Note 变空）必须变红。
+		// 逐字段钉住迁移后的真表取值：合并时静默丢字段（AnimClips/Note 变空）必须变红。
+		// T211 已删除 TintHex 列（染色交由外观包之外的表现层），这里不再钉它。
 		VisualPackSheet sheet = VisualPackSheet.Read(XlsxFileCombat);
 
-		(string id, string tint, string clips, string note)[] expected =
+		(string id, string clips, string note)[] expected =
 		{
-			("lit_test_hero", "", "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
+			("lit_test_hero", "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
 				"标准变体：hero_humanoid（1.8m）"),
-			("vp_dummy", "", "", "训练假人（白模，不染色）"),
+			("vp_dummy", "", "训练假人（白模，不染色）"),
 		};
 
-		foreach ((string id, string tint, string clips, string note) in expected)
+		foreach ((string id, string clips, string note) in expected)
 		{
 			PackRow? row = sheet.Find(id);
 			if (row is null)
@@ -147,7 +148,6 @@ public sealed class VisualPackModelWiringTests
 				Assert.Fail(string.Concat("combat.xlsx/ArtPacks 缺少迁移后的包 '", id, "'"));
 				continue;
 			}
-			Assert.AreEqual(tint, sheet.Cell(row, "TintHex").Trim(), string.Concat(id, ".TintHex"));
 			Assert.AreEqual(clips, sheet.Cell(row, "AnimClips").Trim(), string.Concat(id, ".AnimClips"));
 			Assert.AreEqual(note, sheet.Cell(row, "Note").Trim(), string.Concat(id, ".Note"));
 		}

@@ -110,7 +110,7 @@ public enum StatId : ushort
 	/// </summary>
 	DamageBonusMul = 1068,
 
-	/// <summary>击退力度（手感层，交给移动系统按质量换算位移）。T210 新增（原 WeaponKnockback 已删）。</summary>
+	/// <summary>击退强度（命中时施给目标的推力；0 = 不击退）。</summary>
 	KnockbackPower = 1069,
 }
 

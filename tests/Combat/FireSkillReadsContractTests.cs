@@ -28,9 +28,9 @@ namespace BiuBiuOrigin.Tests.Combat;
 [TestClass]
 public sealed class FireSkillReadsContractTests
 {
-	/// <summary>唯一战斗武器：穿透 / 判定半径 / 投射物 / 命中特效都必须来自 combat 契约。</summary>
+	/// <summary>唯一战斗武器：伤害 / 弹速 / 开火间隔 / 投射物 / 命中特效都必须来自 combat 契约。</summary>
 	[TestMethod]
-	public void Rifle202_ReportsPierceHitRadiusAndProjectileFromTheRealTable()
+	public void Rifle202_ReportsCombatStatsAndProjectileFromTheRealTable()
 	{
 		CombatContentTable table = CombatContentTable.Build();
 		int slot = table.Index.WeaponSlotOf("rifle_202");
@@ -38,19 +38,26 @@ public sealed class FireSkillReadsContractTests
 
 		WeaponContract contract = table.Index.GetWeapon(slot)!;
 
-		Assert.AreEqual(0, (int)contract.Pierce,
-			"rifle_202 的 Pierce 必须从 combat.xlsx 读到 0（命中即消耗）。"
-			+ "读到非 0 说明开火路径把别的列当成了穿透来源。");
-		Assert.IsGreaterThan(0f, contract.HitRadius,
+		Assert.IsGreaterThan(0f, contract.BaseDamage,
+			"rifle_202 的单发伤害必须 > 0：开火快照直接取它，读到 0 会让子弹永远不痛");
+		Assert.IsGreaterThan(0f, contract.ProjectileSpeed,
+			"rifle_202 的弹速必须来自 combat.xlsx 且 > 0（读到 0 子弹原地不动）");
+		Assert.IsGreaterThanOrEqualTo(0f, contract.FireInterval,
+			"开火间隔必须来自 combat.xlsx（负值会让武器每帧都能开火）");
+
+		Assert.AreEqual("proj_bullet_102", contract.ProjectileRef.Id,
+			"rifle_202 的 ProjectileRef 必须指向 Projectiles.Id = proj_bullet_102");
+
+		// T211：判定半径从武器行移到子弹契约（Projectiles.Radius）。
+		int projectileSlot = table.Index.ProjectileSlotOf(contract.ProjectileRef);
+		Assert.AreNotEqual(ContentIndex.NoneSlot, projectileSlot,
+			"rifle_202 的 ProjectileRef 必须能查到子弹行");
+		ProjectileContract projectile = table.Index.GetProjectile(projectileSlot)!;
+		Assert.IsGreaterThan(0f, projectile.Radius,
 			"子弹判定半径必须 > 0：修复前若射手没有 Hurtbox，这里会静默拿到 0（永远打不中）");
-		Assert.IsLessThan(0.45f, contract.HitRadius,
+		Assert.IsLessThan(0.45f, projectile.Radius,
 			"子弹判定半径必须显著小于角色受击半径 0.45m —— "
 			+ "修复前它读的正是射手身体的 0.45m（子弹拖着一个人的判定球在飞）");
-		Assert.AreEqual(0.05f, contract.HitRadius, 1e-6f,
-			"rifle_202 的 HitRadius 必须逐值来自 combat.xlsx（0.05）");
-
-		Assert.AreEqual("proj_bullet_102", contract.Projectile.Id,
-			"rifle_202 的 ProjectileRef 必须指向 Projectiles.Id = proj_bullet_102");
 
 		// T198：命中特效不再挂在 Weapons 表上，唯一来源 = 发射方产物的外观包（有弹体看子弹包）。
 		int bulletPackSlot = table.Index.ArtPackSlotOf("vp_proj_bullet_small");

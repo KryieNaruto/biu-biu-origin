@@ -89,8 +89,8 @@ public static class CharacterSelectCatalog
 			// （选择面板不因一条坏数据整屏崩；构建期校验器负责拦截）。
 			string? weaponId = content.WeaponOfActor(def.Id);
 			contracts.TryResolveByDefId(weaponId ?? string.Empty, out WeaponContract? contract);
-			float weaponDamage = contract?.Damage ?? 0f;
-			float weaponCooldown = contract?.FireDelay ?? 0f;
+			float weaponDamage = contract?.BaseDamage ?? 0f;
+			float weaponCooldown = contract?.FireInterval ?? 0f;
 
 			entries.Add(new CharacterSelectEntry(
 				def.Id,

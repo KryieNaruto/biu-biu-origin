@@ -43,7 +43,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				id: 0,
 				defId: "bullet_visual",
 				motion: ProjectileMotionKind.Straight,
-				lifetime: 1f,
+				radius: 0.05f,
 				artPack: "pack_bullet"));
 
 			// 特效的外观同样来自契约 ArtPack（T197：不再经过 Objects.VisualPack）。
@@ -51,18 +51,15 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				id: 0,
 				defId: "effect_visual",
 				lifetimeSeconds: 1f,
-				hitStopMs: 0f,
-				shakeIntensity: 0f,
 				artPack: "pack_effect"));
 
 			index.RegisterWeapon(new WeaponContract(
 				id: 0,
 				defId: "weapon_appearance_test",
-				damage: 5f,
-				speed: 20f,
+				baseDamage: 5f,
+				projectileSpeed: 20f,
 				range: 10f,
-				hitRadius: 0.1f,
-				projectile: ContentRef.To("bullet_visual")));
+				projectileRef: ContentRef.To("bullet_visual")));
 
 			return index;
 		}
@@ -145,15 +142,16 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			index.RegisterProjectile(new ProjectileContract(
 				id: 0,
 				defId: "bullet_blank",
-				lifetime: 1f));
+				radius: 0.05f));
 
 			index.RegisterWeapon(new WeaponContract(
 				id: 0,
 				defId: "weapon_blank_test",
-				damage: 1f,
-				speed: 10f,
-				hitRadius: 0.1f,
-				projectile: ContentRef.To("bullet_blank")));
+				baseDamage: 1f,
+				projectileSpeed: 10f,
+				// T211：子弹寿命由「射程 / 弹速」推导，Range 为 0 时 ContentSpawner 明确拒绝造弹。
+				range: 10f,
+				projectileRef: ContentRef.To("bullet_blank")));
 
 			var world = new World(chunkCapacity: 64);
 			var spawner = new ContentSpawner(world, index);
