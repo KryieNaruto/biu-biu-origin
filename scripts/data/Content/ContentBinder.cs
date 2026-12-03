@@ -135,17 +135,17 @@ public sealed class ContentBinder
 {
 	// ── 列清单：与 combat.xlsx 第 1 行并行维护（结构性标识，不是游戏数值）──────────
 
-	/// <summary>Weapons 表必需列（T211：删除 SpreadDeg/Pierce/Knockback/HitRadius/ChargeTime，新增 Rarity/Affixes）。</summary>
+	/// <summary>Weapons 表必需列（T211：删除 SpreadDeg/Pierce/Knockback/HitRadius/ChargeTime，新增 Rarity/Affixes；T212：新增 DisplayKey/FireRateMul）。</summary>
 	private static readonly string[] WeaponColumns =
 	{
-		"Id", "Trigger", "Delivery", "DamageType", "BaseDamage", "FireInterval", "ProjectileSpeed", "Range",
+		"Id", "DisplayKey", "Trigger", "Delivery", "DamageType", "BaseDamage", "FireInterval", "ProjectileSpeed", "Range",
 		"ProjectileRef",
 	};
 
-	/// <summary>Projectiles 表必需列（T211：删除 Lifetime，新增 Radius；Id 即契约主键，外观随行携带）。</summary>
+	/// <summary>Projectiles 表必需列（T211：删除 Lifetime，新增 Radius；Id 即契约主键，外观随行携带；T212：新增 DisplayKey）。</summary>
 	private static readonly string[] ProjectileColumns =
 	{
-		"Id", "Motion", "Radius", "ArtPack",
+		"Id", "DisplayKey", "Motion", "Radius", "ArtPack",
 	};
 
 	/// <summary>Affixes 表必需列。</summary>
@@ -376,11 +376,13 @@ public sealed class ContentBinder
 		return new WeaponContract(
 			id: slot,
 			defId: id,
+			displayKey: OptionalCell(row, "DisplayKey"),
 			trigger: trigger,
 			delivery: delivery,
 			damageType: damageType,
 			projectileRef: ResolveRef(row, "ProjectileRef", RefDomain.Projectiles),
 			fireInterval: ParseFloatCell(row, "FireInterval"),
+			fireRateMul: ParseFloatCell(row, "FireRateMul"),
 			baseDamage: ParseFloatCell(row, "BaseDamage"),
 			projectileSpeed: ParseFloatCell(row, "ProjectileSpeed"),
 			range: ParseFloatCell(row, "Range"),
@@ -411,6 +413,7 @@ public sealed class ContentBinder
 		return new ProjectileContract(
 			id: slot,
 			defId: id,
+			displayKey: OptionalCell(row, "DisplayKey"),
 			motion: ParseEnumCell<ProjectileMotionKind>(row, "Motion"),
 			radius: ParseFloatCell(row, "Radius"),
 			affixSlot0: slots[0],
@@ -708,9 +711,6 @@ public sealed class ContentBinder
 		return new ArtPackContract(
 			slot,
 			id,
-			modelPath: OptionalCell(row, "ModelPath"),
-			scale: ParseFloatCellOr(row, "Scale", 1f),
-			animClips: OptionalCell(row, "AnimClips"),
 			hitVisual: hitVisual,
 			deathVisual: deathVisual);
 	}

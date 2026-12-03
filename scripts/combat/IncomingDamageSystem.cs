@@ -111,57 +111,84 @@ public sealed class IncomingDamageSystem : SystemBase
 	}
 
 	/// <summary>
-	/// 击退：消费 <see cref="IncomingDamage.PendingKnockback"/> / <see cref="IncomingDamage.PendingKnockbackDirection"/>
-	/// （由 <c>DamageResolutionSystem</c> 在结算命中时写入），叠加到本实体当前速度的推离方向上。
+	/// 击退：强度直接取 <see cref="IncomingDamage.LastKnockbackImpulse"/>（由
+	/// <see cref="DamageResolutionSystem"/> 在命中结算时按 <see cref="KnockbackFormula.Impulse"/> 算好并写入），
+	/// 叠加到本实体当前速度的推离方向上。
 	/// <para>
-	/// <b>T212 起不再回查攻击者</b>：击退力度与方向在命中结算那一刻已随 <c>HitRecord.Knockback</c>
-	/// 快照进 <see cref="IncomingDamage"/>。子弹命中后当帧就可能被回收，回查 <c>DamageProfile</c> /
-	/// <c>ProjectileMotion</c> 会读到空 —— 那是「有些击退生效、有些静默丢失」的来源。
+	/// <b>为什么强度不再是本系统自己从攻击者 <c>DamageProfile</c> 二次查</b>：公式的输入（武器击退力度、
+	/// 抵抗、实际伤害、暴击）在结算那一刻全部齐备，算一次即可；受击系统只负责把这份标量冲量落成速度，
+	/// 不再回查攻击者组件 —— 攻击者可能已被销毁，二次查会丢击退。
 	/// </para>
 	/// <para>
-	/// <b>冲量已算好</b>：强度值由 <see cref="KnockbackFormula.Impulse"/> 在结算侧算出（武器击退 × 抵抗系数
-	/// × 实际伤害/基伤 × 暴击），本系统只负责把方向压平到水平面并做动量叠加
-	/// （<c>velocity.Linear += push * strength</c>），不清零重设。
+	/// <b>推离方向</b>：优先用<b>子弹的发射方向</b>（<see cref="Game.Combat.ProjectileMotion.LaunchDirection"/>，
+	/// 枪口 → 目标）。只有来源不是弹道（近战/脚本，没有 <c>ProjectileMotion</c>）或发射方向为零
+	/// （未初始化）时才退回「目标 − 攻击者位置差」。<b>不再用子弹下一帧的坐标</b>：单帧位移（25 m/s × 1/60 ≈ 0.42m）与命中半径
+	/// （约 0.4m）同量级，下一帧子弹常已越过目标中心，位置差方向会翻转 —— 表现就是「越打离我越近」。
+	/// 俯视角下再压平 Y，击退只走水平面。
 	/// </para>
 	/// <para>
-	/// <b>同一发只推一次</b>：消费后立刻清零 <see cref="IncomingDamage.PendingKnockback"/>；
-	/// <see cref="IncomingDamage.KnockbackConsumedStep"/> 记下已消费的步号，防止同一发被重复施加。
+	/// <b>击退力度来源</b>：<c>StatId.KnockbackPower</c>（数值包），由命中侧读出并随命中记录传入结算。
+	/// </para>
+	/// <para>
+	/// <b>同一 <c>LastHitStep</c> 只推一次</b>：读到有效击退后立刻把 <c>KnockbackConsumedStep</c>
+	/// 写成当前 <c>LastHitStep</c>。穿透弹在目标体内继续飞行时会持续命中同一发，靠它避免每帧重复施加；
+	/// 即使后面因没速度组件/免疫没真的推，也不再反复计算。
 	/// </para>
 	/// </summary>
 	private void ApplyPendingKnockback(ref IncomingDamage incoming, Entity owner)
 	{
-		if (incoming.PendingKnockback <= 0f)
+		if (incoming.LastAttacker == Entity.None || incoming.LastHitStep <= 0)
+		{
+			return;
+		}
+		if (incoming.LastHitStep == incoming.KnockbackConsumedStep)
 		{
 			return;
 		}
 
-		// 这一发已经推过（步号相同）：清掉残留，不再重复施加。
-		if (incoming.LastHitStep > 0 && incoming.LastHitStep == incoming.KnockbackConsumedStep)
+		// 这一发只消费一次：即便下面因为没速度组件/免疫没推，也不再反复计算。
+		incoming.KnockbackConsumedStep = incoming.LastHitStep;
+
+		if (!World.TryGet(owner, out Velocity velocity))
 		{
-			incoming.PendingKnockback = 0f;
-			incoming.PendingKnockbackDirection = default;
 			return;
 		}
 
-		// 先取出并清零 —— 即便下面因没速度组件/方向退化没真的推，也不再反复计算。
-		float strength = incoming.PendingKnockback;
-		System.Numerics.Vector3 push = incoming.PendingKnockbackDirection;
-		incoming.PendingKnockback = 0f;
-		incoming.PendingKnockbackDirection = default;
-		if (incoming.LastHitStep > 0)
+		// 推离方向优先用**子弹的发射方向**（枪口 → 目标），而不是「目标 − 子弹当前坐标」。
+		// 后者在单帧位移（25 m/s × 1/60 ≈ 0.42m）与命中半径（约 0.4m）同量级时，
+		// 下一帧子弹常已越过目标中心，方向会翻转（人验「越打离我越近」）。
+		System.Numerics.Vector3 push = default;
+		bool resolved = false;
+		if (World.TryGet(incoming.LastAttacker, out ProjectileMotion motion))
 		{
-			incoming.KnockbackConsumedStep = incoming.LastHitStep;
+			push = motion.LaunchDirection;
+			push.Y = 0f; // 俯视角：击退只走水平面，不把人往天上/地里推。
+			// 发射方向为零（未初始化）时退回位置差，别把这次击退整个丢掉。
+			resolved = push.LengthSquared() > 0f;
+		}
+		if (!resolved)
+		{
+			if (!World.TryGet(owner, out Transform3 transform)
+				|| !World.TryGet(incoming.LastAttacker, out Transform3 attackerTransform))
+			{
+				return;
+			}
+			// 非弹道来源（近战/脚本）没有发射方向，退回位置差。
+			push = transform.Position - attackerTransform.Position;
+			push.Y = 0f; // 俯视角：击退只走水平面，不把人往天上/地里推。
 		}
 
-		push.Y = 0f; // 俯视角：击退只走水平面，不把人往天上/地里推。
 		float lengthSquared = push.LengthSquared();
-		if (lengthSquared <= 0f || strength <= 0f)
+		if (lengthSquared <= 0f)
 		{
 			return;
 		}
 		push /= System.MathF.Sqrt(lengthSquared);
 
-		if (!World.TryGet(owner, out Velocity velocity))
+		// ★ 强度已由 DamageResolutionSystem 按 KnockbackFormula 算好写入 LastKnockbackImpulse，
+		//   这里直接施加，不再从攻击者 DamageProfile 二次查。
+		float strength = incoming.LastKnockbackImpulse;
+		if (strength <= 0f)
 		{
 			return;
 		}

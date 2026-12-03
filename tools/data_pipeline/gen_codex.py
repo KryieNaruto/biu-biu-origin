@@ -169,11 +169,9 @@ def build(out_path: Path) -> int:
             continue
         pack = packs.get(str(c.get("BasePackage")), {})
         stats = [
-            ("生命", pack.get("HpMax")),
             ("护甲", pack.get("Armor")), ("移速", pack.get("MoveSpeed")),
             ("暴击率", pack.get("CritChance")), ("暴击倍率", pack.get("CritMultiplier")),
             ("幸运", pack.get("Luck")),
-            ("受击无敌", pack.get("HurtInvulnTime")),
         ]
         # 这个人物的左键武器：从 SkillLoads 里找 PrimaryAttack 槽的 WeaponId
         kit_id = str(c.get("SkillLoadout") or "")
@@ -199,7 +197,7 @@ def build(out_path: Path) -> int:
             title, str(c["Id"]),
             f'{kind_zh} · {l10n(c.get("DefaultTeam"))}',
             chip(kind_zh, "#D97A3F"),
-            [("生命", pack.get("HpMax")), ("护甲", pack.get("Armor")),
+            [("护甲", pack.get("Armor")),
              ("移速", pack.get("MoveSpeed")),
              ("受击无敌", pack.get("HurtInvulnTime")),
              ("受击半径", c.get("HitRadius"))]))
@@ -208,8 +206,10 @@ def build(out_path: Path) -> int:
     hw_cards = []
     for hid, hw in weapon_by_id.items():
         art = str(hw.get("ArtPack") or "")
+        key = str(hw.get("DisplayKey") or "").strip()
+        title = l10n(key) if key else hid
         hw_cards.append(card(
-            l10n(hid), hid, f"外观包 {art or '—'}",
+            title, hid, f"外观包 {art or '—'}",
             chip(art) if art else "", [
                 ("伤害", hw.get("BaseDamage")), ("弹速", hw.get("ProjectileSpeed")),
                 ("射程", hw.get("Range")),
@@ -223,11 +223,12 @@ def build(out_path: Path) -> int:
         if not pid:
             continue
         art = str(p.get("ArtPack") or "")
+        key = str(p.get("DisplayKey") or "").strip()
+        title = l10n(key) if key else pid
         prop_cards.append(card(
-            l10n(pid), pid,
+            title, pid,
             f"{l10n(p.get('Motion'))} · 外观包 {art or '—'}",
-            chip(art) if art else "", [
-                ("半径", p.get("Radius"))], str(p.get("Note") or "")))
+            chip(art) if art else "", [], str(p.get("Note") or "")))
     prop_html = "\n".join(prop_cards)
 
     fx_cards = []

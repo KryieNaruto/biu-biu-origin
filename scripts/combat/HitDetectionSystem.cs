@@ -69,6 +69,10 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 
 	private int _targetCount;
 
+	// ★ 2026-11-11：这里曾有一个 `Exhausted = -2` 的耗尽位常量，用来在"0 既是合法起点又是已耗尽"
+	//   之间做区分。T211 已删除穿透，命中即销毁，不再有"是否用完"的配额，这个哨兵早已失去意义，
+	//   故删除。
+
 	/// <summary>本帧检测的子弹数（调试用）。</summary>
 	public int CheckedProjectiles { get; private set; }
 

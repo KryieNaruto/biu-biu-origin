@@ -77,14 +77,6 @@ public struct DamageProfile
 	/// （规则5 §3.4.2 —— 用 0 兼做「没配」与「配的是第 0 号」会让这两种情况永远无法区分）。
 	/// </summary>
 	public const int NoSourceWeapon = -1;
-
-	// ★ 2026-11-11（captain 裁定「删」）：本组件原先还有一个 `PierceLeft` 字段，已删除。
-	//   理由是红线 11 的变种——**同一概念（穿透配额）在两处各存一份，只有一处被读**：
-	//   真正被命中检测消费的是 `ProjectileMotion.PierceLeft`（它随命中递减），
-	//   而这里的副本从头到尾没有任何运行期读取方。留着它的唯一效果，
-	//   是给下一个改穿透逻辑的人留一个"看起来该改这里"的陷阱——
-	//   尤其旧注释还写着"0 = 命中即消耗"，读者会以为改这里有作用。
-	//   穿透配额**唯一真源** = ProjectileMotion.PierceLeft（含 Infinite 哨兵）。
 }
 
 /// <summary>
@@ -141,6 +133,9 @@ public struct IncomingDamage
 	/// <summary>最近一次伤害快照（**护甲前**的数值；复活/统计/护盾回放用）。</summary>
 	public float LastDamageAmount;
 
+	/// <summary>最近一次命中结算出的击退冲量（0 = 不击退）。由 DamageResolutionSystem 按 KnockbackFormula 算好，IncomingDamageSystem 直接施加。</summary>
+	public float LastKnockbackImpulse;
+
 	/// <summary>最近一次受击发生在第几步（**0 = 从未受击**；世界固定步计数从 1 起）。</summary>
 	public int LastHitStep;
 
@@ -149,19 +144,6 @@ public struct IncomingDamage
 	/// 不再重复施加 —— 穿透弹在目标体内继续飞行时，靠它保证「一次命中只推一次」。
 	/// </summary>
 	public int KnockbackConsumedStep;
-
-	/// <summary>
-	/// 待施加的击退冲量（米/秒；0 = 本次不推）。
-	/// <para>
-	/// <b>由 <c>DamageResolutionSystem</c> 在结算命中时写入</b>（它已拿到 <c>HitRecord.Knockback</c> 快照），
-	/// <b>由 <c>IncomingDamageSystem</c> 消费后清零</b>。这样受击系统不必回查攻击者的
-	/// <see cref="DamageProfile"/> —— 近战/子弹/派生弹在结算后可能已被回收，回查会读到空。
-	/// </para>
-	/// </summary>
-	public float PendingKnockback;
-
-	/// <summary>待施加的击退方向（单位向量；仅在 <see cref="PendingKnockback"/> &gt; 0 时有效，水平分量有效）。</summary>
-	public System.Numerics.Vector3 PendingKnockbackDirection;
 }
 
 /// <summary>

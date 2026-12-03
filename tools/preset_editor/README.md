@@ -92,14 +92,14 @@ python3 tools/preset_editor/server.py --selftest
 Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒且文件字节不变。
 自检结束后磁盘内容与开始时一致（含 `data/generated/`、场景 JSON 与地块 JSON）。
 随后跑显示层自检（见下节）：断言 `player_base` 的中文名含「数值包」、details ≥ 5 条、
-`Hp → 生命`、`ActorKind.Player → 玩家`，并断言校验器 `ENUMS` 的每个成员都有中文 label、
+`HpMax → 最大生命`、`ActorKind.Player → 玩家`，并断言校验器 `ENUMS` 的每个成员都有中文 label、
 `preset_display.json` 里没有已失效的枚举族，最后打印 `display=ok`。
 
 ## 显示层（id → 中文 + 悬浮数值）
 
 `config/preset_display.json` 是 **id → 中文的唯一映射表**，编辑器下拉候选与悬浮窗优先读它：
 
-- `stats`：58 个 `StatId` 的中文名（`Hp → 生命`、`WeaponFireRate → 武器射速`…；T202 补齐 `DamageMul`、`ArmorFlat` 等 12 项）；
+- `stats`：15 个 `StatId` 的中文名（T210 收敛后仅保留 `HpMax`、`Damage`、`Luck` 等 15 项）；
 - `layers` / `slots` / `skillKinds`：数值包层、技能槽位、技能实现种类；
 - `enums`：各枚举族的成员中文（`ActorKind`、`WeaponTrigger`、`ProjectileMotion`…）；
 - 可选的 `names`：对任意 id 的直接中文覆盖。

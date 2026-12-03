@@ -258,7 +258,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 
 				
 				_hits.Add(new HitRecord(
-					Entity.None,
+					weapon.Owner,
 					weapon.Owner.Index,
 					weapon.Owner.Generation,
 					target.Entity,

@@ -118,7 +118,9 @@
 | T21 | 操作接入 ECS + 三处方向缺陷（W/S 反、屏幕上方取错轴、朝向偏 90°） | done | — | input-debug | 1b8ceb1 |
 | T210 | 人物数值面按原始清单收口：StatPacks 58 → 15 | done | — | field-stats-t210 | 75ce01a |
 | T211 | 战斗表按原始清单收口：武器/子弹/特效只留清单内字段 | done | — | field-combat-t211 | bb39774 |
-| T212 | 删除旧链路：按现有字段重建武器/子弹/命中/词条处理链 | doing | — | legacy-pipeline-t212 | — |
+| T212 | 本轮字段清洗收尾：新列接线、旧反馈不回退、死字段清零 | done | — | field-cleanup-t212 | 8343360 |
+| T213 | T211 行为退化与死字段收尾 | done | — | field-deadcode-t213 | 3865674 |
+| T214 | T210/T211 死系统收尾：顿帧震屏、Mana 链、孤儿 CastRequest | todo | — |  | 23b5b35 |
 | T22 | 预设组合测试组：共享整链测试台 + 全角色矩阵 | done | — | combat-chain-fixture | a9be09b |
 | T23 | 数据陈旧导致整族系统不注册时启动即失败 | done | — | stale-content-guard | 1b8ceb1 |
 | T24 | 准星旁的朝向箭头方向错误 | done | — | t24-crosshair-aim | 1b8ceb1 |
@@ -202,5 +204,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 15 / doing 1 / review 14 / done 164
-分类：T todo 15 / doing 1
+统计：todo 16 / doing 0 / review 14 / done 166
+分类：T todo 16

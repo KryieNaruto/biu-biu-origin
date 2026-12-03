@@ -243,78 +243,22 @@ public sealed class DamageResolutionSystem : SystemBase
 
 		incoming.LastAttacker = record.Projectile;
 		incoming.LastDamageAmount = final;
+		incoming.LastKnockbackImpulse = record.Knockback > 0f
+			? KnockbackFormula.Impulse(
+				record.Knockback,
+				incoming.KnockbackResistance,
+				final,
+				record.Damage,
+				record.Critical,
+				record.CriticalMultiplier)
+			: 0f;
 		incoming.LastHitStep = record.Step > 0 ? record.Step : 1;
 
 		// 无敌帧与闪白：本系统的"受击"事件把它们重新拉满。
 		incoming.InvulnerableRemaining = incoming.InvulnerableDuration;
 		incoming.FlashRemaining = incoming.FlashDuration;
 
-		// 击退快照：用命中记录里随弹飞来的 Knockback（开火时定死），
-		// 不在受击系统里回查攻击者的 DamageProfile —— 命中后子弹可能当帧就被回收。
-		WritePendingKnockback(target, in record, final, ref incoming);
-
 		World.Set(target, incoming);
-	}
-
-	/// <summary>
-	/// 把「这一发的击退参数」换算成待施加的冲量与方向，写进 <see cref="IncomingDamage"/>。
-	/// <para>
-	/// <b>冲量公式的唯一真源仍是 <see cref="KnockbackFormula.Impulse"/></b>：武器击退 × 抵抗系数
-	/// ×（实际伤害 / 基伤）× 暴击。这里只负责把 5 个输入凑齐。
-	/// </para>
-	/// <para>
-	/// <b>方向</b>：优先用子弹的发射方向（<see cref="ProjectileMotion.LaunchDirection"/>，枪口 → 目标），
-	/// 只有非弹道来源（近战/脚本，没有 <c>ProjectileMotion</c>）才退回「目标 − 接触点」。
-	/// 俯视角下压平 Y，击退只走水平面。
-	/// </para>
-	/// </summary>
-	private void WritePendingKnockback(Entity target, in HitRecord record, float final, ref IncomingDamage incoming)
-	{
-		if (record.Knockback <= 0f)
-		{
-			return;
-		}
-
-		System.Numerics.Vector3 push = default;
-		bool resolved = false;
-		if (World.TryGet(record.Projectile, out ProjectileMotion motion))
-		{
-			push = motion.LaunchDirection;
-			push.Y = 0f; // 俯视角：击退只走水平面，不把人往天上/地里推。
-			resolved = push.LengthSquared() > 0f;
-		}
-
-		if (!resolved)
-		{
-			if (!World.TryGet(target, out Transform3 transform))
-			{
-				return;
-			}
-			push = transform.Position - record.Position;
-			push.Y = 0f;
-		}
-
-		float lengthSquared = push.LengthSquared();
-		if (lengthSquared <= 0f)
-		{
-			return;
-		}
-		push /= System.MathF.Sqrt(lengthSquared);
-
-		float strength = KnockbackFormula.Impulse(
-			record.Knockback,
-			incoming.KnockbackResistance,
-			final,
-			record.Damage,
-			record.Critical,
-			record.CriticalMultiplier);
-		if (strength <= 0f)
-		{
-			return;
-		}
-
-		incoming.PendingKnockback = strength;
-		incoming.PendingKnockbackDirection = push;
 	}
 
 	/// <summary>击杀者实体（由命中记录的 (index, generation) 还原；已销毁则视为无击杀者）。</summary>
