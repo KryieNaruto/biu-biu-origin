@@ -158,7 +158,6 @@ public sealed class SpawnDirectorSystem : SystemBase
 			LaunchDirection = velocity / speed,
 			Age = 0f,
 			PreviousPosition = transform.Position,
-			PierceLeft = 0,
 			ChainDepth = 0,
 		};
 		Lifespan life = new Lifespan

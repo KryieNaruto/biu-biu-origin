@@ -2181,7 +2181,7 @@ private void OnProjectileDespawn(
 		}
 	}
 
-	/// <summary>按外观包造样式：包里有 ModelPath 就用模型，否则箭头白模；TintHex 只作用于白模。</summary>
+	/// <summary>按外观包造样式：包里有 ModelPath 就用模型，否则箭头白模。</summary>
 	private ActorViewStyle BuildArtPackViewStyle(int visualSlot, string artPackId)
 	{
 		if (string.IsNullOrEmpty(artPackId)
@@ -2189,10 +2189,9 @@ private void OnProjectileDespawn(
 		{
 			return ArrowFallbackStyle(visualSlot);
 		}
-		bool hasColor = ActorViewStyle.TryParseColor(spec.TintHex, out Color color);
 		return new ActorViewStyle(
 			visualSlot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow,
-			0f, 0f, color, hasColor, 1f, AnimationClipMap.Parse(spec.AnimClips));
+			0f, 0f, default, false, 1f, AnimationClipMap.Parse(spec.AnimClips));
 	}
 
 	private static ActorViewStyle ArrowFallbackStyle(int visualSlot) =>

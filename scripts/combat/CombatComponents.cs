@@ -180,6 +180,9 @@ public readonly struct HitRecord
 	/// <summary>命中发生时的命令提交计数（调试/乱序检测用）。</summary>
 	public readonly int Step;
 
+	/// <summary>命中携带的击退力度（0 = 不击退）。</summary>
+	public readonly float Knockback;
+
 	/// <summary>构造一条命中记录。</summary>
 	public HitRecord(
 		Entity projectile,
@@ -195,7 +198,8 @@ public readonly struct HitRecord
 		float criticalMultiplier = 1f,
 		int effectSlot = ContentIndex.NoneSlot,
 		float hitStopMs = 0f,
-		float shakeIntensity = 0f)
+		float shakeIntensity = 0f,
+		float knockback = 0f)
 	{
 		Projectile = projectile;
 		ShooterIndex = shooterIndex;
@@ -210,6 +214,7 @@ public readonly struct HitRecord
 		EffectSlot = effectSlot;
 		HitStopMs = hitStopMs;
 		ShakeIntensity = shakeIntensity;
+		Knockback = knockback;
 		Step = step;
 	}
 }

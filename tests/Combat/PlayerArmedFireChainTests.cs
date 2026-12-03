@@ -234,7 +234,6 @@ public sealed class PlayerArmedFireChainTests
 		Assert.AreEqual(weapon.Damage, profile.Amount, 1e-4f, "伤害快照必须来自武器契约的 BaseDamage");
 		Assert.AreEqual(Entity.None, motion.LastHitTarget,
 			"子弹出生时必须显式标记 LastHitTarget = Entity.None（default(Entity) 的 Index=0 会撞真实 0 号槽）");
-		Assert.IsFalse(motion.PierceSpent, "子弹出生时穿透配额不该是「已用完」");
 
 		if (shooterRadius > bulletBox.Radius)
 		{
