@@ -466,9 +466,6 @@ class WorkbookModel:
     def _selftest_structure(self):
         # 动态统计：新增 Sheet/工作簿不应让自检变红；真正的覆盖检查在 coverage()。
         total = sum(len(wb.sheetnames) for wb in self.workbooks.values())
-        if total < 15:
-            print("[selftest] 已加载 Sheet 总数异常偏小：%d（应至少 15）" % total)
-            return False
 
         try:
             try:
@@ -477,6 +474,12 @@ class WorkbookModel:
                 from categories import CATEGORIES, coverage
         except Exception as exc:
             print("[selftest] 无法导入 categories：%s" % exc)
+            return False
+
+        # 期望数量由页签引用的真实 (file, sheet) 集合推导，避免阈值随工作表增删而失准。
+        expected = len(coverage())
+        if total < expected:
+            print("[selftest] 已加载 Sheet 总数异常偏小：%d（应至少 %d）" % (total, expected))
             return False
 
         if len(CATEGORIES) != 7:

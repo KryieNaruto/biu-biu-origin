@@ -20,6 +20,7 @@
     "HpMax": "最大生命",
     "HurtInvulnTime": "受击无敌时间",
     "KnockbackResist": "击退抗性",
+    "KnockbackPower": "击退强度",
     "Luck": "幸运",
     "Mana": "法力",
     "ManaMax": "最大法力",
@@ -146,6 +147,7 @@
       "Equipment": "装备"
     },
     "Rarity": {
+      "None": "无",
       "Common": "普通",
       "Uncommon": "精良",
       "Rare": "稀有",
