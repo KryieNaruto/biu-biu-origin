@@ -31,6 +31,7 @@ public interface IEventPayload
 /// 它们永远不需要、也不允许回头改这一笔伤害。</para>
 /// <para>为什么载荷里是 <see cref="ActorHandle"/> 而不是 <c>IActor</c>：句柄是值语义、可存可比较、可进回放；
 /// <c>IActor</c> 的实现类由 <c>Game.Host</c> 提供，<c>Game.Core</c> 不能依赖它（docs/rules/03 §3.3）。</para>
+/// <para><see cref="IsLucky"/> 是幸运一击标志：表现层用来播闪屏 / 飘字，结算方不读它。</para>
 /// </summary>
 public readonly record struct DamageApplied(
 	ActorHandle Source,
@@ -40,7 +41,8 @@ public readonly record struct DamageApplied(
 	DamageType Type,
 	EventOrigin Origin,
 	long Sequence,
-	int EffectSlot) : IEventPayload
+	int EffectSlot,
+	bool IsLucky = false) : IEventPayload
 {
 	/// <inheritdoc />
 	public EventKind Kind => EventKind.Notify;

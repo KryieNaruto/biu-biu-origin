@@ -2742,10 +2742,11 @@ internal sealed class WarningEventSink : HostEventSink
 
 	/// <inheritdoc />
 	public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
-		int effectSlot)
+		int effectSlot, bool isLucky)
 	{
 		DamageCount++;
 		GD.Print("[Combat] 伤害 ", amount.ToString("F1"), isCrit ? " 暴击" : string.Empty,
+			isLucky ? " 幸运" : string.Empty,
 			" 类型=", type, " 来源=", source.Index, ":", source.Generation,
 			" 目标=", target.Index, ":", target.Generation,
 			" 特效槽位=", effectSlot);

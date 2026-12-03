@@ -237,7 +237,8 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 				World.Commands.FlushCount,
 				damages[i].CriticalMultiplier,
 				damages[i].EffectSlot,
-				damages[i].Knockback));
+				damages[i].Knockback,
+				lucky: damages[i].Lucky));
 		}
 	}
 

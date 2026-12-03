@@ -1205,7 +1205,7 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 |---|---|---|---|
 | `ActorAttacked` | `SkillCastSystem` 成功施放（含近战） | `Source` / `Slot` | 攻击动作、挥击音效 |
 | `HitEvent` | `ImpactEventSystem`（几何命中） | `Source` / `Target` / 位置 / `DamageType` | 命中特效 |
-| `DamageApplied` | `DamageResolutionSystem`（结算后） | `Amount` / `IsCrit` / `Type` / `EffectSlot` | 飘字、命中特效、统计 |
+| `DamageApplied` | `DamageResolutionSystem`（结算后） | `Amount` / `IsCrit` / `Type` / `EffectSlot` / `IsLucky` | 飘字、命中特效、幸运一击闪屏、统计 |
 | `ActorKilled` | `DamageResolutionSystem`（置死） | `Victim` / `Killer` | 死亡演出、掉落 |
 
 时序由宿主保证：系统通过 `HostEventSink` 只入队，`FixedFramePipeline` 在 `CommandFlush` 之后调用 `Dispatch` 一次。
@@ -1258,6 +1258,18 @@ HitRecord（基础伤害 + 暴击快照 + 类型）
 **数据现状（T57 已补）**：12 个角色 Base 包 + 4 个 combat 怪物包均已配置 `Resist*` / `CorpseDelay`
 （例：食人魔 `ResistKinetic=0.30`、分裂史莱姆 `ResistFire=-0.25`、`CorpseDelay` 1.0~3.0s）。
 校验器新增「角色 Base 包四项成组存在 + 取值范围」检查，防止退化回 0。
+
+#### 6.9.1 幸运一击：开火掷骰、随快照飞、结算不重掷（T222）
+
+| 项 | 契约 |
+|---|---|
+| 概率 | `clamp(Luck × 0.01, 0, 1)`——`StatId.Luck` 是**百分数**（数据里 `3` 即 3%） |
+| 加伤档位 | `StatId.LuckMul`（基底 1.0）：幸运一击时 `<= 1` 按 1 处理（无加成），`> 1` 才乘进伤害快照 |
+| 掷骰时机 | 开火/挥击那一刻掷一次，与暴击**共用同一个随机源**（远程 `ctx.World.Random`，近战/派生子弹注入的 `_random`）；随 `DamageProfile.Lucky → HitRecord.Lucky` 飞，命中结算**不重掷** |
+| 与暴击的关系 | 两者**相互独立**、各掷各的骰，可同时触发；最终伤害同时乘上幸运倍率与暴击倍率 |
+| 唯一规则入口 | `Game.Combat.LuckyStrikeRules`（零 Godot）：`ChanceOf(luck)` / `TryRoll(luck, luckMultiplier, random, out damageMultiplier)` |
+
+幸运倍率在开火时直接乘进伤害快照（与 `StatId.DamageMul` 同口径）；幸运标志随快照传播到 `DamageApplied.IsLucky`，供闪屏等反馈读取。人物数值视图（`AffixFold`）已包含词条，而武器伤害入口本就从该视图读属性，所以「人物词条 → 武器」天然复用（`tests/Combat/LuckyStrikeTests.cs` 用 `CombatChainRig` + `AffixFold` 钉住）。
 
 ### 6.10 AI 移动：目标落成组件，移动只读（T38 落地）
 
@@ -2931,6 +2943,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-03 | v173 | **幸运一击（T222）** | `DamageApplied` 载荷新增 `bool IsLucky`（默认 false），`HostEventSink.RaiseDamageApplied` 同步多一个 `isLucky` 参数；新增零 Godot `LuckyStrikeRules`：`ChanceOf(luck) = clamp(luck × 0.01, 0, 1)`（Luck 百分数）、`TryRoll(luck, luckMultiplier, random, out damageMultiplier)`（`StatId.LuckMul` 基底 1.0，≤1 按 1）；开火/挥击时与暴击共用随机源掷一次并直接乘进伤害快照，幸运标志随 `DamageProfile.Lucky → HitRecord.Lucky → DamageApplied.IsLucky` 传播，命中结算不重掷；与暴击独立可叠加。**验证**：build 0/0、test 599/599、守卫 errors=0。 | `scripts/combat/LuckyStrikeRules.cs`、`scripts/core/Events/CoreEvents.cs`、`scripts/actor/HostEventSink.cs`、`scripts/host/AppEvents.cs`、`scripts/host/CharacterSession.cs`、`scripts/combat/{DamageResolutionSystem,MeleeArcSystem,HitDetectionSystem,CombatComponents,Components/DamageComponents,Factory/ContentSpawner}.cs`、`scripts/skill/FireProjectileSkill.cs`、`tests/Combat/{LuckyStrikeTests,CombatChainRig}.cs` |
 | 2026-12-03 | v172 | **实体页外观字段统一（T220）** | ① **统一展开**：新增 `entity._art_pack_fields`，人物/怪物（`Actors.VisualPack`）、武器（`Weapons.ArtPack`）、子弹（`Projectiles.ArtPack`）的实体页都把目标 `ArtPacks` 行展开为 `外观 · 模型路径/缩放/动画片段映射/击中特效/销毁·死亡特效/备注`，不再只给一个外键；`_character_appearance` 复用它，`_weapon_sections` / `_projectile_sections` 各追加「外观」分区。② **漂移门禁**：`Field` 增加 `columnName`；`entity_selftest` 断言「引用非空外观包就必须出现 `外观 · ` 字段」。③ **徽章可读化**：共享行徽章从「被 N 个实体引用」改为具名「同源：初代勇者、训练假人」，tooltip 说明改动会同时生效。**验证**：编辑器 selftest 全 ok、validator `OK: 1031`；C#/数据未改，沿用合并态 build 0/0、test 593/593、守卫 errors=0。 | `tools/preset_editor/entity.py`、`tools/preset_editor/static/app.js`、`tools/preset_editor/README.md`、`docs/architecture/PRESET_EDITOR.md`、`docs/architecture/ARCHITECTURE.md`、`AGENTS.md` |
 | 2026-12-03 | v171 | **外观选择与表现修复（T218/T219）** | ① **编辑器素材下拉**：`combat/ArtPacks.ModelPath` 命中原生 `asset` 控件（`schema_rules.ASSET_COLUMNS`），候选是磁盘上的 `assets/models/*.glb` 而不是列里已有值；下拉项与当前值由浏览器端 three.js 0.160.0 实时渲染缩略图（`static/thumbs.js`，离线 vendored 在 `static/vendor/`，不联网），模型文件经新增 `GET /assets/...` 由同一 Windows 服务回传（仅 `assets/` 内、仅 `.glb/.gltf/.bin/.png`，越界/其它后缀 404）。② **三角占位**：`ActorBodyShape` 新增 `None`——`ApplyTo` 在无模型且形状为 `None` 时不建白模，`BuildPrimitive` 双重防御，特效 `RegisterEffectStyles` 传 `None`，于是 `vp_none` 的命中特效真正隐形；角色/敌人/子弹/武器仍默认 `Arrow` 回退。③ **假人动画**：`vp_dummy` 的 `AnimClips` 补齐为与 `lit_test_hero` 相同映射（`idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death`），`CharacterContentSet` 运行期兜底同步；测试期望值同步。**验证**：validator `OK: 1031`、build 0/0、test **593/593**、守卫 errors=0（仅 50 条既有 GS005 warning）。 | `scripts/host/{GameViewOptions.cs,CharacterSession.cs,view/ActorViewDirector.cs}`、`scripts/data/CharacterContentSet.cs`、`data/excel/combat.xlsx`、`tools/data_pipeline/gen_combat_xlsx.py`、`tools/preset_editor/{schema_rules.py,entity.py,server.py,README.md}`、`tools/preset_editor/static/{app.js,index.html,style.css,thumbs.js,vendor/**}`、`tests/Content/Data/VisualPackModelWiringTests.cs`、`docs/architecture/{ARCHITECTURE.md,PRESET_EDITOR.md}`、`AGENTS.md` |
 | 2026-12-03 | v173 | **动作归技能、词条只收可设数值（T221）** | 用户裁定「换弹/射击/冲刺/切枪是技能动作，不是词条；词条只收能设数值的东西」。① **数据**：`characters.xlsx/Skills` 由 5 列变 6 列（`Id/DisplayKey/Action/Affixes/Vfx/Note`，schema 12→13）；`progression.xlsx/Affixes` 删除 `affix_skill_dash/weapon_attack/swap_weapon/reload`，新增 `affix_magazine_plus`（`ModifyStat`/`MagazineSizeAdd`/`+10`）。② **契约**：新增 `SkillAction`（`None/WeaponAttack/Dash/SwapWeapon/Reload`）；`AffixAction` 收缩回 `SpawnProjectile/Heal/Knockback/ModifyStat`。③ **运行期**：`AffixSkill` 改为「执行技能动作 → 执行施放词条 → 播视觉」，动作失败即整体失败；新增 `ReloadSkill`（`AffixActionExecutor.Reload` 删除）；`ContentSkillFactory.CreateAction` 是 `SkillAction → ISkill` 的唯一分发表。④ **数值**：新增 `StatId.MagazineSizeAdd = 1070`（数值包固定面 15→16 项）；新增 `WeaponMagazine.Capacity(武器行 MagazineSize, 词条加成)`，**删除 `WeaponState.AmmoMax`** —— 开火门控与换弹都现算，换枪/装弹匣词条立刻生效。validator **1040**、build 0/0、test **594/594**、守卫 errors=0、编辑器 selftest 全 ok | `data/excel/{characters,progression}.xlsx`、`scripts/core/Content/{SkillContract,AffixContract}.cs`、`scripts/core/StatId.cs`、`scripts/combat/{CombatComponents,WeaponMagazine}.cs`、`scripts/combat/Affix/AffixActionExecutor.cs`、`scripts/skill/{AffixSkill,ReloadSkill,WeaponTriggerSystem}.cs`、`scripts/host/composition/{ContentSkillFactory,ISkillFactory}.cs`、`scripts/host/CharacterSession.cs`、`scripts/actor/ActorAssemblySystem.cs`、`scripts/data/{CharacterContentSet,GeneratedContentSet}.cs`、`tools/data_pipeline/**`、`config/preset_display.json`、`tests/**`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS}.md` |

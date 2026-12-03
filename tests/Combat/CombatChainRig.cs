@@ -501,7 +501,7 @@ internal sealed class RigWeaponStatsSource : IWeaponStatsSource
 internal sealed class NullEventSink : HostEventSink
 {
 	public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
-		int effectSlot)
+		int effectSlot, bool isLucky)
 	{
 	}
 
@@ -539,8 +539,8 @@ public sealed class RecordingDamageSink : HostEventSink
 	public readonly DamageLog DamageApplied = new DamageLog(Capacity);
 
 	public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
-		int effectSlot) =>
-		DamageApplied.Append(new DamageApplied(source, target, amount, isCrit, type, default, 0L, effectSlot));
+		int effectSlot, bool isLucky) =>
+		DamageApplied.Append(new DamageApplied(source, target, amount, isCrit, type, default, 0L, effectSlot, isLucky));
 
 	public void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type)
 	{

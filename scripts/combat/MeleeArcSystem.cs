@@ -206,6 +206,15 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			float critMultiplier = _stats.Read(weapon.Owner, StatId.CritMultiplier, 1f);
 			bool critical = critChance > 0f && _random.NextFloat() < critChance;
 
+			// 幸运一击：与暴击独立，挥击瞬间掷一次骰，共用同一个随机源；倍率直接乘进伤害快照。
+			float luck = _stats.Read(weapon.Owner, StatId.Luck, 0f);
+			float luckMul = _stats.Read(weapon.Owner, StatId.LuckMul, 1f);
+			bool lucky = LuckyStrikeRules.TryRoll(luck, luckMul, _random, out float luckyMulApplied);
+			if (lucky)
+			{
+				damage *= luckyMulApplied;
+			}
+
 			// 击退力度：来自角色数值包（击退是角色属性，不在武器契约里）。
 			float knockback = _stats.Read(weapon.Owner, StatId.KnockbackPower, 0f);
 
@@ -271,7 +280,8 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 					World.Commands.FlushCount,
 					critMultiplier,
 					effectSlot,
-					knockback));
+					knockback,
+					lucky: lucky));
 				TotalHits++;
 			}
 

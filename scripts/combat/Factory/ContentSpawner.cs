@@ -134,6 +134,15 @@ public sealed class ContentSpawner
 		float statDamage = _stats is not null ? _stats.Read(source, Game.Core.StatId.Damage, 0f) : 0f;
 		float damage = (weapon.BaseDamage + statDamage) * damageScale * statDamageMul;
 
+		// 幸运一击：与暴击独立，开火瞬间掷一次骰；倍率直接乘进伤害快照。
+		float luck = _stats is not null ? _stats.Read(source, Game.Core.StatId.Luck, 0f) : 0f;
+		float luckMul = _stats is not null ? _stats.Read(source, Game.Core.StatId.LuckMul, 1f) : 1f;
+		bool lucky = LuckyStrikeRules.TryRoll(luck, luckMul, _random, out float luckyMulApplied);
+		if (lucky)
+		{
+			damage *= luckyMulApplied;
+		}
+
 		// 击退力度来自来源角色的数值包（T212：Weapons.Knockback 列已不存在）。
 		// 派生子弹不再是「0 击退」——它继承开火者当前的 KnockbackPower。
 		float knockback = _stats is not null
@@ -172,6 +181,7 @@ public sealed class ContentSpawner
 			Amount = damage,
 			Critical = critical,
 			CriticalMultiplier = critMultiplier,
+			Lucky = lucky,
 			// 来自武器契约或链上一段子弹的快照，不在工厂里硬编码。
 			Type = damageType,
 			SourceWeaponSlot = DamageProfile.NoSourceWeapon,
