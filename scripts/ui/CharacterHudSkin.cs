@@ -193,10 +193,10 @@ public partial class CharacterHudSkin : Resource
 	public Color TextOutlineColor { get; set; } = DefaultTextOutlineColor;
 
 	// =========================================================================
-	// 3. 资源条（血 / 蓝 / 体力）
+	// 3. 资源条（血量）
 	// =========================================================================
 
-	/// <summary>条槽底色（三条共用，深一档）。</summary>
+	/// <summary>血条槽底色（深一档）。</summary>
 	[ExportGroup("资源条")]
 	[Export]
 	public Color BarTrack { get; set; } = DefaultBarTrack;

@@ -56,8 +56,7 @@ public sealed class WeaponTriggerSystemTests
 
 	private static Rig BuildRig(
 		WeaponTrigger trigger,
-		float fireInterval = 0.2f,
-		int ammoMax = WeaponState.AmmoUnlimited)
+		float fireInterval = 0.2f)
 	{
 		var index = new ContentIndex { Name = "trigger-test" };
 
@@ -78,10 +77,7 @@ public sealed class WeaponTriggerSystemTests
 			new WeaponState
 			{
 				ContractSlot = weaponSlot,
-				AmmoCurrent = ammoMax,
-				AmmoMax = ammoMax,
 				CooldownRemaining = 0f,
-				ChargeElapsed = 0f,
 			},
 			new Transform3 { Position = NVector3.Zero, Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One },
 			new Team { Value = TeamId.Player });
@@ -150,22 +146,5 @@ public sealed class WeaponTriggerSystemTests
 
 		Assert.AreEqual(0, duringCooldown,
 			"0.5 秒冷却内按住 10 帧（约 0.17 秒）不应授权开火，实际 " + duringCooldown.ToString() + " 次");
-	}
-
-	// ── 有限弹药：打空后即使无冷却也打不出 ──
-
-	[TestMethod]
-	public void FiniteAmmo_EmptyBlocks()
-	{
-		Rig rig = BuildRig(WeaponTrigger.Auto, fireInterval: 0f, ammoMax: 1);
-
-		int total = 0;
-		for (int i = 0; i < 10; i++)
-		{
-			total += rig.Step(pressed: false, held: true);
-		}
-
-		Assert.AreEqual(1, total, "弹夹只有 1 发时最多授权 1 次开火，实际 " + total.ToString() + " 次");
-		Assert.AreEqual(0, rig.World.Get<WeaponState>(rig.Shooter).AmmoCurrent, "打空后弹药应为 0");
 	}
 }

@@ -43,10 +43,6 @@ public struct SpawnInit
 	/// <summary>武器运行时（仅 <see cref="Capability.Firers"/>）。</summary>
 	public WeaponState Weapon;
 
-
-	/// <summary>枪口参数（仅 <see cref="Capability.MuzzleLaunch"/>）。</summary>
-	public MuzzleLaunch Muzzle;
-
 	/// <summary>弹道运动学（仅 <see cref="Capability.ProjectileMotion"/>）。</summary>
 	public ProjectileMotion Motion;
 
@@ -374,10 +370,6 @@ public sealed class CapabilityAssembler
 		{
 			commands.Set(entity, init.Weapon);
 		}
-		if (capabilities.Has(Capability.MuzzleLaunch))
-		{
-			commands.Set(entity, init.Muzzle);
-		}
 		if (capabilities.Has(Capability.ProjectileMotion))
 		{
 			commands.Set(entity, init.Motion);
@@ -471,9 +463,14 @@ public sealed class CapabilityAssembler
 		var unimplemented = new List<string>();
 
 		// ① 表完整性：枚举里每个原子位都要有声明行（漏一行 = 该位永远造不出东西，且没人知道）。
-		for (int bit = 0; bit < CapabilityExtensions.UsedBitCount; bit++)
+		// 按**枚举成员**遍历而不是位号 0..UsedBitCount：显式赋位、只加不改 ⇒ 删位会留下位号空洞，
+		// 按位号遍历会把空洞误判成「漏声明」。
+		foreach (Capability member in Enum.GetValues<Capability>())
 		{
-			Capability member = (Capability)(1u << bit);
+			if (member == Capability.None || !member.IsAtomic())
+			{
+				continue;
+			}
 			if (!CapabilitySets.Sets.ContainsKey(member))
 			{
 				missing.Add(member);
@@ -532,8 +529,8 @@ public sealed class CapabilityAssembler
 		// ③ 枚举成员闭合（§3.4-D）：这几个枚举的每个成员都必须在某处有实现分支，
 		//    否则就是"未实现被伪装成不该发生"。枚举成员清单在这里显式列出，新增成员时本方法必须同步 —— 编译器不会帮你。
 		CheckEnumImplemented<DeathCause>(unimplemented, deathCause =>
-			deathCause is DeathCause.None or DeathCause.Damaged or DeathCause.OutOfBounds
-				or DeathCause.Expired or DeathCause.Despawned or DeathCause.Scripted,
+			deathCause is DeathCause.None or DeathCause.Damaged
+				or DeathCause.Expired or DeathCause.Despawned,
 			"DeathResolution");
 		CheckEnumImplemented<SpawnReason>(unimplemented, spawnReason =>
 			spawnReason is SpawnReason.Placed or SpawnReason.Fired or SpawnReason.Expired
@@ -554,10 +551,8 @@ public sealed class CapabilityAssembler
 		Capability.Bullet,
 		Capability.EffectBurst,
 		Capability.Prop,
-		// 最常见的两处组合：会开火的角色（怪物持枪）、会开火的子弹（武器射子弹）。
+		// 会开火的角色（怪物持枪）：Actor 的原子位并集 + WeaponState。
 		Capability.Actor | Capability.Firers,
-		Capability.Actor | Capability.Firers | Capability.MuzzleLaunch,
-		Capability.Armament | Capability.MuzzleLaunch,
 		// 刻意**不**登记 Bullet|IncomingDamage：「能挨打的子弹」（弹幕对撞）是一个新玩法，
 		// 需要显式声明 `Bullet | IncomingDamage`（HitVolume 已随 Bullet 带上），并在玩法层确认
 		// 命中检测的目标侧口径 —— 那是**一个新能力**（§26.3⑤：1 位 + 1 行），不是在这里悄悄放开。

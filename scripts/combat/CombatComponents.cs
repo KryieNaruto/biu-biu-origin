@@ -14,7 +14,6 @@ namespace Game.Combat;
 //     · 伤害快照 → DamageProfile（Components/DamageComponents.cs）
 //     · 受击状态 → IncomingDamage、生死 → DeathState（Components/DamageComponents.cs）
 //     · 寿命 → Lifespan、内容槽位 → ContentSlot、产出记录 → SpawnTrace（Components/SpawnComponents.cs）
-//     · 枪口 → MuzzleLaunch（Components/LaunchComponents.cs）
 //   保留在这里的只有「武器运行时」（WeaponState）与「命中记录 / 命中缓冲」两类**纯值类型**。
 
 /// <summary>攻击时序阶段（所有武器共用：远程在 Active 起始帧出弹，近战在 Active 窗口内判定）。</summary>
@@ -23,17 +22,14 @@ public enum AttackPhase : byte
 	/// <summary>空闲：可以响应输入起手。</summary>
 	Idle = 0,
 
-	/// <summary>前摇：已起手、尚未出手（远程不出弹 / 近战不判定）。</summary>
-	Windup = 1,
-
 	/// <summary>判定：远程在进入本阶段的当帧投递开火；近战在本阶段窗口内判定。</summary>
-	Active = 2,
+	Active = 1,
 }
 
 /// <summary>
-/// 武器状态：实体身上「当前生效的那份武器契约」+ 冷却/蓄力/弹药这些每帧会变的数。
+/// 武器状态：实体身上「当前生效的那份武器契约」+ 冷却/开火请求这些每帧会变的数。
 /// <para>
-/// <b>计时/阶段/弹药的唯一运行期写入方是开火节奏系统</b>（<c>WeaponTriggerSystem</c>）。
+/// <b>冷却 / 阶段 / 开火请求的唯一运行期写入方是开火节奏系统</b>（<c>WeaponTriggerSystem</c>）。
 /// 切武器请求字段（<see cref="HasPendingSwap"/> / <see cref="PendingContractSlot"/>）由技能层登记，
 /// 也由本系统在下一帧落地 —— 技能层不改计时字段。
 /// </para>
@@ -48,16 +44,6 @@ public struct WeaponState
 	/// <summary>「无武器」哨兵。**不能用 0**：0 是武器表里合法的第一个槽位号（规则5 §3.4.2）。</summary>
 	public const int NoContractSlot = -1;
 
-	/// <summary>
-	/// 「不限弹药」哨兵（写进 <see cref="AmmoMax"/>）。
-	/// <para>
-	/// <b>为什么不再用 <c>AmmoMax &lt;= 0</c></b>：那样 0 既表示"这个槽位打空了"又表示"这枪不限弹"，
-	/// 两者运行期同义 —— 于是"忘了配弹药"与"配成 0 发"再也无法区分（红线 15）。改用 -1 后：
-	/// <c>AmmoMax == <see cref="AmmoUnlimited"/></c> = 不限弹；<c>AmmoMax &gt;= 0</c> = 有弹夹，容量就是它。
-	/// </para>
-	/// </summary>
-	public const int AmmoUnlimited = -1;
-
 	/// <summary>实体自引用（内核在生成/迁移时自动写入，系统只读）。</summary>
 	[Identity] public Entity Owner;
 
@@ -68,7 +54,7 @@ public struct WeaponState
 	/// 是否有待落地的切武器请求。
 	/// <para>
 	/// <b>这是请求字段，不是落地字段</b>：技能层（<c>SkillCastSystem</c> / 切武器技能）只能写它，
-	/// 落地 —— 改 <see cref="ContractSlot"/>、清阶段/冷却/蓄力 —— 由 <c>WeaponTriggerSystem</c> 下一帧做，
+	/// 落地 —— 改 <see cref="ContractSlot"/>、清阶段/冷却 —— 由 <c>WeaponTriggerSystem</c> 下一帧做，
 	/// 它是本组件计时字段的唯一写入方（J1）。
 	/// </para>
 	/// </summary>
@@ -77,17 +63,8 @@ public struct WeaponState
 	/// <summary>待切换到的武器契约槽位（仅 <see cref="HasPendingSwap"/> = true 时有效）。</summary>
 	public int PendingContractSlot;
 
-	/// <summary>当前弹夹内剩余弹药（<c>AmmoMax == <see cref="AmmoUnlimited"/></c> 时本字段无意义）。</summary>
-	public int AmmoCurrent;
-
-	/// <summary>弹夹容量（<see cref="AmmoUnlimited"/> = 不限弹；<c>&gt;= 0</c> = 有限弹药）。</summary>
-	public int AmmoMax;
-
-	/// <summary>冷却剩余时长（秒）；&gt; 0 时本帧不能开火。</summary>
+	/// <summary>冷却剩余时长（秒）；&gt; 0 时本帧不能开火（唯一节奏 = FireInterval）。</summary>
 	public float CooldownRemaining;
-
-	/// <summary>已累计的蓄力时长（秒）；只对蓄力类武器有意义。</summary>
-	public float ChargeElapsed;
 
 	/// <summary>
 	/// 本帧武器触发规则是否授权开火（每帧由 <c>WeaponTriggerSystem</c> 重算，其它系统只读）。
@@ -96,17 +73,11 @@ public struct WeaponState
 	/// </summary>
 	public bool FireRequested;
 
-	// ── 攻击时序三段状态机（前摇 → 判定 → 后摇），所有武器共用 ──
-	// 阶段字段的唯一写入方是 WeaponTriggerSystem（J1 单一写入者），表现层只读 Phase/PhaseDuration 算进度。
+	// ── 攻击阶段状态（空闲 / 判定），所有武器共用 ──
+	// 阶段字段的唯一写入方是 WeaponTriggerSystem（J1 单一写入者），表现层只读 Phase。
 
 	/// <summary>当前阶段（<see cref="AttackPhase.Idle"/> = 空闲、可响应输入）。</summary>
 	public AttackPhase Phase;
-
-	/// <summary>当前阶段剩余秒数；&lt;= 0 的下一次推进即离开本阶段。</summary>
-	public float PhaseRemaining;
-
-	/// <summary>当前阶段的总时长（秒）；表现层用它算 <c>1 - PhaseRemaining/PhaseDuration</c> 的进度。</summary>
-	public float PhaseDuration;
 
 	/// <summary>进入判定阶段那一刻锁定的攻击方向（单位向量）；后续阶段不再随瞄准改变。</summary>
 	public System.Numerics.Vector3 ActiveDirection;
@@ -168,11 +139,11 @@ public readonly struct HitRecord
 	/// <summary>命中特效槽位号（<see cref="ContentIndex.NoneSlot"/> = 不播特效；随 <see cref="DamageProfile"/> 快照而来）。</summary>
 	public readonly int EffectSlot;
 
+	/// <summary>命中击退力度（米；0 = 不击退；随 <see cref="DamageProfile.Knockback"/> 快照而来）。</summary>
+	public readonly float Knockback;
+
 	/// <summary>命中发生时的命令提交计数（调试/乱序检测用）。</summary>
 	public readonly int Step;
-
-	/// <summary>命中携带的击退力度（0 = 不击退）。</summary>
-	public readonly float Knockback;
 
 	/// <summary>构造一条命中记录。</summary>
 	public HitRecord(

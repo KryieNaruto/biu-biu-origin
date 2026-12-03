@@ -459,9 +459,8 @@ public sealed class CharacterSession : IDisposable
 						? System.Numerics.Vector3.Normalize(direction)
 						: new System.Numerics.Vector3(0f, 0f, 1f);
 
-					float progress = weapons[i].PhaseDuration > 0f
-						? 1f - (weapons[i].PhaseRemaining / weapons[i].PhaseDuration)
-						: 1f;
+					// 近战窗口只保留 Phase(Idle/Active)+MeleeHitDone；阶段时长已删，进度恒为终值。
+					float progress = 1f;
 
 					into.Add(new MeleeSwingInfo(
 						weapons[i].Owner, transforms[i].Position, direction, range, width, progress));
@@ -1325,16 +1324,11 @@ private void OnProjectileDespawn(
 			return;
 		}
 		_spawnRequested = true;
-		// ★ T160：玩家武器只认出生装备。解析失败 / 空手都**不**回退到变体武器（_assembly.WeaponDefId）——
-		//   回退会让「把 StartingEquipment 清空」这条验收测不出来（照样有枪）。
-		WeaponStats? startingWeapon = null;
-		if (_weaponStatsSource is not null
-			&& _weaponStatsSource.TryResolve(_assembly.DefinitionSlot, out WeaponStats stats))
-		{
-			startingWeapon = stats;
-		}
-		_spawnQueue.Enqueue(new ActorSpawnRequest(
-			_assembly.DefinitionSlot, SpawnPosition, weaponOverride: startingWeapon));
+		// ★ T160：玩家武器只认出生装备。是否带枪由 ActorAssemblySystem 经 IWeaponStatsSource
+		//   的「能否解析到契约槽位」最小查询决定；这里只用于日志。
+		bool hasStartingWeapon = _weaponStatsSource is not null
+			&& _weaponStatsSource.TryGetWeaponContractSlot(_assembly.DefinitionSlot, out _);
+		_spawnQueue.Enqueue(new ActorSpawnRequest(_assembly.DefinitionSlot, SpawnPosition));
 		GD.Print(
 			"[Hero] variant=", VariantId,
 			" assembly=", AssemblyId,
@@ -1343,7 +1337,7 @@ private void OnProjectileDespawn(
 			" startingEquipment=", _assembly.Variant.StartingEquipmentId.Length == 0
 				? "(none)"
 				: _assembly.Variant.StartingEquipmentId,
-			" weapon=", startingWeapon.HasValue ? "(starting equipment)" : "(bare hands)");
+			" weapon=", hasStartingWeapon ? "(starting equipment)" : "(bare hands)");
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -2095,11 +2089,9 @@ private void OnProjectileDespawn(
 	/// </summary>
 	public static ActorViewStyle BuildViewStyle(in CharacterVisualPack visual)
 	{
-		// ★ 必须把 TryParseColor 的结果（hasColor）真正传下去。
-		//   以前走 ActorViewStyle.Colored(...)，它硬编码 hasColor: true；而 ColorHex 为空时
-		//   TryParseColor 返回 false、color = default(Color) = 全透明 (0,0,0,0) → 白模材质透明 →
-		//   人物隐身（所有场景都中招，只是没人量过像素）。
-		bool hasColor = ActorViewStyle.TryParseColor(visual.ColorHex, out Color color);
+		// TintHex 列已删（T210）：外观包不再自带染色，白模统一走默认材质色。
+		// hasColor 必须显式 false —— ActorViewStyle.Colored(...) 硬编码 true，
+		// 配 default(Color)=全透明 (0,0,0,0) 会让白模隐身。
 		return new ActorViewStyle(
 			visual.VisualSlot,
 			string.IsNullOrEmpty(visual.ModelPath) ? null : visual.ModelPath,
@@ -2107,8 +2099,8 @@ private void OnProjectileDespawn(
 			ActorBodyShape.Arrow,
 			0f, // arch-ok: 体型半径覆盖哨兵（0 = 不覆盖），非玩法数值
 			0f, // arch-ok: 体型高度覆盖哨兵（0 = 不覆盖），非玩法数值
-			color,
-			hasColor,
+			default,
+			false,
 			1f, // arch-ok: 体型缩放单位值，非玩法数值
 			AnimationClipMap.Parse(visual.AnimClips));
 	}
@@ -2169,6 +2161,7 @@ private void OnProjectileDespawn(
 		{
 			return ArrowFallbackStyle(visualSlot);
 		}
+		// TintHex 列已删（T210）：不再染色，统一 default + hasColor:false。
 		return new ActorViewStyle(
 			visualSlot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow,
 			0f, 0f, default, false, 1f, AnimationClipMap.Parse(spec.AnimClips));
@@ -2333,11 +2326,10 @@ private void OnProjectileDespawn(
 	}
 
 	/// <summary>
-	/// 装配期枪口参数来源：按定义槽位取 combat 武器 id，再从 combat 契约里取
-	/// <see cref="WeaponStats"/> 需要的枪口参数（散布 / 每发弹丸数）。
+	/// 武器来源：按定义槽位取 combat 武器 id，换算成契约槽位号即「有武器」。
 	/// <para>
-	/// <b>为什么不再读 <c>assembly.Weapon</c> 上的整包数值</b>：运行期伤害/射速/弹速的唯一真源是
-	/// <see cref="WeaponContract"/>（combat.xlsx/Weapons）；这里只把装配期就需要的那两项带进组件。
+	/// <b>最小查询</b>：装配系统只问「有没有武器、槽位是多少」；伤害/射速/弹速的唯一真源仍是
+	/// <see cref="WeaponContract"/>（combat.xlsx/Weapons），不在装配期复制。
 	/// 怪物没有 <c>VariantAssembly</c> 行，统一走数据层的 <see cref="CharacterContentSet.WeaponOfActor"/>
 	/// （人物查装配清单、怪物查显式登记表），宿主不必为两类角色写两套分支。
 	/// </para>
@@ -2364,9 +2356,10 @@ private void OnProjectileDespawn(
 			_runtimeWeaponOverride = runtimeWeaponOverride;
 		}
 
-		public bool TryResolve(int definitionSlot, out WeaponStats stats)
+		/// <inheritdoc />
+		public bool TryGetWeaponContractSlot(int definitionSlot, out int contractSlot)
 		{
-			stats = default;
+			contractSlot = Game.Combat.WeaponState.NoContractSlot;
 			string? weaponDefId = ResolveWeaponId(definitionSlot);
 			if (string.IsNullOrEmpty(weaponDefId))
 			{
@@ -2374,17 +2367,12 @@ private void OnProjectileDespawn(
 			}
 
 			int slot = _combatIndex.WeaponSlotOf(weaponDefId);
-			WeaponContract? contract = slot == ContentIndex.NoneSlot ? null : _combatIndex.GetWeapon(slot);
-			if (contract is null)
+			if (slot == ContentIndex.NoneSlot)
 			{
 				return false;
 			}
 
-			stats = new WeaponStats
-			{
-				SpreadDegrees = 0f,
-				PelletsPerShot = 1,
-			};
+			contractSlot = slot;
 			return true;
 		}
 
@@ -2411,18 +2399,7 @@ private void OnProjectileDespawn(
 				: _content.WeaponOfActor(definition.Id);
 		}
 
-		/// <inheritdoc />
-		public int ContractSlotOf(int definitionSlot)
-		{
-			string? weaponDefId = ResolveWeaponId(definitionSlot);
-			if (string.IsNullOrEmpty(weaponDefId))
-			{
-				return Game.Combat.WeaponState.NoContractSlot;
-			}
-			int slot = _combatIndex.WeaponSlotOf(weaponDefId);
-			return slot == ContentIndex.NoneSlot ? Game.Combat.WeaponState.NoContractSlot : slot;
 		}
-	}
 
 	/// <summary>外观与装配标签来源：把变体的外观包映射成 <c>ViewAppearance</c> + <c>ActorTag</c>。</summary>
 	private sealed class ContentActorDecorSource : IActorDecorSource

@@ -261,9 +261,6 @@ public enum SkillCastFailure : byte
 	/// <summary>目标条件不满足（无法瞄准/无交互对象）。</summary>
 	TargetInvalid = 4,
 
-	/// <summary>状态禁止（死亡、眩晕、夺舍中）。</summary>
-	Forbidden = 5,
-
 	/// <summary>
 	/// 本次攻击是**近战**（武器行没有抛射物），不产生子弹。
 	/// <para>

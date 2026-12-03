@@ -236,9 +236,9 @@ public sealed class ProjectileMotionSystem : SystemBase
 	/// 子弹寿终：写 <see cref="DeathState"/>（唯一置死入口）。
 	/// <para>
 	/// <b>为什么"射程到期"与"时间到期"要分开</b>：两者的表现与统计不同（飞完射程 = 该打到的都打过了；
-	/// 时间到期 = 飞丢了）。<see cref="Lifespan.ExpireCause"/> 是数据侧声明的默认原因，
-	/// 射程先到则用 <see cref="DeathCause.OutOfBounds"/> 之外的语义更贴切，这里统一用
-	/// <see cref="DeathCause.Expired"/> 并保留 rangeOver 的区分给表现层（读 <see cref="ProjectileMotion.Traveled"/>）。
+	/// 时间到期 = 飞丢了）。T212 起 <see cref="DeathCause"/> 只剩 None/Damaged/Expired/Despawned，
+	/// 射程与时间两者统一用 <see cref="DeathCause.Expired"/> 并保留 rangeOver 的区分给表现层
+	/// （读 <see cref="ProjectileMotion.Traveled"/>）。
 	/// </para>
 	/// </summary>
 	private void ResolveDeath(in ProjectileMotion motion, in Lifespan lifespan, bool rangeOver)

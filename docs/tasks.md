@@ -120,7 +120,7 @@
 | T211 | 战斗表按原始清单收口：武器/子弹/特效只留清单内字段 | done | — | field-combat-t211 | bb39774 |
 | T212 | 本轮字段清洗收尾：新列接线、旧反馈不回退、死字段清零 | done | — | field-cleanup-t212 | 8343360 |
 | T213 | T211 行为退化与死字段收尾 | done | — | field-deadcode-t213 | 3865674 |
-| T214 | T210/T211 死系统收尾：顿帧震屏、Mana 链、孤儿 CastRequest | done | — | field-deadcode-t214 | — |
+| T214 | T210/T211 死系统收尾：顿帧震屏、Mana 链、孤儿 CastRequest | done | — | field-deadcode-t214 | 23b5b35 |
 | T215 | 武器相位与充能死字段清理：PhaseRemaining / PhaseDuration / ChargeElapsed / Recoil / SpreadSeed | todo | — |  | — |
 | T22 | 预设组合测试组：共享整链测试台 + 全角色矩阵 | done | — | combat-chain-fixture | a9be09b |
 | T23 | 数据陈旧导致整族系统不注册时启动即失败 | done | — | stale-content-guard | 1b8ceb1 |

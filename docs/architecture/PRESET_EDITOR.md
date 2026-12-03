@@ -17,7 +17,7 @@
 
 **目标**
 
-- 常规页签覆盖 `characters.xlsx`（Actors / StatPacks / SkillLoads / CameraPacks / InputPacks）、`combat.xlsx`（Tags / Weapons / Effects / Projectiles / ArtPacks）与 `progression.xlsx`（Affixes / Options）的全部行/列。
+- 常规页签覆盖 `characters.xlsx`（Actors / StatPacks / SkillLoads / CameraPacks）、`combat.xlsx`（Weapons / Effects / Projectiles / ArtPacks）与 `progression.xlsx`（Affixes / Options）的全部行/列。
 - 表头第 2/3/4 行（类型/中文名/备注）直接用于渲染，新增列自动出现在 UI。
 - 保存是**原子的**：校验失败时文件还原，磁盘上不会留下半坏的表。
 - 保存后自动跑 `gen_content_json.py`，运行期读到的就是刚改的值。
@@ -34,8 +34,8 @@
 
 | 来源 | 内容 | 运行期是否生效 |
 |---|---|---|
-| `data/excel/characters.xlsx` | Actors / StatPacks / SkillLoads / CameraPacks / InputPacks | 是（经 `characters.json`） |
-| `data/excel/combat.xlsx` | Tags / Weapons / Effects / Projectiles / ArtPacks | **T115 前否**（C# 静态镜像 `CombatContentTableData`）；T115 后是 |
+| `data/excel/characters.xlsx` | Actors / StatPacks / SkillLoads / CameraPacks | 是（经 `characters.json`） |
+| `data/excel/combat.xlsx` | Weapons / Effects / Projectiles / ArtPacks | **T115 前否**（C# 静态镜像 `CombatContentTableData`）；T115 后是 |
 | `config/dungeon_generation.json` | 地牢生成常量与随机区间 | T114 起是（`DungeonGenerationPreset` 唯一来源） |
 | `config/tile_catalog.json` | 地块 / 物件白盒外观（颜色/高度/下沉/权重） | 是（`TileCatalogLoader`） |
 | `config/decor_catalog.json` | 装饰素材目录 | 只读展示 |
@@ -75,26 +75,27 @@ tools/preset_editor/
 
 | 页签 | Sheet（含来源文件） |
 |---|---|
-| 人物 | characters：Actors / StatPacks / SkillLoads / CameraPacks / InputPacks |
-| 怪物 | combat：ArtPacks / Tags（高级模式；怪物行在 Actors，按 `Kind` 过滤） |
+| 人物 | characters：Actors / StatPacks / SkillLoads / CameraPacks |
+| 怪物 | combat：ArtPacks（高级模式；怪物行在 Actors，按 `Kind` 过滤） |
 | 武器 | combat：Weapons |
 | 子弹 | combat：Projectiles / Effects |
 | 词条 | progression：Affixes（`StatId` 复用中文下拉，`Value` 为增量） |
-| 选项 | progression：Options（`Type` / `Rarity` → combat/Tags.Id；`Affixes` 多值 → AffixId；`GrantWeaponId` → combat/Weapons.Id） |
+| 选项 | progression：Options（`Type` / `Rarity` → 枚举下拉；`Affixes` 多值 → AffixId；`GrantWeaponId` → combat/Weapons.Id） |
 | 高级模式 | 场景（`config/dungeon_generation.json`、`config/tile_catalog.json`）+ 以上各页签的原始 sheet 视图 |
 
 `progression.xlsx` 由 T144 生成；**文件缺失时编辑器不崩溃**，对应页签显示
 「表未生成（等待 T144）」，其余页签照常可用。`Options.Affixes` 在 `schema_rules.py`
 同时登记 `LIST_REFS` 与 `FOREIGN_KEYS`：语义是逗号分隔多值，候选取自
-`Affixes.AffixId`。`Type`（`tag.option_relic/levelup/equipment`）与 `Rarity` 都是 TagId，
-候选来自 `combat.xlsx/Tags.Id`；`Weight` 仅升级行必填、`GrantWeaponId` 仅装备行必填，
+`Affixes.AffixId`。`Type`（`OptionType`）与 `Rarity` 都是枚举列，候选来自校验器 `ENUMS`
+（T204 起不再有 Tag 表）；`Weight` 仅升级行必填、`GrantWeaponId` 仅装备行必填，
 由 `model.progression_selftest` 校验。
 
 每个页签提供「来源表切换」，未归类的 Sheet 也始终可达 —— **不留死角**。
 
 ### 4.4 控件
 
-- `enum:` 类型 → 下拉；`bool` → 开关；颜色列（`TintHex`/`color`）→ 取色器。
+- `enum:` 类型 → 下拉；`bool` → 开关；颜色列（`schema_rules.COLOR_COLUMNS`）→ 取色器
+  （T211 删除 `ArtPacks.TintHex` 后暂无取色列）。
 - 外键列（`GrantWeaponId`/`ProjectileRef`/`VisualPack`/`BasePackage` 等）
   → 下拉，选项来自目标列现有值 + 空值。
 - 其余 → 文本/数字输入；未知列兜底为文本框。

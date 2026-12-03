@@ -670,7 +670,7 @@ public sealed class CharacterContentSet
 				row.Float("Scale", where),
 				VisualSlotDefault,
 				DefaultPalette,
-				row.Text("TintHex"),
+				string.Empty, // TintHex 列已删（T210），不再读
 				row.Text("AnimClips"),
 				// T198 可选新列：缺列 = 不配这类特效，不是数据错误。
 				row.Has("HitVisual") ? row.Text("HitVisual") : string.Empty,
@@ -832,9 +832,6 @@ public sealed class CharacterContentSet
 		"Player" => ActorKind.Player,
 		"Monster" => ActorKind.Monster,
 		"Elite" => ActorKind.Elite,
-		"Boss" => ActorKind.Boss,
-		"Summon" => ActorKind.Summon,
-		"Destructible" => ActorKind.Destructible,
 		_ => throw Unmapped("ActorKind", text, where),
 	};
 

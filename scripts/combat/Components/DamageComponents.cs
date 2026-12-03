@@ -59,7 +59,7 @@ public struct DamageProfile
 	/// <summary>命中时的击退力度（米；0 = 不击退，由受击方按抗性换算，见 <see cref="IncomingDamage"/>）。</summary>
 	public float Knockback;
 
-	// ★ 命中特效（T48）：来源是命中那一刻的 Effects 行。
+	// ★ 命中表现：来源是外观包的 HitVisual 指向的 Effects 行。
 	//   开火时快照、随弹飞行、命中时结算 —— 命中阶段**不重新查表**。
 	//   这与 Amount/Critical 的快照理由相同：开火到命中之间射手可能换武器/换 Buff，
 	//   已飞出去的子弹必须按开火那一刻的规则播放命中表现（回放与确定性都依赖这一点）。
@@ -151,7 +151,7 @@ public struct IncomingDamage
 /// <para>
 /// <b>为什么 <c>IsDead</c> 不在 <see cref="Health"/> 里</b>：死亡是一个**终态事件**，它需要原因与时刻
 /// （击杀统计、死亡动画选型、复活逻辑、回放核对都要）。<see cref="Health"/> 只该回答"我还有多少血"。
-/// 而且 <c>Health.IsDead</c> 会被"寿命到期/出界/主动回收"这些**非伤害**路径误用 ——
+/// 而且 <c>Health.IsDead</c> 会被"寿命到期/主动回收"这些**非伤害**路径误用 ——
 /// 把 `IsDead` 与 `Cause/DiedStep` 放在一起，任何一条致死路径都必须写明原因（枚举成员闭合，§3.4-D）。
 /// </para>
 /// <para>
@@ -160,7 +160,7 @@ public struct IncomingDamage
 /// ④ 只写一次（终态，不允许原地复活：复活 = 新建实体）。
 /// </para>
 /// <para>
-/// <b>唯一写入方</b>：<c>DeathResolution.Kill / KillDeferred</c>（致命伤害、寿命到期、出界三处都调它）。
+/// <b>唯一写入方</b>：<c>DeathResolution.Kill / KillDeferred</c>（致命伤害、寿命到期、主动回收三处都调它）。
 /// </para>
 /// </summary>
 public struct DeathState
@@ -196,15 +196,9 @@ public enum DeathCause : byte
 	/// <summary>血量被打到 0。</summary>
 	Damaged = 1,
 
-	/// <summary>出界（关卡边界 / 掉入深渊）。</summary>
-	OutOfBounds = 2,
-
 	/// <summary>寿命到期（<c>LifespanSystem</c> 写）。</summary>
-	Expired = 3,
+	Expired = 2,
 
 	/// <summary>主动销毁（换关 / 回收 / 生成失败回滚）。</summary>
-	Despawned = 4,
-
-	/// <summary>剧情或调试强制（控制台 / 过场 / 用例）。</summary>
-	Scripted = 5,
+	Despawned = 3,
 }

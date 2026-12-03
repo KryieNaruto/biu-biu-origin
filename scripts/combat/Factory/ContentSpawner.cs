@@ -134,6 +134,12 @@ public sealed class ContentSpawner
 		float statDamage = _stats is not null ? _stats.Read(source, Game.Core.StatId.Damage, 0f) : 0f;
 		float damage = (weapon.BaseDamage + statDamage) * damageScale * statDamageMul;
 
+		// 击退力度来自来源角色的数值包（T212：Weapons.Knockback 列已不存在）。
+		// 派生子弹不再是「0 击退」——它继承开火者当前的 KnockbackPower。
+		float knockback = _stats is not null
+			? _stats.Read(source, Game.Core.StatId.KnockbackPower, 0f)
+			: 0f;
+
 		SpawnInit init = SpawnInit.At(position, team);
 		init.Transform.Rotation = LookRotation(in direction);
 		// 是谁打的（SpawnTrace.Source）；sourceWeapon 是"子弹继承武器属性"要用的武器实体，两者不同。
@@ -156,8 +162,8 @@ public sealed class ContentSpawner
 			LastHitTarget = Entity.None,
 		};
 
-		// 命中表现（特效槽位）随伤害一起快照：先取子弹自身外观包的 HitVisual，
-		// 没配再回落武器契约的 ArtPack；都查不到时取中性值（NoneSlot）。
+		// 命中特效（特效槽位）随伤害一起快照：先取子弹自身外观包的 HitVisual，
+		// 没配再回落武器契约的 ArtPack；都查不到时取 NoneSlot。
 		ResolveImpact(contract.ArtPack, sourceWeapon, out int effectSlot);
 
 		// 伤害快照：开火那一刻定死，之后随产物飞（命中结算只读它）。
@@ -170,8 +176,8 @@ public sealed class ContentSpawner
 			Type = damageType,
 			SourceWeaponSlot = DamageProfile.NoSourceWeapon,
 			SourceWeapon = sourceWeapon,
-			// 击退力度来自数值包 StatId.KnockbackPower（T213）。
-			Knockback = _stats is not null ? _stats.Read(source, StatId.KnockbackPower, 0f) : 0f,
+			// T212：击退继承来源角色的 KnockbackPower（不再是固定 0）。
+			Knockback = knockback,
 			EffectSlot = effectSlot,
 		};
 

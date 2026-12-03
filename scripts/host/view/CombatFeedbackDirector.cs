@@ -13,6 +13,9 @@ namespace Game.Host.Presentation;
 /// <para>
 /// <b>零分配</b>：回调只做整数自增，不拼字符串、不装箱；<see cref="Summary"/> 才拼字符串。
 /// </para>
+/// <para>
+/// <b>T212</b>：顿帧 / 震屏已从数据与事件链路删除，本类不再持有表现反馈状态机，也不再统计这两项。
+/// </para>
 /// </summary>
 public sealed class CombatFeedbackDirector : IDisposable
 {
@@ -71,7 +74,7 @@ public sealed class CombatFeedbackDirector : IDisposable
 	private void OnDamage(DamageApplied payload)
 	{
 		DamageCount++;
-		// 命中特效槽位是本订阅者真正消费的载荷（红线 13：数据列必须有运行期读取方）。
+		// EffectSlot 是 Effects 表在运行期的读取方之一（只计数不读值等于「数据列无读取方」，红线 13）。
 		if (payload.EffectSlot != ContentIndex.NoneSlot)
 		{
 			EffectSamples++;

@@ -331,9 +331,9 @@ namespace BiuBiuOrigin.Tests.Characters
 
 			public ContentWeaponStatsSource(CharacterContentSet content) => _content = content;
 
-			public bool TryResolve(int definitionSlot, out WeaponStats stats)
+			public bool TryGetWeaponContractSlot(int definitionSlot, out int contractSlot)
 			{
-				stats = default;
+				contractSlot = Game.Core.Content.ContentIndex.NoneSlot;
 
 				// 槽位 → 定义：ActorDefinitionRegistry 是唯一的槽位↔定义权威。
 				ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
@@ -350,19 +350,14 @@ namespace BiuBiuOrigin.Tests.Characters
 					return false;
 				}
 
-				var contracts = BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent();
-				if (!contracts.TryResolveByDefId(weaponId!, out Game.Core.Content.WeaponContract? contract)
-					|| contract is null)
+				// 武器 id → 契约槽位（装配系统写进 WeaponState.ContractSlot 的那份编址）。
+				int slot = BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent()
+					.Index.WeaponSlotOf(weaponId!);
+				if (slot == Game.Core.Content.ContentIndex.NoneSlot)
 				{
 					return false;
 				}
-
-				// T211：武器契约不再承载散布 / 多发，运行期是零散布、单发。
-				stats = new WeaponStats
-				{
-					SpreadDegrees = 0f,
-					PelletsPerShot = 1,
-				};
+				contractSlot = slot;
 				return true;
 			}
 		}

@@ -11,10 +11,10 @@
 
 1. **词条（Affix）**：一个原子效果，统一在一张 `progression.xlsx / Affixes` 表里。按 `ActionKind` 分两类：
    - **`ModifyStat` + `Trigger=Passive`**：对某个 `StatId` 的一个增量，例如「伤害 +20%」。由数值折叠消费。
-   - **行为动作**（`SpawnActor` / `SpawnProjectile` / `Heal` / `Knockback`）+ `Trigger=OnHit/OnExpire`：命中/寿终时执行，由 `AffixTriggerSystem` 消费。
+   - **行为动作**（`SpawnProjectile` / `Heal` / `Knockback`）+ `Trigger=OnHit/OnExpire`：命中/寿终时执行，由 `AffixTriggerSystem` 消费。
 2. **系统（System）**：一组**被动词条**的具名组装。系统**不定义效果**，只决定「谁、在什么时机、拿到哪些词条」。
 
-四个系统是同一层并列的四张表：**局外人物 / 遗物 / 局内升级 / 装备**。它们之间没有继承关系，只有「引用同一批 ModifyStat 词条」这一种关系。行为词条不经过这四个系统，而是由 `AffixLinks` 挂到子弹/武器宿主上。
+四个系统是同一层并列的四张表：**局外人物 / 遗物 / 局内升级 / 装备**。它们之间没有继承关系，只有「引用同一批 ModifyStat 词条」这一种关系。行为词条不经过这四个系统；其数据侧宿主表 `AffixLinks` 已于 T196 删除（运行期仅为测试保留手工入口）。
 
 > **T204 更新（2026-12-03）**：`combat.xlsx/Tags` 整表删除；`progression.xlsx/Options.Type` 与 `Rarity` 改为 `OptionType`/`Rarity` 枚举；`Affixes.Tags` 收敛为 `AmplifiesDamage` bool（原 `tag.affix_damage` 语义），`Affixes/Options.DisplayKey` 删除。
 
@@ -25,7 +25,7 @@
 > **T196 更新（2026-12-03）**：`Relics` / `LevelUps` / `Equipments` 已合并为 `progression.xlsx / Options`（列：`Id, DisplayKey, Type, Rarity, Affixes, Weight, GrantWeaponId, Note`；`Type` 取 `tag.option_relic / tag.option_levelup / tag.option_equipment`，`Rarity` 取 Rarity 轴标签）。`AffixLinks` 表已删除（当前数据本就为空；运行期 `ContentBinder` 仍保留手工表入口供测试）。下文 §3.2–§3.4 保留为历史设计说明，字段以 `Options` 为准。
 
 ```
-层 1  局外人物   遗物      局内升级    装备        AffixLinks（子弹/武器宿主）
+层 1  局外人物   遗物      局内升级    装备      宿主（T196 前为 AffixLinks）
         │         │           │         │                │
         └─────────┴─────┬─────┴─────────┘                │
                         ▼                                ▼
@@ -58,11 +58,11 @@
 |---|---|---|
 | `AffixId` | string | 主键，小写下划线，全局唯一 |
 | `DisplayKey` | string | 本地化 key，如 `affix.belief` |
-| `ActionKind` | enum:AffixAction | `ModifyStat` = 被动属性增量；`SpawnActor` / `SpawnProjectile` / `Heal` / `Knockback` = 行为动作 |
+| `ActionKind` | enum:AffixAction | `ModifyStat` = 被动属性增量；`SpawnProjectile` / `Heal` / `Knockback` = 行为动作 |
 | `Trigger` | enum:AffixTrigger | `ModifyStat` 必须是 `Passive`；行为动作必须是 `OnHit` / `OnExpire` |
 | `StatId` | enum | 仅 `ModifyStat` 必填，必须存在于 `Game.Core.StatId`；行为动作留空 |
-| `Value` | 规则值 | `ModifyStat` 必须是字面量数值（增量）；`Heal`/`Knockback` 允许字面量 / `stat:` / `wstat:` |
-| `Target` | string | 仅 `SpawnActor` / `SpawnProjectile` 必填 → `combat.xlsx/Objects.Id`；其余留空 |
+| `Value` | float | `ModifyStat` 是字面量增量；`Heal` / `Knockback` 也是字面量（规则值层已在 T162 删除） |
+| `Target` | string | 仅 `SpawnProjectile` 必填 → **`combat.xlsx/Projectiles.Id`**（T197 起 `Objects` 表已删除）；其余留空 |
 | `ConditionTags` | string | 行为动作的逗号分隔 TagId（任一命中）；`ModifyStat` 留空 |
 | `Tags` | string | **流派分类标签**：逗号分隔 TagId（如 `tag.affix_damage`）；`ModifyStat` 词条**必须至少 1 个**，行为词条可空 |
 | `CooldownSeconds` | float | 行为动作 ≥0（0 = 每次）；`ModifyStat` 写 0 |
@@ -74,7 +74,7 @@
 
 1. **同一行只能属于一类**：`ModifyStat` 与行为动作互斥，靠 `ActionKind + Trigger` 的组合判定。
 2. **`ModifyStat` 的 `Value` 永远是增量**，不是覆盖值。`DamageMul` 的基底是 1.0；`Value=0.2` 即 +20%。
-3. **词条只有一张表**（`progression.xlsx / Affixes`）：`ModifyStat + Passive` 与行为动作（`SpawnActor/SpawnProjectile/Heal/Knockback`，`OnHit/OnExpire`）是同一张表的另一类 `ActionKind`，由 `AffixLinks` 挂到宿主；**禁止另建第二张词条表**（用户 2026-12-02 裁定）。扩展列追加在这张表上，已有列保持语义不变。
+3. **词条只有一张表**（`progression.xlsx / Affixes`）：`ModifyStat + Passive` 与行为动作（`SpawnProjectile/Heal/Knockback`，`OnHit/OnExpire`）是同一张表的另一类 `ActionKind`；**禁止另建第二张词条表**（用户 2026-12-02 裁定）。扩展列追加在这张表上，已有列保持语义不变。
 4. **只有 `ModifyStat` 词条能进四个系统**（局外人物 / 遗物 / 升级 / 装备）。行为词条不能出现在 `Relics/LevelUps/Equipments.Affixes` 里。
 5. **`ModifyStat` 的 `AffixId` 与 `StatId` 分离**：同一属性可以有许多词条（`belief` +0.2、`belief_ii` +0.5），它们叠加。
 6. 行为动作的四个枚举成员都必须有执行分支；新增成员必须同时补 `AffixActionExecutor`（否则装配期抛异常，规则5 §3.4-D）。
@@ -95,21 +95,16 @@
 | `affix_belief_ii` | `ModifyStat` | `Passive` | `DamageMul` | 0.5 | — | `tag.affix_damage` |
 | `affix_damage_amp` | `ModifyStat` | `Passive` | `DamageBonusMul` | 0.3 | — | `tag.affix_damage` |
 | `affix_hit_heal_5` | `Heal` | `OnHit` | — | 5 | — | — |
-| `affix_expire_spawn_slime` | `SpawnActor` | `OnExpire` | — | 0 | `slime_401` | — |
+| `affix_expire_spawn_bolt` | `SpawnProjectile` | `OnExpire` | — | 0 | `proj_bullet_102` | — |
 
 ---
 
 ## 2.1 行为词条的宿主：`progression.xlsx / AffixLinks`（T196 已删除）
 
-| 列 | 类型 | 说明 |
-|---|---|---|
-| `OwnerKind` | enum:AffixOwnerKind | `Projectile` / `Weapon` |
-| `OwnerId` | string | → `combat.xlsx/Projectiles.Id` 或 `Weapons.Id` |
-| `Slot` | int | 0..3，同一 owner 内唯一；每 owner ≤4 条 |
-| `AffixId` | string | → `Affixes.AffixId`，**必须是行为词条**（不能挂 `ModifyStat`） |
-| `Note` | string | 人读说明 |
-
-被动词条**不挂宿主**：它们由四个系统表通过逗号列表引用。`AffixLinks` 只服务行为词条。
+> **历史说明（T196，2026-12-03）**：`AffixLinks` 表已删除，原列
+> `OwnerKind / OwnerId / Slot / AffixId / Note` 不再存在。运行期 `ContentBinder` 仅为测试保留
+> 手工表入口；数据侧不再有行为词条挂宿主的位置。被动词条仍由 `Actors.Affixes` /
+> `Options.Affixes` / `Weapons.Affixes` 以逗号列表引用。
 
 ---
 
@@ -265,8 +260,8 @@ Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ Dam
 
 ## 9. 明确不做（本轮）
 
-- 行为词条的**动作扩展**（弹射 / 爆炸 / 中毒 / 击飞）与**持续时间类效果**。首批只实现 `SpawnActor` / `SpawnProjectile` / `Heal` / `Knockback`（T130）；新增成员必须同时补执行分支。
-- 行为词条挂在**角色或技能**宿主上：目前 `AffixLinks.OwnerKind` 只收 `Projectile` / `Weapon`。
+- 行为词条的**动作扩展**（弹射 / 爆炸 / 中毒 / 击飞）与**持续时间类效果**。首批只实现 `SpawnProjectile` / `Heal` / `Knockback` / `ModifyStat`（T130；`SpawnActor` 已随 T197 删除）；新增成员必须同时补执行分支。
+- 行为词条挂在**角色或技能**宿主上：T196 删除 `AffixLinks` 之前只收 `Projectile` / `Weapon`，现在数据侧无该入口。
 - 遗物/升级的**抽取 UI、掉落、背包、存档**。本轮只到「数据 + 运行时折叠 + 探针/单测」。
 - **多装备槽**。先只有 `StartingEquipment` 一个武器槽。
 - 人物/怪物与 `VariantAssembly` 的合表。留到 T148 一并评估。

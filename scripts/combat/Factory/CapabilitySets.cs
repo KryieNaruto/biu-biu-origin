@@ -77,12 +77,6 @@ public static class CapabilitySets
 			typeof(WeaponState),
 		},
 
-		// 枪口偏移/散布进组件，SpreadDeg 才不再是死数据列（§3.4-C）。
-		[Capability.MuzzleLaunch] = new[]
-		{
-			typeof(Game.Combat.MuzzleLaunch),
-		},
-
 		// "飞"的唯一真源；此前它被塞在 ProjectileState 里与"命中快照"抢同一个组件。
 		[Capability.ProjectileMotion] = new[]
 		{
@@ -164,10 +158,7 @@ public static class CapabilitySets
 			typeof(Game.Combat.Lifespan),
 		},
 
-		// Forgeable 是纯内容层标记，**不占实体字段**。
-		// 空数组是**声明**而非遗漏：该位没有对应的运行期组件。
-		[Capability.Forgeable] = Type.EmptyTypes,
-	};
+		};
 
 	/// <summary>按能力位声明的组件集合（**唯一真源**；空数组 = 该位不占实体字段）。</summary>
 	public static readonly IReadOnlyDictionary<Capability, Type[]> Sets = DeclaredSets;
@@ -202,7 +193,6 @@ public static class CapabilitySets
 		(Capability.Mover, Capability.Presence),
 		(Capability.Aimer, Capability.Presence),
 		(Capability.Firers, Capability.Presence),
-		(Capability.MuzzleLaunch, Capability.Firers),
 		(Capability.ProjectileMotion, Capability.Presence),
 		(Capability.OutgoingDamage, Capability.Presence),
 		// 能挨打的必须有形状，否则命中检测的 Query<IncomingDamage, Hurtbox, ...> 永远匹配不到它。
@@ -224,10 +214,13 @@ public static class CapabilitySets
 	/// </summary>
 	public static IEnumerable<Capability> DeclaredAtomicBits()
 	{
-		for (int bit = 0; bit < CapabilityExtensions.UsedBitCount; bit++)
+		// 按枚举成员遍历：显式赋位、只加不改 ⇒ 删位会留下位号空洞，按位号遍历会产出无名位。
+		foreach (Capability member in Enum.GetValues<Capability>())
 		{
-			Capability member = (Capability)(1u << bit);
-			yield return member;
+			if (member != Capability.None && member.IsAtomic())
+			{
+				yield return member;
+			}
 		}
 	}
 }

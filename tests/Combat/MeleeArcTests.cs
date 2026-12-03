@@ -119,8 +119,6 @@ public sealed class MeleeArcTests
 				Phase = phase,
 				ActiveDirection = new Vector3(0f, 0f, 1f),
 				MeleeHitDone = false,
-				AmmoMax = WeaponState.AmmoUnlimited,
-				AmmoCurrent = WeaponState.AmmoUnlimited,
 			},
 			new Transform3
 			{
@@ -245,16 +243,6 @@ public sealed class MeleeArcTests
 		}
 
 		Assert.AreEqual(2, rig.Hits.Count, "同一次挥击跨多个固定步，每个目标只能结算一次");
-	}
-
-	[TestMethod]
-	public void WindupPhase_ProducesNoHit()
-	{
-		Rig rig = BuildRig(phase: AttackPhase.Windup);
-
-		rig.Step();
-
-		Assert.AreEqual(0, rig.Hits.Count, "非 Active 阶段不应产生任何命中");
 	}
 
 	[TestMethod]

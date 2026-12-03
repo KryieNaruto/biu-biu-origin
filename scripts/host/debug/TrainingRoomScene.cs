@@ -215,7 +215,7 @@ public partial class TrainingRoomScene : Node3D
 	private const float AimRayProbeGroundBulletMaxY = 2f; // arch-ok: 探针断言阈值（地面弹道不得抬头）
 	private const float AimRayProbeUpwardLaunchY = 0.25f; // arch-ok: 探针断言阈值（区分空中/地面弹道）
 
-	/// <summary>--feedback-probe：命中特效与闪白成立，且特效到期后归零。</summary>
+	/// <summary>--feedback-probe：命中后命中特效/闪白两个表现环节同时成立，且特效到期后归零。</summary>
 	private bool _feedbackProbeRequested;
 	private int _feedbackProbeFrames;
 	private float _feedbackProbeElapsed;
@@ -1453,7 +1453,7 @@ public partial class TrainingRoomScene : Node3D
 	/// 表现反馈探针：首帧取最近的敌方角色，强制瞄准并按住左键，之后逐帧采样
 	/// <see cref="CharacterSession.FlashingViewCount"/> 与 <see cref="CharacterSession.CountLiveEffects"/>。
 	/// <para>
-	/// 判据：打出去的每一发都应当同时产生命中特效与闪白；停火后等特效到期，
+	/// 判据：打出去的每一发都应当产生命中特效与闪白；停火后等特效到期，
 	/// 场上存活特效必须回落到 0。任何一环静默失效都会让 <c>ok=False</c>（退出码 1），
 	/// 而不是靠人眼看截图。
 	/// </para>

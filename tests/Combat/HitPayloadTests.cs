@@ -18,7 +18,7 @@ namespace BiuBiuOrigin.Tests.Combat;
 /// <summary>
 /// <b>T48 命中载荷链路</b>：发射方产物外观包的 <c>HitVisual</c>（T198）→ 开火快照 → 命中记录 → <c>DamageApplied</c> → 表现订阅者。
 /// <para>
-/// 这一组用例钉的是「特效槽位 EffectSlot 真的被读到」——
+/// 这一组用例钉的是「数据列（EffectSlot）真的被读到」——
 /// 只生成组件、只写事件、却没有任何运行期读取方的列，是本项目明令的红线 13。
 /// </para>
 /// </summary>
@@ -36,7 +36,7 @@ public sealed class HitPayloadTests
 
 	/// <summary>
 	/// <b>开火 → 命中 → 事件</b>：结算事件里的 <c>EffectSlot</c> 必须等于子弹外观包
-	/// <c>HitVisual</c> 指向的槽位（来自真实内容镜像，不手写）。
+	/// <c>HitVisual</c> 指向的槽位（该值来自真实内容镜像，不手写）。
 	/// </summary>
 	[TestMethod]
 	public void FireHit_DamageAppliedCarriesImpactPayloadFromWeaponContract()
@@ -119,9 +119,13 @@ public sealed class HitPayloadTests
 		bus.Publish(new DamageApplied(default, default, 10f, false, DamageType.Kinetic,
 			default, 0L, effectSlot));
 
+		Assert.IsGreaterThanOrEqualTo(1, director.DamageCount,
+			"每条伤害事件都应计入 DamageCount");
 		Assert.IsGreaterThanOrEqualTo(1, director.EffectSamples,
 			"EffectSlot != NoneSlot 时必须计入特效样本");
 		Assert.IsTrue(director.SawAfterFlush,
 			"事件派发必须仍在命令队列清空之后（afterFlush=True）");
+		StringAssert.Contains(director.Summary, "effects=",
+			"Summary 必须打印特效样本计数");
 	}
 }

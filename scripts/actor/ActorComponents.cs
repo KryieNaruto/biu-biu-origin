@@ -156,22 +156,6 @@ public struct ActorTag
 }
 
 /// <summary>
-/// 装配期枪口参数 DTO（不是 ECS 组件）：运行期伤害/射速的唯一真源是 <c>WeaponContract</c>（combat 契约）。
-/// <para>
-/// 射击技能在装配时从这里拿"需要预计算进实体的枪口参数"（散布角、每发弹丸数），
-/// 其余数值一律现查契约，不再往实体上复制一份 —— 复制就会产生「改表后角色不跟手」的静默漂移。
-/// </para>
-/// </summary>
-public struct WeaponStats
-{
-	/// <summary>扩散角度（度，全角）；0 = 完全精准。开火时在 ±一半 内随机。</summary>
-	public float SpreadDegrees;
-
-	/// <summary>弹药一次消耗几发（散弹枪 &gt; 1；契约未配 = 1）。</summary>
-	public int PelletsPerShot;
-}
-
-/// <summary>
 /// 冲刺状态（瞬态组件）：<c>DashSkill.Cast</c> 成功后由帧末命令挂上，
 /// 冲刺窗口结束时由 <see cref="Game.Actor.DashSystem"/> 立刻移除 —— 它不该在角色身上长期存在。
 /// <para>

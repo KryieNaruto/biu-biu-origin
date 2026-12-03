@@ -12,26 +12,25 @@ namespace BiuBiuOrigin.Tests.Combat;
 /// （所有用例都只用默认值）。本文件的存在就是为了让"表驱动失效"这类事故再也无法静默通过：
 /// 每一种触发方式都必须有一条断言证明它与其它方式<b>行为不同</b>。
 /// </para>
+/// <para>
+/// <b>T212 收口</b>：弹药与蓄力已从数据与组件删除，<see cref="WeaponFireDecision.Empty"/> /
+/// <see cref="Charging"/> 与 <see cref="WeaponFireRules.ChargeRatio"/> 一并下线。四种输入驱动触发方式
+/// （Auto / Semi / Charge / Hold）语义收敛为同一条：按住即按 FireInterval 节奏开火。
+/// 旧弹药门控 / 蓄力进度用例的语义已不存在，直接删除（不再有对应实现可断言）。
+/// </para>
 /// </summary>
 [TestClass]
 public sealed class WeaponFireRulesTests
 {
 	private const float Interval = 0.1f;
-	private const float ChargeTime = 1.0f;
-	private const int HasAmmo = 10;
 
 	private static WeaponFireDecision Eval(
 		WeaponTrigger trigger,
 		bool pressed,
 		bool held,
-		float cooldown = 0f,
-		int ammo = HasAmmo,
-		float chargeElapsed = 0f,
-		float chargeTime = ChargeTime,
-		bool isCharging = false)
+		float cooldown = 0f)
 	{
-		return WeaponFireRules.Evaluate(
-			trigger, pressed, held, Interval, cooldown, ammo, chargeElapsed, chargeTime, isCharging);
+		return WeaponFireRules.Evaluate(trigger, pressed, held, Interval, cooldown);
 	}
 
 	// ── Auto：按住即连射 ──
@@ -83,46 +82,28 @@ public sealed class WeaponFireRulesTests
 		Assert.AreEqual(WeaponFireDecision.Fire, Eval(WeaponTrigger.Semi, pressed: false, held: true));
 	}
 
-	// ── Charge：蓄满即自动释放；松手仍是合法发射路径 ──
+	// ── 四种输入驱动触发方式在 T212 后语义等价：按住即开火 / 冷却中 / 松手即停 ──
 
-	[TestMethod]
-	public void Charge_Press_StartsChargingWithoutFiring()
+	[DataTestMethod]
+	[DataRow(WeaponTrigger.Auto)]
+	[DataRow(WeaponTrigger.Semi)]
+	[DataRow(WeaponTrigger.Charge)]
+	[DataRow(WeaponTrigger.Hold)]
+	public void InputDrivenTriggers_ShareHeldFireSemantics(WeaponTrigger trigger)
 	{
-		Assert.AreEqual(WeaponFireDecision.Charging, Eval(WeaponTrigger.Charge, pressed: true, held: false, isCharging: false));
+		Assert.AreEqual(WeaponFireDecision.Fire, Eval(trigger, pressed: false, held: true),
+			trigger.ToString() + " 按住且冷却就绪必须开火");
+		Assert.AreEqual(WeaponFireDecision.Cooldown, Eval(trigger, pressed: false, held: true, cooldown: 0.05f),
+			trigger.ToString() + " 按住但冷却中必须判 Cooldown");
+		Assert.AreEqual(WeaponFireDecision.Idle, Eval(trigger, pressed: false, held: false),
+			trigger.ToString() + " 未按住必须判 Idle");
 	}
 
 	[TestMethod]
-	public void Charge_Held_KeepsCharging()
+	public void Charge_Pressed_Fires()
 	{
-		Assert.AreEqual(WeaponFireDecision.Charging, Eval(WeaponTrigger.Charge, pressed: false, held: true, chargeElapsed: 0.5f, isCharging: true));
-	}
-
-	[TestMethod]
-	public void Charge_ReleasedAfterCharging_Fires()
-	{
-		Assert.AreEqual(WeaponFireDecision.Fire, Eval(WeaponTrigger.Charge, pressed: false, held: false, chargeElapsed: ChargeTime, isCharging: true));
-	}
-
-	[TestMethod]
-	public void Charge_ReleasedWithoutCharging_IsIdle()
-	{
-		// 从没蓄力就松手：不该凭空打出一发。
-		Assert.AreEqual(WeaponFireDecision.Idle, Eval(WeaponTrigger.Charge, pressed: false, held: false, isCharging: false));
-	}
-
-	[TestMethod]
-	public void Charge_Held_AutoReleasesWhenFull()
-	{
-		// 蓄满后仍按住：自动释放（不再要求松手）。
-		Assert.AreEqual(WeaponFireDecision.Fire,
-			Eval(WeaponTrigger.Charge, pressed: false, held: true, chargeElapsed: ChargeTime, isCharging: true));
-	}
-
-	[TestMethod]
-	public void Charge_Held_CooldownBlocksAutoRelease()
-	{
-		Assert.AreEqual(WeaponFireDecision.Cooldown,
-			Eval(WeaponTrigger.Charge, pressed: false, held: true, cooldown: 0.05f, chargeElapsed: ChargeTime, isCharging: true));
+		// 蓄力状态机已删：Charge 与其它输入驱动触发方式同为「按下即开火」。
+		Assert.AreEqual(WeaponFireDecision.Fire, Eval(WeaponTrigger.Charge, pressed: true, held: false));
 	}
 
 	// ── 持续 / 事件驱动 ──
@@ -146,46 +127,13 @@ public sealed class WeaponFireRulesTests
 		Assert.AreEqual(WeaponFireDecision.NotInputDriven, Eval(WeaponTrigger.Manual, pressed: true, held: true));
 	}
 
-	// ── 弹药门控优先于一切 ──
-
-	[DataTestMethod]
-	[DataRow(WeaponTrigger.Auto)]
-	[DataRow(WeaponTrigger.Semi)]
-	[DataRow(WeaponTrigger.Charge)]
-	[DataRow(WeaponTrigger.Hold)]
-	public void EmptyAmmo_BlocksEveryInputDrivenTrigger(WeaponTrigger trigger)
-	{
-		// 打空了按什么都不会响（包括蓄力也不该起手）。
-		Assert.AreEqual(WeaponFireDecision.Empty, Eval(trigger, pressed: true, held: true, ammo: 0));
-	}
-
-	[TestMethod]
-	public void UnlimitedAmmo_IsNotTreatedAsEmpty()
-	{
-		// ammo &lt; 0 表示不限弹。
-		Assert.AreEqual(WeaponFireDecision.Fire, Eval(WeaponTrigger.Semi, pressed: true, held: false, ammo: -1));
-	}
-
-	// ── 蓄力进度 ──
-
-	[DataTestMethod]
-	[DataRow(0f, 1.0f, 0f)]
-	[DataRow(0.5f, 1.0f, 0.5f)]
-	[DataRow(1.0f, 1.0f, 1f)]
-	[DataRow(2.0f, 1.0f, 1f)]
-	[DataRow(0.5f, 0f, 1f)]
-	public void ChargeRatio_ClampsAndHandlesInstant(float elapsed, float total, float expected)
-	{
-		Assert.AreEqual(expected, WeaponFireRules.ChargeRatio(elapsed, total), 1e-5f);
-	}
-
 	// ── 全枚举覆盖：确保不是漏掉某种触发 ──
 
 	[TestMethod]
 	public void EveryTrigger_IsClassified()
 	{
 		// 这条测试的作用：将来有人给 WeaponTrigger 加了一个新值却没在规则里处理时，
-		// 它会立刻失败（默认分支返回 Idle 会让新触发方式悄悄变成"永远不开火"）。
+		// 它会立刻失败（默认分支抛异常会让新触发方式当场暴露）。
 		foreach (WeaponTrigger trigger in System.Enum.GetValues<WeaponTrigger>())
 		{
 			WeaponFireDecision decision = Eval(trigger, pressed: true, held: true);

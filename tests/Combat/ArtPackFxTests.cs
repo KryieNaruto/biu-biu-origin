@@ -52,10 +52,10 @@ public sealed class ArtPackFxTests
 	}
 
 	/// <summary>
-	/// 解析命中特效：<c>vp_weapon_rifle</c> 配置了 HitVisual，必须解析出真实特效槽位。
+	/// T212：顿帧 / 震屏已从数据与事件链路删除，解析命中表现时只返回特效槽位。
 	/// </summary>
 	[TestMethod]
-	public void ArtPackHitVisual_ResolvesEffectSlot()
+	public void ArtPackHitVisual_ResolvesEffectSlotOnly()
 	{
 		ContentIndex index = CombatContentTable.Build().Index;
 
@@ -311,7 +311,7 @@ public sealed class ArtPackFxTests
 	private static HitRecord Hit(int effectSlot) =>
 		new HitRecord(
 			Entity.None, -1, 0, Entity.None, Vector3.Zero, 10f, false, DamageType.Kinetic,
-			DamageProfile.NoSourceWeapon, 0, 1f, effectSlot);
+			DamageProfile.NoSourceWeapon, 0, 1f, effectSlot, 0f);
 
 	private static void RunImpact(World world, HitBuffer hits, ContentIndex index, RecordingCommandSink sink)
 	{

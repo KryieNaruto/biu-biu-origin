@@ -1,7 +1,4 @@
-using System;
-using Game.Combat;
 using Game.Core.Content;
-using Game.Core.Ecs;
 using Game.Data.Content;
 using Game.Skill;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -9,19 +6,15 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace BiuBiuOrigin.Tests.Combat;
 
 /// <summary>
-/// <b>开火路径必须从武器契约读穿透、判定半径与投射物引用</b>（t6 真实缺陷的回归用例）。
+/// <b>开火路径必须从武器契约读判定半径与投射物引用</b>（t6 真实缺陷的回归用例）。
 /// <para>
-/// <b>缺陷形状</b>（<c>FireProjectileSkill</c>，修复前）：
+/// <b>缺陷形状</b>（<c>FireProjectileSkill</c>，修复前）：判定半径写的是
+/// <c>TryGet&lt;Hurtbox&gt;(ctx.CasterEntity)</c> —— 读的是<b>射手身体</b>的受击盒。
+/// 射手是角色时拿到 0.45m（比子弹大一个数量级），射手没有 Hurtbox 时又静默变成 0。
 /// </para>
-/// <list type="bullet">
-/// <item>穿透写死 <c>PierceLeft = 0</c> ⇒ 表里配了穿透的子弹在运行期全部退化成"命中即消耗"，
-/// <b>没有任何一条路径读它</b>（红线 13 的死数据列）。</item>
-/// <item>判定半径写的是 <c>TryGet&lt;Hurtbox&gt;(ctx.CasterEntity)</c> —— 读的是<b>射手身体</b>的受击盒。
-/// 射手是角色时拿到 0.45m（比子弹大一个数量级），射手没有 Hurtbox 时又静默变成 0。</item>
-/// </list>
 /// <para>
-/// T171 最小原型只剩一个战斗武器 <c>rifle_202</c>：Pierce=0、HitRadius=0.05、
-/// 投射物 <c>proj_bullet_102</c>、命中特效 <c>fx_impact_light</c>。断言仍逐项读真表，
+/// T171 最小原型只剩一个战斗武器 <c>rifle_202</c>：投射物 <c>proj_bullet_102</c>、
+/// 命中特效 <c>fx_impact_light</c>。断言仍逐项读真表，
 /// 不拿 C# 常量去比 C# 常量。
 /// </para>
 /// </summary>

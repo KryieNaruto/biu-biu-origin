@@ -113,12 +113,12 @@ public sealed class PlayerArmedFireChainTests
 	}
 
 	// ─────────────────────────────────────────────────────────────
-	// ③ 装配出来的"持枪角色"必须真的是「角色 ∪ 开火 ∪ 枪口」
+	// ③ 装配出来的"持枪角色"必须真的是「角色 ∪ 开火」
 	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
 	/// <b>构型断言：装配出的实体，组件集合必须恰好等于 <c>CapabilitySets</c> 里
-	/// <c>Actor | Firers | MuzzleLaunch</c> 的并集。</b>
+	/// <c>Actor | Firers</c> 的并集。</b>
 	/// <para>
 	/// 这条断言不手搓组件清单：期望集合由**声明表**摊平得到，实际集合由装配器编译结果得到，
 	/// 两者相等即证明「装配系统没有自己另写一套组件」。
@@ -131,7 +131,7 @@ public sealed class PlayerArmedFireChainTests
 		Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
 
 		var assembler = new CapabilityAssembler(rig.World);
-		Capability armed = Capability.Actor | Capability.Firers | Capability.MuzzleLaunch;
+		Capability armed = Capability.Actor | Capability.Firers;
 		ReadOnlySpan<ComponentType> declaredTypes = assembler.ComponentTypesOf(armed);
 		Assert.IsGreaterThan(0, declaredTypes.Length, "持枪角色的能力组合必须有编译结果");
 
@@ -147,29 +147,8 @@ public sealed class PlayerArmedFireChainTests
 
 		// 反向：开火链需要的三件必须在场，且都落在同一个实体上。
 		Assert.IsTrue(rig.World.Has<WeaponState>(hero), "缺 WeaponState（开火能力位的落点）");
-		Assert.IsTrue(rig.World.Has<MuzzleLaunch>(hero), "缺 MuzzleLaunch（枪口参数）");
 		Assert.IsTrue(rig.World.Has<AimTarget>(hero), "缺 AimTarget（开火方向无处可取）");
 		Assert.IsTrue(rig.World.Has<SkillState>(hero), "缺 SkillState（扳机进不来）");
-	}
-
-	/// <summary>
-	/// <b>枪口参数是 T211 收口后的固定形状</b>：武器契约不再承载散布 / 多发，
-	/// 运行期装配出的枪口必须是「单发、零散布」，且朝向偏移非零。
-	/// </summary>
-	[TestMethod]
-	public void MuzzleParameters_AreSingleShotZeroSpread()
-	{
-		using var rig = new Rig();
-		Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
-
-		Assert.IsTrue(rig.World.TryGet(hero, out MuzzleLaunch muzzle), "持枪角色必须有 MuzzleLaunch");
-
-		Assert.AreEqual(1, muzzle.ProjectileCount,
-			"T211 起武器单发：ProjectileCount 必须为 1（不再有 MultiProjectile 列）");
-		Assert.AreEqual(0f, muzzle.SpreadDegrees, 1e-5f,
-			"T211 起武器零散布：SpreadDegrees 必须为 0（不再有 SpreadDegrees 列）");
-		Assert.IsTrue(muzzle.RotationOffset.LengthSquared() > 0f,
-			"枪口朝向偏移不得是零四元数（default 会把枪口旋转塌成零，表现是子弹朝错方向出生）");
 	}
 
 	// ─────────────────────────────────────────────────────────────

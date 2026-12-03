@@ -56,11 +56,12 @@ public sealed class ArtPackContract
 	/// 按外观包 id 解析命中特效槽位。
 	/// <para>
 	/// 这是命中特效的<b>唯一解析入口</b>：调用方只提供「哪件产物的外观包 id」，
-	/// 不再自己读武器契约上的旧列。
+	/// 不再自己读武器契约上的旧列。T212 起顿帧 / 震屏已从数据与事件链路删除，
+	/// 本方法只返回特效槽位。
 	/// </para>
 	/// <para>
 	/// 包不存在 / 没配 <see cref="HitVisual"/> / 特效行查不到 —— 一律返回 <c>false</c>
-	/// 并给出中性值（<see cref="ContentIndex.NoneSlot"/>），表示「不播命中特效」，不是错误。
+	/// 并给出 <see cref="ContentIndex.NoneSlot"/>，表示「不播命中特效」，不是错误。
 	/// </para>
 	/// </summary>
 	public static bool TryResolveHitVisual(

@@ -34,18 +34,6 @@ public readonly struct ActorSpawnRequest
 	public readonly ControlScheme? ControlOverride;
 
 	/// <summary>
-	/// 武器数值覆盖（<c>null</c> = 用注入的 <see cref="IWeaponStatsSource"/> 按定义查表）。
-	/// <para>
-	/// <b>为什么武器数值要走"生成请求"这条路提供</b>：武器来自数据表（<c>scripts/data/</c>），
-	/// 而装配系统与 <see cref="WeaponStats"/> 组件活在 <c>scripts/actor/</c>（被测试工程直接编译，
-	/// 不许引用 <c>Game.Data</c>）。两条路都可行：(a) 注入 reader 由数据层实现；(b) 调用方在投递请求时
-	/// 把数塞进来。本字段同时支持 (b) —— 因为"这只怪拿什么枪"本来就是<u>调用方的决定</u>
-	/// （刷怪表、夺舍、掉落的武器），而不是角色的固有属性。
-	/// </para>
-	/// </summary>
-	public readonly WeaponStats? WeaponOverride;
-
-	/// <summary>
 	/// 是否属于群潮（<c>true</c> = 装配成功后额外挂 <see cref="HordeTag"/>）。
 	/// <para>默认 <c>false</c>：普通刷怪/夺舍/重生不带这个标记，行为与之前完全一致。</para>
 	/// </summary>
@@ -60,7 +48,6 @@ public readonly struct ActorSpawnRequest
 		System.Numerics.Vector3 position,
 		TeamId? teamOverride = null,
 		ControlScheme? controlOverride = null,
-		WeaponStats? weaponOverride = null,
 		bool isHorde = false,
 		float hordePower = 1f)
 	{
@@ -68,36 +55,29 @@ public readonly struct ActorSpawnRequest
 		Position = position;
 		TeamOverride = teamOverride;
 		ControlOverride = controlOverride;
-		WeaponOverride = weaponOverride;
 		IsHorde = isHorde;
 		HordePower = hordePower;
 	}
 }
 
 /// <summary>
-/// 「角色定义 → 初始武器」的查询接缝（由数据层/宿主实现，装配系统消费）。
+/// 「角色定义 → 武器是否存在」的查询接缝（由数据层/宿主实现，装配系统消费）。
 /// <para>
 /// <b>为什么是接缝而不是直接引用数据表</b>：<c>scripts/actor/**</c> 被 tests 工程直接编译且不许引用
-/// <c>Game.Data</c>（否则引擎/Excel 依赖会渗进纯逻辑测试）。接缝让"武器数值从哪来"成为注入项，
+/// <c>Game.Data</c>（否则引擎/Excel 依赖会渗进纯逻辑测试）。接缝让"武器从哪来"成为注入项，
 /// 于是同一套装配逻辑在测试里灌内存数据、在游戏里读 Excel，一行不改。
 /// </para>
-/// <para><b>为什么返回 <c>bool</c> 而不是可空结构</b>：<see cref="WeaponStats"/> 是 unmanaged 结构，
-/// 用 <c>out</c> 避免装箱；返回值表达"这个定义是否配了武器"，让"没配武器"可以被区别对待
-/// （近战小怪本来就没有枪，不该报数据错误）。</para>
-/// <para><b>T193 起</b>：<see cref="WeaponStats"/> 只是装配期枪口参数（散布 / 每发弹丸数），
-/// 数值来自 combat 契约（<c>combat.xlsx/Weapons</c>）；运行期伤害/射速仍以契约为唯一真源。</para>
+/// <para><b>最小查询</b>：装配只需要回答一件事 —— 这个定义有没有武器、契约槽位号是多少。
+/// 有就装 <see cref="Capability.Firers"/>（并写 <see cref="WeaponState.ContractSlot"/>），
+/// 没有就只装基础组合位；其余武器数值一律在开火时现查契约。</para>
 /// </summary>
 public interface IWeaponStatsSource
 {
-	/// <summary>取某个角色定义槽位对应的初始武器数值；没配武器返回 <c>false</c>。</summary>
-	bool TryResolve(int definitionSlot, out WeaponStats stats);
-
 	/// <summary>
 	/// 取该角色定义当前武器的 combat 契约槽位（写进 <see cref="WeaponState.ContractSlot"/>）。
-	/// <para>默认返回 <see cref="WeaponState.NoContractSlot"/>：测试桩/无内容源不需要编址；
-	/// 生产实现必须给出真实槽位，否则武器触发门控查不到契约（按住左键不连发）。</para>
+	/// 返回 <c>false</c> = 没配武器（近战小怪/空手玩家），装配时就不装 <c>Firers</c>。
 	/// </summary>
-	int ContractSlotOf(int definitionSlot) => WeaponState.NoContractSlot;
+	bool TryGetWeaponContractSlot(int definitionSlot, out int contractSlot);
 }
 
 /// <summary>
@@ -236,8 +216,7 @@ public sealed class ActorAssemblySystem : SystemBase
 	private readonly ActorIntentSystem? _intentSource;
 
 	/// <summary>
-	/// 武器数值来源（可选）：<c>null</c> = 这个构建里"角色不带枪"（只有生成请求显式给了
-	/// <see cref="ActorSpawnRequest.WeaponOverride"/> 才会写 <see cref="WeaponStats"/>）。
+	/// 武器来源（可选）：<c>null</c> = 这个构建里"角色不带枪"（装配时不会装 <see cref="Capability.Firers"/>）。
 	/// </summary>
 	private readonly IWeaponStatsSource? _weapons;
 
@@ -354,20 +333,16 @@ public sealed class ActorAssemblySystem : SystemBase
 		float hpMax = stats.Get(StatId.HpMax);
 		TeamId team = request.TeamOverride ?? def.DefaultTeam;
 
-		// ── 武器：生成请求优先（刷怪表/掉落/夺舍当场指定），否则按定义查表 ──
-		// 有枪的角色多一整套"开火"能力（Firers + MuzzleLaunch），没有枪的只有 Actor 组合位。
+		// ── 武器：最小查询 —— 能解析到 combat 武器契约槽位就算「有武器」 ──
+		// 有枪的角色多一整套"开火"能力（Firers），没有枪的只有 Actor 组合位。
 		// 这样"有没有武器"由**能力位**表达，而不是先造一个无枪实体再 Set 补组件（那是 6~7 次原型迁移）。
-		WeaponStats weapon = default;
-		// ★ T160：门控不在这里按 Kind 判 —— 装配系统对所有 ActorKind 只做**单一回退**：
-		//   请求里显式给的武器优先，否则问武器源。玩家「空手」由武器源自己保证：
-		//   CharacterContentSet.WeaponOfActor 对 StartingWeaponId 为空的玩家返回 null，
-		//   于是 TryResolve 失败、这里就没有武器。按 Kind 特判会把 23 条测试台架一起打死。
-		bool hasWeapon = request.WeaponOverride.HasValue
-			|| (_weapons is not null && _weapons.TryResolve(request.DefinitionSlot, out weapon));
-		if (request.WeaponOverride.HasValue)
-		{
-			weapon = request.WeaponOverride.Value;
-		}
+		int weaponContractSlot = WeaponState.NoContractSlot;
+		// ★ T160：门控不在这里按 Kind 判 —— 装配系统对所有 ActorKind 只做**单一查询**：
+		//   问武器源。玩家「空手」由武器源自己保证：CharacterContentSet.WeaponOfActor 对
+		//   StartingWeaponId 为空的玩家返回 null，于是查询失败、这里就没有武器。
+		//   按 Kind 特判会把 23 条测试台架一起打死。
+		bool hasWeapon = _weapons is not null
+			&& _weapons.TryGetWeaponContractSlot(request.DefinitionSlot, out weaponContractSlot);
 		if (!hasWeapon && !_weaponSourceWarned)
 		{
 			// 没有任何武器来源 = 这个构建里"角色不带枪"。不是错误（近战小怪本来就没有枪），
@@ -381,7 +356,7 @@ public sealed class ActorAssemblySystem : SystemBase
 		//   同一概念两套组件集合（红线 11），症状是"子弹射出的怪物没有 Health，打上去不掉血"。
 		//   现在两条造人路径都只填 SpawnInit，组件集合由 CapabilitySets 唯一决定。
 		Capability capabilities = CapacityOf(hasWeapon);
-		SpawnInit init = BuildInit(in request, def, ids, stats, team, hpMax, baseSlot, in weapon, hasWeapon);
+		SpawnInit init = BuildInit(in request, def, ids, stats, team, hpMax, baseSlot, weaponContractSlot, hasWeapon);
 		CapabilityAssembler assembler = _assembler!;
 		if (!assembler.TrySpawn(capabilities, in init, SpawnReason.Placed, out Entity entity))
 		{
@@ -402,14 +377,14 @@ public sealed class ActorAssemblySystem : SystemBase
 	}
 
 	/// <summary>
-	/// 角色的能力组合：<see cref="Capability.Actor"/> 打底，"有没有枪"决定是否追加开火与枪口。
+	/// 角色的能力组合：<see cref="Capability.Actor"/> 打底，"有没有枪"决定是否追加开火。
 	/// <para>
-	/// 为什么不做成"有枪就多一整套武器能力"以外的分支：<c>Actor | Firers | MuzzleLaunch</c> 的并集
+	/// 为什么不做成"有枪就多一整套武器能力"以外的分支：<c>Actor | Firers</c> 的并集
 	/// 自动包含了角色的全部原子位（见 <c>Capability.Actor</c> 的定义），所以不需要第三套组件集合。
 	/// </para>
 	/// </summary>
 	private static Capability CapacityOf(bool hasWeapon) =>
-		hasWeapon ? Capability.Actor | Capability.Firers | Capability.MuzzleLaunch : Capability.Actor;
+		hasWeapon ? Capability.Actor | Capability.Firers : Capability.Actor;
 
 	/// <summary>
 	/// 把角色定义与武器行填成一次创建的初值（每个组件一个字段，缺省值取显式哨兵）。
@@ -422,7 +397,7 @@ public sealed class ActorAssemblySystem : SystemBase
 		TeamId team,
 		float hpMax,
 		int baseSlot,
-		in WeaponStats weapon,
+		int weaponContractSlot,
 		bool hasWeapon)
 	{
 		ControlScheme control = request.ControlOverride ?? def.Control;
@@ -526,28 +501,10 @@ public sealed class ActorAssemblySystem : SystemBase
 		{
 			// ★ ContractSlot 是 WeaponTriggerSystem 查武器契约的唯一地址；这里必须写真实槽位，
 			//   否则门控永远拿不到契约 → 只认按下边沿，按住不连发（T47）。
-			int contractSlot = _weapons is not null
-				? _weapons.ContractSlotOf(request.DefinitionSlot)
-				: WeaponState.NoContractSlot;
-			// 武器的运行时状态（冷却/弹药）与枪口参数（偏移/散布）各归其组件。
 			init.Weapon = new WeaponState
 			{
-				ContractSlot = contractSlot,
-				AmmoCurrent = 0,
-				AmmoMax = WeaponState.AmmoUnlimited,
+				ContractSlot = weaponContractSlot,
 				CooldownRemaining = 0f,
-				ChargeElapsed = 0f,
-			};
-			// 武器数值快照：装配期中间产物（§26.5）。射击技能当前直接读它，所以必须在这里落地。
-			// Owner 由内核在提交时写入（[Identity] 字段），这里不需要也无法预填。
-			init.Muzzle = new MuzzleLaunch
-			{
-				Offset = System.Numerics.Vector3.Zero,
-				RotationOffset = System.Numerics.Quaternion.Identity,
-				SpreadDegrees = weapon.SpreadDegrees,
-				ProjectileCount = weapon.PelletsPerShot > 0 ? weapon.PelletsPerShot : 1,
-				Recoil = 0f,
-				SpreadSeed = 0u,
 			};
 		}
 
