@@ -293,6 +293,15 @@ public sealed class AreaDamageSystem : SystemBase, ISpanAction<IncomingDamage, H
 				continue;
 			}
 
+			// 已死实体不再作为范围伤害目标：尸体在回收前仍带 IncomingDamage/Hurtbox，
+			// 若不排除，范围伤害会把「尸体所在位置」当成有效目标结算（范围伤害不该炸尸体）。
+			// 这是目标阵亡逻辑的一部分：目标锁在 ProjectileMotionSystem 里重选，
+			// 几何命中在这里（目标收集阶段）排除尸体。
+			if (World.TryGet<DeathState>(incoming[i].Owner, out DeathState death) && death.IsDead)
+			{
+				continue;
+			}
+
 			if (_targetCount >= _targets.Length)
 			{
 				Array.Resize(ref _targets, _targets.Length * 2);

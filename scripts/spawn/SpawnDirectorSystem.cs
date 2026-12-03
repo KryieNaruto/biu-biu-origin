@@ -171,6 +171,13 @@ public sealed class SpawnDirectorSystem : SystemBase
 			AreaDamageScale = 0f,
 			ChainLeft = 0,
 			Returning = false,
+			// 阵营快照：与下面 new Team { Value = projectileTeam } 同值，避免热路径再查组件。
+			Team = projectileTeam,
+			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
+			//   与"真实实体 0 号槽"撞值，会把"未锁定"误判成"锁定 0 号目标"。
+			LockedTarget = Entity.None,
+			// 冒烟子弹不弹射，显式写 false（Bounce 首次命中后才允许目标锁跟踪）。
+			BounceCommitted = false,
 		};
 		Lifespan life = new Lifespan
 		{

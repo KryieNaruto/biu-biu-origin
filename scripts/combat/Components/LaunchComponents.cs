@@ -1,3 +1,4 @@
+using Game.Core;
 using Game.Core.Content;
 using Game.Core.Ecs;
 using NVector3 = System.Numerics.Vector3;
@@ -177,6 +178,38 @@ public struct ProjectileMotion
 
 	/// <summary><see cref="ProjectileHitPolicy.Return"/> 策略：已进入返程。</summary>
 	public bool Returning;
+
+	/// <summary>
+	/// 发射瞬间的阵营快照（与 <see cref="Game.Core.Ecs.Team"/> 组件同值；子弹飞行途中不改阵营）。
+	/// <para>
+	/// <b>为什么运动组件里也要存一份</b>：目标敌我判定在命中 / 推进热路径上每步都要做，
+	/// 读本字段就不必每步 <c>World.TryGet&lt;Team&gt;</c>；且阵营以发射瞬间为准 ——
+	/// 施放者中途被夺舍 / 改阵营，不应影响已经出膛的弹。
+	/// </para>
+	/// </summary>
+	public TeamId Team;
+
+	/// <summary>
+	/// 当前锁定的目标（<see cref="Entity.None"/> = 未锁定）。
+	/// <para>命中系统写、推进系统在目标失效时清空 / 重选。</para>
+	/// <para>
+	/// ★ <b>必须由所有铸造点显式写 <c>Entity.None</c></b>：ECS 组件的隐式默认值是
+	/// <c>default(Entity)</c>（<c>Index == 0</c>），会与「真实实体 0 号槽」撞值，
+	/// 把「从没锁定过」误判成「锁定 0 号目标」（红线 15 的同一形状）。
+	/// </para>
+	/// </summary>
+	public Entity LockedTarget;
+
+	/// <summary>
+	/// Bounce 是否已「开张」（首次命中后才置 true）。
+	/// <para>
+	/// <b>为什么需要这个位</b>：<see cref="ProjectileHitPolicy.Bounce"/> 的正确语义是「先直线飞，
+	/// 第一次命中后才进入目标锁跟踪」。若只看 <see cref="LockedTarget"/> 有无，弹射弹从出膛起就会被
+	/// 推进系统抢锁追踪，变成一颗追踪弹。未置位时即使没有目标锁，也不允许提前抢锁跟踪。
+	/// </para>
+	/// <para>写入方：铸造点写 <c>false</c>，<c>HitDetectionSystem.ConsumeHit</c> 在首次命中时写 <c>true</c>。</para>
+	/// </summary>
+	public bool BounceCommitted;
 
 	/// <summary>
 	/// 改向请求：<c>HitDetectionSystem</c> 在命中策略（Return / Bounce）需要折向时置位，
