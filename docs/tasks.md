@@ -130,7 +130,7 @@
 | T222 | 幸运一击：Luck 驱动概率 + 武器沿用人物词条 | done | — | lucky-strike-t222 | — |
 | T223 | 通用震屏：按伤害归一化 + 暴击加成 | review | — | screen-shake-t223 | — |
 | T224 | 幸运一击表现：全屏闪屏 + 幸运飘字 | review | — | lucky-fx-t224 | — |
-| T225 | 文档 + 发布 + 人验：震屏/闪屏/幸运一击 | todo | — |  | — |
+| T225 | 文档 + 发布 + 人验：震屏/闪屏/幸运一击 | doing | — | docs-release-t225 | — |
 | T23 | 数据陈旧导致整族系统不注册时启动即失败 | done | — | stale-content-guard | 1b8ceb1 |
 | T24 | 准星旁的朝向箭头方向错误 | done | — | t24-crosshair-aim | 1b8ceb1 |
 | T25 | debug 常驻面板：FPS + 摄像机角度 | done | — |  | 1b8ceb1 |
@@ -213,5 +213,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 13 / doing 0 / review 20 / done 172
-分类：T todo 13
+统计：todo 12 / doing 1 / review 20 / done 172
+分类：T todo 12 / doing 1
