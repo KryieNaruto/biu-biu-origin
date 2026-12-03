@@ -46,9 +46,6 @@ FOREIGN_KEYS = {
     # T196：Relics / LevelUps / Equipments 合并为 Options，按 Type 区分。
     # ★ 武器唯一真源 = combat.xlsx/Weapons（characters.xlsx/Weapons 已删除）。
     ("progression", "Options", "GrantWeaponId"): [("combat", "Weapons", "Id")],
-    # Type / Rarity 都是 TagId（tag.option_* / Rarity 轴），候选取 Tags.Id。
-    ("progression", "Options", "Type"): [("combat", "Tags", "Id")],
-    ("progression", "Options", "Rarity"): [("combat", "Tags", "Id")],
     # T197：Objects 删除后 Spawn* 词条的 Target 闭合到 Projectiles.Id。
     (AFFIX_FILE, AFFIX_DEFS_SHEET, "Target"): [("combat", "Projectiles", "Id")],
 }

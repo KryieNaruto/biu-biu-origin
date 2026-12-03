@@ -58,7 +58,6 @@ namespace BiuBiuOrigin.Tests.Content
 		{
 			GeneratedContentSet generated = GeneratedContentSet.Load(GeneratedContentSet.DefaultDirectory());
 
-			ContentTable tags = CombatContentTable.Table(generated.RequireSheet("combat", "Tags"));
 			ContentTable weapons = CombatContentTable.Table(generated.RequireSheet("combat", "Weapons"));
 			ContentTable projectiles = CombatContentTable.Table(generated.RequireSheet("combat", "Projectiles"));
 			ContentTable effects = CombatContentTable.Table(generated.RequireSheet("combat", "Effects"));
@@ -70,7 +69,7 @@ namespace BiuBiuOrigin.Tests.Content
 				new[] { new[] { "Projectile", "proj_bullet_102", "0", "affix_belief", "故意挂错" } });
 
 			ContentException error = Assert.ThrowsExactly<ContentException>(() =>
-				ContentBinder.BuildFrom(tags, weapons, projectiles,
+				ContentBinder.BuildFrom(weapons, projectiles,
 					effects: effects, affixes: affixes, affixLinks: links));
 			StringAssert.Contains(error.Message, "ModifyStat");
 			StringAssert.Contains(error.Message, "不能挂到行为宿主");

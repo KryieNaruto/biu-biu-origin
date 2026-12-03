@@ -140,50 +140,16 @@
       "dash": "冲刺",
       "weapon_swap": "切武器"
     },
-    "TagCategory": {
-      "Kind": "种类",
-      "Stat": "属性",
-      "Element": "元素",
-      "Ability": "能力",
-      "Trigger": "触发"
+    "OptionType": {
+      "Relic": "遗物",
+      "LevelUp": "升级",
+      "Equipment": "装备"
     },
-    "TagTier": {
-      "Logic": "逻辑",
-      "Identity": "标识"
-    },
-    "TagFamily": {
-      "Kind": "种类",
-      "WeaponKind": "武器类",
-      "ProjectileKind": "子弹类",
-      "Element": "元素",
-      "Ability": "能力",
-      "Trigger": "触发",
-      "Rarity": "稀有度",
-      "Race": "种族",
-      "Role": "定位",
-      "Effect": "效果",
-      "Loot": "掉落",
-      "Attract": "吸引",
-      "Faction": "阵营",
-      "Theme": "主题",
-      "Aura": "光环",
-      "Craft": "制作",
-      "OptionType": "可选类型"
-    },
-    "TagGroup": {
-      "None": "无",
-      "ObjectKind": "物件种类",
-      "WeaponKind": "武器类",
-      "ProjectileKind": "子弹类",
-      "Element": "元素",
-      "Ability": "能力",
-      "Chain": "链式",
-      "Trigger": "触发",
-      "Rarity": "稀有度",
-      "Race": "种族",
-      "Role": "定位",
-      "Effect": "效果",
-      "OptionType": "可选类型"
+    "Rarity": {
+      "Common": "普通",
+      "Uncommon": "精良",
+      "Rare": "稀有",
+      "Legendary": "传说"
     },
     "AffixTrigger": {
       "OnHit": "命中",

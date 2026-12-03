@@ -355,11 +355,6 @@ class DisplayCatalog:
             add("击中特效", record_value(records, "HitVisual"))
             add("死亡特效", record_value(records, "DeathVisual"))
             add("备注", record_value(records, "Note"))
-        elif sheet == "Tags":
-            add("家族", self._enum_label("TagFamily", _text(records[0].get("Family"))))
-            add("组", self._enum_label("TagGroup", _text(records[0].get("Group"))))
-            add("分类", record_value(records, "Category"))
-            add("说明", record_value(records, "Note"))
         elif sheet == "Effects":
             add("外观包", record_value(records, "ArtPack"))
             add("寿命", record_value(records, "Lifetime"))
@@ -376,6 +371,7 @@ class DisplayCatalog:
             add("冷却秒", record_value(records, "CooldownSeconds"))
             add("最大次数", record_value(records, "MaxTriggers"))
             add("条件", record_value(records, "ConditionTags"))
+            add("增伤词条", record_value(records, "AmplifiesDamage"))
             add("备注", record_value(records, "Note"))
 
         return out[:MAX_DETAILS]

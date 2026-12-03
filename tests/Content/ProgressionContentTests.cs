@@ -172,9 +172,7 @@ namespace BiuBiuOrigin.Tests.Content
 				"Affixes 缺少示例词条 affix_belief。");
 			Assert.AreEqual(StatId.DamageMul, belief.StatId);
 			Assert.AreEqual(0.2f, belief.Value, 1e-6f, "affix_belief 的值应为 0.2。");
-			Assert.IsTrue(belief.AmplifiesDamage, "affix_belief 带 tag.affix_damage，必须被判为增伤类");
-			CollectionAssert.Contains(belief.Tags, "tag.affix_damage",
-				"affix_belief 必须带增伤标签（流派的分类依据）");
+			Assert.IsTrue(belief.AmplifiesDamage, "affix_belief AmplifiesDamage=true，必须被判为增伤类");
 
 			Assert.IsTrue(Table.TryGetAffix("affix_belief_ii", out AffixContent beliefTwo),
 				"Affixes 缺少示例词条 affix_belief_ii。");
@@ -183,9 +181,7 @@ namespace BiuBiuOrigin.Tests.Content
 
 			Assert.IsTrue(Table.TryGetAffix("affix_damage_amp", out AffixContent amp),
 				"Affixes 缺少 affix_damage_amp。");
-			CollectionAssert.Contains(amp.Tags, "tag.affix_damage",
-				"affix_damage_amp 自身也是增伤类词条");
-			Assert.IsTrue(amp.AmplifiesDamage, "affix_damage_amp 带 tag.affix_damage，必须被判为增伤类");
+			Assert.IsTrue(amp.AmplifiesDamage, "affix_damage_amp AmplifiesDamage=true，必须被判为增伤类");
 
 			Assert.IsTrue(Table.TryGetRelic("relic_belief", out RelicContent relic),
 				"Relics 缺少示例遗物 relic_belief。");

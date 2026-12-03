@@ -518,7 +518,7 @@ class WorkbookModel:
                 return False
             target_row = next((
                 row for row in sheet.rows
-                if _text(row["values"][type_col["index"] - 1]) == "tag.option_levelup"
+                if _text(row["values"][type_col["index"] - 1]) == "LevelUp"
                 and not _is_blank(row["values"][weight_col["index"] - 1])
             ), None)
             if target_row is None:
@@ -590,7 +590,7 @@ class WorkbookModel:
                     "sheet": "Options",
                     "row": target_row["row"],
                     "column": "Type",
-                    "value": "tag.option_selftest_missing",
+                    "value": "BogusOption",
                 }],
                 generate=False,
             )
@@ -611,11 +611,11 @@ class WorkbookModel:
 #: progression.xlsx 的两张业务表（T196：Options 合并遗物/升级/装备）。
 PROGRESSION_SHEETS = ("Affixes", "Options")
 
-#: Options.Type 的合法取值（TagId）与「哪一类才必填」的列。
+#: Options.Type 的合法取值与「哪一类才必填」的列。
 OPTION_TYPES = {
-    "tag.option_relic": None,
-    "tag.option_levelup": "Weight",
-    "tag.option_equipment": "GrantWeaponId",
+    "Relic": None,
+    "LevelUp": "Weight",
+    "Equipment": "GrantWeaponId",
 }
 
 
