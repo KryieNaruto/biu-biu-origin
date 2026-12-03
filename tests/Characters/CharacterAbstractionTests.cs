@@ -331,7 +331,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			// 一旦有人给 Player 单独加一个类/组件，这里立刻失败。
 			Type[] baseline =
 			{
-				typeof(Transform3), typeof(Team), typeof(Health), typeof(Mana),
+				typeof(Transform3), typeof(Team), typeof(Health),
 				typeof(Hurtbox), typeof(ActorIdentity), typeof(SkillState), typeof(ActorIntent),
 			};
 

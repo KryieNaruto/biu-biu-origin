@@ -204,7 +204,7 @@ public sealed class RepositoryPackageSlotResolver : IStatPackageSlotResolver
 /// 角色装配系统（PreUpdate）：读取本帧投递的 <see cref="ActorSpawnRequest"/>，按定义把实体<u>组合</u>出来。
 /// <para>
 /// <b>这就是「角色必须符合 ECS 组合思想，能组合数值与技能包」的落地点</b>：
-/// 一个角色实体 = <c>[Transform3, Team, Health, Mana, Hurtbox, ActorIdentity, SkillState, ActorIntent]</c>
+/// 一个角色实体 = <c>[Transform3, Team, Health, Hurtbox, ActorIdentity, SkillState, ActorIntent]</c>
 /// 这组组件的组合，<u>没有任何「Player」或「Monster」类</u>。
 /// 「怪物和角色同源，区分阵营」= 采用相同的这一组组件，<see cref="ActorIdentity.Team"/> 取不同值；
 /// 血量/护甲/技能差异全部通过 <see cref="StatPackageIds"/> 与 <see cref="SkillLoadout"/> 的**组合**表达。
@@ -430,8 +430,6 @@ public sealed class ActorAssemblySystem : SystemBase
 		SpawnInit init = SpawnInit.At(request.Position, team);
 		init.Velocity = new Velocity();
 		init.Move = new MoveIntent();
-		// T210：法力属性已删；组件保留（技能门控不再消费），统一填 0/0。
-		init.Mana = new Mana { Current = 0f, Max = 0f };
 
 		// 瞄准初始"朝 +Z、无目标"：方向给一个合法的单位向量而不是零向量
 		// （零向量在"归一化朝向"的代码里没有意义，而 +Z 是模型的默认前方）。
@@ -553,7 +551,6 @@ public sealed class ActorAssemblySystem : SystemBase
 			};
 		}
 
-		// T210：Mana 属性已删；组件仍在能力集合之外，由装配补一个 0/0 的占位。
 		init.Source = Entity.None;
 		return init;
 	}

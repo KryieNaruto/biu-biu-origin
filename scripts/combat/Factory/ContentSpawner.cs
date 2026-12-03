@@ -131,7 +131,8 @@ public sealed class ContentSpawner
 		float critChance = _stats is not null ? _stats.Read(source, Game.Core.StatId.CritChance, 0f) : 0f;
 		float critMultiplier = _stats is not null ? _stats.Read(source, Game.Core.StatId.CritMultiplier, 1f) : 1f;
 		bool critical = _random is not null && critChance > 0f && _random.NextFloat() < critChance;
-		float damage = weapon.BaseDamage * damageScale * statDamageMul;
+		float statDamage = _stats is not null ? _stats.Read(source, Game.Core.StatId.Damage, 0f) : 0f;
+		float damage = (weapon.BaseDamage + statDamage) * damageScale * statDamageMul;
 
 		SpawnInit init = SpawnInit.At(position, team);
 		init.Transform.Rotation = LookRotation(in direction);
@@ -157,7 +158,6 @@ public sealed class ContentSpawner
 
 		// 命中表现（特效槽位）随伤害一起快照：先取子弹自身外观包的 HitVisual，
 		// 没配再回落武器契约的 ArtPack；都查不到时取中性值（NoneSlot）。
-		// 顿帧 / 震屏列已从 Effects 表删除（T211），DamageProfile 里按中性值 0 传递。
 		ResolveImpact(contract.ArtPack, sourceWeapon, out int effectSlot);
 
 		// 伤害快照：开火那一刻定死，之后随产物飞（命中结算只读它）。
@@ -173,9 +173,6 @@ public sealed class ContentSpawner
 			// 击退力度来自数值包 StatId.KnockbackPower（T213）。
 			Knockback = _stats is not null ? _stats.Read(source, StatId.KnockbackPower, 0f) : 0f,
 			EffectSlot = effectSlot,
-			// Effects.HitStopMs / ShakeIntensity 列已删除（T211）：保留字段，按中性值 0 传递。
-			HitStopMs = 0f, // arch-ok: 表列已删，中性值 0
-			ShakeIntensity = 0f, // arch-ok: 表列已删，中性值 0
 		};
 
 		init.Velocity = new Velocity { Linear = direction * speed, Angular = NVector3.Zero };
@@ -226,7 +223,7 @@ public sealed class ContentSpawner
 	/// </summary>
 	private void ResolveImpact(string bulletPack, Entity sourceWeapon, out int effectSlot)
 	{
-		if (ArtPackContract.TryResolveHitVisual(_index, bulletPack, out effectSlot, out _, out _))
+		if (ArtPackContract.TryResolveHitVisual(_index, bulletPack, out effectSlot))
 		{
 			return;
 		}
@@ -242,7 +239,7 @@ public sealed class ContentSpawner
 			return;
 		}
 
-		ArtPackContract.TryResolveHitVisual(_index, weapon.ArtPack, out effectSlot, out _, out _);
+		ArtPackContract.TryResolveHitVisual(_index, weapon.ArtPack, out effectSlot);
 	}
 
 	/// <summary>

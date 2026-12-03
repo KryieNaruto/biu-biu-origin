@@ -8,7 +8,6 @@ using Game.Core.Actors;
 using Game.Core.Animation;
 using Game.Core.Content;
 using Game.Core.Ecs;
-using Game.Core.Feedback;
 using Game.Core.Handles;
 using Game.Core.Randomness;
 using Game.Core.Skills;
@@ -216,9 +215,6 @@ public sealed class CharacterSession : IDisposable
 	private int _rejectsTotal;
 	private float _elapsedSeconds;
 
-	/// <summary>表现反馈状态机（顿帧 / 震屏）。逻辑 Tick 不读它，只有视图与相机读。</summary>
-	private readonly CombatFeedbackState _feedbackState = new();
-
 	/// <summary>构造一个人物会话（不生成实体；第一次 <see cref="Tick"/> 时才入队）。</summary>
 	/// <param name="owner">宿主节点（用于挂相机/准星/HUD 等子节点）。</param>
 	/// <param name="world">ECS 世界（由 <c>DungeonDebugScene</c> 拥有）。</param>
@@ -263,7 +259,7 @@ public sealed class CharacterSession : IDisposable
 		_appEvents = appEvents;
 		if (appEvents is not null)
 		{
-			Feedback = new CombatFeedbackDirector(appEvents.Bus, () => _world.Commands.PendingCount, _feedbackState);
+			Feedback = new CombatFeedbackDirector(appEvents.Bus, () => _world.Commands.PendingCount);
 		}
 		// 屏幕基 → 世界方向的载体：宿主每帧写一次，ScreenMoveIntentSystem 只读。
 		_cameraFrame = _world.Create(new CameraFrame { Valid = 0 });
@@ -497,9 +493,6 @@ public sealed class CharacterSession : IDisposable
 
 	/// <summary>战斗表现订阅骨架（仅当宿主注入了 <see cref="AppEvents"/> 时存在）。</summary>
 	public CombatFeedbackDirector? Feedback { get; }
-
-	/// <summary>表现反馈状态机（顿帧 / 震屏）。视图插值与相机读它；逻辑 Tick 不读。</summary>
-	public CombatFeedbackState FeedbackState => _feedbackState;
 
 	/// <summary>底层键位意图源（调试与测试可以据此模拟按键）。</summary>
 	public PlayerInputIntentSource InputIntentSource { get; }
@@ -1311,10 +1304,7 @@ private void OnProjectileDespawn(
 		// 动画状态求值放在外观/闪白之后：本帧的外观与受击窗口已经落定，状态机读到的是最新事实。
 		// 它只读 ECS、只写 AnimationPlayer（没有播放器时静默），与视图桥的「先还后租再推变换」互不影响。
 		_animationDirector?.Refresh(_world, _viewQuery);
-		// 顿帧冻结插值 alpha、并停住插值推进：只影响视图，不影响逻辑固定步。
-		float visualAlpha = _feedbackState.FreezeVisualAlpha(alpha);
-		bool advance = _feedbackState.ShouldAdvanceInterpolation(stepAdvanced);
-		_transformBridge?.Push(visualAlpha, advance);
+		_transformBridge?.Push(alpha, stepAdvanced);
 
 		// ★ 可见性最后统一落盘：上面每个环节都只登记「我想要它可见/隐藏」，这里才真正写 Visible。
 		//   顺序无关后，「被剔除的实体因为别处置了一次 true 而永远可见」这类幽灵节点就不会再出现。
@@ -1377,10 +1367,6 @@ private void OnProjectileDespawn(
 		}
 
 		_elapsedSeconds += deltaSeconds;
-
-		// 表现反馈计时：顿帧/震屏按真实时间衰减。**逻辑管线照常使用 deltaSeconds**，
-		// 这里是纯表现状态，不参与任何玩法结算。
-		_feedbackState.Tick(deltaSeconds);
 
 		// ① 出生：第一次 Tick 时把请求交给装配系统（本帧的 PreUpdate 就会变成实体）。
 		if (!_spawnRequested)
@@ -1466,12 +1452,6 @@ private void OnProjectileDespawn(
 			{
 				_cameraRig.Tick(playerPos, cursorPoint, hasCursor, deltaSeconds);
 			}
-
-			// 震屏：状态机输出俯视 XZ 平面内的位移，相机构焦点仍不变（只平移，不转向）。
-			// 放在 SnapTo/Tick 两个分支之后，特写截图（SnapTo）那一帧也会带上当前震屏。
-			System.Numerics.Vector3 shake = _feedbackState.ShakeOffset(
-				_viewOptions.CameraShakeMetersPerIntensity, _viewOptions.CameraShakeFrequencyHz);
-			_cameraRig!.SetShakeOffset(new Godot.Vector3(shake.X, shake.Y, shake.Z));
 		}
 
 		// ⑥ 准星：落在鼠标的世界点上（这个世界点同时也是子弹会飞过去的方向）。
@@ -2728,14 +2708,13 @@ internal sealed class WarningEventSink : HostEventSink
 
 	/// <inheritdoc />
 	public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
-		int effectSlot, float hitStopMs, float shakeIntensity)
+		int effectSlot)
 	{
 		DamageCount++;
 		GD.Print("[Combat] 伤害 ", amount.ToString("F1"), isCrit ? " 暴击" : string.Empty,
 			" 类型=", type, " 来源=", source.Index, ":", source.Generation,
 			" 目标=", target.Index, ":", target.Generation,
-			" 特效槽位=", effectSlot, " 顿帧ms=", hitStopMs.ToString("F1"),
-			" 震屏=", shakeIntensity.ToString("F2"));
+			" 特效槽位=", effectSlot);
 	}
 
 	/// <inheritdoc />

@@ -1,7 +1,6 @@
 using System;
 using Game.Core.Content;
 using Game.Core.Events;
-using Game.Core.Feedback;
 
 namespace Game.Host.Presentation;
 
@@ -19,8 +18,6 @@ public sealed class CombatFeedbackDirector : IDisposable
 {
 	private readonly EventBus _bus;
 	private readonly Func<int>? _pendingCommands;
-	/// <summary>表现反馈状态机（可选；宿主注入后每次伤害事件都会喂给它）。</summary>
-	private readonly CombatFeedbackState? _state;
 	private readonly EventBus.SubscriptionToken _hitToken;
 	private readonly EventBus.SubscriptionToken _damageToken;
 	private readonly EventBus.SubscriptionToken _killedToken;
@@ -31,15 +28,6 @@ public sealed class CombatFeedbackDirector : IDisposable
 
 	/// <summary>累计收到的伤害事件数。</summary>
 	public int DamageCount { get; private set; }
-
-	/// <summary>累计的命中顿帧样本数（每条伤害事件记一次）。</summary>
-	public int HitStopSamples { get; private set; }
-
-	/// <summary>见过的最大顿帧时长（毫秒；0 = 从未收到过顿帧载荷）。</summary>
-	public float HitStopMax { get; private set; }
-
-	/// <summary>见过的最大震屏强度（0 = 从未收到过震屏载荷）。</summary>
-	public float ShakeMax { get; private set; }
 
 	/// <summary>带命中特效槽位的伤害事件数（<c>EffectSlot != NoneSlot</c>）。</summary>
 	public int EffectSamples { get; private set; }
@@ -59,17 +47,15 @@ public sealed class CombatFeedbackDirector : IDisposable
 	/// <summary>一行摘要（只在诊断打印时调用）。</summary>
 	public string Summary =>
 		$"hit={HitCount} damage={DamageCount} killed={KilledCount} attacked={AttackedCount}"
-		+ $" hitStopMax={HitStopMax} effects={EffectSamples} shakeMax={ShakeMax} afterFlush={SawAfterFlush}";
+		+ $" effects={EffectSamples} afterFlush={SawAfterFlush}";
 
 	/// <summary>构造并订阅四类战斗事件。</summary>
 	/// <param name="bus">事件总线（非空）。</param>
 	/// <param name="pendingCommands">命令队列待提交数来源（可选；宿主传 <c>() => world.Commands.PendingCount</c>）。</param>
-	/// <param name="state">表现反馈状态机（可选；注入后每次伤害事件都会把顿帧/震屏载荷喂给它）。</param>
-	public CombatFeedbackDirector(EventBus bus, Func<int>? pendingCommands = null, CombatFeedbackState? state = null)
+	public CombatFeedbackDirector(EventBus bus, Func<int>? pendingCommands = null)
 	{
 		_bus = bus ?? throw new ArgumentNullException(nameof(bus));
 		_pendingCommands = pendingCommands;
-		_state = state;
 		_hitToken = _bus.Subscribe<HitEvent>(_ => OnHit());
 		_damageToken = _bus.Subscribe<DamageApplied>(OnDamage);
 		_killedToken = _bus.Subscribe<ActorKilled>(_ => OnKilled());
@@ -85,19 +71,7 @@ public sealed class CombatFeedbackDirector : IDisposable
 	private void OnDamage(DamageApplied payload)
 	{
 		DamageCount++;
-		// 把载荷交给状态机：表现层（相机/插值）之后只读状态，不自己解析事件。
-		_state?.Feed(payload.HitStopMs, payload.ShakeIntensity);
-		// 这就是 Effects 三列（EffectSlot/HitStopMs/ShakeIntensity）的运行期读取方：
-		// 只计数不读值等于「数据列无读取方」（红线 13），所以三个值都必须被真正消费。
-		HitStopSamples++;
-		if (payload.HitStopMs > HitStopMax)
-		{
-			HitStopMax = payload.HitStopMs;
-		}
-		if (payload.ShakeIntensity > ShakeMax)
-		{
-			ShakeMax = payload.ShakeIntensity;
-		}
+		// 命中特效槽位是本订阅者真正消费的载荷（红线 13：数据列必须有运行期读取方）。
 		if (payload.EffectSlot != ContentIndex.NoneSlot)
 		{
 			EffectSamples++;

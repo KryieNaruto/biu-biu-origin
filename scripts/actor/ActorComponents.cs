@@ -46,22 +46,6 @@ public struct ActorIdentity
 }
 
 /// <summary>
-/// 法力：当前值 / 上限（与官方 <c>Health</c> 同构；为什么不用一个通用 <c>Resource{ Hp, Mp }</c>：
-/// 生命已被官方 <c>Health</c> 占用并被伤害系统唯一写入，再合并会让两套写入点互相打架）。
-/// </summary>
-public struct Mana
-{
-	/// <summary>实体自引用。</summary>
-	[Identity] public Game.Core.Ecs.Entity Owner;
-
-	/// <summary>当前法力。</summary>
-	public float Current;
-
-	/// <summary>法力上限（来自数值包 Hp 对应的 ManaMax）。</summary>
-	public float Max;
-}
-
-/// <summary>
 /// 角色的技能冷热数据：技能包槽位号 + 当前控制来源。
 /// <para>
 /// 技能包本体（<see cref="SkillLoadout"/>）是托管对象，不能放进组件；

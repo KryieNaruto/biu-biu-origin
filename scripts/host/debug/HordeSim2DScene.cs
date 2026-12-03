@@ -698,6 +698,8 @@ public partial class HordeSim2DScene : Godot.Control
 
 		public float MoveSpeed(Entity entity, float fallback) => Read(entity, StatId.MoveSpeed, fallback);
 
+		public float MoveSpeedMul(Entity entity, float fallback) => Read(entity, StatId.MoveSpeedMul, fallback);
+
 		// 2D 调试场景不做起步/转向惯性：响应时间为 0 = 立刻到位（手感参数，不是玩法数值）。
 		public float AccelerationSeconds(Entity entity, float fallback) => 0f; // arch-ok: 调试场景的瞬时响应
 

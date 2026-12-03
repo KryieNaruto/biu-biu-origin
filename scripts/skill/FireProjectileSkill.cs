@@ -166,9 +166,11 @@ public sealed class FireProjectileSkill : ISkill
 			return SkillCastResult.Fail(SkillCastFailure.TargetInvalid);
 		}
 		float range = contract.Range;
-		float damage = contract.BaseDamage;
 		// 角色数值包（词条折叠后的最终值）：本技能内只取一次，伤害/暴击共用。
 		var casterStats = ctx.World.StatsOf(ctx.CasterActorId);
+		float damage = contract.BaseDamage;
+		// 数值包平坦攻击力，基底 0。
+		damage += casterStats?.Get(StatId.Damage) ?? 0f;
 		// 生成期伤害倍率（群潮强度）：缺组件视为 1，不改变现有实体。
 		if (world.TryGet<StatScale>(ctx.CasterEntity, out StatScale casterScale))
 		{
@@ -208,13 +210,13 @@ public sealed class FireProjectileSkill : ISkill
 		// 运动方式来自子弹契约；缺契约时退回直线。
 		ProjectileMotionKind motion = bulletContract?.Motion ?? ProjectileMotionKind.Straight;
 
-		// 命中表现（特效槽位 / 顿帧 / 震屏）从「子弹外观包的 HitVisual」解析，查不到才回落武器的外观包；
+		// 命中表现（特效槽位）从「子弹外观包的 HitVisual」解析，查不到才回落武器的外观包；
 		// 开火时快照进 DamageProfile —— 命中阶段不再查表（见 DamageProfile 的说明）。
-		ResolveImpact(in contract, out int effectSlot, out float hitStopMs, out float shakeIntensity);
+		ResolveImpact(in contract, out int effectSlot);
 
 		// T211：单发，每次只生成 1 颗子弹，方向 = 瞄准方向（删除弹数与散布随机）。
 		SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, direction, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, bulletRadius, contract.DamageType,
-			effectSlot, hitStopMs, shakeIntensity, projectileContractSlot, motion);
+			effectSlot, projectileContractSlot, motion);
 
 		LastCastSpawned = true;
 		return SkillCastResult.Ok();
@@ -253,18 +255,18 @@ public sealed class FireProjectileSkill : ISkill
 	}
 
 	/// <summary>
-	/// 从「子弹自身物件的 <c>VisualPack</c>」解析命中表现三件套；没配时回落到武器契约的 <see cref="WeaponContract.ArtPack"/>。
+	/// 从「子弹自身物件的 <c>VisualPack</c>」解析命中特效槽位；没配时回落到武器契约的 <see cref="WeaponContract.ArtPack"/>。
 	/// <para>
 	/// <b>为什么在这里解析、而不是命中时</b>：开火到命中之间有飞行时间，期间换武器/换 Buff 不得
 	/// 改变已经飞出去那一发的表现（与 <see cref="DamageProfile"/> 的伤害快照同一理由）。
 	/// </para>
 	/// <para>
-	/// <b>无外观包 / 查不到行时全部取中性值</b>：<see cref="ContentIndex.NoneSlot"/> + 0 + 0，
-	/// 表示「这发子弹不播命中表现」，而不是数据错误（数据错误由表校验器拦）。
+	/// <b>无外观包 / 查不到行时取中性值</b>：<see cref="ContentIndex.NoneSlot"/>，
+	/// 表示「这发子弹不播命中特效」，而不是数据错误（数据错误由表校验器拦）。
 	/// （不能用 0 表示「无特效」：0 是特效表里合法的第一个槽位，红线 15。）
 	/// </para>
 	/// </summary>
-	private void ResolveImpact(in WeaponContract contract, out int effectSlot, out float hitStopMs, out float shakeIntensity)
+	private void ResolveImpact(in WeaponContract contract, out int effectSlot)
 	{
 		ContentIndex index = _content!.Index;
 		int projectileSlot = index.ProjectileSlotOf(contract.ProjectileRef);
@@ -272,12 +274,12 @@ public sealed class FireProjectileSkill : ISkill
 			? string.Empty
 			: index.GetProjectile(projectileSlot)?.ArtPack ?? string.Empty;
 
-		if (ArtPackContract.TryResolveHitVisual(index, bulletPack, out effectSlot, out hitStopMs, out shakeIntensity))
+		if (ArtPackContract.TryResolveHitVisual(index, bulletPack, out effectSlot))
 		{
 			return;
 		}
 
-		ArtPackContract.TryResolveHitVisual(index, contract.ArtPack, out effectSlot, out hitStopMs, out shakeIntensity);
+		ArtPackContract.TryResolveHitVisual(index, contract.ArtPack, out effectSlot);
 	}
 
 	/// <summary>
@@ -331,8 +333,6 @@ public sealed class FireProjectileSkill : ISkill
 		float bulletRadius,
 		DamageType damageType,
 		int effectSlot,
-		float hitStopMs,
-		float shakeIntensity,
 		int projectileContractSlot,
 		ProjectileMotionKind motionKind)
 	{
@@ -353,8 +353,6 @@ public sealed class FireProjectileSkill : ISkill
 			SourceWeapon = ctx.CasterEntity,
 			Knockback = knockback,
 			EffectSlot = effectSlot,
-			HitStopMs = hitStopMs,
-			ShakeIntensity = shakeIntensity,
 		};
 
 		var motion = new ProjectileMotion

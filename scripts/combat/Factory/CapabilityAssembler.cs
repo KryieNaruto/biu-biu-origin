@@ -92,9 +92,6 @@ public struct SpawnInit
 	/// <summary>数值包槽位（仅 <see cref="Capability.Affiliation"/>）。</summary>
 	public StatLayerSlots Stats;
 
-	/// <summary>法力（仅 <see cref="Capability.Affiliation"/>）：技能消耗的读数来源。</summary>
-	public Mana Mana;
-
 	/// <summary>
 	/// **谁造了它**（写进 <see cref="SpawnTrace.Source"/>）：子弹 = 射手，特效 = 触发者，
 	/// 关卡摆放 = <see cref="Entity.None"/>。
@@ -362,8 +359,6 @@ public sealed class CapabilityAssembler
 		{
 			// Team 由 Presence 写一次即可；Affiliation 额外带来数值包槽位。
 			commands.Set(entity, init.Stats);
-			// Mana 跟 Affiliation 一起声明：技能门控要读它（见 CapabilitySets 的 Affiliation 行）。
-			commands.Set(entity, init.Mana);
 		}
 		if (capabilities.Has(Capability.Mover))
 		{

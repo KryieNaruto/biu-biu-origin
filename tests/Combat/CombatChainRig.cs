@@ -42,7 +42,7 @@ public class CombatChainRig : IDisposable
 	public readonly SystemPipeline Pipeline;
 	public readonly NullCommandSink Commands = new NullCommandSink();
 
-	/// <summary>结算事件记账（命中载荷断言用：EffectSlot / HitStopMs / ShakeIntensity）。</summary>
+	/// <summary>结算事件记账（命中载荷断言用：EffectSlot）。</summary>
 	public readonly RecordingDamageSink DamageEvents = new RecordingDamageSink();
 	public readonly SkillLoadoutRegistry Registry;
 	public readonly IWeaponContractSource Contracts;
@@ -480,7 +480,7 @@ internal sealed class RigWeaponStatsSource : IWeaponStatsSource
 internal sealed class NullEventSink : HostEventSink
 {
 	public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
-		int effectSlot, float hitStopMs, float shakeIntensity)
+		int effectSlot)
 	{
 	}
 
@@ -507,7 +507,7 @@ internal sealed class NullEventSink : HostEventSink
 
 /// <summary>
 /// 记录型事件出口：把每条「伤害已结算」的命中载荷原样存下来，供 T48 断言
-/// <c>EffectSlot / HitStopMs / ShakeIntensity</c> 是否真的从武器契约快照传到了事件层。
+/// <c>EffectSlot</c> 是否真的从武器契约快照传到了事件层。
 /// </summary>
 public sealed class RecordingDamageSink : HostEventSink
 {
@@ -518,9 +518,9 @@ public sealed class RecordingDamageSink : HostEventSink
 	public readonly DamageLog DamageApplied = new DamageLog(Capacity);
 
 	public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
-		int effectSlot, float hitStopMs, float shakeIntensity) =>
+		int effectSlot) =>
 		DamageApplied.Append(new DamageApplied(source, target, amount, isCrit, type, default, 0L,
-			effectSlot, hitStopMs, shakeIntensity));
+			effectSlot));
 
 	public void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type)
 	{

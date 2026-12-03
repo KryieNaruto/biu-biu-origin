@@ -40,9 +40,7 @@ public readonly record struct DamageApplied(
 	DamageType Type,
 	EventOrigin Origin,
 	long Sequence,
-	int EffectSlot,
-	float HitStopMs,
-	float ShakeIntensity) : IEventPayload
+	int EffectSlot) : IEventPayload
 {
 	/// <inheritdoc />
 	public EventKind Kind => EventKind.Notify;

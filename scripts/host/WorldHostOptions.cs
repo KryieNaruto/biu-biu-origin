@@ -44,7 +44,7 @@ public partial class WorldHostOptions : Resource
 	[Export(PropertyHint.Range, "1,16,1")]
 	public int MaxFixedStepsPerFrame { get; set; } = MaxFixedStepsDefault;
 
-	/// <summary>全局逻辑时间缩放（HitStop 的实现位置之一，ECS.md §6.4）。</summary>
+	/// <summary>全局逻辑时间缩放（调试用；T214 删除顿帧后，玩法侧不再有它驱动的时间缩放）。</summary>
 	[Export(PropertyHint.Range, "0,4,0.01")]
 	public float TimeScale { get; set; } = TimeScaleDefault;
 

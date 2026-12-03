@@ -71,6 +71,8 @@ public sealed class AiLocomotionTests
 
 		public float MoveSpeed(Entity entity, float fallback) => Read(entity, StatId.MoveSpeed, fallback);
 
+		public float MoveSpeedMul(Entity entity, float fallback) => Read(entity, StatId.MoveSpeedMul, fallback);
+
 		// T210：加速 / 转向 / 瞄准距离 / AI 参数不再由数值包配置，值冻结自 first_hero_base
 		// （与生产 ActorStatReader 同口径）。
 		public float AccelerationSeconds(Entity entity, float fallback) => 0.12f; // arch-ok: T210 冻结自 first_hero_base
