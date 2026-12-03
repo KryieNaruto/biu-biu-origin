@@ -404,8 +404,6 @@ public readonly record struct WeaponReading(
 	float Damage,
 	float Speed,
 	float Range,
-	float HitRadius,
-	int Pierce,
 	float ShotCooldown,
 	float CooldownSeconds,
 	bool IsMelee);
@@ -429,14 +427,12 @@ public static class CombatChainReadings
 
 		// 近战/远程的唯一判据来自武器契约（WeaponContract.Delivery）。
 		return new WeaponReading(
-			contract!.Damage,
-			contract.Speed,
+			contract!.BaseDamage,
+			contract.ProjectileSpeed,
 			contract.Range,
-			contract.HitRadius,
-			(int)contract.Pierce,
-			contract.FireDelay,
-			contract.FireDelay,
-			contract!.Delivery == WeaponDelivery.Melee);
+			contract.FireInterval,
+			contract.FireInterval,
+			contract.Delivery == WeaponDelivery.Melee);
 	}
 }
 
@@ -472,8 +468,9 @@ internal sealed class RigWeaponStatsSource : IWeaponStatsSource
 		}
 		stats = new WeaponStats
 		{
-			SpreadDegrees = contract.SpreadDegrees,
-			PelletsPerShot = contract.MultiProjectile > 0 ? contract.MultiProjectile : 1,
+			// T211：武器契约不再承载散布 / 多发，运行期是零散布、单发。
+			SpreadDegrees = 0f,
+			PelletsPerShot = 1,
 		};
 		return true;
 	}

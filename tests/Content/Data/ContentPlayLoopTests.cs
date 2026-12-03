@@ -41,7 +41,7 @@ public sealed class ContentPlayLoopTests
 
 		WeaponContract rifle = set.Index.GetWeapon(rifleSlot)!;
 		Assert.AreEqual(WeaponDelivery.Projectile, rifle.Delivery, "rifle_202 的 Delivery 应为 Projectile。");
-		Assert.AreEqual("proj_bullet_102", rifle.Projectile.Id, "rifle_202 的 ProjectileRef 应指向 proj_bullet_102。");
+		Assert.AreEqual("proj_bullet_102", rifle.ProjectileRef.Id, "rifle_202 的 ProjectileRef 应指向 proj_bullet_102。");
 
 		var rig = BuildRig(set);
 		Entity shooter = rig.World.Create(new WeaponState { ContractSlot = rifleSlot });
@@ -87,17 +87,17 @@ public sealed class ContentPlayLoopTests
 		for (int weaponSlot = 0; weaponSlot < set.Index.WeaponCount; weaponSlot++)
 		{
 			WeaponContract weapon = set.Index.GetWeapon(weaponSlot)!;
-			if (weapon.Projectile.IsEmpty)
+			if (weapon.ProjectileRef.IsEmpty)
 			{
 				continue;
 			}
 
-			int projectileSlot = set.Index.ProjectileSlotOf(weapon.Projectile);
+			int projectileSlot = set.Index.ProjectileSlotOf(weapon.ProjectileRef);
 			Assert.IsTrue(projectileSlot >= 0,
 				"武器 '" + weapon.DefId + "' 的 ProjectileRef 必须能在 Projectiles 表里找到。");
 
 			ProjectileContract projectile = set.Index.GetProjectile(projectileSlot)!;
-			Assert.AreEqual(weapon.Projectile.Id, projectile.DefId,
+			Assert.AreEqual(weapon.ProjectileRef.Id, projectile.DefId,
 				"武器与子弹契约必须指向同一颗（引用列的 Id 就是 Projectiles.Id）。");
 			checkedCount++;
 		}

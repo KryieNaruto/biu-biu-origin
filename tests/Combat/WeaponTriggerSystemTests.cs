@@ -56,8 +56,7 @@ public sealed class WeaponTriggerSystemTests
 
 	private static Rig BuildRig(
 		WeaponTrigger trigger,
-		float fireDelay = 0.2f,
-		float chargeTime = 1f,
+		float fireInterval = 0.2f,
 		int ammoMax = WeaponState.AmmoUnlimited)
 	{
 		var index = new ContentIndex { Name = "trigger-test" };
@@ -67,9 +66,8 @@ public sealed class WeaponTriggerSystemTests
 			defId: "weapon_under_test",
 			trigger: trigger,
 			delivery: WeaponDelivery.Projectile,
-			projectile: ContentRef.To("proj_under_test"),
-			fireDelay: fireDelay,
-			chargeTime: chargeTime);
+			projectileRef: ContentRef.To("proj_under_test"),
+			fireInterval: fireInterval);
 
 		// 本系统只查武器表（ContractSlot → WeaponContract），不需要子弹契约。
 		index.RegisterWeapon(weapon);
@@ -103,7 +101,7 @@ public sealed class WeaponTriggerSystemTests
 	[TestMethod]
 	public void Auto_Held_FiresAtFireInterval()
 	{
-		Rig rig = BuildRig(WeaponTrigger.Auto, fireDelay: 0.2f);
+		Rig rig = BuildRig(WeaponTrigger.Auto, fireInterval: 0.2f);
 
 		// 60 帧 ≈ 1 秒；间隔 0.2 秒 → 第 0/12/24/36/48 帧开火，共 5 次。
 		int total = 0;
@@ -121,7 +119,7 @@ public sealed class WeaponTriggerSystemTests
 	[TestMethod]
 	public void Semi_Held_FiresAtFireInterval()
 	{
-		Rig rig = BuildRig(WeaponTrigger.Semi, fireDelay: 0.2f);
+		Rig rig = BuildRig(WeaponTrigger.Semi, fireInterval: 0.2f);
 
 		// 60 帧 ≈ 1 秒；间隔 0.2 秒 → 第 0/12/24/36/48 帧开火，共 5 次。
 		int total = 0;
@@ -134,41 +132,12 @@ public sealed class WeaponTriggerSystemTests
 			"Semi 武器按住 1 秒、间隔 0.2 秒应授权 5 次开火（长按连发），实际 " + total.ToString() + " 次。");
 	}
 
-	// ── Charge：按住蓄满即自动释放，继续按住自动重新蓄力 ──
-
-	[TestMethod]
-	public void Charge_Held_AutoFiresWhenFull_AndRecharges()
-	{
-		Rig rig = BuildRig(WeaponTrigger.Charge, fireDelay: 0.1f, chargeTime: 1f);
-
-		// 3 秒（180 帧）：蓄满 1 秒自动释放，之后继续按住自动重新蓄力 → 至少再释放一次。
-		int shots = 0;
-		for (int i = 0; i < 180; i++)
-		{
-			shots += rig.Step(pressed: i == 0, held: true);
-		}
-
-		Assert.IsTrue(shots >= 2,
-			"Charge 武器按住 3 秒（蓄满 1 秒自动释放 + 自动重新蓄力）应至少授权 2 次开火，实际 " + shots.ToString() + " 次。");
-
-		// 松手仍然可以打出蓄好的那一发（提前松手路径保留）。
-		Rig rig2 = BuildRig(WeaponTrigger.Charge, fireDelay: 0.1f, chargeTime: 1f);
-		int heldShots = 0;
-		for (int i = 0; i < 20; i++)
-		{
-			heldShots += rig2.Step(pressed: i == 0, held: true);
-		}
-		Assert.AreEqual(0, heldShots, "蓄力未满时不应开火，实际 " + heldShots.ToString() + " 次");
-		int onRelease = rig2.Step(pressed: false, held: false);
-		Assert.AreEqual(1, onRelease, "松开蓄力键应当恰好授权 1 次开火，实际 " + onRelease.ToString() + " 次");
-	}
-
 	// ── 冷却真的在门控 ──
 
 	[TestMethod]
 	public void Cooldown_BlocksUntilElapsed()
 	{
-		Rig rig = BuildRig(WeaponTrigger.Auto, fireDelay: 0.5f);
+		Rig rig = BuildRig(WeaponTrigger.Auto, fireInterval: 0.5f);
 
 		int first = rig.Step(pressed: true, held: true);
 		Assert.AreEqual(1, first, "首帧应按住即开火");
@@ -188,7 +157,7 @@ public sealed class WeaponTriggerSystemTests
 	[TestMethod]
 	public void FiniteAmmo_EmptyBlocks()
 	{
-		Rig rig = BuildRig(WeaponTrigger.Auto, fireDelay: 0f, ammoMax: 1);
+		Rig rig = BuildRig(WeaponTrigger.Auto, fireInterval: 0f, ammoMax: 1);
 
 		int total = 0;
 		for (int i = 0; i < 10; i++)

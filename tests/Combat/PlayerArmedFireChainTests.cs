@@ -153,31 +153,21 @@ public sealed class PlayerArmedFireChainTests
 	}
 
 	/// <summary>
-	/// <b>枪口参数必须来自武器数据行</b>（不是装配默认值）。
-	/// <para>
-	/// <c>MuzzleLaunch.ProjectileCount</c> 是"一次几发"，<c>SpreadDegrees</c> 是散布 ——
-	/// 两者都在武器行里（<c>PelletsPerShot</c> / <c>SpreadDegrees</c>）。装配漏抄的表现是
-	/// "霰弹枪只出一颗""狙击枪散得像霰弹"，都不报错。
-	/// </para>
+	/// <b>枪口参数是 T211 收口后的固定形状</b>：武器契约不再承载散布 / 多发，
+	/// 运行期装配出的枪口必须是「单发、零散布」，且朝向偏移非零。
 	/// </summary>
 	[TestMethod]
-	public void MuzzleParameters_ComeFromTheWeaponRow()
+	public void MuzzleParameters_AreSingleShotZeroSpread()
 	{
 		using var rig = new Rig();
 		Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
 
-		string? weaponId = rig.Content.WeaponOfActor(CharacterContentSet.HeroDefaultVariantId);
-		Assert.IsNotNull(weaponId, "默认英雄必须配了武器行");
-		Assert.IsTrue(rig.Contracts.TryResolveByDefId(weaponId!, out WeaponContract? contract),
-			"武器必须能查到 combat 契约");
-		Assert.IsNotNull(contract, "武器必须能查到 combat 契约");
-		int expectedPellets = contract!.MultiProjectile > 0 ? contract.MultiProjectile : 1;
 		Assert.IsTrue(rig.World.TryGet(hero, out MuzzleLaunch muzzle), "持枪角色必须有 MuzzleLaunch");
 
-		Assert.AreEqual(expectedPellets, muzzle.ProjectileCount,
-			"单次发射弹数必须等于武器契约的 MultiProjectile（0 视为单发）");
-		Assert.AreEqual(contract.SpreadDegrees, muzzle.SpreadDegrees, 1e-5f,
-			"散布必须等于武器契约的 SpreadDegrees");
+		Assert.AreEqual(1, muzzle.ProjectileCount,
+			"T211 起武器单发：ProjectileCount 必须为 1（不再有 MultiProjectile 列）");
+		Assert.AreEqual(0f, muzzle.SpreadDegrees, 1e-5f,
+			"T211 起武器零散布：SpreadDegrees 必须为 0（不再有 SpreadDegrees 列）");
 		Assert.IsTrue(muzzle.RotationOffset.LengthSquared() > 0f,
 			"枪口朝向偏移不得是零四元数（default 会把枪口旋转塌成零，表现是子弹朝错方向出生）");
 	}
@@ -239,12 +229,9 @@ public sealed class PlayerArmedFireChainTests
 		DamageProfile profile = rig.World.Get<DamageProfile>(bullet);
 		Hurtbox bulletBox = rig.World.Get<Hurtbox>(bullet);
 
-		Assert.AreEqual(weapon.Speed, motion.BaseSpeed, 1e-4f, "子弹弹速必须来自武器契约的 Speed");
+		Assert.AreEqual(weapon.Speed, motion.BaseSpeed, 1e-4f, "子弹弹速必须来自武器契约的 ProjectileSpeed");
 		Assert.AreEqual(weapon.Range, motion.RangeMeters, 1e-4f, "射程必须来自武器契约的 Range");
-		Assert.AreEqual(weapon.Pierce, motion.PierceLeft, "穿透配额必须来自武器契约的 Pierce");
-		Assert.AreEqual(weapon.Damage, profile.Amount, 1e-4f, "伤害快照必须来自武器契约的 Damage");
-		Assert.AreEqual(weapon.HitRadius, bulletBox.Radius, 1e-4f,
-			"子弹判定半径必须来自武器契约的 HitRadius（不是射手身体半径 —— 那是修复前读错的对象）");
+		Assert.AreEqual(weapon.Damage, profile.Amount, 1e-4f, "伤害快照必须来自武器契约的 BaseDamage");
 		Assert.AreEqual(Entity.None, motion.LastHitTarget,
 			"子弹出生时必须显式标记 LastHitTarget = Entity.None（default(Entity) 的 Index=0 会撞真实 0 号槽）");
 		Assert.IsFalse(motion.PierceSpent, "子弹出生时穿透配额不该是「已用完」");
@@ -289,7 +276,7 @@ public sealed class PlayerArmedFireChainTests
 		Assert.IsTrue(rig.Contracts.TryResolveByDefId(weaponId!, out WeaponContract? contract),
 			"武器必须能查到 combat 契约");
 		Assert.IsNotNull(contract, "武器行必须能查到 combat 契约");
-		int expectedContractSlot = rig.Contracts.Index.ProjectileSlotOf(contract!.Projectile);
+		int expectedContractSlot = rig.Contracts.Index.ProjectileSlotOf(contract!.ProjectileRef);
 		Assert.IsGreaterThanOrEqualTo(0, expectedContractSlot, "武器契约必须指向一颗真实存在的子弹");
 
 		// T197 删除了 Objects 层：子弹实体不再有「物件槽位」，ObjectSlot 恒为 NoSlot 哨兵。

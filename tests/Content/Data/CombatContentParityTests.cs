@@ -200,6 +200,49 @@ public sealed class CombatContentParityTests
 
 	private static string DisplayRow(string key) => string.Concat("[", key.Replace('\u001F', '|'), "]");
 
+	/// <summary>
+	/// <b>T211 表头契约</b>：每张业务表的列清单必须与「化繁为简」后的清单逐项一致（顺序也算）。
+	/// <para>不依赖生成物，直接钉住 Excel 真源，防止清单外的旧列被加回来。</para>
+	/// </summary>
+	[TestMethod]
+	[DataRow("Weapons")]
+	[DataRow("Projectiles")]
+	[DataRow("Effects")]
+	[DataRow("ArtPacks")]
+	public void CombatSheetHeaders_MatchT211ColumnList(string sheet)
+	{
+		string[] expected;
+		switch (sheet)
+		{
+			case "Weapons":
+				expected = new[]
+				{
+					"Id", "Trigger", "Delivery", "DamageType", "Rarity", "BaseDamage", "FireInterval",
+					"ProjectileSpeed", "Range", "ProjectileRef", "ArtPack", "Affixes", "Note",
+				};
+				break;
+			case "Projectiles":
+				expected = new[] { "Id", "Motion", "Radius", "ArtPack", "Note" };
+				break;
+			case "Effects":
+				expected = new[] { "Id", "ArtPack", "Lifetime", "Note" };
+				break;
+			case "ArtPacks":
+				expected = new[]
+				{
+					"Id", "ModelPath", "Scale", "AnimClips", "HitVisual", "DeathVisual", "Note",
+				};
+				break;
+			default:
+				Assert.Fail("未登记的 Sheet：" + sheet);
+				return;
+		}
+
+		using XlsxGrid xlsx = XlsxGrid.Open(CombatXlsxPath());
+		CollectionAssert.AreEqual(expected, xlsx.Columns(sheet),
+			"Sheet '" + sheet + "' 的列清单与 T211 新 schema 不一致（顺序也算）。");
+	}
+
 	// ─────────────────────────────────────────────────────────────
 	// ② 绑定结果比对：两边各绑一次，核对结构性结果
 	// ─────────────────────────────────────────────────────────────
@@ -237,13 +280,13 @@ public sealed class CombatContentParityTests
 
 			Assert.AreEqual(expected.Trigger, generated.Trigger, "武器 '" + generated.DefId + "' 的 Trigger 必须一致");
 			Assert.AreEqual(expected.Delivery, generated.Delivery, "武器 '" + generated.DefId + "' 的 Delivery 必须一致");
-			Assert.AreEqual(expected.Projectile.Id, generated.Projectile.Id,
+			Assert.AreEqual(expected.ProjectileRef.Id, generated.ProjectileRef.Id,
 				"武器 '" + generated.DefId + "' 的 ProjectileRef 必须一致");
 			Assert.AreEqual(expected.ArtPack, generated.ArtPack, "武器 '" + generated.DefId + "' 的 ArtPack 必须一致");
-			Assert.AreEqual(expected.FireDelay, generated.FireDelay, 1e-6f,
-				"武器 '" + generated.DefId + "' 的 FireDelay 必须一致");
-			Assert.AreEqual(expected.Damage, generated.Damage, 1e-6f,
-				"武器 '" + generated.DefId + "' 的 Damage 必须一致");
+			Assert.AreEqual(expected.FireInterval, generated.FireInterval, 1e-6f,
+				"武器 '" + generated.DefId + "' 的 FireInterval 必须一致");
+			Assert.AreEqual(expected.BaseDamage, generated.BaseDamage, 1e-6f,
+				"武器 '" + generated.DefId + "' 的 BaseDamage 必须一致");
 		}
 
 		for (int i = 0; i < fromGenerated.Index.ProjectileCount; i++)
@@ -255,8 +298,8 @@ public sealed class CombatContentParityTests
 
 			Assert.AreEqual(expected.Motion, generated.Motion, "子弹 '" + generated.DefId + "' 的 Motion 必须一致");
 			Assert.AreEqual(expected.ArtPack, generated.ArtPack, "子弹 '" + generated.DefId + "' 的 ArtPack 必须一致");
-			Assert.AreEqual(expected.Lifetime, generated.Lifetime, 1e-6f,
-				"子弹 '" + generated.DefId + "' 的 Lifetime 必须一致");
+			Assert.AreEqual(expected.Radius, generated.Radius, 1e-6f,
+				"子弹 '" + generated.DefId + "' 的 Radius 必须一致");
 		}
 
 		for (int i = 0; i < fromGenerated.Index.EffectCount; i++)
@@ -268,10 +311,6 @@ public sealed class CombatContentParityTests
 
 			Assert.AreEqual(expected.LifetimeSeconds, generated.LifetimeSeconds, 1e-6f,
 				"特效 '" + generated.DefId + "' 的 Lifetime 必须一致");
-			Assert.AreEqual(expected.HitStopMs, generated.HitStopMs, 1e-6f,
-				"特效 '" + generated.DefId + "' 的 HitStopMs 必须一致");
-			Assert.AreEqual(expected.ShakeIntensity, generated.ShakeIntensity, 1e-6f,
-				"特效 '" + generated.DefId + "' 的 ShakeIntensity 必须一致");
 			Assert.AreEqual(expected.ArtPack, generated.ArtPack, "特效 '" + generated.DefId + "' 的 ArtPack 必须一致");
 		}
 	}

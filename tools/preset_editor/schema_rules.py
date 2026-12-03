@@ -34,6 +34,8 @@ FOREIGN_KEYS = {
     ("characters", "SkillLoads", "WeaponId"): [("combat", "Weapons", "Id")],
     # ── combat（T197：Objects 表已删除）───────────────────────────
     ("combat", "Weapons", "ProjectileRef"): [("combat", "Projectiles", "Id")],
+    # T211：Weapons 直接挂词条列表（逗号分隔 AffixId，只允许 ModifyStat）。
+    ("combat", "Weapons", "Affixes"): [("progression", "Affixes", "AffixId")],
     ("combat", "ArtPacks", "HitVisual"): [("combat", "Effects", "Id")],
     ("combat", "ArtPacks", "DeathVisual"): [("combat", "Effects", "Id")],
     ("combat", "Weapons", "ArtPack"): [("combat", "ArtPacks", "Id")],
@@ -52,12 +54,12 @@ FOREIGN_KEYS = {
 LIST_REFS = {
     ("characters", "Actors", "Affixes"),
     ("progression", "Options", "Affixes"),
+    # T211：武器自带的词条列表。
+    ("combat", "Weapons", "Affixes"),
 }
 
-#: ``#RRGGBB`` 取色器列。
-COLOR_COLUMNS = {
-    ("combat", "ArtPacks", "TintHex"),
-}
+#: ``#RRGGBB`` 取色器列。T211 删除 ArtPacks.TintHex 后暂无取色列。
+COLOR_COLUMNS = set()
 
 _NUMBER_TYPES = ("int", "int32", "int64", "float", "double", "number", "decimal")
 

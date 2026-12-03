@@ -448,7 +448,7 @@ public sealed class CharacterSession : IDisposable
 					}
 
 					float range = contract.Range;
-					float spread = contract.SpreadDegrees;
+					float spread = 0f; // arch-ok: 占位面片表现参数（SpreadDegrees 已从契约删除，取中性值）
 					// 可见宽度下限 0.3m：散布为 0 的近战也不至于退化成一条看不见的线。
 					float width = MathF.Max(0.3f, 2f * range * MathF.Tan(spread * MathF.PI / 360f)); // arch-ok: 占位面片表现参数（最小可见宽度）
 
@@ -2371,8 +2371,8 @@ private void OnProjectileDespawn(
 
 			stats = new WeaponStats
 			{
-				SpreadDegrees = contract.SpreadDegrees,
-				PelletsPerShot = contract.MultiProjectile > 0 ? contract.MultiProjectile : 1,
+				SpreadDegrees = 0f,
+				PelletsPerShot = 1,
 			};
 			return true;
 		}

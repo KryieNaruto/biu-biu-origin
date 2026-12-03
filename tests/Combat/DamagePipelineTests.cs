@@ -230,10 +230,9 @@ public sealed class DamagePipelineTests
 			id: 1,
 			defId: "energy_test",
 			damageType: DamageType.Energy,
-			damage: 42f,
-			speed: 10f,
-			range: 20f,
-			hitRadius: 0.1f);
+			baseDamage: 42f,
+			projectileSpeed: 10f,
+			range: 20f);
 
 		var source = new SingleContractSource(index, contract);
 		var skill = new FireProjectileSkill(

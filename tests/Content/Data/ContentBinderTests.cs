@@ -87,8 +87,8 @@ public sealed class ContentBinderTests
 	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
-	/// T147 数据扁平化后真表无规则值表达式：<c>rifle_202</c> 的 FireInterval / BaseDamage / SpreadDeg
-	/// 都是字面量，应直接绑成 float 并保留原值；外观随行携带。
+	/// T147 数据扁平化后真表无规则值表达式：<c>rifle_202</c> 的 FireInterval / BaseDamage
+	/// 都是字面量，应直接绑成 float 并保留原值；T211 起另有 Rarity 枚举列与 Affixes 列表列。
 	/// </summary>
 	[TestMethod]
 	public void WeaponContract_BindsFlattenedNumbersAsFloats()
@@ -101,12 +101,12 @@ public sealed class ContentBinderTests
 		WeaponContract rifle = set.Index.GetWeapon(slot)!;
 
 		Assert.AreEqual("rifle_202", rifle.DefId, "武器 DefId 应与表里 Id 一致。");
-		Assert.AreEqual(12f, rifle.Damage, "BaseDamage 字面量 12 应保留原值。");
-		Assert.AreEqual(0.14f, rifle.FireDelay, "FireInterval 字面量 0.14 应保留原值。");
-		Assert.AreEqual(2f, rifle.SpreadDegrees, "SpreadDeg 字面量 2 应保留原值。");
+		Assert.AreEqual(12f, rifle.BaseDamage, "BaseDamage 字面量 12 应保留原值。");
+		Assert.AreEqual(0.14f, rifle.FireInterval, "FireInterval 字面量 0.14 应保留原值。");
+		Assert.AreEqual(Rarity.None, rifle.Rarity, "Rarity 列应绑成枚举（真表 rifle_202 为 None）。");
 
 		// ProjectileRef 现在指向 Projectiles.Id（T197：不再经过 Objects 这层）。
-		Assert.AreEqual("proj_bullet_102", rifle.Projectile.Id,
+		Assert.AreEqual("proj_bullet_102", rifle.ProjectileRef.Id,
 			"rifle_202 的 ProjectileRef 应解析到 Projectiles.Id = proj_bullet_102。");
 
 		// ArtPack 逐字来自本行（可选列；缺列 = 空串）。
@@ -135,9 +135,52 @@ public sealed class ContentBinderTests
 
 		Assert.AreEqual("proj_bullet_102", bullet.DefId, "子弹 DefId 应等于 Projectiles.Id。");
 		Assert.AreEqual(ProjectileMotionKind.Straight, bullet.Motion, "Motion 列应绑成枚举。");
+		Assert.AreEqual(0.05f, bullet.Radius, "Radius 列应绑成 float（真表 proj_bullet_102 为 0.05）。");
 
 		ContentRow row = FindRow(projectiles, "proj_bullet_102");
 		Assert.AreEqual(OptionalCell(row, "ArtPack"), bullet.ArtPack, "ArtPack 列应原样读进契约。");
+	}
+
+	// ─────────────────────────────────────────────────────────────
+	// 4b. T211：Weapons.Affixes 列表 / 非法 Rarity
+	// ─────────────────────────────────────────────────────────────
+
+	/// <summary>
+	/// T211：<c>Weapons.Affixes</c> 是逗号分隔的 AffixId 列表，绑定后应逐项解析出来。
+	/// </summary>
+	[TestMethod]
+	public void WeaponContract_ParsesAffixesList()
+	{
+		XlsxReader reader = XlsxReader.Open(CombatPath);
+		ContentTable projectiles = ReadTable(reader, "Projectiles");
+		ContentTable weapons = Mutate(
+			ReadTable(reader, "Weapons"), "rifle_202", "Affixes", "affix_test_a,affix_test_b");
+		ContentTable affixes = BuildAffixTable("affix_test_a", "affix_test_b");
+
+		ContentSet set = ContentBinder.BuildFrom(weapons, projectiles, affixes: affixes);
+		WeaponContract rifle = set.Index.GetWeapon(set.Index.WeaponSlotOf("rifle_202"))!;
+
+		CollectionAssert.AreEqual(
+			new[] { "affix_test_a", "affix_test_b" },
+			new List<string>(rifle.AffixIds),
+			"Affixes 列应按逗号拆成列表，顺序与表里一致。");
+	}
+
+	/// <summary>T211：Rarity 是枚举列，非法成员必须在装配期抛中文异常（不能静默落到 default）。</summary>
+	[TestMethod]
+	public void WeaponContract_InvalidRarity_Throws()
+	{
+		XlsxReader reader = XlsxReader.Open(CombatPath);
+		ContentTable projectiles = ReadTable(reader, "Projectiles");
+		ContentTable broken = Mutate(ReadTable(reader, "Weapons"), "rifle_202", "Rarity", "NotARarity");
+
+		ContentException ex = Assert.ThrowsExactly<ContentException>(
+			() => ContentBinder.BuildFrom(broken, projectiles));
+
+		Assert.IsTrue(ex.Message.Contains("Rarity", StringComparison.Ordinal),
+			"报错应点名 Rarity，实际：" + ex.Message);
+		Assert.IsTrue(ex.Message.Contains("NotARarity", StringComparison.Ordinal),
+			"报错应回显原文，实际：" + ex.Message);
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -162,8 +205,8 @@ public sealed class ContentBinderTests
 		ContentSet before = ContentBinder.BuildFrom(ReadTable(reader, "Weapons"), projectiles);
 		ContentSet after = ContentBinder.BuildFrom(edited, projectiles);
 
-		float damageBefore = before.Index.GetWeapon(before.Index.WeaponSlotOf("rifle_202"))!.Damage;
-		float damageAfter = after.Index.GetWeapon(after.Index.WeaponSlotOf("rifle_202"))!.Damage;
+		float damageBefore = before.Index.GetWeapon(before.Index.WeaponSlotOf("rifle_202"))!.BaseDamage;
+		float damageAfter = after.Index.GetWeapon(after.Index.WeaponSlotOf("rifle_202"))!.BaseDamage;
 
 		Assert.AreEqual(12f, damageBefore, "改表前 rifle_202 的 BaseDamage 应为 12。");
 		Assert.AreEqual(42f, damageAfter, "改表后 rifle_202 的 BaseDamage 应为 42（绑定器必须读表而不是读常量）。");
@@ -283,6 +326,32 @@ public sealed class ContentBinderTests
 	/// <summary>可选列：缺列与空值都返回空串（与 ContentBinder.OptionalCell 同口径）。</summary>
 	private static string OptionalCell(ContentRow row, string column) =>
 		row.Has(column) ? row.Get(column).Trim() : string.Empty;
+
+	/// <summary>造一张最小 Affixes 表（ModifyStat/Passive），供 Weapons.Affixes 引用解析。</summary>
+	private static ContentTable BuildAffixTable(params string[] affixIds)
+	{
+		string[] columns =
+		{
+			"AffixId", "ActionKind", "Trigger", "StatId", "Value", "Target",
+			"ConditionTags", "CooldownSeconds", "MaxTriggers", "Priority", "Note",
+		};
+		var rows = new List<ContentRow>(affixIds.Length);
+		for (int i = 0; i < affixIds.Length; i++)
+		{
+			var cells = new Dictionary<string, string>(StringComparer.Ordinal);
+			for (int c = 0; c < columns.Length; c++)
+			{
+				cells[columns[c]] = string.Empty;
+			}
+			cells["AffixId"] = affixIds[i];
+			cells["ActionKind"] = "ModifyStat";
+			cells["Trigger"] = "Passive";
+			cells["StatId"] = "Hp";
+			cells["Value"] = "1";
+			rows.Add(new ContentRow("Affixes", i + 6, cells));
+		}
+		return new ContentTable("Affixes", columns, rows);
+	}
 
 	/// <summary>
 	/// 把 xlsx 的一张 Sheet 转成 <see cref="ContentTable"/>：第 1 行是字段名，第 6 行起是数据。

@@ -102,17 +102,20 @@ public sealed class ContentSpawner
 			return false;
 		}
 
-		float speed = weapon.Speed;
+		float speed = weapon.ProjectileSpeed;
 		if (speed <= 0f)
 		{
 			return false;
 		}
-		float lifetime = contract.Lifetime;
+		// 子弹寿命的唯一来源是「射程 / 弹速」：Projectiles 表已不再有 Lifetime 列（T211）。
+		// 射程或弹速没配 = 算不出寿命，明确失败，不生成一颗永远飞行的子弹。
+		float lifetime = weapon.Range > 0f ? weapon.Range / speed : 0f;
 		if (lifetime <= 0f)
 		{
 			return false;
 		}
-		float radius = weapon.HitRadius;
+		// 判定半径来自子弹自身契约（T211：Projectiles.Radius 是唯一来源），不再读武器的 HitRadius。
+		float radius = contract.Radius;
 
 		// 派生子弹与首发共用同一套数值入口：武器基础值 × 链上衰减 × 角色伤害倍率 × 暴击。
 		// StatScale 是装配期烘进实体的倍率，IActorStatReader 是数值包接缝（两者都为 null 时退化为原行为）。
@@ -128,7 +131,7 @@ public sealed class ContentSpawner
 		float critChance = _stats is not null ? _stats.Read(source, Game.Core.StatId.CritChance, 0f) : 0f;
 		float critMultiplier = _stats is not null ? _stats.Read(source, Game.Core.StatId.CritMultiplier, 1f) : 1f;
 		bool critical = _random is not null && critChance > 0f && _random.NextFloat() < critChance;
-		float damage = weapon.Damage * damageScale * statDamageMul;
+		float damage = weapon.BaseDamage * damageScale * statDamageMul;
 
 		SpawnInit init = SpawnInit.At(position, team);
 		init.Transform.Rotation = LookRotation(in direction);
@@ -146,16 +149,17 @@ public sealed class ContentSpawner
 			Age = 0f,
 			// 出生点即上一帧位置，避免首帧从世界原点拉出一条幽灵扫掠线段。
 			PreviousPosition = position,
-			PierceLeft = System.Math.Max(0, (int)weapon.Pierce),
+			PierceLeft = 0, // arch-ok: Weapons.Pierce 已删（T211），无穿透
 			ChainDepth = chainDepth,
 			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
 			//   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
 			LastHitTarget = Entity.None,
 		};
 
-		// 命中表现（特效槽位 / 顿帧 / 震屏）随伤害一起快照：先取子弹自身外观包的 HitVisual，
-		// 没配再回落武器契约的 ArtPack；都查不到时取中性值（NoneSlot + 0 + 0）。
-		ResolveImpact(contract.ArtPack, sourceWeapon, out int effectSlot, out float hitStopMs, out float shakeIntensity);
+		// 命中表现（特效槽位）随伤害一起快照：先取子弹自身外观包的 HitVisual，
+		// 没配再回落武器契约的 ArtPack；都查不到时取中性值（NoneSlot）。
+		// 顿帧 / 震屏列已从 Effects 表删除（T211），DamageProfile 里按中性值 0 传递。
+		ResolveImpact(contract.ArtPack, sourceWeapon, out int effectSlot);
 
 		// 伤害快照：开火那一刻定死，之后随产物飞（命中结算只读它）。
 		init.Damage = new DamageProfile
@@ -167,10 +171,12 @@ public sealed class ContentSpawner
 			Type = damageType,
 			SourceWeaponSlot = DamageProfile.NoSourceWeapon,
 			SourceWeapon = sourceWeapon,
-			Knockback = weapon.Knockback,
+			// Weapons.Knockback 列已从 combat 表删除（T211）：运行期按中性值 0（不击退）。
+			Knockback = 0f, // arch-ok: 表列已删，中性值 0
 			EffectSlot = effectSlot,
-			HitStopMs = hitStopMs,
-			ShakeIntensity = shakeIntensity,
+			// Effects.HitStopMs / ShakeIntensity 列已删除（T211）：保留字段，按中性值 0 传递。
+			HitStopMs = 0f, // arch-ok: 表列已删，中性值 0
+			ShakeIntensity = 0f, // arch-ok: 表列已删，中性值 0
 		};
 
 		init.Velocity = new Velocity { Linear = direction * speed, Angular = NVector3.Zero };
@@ -204,7 +210,7 @@ public sealed class ContentSpawner
 	}
 
 	/// <summary>
-	/// 从链上武器实体解析命中表现三件套。
+	/// 从链上武器实体解析命中特效槽位。
 	/// <para>
 	/// <b>命中特效的唯一来源是外观包</b>（T198）：先看子弹自身物件的 <c>VisualPack</c>，
 	/// 没有配再回落到武器契约的 <see cref="WeaponContract.ArtPack"/>。不再读武器上的旧命中特效列。
@@ -215,13 +221,13 @@ public sealed class ContentSpawner
 	/// 是唯一还能找到那份契约的地方（仅作外观包回退用）。
 	/// </para>
 	/// <para>
-	/// 无外观包 / 特效行查不到 —— 一律取中性值（<see cref="ContentIndex.NoneSlot"/> + 0 + 0），
+	/// 无外观包 / 特效行查不到 —— 一律取中性值（<see cref="ContentIndex.NoneSlot"/>），
 	/// 表示「不播命中表现」，不是错误。
 	/// </para>
 	/// </summary>
-	private void ResolveImpact(string bulletPack, Entity sourceWeapon, out int effectSlot, out float hitStopMs, out float shakeIntensity)
+	private void ResolveImpact(string bulletPack, Entity sourceWeapon, out int effectSlot)
 	{
-		if (ArtPackContract.TryResolveHitVisual(_index, bulletPack, out effectSlot, out hitStopMs, out shakeIntensity))
+		if (ArtPackContract.TryResolveHitVisual(_index, bulletPack, out effectSlot, out _, out _))
 		{
 			return;
 		}
@@ -237,7 +243,7 @@ public sealed class ContentSpawner
 			return;
 		}
 
-		ArtPackContract.TryResolveHitVisual(_index, weapon.ArtPack, out effectSlot, out hitStopMs, out shakeIntensity);
+		ArtPackContract.TryResolveHitVisual(_index, weapon.ArtPack, out effectSlot, out _, out _);
 	}
 
 	/// <summary>

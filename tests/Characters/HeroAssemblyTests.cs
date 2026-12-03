@@ -115,8 +115,8 @@ namespace BiuBiuOrigin.Tests.Characters
 					&& weaponContract is not null,
 					$"变体 '{view.Id}' 的武器 '{view.WeaponDefId}' 必须能在 combat 表里查到");
 				Assert.IsTrue(weaponContract!.Range > 0f, $"变体 '{view.Id}' 的射程必须为正");
-				Assert.IsTrue(weaponContract.Speed > 0f, $"变体 '{view.Id}' 的弹速必须为正");
-				Assert.IsTrue(weaponContract.FireDelay > 0f, $"变体 '{view.Id}' 的射击间隔必须为正（否则会出现除零/无限射速）");
+				Assert.IsTrue(weaponContract.ProjectileSpeed > 0f, $"变体 '{view.Id}' 的弹速必须为正");
+				Assert.IsTrue(weaponContract.FireInterval > 0f, $"变体 '{view.Id}' 的射击间隔必须为正（否则会出现除零/无限射速）");
 				Assert.IsTrue(view.Visual.VisualKey != 0, $"变体 '{view.Id}' 的外观包必须有非零 VisualKey（0 是「无外观」哨兵）");
 				Assert.IsNotNull(view.Camera, $"变体 '{view.Id}' 必须解析出镜头包（空列时用默认镜头）");
 

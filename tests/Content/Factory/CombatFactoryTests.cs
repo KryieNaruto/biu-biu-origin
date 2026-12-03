@@ -42,7 +42,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				id: 0,
 				defId: "bullet_pistol",
 				motion: ProjectileMotionKind.Straight,
-				lifetime: 1f);
+				radius: 0.05f);
 			index.RegisterProjectile(pistolBullet);
 
 			var pistolWeapon = new WeaponContract(
@@ -50,8 +50,8 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				defId: "weapon_pistol",
 				trigger: WeaponTrigger.Auto,
 				delivery: WeaponDelivery.Projectile,
-				projectile: ContentRef.To("bullet_pistol"),
-				fireDelay: 0.2f);
+				projectileRef: ContentRef.To("bullet_pistol"),
+				fireInterval: 0.2f);
 			index.RegisterWeapon(pistolWeapon);
 
 			return index;

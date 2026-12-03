@@ -8,21 +8,22 @@ using Game.Core.Content;
 using Game.Core.Ecs;
 using Game.Core.Randomness;
 using Game.Core.Skills;
+using Game.Skill;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace BiuBiuOrigin.Tests.Combat;
 
 /// <summary>
-/// <b>近战扇形判定测试</b>：把 <see cref="MeleeArcSystem"/> 挂进真实 <see cref="World"/> + <see cref="SystemPipeline"/>，
+/// <b>近战圆形判定测试</b>（T211：扇形已改为「以攻击者为圆心、Range 为半径的圆」）：
+/// 把 <see cref="MeleeArcSystem"/> 挂进真实 <see cref="World"/> + <see cref="SystemPipeline"/>，
 /// 从「武器契约 + <see cref="WeaponState"/> 阶段窗口」一路量到
 /// <see cref="HitBuffer"/> 里真的出现了命中记录。
 /// <para>
-/// <b>为什么必须走完整管线而不是直接调私方法</b>：本任务修的就是「近战挥出去没有伤害」这条接线。
-/// 规则算对了、系统没接上，测试照样全绿 —— 而这正是历史上反复出事的形状。
+/// <b>为什么必须走完整管线而不是直接调私方法</b>：规则算对了、系统没接上，测试照样全绿 ——
+/// 而这正是历史上反复出事的形状。
 /// </para>
 /// <para>
-/// 用例里的数字（伤害 24 / 射程 2.4 / 扇形 10° / 判定半径 1.2 / 目标距离 1.5）是<b>测试输入</b>，
-/// 不是玩法常量：它们只存在于本文件的台架构造里，运行期数值仍全部来自武器契约。
+/// 用例里的数字（伤害 24 / 射程 2.4 / 目标距离 1.5）是<b>测试输入</b>，不是玩法常量。
 /// </para>
 /// </summary>
 [TestClass]
@@ -40,9 +41,28 @@ public sealed class MeleeArcTests
 		public Entity Front;
 		public Entity Back;
 
+		/// <summary>可选：挂上的武器触发系统（仅 fireInterval &gt;= 0 时非空）。</summary>
+		public WeaponTriggerSystem? Trigger;
+
 		/// <summary>推进一步固定步（与宿主 FixedUpdate 同口径）。</summary>
 		public void Step()
 		{
+			Pipeline.ExecuteGroup(UpdateGroup.FixedUpdate, Dt);
+			World.Commands.Flush();
+		}
+
+		/// <summary>推进一步完整模拟（Update → FixedUpdate），供带 <see cref="WeaponTriggerSystem"/> 的台架用。</summary>
+		public void StepAll(bool pressed, bool held)
+		{
+			ref ActorIntent intent = ref World.Get<ActorIntent>(Attacker);
+			uint bit = 1u << ((int)SkillSlot.PrimaryAttack - 1);
+			intent.PressedMask = pressed ? bit : 0u;
+			intent.HeldMask = held ? bit : 0u;
+			intent.AimX = 0f;
+			intent.AimY = 0f;
+			intent.AimZ = 1f;
+
+			Pipeline.ExecuteGroup(UpdateGroup.Update, Dt);
 			Pipeline.ExecuteGroup(UpdateGroup.FixedUpdate, Dt);
 			World.Commands.Flush();
 		}
@@ -61,23 +81,30 @@ public sealed class MeleeArcTests
 		public bool HasStats(Entity entity) => true;
 	}
 
-	/// <summary>构造台架；阶段 / 死亡状态可配，用于覆盖各条跳过分支。</summary>
+	/// <summary>
+	/// 构造台架；阶段 / 死亡状态可配，用于覆盖各条跳过分支。
+	/// <para>
+	/// <paramref name="fireInterval"/> &gt;= 0 时额外挂 <see cref="WeaponTriggerSystem"/>，
+	/// 由真实的开火节奏驱动 <see cref="AttackPhase.Active"/>（T211 后节奏只剩 FireInterval）。
+	/// </para>
+	/// </summary>
 	private static Rig BuildRig(
 		AttackPhase phase = AttackPhase.Active,
 		bool attackerDead = false,
-		bool frontDead = false)
+		bool frontDead = false,
+		float fireInterval = -1f)
 	{
 		var index = new ContentIndex { Name = "melee-arc-test" };
 
 		var weapon = new WeaponContract(
 			id: 101,
 			defId: "weapon_melee_under_test",
+			trigger: WeaponTrigger.Auto,
 			delivery: WeaponDelivery.Melee,
 			damageType: DamageType.Kinetic,
-			damage: 24f,
-			range: 2.4f,
-			spreadDegrees: 10f,
-			hitRadius: 1.2f);
+			fireInterval: fireInterval > 0f ? fireInterval : 0f,
+			baseDamage: 24f,
+			range: 2.4f);
 
 		index.RegisterWeapon(weapon);
 		int weaponSlot = index.WeaponSlotOf("weapon_melee_under_test");
@@ -92,6 +119,8 @@ public sealed class MeleeArcTests
 				Phase = phase,
 				ActiveDirection = new Vector3(0f, 0f, 1f),
 				MeleeHitDone = false,
+				AmmoMax = WeaponState.AmmoUnlimited,
+				AmmoCurrent = WeaponState.AmmoUnlimited,
 			},
 			new Transform3
 			{
@@ -110,12 +139,27 @@ public sealed class MeleeArcTests
 		Entity front = CreateTarget(world, new Vector3(0f, 0f, 1.5f), frontDead);
 		Entity back = CreateTarget(world, new Vector3(0f, 0f, -1.5f), dead: false);
 
+		if (fireInterval >= 0f)
+		{
+			world.Set(attacker, new ActorIntent());
+		}
+
 		world.Commands.Flush();
 
 		var hits = new HitBuffer();
 		var system = new MeleeArcSystem(index, hits, new StubStatReader(), new DeterministicRandom(1));
 		var pipeline = new SystemPipeline(world);
-		pipeline.Add(system, 0);
+		WeaponTriggerSystem? trigger = null;
+		if (fireInterval >= 0f)
+		{
+			trigger = new WeaponTriggerSystem(index);
+			pipeline.Add(trigger, 0);
+			pipeline.Add(system, 1);
+		}
+		else
+		{
+			pipeline.Add(system, 0);
+		}
 		pipeline.Build();
 
 		return new Rig
@@ -126,6 +170,7 @@ public sealed class MeleeArcTests
 			Attacker = attacker,
 			Front = front,
 			Back = back,
+			Trigger = trigger,
 		};
 	}
 
@@ -154,23 +199,43 @@ public sealed class MeleeArcTests
 		return target;
 	}
 
+	/// <summary>命中记录里是否有指定目标。</summary>
+	private static bool ContainsTarget(Rig rig, Entity target)
+	{
+		ReadOnlySpan<HitRecord> records = rig.Hits.Records;
+		for (int i = 0; i < records.Length; i++)
+		{
+			if (records[i].Target.Index == target.Index
+				&& records[i].Target.Generation == target.Generation)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	[TestMethod]
-	public void FrontTarget_IsHit_BackTarget_IsNot()
+	public void TargetsWithinRadius_AreHit_InAllDirections()
 	{
 		Rig rig = BuildRig();
 
 		rig.Step();
 
-		Assert.AreEqual(1, rig.Hits.Count, "一次挥击只应产生一条命中记录（前方命中、背后不中）");
-		HitRecord record = rig.Hits.Records[0];
-		Assert.AreEqual(rig.Front.Index, record.Target.Index, "命中的必须是正前方目标");
-		Assert.AreEqual(rig.Front.Generation, record.Target.Generation, "命中的必须是正前方目标（世代号）");
-		Assert.AreEqual(24f, record.Damage, 1e-4f, "伤害应来自武器契约，而不是代码里的常量");
-		Assert.IsFalse(record.Critical, "暴击率为 0 时不应暴击");
+		// 圆形判定：前方与后方目标同处于 Range（2.4 + 目标半径 0.4）内，两者都应命中。
+		Assert.AreEqual(2, rig.Hits.Count, "圆形判定下，半径内的前方与后方目标都应各产生一条命中记录");
+		Assert.IsTrue(ContainsTarget(rig, rig.Front), "正前方目标必须被命中");
+		Assert.IsTrue(ContainsTarget(rig, rig.Back), "圆形判定不再看方向，正后方目标同样必须被命中");
+
+		ReadOnlySpan<HitRecord> records = rig.Hits.Records;
+		for (int i = 0; i < records.Length; i++)
+		{
+			Assert.AreEqual(24f, records[i].Damage, 1e-4f, "伤害应来自武器契约，而不是代码里的常量");
+			Assert.IsFalse(records[i].Critical, "暴击率为 0 时不应暴击");
+		}
 	}
 
 	[TestMethod]
-	public void OneSwing_HitsOnce()
+	public void OneSwing_HitsEachTargetOnce()
 	{
 		Rig rig = BuildRig();
 
@@ -179,7 +244,7 @@ public sealed class MeleeArcTests
 			rig.Step();
 		}
 
-		Assert.AreEqual(1, rig.Hits.Count, "同一次挥击跨多个固定步只能结算一次");
+		Assert.AreEqual(2, rig.Hits.Count, "同一次挥击跨多个固定步，每个目标只能结算一次");
 	}
 
 	[TestMethod]
@@ -189,31 +254,46 @@ public sealed class MeleeArcTests
 
 		rig.Step();
 
-		Assert.AreEqual(0, rig.Hits.Count, "前摇阶段不应产生任何命中");
+		Assert.AreEqual(0, rig.Hits.Count, "非 Active 阶段不应产生任何命中");
 	}
 
 	[TestMethod]
-	public void EnteringActiveWindow_AlwaysSwingsOnce_EvenWithoutAnyCastEvent()
+	public void EnteringActive_SettlesOnce_NextSwingComesFromFireInterval()
 	{
-		// 复现「施放事件与判定窗口不同时发生」的真实时序：前摇未走完（Recovery）时窗口未开，
-		// 不依赖任何施放标志；进入 Active 的瞬间必须恰好结算一次。
-		Rig rig = BuildRig(phase: AttackPhase.Recovery);
+		// T211：节奏只剩 FireInterval。开火帧把 Phase 置 Active（单帧触发），
+		// MeleeArc 当帧结算一次；下一次攻击由 FireInterval 冷却门控。
+		const float fireInterval = 0.2f; // 12 帧
+		Rig rig = BuildRig(phase: AttackPhase.Idle, fireInterval: fireInterval);
+		Assert.IsNotNull(rig.Trigger, "本用例需要 WeaponTriggerSystem 驱动开火节奏");
 
-		rig.Step();
-		Assert.AreEqual(0, rig.Hits.Count, "判定窗口未打开（Recovery）不应命中");
+		rig.StepAll(pressed: true, held: true);
+		Assert.AreEqual(2, rig.Hits.Count, "进入 Active 的同一帧应结算一次（前后两个目标各一条）");
+		Assert.IsTrue(rig.World.Get<WeaponState>(rig.Attacker).MeleeHitDone,
+			"结算后 MeleeHitDone 必须置 true，防止同一窗口重复命中");
 
-		WeaponState weapon = rig.World.Get<WeaponState>(rig.Attacker);
-		Assert.IsFalse(weapon.MeleeHitDone, "进入 Active 前 MeleeHitDone 应为 false");
-		weapon.Phase = AttackPhase.Active;
-		rig.World.Set(rig.Attacker, weapon);
+		// 同一 Active 窗口内后续固定步不得重复结算。
+		rig.StepAll(pressed: false, held: true);
+		Assert.AreEqual(2, rig.Hits.Count, "同一 Active 窗口内后续固定步不得重复命中");
 
-		rig.Step();
-		Assert.AreEqual(1, rig.Hits.Count, "进入 Active 窗口必须恰好结算一次（无需任何施放事件）");
-		WeaponState after = rig.World.Get<WeaponState>(rig.Attacker);
-		Assert.IsTrue(after.MeleeHitDone, "结算后 MeleeHitDone 必须置 true，防止同一窗口重复命中");
+		// 下一次攻击被 FireInterval 门控：开火帧之后冷却剩余必须 > 0。
+		Assert.IsTrue(rig.World.Get<WeaponState>(rig.Attacker).CooldownRemaining > 0f,
+			"开火后 CooldownRemaining 必须 > 0，证明下一次攻击由 FireInterval 门控");
 
-		rig.Step();
-		Assert.AreEqual(1, rig.Hits.Count, "同一 Active 窗口内后续固定步不得重复命中");
+		// 冷却未走完的 11 帧内，触发系统不得再次授权开火。
+		int firedDuringCooldown = 0;
+		for (int i = 0; i < 11; i++)
+		{
+			rig.StepAll(pressed: false, held: true);
+			firedDuringCooldown += rig.Trigger!.FiredLastFrame;
+		}
+		Assert.AreEqual(0, firedDuringCooldown, "FireInterval 冷却内不应再次授权开火");
+
+		// 冷却走完的那一帧，触发系统再次授权开火。
+		// 只断言「节奏」（FiredLastFrame），不要求 MeleeArcSystem 再产生命中 ——
+		// 该台架没有 SkillCastSystem，第二次开火的下游结算不在本系统契约内。
+		rig.StepAll(pressed: false, held: true);
+		Assert.AreEqual(1, rig.Trigger!.FiredLastFrame,
+			"FireInterval 走完后触发系统应再次授权开火");
 	}
 
 	[TestMethod]
@@ -233,7 +313,8 @@ public sealed class MeleeArcTests
 
 		rig.Step();
 
-		Assert.AreEqual(0, rig.Hits.Count, "已死目标不应被近战再次命中");
+		Assert.AreEqual(1, rig.Hits.Count, "已死目标应被跳过，只剩另一个存活目标命中");
+		Assert.IsFalse(ContainsTarget(rig, rig.Front), "已死的前方目标不应被近战再次命中");
+		Assert.IsTrue(ContainsTarget(rig, rig.Back), "存活的后方目标应正常命中");
 	}
-
 }

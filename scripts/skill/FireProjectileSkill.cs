@@ -137,10 +137,10 @@ public sealed class FireProjectileSkill : ISkill
 		}
 
 		// 这颗子弹在内容表里的真实契约：写在 ContentSlot 上，词条/到期派生才能找到它。
-		// 契约是唯一真源：子弹外观/行为一律取 WeaponContract.Projectile，技能行不再声明。
-		int projectileContractSlot = _content!.Index.ProjectileSlotOf(contract.Projectile);
+		// 注意不能用技能行的 ProjectileId 字符串（那是表现层旧 id），契约的唯一真源是 WeaponContract.Projectile。
+		int projectileContractSlot = _content!.Index.ProjectileSlotOf(contract.ProjectileRef);
 
-		// 子弹契约只承载「寿命 / 运动方式 / 外观包」；战斗数值仍来自武器契约。
+		// 子弹契约承载「运动方式 / 半径 / 外观包」；战斗数值仍来自武器契约。
 		ProjectileContract? bulletContract = _content!.Index.GetProjectile(projectileContractSlot);
 
 		// ★ T64（Q 切武器）：近战判定看**契约的 Delivery**。
@@ -153,20 +153,20 @@ public sealed class FireProjectileSkill : ISkill
 		}
 
 		// 子弹外观/行为统一取契约自己指向的抛射物行（契约是唯一真源）。
-		string projectileId = contract.Projectile.Id;
+		string projectileId = contract.ProjectileRef.Id;
 
 		// 外观槽位：按武器契约的 ProjectileRef → Objects 槽位选真实外观包，
 		// 解析不到才回退占位箭头（与宿主 RegisterProjectileStyles 的算法同源）。
 		int bulletVisualSlot = ResolveProjectileVisualSlot(contract);
 
-		float speed = contract.Speed;
+		float speed = contract.ProjectileSpeed;
 		if (speed <= 0f)
 		{
 			// 有抛射物却没有弹速 = 数据错误（子弹不会动）。宁可失败也不要静默生成一颗不动的子弹。
 			return SkillCastResult.Fail(SkillCastFailure.TargetInvalid);
 		}
 		float range = contract.Range;
-		float damage = contract.Damage;
+		float damage = contract.BaseDamage;
 		// 角色数值包（词条折叠后的最终值）：本技能内只取一次，伤害/暴击共用。
 		var casterStats = ctx.World.StatsOf(ctx.CasterActorId);
 		// 生成期伤害倍率（群潮强度）：缺组件视为 1，不改变现有实体。
@@ -176,25 +176,13 @@ public sealed class FireProjectileSkill : ISkill
 		}
 		// 词条伤害倍率（CONTENT_LAYERS §4）：DamageMul 基底 1.0，无词条时乘 1 不改变现有行为。
 		damage *= casterStats?.Get(StatId.DamageMul) ?? 1f;
-		float knockback = contract.Knockback;
+		// 击退强度改读角色数值包（T211：Weapons.Knockback 已删）；缺配置 = 0。
+		float knockback = casterStats?.Get(StatId.KnockbackPower) ?? 0f;
 
-		// 穿透次数来自**武器契约那一行**（combat.xlsx/Weapons.Pierce）。
-		//
-		// ★ 2026-11-11（t6 修复）：这两处原先写死 `PierceLeft = 0`，等于**这条路径根本没接数据**。
-		//   症状不是报错而是静默：`0` 在命中检测里是"命中即消耗"，于是 `smg_102`（Pierce=2）、
-		//   `sniper_203`（Pierce=3）、`proj_arrow_202`（Pierce=3）全部退化成单发命中 ——
-		//   表里配了穿透，运行期没有一条路径读它。
-		//
-		//   哨兵口径：契约的 `Pierce` 列未配置时为 0，而 0 就是合法值（命中即消耗），
-		//   "没配"与"配成 0"在本语义下同义，不需要额外哨兵（红线 15 禁止的是
-		//   "0 同时兼做未配置与另一种合法含义"，这里不存在第二种含义）。
-		int pierceLeft = (int)contract.Pierce;
-		pierceLeft = Math.Max(pierceLeft, 0);
+		// 子弹判定半径来自子弹契约自己（T211：Projectiles.Radius 是唯一来源，不再读武器 HitRadius）。
+		float bulletRadius = bulletContract?.Radius ?? 0f;
 
-		// 子弹判定半径来自**子弹自己的**数据（Weapons.HitRadius），不是射手身体的半径。
-		float bulletRadius = contract.HitRadius;
-
-		// 枪口参数（偏移 / 散布 / 弹数）来自**实体上的 MuzzleLaunch**（装配期从同一行数据写进来的），
+		// 枪口偏移来自**实体上的 MuzzleLaunch**（装配期从同一行数据写进来的），
 		// 而不是再查一次契约 —— 这样"这把枪现在装的是什么"只需读组件，且热路径不碰内容表。
 		MuzzleLaunch muzzle = world.TryGet<MuzzleLaunch>(ctx.CasterEntity, out MuzzleLaunch muzzleState)
 			? muzzleState
@@ -212,30 +200,21 @@ public sealed class FireProjectileSkill : ISkill
 		//   真正的相乘由命中结算的 CritSnapshotModifier 完成（§6.9）——
 		//   否则「开火时算一次 + 结算时再算一次」就是双重结算。
 		float baseDamage = damage;
-		float spread = muzzle.SpreadDegrees;
 
-		// 生命周期：子弹寿命的唯一来源是 Projectiles.Lifetime；缺契约时沿用「射程 / 弹速」兜底，
-		// 保持旧行为不变。射程未配置时用"存活到本帧结束"的极小值兜底，由寿命系统立即回收 ——
-		// 这样"数据漏配射程"不会留下永远飞行的实体。
-		float lifetime = bulletContract is not null && bulletContract.Lifetime > 0f
-			? bulletContract.Lifetime
-			: (range > 0f && speed > 0f ? range / speed : 0f);
+		// 生命周期：Projectiles.Lifetime 已删（T211），按「射程 / 弹速」计算；
+		// 射程未配置时用 0（由寿命系统立即回收），不会留下永远飞行的实体。
+		float lifetime = range > 0f && speed > 0f ? range / speed : 0f;
 
 		// 运动方式来自子弹契约；缺契约时退回直线。
 		ProjectileMotionKind motion = bulletContract?.Motion ?? ProjectileMotionKind.Straight;
-
-		int pellets = muzzle.ProjectileCount > 0 ? muzzle.ProjectileCount : 1;
 
 		// 命中表现（特效槽位 / 顿帧 / 震屏）从「子弹外观包的 HitVisual」解析，查不到才回落武器的外观包；
 		// 开火时快照进 DamageProfile —— 命中阶段不再查表（见 DamageProfile 的说明）。
 		ResolveImpact(in contract, out int effectSlot, out float hitStopMs, out float shakeIntensity);
 
-		for (int shot = 0; shot < pellets; shot++)
-		{
-			Vector3 shotDirection = ApplySpread(direction, spread, random);
-			SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, shotDirection, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius, contract.DamageType,
-				effectSlot, hitStopMs, shakeIntensity, projectileContractSlot, motion);
-		}
+		// T211：单发，每次只生成 1 颗子弹，方向 = 瞄准方向（删除弹数与散布随机）。
+		SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, direction, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, bulletRadius, contract.DamageType,
+			effectSlot, hitStopMs, shakeIntensity, projectileContractSlot, motion);
 
 		LastCastSpawned = true;
 		return SkillCastResult.Ok();
@@ -288,7 +267,7 @@ public sealed class FireProjectileSkill : ISkill
 	private void ResolveImpact(in WeaponContract contract, out int effectSlot, out float hitStopMs, out float shakeIntensity)
 	{
 		ContentIndex index = _content!.Index;
-		int projectileSlot = index.ProjectileSlotOf(contract.Projectile);
+		int projectileSlot = index.ProjectileSlotOf(contract.ProjectileRef);
 		string bulletPack = projectileSlot == ContentIndex.NoneSlot
 			? string.Empty
 			: index.GetProjectile(projectileSlot)?.ArtPack ?? string.Empty;
@@ -307,9 +286,9 @@ public sealed class FireProjectileSkill : ISkill
 	/// </summary>
 	private int ResolveProjectileVisualSlot(in WeaponContract contract)
 	{
-		if (!contract.Projectile.IsEmpty)
+		if (!contract.ProjectileRef.IsEmpty)
 		{
-			int projectileSlot = _content!.Index.ProjectileSlotOf(contract.Projectile);
+			int projectileSlot = _content!.Index.ProjectileSlotOf(contract.ProjectileRef);
 			if (projectileSlot != ContentIndex.NoneSlot)
 			{
 				return VisualSlotIds.ProjectileBase + projectileSlot;
@@ -349,7 +328,6 @@ public sealed class FireProjectileSkill : ISkill
 		float range,
 		float knockback,
 		float criticalMultiplier,
-		int pierceLeft,
 		float bulletRadius,
 		DamageType damageType,
 		int effectSlot,
@@ -390,7 +368,6 @@ public sealed class FireProjectileSkill : ISkill
 			// ★ 出生点就是"上一帧位置"：推进系统要到下一步才写它；首帧扫掠必须从枪口出发，
 			//   不能用组件默认的 (0,0,0)（那是一条从世界原点射向枪口的幽灵线段）。
 			PreviousPosition = origin,
-			PierceLeft = pierceLeft,
 			ChainDepth = 0,
 			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
 			//   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
@@ -418,7 +395,7 @@ public sealed class FireProjectileSkill : ISkill
 			ExpireCause = DeathCause.Expired,
 		};
 
-		// 判定半径：**子弹自己的**数据（Weapons.HitRadius），不是射手身体的半径。
+		// 判定半径：**子弹契约自己的**数据（Projectiles.Radius），不是射手身体的半径。
 		//
 		// ★ 2026-11-11（t6 修复）：这一行原先写的是
 		//       world.TryGet<Hurtbox>(ctx.CasterEntity, out Hurtbox casterBox) ? casterBox.Radius : 0f
@@ -589,26 +566,4 @@ public sealed class FireProjectileSkill : ISkill
 			: Vector3.UnitZ;
 	}
 
-	/// <summary>
-	/// 在水平面上绕 Y 轴随机偏转 ±(spread/2) 度（散布 = 全角，0 = 完全精准）。
-	/// <para>
-	/// 为什么绕 Y 轴而不是任意轴：俯视角射击的散布是"左右偏一点"，竖直散布会让子弹飞过头顶，
-	/// 手感上更像 bug。需要 3D 散布时再换实现，接口不变。
-	/// </para>
-	/// </summary>
-	private static Vector3 ApplySpread(Vector3 direction, float spreadDegrees, IRandomProvider? random)
-	{
-		if (spreadDegrees <= 0f || random is null)
-		{
-			return direction;
-		}
-		float halfAngleRadians = spreadDegrees * 0.5f * (MathF.PI / 180f); // arch-ok: 角度制→弧度制的单位换算（PI/180），不是玩法数值
-		float offset = (random.NextFloat() * 2f - 1f) * halfAngleRadians; // arch-ok: [0,1)→[-1,1] 的区间映射常数，不是玩法数值
-		float cos = MathF.Cos(offset);
-		float sin = MathF.Sin(offset);
-		return new Vector3(
-			direction.X * cos + direction.Z * sin,
-			direction.Y,
-			direction.Z * cos - direction.X * sin);
 	}
-}

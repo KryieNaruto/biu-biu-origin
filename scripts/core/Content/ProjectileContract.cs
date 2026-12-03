@@ -39,7 +39,7 @@ public enum ProjectileMotionKind : byte
 }
 
 /// <summary>
-/// <b>投射物契约</b>：子弹的运动方式 + 寿命（T203）。
+/// <b>投射物契约</b>：子弹的运动方式 + 碰撞半径（T211）。
 /// <para>
 /// 命中行为只有一条固定规则：**打中即判定，按武器的穿透数继续或结束**（T190）。
 /// 没有命中策略 / 消亡行为的分支。
@@ -61,7 +61,7 @@ public sealed class ProjectileContract
 		int id,
 		string defId,
 		ProjectileMotionKind motion = ProjectileMotionKind.Straight,
-		float lifetime = 0f,
+		float radius = 0f,
 		int affixSlot0 = ContentIndex.NoneSlot,
 		int affixSlot1 = ContentIndex.NoneSlot,
 		int affixSlot2 = ContentIndex.NoneSlot,
@@ -74,7 +74,7 @@ public sealed class ProjectileContract
 		Motion = motion;
 		ArtPack = artPack ?? string.Empty;
 
-		Lifetime = lifetime;
+		Radius = radius;
 
 		AffixSlot0 = affixSlot0;
 		AffixSlot1 = affixSlot1;
@@ -95,8 +95,8 @@ public sealed class ProjectileContract
 	/// <summary>运动方式（唯一来源：combat.xlsx/Projectiles.Motion）。</summary>
 	public ProjectileMotionKind Motion { get; }
 
-	/// <summary>存活时长（秒，子弹寿命唯一来源：combat.xlsx/Projectiles.Lifetime）。</summary>
-	public float Lifetime { get; }
+	/// <summary>碰撞半径（米，唯一来源：combat.xlsx/Projectiles.Radius）。</summary>
+	public float Radius { get; }
 
 	/// <summary>本投射物挂的词条数量（0..4）。</summary>
 	public int AffixCount { get; }

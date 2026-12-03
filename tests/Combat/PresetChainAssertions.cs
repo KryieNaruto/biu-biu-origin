@@ -75,16 +75,11 @@ internal static class PresetChainAssertions
 		{
 			Entity bullet = bullets[i];
 			ProjectileMotion motion = rig.World.Get<ProjectileMotion>(bullet);
-			Hurtbox box = rig.World.Get<Hurtbox>(bullet);
 			DamageProfile profile = rig.World.Get<DamageProfile>(bullet);
 			Assert.AreEqual(reading.Speed, motion.BaseSpeed, 1e-3f,
-				$"'{definitionId}' 子弹弹速必须来自武器契约的 Speed");
+				$"'{definitionId}' 子弹弹速必须来自武器契约的 ProjectileSpeed");
 			Assert.AreEqual(reading.Range, motion.RangeMeters, 1e-3f,
 				$"'{definitionId}' 子弹射程必须来自武器契约的 Range");
-			Assert.AreEqual(reading.Pierce, motion.PierceLeft,
-				$"'{definitionId}' 子弹穿透配额必须来自武器契约的 Pierce");
-			Assert.AreEqual(reading.HitRadius, box.Radius, 1e-3f,
-				$"'{definitionId}' 子弹判定半径必须来自武器契约的 HitRadius");
 			Assert.IsGreaterThanOrEqualTo(0f, profile.Amount,
 				$"'{definitionId}' 子弹伤害快照不得为负");
 			if (i == 0)

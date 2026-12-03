@@ -284,8 +284,9 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.IsNotNull(contract, $"武器 id '{weaponId}' 必须能取到契约。");
 			return new WeaponStats
 			{
-				SpreadDegrees = contract!.SpreadDegrees,
-				PelletsPerShot = contract.MultiProjectile > 0 ? contract.MultiProjectile : 1,
+				// T211：武器契约不再承载散布 / 多发，运行期是零散布、单发。
+				SpreadDegrees = 0f,
+				PelletsPerShot = 1,
 			};
 		}
 

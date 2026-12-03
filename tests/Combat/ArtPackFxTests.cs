@@ -51,6 +51,24 @@ public sealed class ArtPackFxTests
 		AssertArtPack(index, "vp_none", hitVisual: string.Empty, deathVisual: string.Empty);
 	}
 
+	/// <summary>
+	/// T211：Effects 不再承载 HitStopMs / ShakeIntensity，解析命中表现时这两项必须按 0 返回
+	/// （表现层拿到的仍是三件套，但顿帧 / 震屏为中性值）。
+	/// </summary>
+	[TestMethod]
+	public void ArtPackHitVisual_WhenEffectHasNoHitStopOrShake_ReturnsZero()
+	{
+		ContentIndex index = CombatContentTable.Build().Index;
+
+		bool resolved = ArtPackContract.TryResolveHitVisual(
+			index, "vp_weapon_rifle", out int effectSlot, out float hitStopMs, out float shakeIntensity);
+
+		Assert.IsTrue(resolved, "vp_weapon_rifle 配置了 HitVisual，解析应成功");
+		Assert.AreNotEqual(ContentIndex.NoneSlot, effectSlot, "应解析出命中特效槽位");
+		Assert.AreEqual(0f, hitStopMs, "Effects 已无 HitStopMs 列，应按 0 处理");
+		Assert.AreEqual(0f, shakeIntensity, "Effects 已无 ShakeIntensity 列，应按 0 处理");
+	}
+
 	// ─────────────────────────────────────────────────────────────
 	// B) 命中来源优先级：真实开火 → 子弹包
 	// ─────────────────────────────────────────────────────────────
@@ -84,8 +102,8 @@ public sealed class ArtPackFxTests
 	public void Fire_WhenWeaponAndBulletPacksDiffer_UsesBulletPack()
 	{
 		var index = new ContentIndex { Name = "artpack-priority" };
-		index.RegisterEffect(new EffectContract(0, "fx_weapon_only", 0f, 0.1f, 10f));
-		index.RegisterEffect(new EffectContract(1, "fx_bullet_only", 0f, 0.1f, 20f));
+		index.RegisterEffect(new EffectContract(0, "fx_weapon_only", 0.1f));
+		index.RegisterEffect(new EffectContract(1, "fx_bullet_only", 0.1f));
 		index.RegisterArtPack(new ArtPackContract(0, "pack_weapon", hitVisual: ContentRef.To("fx_weapon_only")));
 		index.RegisterArtPack(new ArtPackContract(1, "pack_bullet", hitVisual: ContentRef.To("fx_bullet_only")));
 
@@ -93,7 +111,7 @@ public sealed class ArtPackFxTests
 			id: 0,
 			defId: "bullet_artpack_priority",
 			motion: Game.Core.Content.ProjectileMotionKind.Straight,
-			lifetime: 1f,
+			radius: 0.05f,
 			artPack: "pack_bullet");
 		Assert.AreNotEqual(ContentIndex.NoneSlot, index.RegisterProjectile(projectile), "子弹契约必须注册成功");
 
@@ -102,13 +120,11 @@ public sealed class ArtPackFxTests
 			defId: "weapon_artpack_priority",
 			delivery: WeaponDelivery.Projectile,
 			damageType: DamageType.Kinetic,
-			projectile: ContentRef.To("bullet_artpack_priority"),
+			projectileRef: ContentRef.To("bullet_artpack_priority"),
 			artPack: "pack_weapon",
-			speed: 10f,
-			damage: 5f,
-			range: 20f,
-			hitRadius: 0.05f,
-			pierce: 0f);
+			projectileSpeed: 10f,
+			baseDamage: 5f,
+			range: 20f);
 		int weaponSlot = index.RegisterWeapon(weapon);
 
 		using var world = new World(chunkCapacity: 64);
@@ -155,7 +171,7 @@ public sealed class ArtPackFxTests
 	public void MeleeHit_EffectSlotComesFromWeaponArtPack()
 	{
 		var index = new ContentIndex { Name = "melee-artpack" };
-		index.RegisterEffect(new EffectContract(0, "fx_melee_only", 0f, 0.1f, 30f));
+		index.RegisterEffect(new EffectContract(0, "fx_melee_only", 0.1f));
 		index.RegisterArtPack(new ArtPackContract(0, "pack_melee", hitVisual: ContentRef.To("fx_melee_only")));
 
 		var weapon = new WeaponContract(
@@ -164,10 +180,8 @@ public sealed class ArtPackFxTests
 			delivery: WeaponDelivery.Melee,
 			damageType: DamageType.Kinetic,
 			artPack: "pack_melee",
-			damage: 24f,
-			range: 2.4f,
-			spreadDegrees: 10f,
-			hitRadius: 1.2f);
+			baseDamage: 24f,
+			range: 2.4f);
 		int weaponSlot = index.RegisterWeapon(weapon);
 		Assert.AreNotEqual(ContentIndex.NoneSlot, weaponSlot);
 
