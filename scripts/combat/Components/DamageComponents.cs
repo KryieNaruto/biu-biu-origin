@@ -47,6 +47,12 @@ public struct DamageProfile
 	/// <summary>暴击倍率（1 = 不暴击 / 不额外加成；数据侧保证 ≥ 1）。</summary>
 	public float CriticalMultiplier;
 
+	/// <summary>
+	/// 本次是否幸运一击（开火/挥击瞬间掷一次骰；结果随产物飞，命中时不再重掷）。
+	/// <para>与 <see cref="Critical"/> 独立：暴击是属性链路，幸运是独立触发档位，两者可同时为真。</para>
+	/// </summary>
+	public bool Lucky;
+
 	/// <summary>伤害类型（抗性查表用）。永不取 <see cref="DamageType.None"/>：不产伤害的产物**不带本组件**。</summary>
 	public DamageType Type;
 

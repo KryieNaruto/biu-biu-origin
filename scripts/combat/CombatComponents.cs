@@ -150,6 +150,9 @@ public readonly struct HitRecord
 	/// <summary>命中击退力度（米；0 = 不击退；随 <see cref="DamageProfile.Knockback"/> 快照而来）。</summary>
 	public readonly float Knockback;
 
+	/// <summary>本次是否幸运一击（随 <see cref="DamageProfile.Lucky"/> 快照而来；命中时不再重掷）。</summary>
+	public readonly bool Lucky;
+
 	/// <summary>命中发生时的命令提交计数（调试/乱序检测用）。</summary>
 	public readonly int Step;
 
@@ -167,7 +170,8 @@ public readonly struct HitRecord
 		int step,
 		float criticalMultiplier = 1f,
 		int effectSlot = ContentIndex.NoneSlot,
-		float knockback = 0f)
+		float knockback = 0f,
+		bool lucky = false)
 	{
 		Projectile = projectile;
 		ShooterIndex = shooterIndex;
@@ -181,6 +185,8 @@ public readonly struct HitRecord
 		WeaponSlot = weaponSlot;
 		EffectSlot = effectSlot;
 		Knockback = knockback;
+		// 幸运标记随开火快照而来，命中阶段只搬运不重掷。
+		Lucky = lucky;
 		Step = step;
 	}
 }

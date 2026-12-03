@@ -189,7 +189,7 @@ public sealed class DamageResolutionSystem : SystemBase
 		ActorHandle source = new ActorHandle(new Entity(record.ShooterIndex, record.ShooterGeneration));
 		ActorHandle victim = Actors.FromEntity(target);
 		_events.RaiseDamageApplied(source, victim, final, record.Critical, record.DamageType,
-			record.EffectSlot);
+			record.EffectSlot, record.Lucky);
 
 		// ⑦ 致死：走唯一置死入口（不销毁实体）。
 		if (lethal && DeathResolution.Kill(World, target, DeathCause.Damaged, KillEntityOf(in record), World.Version))

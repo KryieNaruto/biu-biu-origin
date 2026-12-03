@@ -194,6 +194,15 @@ public sealed class FireProjectileSkill : ISkill
 		float critChance = casterStats?.Get(StatId.CritChance) ?? 0f;
 		float critMultiplier = casterStats?.Get(StatId.CritMultiplier) ?? 1f;
 		bool critical = random is not null && critChance > 0f && random.NextFloat() < critChance;
+
+		// 幸运一击：与暴击独立，共用同一个随机源；倍率在开火时直接乘进伤害快照（与 DamageMul 同口径）。
+		float luck = casterStats?.Get(StatId.Luck) ?? 0f;
+		float luckMul = casterStats?.Get(StatId.LuckMul) ?? 1f;
+		bool lucky = LuckyStrikeRules.TryRoll(luck, luckMul, random, out float luckyMulApplied);
+		if (lucky)
+		{
+			damage *= luckyMulApplied;
+		}
 		// ★ T37：暴击倍率不在这里乘。骰子在这里掷一次并快照进 DamageProfile，
 		//   真正的相乘由命中结算的 CritSnapshotModifier 完成（§6.9）——
 		//   否则「开火时算一次 + 结算时再算一次」就是双重结算。
@@ -211,7 +220,7 @@ public sealed class FireProjectileSkill : ISkill
 		ResolveImpact(in contract, out int effectSlot);
 
 		// T211：单发，每次只生成 1 颗子弹，方向 = 瞄准方向（删除弹数与散布随机）。
-		SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, direction, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, bulletRadius, contract.DamageType,
+		SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, direction, origin, baseDamage, critical, lucky, lifetime, speed, range, knockback, critMultiplier, bulletRadius, contract.DamageType,
 			effectSlot, projectileContractSlot, motion);
 
 		LastCastSpawned = true;
@@ -321,6 +330,7 @@ public sealed class FireProjectileSkill : ISkill
 		Vector3 origin,
 		float damage,
 		bool critical,
+		bool lucky,
 		float lifetime,
 		float speed,
 		float range,
@@ -343,6 +353,7 @@ public sealed class FireProjectileSkill : ISkill
 			Amount = damage,
 			Critical = critical,
 			CriticalMultiplier = criticalMultiplier,
+			Lucky = lucky,
 			// 类型来自武器契约（orb 类武器是 Energy），不在技能里硬编码 Kinetic。
 			Type = damageType,
 			SourceWeaponSlot = DamageProfile.NoSourceWeapon,
