@@ -127,7 +127,7 @@
 | T22 | 预设组合测试组：共享整链测试台 + 全角色矩阵 | done | — | combat-chain-fixture | a9be09b |
 | T220 | 实体页外观字段统一：武器/子弹页展开 ArtPacks 行 | review | — | appearance-fields-t220 | — |
 | T221 | 词条只收可设数值；技能动作回归技能表 | review | — |  | ac9c336 |
-| T222 | 幸运一击：Luck 驱动概率 + 武器沿用人物词条 | doing | — | lucky-strike-t222 | — |
+| T222 | 幸运一击：Luck 驱动概率 + 武器沿用人物词条 | done | — | lucky-strike-t222 | — |
 | T223 | 通用震屏：按伤害归一化 + 暴击加成 | todo | — |  | — |
 | T224 | 幸运一击表现：全屏闪屏 + 幸运飘字 | todo | — |  | — |
 | T225 | 文档 + 发布 + 人验：震屏/闪屏/幸运一击 | todo | — |  | — |
@@ -213,5 +213,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 15 / doing 1 / review 18 / done 171
-分类：T todo 15 / doing 1
+统计：todo 15 / doing 0 / review 18 / done 172
+分类：T todo 15
