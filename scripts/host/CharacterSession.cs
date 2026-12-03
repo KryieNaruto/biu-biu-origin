@@ -8,6 +8,8 @@ using Game.Core.Actors;
 using Game.Core.Animation;
 using Game.Core.Content;
 using Game.Core.Ecs;
+using Game.Core.Events;
+using Game.Core.Feedback;
 using Game.Core.Handles;
 using Game.Core.Randomness;
 using Game.Core.Skills;
@@ -211,6 +213,13 @@ public sealed class CharacterSession : IDisposable
 	private HeroHudPanel? _hudPanel;
 	private CursorAimInputSource? _cursorAim;
 
+	/// <summary>震屏状态（纯表现；销毁会话时置空）。</summary>
+	private ScreenShakeState? _screenShake;
+	/// <summary>震屏参数包（构造期从 <see cref="GameViewOptions"/> 取一次快照）。</summary>
+	private readonly ScreenShakeTuning _shakeTuning;
+	/// <summary>伤害事件订阅令牌（未注入 <see cref="AppEvents"/> 时保持默认值，不参与退订）。</summary>
+	private readonly EventBus.SubscriptionToken _shakeToken;
+
 	private Entity _player = Entity.None;
 	/// <summary>屏幕基 → 世界方向的载体：宿主每帧写一次 <see cref="CameraFrame"/>，<see cref="ScreenMoveIntentSystem"/> 只读。</summary>
 	private readonly Entity _cameraFrame;
@@ -273,6 +282,15 @@ public sealed class CharacterSession : IDisposable
 		_cameraFrame = _world.Create(new CameraFrame { Valid = 0 });
 		_content = content ?? throw new ArgumentNullException(nameof(content));
 		_viewOptions = viewOptions ?? new GameViewOptions();
+
+		// 震屏：参数在构造期取一次快照（运行期改资源不回溯，避免同一发伤害前后两套口径）；
+		// 只在注入事件总线时订阅 —— 纯逻辑测试没有总线，震屏不参与也没有意义。
+		_shakeTuning = _viewOptions.BuildScreenShakeTuning();
+		_screenShake = new ScreenShakeState(_viewOptions.ScreenShakeFrequencyHz);
+		if (appEvents is not null)
+		{
+			_shakeToken = appEvents.Bus.Subscribe<DamageApplied>(OnDamageForScreenShake);
+		}
 		_assembly = _content.Assemblies.Get(variantId);
 		_combatContent = combatContent ?? throw new ArgumentException(
 			"CharacterSession 必须注入 combat 内容源（CombatContentTable.Build()）。"
@@ -352,6 +370,15 @@ public sealed class CharacterSession : IDisposable
 
 	/// <summary>玩家实体（首帧之后有效；未出生前为 <see cref="Entity.None"/>）。</summary>
 	public Entity Player => _player;
+
+	/// <summary>震屏累计触发次数（自检 / 调试用；无效触发不计）。</summary>
+	public int ScreenShakeTriggerCount => _screenShake?.TriggerCount ?? 0;
+
+	/// <summary>震屏历史最大幅度（米，自检用）。</summary>
+	public float ScreenShakePeakAmplitude => _screenShake?.PeakAmplitude ?? 0f;
+
+	/// <summary>震屏绝对上限（米；自检用，取自当前表现参数）。</summary>
+	public float ScreenShakeAmplitudeCap => _viewOptions.ScreenShakeMaxAmplitudeMeters;
 
 	/// <summary>玩家当前生效的武器定义 id（调试面板/自检用；没有武器返回 "-"）。</summary>
 	public string CurrentWeaponId
@@ -1451,6 +1478,11 @@ private void OnProjectileDespawn(
 			// 没有有效光标（headless / 鼠标未入窗）时传 hasCursor=false，rig 保持上一帧偏移。
 			bool hasCursor = _cursorAim is not null && _cursorAim.HasWorldPoint;
 			Godot.Vector3 cursorPoint = hasCursor ? _cursorAim!.WorldPoint : playerPos;
+
+			// 震屏是纯表现：先推进本帧偏移，再让相机把它叠加进变换（不进弹簧、不改跟随速度）。
+			_screenShake?.Tick(deltaSeconds);
+			_cameraRig.SetShakeOffset(_screenShake?.Offset ?? Godot.Vector3.Zero);
+
 			if (_snapCameraOnce)
 			{
 				// 特写截图用：请求方在拍照前调用 SnapCameraToPlayer()，让相机**立刻**贴到玩家身上，
@@ -1534,6 +1566,24 @@ private void OnProjectileDespawn(
 		_snapCameraOnce = true;
 	}
 
+	/// <summary>
+	/// 伤害事件 → 震屏请求。只有<b>玩家造成的伤害</b>才震：敌人打玩家不震，
+	/// 否则挨打与出手的画面反馈混在一起，读不出「这一下是我打出去的」。
+	/// </summary>
+	/// <param name="payload">结算完成后的伤害事件。</param>
+	private void OnDamageForScreenShake(DamageApplied payload)
+	{
+		if (_screenShake is null || _player.IsNone)
+		{
+			return;
+		}
+		if (payload.Source.Index != _player.Index || payload.Source.Generation != _player.Generation)
+		{
+			return;
+		}
+		_screenShake.Trigger(ScreenShakeStyles.Resolve(payload.Amount, payload.IsCrit, in _shakeTuning));
+	}
+
 	/// <summary>释放：解绑输入回调、清空内部表（节点由场景树负责销毁）。</summary>
 	public void Dispose()
 	{
@@ -1546,6 +1596,13 @@ private void OnProjectileDespawn(
 		{
 			_cursorAim.WorldPointChanged -= OnWorldPointChanged;
 		}
+		// 退订伤害事件：会话销毁后总线若还在（场景重建共用同一个 AppEvents），残留订阅会对着
+		// 已释放的震屏状态继续 Trigger（静默空转，也会让下一次会话的计数被污染）。
+		if (_appEvents is not null)
+		{
+			_appEvents.Bus.Unsubscribe(in _shakeToken);
+		}
+		_screenShake = null;
 		Feedback?.Dispose();
 		_actorFx?.Dispose();
 		_actorFx = null;

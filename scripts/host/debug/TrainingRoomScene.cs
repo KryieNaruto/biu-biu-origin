@@ -1625,6 +1625,9 @@ public partial class TrainingRoomScene : Node3D
 
 		int spawned = _damageNumbers.SpawnedCount;
 		int fromDamage = _damageNumbers.SpawnedFromDamage;
+		int shakeTriggers = _character.ScreenShakeTriggerCount;
+		float shakePeak = _character.ScreenShakePeakAmplitude;
+		float shakeCap = _character.ScreenShakeAmplitudeCap;
 		bool ok = fromDamage > 0
 			&& spawned >= 4
 			&& _damageNumbers.CritCount > 0
@@ -1644,7 +1647,11 @@ public partial class TrainingRoomScene : Node3D
 			&& _damageNumbers.PeakLiveCount <= _damageNumbers.PoolSize
 			&& _damageNumbers.MaxLabelHeightMeters > 0.5f
 			&& _damageNumbers.AlphaFadeSeen
-			&& _damageNumbers.MaxDriftMeters > 0.05f;
+			&& _damageNumbers.MaxDriftMeters > 0.05f
+			// 震屏：至少触发过一次，且历史峰值不得超过绝对上限（1e-3 是浮点比较容差，不是玩法数值）。
+			&& shakeTriggers > 0
+			&& shakePeak > 0f
+			&& shakePeak <= shakeCap * (1f + 1e-3f);
 
 		System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
 		GD.Print("[DamageNumberProbe] spawned=", spawned,
@@ -1668,6 +1675,9 @@ public partial class TrainingRoomScene : Node3D
 			" labelHeight=", _damageNumbers.MaxLabelHeightMeters.ToString("F2", ci),
 			" alphaFade=", _damageNumbers.AlphaFadeSeen,
 			" driftMax=", _damageNumbers.MaxDriftMeters.ToString("F3", ci),
+			" shakeTriggers=", shakeTriggers,
+			" shakePeak=", shakePeak.ToString("F3", ci),
+			" shakeCap=", shakeCap.ToString("F3", ci),
 			" ok=", ok);
 
 		_damageNumberProbeRequested = false;
