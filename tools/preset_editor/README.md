@@ -92,7 +92,7 @@ Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒�
 
 `config/preset_display.json` 是 **id → 中文的唯一映射表**，编辑器下拉候选与悬浮窗优先读它：
 
-- `stats`：49 个 `StatId` 的中文名（`Hp → 生命`、`WeaponFireRate → 武器射速`…）；
+- `stats`：46 个 `StatId` 的中文名（`Hp → 生命`、`WeaponFireRate → 武器射速`…；T194 删去子弹弹跳/重力/追踪速度三项）；
 - `layers` / `slots` / `skillKinds`：数值包层、技能槽位、技能实现种类；
 - `enums`：各枚举族的成员中文（`ActorKind`、`WeaponTrigger`、`ProjectileMotion`…）；
 - 可选的 `names`：对任意 id 的直接中文覆盖。

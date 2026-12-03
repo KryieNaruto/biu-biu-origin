@@ -169,17 +169,16 @@ HERO_WEAPONS = [
 #   proj_pistol_basic   直飞，单段命中
 #   proj_cannon_heavy   直飞，重击（高伤低弹速）
 #   proj_smg_light      直飞，穿透 2（高频糊脸）
-#   proj_ricochet_lucky 直飞，弹跳 3（命中后折向 8m 内下一个目标）
+#   proj_ricochet_lucky 直飞，弹跳 3（撞墙换目标）
 #   proj_orb_elemental  追踪，穿透 3 + 分裂（元素法师的核心）
 
 HERO_PROJECTILES = [
-    # Id, ObjectId, Motion, HitPolicy, OnExpire, Speed, Radius, Lifetime, Damage, Pierce, Bounce,
-    # BounceRadius, AreaRadius, AreaDamageScale
-    ("proj_pistol_basic",    "bullet_hero_pistol",  "Straight", "Single", "None", 22, 0.10, 2.0, 20, 0, 0, 0, 0, 0),
-    ("proj_cannon_heavy",    "bullet_hero_cannon",  "Straight", "Single", "None", 14, 0.22, 2.6, 55, 0, 0, 0, 0, 0),
-    ("proj_smg_light",       "bullet_hero_smg",     "Straight", "Pierce", "None", 26, 0.07, 1.4,  8, 2, 0, 0, 0, 0),
-    ("proj_ricochet_lucky",  "bullet_hero_ricochet", "Straight", "Bounce", "None", 20, 0.11, 2.2, 16, 0, 3, 8.0, 0, 0),
-    ("proj_orb_elemental",   "bullet_hero_orb",     "Homing",   "Pierce", "None", 16, 0.14, 3.0, 12, 3, 0, 0, 0, 0),
+    # Id, ObjectId, Motion, HitPolicy, OnExpire, Speed, Radius, Lifetime, Damage, Pierce, Bounce
+    ("proj_pistol_basic",    "bullet_hero_pistol",  "Straight", "Single", "None", 22, 0.10, 2.0, 20, 0, 0),
+    ("proj_cannon_heavy",    "bullet_hero_cannon",  "Straight", "Single", "None", 14, 0.22, 2.6, 55, 0, 0),
+    ("proj_smg_light",       "bullet_hero_smg",     "Straight", "Pierce", "None", 26, 0.07, 1.4,  8, 2, 0),
+    ("proj_ricochet_lucky",  "bullet_hero_ricochet", "Straight", "Pierce", "None", 20, 0.11, 2.2, 16, 0, 3),
+    ("proj_orb_elemental",   "bullet_hero_orb",     "Homing",   "Pierce", "None", 16, 0.14, 3.0, 12, 3, 0),
 ]
 
 # 子弹物件（combat.xlsx / Objects）：Id, Tags, Radius, Height, Note
@@ -435,14 +434,11 @@ def main() -> int:
     # 规则值列「空 = 未填，0 = 明确为零」，所以无效果必须显式写 0。
     # MaxChainDepth 例外：必须 >= 1（既有行都用 2~3），元素球分裂链取 3。
     pj = cb["Projectiles"]
-    for (pid, obj_id, motion, hit, expire, speed, radius, lifetime, dmg, pierce, bounce,
-         bounce_radius, area_radius, area_damage_scale) in HERO_PROJECTILES:
+    for (pid, obj_id, motion, hit, expire, speed, radius, lifetime, dmg, pierce, bounce) in HERO_PROJECTILES:
         _upsert(pj, "Id", pid, {
             "ObjectId": obj_id, "Motion": motion, "HitPolicy": hit, "OnExpire": expire,
             "Speed": speed, "Radius": radius, "Lifetime": lifetime, "Damage": dmg,
             "Pierce": pierce, "Bounce": bounce,
-            "BounceRadius": bounce_radius, "AreaRadius": area_radius,
-            "AreaDamageScale": area_damage_scale,
             "Gravity": 0, "HomingTurn": 0,
             "MaxChainDepth": 3 if pid == "proj_orb_elemental" else 2,
             "Note": f"人物弹：{obj_id}",

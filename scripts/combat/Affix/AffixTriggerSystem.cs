@@ -168,7 +168,7 @@ public sealed class AffixTriggerSystem : SystemBase
 				projectile, projectileContract.AffixSlot0, projectileContract.AffixSlot1,
 				projectileContract.AffixSlot2, projectileContract.AffixSlot3, projectileContract.AffixCount,
 				AffixTrigger.OnHit, target, source, sourceWeapon,
-				in position, in direction, team, chainDepth, projectileContract.MaxChainDepth, record.DamageType);
+				in position, in direction, team, chainDepth, int.MaxValue, record.DamageType);
 		}
 
 		if (!sourceWeapon.IsNone && World.TryGet(sourceWeapon, out WeaponState weaponState)
@@ -195,7 +195,7 @@ public sealed class AffixTriggerSystem : SystemBase
 		ProcessSlots(
 			ev.Projectile, contract.AffixSlot0, contract.AffixSlot1, contract.AffixSlot2, contract.AffixSlot3,
 			contract.AffixCount, AffixTrigger.OnExpire, Entity.None, ev.Source, ev.SourceWeapon,
-			in ev.Position, in ev.Direction, ev.Team, ev.ChainDepth, contract.MaxChainDepth, ev.DamageType);
+			in ev.Position, in ev.Direction, ev.Team, ev.ChainDepth, int.MaxValue, ev.DamageType);
 	}
 
 	private ProjectileContract? TryProjectileContract(Entity projectile)

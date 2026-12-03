@@ -279,9 +279,9 @@ public sealed class CombatContentParityTests
 		CombatContentTable content = CombatContentTable.Build();
 
 		// 最小可玩原型的确切规模：4 个物件 / 1 把武器 / 1 颗子弹。
-		Assert.AreEqual(5, content.Index.ObjectCount, "运行期索引应有 5 个物件（含弹射演示弹 bullet_bounce）");
+		Assert.AreEqual(4, content.Index.ObjectCount, "运行期索引应只有 4 个物件");
 		Assert.AreEqual(1, content.Index.WeaponCount, "运行期索引应只有 1 把武器契约");
-		Assert.AreEqual(2, content.Index.ProjectileCount, "运行期索引应有 2 颗子弹契约（穿透弹 + 弹射演示弹）");
+		Assert.AreEqual(1, content.Index.ProjectileCount, "运行期索引应只有 1 颗子弹契约");
 
 		// 生产里真会被用到的那几行必须能按 id 查到槽位号（这也是"ID 链路真的接上了"的最小判据）。
 		Assert.IsGreaterThanOrEqualTo(0, content.Index.WeaponSlotOf("rifle_202"), "rifle_202 必须在武器索引里");

@@ -36,8 +36,8 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 		/// <summary>固定随机源（工厂契约里的随机项读它；恒 0.5 让结果可手算）。</summary>
 		private static readonly FakeRandom Random = new FakeRandom(0.5f);
 
-		/// <summary>建一份内容表：手枪 + 手枪子弹（+ 可选：怪物、爆炸子弹）。</summary>
-		private static ContentIndex BuildIndex(bool withMonster = false, bool withExplosion = false)
+		/// <summary>建一份内容表：手枪 + 手枪子弹（+ 可选：怪物）。</summary>
+		private static ContentIndex BuildIndex(bool withMonster = false)
 		{
 			var index = new ContentIndex { Name = "test" };
 
@@ -51,8 +51,6 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				defId: "bullet_pistol",
 				objectDefId: bulletHash,
 				motion: ProjectileMotionKind.Straight,
-				hitPolicy: ProjectileHitPolicy.Single,
-				onExpire: ProjectileDeath.None,
 				speed: 20f,
 				lifetime: 1f,
 				damage: 5f,
@@ -90,33 +88,6 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 					radius: 0.4f,
 					height: 1.2f);
 				index.RegisterObject(monster);
-			}
-
-			if (withExplosion)
-			{
-				var shard = new ProjectileContract(
-					id: 202,
-					defId: "bullet_shard",
-					objectDefId: ContentHash.Fnv1a32("bullet_shard"),
-					onExpire: ProjectileDeath.None,
-					speed: 10f,
-					lifetime: 0.5f,
-					damage: 2f,
-					radius: 0.1f);
-				index.RegisterObject(new ObjectArchetype("bullet_shard", ObjectCapability.Projectile, projectileContract: shard));
-
-				var bomb = new ProjectileContract(
-					id: 203,
-					defId: "bullet_bomb",
-					objectDefId: ContentHash.Fnv1a32("bullet_bomb"),
-					onExpire: ProjectileDeath.SpawnProjectile,
-					maxChainDepth: 3,
-					onExpireProjectile: ContentRef.To("bullet_shard"),
-					speed: 8f,
-					lifetime: 0.3f,
-					damage: 9f,
-					radius: 0.3f);
-				index.RegisterObject(new ObjectArchetype("bullet_bomb", ObjectCapability.Projectile, projectileContract: bomb));
 			}
 
 			return index;
@@ -205,50 +176,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 		}
 
 		// ─────────────────────────────────────────────────────────────
-		// ④ 子弹爆炸再射子弹：到期派生的第二段，仍是同一个工厂
-		// ─────────────────────────────────────────────────────────────
-
-		[TestMethod]
-		public void Factory_ProjectileExpirySpawnsSecondProjectile()
-		{
-			var index = BuildIndex(withExplosion: true);
-			var (world, _, factory) = BuildRig(index);
-
-			int bombSlot = index.ProjectileSlotOf("bullet_bomb");
-			// ★ 2026-11-11（§26.5）：到期派生现在只看运动学（链深）+ 来源，不再看已废弃的 ProjectileState。
-			var motion = new ProjectileMotion { ChainDepth = 0 };
-
-			ProjectileContract bomb = index.GetProjectile(bombSlot)!;
-			Assert.IsTrue(factory.TrySpawnDeath(
-				bomb,
-				position: new NVector3(3f, 0f, 4f),
-				direction: NVector3.UnitX,
-				team: TeamId.Player,
-				state: in motion,
-				source: Entity.None,
-				sourceWeapon: Entity.None,
-				damageType: DamageType.Kinetic,
-				produced: out Entity shard));
-			world.Commands.Flush();
-
-			Assert.IsTrue(world.IsAlive(shard), "到期派生出的第二段必须真的落地");
-			Assert.IsTrue(world.TryGet<ContentSlot>(shard, out ContentSlot shardSlot), "派生子弹必须记录内容槽位");
-			Assert.AreEqual(index.ProjectileSlotOf("bullet_shard"), shardSlot.ContractSlot);
-			Assert.IsTrue(world.TryGet<ProjectileMotion>(shard, out ProjectileMotion shardMotion));
-			Assert.AreEqual(1, shardMotion.ChainDepth, "派生时必须把链深 +1，否则递归没有边界");
-
-			// 链深到顶后必须停下 —— 这条断言防的是"子弹分裂子弹"的无限递归。
-			var deepMotion = motion;
-			deepMotion.ChainDepth = bomb.MaxChainDepth;
-			Assert.IsFalse(factory.TrySpawnDeath(
-				bomb, position: NVector3.Zero, direction: NVector3.UnitX,
-				team: TeamId.Player, state: in deepMotion, source: Entity.None, sourceWeapon: Entity.None,
-				damageType: DamageType.Kinetic, produced: out _),
-				"链深达到 maxChainDepth 后必须拒绝再派生");
-		}
-
-		// ─────────────────────────────────────────────────────────────
-		// ⑤ 弹道推进：位置积分 + 寿命递减 + 到期计数
+		// ④ 弹道推进：位置积分 + 寿命递减 + 到期计数
 		// ─────────────────────────────────────────────────────────────
 
 		[TestMethod]

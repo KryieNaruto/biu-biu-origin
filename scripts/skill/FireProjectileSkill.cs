@@ -159,12 +159,6 @@ public sealed class FireProjectileSkill : ISkill
 			? _content.Index.ObjectSlotOf(contract.Projectile)
 			: Game.Combat.ContentSlot.NoSlot;
 
-		// 子弹自己的契约（命中策略 / 弹跳 / 范围 / 链深都从这里快照进 ProjectileMotion）。
-		// 槽位无效时保持 null：下面按「无契约」取中性值，无契约默认仍走穿透（与旧行为一致）。
-		ProjectileContract? projectileContract = projectileContractSlot >= 0
-			? _content!.Index.GetProjectile(projectileContractSlot)
-			: null;
-
 		// ★ T64（Q 切武器）：近战判定改看**契约的 Delivery**，不再看技能行的 ProjectileId 是否为空。
 		//   切到大锤这类近战武器时，技能行仍是同一份数据，靠字符串猜"是不是近战"会猜错。
 		if (contract.Delivery == WeaponDelivery.Melee)
@@ -251,7 +245,7 @@ public sealed class FireProjectileSkill : ISkill
 		{
 			Vector3 shotDirection = ApplySpread(direction, spread, random);
 			SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, shotDirection, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius, contract.DamageType,
-				effectSlot, hitStopMs, shakeIntensity, projectileContractSlot, projectileObjectSlot, projectileContract);
+				effectSlot, hitStopMs, shakeIntensity, projectileContractSlot, projectileObjectSlot);
 		}
 
 		LastCastSpawned = true;
@@ -381,8 +375,7 @@ public sealed class FireProjectileSkill : ISkill
 		float hitStopMs,
 		float shakeIntensity,
 		int projectileContractSlot,
-		int projectileObjectSlot,
-		ProjectileContract? projectileContract)
+		int projectileObjectSlot)
 	{
 		Quaternion rotation = MoveAimSystem.LookTowards(direction);
 		var at = new SpawnPoint(origin, rotation);
@@ -416,31 +409,13 @@ public sealed class FireProjectileSkill : ISkill
 			BaseSpeed = speed,
 			RangeMeters = range,
 			Traveled = 0f,
-			Gravity = 0f,
-			HomingTurnDegrees = 0f,
 			LaunchDirection = direction,
 			Age = 0f,
 			// ★ 出生点就是"上一帧位置"：推进系统要到下一步才写它；首帧扫掠必须从枪口出发，
 			//   不能用组件默认的 (0,0,0)（那是一条从世界原点射向枪口的幽灵线段）。
 			PreviousPosition = origin,
 			PierceLeft = pierceLeft,
-			// 弹跳次数来自**子弹契约那一行**（combat.xlsx/Projectiles.Bounce）；无契约时为 0。
-			BounceLeft = projectileContract is null ? 0 : (int)projectileContract.Bounce,
 			ChainDepth = 0,
-			// 命中策略与参数：有契约按契约快照；无契约时保持旧的穿透行为（中性值）。
-			HitPolicy = projectileContract?.HitPolicy ?? ProjectileHitPolicy.Pierce,
-			BounceRadius = projectileContract?.BounceRadius ?? 0f,
-			AreaRadius = projectileContract?.AreaRadius ?? 0f,
-			AreaDamageScale = projectileContract?.AreaDamageScale ?? 0f,
-			ChainLeft = projectileContract?.MaxChainDepth ?? 0,
-			Returning = false,
-			// 阵营快照：与下面 new Team { Value = ctx.CasterTeam } 同值，避免热路径再查组件。
-			Team = ctx.CasterTeam,
-			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
-			//   与"真实实体 0 号槽"撞值，会把"未锁定"误判成"锁定 0 号目标"。
-			LockedTarget = Entity.None,
-			// Bounce 出生即提交：首次命中后才允许目标锁跟踪，防止弹射弹出膛就变追踪弹。
-			BounceCommitted = false,
 			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
 			//   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
 			LastHitTarget = Entity.None,

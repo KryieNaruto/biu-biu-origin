@@ -1,7 +1,6 @@
 using Game.Core;
 using Game.Core.Content;
 using Game.Core.Ecs;
-using NVector3 = System.Numerics.Vector3;
 
 namespace Game.Combat.Factory;
 
@@ -17,8 +16,8 @@ namespace Game.Combat.Factory;
 /// <list type="table">
 /// <item><term>武器射子弹</term><description><c>WeaponContract.Delivery = Projectile</c> + <c>Projectile</c> 非空 → <see cref="ProjectileState"/> 实体</description></item>
 /// <item><term>武器射怪物</term><description><c>WeaponContract.Delivery = SpawnActor</c> + <c>Actor</c> 非空 → 带 <see cref="Hurtbox"/> 的角色实体</description></item>
-/// <item><term>子弹爆炸再射子弹</term><description><c>ProjectileDeath.SpawnProjectile</c> + <c>OnExpireProjectile</c> 非空 → 同一个 Spawner 再来一次</description></item>
-/// <item><term>子弹变成怪物</term><description><c>ProjectileDeath.SpawnActor</c> + <c>OnExpireActor</c> 非空 → 同一个 Spawner，走"造人"分支</description></item>
+/// <item><term>子弹爆炸再射子弹</term><description>到期词条 <see cref="AffixAction.SpawnProjectile"/> → 同一个 Spawner 再来一次</description></item>
+/// <item><term>子弹变成怪物</term><description>到期词条 <see cref="AffixAction.SpawnActor"/> → 同一个 Spawner，走"造人"分支</description></item>
 /// </list>
 /// <para>
 /// 这就是"基础物件抽象"的目的：<b>物件不是四个类，而是同一张表里"填了哪几列"的差别</b>。
@@ -35,7 +34,6 @@ public sealed class EcsObjectFactory : IObjectFactory
 	private readonly ContentIndex _index;
 	private readonly ContentSpawner _spawner;
 	private readonly IRandomProvider _random;
-	private readonly AffixActionExecutor _affixExecutor;
 
 	private int _castCount;
 	private int _rejectCount;
@@ -49,7 +47,6 @@ public sealed class EcsObjectFactory : IObjectFactory
 		_spawner = spawner ?? throw new System.ArgumentNullException(nameof(spawner));
 		_index = index ?? throw new System.ArgumentNullException(nameof(index));
 		_random = random ?? throw new System.ArgumentNullException(nameof(random));
-		_affixExecutor = new AffixActionExecutor(spawner.World, index, spawner, objectTags: null);
 	}
 
 	/// <inheritdoc />
@@ -127,139 +124,6 @@ public sealed class EcsObjectFactory : IObjectFactory
 	{
 		_ = weapon;
 		return 1f;
-	}
-
-	/// <summary>
-	/// 子弹到期时按契约派生下一段（OnExpire 词条）。
-	/// <para><b>为什么这个方法属于工厂而不是弹道系统</b>：弹道系统只该回答"到期了"，
-	/// "到期后变成什么"是内容问题；把它留在工厂里，弹道系统就不需要知道子弹能变成怪物。</para>
-	/// <para>动作执行委托给 <see cref="AffixActionExecutor"/>，与 <see cref="AffixTriggerSystem"/> 共用同一段实现。</para>
-	/// </summary>
-	public bool TrySpawnDeath(
-		ProjectileContract deathContract,
-		in NVector3 position,
-		in NVector3 direction,
-		TeamId team,
-		in ProjectileMotion state,
-		Entity source,
-		Entity sourceWeapon,
-		DamageType damageType,
-		out Entity produced)
-	{
-		produced = Entity.None;
-		if (deathContract is null)
-		{
-			_rejectCount++;
-			return false;
-		}
-
-		bool any = false;
-
-		// 正式路径：绑定期已经把 legacy 列编译成词条槽位，这里只走词条执行器。
-		for (int i = 0; i < AffixContract.MaxSlotsPerOwner; i++)
-		{
-			int affixSlot = deathContract.AffixSlot(i);
-			if (affixSlot < 0)
-			{
-				continue;
-			}
-			AffixContract? found = _index.GetAffix(affixSlot);
-			if (found is null || found.Value.Trigger != AffixTrigger.OnExpire)
-			{
-				continue;
-			}
-			AffixContract affix = found.Value;
-			if (ExecuteDeathAffix(in affix, deathContract, in position, in direction, team, in state, source, sourceWeapon, damageType, out Entity one))
-			{
-				if (!any)
-				{
-					produced = one;
-				}
-				any = true;
-			}
-		}
-
-		if (any)
-		{
-			_castCount++;
-			return true;
-		}
-
-		// 兼容路径：手搓契约（单测）没有绑定期槽位，按 legacy 列临时合成一条等价词条，
-		// 仍然走同一个执行器 —— 不复制第二套派生逻辑。
-		if (deathContract.AffixCount == 0)
-		{
-			if (TrySynthesizeLegacy(in deathContract, out AffixContract legacy)
-				&& ExecuteDeathAffix(in legacy, deathContract, in position, in direction, team, in state, source, sourceWeapon, damageType, out produced))
-			{
-				_castCount++;
-				return true;
-			}
-		}
-
-		_rejectCount++;
-		produced = Entity.None;
-		return false;
-	}
-
-	private bool ExecuteDeathAffix(
-		in AffixContract affix,
-		ProjectileContract deathContract,
-		in NVector3 position,
-		in NVector3 direction,
-		TeamId team,
-		in ProjectileMotion state,
-		Entity source,
-		Entity sourceWeapon,
-		DamageType damageType,
-		out Entity produced) =>
-		_affixExecutor.Execute(in affix, Entity.None, source, sourceWeapon, in position, in direction, team,
-			state.ChainDepth, deathContract.MaxChainDepth, damageType, Entity.None, out produced);
-
-	private bool TrySynthesizeLegacy(in ProjectileContract deathContract, out AffixContract affix)
-	{
-		affix = default;
-		AffixAction action;
-		ContentRef target;
-		if (deathContract.OnExpire == ProjectileDeath.SpawnProjectile)
-		{
-			action = AffixAction.SpawnProjectile;
-			target = deathContract.OnExpireProjectile;
-		}
-		else if (deathContract.OnExpire == ProjectileDeath.SpawnActor)
-		{
-			action = AffixAction.SpawnActor;
-			target = deathContract.OnExpireActor;
-		}
-		else
-		{
-			return false;
-		}
-
-		if (target.IsEmpty)
-		{
-			return false;
-		}
-		int targetSlot = _index.ObjectSlotOf(in target);
-		if (targetSlot < 0)
-		{
-			return false;
-		}
-
-		affix = new AffixContract(
-			id: 0,
-			defHash: 0,
-			trigger: AffixTrigger.OnExpire,
-			actionKind: action,
-			targetObjectSlot: targetSlot,
-			value: 0f,
-			cooldownSeconds: 0f,
-			maxTriggers: 1,
-			priority: 0,
-			conditionMask0: 0,
-			conditionMask1: 0,
-			hasConditions: false);
-		return true;
 	}
 
 	/// <summary>随机源（工厂内的随机求值用）。</summary>

@@ -1,7 +1,6 @@
 using System;
 using Game.Combat;
 using Game.Core;
-using Game.Core.Content;
 using Game.Core.Ecs;
 using NVector3 = System.Numerics.Vector3;
 using NQuaternion = System.Numerics.Quaternion;
@@ -156,28 +155,11 @@ public sealed class SpawnDirectorSystem : SystemBase
 			// 射程：0 = 不看射程，只靠寿命兜底；冒烟的模型就是"飞到寿命结束"。
 			RangeMeters = 0f,
 			Traveled = 0f,
-			Gravity = 0f,
-			HomingTurnDegrees = 0f,
 			LaunchDirection = velocity / speed,
 			Age = 0f,
 			PreviousPosition = transform.Position,
 			PierceLeft = 0,
-			BounceLeft = 0,
 			ChainDepth = 0,
-			// 冒烟子弹的伤害为 0，命中策略显式取 Single（不使用穿透/弹射/范围），参数全 0 表示本策略不用它们。
-			HitPolicy = ProjectileHitPolicy.Single,
-			BounceRadius = 0f,
-			AreaRadius = 0f,
-			AreaDamageScale = 0f,
-			ChainLeft = 0,
-			Returning = false,
-			// 阵营快照：与下面 new Team { Value = projectileTeam } 同值，避免热路径再查组件。
-			Team = projectileTeam,
-			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
-			//   与"真实实体 0 号槽"撞值，会把"未锁定"误判成"锁定 0 号目标"。
-			LockedTarget = Entity.None,
-			// 冒烟子弹不弹射，显式写 false（Bounce 首次命中后才允许目标锁跟踪）。
-			BounceCommitted = false,
 		};
 		Lifespan life = new Lifespan
 		{

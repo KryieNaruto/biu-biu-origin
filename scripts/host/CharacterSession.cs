@@ -781,18 +781,14 @@ public sealed class CharacterSession : IDisposable
 		if (modules.Contains(CharacterModules.Fire))
 		{
 			HitBuffer hits = new HitBuffer();
-			// 范围伤害请求缓冲：命中/弹道投递请求，AreaDamageSystem 统一展开，最终仍写回同一个 HitBuffer。
-			AreaDamageBuffer areaDamage = new AreaDamageBuffer();
 			_incomingDamage = new IncomingDamageSystem();
-			_hitDetection = new HitDetectionSystem(hits, areaDamage);
-			AreaDamageSystem areaDamageSystem = new AreaDamageSystem(hits, areaDamage);
+			_hitDetection = new HitDetectionSystem(hits);
 			_damageResolution = new DamageResolutionSystem(hits, _eventSink, _statReader);
 			_impacts = new ImpactEventSystem(hits, _eventSink, _skillContext, _combatContent.Index);
 			pipeline.AddModule(
 				CharacterModules.Fire,
 				_incomingDamage,
 				_hitDetection,
-				areaDamageSystem,
 				_damageResolution,
 				_impacts);
 
@@ -806,7 +802,7 @@ public sealed class CharacterSession : IDisposable
 				ContentSpawner spawner = new ContentSpawner(world, _combatContent.Index);
 				_spawner = spawner;
 				_projectileExpires = new ProjectileExpireBuffer();
-				_projectileMotion = new ProjectileMotionSystem(_combatContent.Index, _projectileExpires, areaDamage);
+				_projectileMotion = new ProjectileMotionSystem(_combatContent.Index, _projectileExpires);
 				pipeline.AddModule(CharacterModules.Fire, _projectileMotion);
 
 				// 词条触发：消费命中缓冲（OnHit）与寿终缓冲（OnExpire）。

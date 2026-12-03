@@ -53,10 +53,6 @@ FOREIGN_KEYS = {
     ("combat", "Weapons", "EffectRef"): [("combat", "Effects", "Id")],
     ("combat", "Weapons", "ImpactEffect"): [("combat", "Effects", "Id")],
     ("combat", "Projectiles", "ObjectId"): [("combat", "Objects", "Id")],
-    ("combat", "Projectiles", "OnHitProjectile"): [("combat", "Projectiles", "Id")],
-    ("combat", "Projectiles", "OnExpireProjectile"): [("combat", "Projectiles", "Id")],
-    ("combat", "Projectiles", "OnHitActor"): [("combat", "Objects", "Id")],
-    ("combat", "Projectiles", "OnExpireActor"): [("combat", "Objects", "Id")],
     ("combat", "Effects", "ObjectId"): [("combat", "Objects", "Id")],
     # ── progression（T144 生成；缺失时列富集自动回退空候选） ──────────
     # ★ 武器唯一真源 = combat.xlsx/Weapons（characters.xlsx/Weapons 已删除）。
