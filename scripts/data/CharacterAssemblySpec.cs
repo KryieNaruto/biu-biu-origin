@@ -24,7 +24,7 @@ namespace Game.Data;
 /// <para>
 /// <b><see cref="WeaponId"/> 与 <see cref="ProjectileId"/> 是两个不同的概念，不要混用</b>：
 /// <list type="bullet">
-/// <item><see cref="WeaponId"/> = "哪把枪"（武器行 id，查 <see cref="CharacterWeaponSpec"/> 拿伤害/弹速/射程）；</item>
+/// <item><see cref="WeaponId"/> = "哪把枪"（指向 combat.xlsx/Weapons.Id，武器唯一真源）；</item>
 /// <item><see cref="ProjectileId"/> = "子弹长什么样"（抛射物/外观 id，只给射击技能与命令门面用）。</item>
 /// </list>
 /// 曾经 v1 用武器 id 兼作子弹外观 id，两者都是 string 所以编译期毫无报错、运行期表现为
@@ -486,103 +486,6 @@ public sealed class CharacterInputPack
 	public override string ToString() => string.Concat("InputPack(", Id, ')');
 }
 
-/// <summary>
-/// 武器数据行（Excel <c>Weapons</c> 的一行）：<c>WeaponStats</c> 组件的数据来源。
-/// <para>
-/// <b>为什么武器数值不放进 StatId</b>：武器是"装备"，一件角色可以换武器（WeaponSwap 槽），
-/// 而 <see cref="Game.Core.StatId"/> 是"这个人身上"的属性。混在一起会让"换枪后移速变了"这种耦合发生。
-/// 于是武器数值独立成行，射击技能只读 <c>WeaponStats</c> 组件、不读 StatId、更不写死数字（规则4）。
-/// </para>
-/// </summary>
-public sealed class CharacterWeaponSpec
-{
-	/// <summary>武器 id（表主键，小写下划线）。</summary>
-	public string Id { get; }
-
-	/// <summary>稳定数字 id（写进 <c>WeaponStats.WeaponId</c>；来自表里的整数主键）。</summary>
-	public int WeaponId { get; }
-
-	/// <summary>单发伤害。</summary>
-	public float Damage { get; }
-
-	/// <summary>弹速（米/秒）。</summary>
-	public float BulletSpeed { get; }
-
-	/// <summary>射程（米）。</summary>
-	public float RangeMeters { get; }
-
-	/// <summary>散布角（度，0 = 完全精准）。</summary>
-	public float SpreadDegrees { get; }
-
-	/// <summary>暴击率（0..1）。</summary>
-	public float CriticalChance { get; }
-
-	/// <summary>暴击倍率（≥1）。</summary>
-	public float CriticalMultiplier { get; }
-
-	/// <summary>子弹半径（米）。</summary>
-	public float ProjectileRadius { get; }
-
-	/// <summary>射击间隔（秒）。</summary>
-	public float ShotCooldown { get; }
-
-	/// <summary>每次射击的弹丸数（1 = 单发；&gt;1 = 霰弹/多弹丸）。</summary>
-	public int PelletsPerShot { get; }
-
-	/// <summary>
-	/// <b>combat 武器行 id</b>（指向 <c>combat.xlsx/Weapons.Id</c>，如 <c>pistol_101</c>）。
-	/// <para>
-	/// <b>这是运行期武器数值的唯一入口</b>：本类里的 <see cref="Damage"/> / <see cref="BulletSpeed"/> /
-	/// <see cref="RangeMeters"/> / <see cref="SpreadDegrees"/> / <see cref="CriticalChance"/> /
-	/// <see cref="CriticalMultiplier"/> / <see cref="ProjectileRadius"/> 七个字段**当前没有运行期读取方**
-	/// （ARCH §26.9-3 已登记为债务），开火时真正用的是这一列指向的那条 <c>WeaponContract</c>。
-	/// </para>
-	/// <para>
-	/// ⚠️ <b>注意指向的是「武器行」不是「物件行」</b>：<c>WeaponContract</c> 走
-	/// <c>combat.xlsx/Weapons.Id</c>，而 <c>ProjectileContract</c> 走 <c>combat.xlsx/Objects.Id</c>。
-	/// 两处取值恰好可能相同（<c>pistol_101</c> 既是武器行 id 也是物件 id），光看数据分辨不出来，
-	/// 改这一列时务必对照 <c>Weapons</c> 表而不是 <c>Objects</c> 表。
-	/// </para>
-	/// <para>空串 = 该武器本轮还没有 combat 对应行（允许）；此时开火会明确失败，不静默打 0 伤害。</para>
-	/// </summary>
-	public string CombatWeaponId { get; }
-
-	/// <summary>构造（全部字段来自数据表一行）。</summary>
-	public CharacterWeaponSpec(
-		string id,
-		int weaponId,
-		float damage,
-		float bulletSpeed,
-		float rangeMeters,
-		float spreadDegrees,
-		float criticalChance,
-		float criticalMultiplier,
-		float projectileRadius,
-		float shotCooldown,
-		int pelletsPerShot = 1,
-		string combatWeaponId = "")
-	{
-		if (string.IsNullOrEmpty(id))
-		{
-			throw new ArgumentException("武器 Id 不能为空：它是 Excel Weapons 的主键。", nameof(id));
-		}
-		Id = id;
-		WeaponId = weaponId;
-		Damage = damage;
-		BulletSpeed = bulletSpeed;
-		RangeMeters = rangeMeters;
-		SpreadDegrees = spreadDegrees;
-		CriticalChance = criticalChance;
-		CriticalMultiplier = criticalMultiplier;
-		ProjectileRadius = projectileRadius;
-		ShotCooldown = shotCooldown;
-		PelletsPerShot = pelletsPerShot;
-		CombatWeaponId = combatWeaponId ?? string.Empty;
-	}
-
-	/// <inheritdoc />
-	public override string ToString() => string.Concat("Weapon(", Id, ", dmg=", Damage.ToString(), ')');
-}
 
 /// <summary>
 /// 一个**变体**（Excel <c>VariantAssembly</c> 的一行）：把各包拼成"一个可以生成的角色"。
@@ -617,7 +520,7 @@ public sealed class CharacterVariantSpec
 	/// <summary>技能包 id（必填）。</summary>
 	public string LoadoutId { get; }
 
-	/// <summary>武器行 id（可空 = 不带武器，<c>WeaponStats</c> 由装配系统给零值）。</summary>
+	/// <summary>combat 武器 id（<c>combat.xlsx/Weapons.Id</c>，武器唯一真源；空 = 不带武器）。</summary>
 	public string WeaponRowId { get; }
 
 	/// <summary>外观包 id（必填）。</summary>
@@ -776,8 +679,8 @@ public sealed class CharacterAssemblyOf<TSkill> where TSkill : class
 	/// <summary>已解析的技能包对象。</summary>
 	public TSkill Loadout { get; }
 
-	/// <summary>已解析的武器行（变体未配武器时为 <c>null</c>）。</summary>
-	public CharacterWeaponSpec? Weapon { get; }
+	/// <summary>combat 武器 id（指向 <c>combat.xlsx/Weapons.Id</c>；空串 = 无武器）。</summary>
+	public string WeaponDefId { get; }
 
 	/// <summary>已解析的外观包。</summary>
 	public CharacterVisualPack Visual { get; }
@@ -799,7 +702,7 @@ public sealed class CharacterAssemblyOf<TSkill> where TSkill : class
 		int assemblySlot,
 		int definitionSlot,
 		TSkill loadout,
-		CharacterWeaponSpec? weapon,
+		string weaponDefId,
 		CharacterVisualPack visual,
 		CharacterCameraPack camera,
 		CharacterInputPack input,
@@ -811,7 +714,7 @@ public sealed class CharacterAssemblyOf<TSkill> where TSkill : class
 		AssemblySlot = assemblySlot;
 		DefinitionSlot = definitionSlot;
 		Loadout = loadout ?? throw new ArgumentNullException(nameof(loadout));
-		Weapon = weapon;
+		WeaponDefId = weaponDefId ?? string.Empty;
 		Visual = visual ?? CharacterVisualPack.None;
 		Camera = camera ?? throw new ArgumentNullException(nameof(camera));
 		Input = input ?? throw new ArgumentNullException(nameof(input));
@@ -830,7 +733,7 @@ public sealed class CharacterAssemblyOf<TSkill> where TSkill : class
 }
 
 /// <summary>
-/// 装配清单仓库：把若干张表（装配 / 变体 / 外观 / 镜头 / 手柄 / 武器）解析成一批
+/// 装配清单仓库：把若干张表（装配 / 变体 / 外观 / 镜头 / 手柄）解析成一批
 /// <see cref="CharacterAssemblyOf{TSkill}"/>，并在解析期做**全部外键校验**。
 /// <para>
 /// <b>为什么校验必须在这里、必须是异常</b>：装配清单是"六张表用 id 互相指"的图，一个拼错的 id
@@ -855,9 +758,6 @@ public sealed class CharacterAssemblyRepository
 	private readonly Dictionary<string, CharacterInputPack> _inputs =
 		new Dictionary<string, CharacterInputPack>(StringComparer.Ordinal);
 
-	private readonly Dictionary<string, CharacterWeaponSpec> _weapons =
-		new Dictionary<string, CharacterWeaponSpec>(StringComparer.Ordinal);
-
 	private IReadOnlyList<CharacterAssemblyOf<SkillLoadout>> _views =
 		Array.Empty<CharacterAssemblyOf<SkillLoadout>>();
 
@@ -875,9 +775,6 @@ public sealed class CharacterAssemblyRepository
 
 	/// <summary>已登记的手柄包数。</summary>
 	public int InputPackCount => _inputs.Count;
-
-	/// <summary>已登记的武器行数。</summary>
-	public int WeaponCount => _weapons.Count;
 
 	/// <summary>默认镜头包（变体未指定时使用）。</summary>
 	public CharacterCameraPack? DefaultCamera => _defaultCamera;
@@ -949,31 +846,6 @@ public sealed class CharacterAssemblyRepository
 	public void RegisterInputPack(CharacterInputPack pack) =>
 		AddUnique(_inputs, pack?.Id, pack, "手柄包", "InputPacks");
 
-	/// <summary>登记武器行（同 id 重复抛异常；同一 WeaponId 数字重复同样抛）。</summary>
-	public void RegisterWeapon(CharacterWeaponSpec weapon)
-	{
-		if (weapon is null)
-		{
-			throw new ArgumentNullException(nameof(weapon));
-		}
-		if (_weapons.ContainsKey(weapon.Id))
-		{
-			throw new ArgumentException(
-				string.Concat("武器 id 重复：'", weapon.Id, "'。Excel Weapons 表主键必须唯一。"), nameof(weapon));
-		}
-		foreach (KeyValuePair<string, CharacterWeaponSpec> kv in _weapons)
-		{
-			if (kv.Value.WeaponId == weapon.WeaponId)
-			{
-				throw new ArgumentException(string.Concat(
-					"武器数字 id 重复：'", weapon.Id, "' 与 '", kv.Key, "' 都是 ", weapon.WeaponId.ToString(),
-					"。Weapons.WeaponId 必须唯一（它会写进 WeaponStats.WeaponId）。"), nameof(weapon));
-			}
-		}
-		_weapons.Add(weapon.Id, weapon);
-		InvalidateResolved();
-	}
-
 	/// <summary>设置默认镜头包 / 默认手柄包（变体列留空时兜底）。</summary>
 	public void SetDefaults(CharacterCameraPack camera, CharacterInputPack input)
 	{
@@ -992,9 +864,6 @@ public sealed class CharacterAssemblyRepository
 
 	/// <summary>按 id 取手柄包；不存在返回 <c>null</c>。</summary>
 	public CharacterInputPack? FindInputPack(string id) => FindIn(_inputs, id);
-
-	/// <summary>按 id 取武器行；不存在返回 <c>null</c>。</summary>
-	public CharacterWeaponSpec? FindWeapon(string id) => FindIn(_weapons, id);
 
 	/// <summary>按 id 取装配清单；不存在返回 <c>null</c>。</summary>
 	public CharacterAssemblySpec? FindAssembly(string id) => FindIn(_specs, id);
@@ -1033,7 +902,7 @@ public sealed class CharacterAssemblyRepository
 	/// </para>
 	/// </summary>
 	/// <param name="set">已构建的角色内容集。</param>
-	/// <exception cref="InvalidOperationException">任何缺包 / 缺定义 / 缺武器 / 缺默认镜头手柄；消息里逐条列中文说明。</exception>
+	/// <exception cref="InvalidOperationException">任何缺包 / 缺定义 / 缺默认镜头手柄；消息里逐条列中文说明。</exception>
 	public void Resolve(CharacterContentSet set)
 	{
 		if (set is null)
@@ -1106,16 +975,9 @@ public sealed class CharacterAssemblyRepository
 						: string.Concat(owner, ": 找不到手柄包 '", variant.InputPackId, "'（InputPacks 表缺这个 Id）。"));
 				}
 
-				// ⑥ 武器行（可空：没有武器的角色也合法，装配时 WeaponStats 为零）
-				CharacterWeaponSpec? weapon = null;
-				if (!string.IsNullOrEmpty(variant.WeaponRowId))
-				{
-					weapon = FindIn(_weapons, variant.WeaponRowId);
-					if (weapon is null)
-					{
-						errors.Add(string.Concat(owner, ": 找不到武器行 '", variant.WeaponRowId, "'（Weapons 表缺这个 Id）。"));
-					}
-				}
+				// ⑥ 武器（可空：没有武器的角色也合法）。变体的 WeaponRowId 直接就是
+				//    combat.xlsx/Weapons.Id（武器唯一真源），运行期按 id 查 WeaponContract。
+				string weaponDefId = variant.WeaponRowId ?? string.Empty;
 
 				if (visual is null || camera is null || input is null)
 				{
@@ -1137,7 +999,7 @@ public sealed class CharacterAssemblyRepository
 				}
 
 				views.Add(new CharacterAssemblyOf<SkillLoadout>(
-					spec, variant, v, assemblySlot, defSlot, loadout, weapon, visual, camera, input,
+					spec, variant, v, assemblySlot, defSlot, loadout, weaponDefId, visual, camera, input,
 					spec.Modules.Union(variant.Modules)));
 			}
 			assemblySlot++;

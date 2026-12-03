@@ -286,10 +286,10 @@ def _character_appearance(workbook, catalog, enum_domains, owners, entity_id,
     weapon_column = _col(va, "Weapon")
     weapon_id = _text(_cell(variant_row, weapon_column)) if weapon_column else ""
     if weapon_id:
-        weapon_sheet = _get_sheet(workbook, "characters", "Weapons")
+        weapon_sheet = _get_sheet(workbook, "combat", "Weapons")
         weapon_row = _sheet_row(weapon_sheet, weapon_id)
         if weapon_row is not None:
-            _register(owners, "characters", "Weapons", weapon_row, entity_id)
+            _register(owners, "combat", "Weapons", weapon_row, entity_id)
     return fields
 
 
@@ -464,30 +464,18 @@ def _affix_section(workbook, catalog, enum_domains, owners, entity_id,
 
 # ── 武器 / 子弹 ─────────────────────────────────────────────────────────
 def _weapon_sections(workbook, catalog, enum_domains, owners, entity_id, row_record):
-    char_weapons = _get_sheet(workbook, "characters", "Weapons")
-    combat_weapons = _get_sheet(workbook, "combat", "Weapons")
+    sheet = _get_sheet(workbook, "combat", "Weapons")
     objects = _get_sheet(workbook, "combat", "Objects")
 
-    _register(owners, "characters", "Weapons", row_record, entity_id)
+    _register(owners, "combat", "Weapons", row_record, entity_id)
     sections = [{
-        "title": "角色武器",
+        "title": "武器",
         "fields": _all_column_fields(
-            workbook, char_weapons, row_record, enum_domains, catalog
+            workbook, sheet, row_record, enum_domains, catalog
         ),
     }]
 
-    combat_id = _text(_cell(row_record, _col(char_weapons, "CombatWeaponId")))
-    combat_row = _sheet_row(combat_weapons, combat_id)
-    if combat_row is not None:
-        _register(owners, "combat", "Weapons", combat_row, entity_id)
-        sections.append({
-            "title": "战斗武器",
-            "fields": _all_column_fields(
-                workbook, combat_weapons, combat_row, enum_domains, catalog
-            ),
-        })
-
-    object_id = _text(_cell(combat_row, _col(combat_weapons, "ObjectId"))) if combat_row else ""
+    object_id = _text(_cell(row_record, _col(sheet, "ObjectId")))
     object_row = _sheet_row(objects, object_id)
     if object_row is not None:
         _register(owners, "combat", "Objects", object_row, entity_id)
@@ -499,7 +487,7 @@ def _weapon_sections(workbook, catalog, enum_domains, owners, entity_id, row_rec
         })
 
     sections.append(_affix_section(
-        workbook, catalog, enum_domains, owners, entity_id, "Weapon", combat_id
+        workbook, catalog, enum_domains, owners, entity_id, "Weapon", entity_id
     ))
     return sections
 
@@ -629,9 +617,9 @@ def build_entities(workbook, catalog, enum_domains):
                 objects_meta,
             )
 
-    # 武器
-    weapon_sheet = _get_sheet(workbook, "characters", "Weapons")
-    weapon_meta = catalog.row_meta("characters", "Weapons")
+    # 武器（combat.xlsx/Weapons 是唯一真源）
+    weapon_sheet = _get_sheet(workbook, "combat", "Weapons")
+    weapon_meta = catalog.row_meta("combat", "Weapons")
     if weapon_sheet is not None:
         id_column = _col(weapon_sheet, "Id")
         for row in weapon_sheet.rows:

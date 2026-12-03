@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Game.Actor;
 using Game.Core;
 using Game.Core.Actors;
+using Game.Core.Content;
 using Game.Core.Skills;
 using Game.Data;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -95,6 +96,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			var seenBasePacks = new HashSet<string>(StringComparer.Ordinal);
 			var seenLoadouts = new HashSet<string>(StringComparer.Ordinal);
 			var seenWeapons = new HashSet<string>(StringComparer.Ordinal);
+			var contracts = BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent();
 
 			for (int i = 0; i < views.Count; i++)
 			{
@@ -107,17 +109,21 @@ namespace BiuBiuOrigin.Tests.Characters
 				Assert.AreEqual(view.Id, def.Id, "变体 id 同时就是角色定义 id（两处一致由 Resolve 校验）");
 
 				// 每个变体都真的带着自己的四件套（数值包 / 技能包 / 武器 / 外观），而不是继承自某个默认值。
-				Assert.IsNotNull(view.Weapon, $"变体 '{view.Id}' 必须配武器（契约 §0 #4：左键射击要有武器数值来源）");
-				Assert.IsTrue(view.Weapon!.RangeMeters > 0f, $"变体 '{view.Id}' 的射程必须为正");
-				Assert.IsTrue(view.Weapon.BulletSpeed > 0f, $"变体 '{view.Id}' 的弹速必须为正");
-				Assert.IsTrue(view.Weapon.ShotCooldown > 0f, $"变体 '{view.Id}' 的射击间隔必须为正（否则会出现除零/无限射速）");
+				Assert.IsFalse(string.IsNullOrEmpty(view.WeaponDefId),
+					$"变体 '{view.Id}' 必须配武器（契约 §0 #4：左键射击要有武器数值来源）");
+				Assert.IsTrue(contracts.TryResolveByDefId(view.WeaponDefId, out WeaponContract? weaponContract)
+					&& weaponContract is not null,
+					$"变体 '{view.Id}' 的武器 '{view.WeaponDefId}' 必须能在 combat 表里查到");
+				Assert.IsTrue(weaponContract!.Range > 0f, $"变体 '{view.Id}' 的射程必须为正");
+				Assert.IsTrue(weaponContract.Speed > 0f, $"变体 '{view.Id}' 的弹速必须为正");
+				Assert.IsTrue(weaponContract.FireDelay > 0f, $"变体 '{view.Id}' 的射击间隔必须为正（否则会出现除零/无限射速）");
 				Assert.IsTrue(view.Visual.VisualKey != 0, $"变体 '{view.Id}' 的外观包必须有非零 VisualKey（0 是「无外观」哨兵）");
 				Assert.IsNotNull(view.Camera, $"变体 '{view.Id}' 必须解析出镜头包（空列时用默认镜头）");
 				Assert.IsNotNull(view.Input, $"变体 '{view.Id}' 必须解析出手柄包（空列时用默认手柄）");
 
 				seenBasePacks.Add(view.Variant.BasePackageId);
 				seenLoadouts.Add(view.Loadout.Id);
-				seenWeapons.Add(view.Weapon.Id);
+				seenWeapons.Add(view.WeaponDefId);
 			}
 
 			// 「变体 = 一行数据」的实质：每个变体的数值包/技能包/武器**互不相同**。
@@ -138,6 +144,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			CharacterContentSet content = NewContent();
 			IReadOnlyList<CharacterAssemblyOf<SkillLoadout>> views =
 				content.Assemblies.ViewsOf(CharacterContentSet.HeroAssemblyId);
+			var contracts = BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent();
 
 			for (int i = 0; i < views.Count; i++)
 			{
@@ -161,8 +168,8 @@ namespace BiuBiuOrigin.Tests.Characters
 					$"变体 '{row.Id}' 的 LoadoutId='{row.LoadoutId}' 必须能在技能包仓库里查到");
 				if (row.WeaponRowId.Length > 0)
 				{
-					Assert.IsNotNull(content.Assemblies.FindWeapon(row.WeaponRowId),
-						$"变体 '{row.Id}' 的 WeaponRowId='{row.WeaponRowId}' 必须能在武器表里查到");
+					Assert.IsTrue(contracts.TryResolveByDefId(row.WeaponRowId, out WeaponContract? _),
+						$"变体 '{row.Id}' 的 WeaponRowId='{row.WeaponRowId}' 必须能在 combat 表里查到");
 				}
 				Assert.IsNotNull(content.Assemblies.FindVisualPack(row.VisualPackId),
 					$"变体 '{row.Id}' 的 VisualPackId='{row.VisualPackId}' 必须能查到");
@@ -175,16 +182,6 @@ namespace BiuBiuOrigin.Tests.Characters
 				{
 					Assert.IsNotNull(content.Assemblies.FindInputPack(row.InputPackId),
 						$"变体 '{row.Id}' 的 InputPackId='{row.InputPackId}' 必须能查到");
-				}
-
-				// 武器数值必须与武器行逐项一致（装配只做"装箱"，不该重算/改数）。
-				if (view.Weapon is not null)
-				{
-					CharacterWeaponSpec weaponRow = content.Assemblies.FindWeapon(row.WeaponRowId)!;
-					Assert.AreEqual(weaponRow.Damage, view.Weapon.Damage, 1e-6f,
-						$"变体 '{row.Id}' 的武器伤害必须原样来自武器行 '{weaponRow.Id}'");
-					Assert.AreEqual(weaponRow.WeaponId, view.Weapon.WeaponId,
-						"武器数字 id 必须原样透传（它要写进 Projectile.WeaponId 做统计）");
 				}
 			}
 		}
@@ -293,9 +290,12 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		[TestMethod]
-		public void HeroAssembly_MissingWeaponRow_ThrowsChineseError()
+		public void HeroAssembly_UnknownWeaponId_IsPreservedForCombatValidation()
 		{
-			// 武器行缺失（技能包存在，走到 ⑥ 的那条路径）。
+			// T193 起 characters.xlsx/Weapons 删除：装配解析不再持有武器表，因此 Resolve 不校验
+			// WeaponRowId 是否存在于 combat —— 外键闭合由构建期 validate_content_xlsx.py 负责。
+			// 本用例钉住「未知 id 原样保留在 WeaponDefId 上，交给运行期契约查询明确失败」，
+			// 而不是被静默改写成空串或默认武器。
 			CharacterContentSet content = NewContent();
 			CharacterAssemblyRepository repo = content.Assemblies;
 
@@ -314,10 +314,11 @@ namespace BiuBiuOrigin.Tests.Characters
 				inputPackId: "pad_std",
 				modules: null));
 
-			InvalidOperationException ex = Assert.ThrowsExactly<InvalidOperationException>(() => repo.Resolve(content));
-			StringAssert.Contains(ex.Message, "no_such_weapon", "必须点名缺失的武器行 id");
-			StringAssert.Contains(ex.Message, "Weapons", "必须指出该去哪张表补");
-			Assert.IsTrue(ContainsCjk(ex.Message), "异常信息必须是中文：" + ex.Message);
+			repo.Resolve(content);
+
+			CharacterAssemblyOf<SkillLoadout> view = repo.Get("first_hero_weapon_probe");
+			Assert.AreEqual("no_such_weapon", view.WeaponDefId,
+				"未知武器 id 必须原样保留在 WeaponDefId 上，交给 combat 契约查询明确失败");
 		}
 
 		[TestMethod]
@@ -401,7 +402,7 @@ namespace BiuBiuOrigin.Tests.Characters
 				growthPackageId: "first_hero_growth",
 				equipmentPackageId: string.Empty,
 				loadoutId: "first_hero_kit",
-				weaponRowId: "ak47",
+				weaponRowId: "rifle_202",
 				visualPackId: "lit_test_hero",
 				cameraPackId: "follow_std",
 				inputPackId: "pad_std",
@@ -415,7 +416,7 @@ namespace BiuBiuOrigin.Tests.Characters
 
 			CharacterAssemblyOf<SkillLoadout> added = repo.Get(newVariant);
 			Assert.AreEqual(newVariant, added.Id);
-			Assert.IsNotNull(added.Weapon, "新变体必须解析出武器");
+			Assert.AreEqual("rifle_202", added.WeaponDefId, "新变体必须解析出武器（combat 武器 id）");
 			Assert.IsNotNull(added.Camera, "新变体必须解析出镜头包");
 			Assert.IsNotNull(added.Input, "新变体必须解析出手柄包");
 			Assert.IsTrue(added.DefinitionSlot >= 0, "新变体必须解析出角色定义槽位（可直接投 ActorSpawnRequest）");
@@ -455,8 +456,11 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.IsNotNull(content.Assemblies.DefaultInput, "必须设置默认手柄包（空列兜底）");
 			Assert.IsTrue(content.Assemblies.CameraPackCount >= 1, "至少登记 1 个镜头包");
 			Assert.IsTrue(content.Assemblies.InputPackCount >= 1, "至少登记 1 个手柄包");
-			Assert.IsTrue(content.Assemblies.WeaponCount >= HeroVariantIds.Length,
-				"武器行数至少要够每个变体各配一把");
+			for (int i = 0; i < HeroVariantIds.Length; i++)
+			{
+				Assert.IsFalse(string.IsNullOrEmpty(content.Assemblies.Get(HeroVariantIds[i]).WeaponDefId),
+					$"变体 '{HeroVariantIds[i]}' 必须配武器（combat 武器 id）");
+			}
 		}
 
 		// ─────────────── ④ 数值包折叠后的预期范围 ───────────────
@@ -545,10 +549,10 @@ namespace BiuBiuOrigin.Tests.Characters
 			{
 				CharacterVariantSpec row = content.Assemblies.Get(variantId).Variant;
 				_stats = content.StatPacks.Compose(new StatPackageIds(row.BasePackageId, growth: row.GrowthPackageId));
-				Weapon = content.Assemblies.Get(variantId).Weapon;
+				WeaponDefId = content.Assemblies.Get(variantId).WeaponDefId;
 			}
 
-			public CharacterWeaponSpec? Weapon { get; }
+			public string WeaponDefId { get; }
 
 			public float Get(StatId stat) => _stats.Get(stat);
 		}

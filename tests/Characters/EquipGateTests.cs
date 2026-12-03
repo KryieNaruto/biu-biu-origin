@@ -6,6 +6,7 @@ using Game.Combat;
 using Game.Combat.Factory;
 using Game.Core;
 using Game.Core.Actors;
+using Game.Core.Content;
 using Game.Core.Ecs;
 using Game.Data;
 using Game.Data.Content;
@@ -118,13 +119,11 @@ namespace BiuBiuOrigin.Tests.Characters
 			CharacterContentSet content = NewContentWithProgression();
 			int slot = content.Assemblies.Get("first_hero").DefinitionSlot;
 
-			CharacterWeaponSpec? resolved = content.StartingWeaponOf(slot);
+			string? resolved = content.StartingWeaponOf(slot);
 			Assert.IsNotNull(resolved,
-				"first_hero 的 StartingEquipment=equip_ak47，必须解析出武器行；null = 空手 = 主攻击不出子弹。");
-			CharacterWeaponSpec weapon = resolved!;
-			Assert.AreEqual("ak47", weapon.Id, "equip_ak47 必须指向 characters.xlsx/Weapons.Id=ak47。");
-			Assert.AreEqual("rifle_202", weapon.CombatWeaponId,
-				"子弹的武器契约必须来自 combat.xlsx 的 rifle_202（CombatWeaponId 是两表的唯一关联键）。");
+				"first_hero 的 StartingEquipment=equip_ak47，必须解析出武器 id；null = 空手 = 主攻击不出子弹。");
+			Assert.AreEqual("rifle_202", resolved,
+				"equip_ak47 必须指向 combat.xlsx/Weapons.Id=rifle_202（T193 起直接是 combat 武器 id）。");
 		}
 
 		[TestMethod]
@@ -135,11 +134,11 @@ namespace BiuBiuOrigin.Tests.Characters
 			// 实体必须具备 WeaponState。真子弹数 / rifle_202 契约槽位由宿主层负责，需 verify-green。
 			CharacterContentSet content = NewContentWithProgression();
 			int slot = content.Assemblies.Get("first_hero").DefinitionSlot;
-			CharacterWeaponSpec? weapon = content.StartingWeaponOf(slot);
-			Assert.IsNotNull(weapon, "first_hero 必须先解析出 ak47。");
+			string? weaponId = content.StartingWeaponOf(slot);
+			Assert.IsNotNull(weaponId, "first_hero 必须先解析出 rifle_202。");
 
 			var world = new World();
-			ActorAssemblySystem assembly = Spawn(content, world, slot, StatsOf(weapon!), weaponSource: null);
+			ActorAssemblySystem assembly = Spawn(content, world, slot, StatsOf(weaponId!), weaponSource: null);
 
 			Assert.AreEqual(1, assembly.Assembled, "first_hero 应当装配出实体。");
 			Assert.IsTrue(world.TryGet(assembly.LastAssembled[0], out WeaponState _),
@@ -192,9 +191,9 @@ namespace BiuBiuOrigin.Tests.Characters
 		{
 			// BuildBuiltinV1 显式写死 StartingWeaponId：即使没注入 progression，玩家也能拿到枪。
 			CharacterContentSet content = NewContent();
-			CharacterWeaponSpec? weapon = content.WeaponOfActor("first_hero");
-			Assert.IsNotNull(weapon, "first_hero 的 StartingWeaponId=ak47，WeaponOfActor 必须解析出武器行。");
-			Assert.AreEqual("ak47", weapon!.Id, "WeaponOfActor 的玩家分支必须返回 StartingWeaponId 对应的武器。");
+			string? weaponId = content.WeaponOfActor("first_hero");
+			Assert.IsNotNull(weaponId, "first_hero 的 StartingWeaponId=rifle_202，WeaponOfActor 必须解析出武器 id。");
+			Assert.AreEqual("rifle_202", weaponId, "WeaponOfActor 的玩家分支必须返回 combat 武器 id。");
 		}
 
 		// ───────────────────────── 工具 ─────────────────────────
@@ -276,20 +275,21 @@ namespace BiuBiuOrigin.Tests.Characters
 			return (ActorAssemblySystem)pipeline.SystemAt(0);
 		}
 
-		/// <summary>数据行 → 装配期武器快照（与宿主 <c>ContentWeaponStatsSource</c> 同口径）。</summary>
-		private static WeaponStats StatsOf(CharacterWeaponSpec weapon) => new WeaponStats
+		/// <summary>武器 id → 装配期武器快照（T193 起数值全部来自 combat 契约）。</summary>
+		private static WeaponStats StatsOf(string weaponId)
 		{
-			Damage = weapon.Damage,
-			BulletSpeed = weapon.BulletSpeed,
-			RangeMeters = weapon.RangeMeters,
-			SpreadDegrees = weapon.SpreadDegrees,
-			CriticalChance = weapon.CriticalChance,
-			CriticalMultiplier = weapon.CriticalMultiplier,
-			ProjectileRadius = weapon.ProjectileRadius,
-			ShotIntervalSeconds = weapon.ShotCooldown,
-			PelletsPerShot = weapon.PelletsPerShot,
-			WeaponId = weapon.WeaponId,
-		};
+			ContentIndex index = CombatContentTable.Build().Index;
+			int weaponSlot = index.WeaponSlotOf(weaponId);
+			Assert.AreNotEqual(ContentIndex.NoneSlot, weaponSlot,
+				$"武器 id '{weaponId}' 必须在 combat.xlsx/Weapons 里存在。");
+			WeaponContract? contract = index.GetWeapon(weaponSlot);
+			Assert.IsNotNull(contract, $"武器 id '{weaponId}' 必须能取到契约。");
+			return new WeaponStats
+			{
+				SpreadDegrees = contract!.SpreadDegrees,
+				PelletsPerShot = contract.MultiProjectile > 0 ? contract.MultiProjectile : 1,
+			};
+		}
 
 		/// <summary>
 		/// 与宿主 <c>ContentWeaponStatsSource</c> 同口径的武器源：定义 → <c>WeaponOfActor</c> → 快照。
@@ -304,15 +304,15 @@ namespace BiuBiuOrigin.Tests.Characters
 			public bool TryResolve(int definitionSlot, out WeaponStats stats)
 			{
 				ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
-				CharacterWeaponSpec? weapon = definition is null
+				string? weaponId = definition is null
 					? null
 					: _content.WeaponOfActor(definition.Id);
-				if (weapon is null)
+				if (string.IsNullOrEmpty(weaponId))
 				{
 					stats = default;
 					return false;
 				}
-				stats = StatsOf(weapon);
+				stats = StatsOf(weaponId!);
 				return true;
 			}
 		}

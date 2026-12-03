@@ -78,8 +78,9 @@ namespace BiuBiuOrigin.Tests.Characters
 	/// 改为"比对生成物"，断言形状不变 —— 它守护的契约（表 = 运行时）与数据来自哪一层无关。
 	/// </para>
 	/// <para>
-	/// <b>覆盖范围（本轮补齐）</b>：Characters / StatPacks / SkillLoads / Weapons / VariantAssembly
-	/// 逐字段比对；CameraPacks / InputPacks 只做**身份集合**比对（原因见各自用例的注释，
+	/// <b>覆盖范围（本轮补齐）</b>：Characters / StatPacks / SkillLoads 逐字段比对
+	/// （<c>Weapons</c> 表已随 T193 删除，武器真源在 combat 侧，parity 由 combat 用例覆盖）；
+	/// CameraPacks / InputPacks 只做**身份集合**比对（原因见各自用例的注释，
 	/// 一句话：镜像里这两类包的字段语义与表列**根本不同**，硬比会得到一个只会误报的断言）。
 	/// 外观包自 T192 起迁到 <c>combat.xlsx/ArtPacks</c>，已不在 characters.xlsx 的覆盖范围内。
 	/// Assemblies 的 Modules 列无镜像载体，亦见对应说明。
@@ -301,105 +302,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			}
 		}
 
-		// ────────────────────────────────────────────────────────────────────────
-		// Weapons
-		// ────────────────────────────────────────────────────────────────────────
-
-		private static List<string>? _weaponIds;
-
-		/// <summary>
-		/// <c>Weapons</c> 表里的全部 id（按表内顺序），**从真表读**而不是在测试里写死。
-		/// <para>
-		/// 写死 id 就等于把「表里有哪些武器」抄成第二份真源：表新增一把枪，这个测试不会覆盖到它，
-		/// 盲区原样保留。所以 id 一律从 xlsx 的 Id 列来，仓库只负责按 id 提供字段值。
-		/// </para>
-		/// </summary>
-		private static IReadOnlyList<string> WeaponIdsFromXlsx()
-		{
-			if (_weaponIds is not null)
-			{
-				return _weaponIds;
-			}
-			_weaponIds = new List<string>(ReadRows("Weapons").ConvertAll(static r => Cell(r, "Id")));
-			return _weaponIds;
-		}
-
-		/// <summary>
-		/// 表里的每把武器，真表读出来的与内置副本读出来的**字段逐一相同**（双向集合 + 逐字段值）。
-		/// <para>
-		/// 这张表此前**零 parity 覆盖**：策划改一行枪的数据，测试不会红，游戏里也不生效
-		/// （因为 <c>BuildBuiltinV1</c> 自己写死了 11 条）。它恰恰是「角色持枪射击构型」与
-		/// 「怪物持枪射击构型」共用的那张表，漏了它两条构型都无保障。
-		/// </para>
-		/// </summary>
-		[TestMethod]
-		public void EveryWeapon_FromXlsx_MatchesBuiltinFieldByField()
-		{
-			CharacterAssemblyRepository table = FromXlsx.Assemblies;
-			CharacterAssemblyRepository code = Builtin.Assemblies;
-			IReadOnlyList<string> tableIds = WeaponIdsFromXlsx();
-
-			// ① 行数自洽：真表解析出来的条数必须等于 Id 列的行数（防 binder 漏解析某一行）
-			Assert.AreEqual(tableIds.Count, table.WeaponCount,
-				string.Concat("characters.xlsx/Weapons 的 Id 列有 ", tableIds.Count,
-					" 行，但真表解析只产出 ", table.WeaponCount, " 条 —— binder 漏读了行。"));
-
-			// ② 逐条：先查「表有 → 镜像有」，再比字段
-			int checkedCount = 0;
-			foreach (string id in tableIds)
-			{
-				CharacterWeaponSpec? fromTable = table.FindWeapon(id);
-				Assert.IsNotNull(fromTable,
-					string.Concat("characters.xlsx/Weapons 的 Id 列有「", id,
-						"」，但真表解析后按 id 查不到 —— binder 的 RegisterWeapon 没登记它。"));
-
-				CharacterWeaponSpec? fromCode = code.FindWeapon(id);
-				Assert.IsNotNull(fromCode,
-					string.Concat("characters.xlsx/Weapons 里的武器「", id,
-						"」在 C# 内置副本里不存在 —— 策划加了一行枪但代码没同步。",
-						"Excel 是唯一真源，请补 CharacterContentSet 的镜像。"));
-
-				AssertWeaponEqual(id, fromTable!, fromCode!);
-				checkedCount++;
-			}
-			Assert.IsTrue(checkedCount > 0, "至少要校验到一把武器");
-
-			// ③ 反向（镜像有 → 表必须有）。
-			//    仓库只暴露 Count + FindWeapon(id)，**没有 id 枚举接口**，所以这里用
-			//    「两边 Count 相等 + 上一步已证明"表的每个 id 都能在镜像里查到"」来钉：
-			//    镜像若多登记了一条表里没有的武器，其 Count 必然更大，且报错会点名数量差。
-			Assert.AreEqual(
-				tableIds.Count, code.WeaponCount,
-				string.Concat("characters.xlsx/Weapons 共 ", tableIds.Count,
-					" 条，而 C# 内置副本登记了 ", code.WeaponCount,
-					" 条 —— 两边必须一一对应；多出来的那条在表里查不到（代码里留了已删的数据行），",
-					"缺的那条是忘了同步镜像。"));
-		}
-
-		/// <summary>
-		/// 把一条武器行的每个字段都比一遍，失败信息点名「哪张表 · 哪把武器 · 哪个字段 · 期望 vs 实际」。
-		/// </summary>
-		private static void AssertWeaponEqual(string id, CharacterWeaponSpec want, CharacterWeaponSpec got)
-		{
-			string where = "characters.xlsx/Weapons 的武器「" + id + "」";
-			Assert.AreEqual(want.WeaponId, got.WeaponId, string.Concat(where,
-				" 字段 WeaponId 不一致：期望 ", want.WeaponId, "（来自 characters.xlsx），实际 ", got.WeaponId,
-				"（来自 C# 镜像）"));
-			AssertFloat(want.Damage, got.Damage, where, "Damage");
-			AssertFloat(want.BulletSpeed, got.BulletSpeed, where, "BulletSpeed");
-			AssertFloat(want.RangeMeters, got.RangeMeters, where, "RangeMeters");
-			AssertFloat(want.SpreadDegrees, got.SpreadDegrees, where, "SpreadDegrees");
-			AssertFloat(want.CriticalChance, got.CriticalChance, where, "CriticalChance");
-			AssertFloat(want.CriticalMultiplier, got.CriticalMultiplier, where, "CriticalMultiplier");
-			AssertFloat(want.ProjectileRadius, got.ProjectileRadius, where, "ProjectileRadius");
-			AssertFloat(want.ShotCooldown, got.ShotCooldown, where, "ShotCooldown");
-			Assert.AreEqual(want.PelletsPerShot, got.PelletsPerShot, string.Concat(where,
-				" 字段 PelletsPerShot 不一致：期望 ", want.PelletsPerShot, "（来自 characters.xlsx），实际 ",
-				got.PelletsPerShot, "（来自 C# 镜像）"));
-			Assert.AreEqual(want.CombatWeaponId, got.CombatWeaponId, string.Concat(where,
-				" 字段 CombatWeaponId 不一致：期望「", want.CombatWeaponId, "」（来自 characters.xlsx），实际「",
-				got.CombatWeaponId, "」（来自 C# 镜像）"));
-		}
+		// 武器 parity 已随 characters.xlsx/Weapons 删除失效；武器真源在 combat 侧由 CombatContentParityTests 覆盖。
 
 		/// <summary>浮点断言：失败时把「期望 / 实际」两个数都打出来，而不是只说"不相等"。</summary>
 		private static void AssertFloat(float want, float got, string where, string field)

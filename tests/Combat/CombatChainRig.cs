@@ -53,8 +53,8 @@ public class CombatChainRig : IDisposable
 	public CombatChainRig(CharacterContentSet? content = null)
 	{
 		Content = content ?? new CharacterContentSet().BuildBuiltinV1();
-		// 两表零重叠：技能行写 characters.xlsx 的武器行 id，运行期数值的唯一真源是 combat.xlsx。
-		Contracts = StubWeaponContracts.WithRealContentAndCharacterLinks(Content.BuildCombatWeaponIdMap());
+		// T193 起技能行/变体/装备直接存 combat 武器 id，一次直查即可。
+		Contracts = StubWeaponContracts.WithRealContent();
 		Registry = RealLoadouts(Content, Contracts);
 
 		Ai = new AiIntentSource(World, new MapStatReader(Views));
@@ -67,7 +67,7 @@ public class CombatChainRig : IDisposable
 			new RepositoryPackageSlotResolver(Content.StatPacks),
 			Queue,
 			intentSource: Intents,
-			weapons: new RigWeaponStatsSource(Content),
+			weapons: new RigWeaponStatsSource(Content, Contracts),
 			decor: null);
 
 		// 技能侧的 StatsOf 与 AiIntentSource / DamageResolution 读同一本 Views：
@@ -422,11 +422,11 @@ public static class CombatChainReadings
 	/// <summary>从「角色定义 → 技能包 → 技能行 → 武器行 → combat 契约」读出运行期会用的那组数。</summary>
 	public static WeaponReading ReadWeapon(CharacterContentSet content, IWeaponContractSource contracts, string definitionId)
 	{
-		CharacterWeaponSpec? weapon = content.WeaponOfActor(definitionId);
-		Assert.IsNotNull(weapon, $"角色 '{definitionId}' 必须配了武器行（否则它不该带 Firers 能力位）");
-		Assert.IsTrue(contracts.TryResolveByDefId(weapon!.Id, out WeaponContract? contract),
-			$"武器行 '{weapon.Id}' 必须能经 CombatWeaponId 查到 combat 契约");
-		Assert.IsNotNull(contract, $"武器行 '{weapon.Id}' 查到的契约不能为空");
+		string? weaponId = content.WeaponOfActor(definitionId);
+		Assert.IsNotNull(weaponId, $"角色 '{definitionId}' 必须配了武器行（否则它不该带 Firers 能力位）");
+		Assert.IsTrue(contracts.TryResolveByDefId(weaponId!, out WeaponContract? contract),
+			$"武器 '{weaponId}' 必须能在 combat 表里查到契约");
+		Assert.IsNotNull(contract, $"武器 '{weaponId}' 查到的契约不能为空");
 
 		// 左键技能行：它决定 ProjectileId（近战 = 留空，显式取值，红线 15）与技能冷却。
 		ActorDefinition definition = content.Definitions.Find(definitionId)!;
@@ -439,8 +439,8 @@ public static class CombatChainReadings
 			contract.Range,
 			contract.HitRadius,
 			(int)contract.Pierce,
-			weapon.ShotCooldown,
-			row?.CooldownSeconds ?? 0f,
+			contract.FireDelay,
+			contract.FireDelay,
 			row is null || string.IsNullOrEmpty(row.Value.ProjectileId),
 			row?.ProjectileId ?? string.Empty);
 	}
@@ -453,8 +453,13 @@ public static class CombatChainReadings
 internal sealed class RigWeaponStatsSource : IWeaponStatsSource
 {
 	private readonly CharacterContentSet _content;
+	private readonly IWeaponContractSource _contracts;
 
-	public RigWeaponStatsSource(CharacterContentSet content) => _content = content;
+	public RigWeaponStatsSource(CharacterContentSet content, IWeaponContractSource contracts)
+	{
+		_content = content;
+		_contracts = contracts;
+	}
 
 	public bool TryResolve(int definitionSlot, out WeaponStats stats)
 	{
@@ -464,23 +469,17 @@ internal sealed class RigWeaponStatsSource : IWeaponStatsSource
 		{
 			return false;
 		}
-		CharacterWeaponSpec? weapon = _content.WeaponOfActor(definition.Id);
-		if (weapon is null)
+		string? weaponId = _content.WeaponOfActor(definition.Id);
+		if (string.IsNullOrEmpty(weaponId)
+			|| !_contracts.TryResolveByDefId(weaponId!, out WeaponContract? contract)
+			|| contract is null)
 		{
 			return false;
 		}
 		stats = new WeaponStats
 		{
-			Damage = weapon.Damage,
-			BulletSpeed = weapon.BulletSpeed,
-			RangeMeters = weapon.RangeMeters,
-			SpreadDegrees = weapon.SpreadDegrees,
-			CriticalChance = weapon.CriticalChance,
-			CriticalMultiplier = weapon.CriticalMultiplier,
-			ProjectileRadius = weapon.ProjectileRadius,
-			ShotIntervalSeconds = weapon.ShotCooldown,
-			PelletsPerShot = weapon.PelletsPerShot,
-			WeaponId = weapon.WeaponId,
+			SpreadDegrees = contract.SpreadDegrees,
+			PelletsPerShot = contract.MultiProjectile > 0 ? contract.MultiProjectile : 1,
 		};
 		return true;
 	}

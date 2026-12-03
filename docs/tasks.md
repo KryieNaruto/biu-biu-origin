@@ -95,8 +95,8 @@
 | T19 | 武器触发节奏接入技能开火链路（Auto / Semi / Charge 真正生效） | done | — | weapon-trigger-gate | e031176 |
 | T190 | 子弹穿透耗尽后立即消失（视觉不再穿过敌人） | review | — | bullet-pierce-despawn-t190 | — |
 | T191 | 删战斗侧死表/死列：combat.StatPacks + Objects.StatPacks/RenderId | done | — | preset-slim-t183 | 6eecf96 |
-| T192 | VisualPacks 合并为单张 ArtPacks（纯表合并，零行为） | done | — | preset-slim-t192 | 1cfb8b4 |
-| T193 | 武器单一真源：删 characters.xlsx/Weapons | todo | — |  | — |
+| T192 | VisualPacks 合并为单张 ArtPacks（纯表合并，零行为） | done | — | preset-slim-t192 | c5c3188 |
+| T193 | 武器单一真源：删 characters.xlsx/Weapons | review | — | preset-slim-t193 | — |
 | T194 | 子弹表收缩：删零生产读取列 | todo | — |  | — |
 | T195 | Actors 合表 + 数值面按域必填 | todo | — |  | — |
 | T196 | Options 统一：Relics/LevelUps/Equipments 合并 | todo | — |  | — |
@@ -188,5 +188,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 20 / doing 0 / review 14 / done 146
-分类：T todo 20
+统计：todo 19 / doing 0 / review 15 / done 146
+分类：T todo 19

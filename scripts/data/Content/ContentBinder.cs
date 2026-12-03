@@ -641,6 +641,8 @@ public sealed class ContentBinder
 			damageType: damageType,
 			teamLayer: teamLayer,
 			inheritWeaponStats: inherit,
+			// 旧表没有 PelletsPerShot 列：缺列 = 0 = 单发（与契约的「0 = 单发」语义一致）。
+			multiProjectile: ParseIntCellOr(row, "PelletsPerShot", 0),
 			chainDepthLimit: chainDepthLimit,
 			chainShrink: chainShrink,
 			projectile: ResolveRef(row, "ProjectileRef", RefDomain.Objects),
@@ -665,6 +667,8 @@ public sealed class ContentBinder
 			// 历史单测只关心物件/武器规则）直接取 default，不解析外键；
 			// 生产路径（CombatContentTable / 真 xlsx 绑定）必须传表，数据完整性由校验器 + 生产绑定用例钉住。
 			impactEffect: _hasEffectsTable ? ResolveRef(row, "ImpactEffect", RefDomain.Effects) : default(ContentRef),
+			// 武器外观：可选列（T197 删除 Objects 后成为唯一来源；本任务只落字段）。
+			artPack: OptionalCell(row, "ArtPack"),
 			affixSlot0: slots[0],
 			affixSlot1: slots[1],
 			affixSlot2: slots[2],

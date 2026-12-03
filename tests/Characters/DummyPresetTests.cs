@@ -35,7 +35,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			CharacterContentSet content = NewContent();
 
 			CharacterAssemblyOf<SkillLoadout> assembly = content.Assemblies.Get("test_dummy");
-			Assert.IsNull(assembly.Weapon, "假人只站着挨打，不能带武器（否则会空射）");
+			Assert.IsTrue(string.IsNullOrEmpty(assembly.WeaponDefId), "假人只站着挨打，不能带武器（否则会空射）");
 		}
 
 		[TestMethod]

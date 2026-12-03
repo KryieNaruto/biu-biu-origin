@@ -44,7 +44,8 @@ OUT = ROOT / "combat.xlsx"
 # v7（T147）：Weapons/Projectiles 数值已扁平化为字面量；规则值表达式仅剩解析器兼容，T152/T153 删除。
 # v3（T183）：删除死表 StatPacks 与 Objects 的 StatPacks/RenderId 两列（运行期零读取）。
 # v4（T192）：VisualPacks 由 characters.xlsx 合并进来并改名 ArtPacks（外观唯一真源）。
-SCHEMA_VERSION = 4
+# v5（T193）：Weapons 吸收 PelletsPerShot 与 ArtPack（characters.xlsx/Weapons 删除）。
+SCHEMA_VERSION = 5
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -102,6 +103,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("ProjectileSpeed", "float", "弹速", "米/秒"),
         ("Range", "float", "射程", "米"),
         ("SpreadDeg", "float", "散布角", "度"),
+        ("PelletsPerShot", "int", "单次弹丸数", "1 = 单发；>1 = 霰弹"),
         ("Pierce", "float", "穿透", "数字"),
         ("Bounce", "float", "弹跳", "数字"),
         ("Knockback", "float", "击退", "数字"),
@@ -113,6 +115,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("ProjectileRef", "string", "发射的子弹", "指向 Objects.Id（该 Objects 的 Tags 应含 tag.projectile）"),
         ("ActorRef", "string", "生成的物体", "指向 Objects.Id；空 = 无"),
         ("EffectRef", "string", "特效", "指向 Objects.Id；空 = 无"),
+        ("ArtPack", "string", "外观包", "指向 ArtPacks.Id；武器模型/缩放的唯一来源"),
         ("DamageType", "enum:DamageType", "伤害类型", "None/Kinetic/Energy/Fire"),
         ("TeamLayer", "enum:TeamId", "阵营层", "Neutral/Player/Enemy"),
         ("InheritWeaponStats", "bool", "继承武器数值", "TRUE = 发射出去的子弹吃武器的 wstat:*"),
@@ -316,15 +319,15 @@ ART_PACKS: list[list] = [
 ]
 
 # 每行：Id, ObjectId, Trigger, Delivery, Aim, FireInterval, BaseDamage, ProjectileSpeed, Range,
-#       SpreadDeg, Pierce, Bounce, Knockback, HitRadius, ChargeTime, WindupTime, ActiveTime, RecoveryTime,
-#       ProjectileRef, ActorRef, EffectRef, DamageType, TeamLayer, InheritWeaponStats,
-#       ChainDepthLimit, ChainShrink, Note, ImpactEffect
+#       SpreadDeg, PelletsPerShot, Pierce, Bounce, Knockback, HitRadius, ChargeTime, WindupTime,
+#       ActiveTime, RecoveryTime, ProjectileRef, ActorRef, EffectRef, ArtPack, DamageType, TeamLayer,
+#       InheritWeaponStats, ChainDepthLimit, ChainShrink, Note, ImpactEffect
 WEAPONS: list[list] = [
     ["rifle_202", "rifle_202", "Auto", "Projectile", "RandomSpread",
      "0.14", "12",
      "28", "24",
-     "2", "0", "0", "1", "0.05", "0", "0.03", "0", "0.05",
-     "bullet_102", "", "fx_muzzle_small", "Kinetic", "Player", "TRUE", 2, 0.85,
+     "2", "1", "0", "0", "1", "0.05", "0", "0.03", "0", "0.05",
+     "bullet_102", "", "fx_muzzle_small", "vp_weapon_rifle", "Kinetic", "Player", "TRUE", 2, 0.85,
      "突击步枪：常见长枪", "fx_impact_light"],
 ]
 

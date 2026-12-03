@@ -70,7 +70,7 @@ public sealed class PresetRowGeneratedTests
 	{
 		CharacterContentSet content = CharacterContentSet.BuildFromGeneratedFiles();
 		var set = new ContentSkillSet(
-			new ContentSkillFactory(StubWeaponContracts.WithRealContentAndCharacterLinks(content.BuildCombatWeaponIdMap())));
+			new ContentSkillFactory(StubWeaponContracts.WithRealContent()));
 		set.BuildAll(content);
 
 		int rangedRows = 0;

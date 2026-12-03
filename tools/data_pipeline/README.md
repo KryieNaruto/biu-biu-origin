@@ -185,7 +185,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 | `ProjectileSpeed` | 规则值 | 弹速（米/秒） |
 | `Range` | 规则值 | 射程（米） |
 | `SpreadDeg` | 规则值 | 散布角（度） |
-| `Count` | 规则值 | 一次发射几个 |
+| `PelletsPerShot` | int | 一次发射几个（1 = 单发；>1 = 霰弹） |
 | `Pierce` / `Bounce` | 规则值 | 穿透 / 弹跳 |
 | `Knockback` / `Recoil` | 规则值 | 击退 / 后坐力 |
 | `HitRadius` | 规则值 | 命中半径（米） |
@@ -193,6 +193,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 | `ChargeTime` | 规则值 | 蓄力时长（秒），0 = 不蓄力 |
 | `ProjectileRef` | string | → `Objects.Id`，那个物体必须带 `tag.projectile`；`Delivery=Projectile` 时必填 |
 | `ActorRef` / `EffectRef` | string | → `Objects.Id`；空 = 无 |
+| `ArtPack` | string | → `ArtPacks.Id`；武器外观（T193 新增字段，T197 删除 Objects 后成为唯一来源） |
 | `DamageType` | enum `DamageType` | `None`/`Kinetic`/`Energy`/`Fire` |
 | `TeamLayer` | enum `TeamId` | `Neutral`/`Player`/`Enemy` |
 | `InheritWeaponStats` | bool | `TRUE`/`FALSE`：发射出去的子弹是否继承武器数值 |
@@ -484,8 +485,12 @@ python tools/data_pipeline/fill_core_roster.py    # 幂等：按主键覆盖，�
 python tools/data_pipeline/validate_content_xlsx.py
 ```
 
-它写四类内容：① 人物与怪物的 `StatPacks` 数值包 ② `Characters` 行 ③ 人物武器 `Weapons` 行
+它写四类内容：① 人物与怪物的 `StatPacks` 数值包 ② `Characters` 行 ③ 人物武器行
 ④ 人物子弹的 `Objects` + `Projectiles` 行，并把 5 个人物的 `SkillLoads` 整体重写（左键槽指向各自武器）。
+
+> ⚠️ **T171/T193 后已过时**：内容收敛为单人物，且 `characters.xlsx/Weapons` 表已删除（T193）。
+> 本脚本仍按旧结构写 characters 侧武器行，**不要在新数据上运行**；它保留仅作历史迁移参考。
+> 当前唯一真源是 `data/excel/*.xlsx` 与 `gen_*.py` 生成器。
 
 > ⚠️ **它只写这几样，不重排、不删别的行。** 两个 xlsx 仍是手工编辑的唯一真源。
 
@@ -578,7 +583,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ```json
 {
-  "schemaVersion": 7,                       ← 来自 xlsx 的 _Meta.SchemaVersion（characters=7 / combat=4）
+  "schemaVersion": 8,                       ← 来自 xlsx 的 _Meta.SchemaVersion（characters=8 / combat=5）
   "formatVersion": 1,                       ← 生成器自己的 JSON 形状版本
   "sourceFile": "data/excel/characters.xlsx",
   "generator": "tools/data_pipeline/gen_content_json.py",

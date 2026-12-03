@@ -68,21 +68,6 @@ public interface IAimStatReader
 }
 
 /// <summary>
-/// 射击系统需要的量：武器的<u>最终</u>数值。
-/// <para>
-/// <b>为什么武器数值要经过这里而不是直接读 <c>WeaponStats</c> 组件</b>：组件里的数是"武器行原始值"，
-/// 而实际伤害还要叠敏捷（攻速）/幸运（暴击）/力量（伤害）这些角色数值（规则6 的折叠）。
-/// 折算是数据的事（Excel Formula 表），系统的职责只是"按最终值开火"。
-/// 实现方通常是「读组件基础值 → 用 <see cref="IActorStatReader"/> 叠角色数值」。
-/// </para>
-/// </summary>
-public interface IWeaponReader
-{
-	/// <summary>取实体的最终武器数值；实体没有武器返回 <c>false</c>。</summary>
-	bool TryRead(Entity entity, out WeaponStats stats);
-}
-
-/// <summary>
 /// 静态数值提供者：与实体无关、但影响手感的全局谱调（默认兜底值）。
 /// <para>为什么把兜底值集中到一个对象：兜底值本身也是"数值"，但它们是<u>缺失数据时的保护值</u>，
 /// 必须有一个唯一来源以便审计（出现"为什么这个怪不动"时，第一个怀疑对象就是兜底值被用上了）。
@@ -166,31 +151,4 @@ public sealed class ActorStatReader : IActorStatReader, IMoveStatReader, IAimSta
 
 	/// <inheritdoc />
 	public float AimRangeMeters(Entity entity, float fallback) => Read(entity, StatId.AimRange, fallback);
-}
-
-/// <summary>
-/// 武器数值的默认读取器：直接读实体身上的 <see cref="WeaponStats"/> 组件。
-/// <para>
-/// <b>为什么默认实现就是"读组件"，而不是去查数据表</b>：武器行的原始值在装配期（<see cref="ActorAssemblySystem"/>）
-/// 就已经写进组件了，运行期再回查数据表等于每帧多做一次字典查找，而且会让"组件里的值"与"表里的值"
-/// 存在两套真相。组件的值就是<u>本帧生效值</u>；将来要叠 Buff 改武器数值，就在装配/结算系统里改组件
-/// （规则6：一切通过包/组件流转），本类不用改一行。
-/// </para>
-/// <para>
-/// <b>为什么它 <c>public</c> 且可被替换</b>：<see cref="IWeaponReader"/> 是接缝，本类是默认实现。
-/// 需要"先叠幸运暴击再开火"这类折算时，宿主注入另一个实现即可，射击技能本身不变（规则7）。
-/// </para>
-/// </summary>
-public sealed class ComponentWeaponReader : IWeaponReader
-{
-	private readonly Game.Core.Ecs.World _world;
-
-	/// <summary>构造：绑定到某个世界（武器组件就在这个世界里）。</summary>
-	public ComponentWeaponReader(Game.Core.Ecs.World world)
-	{
-		_world = world ?? throw new ArgumentNullException(nameof(world));
-	}
-
-	/// <inheritdoc />
-	public bool TryRead(Entity entity, out WeaponStats stats) => _world.TryGet(entity, out stats);
 }

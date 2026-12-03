@@ -12,7 +12,7 @@ try:
 except ImportError:  # 以包方式导入时（测试）
     from . import schema_rules
 
-#: characters.xlsx 的 9 张 Sheet（含 _Meta）。
+#: characters.xlsx 的 8 张 Sheet（含 _Meta）。武器唯一真源已迁到 combat.xlsx/Weapons。
 _CHARACTERS_SHEETS = [
     "Characters",
     "StatPacks",
@@ -21,7 +21,6 @@ _CHARACTERS_SHEETS = [
     "VariantAssembly",
     "CameraPacks",
     "InputPacks",
-    "Weapons",
     "_Meta",
 ]
 
@@ -59,7 +58,6 @@ CATEGORIES = [
         "sources": [
             {"file": "combat", "sheet": "Weapons"},
             {"file": "combat", "sheet": "Objects"},
-            {"file": "characters", "sheet": "Weapons"},
         ],
     },
     {

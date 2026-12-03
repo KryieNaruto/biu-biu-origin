@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Game.Core;
 using Game.Core.Actors;
+using Game.Core.Content;
 
 namespace Game.Data;
 
@@ -21,7 +22,7 @@ public readonly record struct CharacterSelectEntry(
 	bool Playable,          // 是否有 VariantAssembly 装配行（能真正生成）
 	float HpMax,
 	float MoveSpeed,
-	string WeaponId,        // 无武器行为空串
+	string WeaponId,        // combat 武器 id；无武器为空串
 	float WeaponDamage,
 	float WeaponCooldown,
 	string DisabledReason); // Playable=true 时为空串
@@ -49,12 +50,22 @@ public static class CharacterSelectCatalog
 
 	/// <summary>构建一份人物选择清单（只收 <see cref="ActorKind.Player"/>，按 <c>Id</c> 序数排序）。</summary>
 	/// <param name="content">已构建的角色内容集。</param>
+	/// <param name="contracts">combat 武器契约源（按 combat 武器 id 查伤害/射击间隔）。</param>
 	/// <returns>稳定顺序的清单；没有任何 Player 定义时返回空列表（不是 null）。</returns>
-	public static IReadOnlyList<CharacterSelectEntry> Build(CharacterContentSet content)
+	/// <remarks>
+	/// 武器 id 直接是 <c>combat.xlsx/Weapons.Id</c>（武器唯一真源）。契约查不到时展示数值按 0 处理
+	/// —— 选择面板不应因一条坏数据整屏崩；真正的拦截由构建期校验器负责（外键闭合）。
+	/// </remarks>
+	public static IReadOnlyList<CharacterSelectEntry> Build(
+		CharacterContentSet content, IWeaponContractSource contracts)
 	{
 		if (content is null)
 		{
 			throw new ArgumentNullException(nameof(content));
+		}
+		if (contracts is null)
+		{
+			throw new ArgumentNullException(nameof(contracts));
 		}
 
 		var entries = new List<CharacterSelectEntry>(content.Definitions.Count);
@@ -74,18 +85,19 @@ public static class CharacterSelectCatalog
 			float hpMax = stats.Get(StatId.HpMax);
 			float moveSpeed = stats.Get(StatId.MoveSpeed);
 
-			// 武器可能为空（旧版定义没有武器行）：空串 / 0 表示"没有"，而不是"未配置"。
-			CharacterWeaponSpec? weapon = content.WeaponOfActor(def.Id);
-			string weaponId = weapon?.Id ?? string.Empty;
-			float weaponDamage = weapon?.Damage ?? 0f;
-			float weaponCooldown = weapon?.ShotCooldown ?? 0f;
+			// 武器 id 直接是 combat 武器 id（无武器 = 空串）。契约缺失时数值按 0 展示
+			// （选择面板不因一条坏数据整屏崩；构建期校验器负责拦截）。
+			string? weaponId = content.WeaponOfActor(def.Id);
+			contracts.TryResolveByDefId(weaponId ?? string.Empty, out WeaponContract? contract);
+			float weaponDamage = contract?.Damage ?? 0f;
+			float weaponCooldown = contract?.FireDelay ?? 0f;
 
 			entries.Add(new CharacterSelectEntry(
 				def.Id,
 				playable,
 				hpMax,
 				moveSpeed,
-				weaponId,
+				weaponId ?? string.Empty,
 				weaponDamage,
 				weaponCooldown,
 				playable ? string.Empty : MissingAssemblyReason));

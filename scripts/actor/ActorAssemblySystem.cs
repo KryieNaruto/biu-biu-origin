@@ -81,9 +81,11 @@ public readonly struct ActorSpawnRequest
 /// <c>Game.Data</c>（否则引擎/Excel 依赖会渗进纯逻辑测试）。接缝让"武器数值从哪来"成为注入项，
 /// 于是同一套装配逻辑在测试里灌内存数据、在游戏里读 Excel，一行不改。
 /// </para>
-/// <para><b>为什么返回 <c>bool</c> 而不是可空结构</b>：<see cref="WeaponStats"/> 是 unmanaged 组件，
+/// <para><b>为什么返回 <c>bool</c> 而不是可空结构</b>：<see cref="WeaponStats"/> 是 unmanaged 结构，
 /// 用 <c>out</c> 避免装箱；返回值表达"这个定义是否配了武器"，让"没配武器"可以被区别对待
 /// （近战小怪本来就没有枪，不该报数据错误）。</para>
+/// <para><b>T193 起</b>：<see cref="WeaponStats"/> 只是装配期枪口参数（散布 / 每发弹丸数），
+/// 数值来自 combat 契约（<c>combat.xlsx/Weapons</c>）；运行期伤害/射速仍以契约为唯一真源。</para>
 /// </summary>
 public interface IWeaponStatsSource
 {

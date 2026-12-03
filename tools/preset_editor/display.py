@@ -341,7 +341,7 @@ class DisplayCatalog:
             add("技能包", self._ref_label(
                 "characters", "SkillLoads", _text(record.get("SkillLoadout"))))
             add("武器", self._ref_label(
-                "characters", "Weapons", _text(record.get("Weapon"))))
+                "combat", "Weapons", _text(record.get("Weapon"))))
             add("外观包", self._ref_label(
                 "combat", "ArtPacks", _text(record.get("VisualPack"))))
             add("相机包", self._ref_label(
@@ -357,16 +357,9 @@ class DisplayCatalog:
             add("射击间隔", record_value(records, "FireInterval"))
             add("弹速", record_value(records, "ProjectileSpeed"))
             add("穿透", record_value(records, "Pierce"))
-            add("弹数", record_value(records, "Count"))
+            add("弹数", record_value(records, "PelletsPerShot"))
             add("子弹", record_value(records, "ProjectileRef"))
             add("特效", record_value(records, "ImpactEffect"))
-        elif file == "characters" and sheet == "Weapons":
-            add("伤害", record_value(records, "Damage"))
-            add("弹速", record_value(records, "BulletSpeed"))
-            add("射程", record_value(records, "RangeMeters"))
-            add("冷却", record_value(records, "ShotCooldown"))
-            add("弹数", record_value(records, "PelletsPerShot"))
-            add("战斗武器", record_value(records, "CombatWeaponId"))
         elif sheet == "Projectiles":
             add("运动", self._enum_label("ProjectileMotion", _text(records[0].get("Motion"))))
             add("命中策略", self._enum_label("ProjectileHitPolicy", _text(records[0].get("HitPolicy"))))

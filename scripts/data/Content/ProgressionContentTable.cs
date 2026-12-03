@@ -39,8 +39,8 @@ public sealed class ProgressionContentTable
 	/// <summary>生成物文件名主干（<c>progression.json</c>）。</summary>
 	private const string DocumentName = "progression";
 
-	/// <summary>progression.xlsx 的 <c>_Meta.SchemaVersion</c>（表结构版本；统一词条表 + AffixLinks 后为 2）。</summary>
-	private const int ExpectedSchemaVersion = 2;
+	/// <summary>progression.xlsx 的 <c>_Meta.SchemaVersion</c>（表结构版本；T193 起为 3）。</summary>
+	private const int ExpectedSchemaVersion = 3;
 
 	private readonly Dictionary<string, AffixContent> _affixes;
 	private readonly Dictionary<string, RelicContent> _relics;

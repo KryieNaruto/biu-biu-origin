@@ -31,7 +31,7 @@ FOREIGN_KEYS = {
     ("characters", "VariantAssembly", "GrowthPackage"): [("characters", "StatPacks", "PackId")],
     ("characters", "VariantAssembly", "EquipmentPackage"): [("characters", "StatPacks", "PackId")],
     ("characters", "VariantAssembly", "SkillLoadout"): [("characters", "SkillLoads", "LoadoutId")],
-    ("characters", "VariantAssembly", "Weapon"): [("characters", "Weapons", "Id")],
+    ("characters", "VariantAssembly", "Weapon"): [("combat", "Weapons", "Id")],
     ("characters", "VariantAssembly", "VisualPack"): [("combat", "ArtPacks", "Id")],
     ("characters", "VariantAssembly", "CameraPack"): [("characters", "CameraPacks", "Id")],
     ("characters", "VariantAssembly", "InputPack"): [("characters", "InputPacks", "Id")],
@@ -39,8 +39,7 @@ FOREIGN_KEYS = {
     # StartingEquipment 是单值外键。
     ("characters", "VariantAssembly", "Affixes"): [("progression", "Affixes", "AffixId")],
     ("characters", "VariantAssembly", "StartingEquipment"): [("progression", "Equipments", "Id")],
-    ("characters", "Weapons", "CombatWeaponId"): [("combat", "Weapons", "Id")],
-    ("characters", "SkillLoads", "WeaponId"): [("characters", "Weapons", "Id")],
+    ("characters", "SkillLoads", "WeaponId"): [("combat", "Weapons", "Id")],
     ("characters", "SkillLoads", "ProjectileId"): [("combat", "Projectiles", "Id")],
     # ── combat ────────────────────────────────────────────────────
     ("combat", "Objects", "Weapon"): [("combat", "Weapons", "Id")],
@@ -60,8 +59,8 @@ FOREIGN_KEYS = {
     ("combat", "Projectiles", "OnExpireActor"): [("combat", "Objects", "Id")],
     ("combat", "Effects", "ObjectId"): [("combat", "Objects", "Id")],
     # ── progression（T144 生成；缺失时列富集自动回退空候选） ──────────
-    # ★ T150：武器真源改向 characters.xlsx/Weapons（combat.xlsx 只承载战斗契约）。
-    ("progression", "Equipments", "WeaponId"): [("characters", "Weapons", "Id")],
+    # ★ 武器唯一真源 = combat.xlsx/Weapons（characters.xlsx/Weapons 已删除）。
+    ("progression", "Equipments", "WeaponId"): [("combat", "Weapons", "Id")],
     ("progression", "Relics", "Affixes"): [("progression", "Affixes", "AffixId")],
     ("progression", "LevelUps", "Affixes"): [("progression", "Affixes", "AffixId")],
     ("progression", "Equipments", "Affixes"): [("progression", "Affixes", "AffixId")],

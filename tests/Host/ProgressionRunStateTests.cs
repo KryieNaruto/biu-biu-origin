@@ -57,7 +57,7 @@ namespace BiuBiuOrigin.Tests.Host
 			Assert.IsTrue(state.TryEquip("equip_ak47"), "equip_ak47 必须存在于 progression/Equipments。");
 			Assert.IsTrue(state.CanAttack, "装备后必须可攻击。");
 			Assert.AreEqual("equip_ak47", state.EquippedEquipmentId);
-			Assert.AreEqual("ak47", state.EquippedWeaponId, "equip_ak47 的 WeaponId 必须是 ak47。");
+			Assert.AreEqual("rifle_202", state.EquippedWeaponId, "equip_ak47 的 WeaponId 必须是 combat 武器 rifle_202。");
 
 			IReadOnlyList<string> affixes = state.CollectAffixIds(Array.Empty<string>());
 			CollectionAssert.Contains(new List<string>(affixes), "affix_belief",

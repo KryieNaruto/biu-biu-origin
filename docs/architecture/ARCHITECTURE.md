@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v148  最后更新: 2026-12-03（**外观包合并为单张 combat.ArtPacks（T192）**：characters.xlsx 的 `VisualPacks` 与 combat.xlsx 的 `VisualPacks` 合并为单张 `combat.xlsx/ArtPacks`（5 行），characters 侧删除；运行期外观包唯一入口统一到 `CharacterContentSet.CombatVisualPacks`，诊断文案改指 ArtPacks；validator 新增 `VariantAssembly.VisualPack → ArtPacks.Id` 跨工作簿外键；validator/build/test/守卫全绿）
+> 状态: v149  最后更新: 2026-12-03（**武器单一真源（T193）**：删除 `characters.xlsx/Weapons`，`combat.xlsx/Weapons` 成为唯一真源；`PelletsPerShot`/`ArtPack` 迁入 combat；三处引用直接写 combat 武器 id；`CombatWeaponId` 两级查找与 `CharacterWeaponSpec` 删除；射速统一 `FireInterval=0.14`）
+> 上一版: v148  最后更新: 2026-12-03（**外观包合并为单张 combat.ArtPacks（T192）**：characters.xlsx 的 `VisualPacks` 与 combat.xlsx 的 `VisualPacks` 合并为单张 `combat.xlsx/ArtPacks`（5 行），characters 侧删除；运行期外观包唯一入口统一到 `CharacterContentSet.CombatVisualPacks`，诊断文案改指 ArtPacks；validator 新增 `VariantAssembly.VisualPack → ArtPacks.Id` 跨工作簿外键；validator/build/test/守卫全绿）
 > 上一版: v147  最后更新: 2026-12-02（**删除 combat 侧死表/死列（T191）**：删除 `combat.xlsx/StatPacks` 表与 `Objects.StatPacks` / `Objects.RenderId` 两列；characters 侧数值包体系不变。同步生成器、校验器注释、数据管线 README、策划手册与 `PRESET_EDITOR.md`；validator/build/test/守卫全绿）
 > 上一版: v146  最后更新: 2026-12-02（**子弹穿透耗尽即销毁（T190）**：用户报「子弹只伤害第一个敌人，视觉上却穿过去」。两个独立根因：① 玩家开火只读 `Weapons.Pierce`（`rifle_202 = 0`），子弹行 `Projectiles.Pierce = 2` 在该路径不生效；② 配额耗尽后没有任何系统销毁子弹（`PierceSpent` 只有命中检测自己写/读），子弹继续飞到寿命/射程尽头。修法：`HitDetectionSystem` 在 `ConsumeHit` 之后若 `PierceSpent` 为真则 `DeathResolution.KillDeferred(..., DeathCause.Despawned, ...)`，由 `TransientReclaimSystem` 当帧回收并触发 §39.6 销毁特效；无限穿透（`PierceLeft == Infinite`）不受影响。口径按用户裁定：穿透以**武器行**为准。合并 T183 后复跑：build 0/0、test **699/699**、守卫 errors=0）
 > 上一版: v145  最后更新: 2026-12-02（**增伤放大改为标签驱动，删除 StatId 白名单（T183）**：`AffixEntry` 新增 `AmplifiesDamage`（来源 = `Affixes.Tags` 是否含 `tag.affix_damage`，由 `AffixContent.AmplifiesDamage` 计算），随词条一路传进 `AffixStatView`；`Get` 按条目拆分「未打标增量」与「打标增量」，只放大打标部分，放大器自己不放大自己。`StatIdExtensions.IsDamageBonusStat` 整个删除——属性不再决定是否被放大，未打标的 `DamageMul` 词条保持纯加法。例：打标 0.2 + 放大 0.3 → 1.26；未打标 0.2 → 1.2。新增两条折叠用例（未打标不放大 / 同属性打标与未打标共存）与数据断言；build 0/0、test **698/698**、守卫 errors=0）
@@ -1696,7 +1697,7 @@ FitToViewport(host.Size);   // clamp(min(可用宽/格数, 可用高/格数), �
 | 7 | **受击契约的字段被并发写**：`Hurtbox` 同时装「形状（Radius/Height）」与「受击状态（无敌帧/闪白/击退抗性）」，写入方至少 3 个（工厂、装配系统、将来的受击系统） | `scripts/core/ecs/components/OfficialComponents.cs:236-255`、`ActorAssemblySystem.cs:407-415` |
 | 8 | **「0 兼做两种含义」（红线 15）已成立**：`WeaponState.AmmoMax <= 0` = 「不限弹」，而 `AmmoCurrent` 同时用 0 = 打空；`Hurtbox.FlashRemaining = 0` 既可能是「没闪白」也可能是「还没生成过」；`ProjectileState.Damage` / `Critical` / `DamageType` 在契约路径**从不写**，留着 default(0) | `CombatComponents.cs:32-53`、`ContentSpawner.cs:131-150` |
 | 9 | **「n 次原型迁移」已成立**：`ContentSpawner` 每造一个实体走 `CreateDeferred` 1 次 + `Set` 6~7 次（每次 `Set` 新组件都可能触发一次原型迁移） | `ContentSpawner.cs:122-159` |
-| 10 | 数据侧已有但运行期**零读取**的列：`Weapons.SpreadDeg/Knockback/Recoil/HitRadius/Lifetime/Pierce/Bounce/Count`、`Projectiles.Pierce/Bounce` 的消费只在局部；`characters.xlsx/Weapons` 与 `combat.xlsx/Weapons` **两张武器表并存** | `tools/data_pipeline/gen_combat_xlsx.py:91-121`、`gen_characters_xlsx.py:464-487` |
+| 10 | 数据侧已有但运行期**零读取**的列：`Weapons.SpreadDeg/Knockback/Recoil/HitRadius/Lifetime/Pierce/Bounce/Count`、`Projectiles.Pierce/Bounce` 的消费只在局部。（历史项：`characters.xlsx/Weapons` 与 `combat.xlsx/Weapons` 两张武器表并存的问题已由 T193 合并解决，见 §26.9-3） | `tools/data_pipeline/gen_combat_xlsx.py:91-121` |
 
 > 上述 10 条里，第 5/6/8/9 条**全都是「没有唯一声明点」的直接后果**：没有一处地方能回答
 > 「一颗子弹到底该带什么」，于是每条路径各自回答一次，答案各不相同。
@@ -1971,7 +1972,7 @@ public struct DamageProfile
 | 项 | 契约 |
 |---|---|
 | 单位 | `Amount` 点、`Knockback` 米、`CriticalMultiplier` 倍、`PierceLeft` 次 |
-| Excel 列 | `Weapons.BaseDamage`（→ `Amount`）/ `Weapons.Knockback` / `Weapons.Pierce` / `Weapons.DamageType` / `Projectiles.Damage`、`Projectiles.Pierce`；暴击来自 `characters.xlsx/Weapons.CriticalChance` + `CriticalMultiplier` 与 `StatId.CritChance/CritMultiplier` 之和 |
+| Excel 列 | `Weapons.BaseDamage`（→ `Amount`）/ `Weapons.Knockback` / `Weapons.Pierce` / `Weapons.DamageType` / `Projectiles.Damage`、`Projectiles.Pierce`；暴击来自 `StatId.CritChance/CritMultiplier`（T193 起武器侧不再有暴击列） |
 | 默认值来源 | **没有任何代码内默认值**；装配期由 `ValueResolver.Resolve` 求值一次，缺列 ⇒ 数据校验期报错（不写 0） |
 | 不变量 | ① `Critical ⇒ CriticalMultiplier >= 1`；② `Type != DamageType.None`（`None` 只用于「本产物不产伤害」，而这种产物**不带**本组件）；③ `SourceWeaponSlot < 0 ⇔ SourceWeapon == Entity.None`；④ 本组件**只在铸造期写一次**，运行期零写入方（命中系统只读） |
 | 单写入方 | `CapabilityAssembler`（铸造系统经它调用） |
@@ -2115,7 +2116,7 @@ public struct ProjectileMotion
 | 项 | 契约 |
 |---|---|
 | 单位 | 速度米/秒、距离米、重力米/秒²、转向度/秒、时间秒 |
-| Excel 列 | `Projectiles.Motion` / `Speed` / `Radius`（→ 进 `Hurtbox.Radius`）/ `Lifetime`（→ 进 `Lifespan`）/ `Gravity` / `HomingTurn` / `Pierce` / `Bounce` / `MaxChainDepth`；射程 `Range` 来自 `Projectiles.Range`（**本轮补列**，今天射程只存在于 `characters.xlsx/Weapons.RangeMeters`，见 OQ-2） |
+| Excel 列 | `Projectiles.Motion` / `Speed` / `Radius`（→ 进 `Hurtbox.Radius`）/ `Lifetime`（→ 进 `Lifespan`）/ `Gravity` / `HomingTurn` / `Pierce` / `Bounce` / `MaxChainDepth`；射程 `Range` 来自 `Projectiles.Range`（OQ-2 已批准补列；T193 后武器侧射程在 `combat.xlsx/Weapons.Range`） |
 | 默认值来源 | 全部经 `ValueResolver.Resolve` **在发射瞬间求值一次**并写进组件（`rand:` 类规则不得每步重算 —— 会让弹道逐帧漂移） |
 | 不变量 | ① `BaseSpeed > 0`（0 速度的产物不许存在：那是特效不是子弹）；② `Traveled >= 0` 且 `Traveled >= RangeMeters > 0 ⇒ 本步末销毁`；③ `Mode == Falling ⇔ Gravity != 0`；④ `Mode == Homing ⇔ HomingTurnDegrees > 0`；⑤ `LaunchDirection` 为**单位向量**；⑥ `PierceLeft/BounceLeft >= -1` |
 | 单写入方 | `ProjectileMotionSystem`（推进+累加，唯一运行期写入方）；`MuzzleLaunch` 的散布在**铸造瞬间**定进 `Transform3.Rotation`，之后 `ProjectileMotion` 不再改朝向（Homing 除外，仍由同一系统写） |
@@ -2288,52 +2289,15 @@ public struct ContentSlot
 
 ### 26.9 已知取舍与坦白（不粉饰）
 
-**§26.9-3（2026-11-11 落地补记）· 两张武器表并存 = 已建立关联列，合并仍未做**
+**§26.9-3（T193 结论）· 两张武器表已合并：`characters.xlsx/Weapons` 删除，`combat.xlsx/Weapons` 唯一真源**
 
-`characters.xlsx/Weapons`（11 行，裸浮点）与 `combat.xlsx/Weapons`（8 行，规则值 `wstat:`/`rand:`）**零重叠**（实测交集为空）。本轮按 captain 裁定做了**数据回填**而非运行期适配器：
-新增关联列 `CombatWeaponId`（指向 `combat.xlsx/Weapons.Id`；校验器外键闭合，非空必须命中），`ContentIndexWeaponContracts` 查不到时经它跳一次再查，仍查不到则抛中文异常、**不兜底**。
-
-**已知债务（如实列出，不要以为它们在生效）**：`characters.xlsx/Weapons` 的下列 7 列**当前没有任何运行期读取方**，只在两处起作用之外的地方存在：
-
-`Damage`、`BulletSpeed`、`RangeMeters`、`SpreadDegrees`、`CriticalChance`、`CriticalMultiplier`、`ProjectileRadius`。
-
-仍在用的只有两列：`ShotCooldown`（与 `SkillLoads` 左键行 `CooldownSeconds` 同值，见下方订正）与整数主键 `WeaponId`（存档/网络用）。
-
-**★ 2026-11-12 t10 订正（原文有两处与代码不符，逐条纠正）**
-
-1. **「7 列死列」是错的，实测 5 列**。`SpreadDegrees` 与 `PelletsPerShot` 是**活的**：
-   `SpreadDegrees → MuzzleLaunch.SpreadDegrees → FireProjectileSkill:218 float spread = muzzle.SpreadDegrees;`（读取方 `ActorAssemblySystem.cs:504`），
-   `PelletsPerShot → MuzzleLaunch.ProjectileCount → FireProjectileSkill:225`。
-   真正零读取方的是：`BulletSpeed`、`RangeMeters`、`CriticalChance`、`CriticalMultiplier`、`ProjectileRadius`（5 列）。
-   死列清单现在由 `validate_content_xlsx.py` 的**机器判据**自动算出（红线 13），这 5 列作为**被打印的豁免**登记在 `DEAD_COLUMN_EXEMPTIONS`，
-   每条写明「为什么暂时没有消费方 + 预计由哪个任务补」；清单里若出现表里已不存在的列，校验器直接报错，防止白名单腐烂。
-
-2. **「`ShotCooldown` 受『必须 == `SkillLoads` 左键行 `CooldownSeconds`』校验」—— 这句话在 2026-11-12 之前是假的**。
-   两张表的**表头**都这么写，但校验器**一条都没查**，于是两边各自漂移且全程绿灯。实测漂移：
-   `player_kit` 0.15 vs `pistol_basic` 0.12（运行期症状：`RegisterMonsterKit` 用 `weapon.ShotCooldown` 建技能行并原地替换槽位，
-   表里改了冷却**不会生效**）。本轮把表头那句话变成真检查 `check_weapon_cooldown_matches_skillload`，
-   并修正了 `player_kit` 的绑定（真表 `SkillLoads.player_kit.WeaponId = pistol_basic`，镜像原先绑的是 `pistol_legacy`）。
-   **覆盖边界**：该检查只覆盖「`SkillLoads` 里有行带非空 `WeaponId`」的武器；`club_goblin`/`bow_goblin`/`maul_ogre`
-   的左键槽在 `SkillLoads` 里 `WeaponId` 为空，**本检查管不到**，靠回归用例
-   `CharacterXlsxParityTests.EveryWeapon_FromXlsx_MatchesBuiltinFieldByField` 守。
-
-3. **`orb_elemental` 曾是一条断掉的外键**：`Characters.test_hero_elemental` 与 `SkillLoads.test_hero_elemental_kit` 早就引用它，
-   但 `Weapons` 表漏了这一行（生成器同样漏）。运行期症状是元素变体按左键查不到武器数值、开火没反应。本轮补进生成器并生成。
-   同类还有 `VariantAssembly.test_hero_elemental` / `VisualPacks.lit_test_hero_elemental`。
-
-**这就意味着「接了 ID 链路」不是免费的：数值会变。** 映射是按**武器形态**挑的（手枪→手枪、冲锋枪→冲锋枪、弓→弓、棍→棍、法球→法球），不是按数值挑的，所以下面 4 行的玩家可感数值发生了**实质性变化**，逐条如实列出，不要以为换了之后手感和之前一样：
-
-| characters 武器（旧真源） | → combat 行（新真源） | 玩家可感的变化 |
-|---|---|---|
-| `cannon_heavy` 伤害 55 / 弹速 14 | `revolver_103` 伤害 22 / 弹速 32 | **高伤变低伤，慢弹变快弹**（重炮手感变成左轮手感） |
-| `ricochet_lucky` 暴击 0.52 × 2.25 | `smg_102` | **暴击归零**（暴击恰好就在上面那 7 个死列里，combat 表没有对应列） |
-| `spit_slime` 伤害 5 / 弹速 11 | `smg_102` 伤害 6 / 弹速 22 | **弹速翻倍** |
-| `pistol_basic` 伤害 20 | `pistol_101` 伤害 10 | **伤害腰斩**（基础手枪直接掉一半） |
-
-**为什么 11 行要共用 8 行里的几行**：`combat.xlsx/Weapons` 只有 8 行，`characters.xlsx/Weapons` 有 11 行，按形态归类必然出现共用（`smg_102` 被 `smg_light`/`ricochet_lucky`/`spit_slime` 三行共用，`club_401` 被 `club_goblin`/`maul_ogre` 共用，`pistol_101` 被 `pistol_basic`/`pistol_legacy` 共用，`orb_501` 被 `orb_chosen`/`bomb_slime` 共用）。
-共用**不等于**这三把枪变成同一把枪：共用 `smg_102` 的三把枪伤害仍不同，因为最终伤害来自角色 `WeaponDamage` 数值包，恰恰证明路径是对的 —— 武器行给的是「弹道与基础伤害」这一层，角色数值包在其上做乘算/加算，两条来源各司其职、没有互相顶掉。
-
-**OQ-4（两表合并）仍未做**：合并时应把上表 7 列删除，把 `characters.xlsx/Weapons` 收成 `(Id, CombatWeaponId, WeaponId, ShotCooldown)` 四列。合并完成后本表中的「数值变化」会自然消失（只剩一张表，没有映射），这才是最终形态。
+- **数据**：`characters.xlsx/Weapons` 整表删除。`combat.xlsx/Weapons` 吸收 `PelletsPerShot`（→ `WeaponContract.MultiProjectile`）与 `ArtPack`（T197 删除 `Objects` 后成为武器外观唯一来源；本轮只落字段，运行期消费在 T197 接线）。
+- **引用**：`VariantAssembly.Weapon`、`SkillLoads.WeaponId`、`Equipments.WeaponId` 三列的数据值直接改指 `combat.xlsx/Weapons.Id`（当前唯一值 `rifle_202`）；`CombatWeaponId` 关联列删除。
+- **代码**：`ContentIndexWeaponContracts.TryResolveByDefId` 不再两级查找，一次 `WeaponSlotOf` 直查；`CharacterWeaponSpec` 类、`Assemblies.FindWeapon/RegisterWeapon`、`CharacterContentSet.BuildCombatWeaponIdMap` 全部删除。
+- **装配期参数**：`WeaponStats` 收缩为纯 DTO（只剩 `SpreadDegrees` + `PelletsPerShot`），由 `ContentWeaponStatsSource` 从 `WeaponContract` 填；`IWeaponStatsSource` 形状不变。`IWeaponReader`/`ComponentWeaponReader`（全仓零调用方）删除。
+- **选人面板**：`CharacterSelectCatalog.Build(content, IWeaponContractSource)`，伤害取 `WeaponContract.Damage`、冷却取 `WeaponContract.FireDelay`。
+- **射速唯一真源**：`combat.xlsx/Weapons.FireInterval = 0.14`；`SkillLoads.CooldownSeconds` 必须与之相等，由校验器 `check_weapon_cooldown_matches_skillload` 跨表检查（现在比较 combat Weapons 与 SkillLoads 两张表，不再有中间表）。
+- **历史补记**：旧的两级链时代曾登记 5 个零读取方列（`BulletSpeed`/`RangeMeters`/`CriticalChance`/`CriticalMultiplier`/`ProjectileRadius`）与「11 行 characters 映射 8 行 combat」的数值变化表；这些债务随整表删除一并消失，不再是现行状态。
 
 
 **§26.9-7（2026-11-12 t11 落地）· 「枚举白名单登记了却没生效」+ 防止复发的元检查**
@@ -2422,10 +2386,10 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
    所以「能力位」与「组件」不再同名；但**组件本身仍叫 `Hurtbox`**，子弹带着它却没有对应能力位的字面矛盾依然存在。
    彻底解决 = 组件改名 `HitVolume`，牵动 `HitDetectionSystem` / `ActorAssemblySystem` / `ContentSpawner` /
    `DefaultRoomContentSpawner` / 多个用例（≈8 个文件），**本轮不做**，登记为债务；改名的判据是「有人要对撞/弹幕时」。
-2. **`WeaponStats` 与 `CharacterWeaponSpec` 暂不合并**：两者分别服务「角色装配」与「数据绑定」，字段几乎一样，
-   合并需要动 `scripts/actor/` 的接缝（被测试直接编译），本轮不做，登记为债务。
-3. **`combat.xlsx/Weapons` 与 `characters.xlsx/Weapons` 两张表并存**：本轮只声明「`combat.xlsx` 是运行期唯一真源」，
-   合并是数据侧的活（§26.10 OQ-4），代码不在本轮动。
+2. **~~`WeaponStats` 与 `CharacterWeaponSpec` 暂不合并~~（T193 已结清）**：`CharacterWeaponSpec` 整类删除；
+   `WeaponStats` 收缩为纯装配期 DTO（只剩 `SpreadDegrees` + `PelletsPerShot`），数值来自 `WeaponContract`。
+3. **~~`combat.xlsx/Weapons` 与 `characters.xlsx/Weapons` 两张表并存~~（T193 已结清）**：`characters.xlsx/Weapons` 整表删除，
+   `combat.xlsx/Weapons` 是唯一真源；三处入站引用直接写 combat 武器 id（见 §26.9-3）。
 4. **`KnockbackResistance` 暂时回退 `StatId.ArmorFlat`**：真正的 `StatId.KnockbackResist` 要新增号段（规则5 §05），
    本轮用同一条读取路径、只换 id。
    **2026-11-11 t5 已结清**：新增 `StatId.KnockbackResist = 1061`，语义定为**抵抗比例**（`0` = 完整承受、`1` = 完全免疫，
@@ -2599,9 +2563,9 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 | # | 开放问题 | 建议裁定 |
 |---|---|---|
 | OQ-1 | `Weapons` 补 `MuzzleOffset`/`MuzzleRotation` 两列（规则值 `vec3`/`quat`） | 批准：否则 `MuzzleLaunch` 有一半字段无数据来源（§3.4-C） |
-| OQ-2 | `Projectiles` 补 `Range` 列（今天射程只在 `characters.xlsx/Weapons.RangeMeters`） | 批准：子弹自己的射程应在子弹行上 |
+| OQ-2 | `Projectiles` 补 `Range` 列（批准时射程只在 `characters.xlsx/Weapons.RangeMeters`） | 批准：子弹自己的射程应在子弹行上（T193 后 weapons 侧也已有 `Range` 列） |
 | OQ-3 | `StatPacks` 补 `StatId.HitFlashDuration`（闪白时长）。**注意 `StatId.HurtInvulnTime = 8` 已存在，无敌帧不用新加** | 批准新增 `HitFlashDuration`：否则 `IncomingDamage.FlashDuration` 无真源（把它留 0 就是红线 15） |
-| OQ-4 | 两张武器表合并到 `combat.xlsx` | 排期（数据任务） |
+| OQ-4 | 两张武器表合并到 `combat.xlsx` | **已完成（T193）**：`characters.xlsx/Weapons` 删除，引用直接写 combat 武器 id |
 | OQ-5 | `DeathCause.Scripted` 是否真需要 | 保留（调试/剧情），但**必须在 `DeathResolution` 里有分支**，否则违反 §3.4-D |
 | OQ-6 | 章节号：本章临时占用 §26（§25 之后）。若会话合并时 §26 已被别人占用，**立即改号并在变更日志写明旧号**，禁止出现两份文档 | 合并前由 captain 复核 |
 
@@ -2821,6 +2785,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-03 | v149 | **武器单一真源：删除 characters.xlsx/Weapons，combat.xlsx/Weapons 成为唯一来源（T193）** | ① **数据**：`characters.xlsx/Weapons` 整表删除；`combat.xlsx/Weapons` 新增 `PelletsPerShot`（→ `WeaponContract.MultiProjectile`）与 `ArtPack`（→ `WeaponContract.ArtPack`，T197 删除 Objects 后接线）；三处入站引用（`VariantAssembly.Weapon` / `SkillLoads.WeaponId` / `Equipments.WeaponId`）数据值直接写 combat 武器 id（`rifle_202`），`CombatWeaponId` 列删除；射速唯一真源 = `FireInterval = 0.14`，`SkillLoads.CooldownSeconds` 同步 0.14。② **运行期**：删除 `CharacterWeaponSpec` 与 `Assemblies.FindWeapon/RegisterWeapon`、`CharacterContentSet.BuildCombatWeaponIdMap`；`ContentIndexWeaponContracts` 去掉两级查找；`WeaponStats` 收缩为装配期 DTO（`SpreadDegrees`/`PelletsPerShot`，来自 `WeaponContract`）；删除零调用方的 `IWeaponReader`/`ComponentWeaponReader`；`CharacterSelectCatalog.Build` 注入 `IWeaponContractSource` 读 `Damage`/`FireDelay`。③ **工具**：生成器/校验器外键全部改指 combat（含 `check_weapon_cooldown_matches_skillload` 改为比较 combat Weapons 与 SkillLoads）、预设编辑器武器页与三处 FK 同步。**验证**：validator `OK: 2941` exit 0、build 0/0、test 全绿、守卫 errors=0。 | `data/excel/*.xlsx`、`scripts/data/{CharacterAssemblySpec,CharacterContentSet,CharacterSelectCatalog}.cs`、`scripts/data/Content/{ContentBinder,ContentIndexWeaponContracts}.cs`、`scripts/host/{CharacterSession,debug/CharacterSelectPanel}.cs`、`scripts/actor/{ActorComponents,ActorStatReading}.cs`、`scripts/core/Content/WeaponContract.cs`、`tools/data_pipeline/**`、`tools/preset_editor/**`、`tests/**`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-03 | v148 | **VisualPacks 合并为单张 combat.ArtPacks（5 行），characters 侧删除；两边读取入口统一；validator/build/test/守卫全绿（T192）** | 两处 `VisualPacks` 表合一：`characters.xlsx` 侧删除，唯一真源改为 `combat.xlsx/ArtPacks`（`vp_none` / `vp_weapon_rifle` / `vp_proj_bullet_small` / `lit_test_hero` / `vp_dummy`）。① 运行期诊断文案 `CharacterAssemblySpec` 的 `AddUnique(..., "VisualPacks")` 改为 `"ArtPacks"`，缺 Id 错误明确指向 `combat.xlsx/ArtPacks`；`CharacterContentSet` 类注释同步。② `validate_content_xlsx.py` 新增 `VariantAssembly.VisualPack → ArtPacks.Id` 跨工作簿外键（`check_variant_visuals`），删除 `check_object_visuals` 里的 `all_packs = art_packs` 冗余别名。③ `VisualPackModelWiringTests` 新增 `MigratedPacks_PinFieldValues`，用真表钉住 `lit_test_hero` / `vp_dummy` 的 `TintHex` / `AnimClips` / `Note`；`CharacterXlsxParityTests` 注释缩进修正。④ 文档同步：data_pipeline README（characters=7 / combat=4）、PRESET_EDITOR、CONTENT_LAYERS、策划/地编 README、character-hud-contract、本文 §17.10/§18.2。**未动**：`HitVisual`/`DeathVisual`（T198）、`Effects`/`ImpactEffect`、玩法数值、xlsx/`data/generated`、历史变更日志。 | `scripts/data/CharacterAssemblySpec.cs`、`scripts/data/CharacterContentSet.cs`、`tools/data_pipeline/validate_content_xlsx.py`、`tests/Content/Data/VisualPackModelWiringTests.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`tools/data_pipeline/README.md`、`docs/architecture/{ARCHITECTURE,PRESET_EDITOR,CONTENT_LAYERS}.md`、`docs/modules/{策划,地编}/README.md`、`docs/design/character-hud-contract.md` |
 | 2026-12-02 | v147 | **删除 combat 侧死表/死列（T191）** | 删除 `combat.xlsx/StatPacks` 表与 `Objects.StatPacks` / `Objects.RenderId` 两列；characters 侧数值包体系不变。同步生成器（`gen_combat_xlsx.py`）、校验器注释、数据管线 README、策划手册与 `PRESET_EDITOR.md`；§17.2 现状改为「已删除」。validator/build/test/守卫全绿。 | `data/excel/combat.xlsx`、`scripts/data/GeneratedContentSet.cs`、`scripts/data/Content/ContentBinder.cs`、`tools/data_pipeline/{gen_combat_xlsx,validate_content_xlsx}.py`、`tools/data_pipeline/README.md`、`docs/modules/策划/README.md`、`docs/architecture/{ARCHITECTURE,PRESET_EDITOR}.md`、`tests/Content/Data/{ContentBinderTests,GeneratedContentTests}.cs` |
 | 2026-12-02 | v146 | **子弹穿透耗尽即销毁（T190）** | 用户报「子弹只伤害第一个敌人，视觉上是一条路穿过去的」。两个独立根因：① **只伤第一个** = 玩家开火走 `FireProjectileSkill`，穿透只读 `Weapons.Pierce`（`rifle_202 = 0`，语义「命中即耗尽」）；子弹行 `proj_bullet_102` 的 `Pierce=2` 只服务 `ContentSpawner` 的分裂/词条弹，玩家这条路径不读它。② **视觉穿过去** = `PierceSpent` 只有 `HitDetectionSystem` 自己写/读，没有任何系统据此销毁子弹；子弹只在寿命/射程到期时才死，于是打完第一个后继续飞完整条弹道。修法（1 文件 7 行）：`ConsumeHit` 之后若 `PierceSpent` 则 `DeathResolution.KillDeferred(..., DeathCause.Despawned, ...)`，`TransientReclaimSystem` 对非 `Damaged` 死因当帧回收，§39.6 的销毁特效在命中点播放；无限穿透不会置 `PierceSpent`。口径由用户裁定：**穿透以武器行为准**，不合并子弹行。**验证**：新增 `PierceExhaustionTests.Pierce_ExhaustedProjectileIsDespawnedImmediately`（Pierce=0 命中 1 次即 `IsDead=true`/`Cause=Despawned`），无限穿透用例补 `IsDead=false` 断言；build 0/0、test **697/697**、守卫 errors=0（50 条既有 GS005 warning）。 | `scripts/combat/HitDetectionSystem.cs`、`tests/Combat/PierceExhaustionTests.cs`、`docs/architecture/ARCHITECTURE.md` |
@@ -4917,9 +4882,9 @@ public const int UnresolvedVisualSlot = -1;
 
 | 层 | 落地物 | 位置 | 职责边界 |
 |---|---|---|---|
-| 数据（真源） | `Characters` / `StatPacks` / `SkillLoads` / `Assemblies` / `VariantAssembly` / **`CameraPacks`** / `InputPacks` / `Weapons` 八张表（外观包在 `combat.xlsx / ArtPacks`） | `data/excel/characters.xlsx` | 策划唯一编辑区 | 策划唯一编辑区；`CameraPacks` 的镜头手感（跟随收敛速率 / 瞄准偏移幅度与上限）也在这里 
-| 数据（运行时镜像） | `CharacterContentSet`、`CharacterAssemblyRepository`、`CharacterVariantSpec`、`CharacterWeaponSpec`、`CharacterSkillSpec`、`CharacterModuleSet` | `scripts/data/` | 只做**读取与校验**，不认识技能实现类 |
-| 组件 | `Transform3` `Team` `Health` `Mana` `Hurtbox` `ActorIdentity` `SkillState` `ActorIntent` `MoveIntent` `AimTarget` `ViewAppearance` `WeaponStats` `ActorTag` | `scripts/actor/`、`scripts/combat/` | 全是 `unmanaged` 值类型，只存**槽位号/数值**，不存对象引用（J2） |
+| 数据（真源） | `Characters` / `StatPacks` / `SkillLoads` / `Assemblies` / `VariantAssembly` / **`CameraPacks`** / `InputPacks` 七张表（武器在 `combat.xlsx / Weapons`，外观包在 `combat.xlsx / ArtPacks`） | `data/excel/characters.xlsx` | 策划唯一编辑区 | 策划唯一编辑区；`CameraPacks` 的镜头手感（跟随收敛速率 / 瞄准偏移幅度与上限）也在这里
+| 数据（运行时镜像） | `CharacterContentSet`、`CharacterAssemblyRepository`、`CharacterVariantSpec`、`CharacterSkillSpec`、`CharacterModuleSet` | `scripts/data/` | 只做**读取与校验**，不认识技能实现类 |
+| 组件 | `Transform3` `Team` `Health` `Mana` `Hurtbox` `ActorIdentity` `SkillState` `ActorIntent` `MoveIntent` `AimTarget` `ViewAppearance` `ActorTag` | `scripts/actor/`、`scripts/combat/` | 全是 `unmanaged` 值类型，只存**槽位号/数值**，不存对象引用（J2）；`WeaponStats` 自 T193 起只是装配期 DTO，不是组件 |
 | 系统 | `ActorIntentSystem`(PreUpdate) → `ActorAssemblySystem` → `SkillCastSystem` → `MoveAimSystem` / `AimAtCursorSystem` → `ProjectileSystem` / `HitDetectionSystem` / `ImpactEventSystem`(FixedUpdate) | `scripts/actor|skill|combat/` | 每帧纯函数式推进，不碰引擎 |
 | 组合根 | `ContentSkillSet`（数据行 → 真技能对象）、`ContentSkillFactory`（`kind` → `ISkill`）、`ISkillFactory`/`NullSkill` | `scripts/host/composition/` | **唯一**知道「`fire_projectile` 意味着哪个类」的地方；刻意不 `using Godot`，所以测试工程能直接编译它 |
 | 宿主 | `CharacterSession`（一个会话 = 一条管线 + 一个玩家 + 一套视图/HUD）、`DungeonDebugScene`（场景入口） | `scripts/host/` | 唯一允许 `using Godot` 的边界（J4） |
@@ -7779,7 +7744,7 @@ ActorIntent(PressedMask/HeldMask)
 
 - `CombatChainRig`：以怪物版 `Rig` 为超集（含 `Ai` / `Intents` / `CastJob` / `Frames` / `TotalCasts` / `FirstCastFailure` / 带 `team/weapon/package` 覆写的 `SpawnActor`），并入玩家版独有的 `Aim` / `PullTrigger`。管线：`Intents(0) → Assembly(10) → CastJob(20) → Motion(100) → Detection(200) → Damage(300)`。
 - `RunUntilFirstHit` 统一为「返回用掉的帧数，跑满未命中返回 -1」。
-- 期望值的唯一来源：顶层 `WeaponReading`（9 字段超集）+ `CombatChainReadings.ReadWeapon(...)` —— 从「角色定义 → 武器行 → CombatWeaponId → combat 武器契约」读运行期会用的那组数；用例不写死任何数值。
+- 期望值的唯一来源：顶层 `WeaponReading`（9 字段超集）+ `CombatChainReadings.ReadWeapon(...)` —— 从「角色定义 → combat 武器 id → combat 武器契约」读运行期会用的那组数；用例不写死任何数值。
 - 两个原测试文件各自只保留 `private sealed class Rig : CombatChainRig { }` 空壳。净减 222 行（-761 / +29 / +510）。
 
 ### 36.3 矩阵用例 `tests/Combat/PresetCombatChainTests.cs`
@@ -8199,7 +8164,7 @@ T28 的 10/10 是临时恢复场景跑出来的。
 | 文件 | 改动 |
 |---|---|
 | `scripts/actor/ActorAssemblySystem.cs` | `IWeaponStatsSource` 新增默认方法 `ContractSlotOf(definitionSlot)`；`BuildInit` 把返回值写进 `WeaponState.ContractSlot`（默认 `NoContractSlot`，生产实现给真实槽位） |
-| `scripts/host/CharacterSession.cs` | `ContentWeaponStatsSource` 接收 `ContentIndex`，按 `CharacterWeaponSpec.CombatWeaponId → ContentIndex.WeaponSlotOf` 解析槽位；无条件注册 `ManaRegenSystem` |
+| `scripts/host/CharacterSession.cs` | `ContentWeaponStatsSource` 接收 `ContentIndex`，按「combat 武器 id → `ContentIndex.WeaponSlotOf`」解析槽位；无条件注册 `ManaRegenSystem` |
 | `scripts/actor/ManaRegenSystem.cs`（新建） | `FixedUpdate`，`Query<Mana>`，按 `StatId.ManaRegenPerSec` 每步回复并夹到 `Mana.Max`；不挂模块（regen=0 时纯空转） |
 | `scripts/skill/SkillCastSystem.cs` | 构造 `SkillContext` 前加**通用冷却门控**：`loadout.CooldownRemaining(requested) > 0` → `LastFailure=Cooldown` + `RejectCount++` |
 | `scripts/host/composition/ISkillFactory.cs` | `NullSkill.CanCast` 由恒 `true` 改为 `context.IsOffCooldown` |
@@ -8816,8 +8781,7 @@ models >= actors（玩家 + 敌方角色数） && weaponViews > 0 && fallback ==
 **链路口径（唯一真源）**：
 
 ```
-characters.xlsx/SkillLoads.WeaponId
-  → characters.xlsx/Weapons.CombatWeaponId
+characters.xlsx/SkillLoads.WeaponId（= combat.xlsx/Weapons.Id）
   → combat.xlsx/Weapons.ProjectileRef（Objects.Id，如 bullet_101）
   → combat.xlsx/Objects.VisualPack（vp_proj_bullet_small）
   → combat.xlsx/VisualPacks.ModelPath（res://assets/models/proj_bullet_small.glb）

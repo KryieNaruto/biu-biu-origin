@@ -223,13 +223,13 @@ def build(out_path: Path) -> int:
     _, projectiles = read_rows(combat["Projectiles"])
     _, chars_rows = read_rows(chars["Characters"])
     _, sp_rows = read_rows(chars["StatPacks"])
-    _, hero_weapons = read_rows(chars["Weapons"])
     _, skill_rows = read_rows(chars["SkillLoads"])
 
     obj_by_id = {str(o["Id"]): o for o in objects if o.get("Id")}
     weapon_by_obj = {str(w["ObjectId"]): w for w in weapons if w.get("ObjectId")}
     proj_by_obj = {str(p["ObjectId"]): p for p in projectiles if p.get("ObjectId")}
-    hw_by_id = {str(w["Id"]): w for w in hero_weapons if w.get("Id")}
+    # T193：武器唯一真源 = combat.xlsx/Weapons（characters.xlsx/Weapons 已删除）。
+    weapon_by_id = {str(w["Id"]): w for w in weapons if w.get("Id")}
     loadouts = build_loadouts(skill_rows)
 
     packs: "dict[str, dict[str, object]]" = {}
@@ -285,10 +285,10 @@ def build(out_path: Path) -> int:
         # 这个人物的左键武器：从 SkillLoads 里找 PrimaryAttack 槽的 WeaponId
         kit_id = str(c.get("SkillLoadout") or "")
         weapon_id = loadouts.get(kit_id)
-        if weapon_id and weapon_id in hw_by_id:
-            w = hw_by_id[weapon_id]
-            stats += [("武器", l10n(weapon_id)), ("武器伤害", w.get("Damage")),
-                      ("武器冷却", w.get("ShotCooldown"))]
+        if weapon_id and weapon_id in weapon_by_id:
+            w = weapon_by_id[weapon_id]
+            stats += [("武器", l10n(weapon_id)), ("武器伤害", w.get("BaseDamage")),
+                      ("武器冷却", w.get("FireInterval"))]
         chips = chip(l10n(c.get("Kind")), "#5DD97A")
         hero_cards.append(card(l10n(c.get("DisplayKey")), str(c["Id"]),
                                str(c.get("SkillLoadout") or ""), chips, stats))
@@ -311,13 +311,12 @@ def build(out_path: Path) -> int:
     monster_html = "\n".join(monster_cards)
 
     hw_cards = []
-    for hid, hw in hw_by_id.items():
-        hw_cards.append(card(l10n(hid), hid, f"武器数值 {hw.get('WeaponId')}",
+    for hid, hw in weapon_by_id.items():
+        hw_cards.append(card(l10n(hid), hid, f"物体原型 {hw.get('ObjectId')}",
                              chip(l10n.tag("weapon"), "#5B9BD5"), [
-            ("伤害", hw.get("Damage")), ("弹速", hw.get("BulletSpeed")),
-            ("射程", hw.get("RangeMeters")), ("散布°", hw.get("SpreadDegrees")),
-            ("暴击率", hw.get("CriticalChance")), ("暴击倍率", hw.get("CriticalMultiplier")),
-            ("冷却", hw.get("ShotCooldown")), ("弹丸数", hw.get("PelletsPerShot"))]))
+            ("伤害", hw.get("BaseDamage")), ("弹速", hw.get("ProjectileSpeed")),
+            ("射程", hw.get("Range")), ("散布°", hw.get("SpreadDeg")),
+            ("冷却", hw.get("FireInterval")), ("弹丸数", hw.get("PelletsPerShot"))]))
     hw_html = "\n".join(hw_cards)
 
     prop_cards = []
@@ -333,18 +332,18 @@ def build(out_path: Path) -> int:
             accent=accent_of(tag_axes(tags_of(o)))))
     prop_html = "\n".join(prop_cards)
 
-    total = len(obj_by_id) + len(chars_rows) + len(hw_by_id) + len(prop_cards)
+    total = len(obj_by_id) + len(chars_rows) + len(weapon_by_id) + len(prop_cards)
     page = TEMPLATE.format(
         heroes=hero_html, monsters=monster_html,
         hero_weapons=hw_html, projcards=prop_html,
         count=total, n_hero=len(hero_cards), n_mon=len(monster_cards),
-        n_hw=len(hw_by_id), n_prop=len(prop_cards))
+        n_hw=len(weapon_by_id), n_prop=len(prop_cards))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(page, encoding="utf-8")
     print(f"[ok] 图鉴已生成：{out_path}")
     print(f"     人物 {len(hero_cards)} · 怪物 {len(monster_cards)} · "
-          f"武器数值 {len(hw_by_id)} · 子弹 {len(prop_cards)}")
+          f"武器数值 {len(weapon_by_id)} · 子弹 {len(prop_cards)}")
     print(f"     本地化条目 {len(l10n.map)} 条")
     if l10n.missing:
         miss = sorted(l10n.missing)

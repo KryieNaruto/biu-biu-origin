@@ -96,7 +96,7 @@ tools/preset_editor/
 ### 4.4 控件
 
 - `enum:` 类型 → 下拉；`bool` → 开关；颜色列（`TintHex`/`color`）→ 取色器。
-- 外键列（`ObjectId`/`WeaponId`/`ProjectileRef`/`VisualPack`/`BasePackage`/`CombatWeaponId` 等）
+- 外键列（`ObjectId`/`WeaponId`/`ProjectileRef`/`VisualPack`/`BasePackage` 等）
   → 下拉，选项来自目标列现有值 + 空值。
 - 其余 → 文本/数字输入；未知列兜底为文本框。
 
