@@ -159,6 +159,7 @@ public sealed class SpawnDirectorSystem : SystemBase
 			HomingTurnDegrees = 0f,
 			LaunchDirection = velocity / speed,
 			Age = 0f,
+			PreviousPosition = transform.Position,
 			PierceLeft = 0,
 			BounceLeft = 0,
 			ChainDepth = 0,

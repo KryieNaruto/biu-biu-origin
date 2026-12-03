@@ -322,4 +322,40 @@ public sealed class PierceExhaustionTests
 		Assert.AreEqual(DeathCause.Despawned, world.Get<DeathState>(bullet).Cause,
 			"耗尽置死的死因必须是 Despawned（主动回收），TransientReclaimSystem 才会当帧收走它");
 	}
+
+	// ─────────────────────────────────────────────────────────────
+	// ⑤ 出生帧的扫掠起点必须是出生点，不是默认的 (0,0,0)
+	// ─────────────────────────────────────────────────────────────
+
+	[TestMethod]
+	public void SpawnFrame_SweepStartsAtSpawnPoint_NotWorldOrigin()
+	{
+		using var world = new World();
+		var buffer = new HitBuffer();
+		var pipeline = new SystemPipeline(world);
+		// ★ 照抄生产注册顺序：命中检测先注册、弹道推进后注册（CharacterSession ⑤）。
+		//   两者之间只能靠系统上的 [UpdateAfter] 定序；没有它时按注册顺序执行。
+		var hitDetection = new HitDetectionSystem(buffer);
+		var motion = CapabilityTestKit.NewMotionSystem(world);
+		pipeline.Add(hitDetection, 0);
+		pipeline.Add(motion, 1);
+		pipeline.Build();
+
+		// 靶子在世界原点与出生点的连线上：这正是「玩家站在假人同一条线上朝反方向开枪」的站位。
+		var targets = new[] { SpawnTarget(world, new Vector3(2f, 0f, 0f)) };
+		// 子弹出生在 (5, 0.5, 0)，飞行方向恒为 +X（远离靶子）。
+		Entity bullet = SpawnPiercingBullet(world, new Vector3(5f, 0.5f, 0f), speed: 10f, pierce: 0);
+
+		int hits = RunAndCountHits(world, pipeline, buffer, targets, bullet, frames: 1);
+
+		Assert.AreEqual(0, hits,
+			"朝远离靶子的方向开枪，首帧不该命中任何目标 —— 命中说明扫掠起点是默认的 (0,0,0) 而不是出生点");
+		Assert.IsFalse(world.Get<DeathState>(bullet).IsDead,
+			"首帧没有命中，子弹不能被置死（Pierce=0）");
+
+		// 顺序断言放最后：让「行为证据」（幽灵命中）先跑出来，而不是停在排序这条结构性断言上。
+		Assert.AreSame(motion, pipeline.SystemAt(0),
+			"弹道推进必须先于命中检测：命中检测读的是 PreviousPosition → Position 的本帧扫掠线段");
+		Assert.AreSame(hitDetection, pipeline.SystemAt(1));
+	}
 }
