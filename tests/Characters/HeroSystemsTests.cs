@@ -167,7 +167,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			("MoveIntent", typeof(MoveIntent)),
 			("ViewAppearance（契约 §3 的 ViewSlot）", typeof(ViewAppearance)),
 			("ActorTag", typeof(ActorTag)),
-			("WeaponStats", typeof(WeaponStats)),
 		};
 
 		[TestMethod]
@@ -175,7 +174,6 @@ namespace BiuBiuOrigin.Tests.Characters
 		[DataRow(1)]
 		[DataRow(2)]
 		[DataRow(3)]
-		[DataRow(4)]
 		public void HeroComponents_AreUnmanagedValueTypes(int index)
 		{
 			(string name, Type type) = Required[index];
@@ -191,7 +189,6 @@ namespace BiuBiuOrigin.Tests.Characters
 		[DataRow(1)]
 		[DataRow(2)]
 		[DataRow(3)]
-		[DataRow(4)]
 		public void HeroComponents_HaveExactlyOneIdentityFieldAndItIsFirst(int index)
 		{
 			(string name, Type type) = Required[index];
@@ -278,12 +275,10 @@ namespace BiuBiuOrigin.Tests.Characters
 			var move = new MoveIntent { Velocity = new Vector3(0f, 0f, -1f), Magnitude = 0.5f };
 			var view = new ViewAppearance { VisualKey = 12345, VisualSlotIndex = 6, PaletteSlot = 2, Scale = 1.25f };
 			var tag = new ActorTag { AssemblySlot = 0, VariantIndex = 3 };
-			var weapon = new WeaponStats { Damage = 7f, BulletSpeed = 20f, RangeMeters = 24f, ShotIntervalSeconds = 0.12f };
 
 			Entity entity = world.Create(aim, move);
 			world.Set(entity, view);
 			world.Set(entity, tag);
-			world.Set(entity, weapon);
 
 			Assert.IsTrue(world.TryGet(entity, out AimTarget gotAim));
 			Assert.AreEqual(aim.Direction, gotAim.Direction);
@@ -299,10 +294,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.IsTrue(world.TryGet(entity, out ActorTag gotTag));
 			Assert.AreEqual(3, gotTag.VariantIndex);
 			Assert.AreEqual(entity, gotTag.Owner);
-
-			Assert.IsTrue(world.TryGet(entity, out WeaponStats gotWeapon));
-			Assert.AreEqual(0.12f, gotWeapon.ShotIntervalSeconds, 1e-6f);
-			Assert.AreEqual(entity, gotWeapon.Owner);
 		}
 	}
 
@@ -653,7 +644,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			if (box.World.Has<MoveIntent>(hero)) { present.Add("MoveIntent"); }
 			if (box.World.Has<AimTarget>(hero)) { present.Add("AimTarget"); }
 			if (box.World.Has<ActorTag>(hero)) { present.Add("ActorTag"); }
-			if (box.World.Has<WeaponStats>(hero)) { present.Add("WeaponStats"); }
 			if (box.World.Has<ActorIdentity>(hero)) { present.Add("ActorIdentity"); }
 			if (box.World.Has<Team>(hero)) { present.Add("Team"); }
 			if (box.World.Has<Health>(hero)) { present.Add("Health"); }

@@ -276,11 +276,10 @@ public sealed class CharacterSession : IDisposable
 			+ "允许为空会让『子弹不飞、打了不掉血』变成静默失效（captain 裁定 3）。",
 			nameof(combatContent));
 		// 技能工厂在这里就把武器契约来源接上：契约的唯一真源是 combat 内容索引。
-		// ★ 2026-11-11（captain 裁定 3）：两张武器表零重叠，所以必须带上「characters 武器行 → combat 武器行」
-		//   的关联表（来自 Weapons.CombatWeaponId 列）。没有它，技能行里的 pistol_basic 在 combat 索引里查不到。
+		// ★ T193：characters.xlsx/Weapons 已删除，技能行/变体/装备里的 WeaponId 直接就是 combat 武器 id，
+		//   不再需要「characters 武器行 → combat 武器行」的关联表。
 		_skillSet = new ContentSkillSet(
-			new ContentSkillFactory(new ContentIndexWeaponContracts(
-				_combatContent.Index, _content.BuildCombatWeaponIdMap())));
+			new ContentSkillFactory(new ContentIndexWeaponContracts(_combatContent.Index)));
 		SpawnPosition = spawnPosition;
 
 		// ① 属性表：装配期把"折叠后的最终属性"缓存起来，HUD 与技能门控都读它（运行期零查表）。
@@ -598,8 +597,8 @@ public sealed class CharacterSession : IDisposable
 	/// <summary>累计被拒绝次数（冷却/法力/无技能）。</summary>
 	public int RejectCount => _rejectsTotal;
 
-	/// <summary>本变体的武器行（没有配武器时为 null）。</summary>
-	public CharacterWeaponSpec? Weapon => _assembly.Weapon;
+	/// <summary>本变体的 combat 武器 id（<c>combat.xlsx/Weapons.Id</c>；空串 = 没配武器）。</summary>
+	public string WeaponDefId => _assembly.WeaponDefId;
 
 	/// <summary>本变体已实例化的技能包（HUD 冷却从这里读）。</summary>
 	public SkillLoadout PlayerLoadout => _playerLoadout;
@@ -1126,10 +1125,11 @@ public sealed class CharacterSession : IDisposable
 		string? equipmentId = _runState.EquippedEquipmentId;
 		if (equipmentId is not null)
 		{
-			CharacterWeaponSpec? spec = _content.WeaponOfEquipment(equipmentId);
-			if (spec is not null && !string.IsNullOrEmpty(spec.CombatWeaponId))
+			// WeaponOfEquipment 返回的就是 combat 武器 id（武器唯一真源），直接查契约槽位。
+			string? weaponId = _content.WeaponOfEquipment(equipmentId);
+			if (!string.IsNullOrEmpty(weaponId))
 			{
-				int resolved = _combatContent.Index.WeaponSlotOf(spec.CombatWeaponId);
+				int resolved = _combatContent.Index.WeaponSlotOf(weaponId);
 				if (resolved != ContentIndex.NoneSlot)
 				{
 					slot = resolved;
@@ -1144,18 +1144,19 @@ public sealed class CharacterSession : IDisposable
 
 	/// <summary>
 	/// 运行期武器接管：只有玩家定义槽位且已 <see cref="AttachRunState"/> 时才返回 <c>true</c>。
-	/// <para><c>weapon = null</c> 表示空手 —— 必须能覆盖掉出生武器，否则「卸下装备」无从表达。</para>
+	/// <para><paramref name="weaponDefId"/> 为 <c>null</c> 表示空手 —— 必须能覆盖掉出生武器，否则「卸下装备」无从表达。
+	/// 返回的就是 combat 武器 id（<c>combat.xlsx/Weapons.Id</c>）。</para>
 	/// </summary>
-	private bool TryResolveRuntimeWeapon(int definitionSlot, out CharacterWeaponSpec? weapon)
+	private bool TryResolveRuntimeWeapon(int definitionSlot, out string? weaponDefId)
 	{
-		weapon = null;
+		weaponDefId = null;
 		if (_runState is null || definitionSlot != _assembly.DefinitionSlot)
 		{
 			return false;
 		}
 
 		string? equipmentId = _runState.EquippedEquipmentId;
-		weapon = equipmentId is null ? null : _content.WeaponOfEquipment(equipmentId);
+		weaponDefId = equipmentId is null ? null : _content.WeaponOfEquipment(equipmentId);
 		return true;
 	}
 
@@ -1277,7 +1278,7 @@ public sealed class CharacterSession : IDisposable
 			return;
 		}
 		_spawnRequested = true;
-		// ★ T160：玩家武器只认出生装备。解析失败 / 空手都**不**回退到 _assembly.Weapon ——
+		// ★ T160：玩家武器只认出生装备。解析失败 / 空手都**不**回退到变体武器（_assembly.WeaponDefId）——
 		//   回退会让「把 StartingEquipment 清空」这条验收测不出来（照样有枪）。
 		WeaponStats? startingWeapon = null;
 		if (_weaponStatsSource is not null
@@ -2319,22 +2320,22 @@ public sealed class CharacterSession : IDisposable
 	}
 
 	/// <summary>
-	/// 武器数值来源：按定义槽位号取武器行，映射成 <c>WeaponStats</c>。
+	/// 装配期枪口参数来源：按定义槽位取 combat 武器 id，再从 combat 契约里取
+	/// <see cref="WeaponStats"/> 需要的枪口参数（散布 / 每发弹丸数）。
 	/// <para>
-	/// <b>为什么不再直接读 <c>assembly.Weapon</c></b>：怪物没有 <c>VariantAssembly</c> 行，
-	/// 早先这里只认装配清单，于是怪物永远拿不到 <c>WeaponStats</c> —— 表现是
-	/// "怪物冷却走完了却不出子弹"的静默失效。现统一走数据层的
-	/// <see cref="CharacterContentSet.WeaponOfActor"/>（人物查装配清单、怪物查显式登记表），
-	/// 宿主不必为两类角色写两套分支。
+	/// <b>为什么不再读 <c>assembly.Weapon</c> 上的整包数值</b>：运行期伤害/射速/弹速的唯一真源是
+	/// <see cref="WeaponContract"/>（combat.xlsx/Weapons）；这里只把装配期就需要的那两项带进组件。
+	/// 怪物没有 <c>VariantAssembly</c> 行，统一走数据层的 <see cref="CharacterContentSet.WeaponOfActor"/>
+	/// （人物查装配清单、怪物查显式登记表），宿主不必为两类角色写两套分支。
 	/// </para>
 	/// </summary>
 	private sealed class ContentWeaponStatsSource : IWeaponStatsSource
 	{
 		/// <summary>
 		/// 运行期武器接管回调：返回 <c>true</c> 表示「这个定义槽位由运行期状态决定」，
-		/// <paramref name="weapon"/> 为 <c>null</c> 表示空手（必须能覆盖掉出生武器）。
+		/// <paramref name="weaponDefId"/> 为 <c>null</c> 表示空手（必须能覆盖掉出生武器）。
 		/// </summary>
-		public delegate bool RuntimeWeaponResolver(int definitionSlot, out CharacterWeaponSpec? weapon);
+		public delegate bool RuntimeWeaponResolver(int definitionSlot, out string? weaponDefId);
 
 		private readonly CharacterContentSet _content;
 		private readonly ContentIndex _combatIndex;
@@ -2353,38 +2354,36 @@ public sealed class CharacterSession : IDisposable
 		public bool TryResolve(int definitionSlot, out WeaponStats stats)
 		{
 			stats = default;
-			CharacterWeaponSpec? weapon = ResolveWeapon(definitionSlot);
-			if (weapon is null)
+			string? weaponDefId = ResolveWeaponId(definitionSlot);
+			if (string.IsNullOrEmpty(weaponDefId))
 			{
 				return false;
 			}
 
-			CharacterWeaponSpec w = weapon;
+			int slot = _combatIndex.WeaponSlotOf(weaponDefId);
+			WeaponContract? contract = slot == ContentIndex.NoneSlot ? null : _combatIndex.GetWeapon(slot);
+			if (contract is null)
+			{
+				return false;
+			}
+
 			stats = new WeaponStats
 			{
-				Damage = w.Damage,
-				BulletSpeed = w.BulletSpeed,
-				RangeMeters = w.RangeMeters,
-				SpreadDegrees = w.SpreadDegrees,
-				CriticalChance = w.CriticalChance,
-				CriticalMultiplier = w.CriticalMultiplier,
-				ProjectileRadius = w.ProjectileRadius,
-				ShotIntervalSeconds = w.ShotCooldown,
-				PelletsPerShot = w.PelletsPerShot,
-				WeaponId = w.WeaponId,
+				SpreadDegrees = contract.SpreadDegrees,
+				PelletsPerShot = contract.MultiProjectile > 0 ? contract.MultiProjectile : 1,
 			};
 			return true;
 		}
 
 		/// <summary>
-		/// 按定义槽位取武器行：运行期状态接管时优先问回调（空手可覆盖出生武器）；
+		/// 按定义槽位取 combat 武器 id：运行期状态接管时优先问回调（空手可覆盖出生武器）；
 		/// 否则**玩家只认出生装备**（空手返回 null），其余角色走天生武器
 		/// （<see cref="CharacterContentSet.WeaponOfActor"/>）。这条分叉就是 T160 的装备门控。
 		/// </summary>
-		private CharacterWeaponSpec? ResolveWeapon(int definitionSlot)
+		private string? ResolveWeaponId(int definitionSlot)
 		{
 			if (_runtimeWeaponOverride is not null
-				&& _runtimeWeaponOverride(definitionSlot, out CharacterWeaponSpec? runtimeWeapon))
+				&& _runtimeWeaponOverride(definitionSlot, out string? runtimeWeapon))
 			{
 				return runtimeWeapon;
 			}
@@ -2402,12 +2401,12 @@ public sealed class CharacterSession : IDisposable
 		/// <inheritdoc />
 		public int ContractSlotOf(int definitionSlot)
 		{
-			CharacterWeaponSpec? weapon = ResolveWeapon(definitionSlot);
-			if (weapon is null || string.IsNullOrEmpty(weapon.CombatWeaponId))
+			string? weaponDefId = ResolveWeaponId(definitionSlot);
+			if (string.IsNullOrEmpty(weaponDefId))
 			{
 				return Game.Combat.WeaponState.NoContractSlot;
 			}
-			int slot = _combatIndex.WeaponSlotOf(weapon.CombatWeaponId);
+			int slot = _combatIndex.WeaponSlotOf(weaponDefId);
 			return slot == ContentIndex.NoneSlot ? Game.Combat.WeaponState.NoContractSlot : slot;
 		}
 	}

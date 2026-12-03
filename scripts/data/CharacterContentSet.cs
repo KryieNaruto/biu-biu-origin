@@ -33,8 +33,9 @@ public sealed class CharacterContentSet
 
 	/// <summary>
 	/// 装配清单仓库（v1 追加）：Excel 的 <c>Assemblies</c> / <c>VariantAssembly</c> /
-	/// <c>CameraPacks</c> / <c>InputPacks</c> / <c>Weapons</c> 五张表在这里落地成"可生成的变体"。
-	/// 外观包不在这里：它是 <c>combat.xlsx/ArtPacks</c>（T192 起外观包唯一来源）。
+	/// <c>CameraPacks</c> / <c>InputPacks</c> 四张表在这里落地成"可生成的变体"。
+	/// 武器不在这里：<c>combat.xlsx/Weapons</c> 是武器唯一真源（T193 删除 characters.xlsx/Weapons）。
+	/// 外观包也不在这里：它是 <c>combat.xlsx/ArtPacks</c>（T192 起外观包唯一来源）。
 	/// <para>
 	/// <b>为什么它是仓库上的一个属性而不是一堆静态字段</b>：宿主、HUD、截图脚本都要按变体 id 查装配；
 	/// 放在内容集上意味着"一份内容集 = 一份可查询的角色清单"，测试也无引擎即可查询（不需要 Godot）。
@@ -209,9 +210,10 @@ public sealed class CharacterContentSet
 	/// <b>能覆盖到哪一层，说清楚不装懂</b>：
 	/// </para>
 	/// <list type="bullet">
-	/// <item><b>已接</b>：<c>Characters</c> / <c>StatPacks</c> / <c>SkillLoads</c> / <c>Weapons</c> /
+	/// <item><b>已接</b>：<c>Characters</c> / <c>StatPacks</c> / <c>SkillLoads</c> /
 	/// <c>Assemblies</c> / <c>VariantAssembly</c> / <c>CameraPacks</c> / <c>InputPacks</c>
-	/// 八张 characters 表 + <c>combat.xlsx / ArtPacks</c>（外观唯一真源）—— 也就是「角色定义 + 数值包 + 技能包 + 武器行 + 变体与装配 + 三张表现包」这条运行期链路。</item>
+	/// 七张 characters 表 + <c>combat.xlsx / Weapons</c>（武器唯一真源）+ <c>combat.xlsx / ArtPacks</c>（外观唯一真源）
+	/// —— 也就是「角色定义 + 数值包 + 技能包 + 变体与装配 + 三张表现包」这条运行期链路（武器数值按 id 查 combat 契约）。</item>
 	/// <item><b>模块名的裁定</b>：<c>Assemblies.Modules</c> 直接写运行期 <c>CharacterModuleSet</c> 的模块 id
 	/// （<c>move_standard</c> …）。这里**不做字的映射**：模块集合以变体行 + 装配行的并集原样带进
 	/// <see cref="CharacterVariantSpec.Modules"/>，由宿主按模块名挂系统族；不认识的名字由
@@ -238,12 +240,14 @@ public sealed class CharacterContentSet
 
 		// ★ 技能包分两步：先按行累积（与数值包同一理由，表是按槽位逐行写的），
 		//   等**全部**表都读完、最后一句 FlushLoadouts() 才入仓。
-		//   以前的写法在 Weapons/VariantAssembly 读之前就 Flush 了，于是：
-		//   「左键槽指向的武器行不存在」这条外键断链会抛出乱序的错误（先报武器缺、再报它自己），
+		//   以前的写法在 VariantAssembly 读之前就 Flush 了，于是：
+		//   「左键槽指向的 combat 武器 id 不存在」这条外键断链会抛出乱序的错误（先报武器缺、再报它自己），
 		//   且任何在最后一行之后追加的技能行都会静默丢在 builder 里不进仓库。
 		FillLoadouts(generated.RequireSheet(GeneratedDocumentCharacters, "SkillLoads"), "characters/SkillLoads");
 
-		FillWeapons(generated.RequireSheet(GeneratedDocumentCharacters, "Weapons"), "characters/Weapons");
+		// ★ T193：characters.xlsx/Weapons 已删除，combat.xlsx/Weapons 是武器唯一真源。
+		//   先读出合法武器 id 集合，供下面的技能行/变体/装备做外键闭合。
+		FillCombatWeaponIds(generated.RequireSheet("combat", "Weapons"), "combat/Weapons");
 		FillCharacters(generated.RequireSheet(GeneratedDocumentCharacters, "Characters"), "characters/Characters");
 
 		// ★ 2026-11-11 修复：下面五张表原先**没有接**（见本方法说明里被删掉的「未接」清单），
@@ -258,12 +262,12 @@ public sealed class CharacterContentSet
 			generated.RequireSheet("combat", "ArtPacks"));
 		FillCameraPacks(generated.RequireSheet(GeneratedDocumentCharacters, "CameraPacks"), "characters/CameraPacks");
 		FillInputPacks(generated.RequireSheet(GeneratedDocumentCharacters, "InputPacks"), "characters/InputPacks");
-		// 变体最后读：它引用上面全部六张表（装配 / 数值包 / 技能包 / 武器 / 外观 / 镜头 / 手柄），
-		// 顺序反过来就会把「表还没读」误报成「包不存在」。
+		// 变体最后读：它引用上面全部表（装配 / 数值包 / 技能包 / 武器 / 外观 / 镜头 / 手柄），
+		// 顺序反过来就会把「表还没读」误报成「包不存在」。武器 id 查的是 combat.xlsx/Weapons。
 		FillVariants(
 			generated.RequireSheet(GeneratedDocumentCharacters, "VariantAssembly"), "characters/VariantAssembly");
 
-		// 全部内容就位后一次性入仓（技能包），保证任何一行读到的是完整的武器/装配表。
+		// 全部内容就位后一次性入仓（技能包），保证任何一行读到的是完整的装配/武器 id 表。
 		FlushLoadouts();
 
 		// ★ 最后一步：把变体引用的各包 id 解析成具体对象并做全量外键校验（与 BuildBuiltinV1 末尾同一动作）。
@@ -364,28 +368,34 @@ public sealed class CharacterContentSet
 		}
 	}
 
-	/// <summary>`Weapons`：一行 = 一条武器行（<see cref="CharacterWeaponSpec"/>）。</summary>
-	private void FillWeapons(GeneratedContentSheet sheet, string context)
+	/// <summary>
+	/// `combat.xlsx/Weapons`：武器唯一真源。这里只登记 Id 集合，用于技能行/变体/装备的武器外键闭合；
+	/// 具体数值由运行期按 id 查 <c>WeaponContract</c>（见宿主 <c>ContentIndexWeaponContracts</c>）。
+	/// </summary>
+	private void FillCombatWeaponIds(GeneratedContentSheet sheet, string context)
 	{
+		_combatWeaponIds = new HashSet<string>(StringComparer.Ordinal);
 		for (int i = 0; i < sheet.Count; i++)
 		{
 			GeneratedContentRow row = sheet.Rows[i];
-			string where = RowContext(context, row, i);
+			_combatWeaponIds.Add(RequireId(row, "Id", RowContext(context, row, i)));
+		}
+	}
 
-			var weapon = new CharacterWeaponSpec(
-				id: RequireId(row, "Id", where),
-				weaponId: row.Int("WeaponId", where),
-				damage: row.Float("Damage", where),
-				bulletSpeed: row.Float("BulletSpeed", where),
-				rangeMeters: row.Float("RangeMeters", where),
-				spreadDegrees: row.Float("SpreadDegrees", where),
-				criticalChance: row.Float("CriticalChance", where),
-				criticalMultiplier: row.Float("CriticalMultiplier", where),
-				projectileRadius: row.Float("ProjectileRadius", where),
-				shotCooldown: row.Float("ShotCooldown", where),
-				pelletsPerShot: row.Int("PelletsPerShot", where),
-				combatWeaponId: row.Text("CombatWeaponId"));
-			Assemblies.RegisterWeapon(weapon);
+	/// <summary>
+	/// 校验一个 combat 武器 id 是否存在于 <c>combat.xlsx/Weapons.Id</c>（空串 = 空手，直接放行）。
+	/// <paramref name="owner"/> 是报错前缀（哪张表的哪一行/那一列）。
+	/// </summary>
+	private void RequireCombatWeapon(string weaponId, string owner)
+	{
+		if (string.IsNullOrEmpty(weaponId))
+		{
+			return;
+		}
+		if (_combatWeaponIds is null || !_combatWeaponIds.Contains(weaponId))
+		{
+			throw new ContentLoadException(string.Concat(
+				owner, "=「", weaponId, "」，但 combat.xlsx/Weapons.Id 里没有这一行（外键断链）。"));
 		}
 	}
 
@@ -420,18 +430,13 @@ public sealed class CharacterContentSet
 				row.Float("HitHeight", where),
 				row.Int("VisualSlot", where));
 
-			// 定义 → 武器行：左键槽的 WeaponId 指向 Weapons.Id。
+			// 定义 → combat 武器 id：左键槽的 WeaponId 现在直接就是 combat.xlsx/Weapons.Id。
 			CharacterSkillSpec? primary = SkillRowOf(loadoutId, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
 			if (primary is CharacterSkillSpec spec && !string.IsNullOrEmpty(spec.WeaponId))
 			{
-				CharacterWeaponSpec? weapon = Assemblies.FindWeapon(spec.WeaponId);
-				if (weapon is null)
-				{
-					throw new ContentLoadException(string.Concat(
-						where, "：技能包「", loadoutId, "」的左键槽指向武器行「", spec.WeaponId,
-						"」，但 Weapons 表里没有这一行（外键断链）。"));
-				}
-				_actorWeapons[id] = weapon;
+				RequireCombatWeapon(spec.WeaponId, string.Concat(
+					where, "：技能包「", loadoutId, "」的左键槽武器"));
+				_actorWeapons[id] = spec.WeaponId;
 			}
 		}
 	}
@@ -553,12 +558,12 @@ public sealed class CharacterContentSet
 	/// <summary>
 	/// `VariantAssembly`：一行 = 一个变体（**变体 id 同时就是 <c>Characters.Id</c>**）。
 	/// <para>
-	/// 外键顺序即报错顺序：装配 → 数值包 → 技能包 → 武器 → 外观/镜头/手柄包。
+	/// 外键顺序即报错顺序：装配 → 数值包 → 技能包 → combat 武器 → 外观/镜头/手柄包。
 	/// 缺任何一项都当场抛中文 <see cref="ContentLoadException"/>（带表名 + 行号 + 列名），
 	/// 而不是等 <c>Assemblies.Resolve</c> 时才变成一句「找不到变体」。
 	/// </para>
 	/// <para>
-	/// <b>武器可空</b>：表中留空 = 这个变体没有武器行；填了就必须存在（左键槽真正用的是它）。
+	/// <b>武器可空</b>：表中留空 = 这个变体没有武器；填了就必须是 <c>combat.xlsx/Weapons.Id</c> 里的行（武器唯一真源）。
 	/// 变体的模块集合 = 装配模块 ∪ <c>ExtraModules</c>（并集口径与 <see cref="CharacterAssemblySpec"/> 一致）。
 	/// </para>
 	/// </summary>
@@ -594,10 +599,9 @@ public sealed class CharacterContentSet
 			}
 
 			string weaponId = row.Text("Weapon");
-			if (!string.IsNullOrEmpty(weaponId) && Assemblies.FindWeapon(weaponId) is null)
+			if (!string.IsNullOrEmpty(weaponId))
 			{
-				throw new ContentLoadException(string.Concat(
-					where, "：Weapon「", weaponId, "」，但 Weapons 表里没有这一行（外键断链）。"));
+				RequireCombatWeapon(weaponId, string.Concat(where, "：Weapon"));
 			}
 
 			string visualId = RequireText(row, "VisualPack", where);
@@ -626,11 +630,10 @@ public sealed class CharacterContentSet
 						"」，但 progression.xlsx/Equipments 里没有这一行（外键断链）。"));
 				}
 				startingWeaponId = equipment.WeaponId;
-				if (Assemblies.FindWeapon(startingWeaponId) is null)
+				if (!string.IsNullOrEmpty(startingWeaponId))
 				{
-					throw new ContentLoadException(string.Concat(
-						where, "：装备「", equipment.Id, "」的 WeaponId「", startingWeaponId,
-						"」，但 characters.xlsx/Weapons 里没有这一行（外键断链）。"));
+					RequireCombatWeapon(startingWeaponId, string.Concat(
+						where, "：装备「", equipment.Id, "」的 WeaponId"));
 				}
 			}
 
@@ -1060,17 +1063,16 @@ public sealed class CharacterContentSet
 			(StatId.CorpseDelay, 1.5f),
 		});
 
-		// ── 武器行：ak47（combat 契约 rifle_202）──
-		var ak47 = new CharacterWeaponSpec("ak47", 100103, 18f, 22f, 24f, 1.5f, 0.05f, 1.75f, 0.10f, 0.12f, 1, combatWeaponId: "rifle_202"); // arch-ok: 镜像 characters.xlsx/Weapons（真源是 Excel）
-		Assemblies.RegisterWeapon(ak47);
+		// ── combat 武器 id（武器唯一真源；内置镜像只用到 rifle_202）──
+		_combatWeaponIds = new HashSet<string>(StringComparer.Ordinal) { "rifle_202" };
 
-		// ── 技能包 first_hero_kit（五槽；左键 = ak47 + 普通子弹外观）──
+		// ── 技能包 first_hero_kit（五槽；左键 = rifle_202 + 普通子弹外观）──
 		var firstHeroRows = new[]
 		{
 			new CharacterSkillSpec(1002, CharacterSkillSpec.KindDash, string.Empty, "skill_1002",
 				1.2f, 8f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),
-			new CharacterSkillSpec(1112, CharacterSkillSpec.KindFireProjectile, ak47.Id, "proj_pistol_basic",
-				0.12f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
+			new CharacterSkillSpec(1112, CharacterSkillSpec.KindFireProjectile, "rifle_202", "proj_pistol_basic",
+				0.14f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
 			new CharacterSkillSpec(1202, CharacterSkillSpec.KindWeaponSwap, string.Empty, "skill_1202",
 				1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
 			new CharacterSkillSpec(1309, CharacterSkillSpec.KindData, string.Empty, "skill_1309",
@@ -1135,13 +1137,13 @@ public sealed class CharacterContentSet
 			growthPackageId: "first_hero_growth",
 			equipmentPackageId: string.Empty,
 			loadoutId: "first_hero_kit",
-			weaponRowId: ak47.Id,
+			weaponRowId: "rifle_202",
 			visualPackId: "lit_test_hero",
 			cameraPackId: camera.Id,
 			inputPackId: input.Id,
 			modules: CharacterModuleSet.Empty,
 			startingEquipmentId: "equip_ak47",
-			startingWeaponId: ak47.Id,
+			startingWeaponId: "rifle_202",
 			affixIds: new[] { "affix_belief" }));
 
 		// ── 训练假人：dummy_kit（五槽全占位，无行为）──
@@ -1269,7 +1271,7 @@ public sealed class CharacterContentSet
 	private readonly Dictionary<int, CharacterSkillSpec> _skillRows = new();
 
 	/// <summary>
-	/// 「角色定义 id → 武器行」的唯一查询入口（人物查变体清单、怪物查显式登记表）。
+	/// 「角色定义 id → combat 武器 id」的唯一查询入口（人物查变体清单、怪物查显式登记表）。
 	/// <para>
 	/// <b>为什么要有它</b>：宿主的 <c>IWeaponStatsSource</c> 早先只认
 	/// <c>Assemblies.Find(variantId).Weapon</c>，而怪物没有变体行 —— 于是怪物装配时
@@ -1278,56 +1280,8 @@ public sealed class CharacterContentSet
 	/// </para>
 	/// </summary>
 	/// <param name="definitionId">角色定义 id，如 <c>goblin_archer</c> / <c>test_hero</c>。</param>
-	/// <returns>武器行；该角色没配武器（或不认识这个 id）返回 <c>null</c>。</returns>
-	/// <summary>
-	/// 构建「characters 武器行 id → combat 武器行 id」的关联表（来自 <c>Weapons.CombatWeaponId</c> 列）。
-	/// <para>
-	/// <b>为什么需要它</b>：<c>combat.xlsx/Weapons</c>（8 行）与 <c>characters.xlsx/Weapons</c>（11+ 行）
-	/// **零重叠** —— 技能行里写的是后者（如 <c>pistol_basic</c>），而运行期武器数值的唯一真源是前者。
-	/// 这一列就是两表之间的唯一关联键（ARCH §26.9-3）。
-	/// </para>
-	/// <para>
-	/// 只登记 <see cref="CharacterWeaponSpec.CombatWeaponId"/> 非空的行；空 = 该武器本轮还没有
-	/// combat 对应行（允许，运行期会明确失败而不是编造数值）。
-	/// </para>
-	/// </summary>
-	public IReadOnlyDictionary<string, string> BuildCombatWeaponIdMap()
-	{
-		var map = new Dictionary<string, string>(StringComparer.Ordinal);
-		IReadOnlyList<CharacterWeaponSpec> weapons = AllWeaponSpecs();
-		for (int i = 0; i < weapons.Count; i++)
-		{
-			CharacterWeaponSpec weapon = weapons[i];
-			if (!string.IsNullOrEmpty(weapon.CombatWeaponId))
-			{
-				map[weapon.Id] = weapon.CombatWeaponId;
-			}
-		}
-		return map;
-	}
-
-	/// <summary>本内容集登记过的全部武器行（去重；诊断与关联表构建用）。</summary>
-	private IReadOnlyList<CharacterWeaponSpec> AllWeaponSpecs()
-	{
-		var seen = new Dictionary<string, CharacterWeaponSpec>(StringComparer.Ordinal);
-		foreach (CharacterAssemblyOf<SkillLoadout> assembly in Assemblies.Assemblies)
-		{
-			if (assembly.Weapon is not null)
-			{
-				seen[assembly.Weapon.Id] = assembly.Weapon;
-			}
-		}
-		foreach (KeyValuePair<string, CharacterWeaponSpec> pair in _actorWeapons)
-		{
-			if (pair.Value is not null)
-			{
-				seen[pair.Value.Id] = pair.Value;
-			}
-		}
-		return new List<CharacterWeaponSpec>(seen.Values);
-	}
-
-	public CharacterWeaponSpec? WeaponOfActor(string definitionId)
+	/// <returns>combat 武器 id（<c>combat.xlsx/Weapons.Id</c>）；该角色没配武器（或不认识这个 id）返回 <c>null</c>。</returns>
+	public string? WeaponOfActor(string definitionId)
 	{
 		if (string.IsNullOrEmpty(definitionId))
 		{
@@ -1352,17 +1306,15 @@ public sealed class CharacterContentSet
 			// 没有 VariantAssembly 行的玩家（旧的 player_hero 等）没有出生装备可谈，落到下面的旧查询。
 		}
 
-		// ★ 2026-11-11 合并 monster-arsenal → main 时补的接线：
-		//   本分支把「怪物武器行 + 左键改真开火」收成了 BuildMonsterArsenal()/RegisterMonsterKit()，
-		//   但它们此前只影响 _skillRows / _actorWeapons / Loadouts，**没有登记进变体仓库**，
-		//   于是人物（走 Assemblies.Get(variant).Weapon）查不到武器行 —— 症状是"左键永不出弹"。
-		//   这里把两条来源收成一个入口：先查显式登记表（怪物/旧版角色），再查变体清单（人物）。
-		if (_actorWeapons.TryGetValue(definitionId, out CharacterWeaponSpec? registered))
+		// 两条来源收成一个入口：先查显式登记表（怪物/旧版角色），再查变体清单（人物）。
+		// 两者存的都已经是 combat 武器 id（武器唯一真源）。
+		if (_actorWeapons.TryGetValue(definitionId, out string? registered))
 		{
-			return registered;
+			return string.IsNullOrEmpty(registered) ? null : registered;
 		}
 
-		return Assemblies.Find(definitionId)?.Weapon;
+		string? fromVariant = Assemblies.Find(definitionId)?.WeaponDefId;
+		return string.IsNullOrEmpty(fromVariant) ? null : fromVariant;
 	}
 
 	/// <summary>已注入的 progression 内容源（词条/装备定义）；<c>null</c> = 还没注入也没加载。</summary>
@@ -1394,14 +1346,16 @@ public sealed class CharacterContentSet
 	}
 
 	/// <summary>
-	/// 玩家出生武器：<c>StartingEquipment</c> → <c>Equipments.WeaponId</c> → <c>Weapons</c>。
+	/// 玩家出生武器：<c>StartingEquipment</c> → <c>Equipments.WeaponId</c>（combat 武器 id）。
 	/// <para>
 	/// <b>空串 = 空手</b>（返回 <c>null</c>，调用方不得回退到 <see cref="WeaponOfActor"/>）：
 	/// 玩家武器只认出生装备，这是 T160 对「装备是唯一攻击入口」的落点。
 	/// </para>
 	/// </summary>
-	/// <exception cref="ContentLoadException">有装备 id 但 progression 未就绪 / 装备或武器行不存在。</exception>
-	public CharacterWeaponSpec? StartingWeaponOf(int definitionSlot)
+	/// <param name="definitionSlot">角色定义在 <c>ActorDefinitionRegistry</c> 的槽位号。</param>
+	/// <returns>combat 武器 id（<c>combat.xlsx/Weapons.Id</c>）；空手返回 <c>null</c>。</returns>
+	/// <exception cref="ContentLoadException">有装备 id 但 progression 未就绪 / 装备或武器 id 不在外键表里。</exception>
+	public string? StartingWeaponOf(int definitionSlot)
 	{
 		CharacterVariantSpec? variant = VariantOf(definitionSlot);
 		if (variant is null)
@@ -1409,17 +1363,12 @@ public sealed class CharacterContentSet
 			return null;
 		}
 
-		// ① 构建期已解析出的武器行（FillVariants 注入 progression 时 / BuildBuiltinV1 显式写死）。
+		// ① 构建期已解析出的武器 id（FillVariants 注入 progression 时 / BuildBuiltinV1 显式写死）。
 		if (!string.IsNullOrEmpty(variant.StartingWeaponId))
 		{
-			CharacterWeaponSpec? resolved = Assemblies.FindWeapon(variant.StartingWeaponId);
-			if (resolved is null)
-			{
-				throw new ContentLoadException(string.Concat(
-					"变体「", variant.Id, "」的 StartingWeaponId=「", variant.StartingWeaponId,
-					"」，但 characters.xlsx/Weapons 里没有这一行（外键断链）。"));
-			}
-			return resolved;
+			RequireCombatWeapon(variant.StartingWeaponId, string.Concat(
+				"变体「", variant.Id, "」的 StartingWeaponId"));
+			return variant.StartingWeaponId;
 		}
 
 		// ② 空装备 = 空手。
@@ -1429,7 +1378,6 @@ public sealed class CharacterContentSet
 		}
 
 		// ③ 构建期未注入 progression：延迟解析 StartingEquipment → Equipments.WeaponId。
-
 		ProgressionContentTable progression = RequireProgression(
 			string.Concat("变体「", variant.Id, "」的 StartingEquipment=「", variant.StartingEquipmentId, "」"));
 		if (!progression.TryGetEquipment(variant.StartingEquipmentId, out EquipmentContent equipment))
@@ -1439,26 +1387,20 @@ public sealed class CharacterContentSet
 				"」，但 progression.xlsx/Equipments 里没有这一行（外键断链）。"));
 		}
 
-		CharacterWeaponSpec? weapon = Assemblies.FindWeapon(equipment.WeaponId);
-		if (weapon is null)
-		{
-			throw new ContentLoadException(string.Concat(
-				"装备「", equipment.Id, "」的 WeaponId=「", equipment.WeaponId,
-				"」，但 characters.xlsx/Weapons 里没有这一行（外键断链）。"));
-		}
-		return weapon;
+		RequireCombatWeapon(equipment.WeaponId, string.Concat("装备「", equipment.Id, "」的 WeaponId"));
+		return string.IsNullOrEmpty(equipment.WeaponId) ? null : equipment.WeaponId;
 	}
 
 	/// <summary>
-	/// 把一件装备解析成武器行：<c>Equipments.WeaponId</c> → <c>Weapons.Id</c>。
+	/// 把一件装备解析成 combat 武器 id：<c>Equipments.WeaponId</c>（直接就是 <c>combat.xlsx/Weapons.Id</c>）。
 	/// <para>
 	/// 与 <see cref="StartingWeaponOf"/> 的 ②/③ 段同一条解析路径；区别只在于装备 id 来自调用方
 	/// （运行期持有状态），而不是变体出生字段。
 	/// </para>
-	/// <para><b>空 equipmentId = 空手</b>（返回 <c>null</c>）；装备行/武器行不存在一律抛中文异常。</para>
+	/// <para><b>空 equipmentId = 空手</b>（返回 <c>null</c>）；装备行/武器 id 不存在一律抛中文异常。</para>
 	/// </summary>
-	/// <exception cref="ContentLoadException">progression 未就绪 / 装备或武器行不存在。</exception>
-	public CharacterWeaponSpec? WeaponOfEquipment(string equipmentId)
+	/// <exception cref="ContentLoadException">progression 未就绪 / 装备不存在 / 武器 id 不在 combat.xlsx/Weapons。</exception>
+	public string? WeaponOfEquipment(string equipmentId)
 	{
 		if (string.IsNullOrEmpty(equipmentId))
 		{
@@ -1473,14 +1415,8 @@ public sealed class CharacterContentSet
 				"装备「", equipmentId, "」不存在：progression.xlsx/Equipments 里没有这一行（外键断链）。"));
 		}
 
-		CharacterWeaponSpec? weapon = Assemblies.FindWeapon(equipment.WeaponId);
-		if (weapon is null)
-		{
-			throw new ContentLoadException(string.Concat(
-				"装备「", equipment.Id, "」的 WeaponId=「", equipment.WeaponId,
-				"」，但 characters.xlsx/Weapons 里没有这一行（外键断链）。"));
-		}
-		return weapon;
+		RequireCombatWeapon(equipment.WeaponId, string.Concat("装备「", equipment.Id, "」的 WeaponId"));
+		return string.IsNullOrEmpty(equipment.WeaponId) ? null : equipment.WeaponId;
 	}
 
 	/// <summary>
@@ -1733,8 +1669,14 @@ public sealed class CharacterContentSet
 	/// <summary>「技能包 + 槽位」→ 真技能行（键见 <see cref="LoadoutSlotKey"/>；真开火行在此，占位行在 <see cref="_skillRows"/>）。</summary>
 	private readonly Dictionary<string, CharacterSkillSpec> _loadoutRows = new(StringComparer.Ordinal);
 
-	/// <summary>角色定义 id → 武器行（只收「没有变体行」的角色，如怪物；人物的武器在装配清单里）。</summary>
-	private readonly Dictionary<string, CharacterWeaponSpec> _actorWeapons = new(StringComparer.Ordinal);
+	/// <summary>角色定义 id → combat 武器 id（<c>combat.xlsx/Weapons.Id</c>；只收「没有变体行」的角色，如怪物）。</summary>
+	private readonly Dictionary<string, string> _actorWeapons = new(StringComparer.Ordinal);
+
+	/// <summary>
+	/// combat.xlsx/Weapons 的合法 Id 集合（武器唯一真源）。用于技能行/变体/装备里的武器 id 外键闭合。
+	/// <c>null</c> = 还没读到这张表（两条构建路径都会先填它）。
+	/// </summary>
+	private HashSet<string>? _combatWeaponIds;
 }
 
 /// <summary>

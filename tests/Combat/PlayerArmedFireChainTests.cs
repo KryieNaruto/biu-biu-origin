@@ -166,13 +166,18 @@ public sealed class PlayerArmedFireChainTests
 		using var rig = new Rig();
 		Entity hero = rig.SpawnActor(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
 
-		CharacterWeaponSpec row = rig.Content.WeaponOfActor(CharacterContentSet.HeroDefaultVariantId)!;
+		string? weaponId = rig.Content.WeaponOfActor(CharacterContentSet.HeroDefaultVariantId);
+		Assert.IsNotNull(weaponId, "默认英雄必须配了武器行");
+		Assert.IsTrue(rig.Contracts.TryResolveByDefId(weaponId!, out WeaponContract? contract),
+			"武器必须能查到 combat 契约");
+		Assert.IsNotNull(contract, "武器必须能查到 combat 契约");
+		int expectedPellets = contract!.MultiProjectile > 0 ? contract.MultiProjectile : 1;
 		Assert.IsTrue(rig.World.TryGet(hero, out MuzzleLaunch muzzle), "持枪角色必须有 MuzzleLaunch");
 
-		Assert.AreEqual(row.PelletsPerShot, muzzle.ProjectileCount,
-			"单次发射弹数必须等于武器行的 PelletsPerShot");
-		Assert.AreEqual(row.SpreadDegrees, muzzle.SpreadDegrees, 1e-5f,
-			"散布必须等于武器行的 SpreadDegrees");
+		Assert.AreEqual(expectedPellets, muzzle.ProjectileCount,
+			"单次发射弹数必须等于武器契约的 MultiProjectile（0 视为单发）");
+		Assert.AreEqual(contract.SpreadDegrees, muzzle.SpreadDegrees, 1e-5f,
+			"散布必须等于武器契约的 SpreadDegrees");
 		Assert.IsTrue(muzzle.RotationOffset.LengthSquared() > 0f,
 			"枪口朝向偏移不得是零四元数（default 会把枪口旋转塌成零，表现是子弹朝错方向出生）");
 	}
@@ -279,10 +284,10 @@ public sealed class PlayerArmedFireChainTests
 			"技能子弹必须显式带 ContentSlot（缺组件/默认全 0 会被当成槽位 0）");
 
 		// 期望值从数据链读：角色武器行 → combat 武器契约 → 子弹引用。
-		CharacterWeaponSpec? weapon = rig.Content.WeaponOfActor(CharacterContentSet.HeroDefaultVariantId);
-		Assert.IsNotNull(weapon, "默认英雄必须配了武器行");
-		Assert.IsTrue(rig.Contracts.TryResolveByDefId(weapon!.Id, out WeaponContract? contract),
-			"武器行必须能查到 combat 契约");
+		string? weaponId = rig.Content.WeaponOfActor(CharacterContentSet.HeroDefaultVariantId);
+		Assert.IsNotNull(weaponId, "默认英雄必须配了武器行");
+		Assert.IsTrue(rig.Contracts.TryResolveByDefId(weaponId!, out WeaponContract? contract),
+			"武器必须能查到 combat 契约");
 		Assert.IsNotNull(contract, "武器行必须能查到 combat 契约");
 		int expectedContractSlot = rig.Contracts.Index.ProjectileSlotOf(contract!.Projectile);
 		int expectedObjectSlot = rig.Contracts.Index.ObjectSlotOf(contract.Projectile);

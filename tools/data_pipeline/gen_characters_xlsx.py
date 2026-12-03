@@ -13,8 +13,9 @@ Sheets:
   VisualPacks      外观包：模型/材质/尺寸
   CameraPacks      镜头包：跟随参数
   InputPacks       手柄包：灵敏度/死区
-  Weapons          武器表：伤害/弹速/射程/散布/暴击/弹丸数
   _Meta            schema 版本
+
+  武器表不在本文件：唯一真源 = combat.xlsx/Weapons（T193 删除 characters.xlsx/Weapons）。
 
 v4 变更（相对 v3）：
   - SkillLoads 的 ProjectileId 列（原为「武器行 id」）拆成两列：
@@ -40,7 +41,8 @@ OUT = ROOT / "characters.xlsx"
 
 # v6：CameraPacks 新增 LookAheadRatio / LookAheadMaxMeters，FollowLerp 改名为 FollowRatePerSecond（与运行时语义对齐）
 # v7（T192）：VisualPacks 表迁到 combat.xlsx/ArtPacks（外观唯一真源）。
-SCHEMA_VERSION = 7
+# v8（T193）：删除 Weapons 表，武器唯一真源=combat.xlsx/Weapons；SkillLoads/VariantAssembly 直接引用 combat 武器 id。
+SCHEMA_VERSION = 8
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -257,16 +259,16 @@ def main(out: "Path | None" = None) -> int:
             ("LoadoutId", "string", "技能包id", "指向 Characters.SkillLoadout"),
             ("Slot", "enum:SkillSlot", "槽位", "Dash/PrimaryAttack/WeaponSwap/Signature/Interact"),
             ("SkillId", "int", "技能id", "指向 Skills 表主键；0 = 该槽留空"),
-            ("CooldownSeconds", "float", "冷却", "秒；本行覆盖技能默认冷却；射击技能必须 == 武器行 ShotCooldown"),
+            ("CooldownSeconds", "float", "冷却", "秒；本行覆盖技能默认冷却；射击技能必须 == combat.xlsx/Weapons.FireInterval"),
             ("ManaCost", "float", "法力消耗", "本行覆盖技能默认消耗"),
             ("Kind", "enum:SkillKind", "实现种类", "fire_projectile=投射物射击 / dash=冲刺（参数读数值包 DashSpeedMul·DashDuration，不写在本表） / data=占位（施放不产出）。数据层只声明种类，实例化由宿主 ISkillFactory 做"),
-            ("WeaponId", "string", "武器行id", "哪把枪（指向 Weapons.Id）；查伤害/弹速/射程用。非射击技能留空"),
+            ("WeaponId", "string", "武器行id", "哪把枪（指向 combat.xlsx/Weapons.Id）；查伤害/弹速/射程用。非射击技能留空"),
             ("ProjectileId", "string", "子弹外观id", "子弹长什么样（如 proj_pistol_basic），只给射击技能/命令门面用。非射击技能留空。不得与 WeaponId 填成一样"),
             ("Note", "string", "备注", "说明这个槽为什么这么配"),
         ],
         [
             ["first_hero_kit", "Dash", 1002, 1.2, 8, "dash", "", "", "冲刺（Shift）"],
-            ["first_hero_kit", "PrimaryAttack", 1112, 0.12, 0, "fire_projectile", "ak47", "proj_pistol_basic", "瞄准射击（左键）"],
+            ["first_hero_kit", "PrimaryAttack", 1112, 0.14, 0, "fire_projectile", "rifle_202", "proj_pistol_basic", "瞄准射击（左键）"],
             ["first_hero_kit", "WeaponSwap", 1202, 1.0, 0, "weapon_swap", "", "", "切换武器（Q）"],
             ["first_hero_kit", "Signature", 1309, 12.0, 25, "data", "", "", "角色独有技能（R）"],
             ["first_hero_kit", "Interact", 1402, 1.0, 0, "data", "", "", "交互（F）"],
@@ -306,7 +308,7 @@ def main(out: "Path | None" = None) -> int:
             ("SkillLoadout", "string", "技能包", "指向 SkillLoads.LoadoutId"),
             ("GrowthPackage", "string", "成长数值包", "可空"),
             ("EquipmentPackage", "string", "装备数值包", "可空"),
-            ("Weapon", "string", "武器行", "指向 Weapons.Id；空 = 不带武器"),
+            ("Weapon", "string", "武器行", "指向 combat.xlsx/Weapons.Id；空 = 不带武器"),
             ("VisualPack", "string", "外观包", "指向 combat.xlsx/ArtPacks.Id"),
             ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id；空 = 用默认"),
             ("InputPack", "string", "手柄包", "指向 InputPacks.Id；空 = 用默认"),
@@ -318,7 +320,7 @@ def main(out: "Path | None" = None) -> int:
         ],
         [
             ["first_hero", "hero", "初代勇者", "变体 · 标准", "first_hero_base", "first_hero_kit",
-             "first_hero_growth", "", "ak47", "lit_test_hero", "follow_std", "pad_std", "",
+             "first_hero_growth", "", "rifle_202", "lit_test_hero", "follow_std", "pad_std", "",
              "affix_belief", "equip_ak47"],
             ["test_dummy", "dummy", "训练假人", "测试对象", "dummy_base", "dummy_kit",
              "", "", "", "vp_dummy", "follow_std", "pad_std", "", "", ""],
@@ -359,30 +361,6 @@ def main(out: "Path | None" = None) -> int:
         ],
         [
             ["pad_std", 1.0, 0.18, 0.35],
-        ],
-    )
-
-    # ─────────────────────────────── Weapons ───────────────────────────────
-    sheet(
-        wb,
-        "Weapons",
-        [
-            ("Id", "string", "武器id", "行 id（可读）；VariantAssembly.Weapon / SkillLoads.WeaponId 指向它"),
-            ("WeaponId", "int", "武器数字主键", "全局唯一，方便存档/网络用整数"),
-            ("Damage", "float", "单发伤害", "点"),
-            ("BulletSpeed", "float", "弹速", "米/秒"),
-            ("RangeMeters", "float", "射程", "米"),
-            ("SpreadDegrees", "float", "散布", "度；0 = 完全精准"),
-            ("CriticalChance", "float", "武器暴击率", "与 StatId.CritChance 相加"),
-            ("CriticalMultiplier", "float", "武器暴击倍率", "**必须 ≥ 1.0**（1.0 = 暴击不加成）。代码是 Damage * CriticalMultiplier，填 0.5 会让暴击比不暴击还轻，填 0 = 暴击零伤害。与 StatId.CritMultiplier 相加后 -1"),
-            ("ProjectileRadius", "float", "弹丸半径", "米"),
-            ("ShotCooldown", "float", "射击冷却", "秒；必须 == SkillLoads 左键行 CooldownSeconds"),
-            ("PelletsPerShot", "int", "单次弹丸数", "1 = 单发；>1 = 霰弹"),
-            ("CombatWeaponId", "string", "combat武器行",
-             "指向 combat.xlsx/Weapons.Id —— 运行期武器数值的唯一真源。本表裸浮点列只服务冷却校验与存档整数主键"),
-        ],
-        [
-            ["ak47", 100103, 18.0, 22.0, 24.0, 1.5, 0.05, 1.75, 0.10, 0.12, 1, "rifle_202"],
         ],
     )
 

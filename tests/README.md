@@ -317,8 +317,9 @@ ISkill skill = row.IsProjectile
     ? new FireProjectileSkill(row.SkillId, row.ProjectileId, row.CooldownSeconds, row.ManaCost, slot)
     : new DataSkill(row.SkillId, row.ProjectileId, slot, row.CooldownSeconds, row.ManaCost);
 
-// 武器侧：查数值用 WeaponId（pistol_basic），不是 ProjectileId
-var weapon = content.Assemblies.FindWeapon(row.WeaponId);
+// 武器侧：WeaponId 已经是 combat.xlsx/Weapons.Id，一次直查
+var contracts = new ContentIndexWeaponContracts(CombatContentTable.Build().Index);
+contracts.TryResolveByDefId(row.WeaponId, out WeaponContract? weapon);
 ```
 
 **两者都是 `string`，传反不会有编译错误**，症状只有一行日志（"首个子弹请求 pistol_basic"）。

@@ -47,8 +47,9 @@ SHEETS_OF_FILE = {
     "combat.xlsx": ["Tags", "Objects", "Weapons", "Effects", "Projectiles",
                     "ArtPacks", "_Meta"],
     # v4（hero-1）新增：装配 / 变体 / 镜头 / 手柄 / 英雄武器
+    # T193：删除 Weapons（武器唯一真源迁到 combat.xlsx/Weapons）
     "characters.xlsx": ["Characters", "StatPacks", "SkillLoads", "Assemblies", "VariantAssembly",
-                        "CameraPacks", "InputPacks", "Weapons", "_Meta"],
+                        "CameraPacks", "InputPacks", "_Meta"],
     # T144：词条（Affixes）是唯一原子效果；遗物 / 升级 / 装备只是词条组装（CONTENT_LAYERS.md）
     "progression.xlsx": ["Affixes", "AffixLinks", "Relics", "LevelUps", "Equipments", "_Meta"],
 }
@@ -56,8 +57,8 @@ SHEETS_OF_FILE = {
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
     "combat.xlsx": 5,
-    "characters.xlsx": 7,
-    "progression.xlsx": 2,
+    "characters.xlsx": 8,
+    "progression.xlsx": 3,
 }
 
 # ★ 外观包表（T192 起只在 combat.xlsx/ArtPacks，列定义以 gen_combat_xlsx.py 为唯一来源）。
@@ -111,7 +112,7 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("SkillLoadout", "string", "技能包", "指向 SkillLoads.LoadoutId"),
         ("GrowthPackage", "string", "成长数值包", "可空"),
         ("EquipmentPackage", "string", "装备数值包", "可空"),
-        ("Weapon", "string", "武器", "指向 Weapons.Id"),
+        ("Weapon", "string", "武器", "指向 combat.xlsx/Weapons.Id"),
         ("VisualPack", "string", "外观包", "指向 combat.xlsx/ArtPacks.Id"),
         ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id"),
         ("InputPack", "string", "手柄包", "指向 InputPacks.Id"),
@@ -137,22 +138,7 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("StickDeadZone", "float", "摇杆死区", "0..1"),
         ("AimAssistStrength", "float", "辅助瞄准强度", "0..1"),
     ],
-    "Weapons": [
-        ("Id", "string", "武器行id", "指向 SkillLoads.WeaponId"),
-        ("WeaponId", "int", "武器数值id", "运行时武器数值槽位"),
-        ("Damage", "float", "伤害", "单发伤害"),
-        ("BulletSpeed", "float", "弹速", "米/秒"),
-        ("RangeMeters", "float", "射程", "米"),
-        ("SpreadDegrees", "float", "散布", "度"),
-        ("CriticalChance", "float", "暴击率", "0..1"),
-        ("CriticalMultiplier", "float", "暴击倍率", ">1"),
-        ("ProjectileRadius", "float", "子弹半径", "米"),
-        ("ShotCooldown", "float", "射击间隔", "秒"),
-        ("PelletsPerShot", "int", "每次弹丸数", ">=1"),
-        ("CombatWeaponId", "string", "combat武器行",
-         "指向 combat.xlsx/Weapons.Id；运行期武器数值的唯一真源。非空时必须命中该表（外键闭合检查）"),
-    ],
-}
+    }
 
 # l10n.xlsx 的列：四行表头约定与其它主题表一致（字段名 / 类型 / 中文名 / 备注）
 L10N_COLUMNS = [
@@ -2041,17 +2027,18 @@ def validate_skillloads(report: Report, t: Table, loadouts: "dict[str, set[str]]
         weapon_id = as_string(report, t, row, "WeaponId", lid, t.cell(cells, "WeaponId"))
         proj_id = as_string(report, t, row, "ProjectileId", lid, t.cell(cells, "ProjectileId"))
 
-        # ★ 外键闭合（2026-11-12 补）：SkillLoads.WeaponId 必须指向 characters.xlsx/Weapons.Id。
+        # ★ 外键闭合（2026-11-12 补；T193 起目标改为 combat.xlsx/Weapons.Id）：
+        # SkillLoads.WeaponId 必须指向 combat.xlsx/Weapons.Id（武器唯一真源）。
         #
         # 为什么必须在建表期查，而不是等运行期：这条链是「角色持枪射击构型」的命门 ——
-        # 技能包说"我用这把枪"，但 Weapons 表里没有这一行时，运行期查不到武器数值，
+        # 技能包说"我用这把枪"，但 combat 表里没有这一行时，运行期查不到武器数值，
         # 表现是**开火没反应 / 伤害为 0**，不报错、不抛异常，控制台干净，最难排查。
         #
         # 真实案例：test_hero_elemental_kit 的 WeaponId='orb_elemental' 指向一行**在 Weapons 表里不存在**
         # 的武器。这个断链在 5377 项检查全绿的版本里存活了很久，因为本函数当时根本没查这一列。
         if weapon_id and weapon_ids is not None:
             as_ref(report, t, row, "WeaponId", lid, weapon_id, weapon_ids,
-                   f"{t.file}/Weapons（Id 列）")
+                   "combat.xlsx/Weapons.Id")
 
         # 同理：ProjectileId 指向 combat.xlsx/Projectiles.Id（子弹外观契约）。
         # 空值 = 非射击技能，允许；非空必须闭合。
@@ -2082,46 +2069,27 @@ def _tag_list(v) -> "list[str]":
     return [s.strip() for s in _s(v).split(",") if s.strip()]
 
 
-def check_character_weapon_combat_ref(report: Report, w_t: Table,
-                                      combat_weapon_ids: "set[str]") -> None:
-    """characters.xlsx/Weapons.CombatWeaponId 的外键闭合。
-
-    运行期武器数值的唯一真源是 combat.xlsx/Weapons；本列说明"这张表的武器行指向 combat 的哪一行"。
-    非空时必须命中 combat 的 Id —— 查不到就是断链（运行期会抛 ContentException），
-    必须在建表期报出来，而不是等到开火时表现为"打了没反应"。
-    空值 = 该武器本轮尚无 combat 对应行（允许），但非空的行必须全部闭合。
-    """
-    for row, cells in w_t.rows:
-        key = _s(cells[0])
-        if not key:
-            continue
-        as_ref(report, w_t, row, "CombatWeaponId", key,
-               t_cell(w_t, cells, "CombatWeaponId"), combat_weapon_ids, "combat.xlsx/Weapons")
-
-
-# ★ 2026-11-12：`Weapons.ShotCooldown` 与 `SkillLoads` 左键行 `CooldownSeconds` 必须相等。
+# ★ 2026-11-12：`Weapons.FireInterval`（combat）与 `SkillLoads` 左键行 `CooldownSeconds` 必须相等。
 #
 # 为什么这是**数据语言自己写下来的**约束，而不是我加的新规矩 —— 两张表的表头原文就是：
-#   · Weapons.ShotCooldown      → 「秒；必须 == SkillLoads 左键行 CooldownSeconds」
-#   · SkillLoads.CooldownSeconds→ 「秒；本行覆盖技能默认冷却；射击技能必须 == 武器行 ShotCooldown」
+#   · combat.xlsx/Weapons.FireInterval → 「秒；射击间隔」
+#   · SkillLoads.CooldownSeconds        → 「秒；本行覆盖技能默认冷却；射击技能必须 == combat.xlsx/Weapons.FireInterval」
 # 同一份数值被拆到两张表，表头要求它们相等；校验器此前**一条都没查**，于是两边可以各自漂移。
 #
-# 真实案例（本轮 t10 抓到）：player_kit 的 CooldownSeconds 0.15 vs pistol_basic 的 ShotCooldown
+# 真实案例（本轮 t10 抓到）：player_kit 的 CooldownSeconds 0.15 vs 武器行的 FireInterval
 # 原本写的是 0.12 —— 两边不等，5372 项检查照样全绿。
 # 运行期症状不是报错，而是**镜像里谁覆盖谁**：`CharacterContentSet.RegisterMonsterKit` 用
-# `weapon.ShotCooldown` 建技能行并原地替换槽位，于是 `RegisterLoadout` 里明明写着 0.12 的那一槽
+# `weapon.FireInterval` 建技能行并原地替换槽位，于是 `RegisterLoadout` 里明明写着 0.12 的那一槽
 # 被 0.15 静默覆盖，策划改表 → 实际射速不动。这种「改了没反应」最难排查，必须在建表期红。
 #
 # ★ 本检查的**覆盖边界**（必须说清，否则会被误当成万能）：
-#   它只能查「SkillLoads 里有行带非空 WeaponId 引用某武器」的那些武器。`club_goblin` /
-#   `bow_goblin` / `maul_ogre` 三行的左键槽在 SkillLoads 里 **WeaponId 是空的**（那些 kit 的
-#   Kind 写的是 data），所以**本检查管不到它们**；这三行的冷却对齐靠回归用例
-#   `CharacterXlsxParityTests.EveryWeapon_FromXlsx_MatchesBuiltinFieldByField`（表 vs 镜像逐字段）守着。
+#   它只能查「SkillLoads 里有行带非空 WeaponId 引用某武器」的那些武器。左键槽 WeaponId 为空的
+#   kit（Kind=data）本检查管不到，其冷却对齐靠回归用例守住。
 #   换言之：数值一致性有两条防线，一条是这里的跨表检查，一条是 parity 用例，缺一不可。
 #
 # 判据（可机读，不硬编码任何行）：
-#   对 `SkillLoads` 里**每一行**，若它带非空 `WeaponId`，取 `Weapons` 中该 id 的那一行，
-#   比较两边的冷却值；不等即报错，报错文本同时指出**两张表各自的行号与列**。
+#   对 `SkillLoads` 里**每一行**，若它带非空 `WeaponId`，直接按该 id 取 combat.xlsx/Weapons
+#   中对应行，比较两边的冷却值；不等即报错，报错文本同时指出**两张表各自的行号与列**。
 #   · 只查带 `WeaponId` 的行 —— 这正是表头说的「射击技能」（冲刺/切武器/交互/大招没有武器行）。
 #   · `WeaponId` 空 = 不是射击技能，表头那句「射击技能必须 ==」对它不成立，跳过是对的。
 #   · 浮点比较用绝对容差 EPS_COOLDOWN，因为 xlsx 存的是 IEEE754 双精度，
@@ -2147,7 +2115,7 @@ def _as_plain_float(v):
 
 def check_weapon_cooldown_matches_skillload(report: Report, w_t: Table,
                                             sl_t: Table) -> None:
-    """`Weapons.ShotCooldown` == 引用它的 `SkillLoads` 行的 `CooldownSeconds`。
+    """`combat.xlsx/Weapons.FireInterval` == 引用它的 `SkillLoads` 行的 `CooldownSeconds`。
 
     两张表的表头各自都写着「必须相等」，这里把它变成一条真正的检查。
     详见上方 ★ 注释里的真实案例。
@@ -2166,7 +2134,7 @@ def check_weapon_cooldown_matches_skillload(report: Report, w_t: Table,
         w_row, w_cells = weapon_rows[weapon_id]
 
         skill_cd = _as_plain_float(t_cell(sl_t, cells, "CooldownSeconds"))
-        weapon_cd = _as_plain_float(t_cell(w_t, w_cells, "ShotCooldown"))
+        weapon_cd = _as_plain_float(t_cell(w_t, w_cells, "FireInterval"))
         if skill_cd is None or weapon_cd is None:
             continue  # 空白/非数值由各自的类型检查负责，这里不抢着报
 
@@ -2177,7 +2145,7 @@ def check_weapon_cooldown_matches_skillload(report: Report, w_t: Table,
         report.cell(
             sl_t.file, sl_t.name, row, sl_t.col("CooldownSeconds"), lid, "CooldownSeconds",
             f"与武器行不一致：本行 {skill_cd}，而 {w_t.file}/{w_t.name} 第 {w_row} 行"
-            f"「{weapon_id}」的 ShotCooldown 是 {weapon_cd}。"
+            f"「{weapon_id}」的 FireInterval 是 {weapon_cd}。"
             f"两张表的表头都要求这两个值相等 —— 请把其中一处改成同一个数"
             f"（真源是策划填的技能包冷却，通常改武器行对齐本行）。"
             f"不修的运行期症状：镜像 RegisterMonsterKit/RegisterHeroKit 用武器行冷却建技能行并"
@@ -2442,9 +2410,9 @@ def _row_cells(obj_t: Table, row: int) -> "list":
 #   · `SpreadDegrees = weapon.SpreadDegrees`（→ `MuzzleLaunch.SpreadDegrees`）与
 #     `ProjectileCount = weapon.PelletsPerShot`（→ `MuzzleLaunch.ProjectileCount`）
 #     **上游写法完全相同**，区别只在下游有没有人读那个目标字段 → 必须走 (C) 的下一跳。
-#   · `ProjectileMotion.RangeMeters` 与 `CharacterWeaponSpec.RangeMeters` 是**两个不同结构
-#     的同名字段**；只按名字匹配会把 `characters.xlsx/Weapons.RangeMeters` 误判成活的
-#     （真正喂 `ProjectileMotion.RangeMeters` 的是 `contract.Range` = combat.xlsx，不是它）。
+#   · `ProjectileMotion.RangeMeters` 与 `WeaponContract.Range` 是**两个不同结构里的射程字段**
+#     （语义同源、结构不同）；只按名字/语义匹配会把 `characters.xlsx/Weapons.RangeMeters`
+#     误判成活的（真正喂 `ProjectileMotion.RangeMeters` 的是 `contract.Range` = combat.xlsx，不是它）。
 #     所以 (B) 的判定天然只能给出「疑似有消费方」，最终结论要靠本表的豁免清单来收敛 ——
 #     清单是**人工确认过的结论**，且每次运行都打印（被看见的豁免）。
 #
@@ -2462,7 +2430,7 @@ def _row_cells(obj_t: Table, row: int) -> "list":
 #   ① `scripts/data/Content/ContentBinder.cs`：`Rule(row, "Damage")` / `ParseIntCell(row, "BitMask")`
 #      —— 列名是**字符串实参**；
 #   ② `tests/Characters/CharacterXlsxBinder.cs`（装配层，运行期内容由 `CharacterContentSet` 镜像：
-#      `new CharacterWeaponSpec(...)` 的位置实参 / `Damage = value` 这类成员写入）。
+#      `new WeaponContract(...)` 的位置实参 / `Damage = value` 这类成员写入）。
 # 所以「有消费方」有**两种**机器可判定的形状，任一种成立即算：
 #   (A) 字符串键：`scripts/**` 里有一处非注释的字符串字面量 `"<列名>"`，且该字面量被用作
 #       **取值函数的实参**（`Rule(`, `Required(`, `Optional`, `Parse*Cell(`, `Cell(`, `ReadSheet(`,
@@ -2476,6 +2444,12 @@ def _row_cells(obj_t: Table, row: int) -> "list":
 COLUMN_IDENTIFIER_OVERRIDES: "dict[tuple[str, str], list[str]]" = {
     # combat.xlsx/ArtPacks：表头 `Scale` 在 C# 里叫 `ModelScale`（避免与节点缩放混淆）
     ("combat.xlsx", "Scale"): ["ModelScale"],
+    # T193：characters.xlsx/Weapons 删除后，武器数值/外观迁入 combat.xlsx/Weapons 两列。
+    #   · PelletsPerShot → C# 侧写成 `MuzzleLaunch.ProjectileCount`（`ProjectileCount = weapon.PelletsPerShot`），
+    #     由 FireProjectileSkill 消费；
+    #   · ArtPack → 武器外观包 id，由外观解析读成 `VisualPackId`（与 Objects.VisualPack 共用 ArtPacks 包表）。
+    ("combat.xlsx", "PelletsPerShot"): ["ProjectileCount"],
+    ("combat.xlsx", "ArtPack"): ["VisualPackId"],
     # characters.xlsx/CameraPacks：表的 `Height` 是正交相机可视高度，C# 侧叫 `Distance`；
     # 表的 `FovDegrees` 在 C# 侧是俯仰角 `PitchDeg`。两处都只是改名，不是另一个概念。
     ("characters.xlsx", "Height"): ["Distance"],
@@ -2491,20 +2465,16 @@ COLUMN_IDENTIFIER_OVERRIDES: "dict[tuple[str, str], list[str]]" = {
 # 「同名但长在别的结构体上」——只影响死列检查的形状 C 下一跳，不影响任何数据含义。
 #
 # 为什么需要这张表：死列检查问的是「这一列的值最终有没有人读」。当前实现靠**字段名**去下游找读取点，
-# 于是同名字段会被张冠李戴。实测的确切例子：
-#   · characters.xlsx/Weapons.RangeMeters 被写进 `WeaponStats.RangeMeters`
-#     （`CharacterSession.cs:1346` `RangeMeters = w.RangeMeters,`），该字段**全仓零读取**；
-#   · 而 `ProjectileMotion.RangeMeters` 是被读的（`ProjectileMotionSystem.cs:191`
-#     `bool rangeOver = motion.RangeMeters > 0f && motion.Traveled >= motion.RangeMeters;`），
-#     但它的来源是 combat.xlsx 的 `contract.Range`（`FireProjectileSkill.cs:183/326`），
-#     与 characters.xlsx 无关。
-# 纯按名字判 ⇒ 这一列被误判成"活列"，正好漏掉本轮要抓的死列。
+# 于是同名字段会被张冠李戴。典型例子：某表的 `RangeMeters` 被转存进 `WeaponStats.RangeMeters`
+# （全仓零读取），而 `ProjectileMotion.RangeMeters` 是被读的、来源却是 combat 的 `contract.Range`——
+# 两者同名无关。纯按名字判 ⇒ 这一列被误判成"活列"，正好漏掉真正的死列。
+# 机制保留；当前无登记条目（T193 删除 characters.xlsx/Weapons 后最后一条已移除）。
 #
 # 每条都必须写明「为什么两者无关」；这是**判据修正**，不是放行白名单 ——
 # 它只排除「名字撞车」，不豁免任何真的没人读的列。
 SAME_NAME_OTHER_STRUCT: "dict[tuple[str, str, str], str]" = {
     # 三键 = (文件, 表, 列) → 需要排除在外的「同名但无关的结构体」
-    ("characters.xlsx", "Weapons", "RangeMeters"): "ProjectileMotion",
+    # T193：characters.xlsx/Weapons 已删除，原 RangeMeters→ProjectileMotion 条目随之移除。
 }
 
 # 形状 A 的「取值函数」名单：字符串字面量作为这些函数的实参 = 在按列名取数。
@@ -2535,38 +2505,7 @@ _RESULT_LITERAL_RE = re.compile(r'"([A-Za-z_][A-Za-z0-9_]*)"')
 # 键 = (文件, 表, 列)。值 = (为什么暂时没有消费方, 预计由哪个任务补)。
 # ★ 每条都必须能回答「谁在读这个值」这个问题；答不上来就不该进这张表。
 DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
-    # ── characters.xlsx/Weapons：只有 3 列是死列（**不是 6 列**，依据见下）──
-    #
-    # 这 3 列的运行期路径：`CharacterContentSet` 登记 → `CharacterSession.ContentWeaponStatsSource`
-    # 写进 `WeaponStats` 组件 → **之后无人读**。实测依据（`IWeaponReader` 在全仓 0 个调用方，
-    # `weapon.BulletSpeed` / `w.RangeMeters` 等去掉 CharacterSession 装配点后 0 处读取位置）。
-    #
-    # ★ 为什么不是 6 列 —— 与 captain 口径的差异，已用运行期代码核实：
-    #   · `ShotCooldown`：`CharacterSkillSpec.CooldownSeconds → SkillCastSystem` 冷却门控，**是活的**；
-    #   · `PelletsPerShot`：`MuzzleLaunch.ProjectileCount → FireProjectileSkill:225` 决定弹数，**是活的**；
-    #   · `SpreadDegrees`：`MuzzleLaunch.SpreadDegrees → FireProjectileSkill:218 → ApplySpread`，**是活的**。
-    #   这三列与 `BulletSpeed` 在**写法上同形**，唯一区别是下游有没有人读那个目标字段 ——
-    #   所以判据必须是「沿着转存链看下游」，不能只看这一行（这正是上面 (C)/(C') 的理由）。
-    ("characters.xlsx", "Weapons", "BulletSpeed"):
-        ("弹速的唯一真源是 combat.xlsx/Weapons.ProjectileSpeed："
-         "`FireProjectileSkill` 用 `contract.Speed` 定弹速，从不读 `WeaponStats.BulletSpeed`",
-         "待「武器数值收敛到 combat 单源」任务（ARCH §26.9-3 债务项）"),
-    ("characters.xlsx", "Weapons", "RangeMeters"):
-        ("射程的唯一真源是 combat.xlsx/Weapons.Range：`FireProjectileSkill:183` 读 `contract.Range`，"
-         "再经 `SpawnProjectile → ProjectileMotion.RangeMeters` 传下去；"
-         "`WeaponStats.RangeMeters` 同名但**不是那条链的一环**，从不被读",
-         "待「武器数值收敛到 combat 单源」任务（ARCH §26.9-3 债务项）"),
-    ("characters.xlsx", "Weapons", "ProjectileRadius"):
-        ("弹丸半径的唯一真源是 combat.xlsx/Weapons.HitRadius：开火时读 `contract.HitRadius`"
-         "（`FireProjectileSkill:201`），`WeaponStats.ProjectileRadius` 从不被读",
-         "待「武器数值收敛到 combat 单源」任务（ARCH §26.9-3 债务项）"),
-    ("characters.xlsx", "Weapons", "CriticalChance"):
-        ("暴击走**角色数值包**（`StatId.CritChance`，`FireProjectileSkill:214`），"
-         "武器表这一列不在那条链上",
-         "待「武器数值收敛到 combat 单源」任务（ARCH §26.9-3 债务项）"),
-    ("characters.xlsx", "Weapons", "CriticalMultiplier"):
-        ("同上：暴击倍率走 `StatId.CritMultiplier`（`FireProjectileSkill:215`），本列不读",
-         "待「武器数值收敛到 combat 单源」任务（ARCH §26.9-3 债务项）"),
+    # T193：characters.xlsx/Weapons 已删除，原 5 条死列豁免随之移除（武器唯一真源=combat.xlsx/Weapons）。
 
     # ── 备注列：全工程的统一约定是「给人看的说明」，运行期永不读取 ──
     # 它们**不是**「忘了接」的债，而是**有意不接**：删掉会丢掉策划写下的解释。
@@ -3606,7 +3545,6 @@ def validate_progression(report: Report, affix_t: Table, affixlink_t: Table,
                          relic_t: Table, levelup_t: Table, equip_t: Table,
                          tag_ids: "set[str]", object_ids: "set[str]",
                          weapon_ids: "set[str] | dict[str, object]",
-                         character_weapon_ids: "set[str] | dict[str, object] | None",
                          projectile_ids: "set[str]") -> None:
     """progression.xlsx：一张统一词条表 + AffixLinks + 三个组装表。
 
@@ -3618,8 +3556,8 @@ def validate_progression(report: Report, affix_t: Table, affixlink_t: Table,
         CooldownSeconds>=0、MaxTriggers>=-1。
     Relics/LevelUps/Equipments 与 AffixLinks 只能引用 ModifyStat 词条。
 
-    外键口径：`AffixLinks.OwnerKind=Weapon` 的 OwnerId 是 **combat 契约武器**（Projectiles/Weapons 同源），
-    而 `Equipments.WeaponId` 自 T150 起指向 **characters.xlsx/Weapons.Id**（武器真源在人物表）。
+    外键口径（T193 起统一）：`AffixLinks.OwnerKind=Weapon` 的 OwnerId 与 `Equipments.WeaponId`
+    都指向 **combat.xlsx/Weapons.Id** —— 武器唯一真源。
     """
     affix_kind: "dict[str, str]" = {}
     for row, cells in affix_t.rows:
@@ -3845,8 +3783,8 @@ def validate_progression(report: Report, affix_t: Table, affixlink_t: Table,
                          t.cell(cells, "Weight"), required=True)
             if t is equip_t:
                 as_ref(report, t, row, "WeaponId", key,
-                       t.cell(cells, "WeaponId"), character_weapon_ids,
-                       "characters.xlsx/Weapons.Id", required=True)
+                       t.cell(cells, "WeaponId"), weapon_ids,
+                       "combat.xlsx/Weapons.Id", required=True)
 
 
 def main(argv: "list[str]") -> int:
@@ -3900,17 +3838,14 @@ def main(argv: "list[str]") -> int:
 
     # v4 结构表：read_sheet 已覆盖「列集合 + 类型 + 枚举」，这里再确认 Id 合法
     chars_cam_t = None
-    chars_w_t = None
     chars_asm_t = None
     chars_va_t = None
     chars_in_t = None
-    for name in ("Assemblies", "VariantAssembly", "CameraPacks", "InputPacks", "Weapons"):
+    # T193：characters.xlsx/Weapons 已删除，武器唯一真源=combat.xlsx/Weapons。
+    for name in ("Assemblies", "VariantAssembly", "CameraPacks", "InputPacks"):
         v4_t = read_sheet(report, chars_path, name, CHARACTERS_COLUMNS[name])
         if v4_t is not None:
-            if name == "Weapons":
-                chars_w_t = v4_t
-                validate_structure_only(report, v4_t)
-            elif name == "CameraPacks":
+            if name == "CameraPacks":
                 # 镜头包除结构外还有手感参数的量纲约束（收敛速率 > 0 等）
                 chars_cam_t = v4_t
                 validate_structure_only(report, v4_t)
@@ -3943,11 +3878,10 @@ def main(argv: "list[str]") -> int:
     weapon_ids = validate_weapons(report, w_t, obj_tag_map, effect_ids)
     projectile_ids = validate_projectiles(report, p_t, obj_tag_map)
     # ★ T153：一张统一词条表（ModifyStat 被动折叠 + 行为动作），并校验两个消费者各自的引用侧。
-    # ★ T150：Equipments.WeaponId 的外键指向 characters.xlsx/Weapons.Id（武器真源在人物表）；
-    #   AffixLinks 的 Weapon 宿主仍是 combat 契约武器，继续用上面刚建好的 weapon_ids。
-    character_weapon_ids = chars_w_t.by_id if chars_w_t is not None else None
+    # ★ T193：Equipments.WeaponId 与 AffixLinks 的 Weapon 宿主都指向 combat.xlsx/Weapons.Id
+    #   （武器唯一真源），统一用上面刚建好的 weapon_ids。
     validate_progression(report, affix_t, al_t, relic_t, levelup_t, equip_t,
-                         set(tags), set(obj_tag_map), weapon_ids, character_weapon_ids,
+                         set(tags), set(obj_tag_map), weapon_ids,
                          projectile_ids)
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
@@ -3959,7 +3893,7 @@ def main(argv: "list[str]") -> int:
     validate_hurt_feedback_group(report, chsp_t, char_packs)
     loadouts: "dict[str, set[str]]" = {}
     validate_skillloads(report, sl_t, loadouts,
-                        chars_w_t.by_id if chars_w_t is not None else None,
+                        weapon_ids,
                         p_t.by_id if p_t is not None else None)
     validate_characters(report, ct_t, char_packs, loadouts)
     # ★ 冲刺数值成组存在（t12）：任一 SkillLoads 行 Kind=dash ⇒ 其使用者的数值包
@@ -3975,14 +3909,10 @@ def main(argv: "list[str]") -> int:
     projectile_obj = {_s(t_cell(p_t, c, "ObjectId")): r for r, c in p_t.rows
                       if _s(t_cell(p_t, c, "ObjectId"))}
     check_object_refs(report, obj_t, weapon_ids, set(projectile_obj))
-    # ★ 2026-11-11（captain 裁定 3）：characters.xlsx/Weapons.CombatWeaponId 的外键闭合。
-    #   运行期武器数值的唯一真源是 combat.xlsx/Weapons；这一列是两表之间的关联键，
-    #   查不到 = 断链（运行期会抛 ContentException），必须在建表期报出来。
-    check_character_weapon_combat_ref(report, chars_w_t, weapon_ids)
-    # ★ 2026-11-12：Weapons.ShotCooldown == 引用它的 SkillLoads 行 CooldownSeconds
+    # ★ 2026-11-12：combat.xlsx/Weapons.FireInterval == 引用它的 SkillLoads 行 CooldownSeconds
     #   （两张表各自的表头都写了这句，此前一条都没查 —— 见 check_weapon_cooldown_matches_skillload 注释）
-    if chars_w_t is not None and sl_t is not None:
-        check_weapon_cooldown_matches_skillload(report, chars_w_t, sl_t)
+    if w_t is not None and sl_t is not None:
+        check_weapon_cooldown_matches_skillload(report, w_t, sl_t)
     check_capabilities(report, obj_t, weapon_obj, projectile_obj)
     check_tag_axes_per_object(report, obj_t, tag_family)
     check_object_visuals(report, obj_t, combat_vp_ids, combat_no_model)
@@ -3999,7 +3929,7 @@ def main(argv: "list[str]") -> int:
     dead_scan_tables: "list[Table]" = [
         t for t in (tags_t, obj_t, w_t, e_t, p_t, cvp_t,
                     affix_t, al_t,
-                    ct_t, chsp_t, sl_t, chars_cam_t, chars_w_t,
+                    ct_t, chsp_t, sl_t, chars_cam_t,
                     chars_asm_t, chars_va_t, chars_in_t)
         if t is not None
     ]

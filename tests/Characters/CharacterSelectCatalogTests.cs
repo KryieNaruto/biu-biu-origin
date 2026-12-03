@@ -29,6 +29,10 @@ namespace BiuBiuOrigin.Tests.Characters
 		/// <summary>每个用例各自构建一份内容集（BuildBuiltinV1 不许重复构建，因此不能共享实例）。</summary>
 		private static CharacterContentSet NewContent() => new CharacterContentSet().BuildBuiltinV1();
 
+		/// <summary>combat 武器契约源（T193 起武器唯一真源在 combat 侧）。</summary>
+		private static Game.Core.Content.IWeaponContractSource Contracts() =>
+			new Game.Data.Content.ContentIndexWeaponContracts(Game.Data.Content.CombatContentTable.Build().Index);
+
 		/// <summary>内容集里全部 Player 定义的 id（按定义注册顺序）。</summary>
 		private static List<string> PlayerIdsInContent(CharacterContentSet content)
 		{
@@ -51,7 +55,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		public void Catalog_CoversEveryPlayerDefinitionExactlyOnce()
 		{
 			CharacterContentSet content = NewContent();
-			IReadOnlyList<CharacterSelectEntry> catalog = CharacterSelectCatalog.Build(content);
+			IReadOnlyList<CharacterSelectEntry> catalog = CharacterSelectCatalog.Build(content, Contracts());
 
 			List<string> expected = PlayerIdsInContent(content);
 
@@ -81,7 +85,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		public void Catalog_ExcludesNonPlayerDefinitions()
 		{
 			CharacterContentSet content = NewContent();
-			IReadOnlyList<CharacterSelectEntry> catalog = CharacterSelectCatalog.Build(content);
+			IReadOnlyList<CharacterSelectEntry> catalog = CharacterSelectCatalog.Build(content, Contracts());
 
 			// 找一个确定非 Player 的 id 做反证（不写死具体是哪只怪：扫内容集取第一个非 Player）。
 			string? nonPlayerId = null;
@@ -116,7 +120,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		public void Playability_MatchesAssemblyRegistry()
 		{
 			CharacterContentSet content = NewContent();
-			IReadOnlyList<CharacterSelectEntry> catalog = CharacterSelectCatalog.Build(content);
+			IReadOnlyList<CharacterSelectEntry> catalog = CharacterSelectCatalog.Build(content, Contracts());
 
 			for (int i = 0; i < catalog.Count; i++)
 			{
@@ -146,7 +150,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		public void PlayableEntries_CarryStatsAndWeaponFromData()
 		{
 			CharacterContentSet content = NewContent();
-			IReadOnlyList<CharacterSelectEntry> catalog = CharacterSelectCatalog.Build(content);
+			IReadOnlyList<CharacterSelectEntry> catalog = CharacterSelectCatalog.Build(content, Contracts());
 
 			int playableCount = 0;
 			for (int i = 0; i < catalog.Count; i++)
@@ -166,6 +170,39 @@ namespace BiuBiuOrigin.Tests.Characters
 			}
 
 			Assert.IsTrue(playableCount > 0, "内置内容里应至少有一个可玩角色（有装配行），否则选择面板是空的");
+		}
+
+		/// <summary>
+		/// <b>武器数值来自 combat 契约</b>：面板里的伤害 / 射击间隔必须逐值等于
+		/// <c>combat.xlsx/Weapons</c> 的契约（伤害 12、间隔 0.14），而不是 characters 侧任何副本。
+		/// <para>
+		/// T193 删除了 <c>characters.xlsx/Weapons</c>，武器 id 直接是 combat id。本用例钉住
+		/// 「面板 → 契约」这条唯一路径：若有人再引入第二份武器数值，这两个断言会当场红。
+		/// </para>
+		/// </summary>
+		[TestMethod]
+		public void PlayableFirstHero_WeaponNumbersComeFromCombatContract()
+		{
+			CharacterContentSet content = NewContent();
+			IReadOnlyList<CharacterSelectEntry> catalog = CharacterSelectCatalog.Build(content, Contracts());
+
+			CharacterSelectEntry? hero = null;
+			for (int i = 0; i < catalog.Count; i++)
+			{
+				if (string.Equals(catalog[i].Id, "first_hero", StringComparison.Ordinal))
+				{
+					hero = catalog[i];
+					break;
+				}
+			}
+
+			Assert.IsNotNull(hero, "内置内容必须包含可玩角色 first_hero");
+			Assert.AreEqual("rifle_202", hero!.Value.WeaponId,
+				"first_hero 的武器 id 必须直接是 combat 武器 id");
+			Assert.AreEqual(12f, hero.Value.WeaponDamage, 1e-4f,
+				"武器伤害必须来自 combat 契约（12）");
+			Assert.AreEqual(0.14f, hero.Value.WeaponCooldown, 1e-4f,
+				"武器射击间隔必须来自 combat 契约 FireDelay（0.14）");
 		}
 	}
 }

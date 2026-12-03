@@ -130,8 +130,11 @@ public sealed partial class CharacterSelectPanel : CanvasLayer
 	{
 		Layer = PanelLayer;
 
-		// 运行期唯一内容入口：data/generated/*.json。清单与运行期同一份折叠路径。
-		_entries = CharacterSelectCatalog.Build(CharacterContentSet.BuildFromGeneratedFiles());
+		// 运行期唯一内容入口：data/generated/*.json。清单与运行期同一份折叠路径；
+		// 武器数值来自 combat.xlsx/Weapons 契约（武器唯一真源）。
+		_entries = CharacterSelectCatalog.Build(
+			CharacterContentSet.BuildFromGeneratedFiles(),
+			new ContentIndexWeaponContracts(CombatContentTable.Build().Index));
 
 		BuildUi();
 	}

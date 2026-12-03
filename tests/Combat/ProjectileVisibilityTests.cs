@@ -70,9 +70,9 @@ public sealed class ProjectileVisibilityTests
 		bool resolved = rig.Contracts.TryResolve(weapon.ContractSlot, out WeaponContract? contract);
 		if (!resolved)
 		{
-			CharacterWeaponSpec? heroWeapon = rig.Content.WeaponOfActor(CharacterContentSet.HeroDefaultVariantId);
-			Assert.IsNotNull(heroWeapon, "英雄必须配了武器行");
-			resolved = rig.Contracts.TryResolveByDefId(heroWeapon!.Id, out contract);
+			string? heroWeaponId = rig.Content.WeaponOfActor(CharacterContentSet.HeroDefaultVariantId);
+			Assert.IsNotNull(heroWeaponId, "英雄必须配了武器行");
+			resolved = rig.Contracts.TryResolveByDefId(heroWeaponId!, out contract);
 		}
 		Assert.IsTrue(resolved, "英雄的武器必须能解析出 combat 契约");
 		int objectSlot = rig.Contracts.Index.ObjectSlotOf(contract!.Projectile);

@@ -50,12 +50,12 @@ public sealed class HitPayloadTests
 		EffectContract? expectedEffect = null;
 		foreach (string candidate in CandidateDefinitions)
 		{
-			CharacterWeaponSpec? weapon = rig.Content.WeaponOfActor(candidate);
-			if (weapon is null)
+			string? weaponId = rig.Content.WeaponOfActor(candidate);
+			if (string.IsNullOrEmpty(weaponId))
 			{
 				continue;
 			}
-			if (!rig.Contracts.TryResolveByDefId(weapon.Id, out WeaponContract? contract) || contract is null)
+			if (!rig.Contracts.TryResolveByDefId(weaponId!, out WeaponContract? contract) || contract is null)
 			{
 				continue;
 			}

@@ -280,9 +280,9 @@
 ④ 外观包（若①里的包没建）
    combat.xlsx/ArtPacks 加一行：Id / ModelPath(可空=白模) / Scale(>0) / TintHex / AnimClips / Note
 ⑤ 接到一个人物上（想让玩家能拿到）
-   characters.xlsx/SkillLoads 的射击槽 WeaponId 指向 ③的 Weapons.Id
-   characters.xlsx/VariantAssembly 的 Weapon 指向 characters.xlsx/Weapons 里的武器行
-   ★ characters.xlsx 与 combat.xlsx 各有一张 Weapons，语义不同（角色视角 vs 战斗契约），两边都要看
+   characters.xlsx/SkillLoads 的射击槽 WeaponId 指向 ③的 Weapons.Id（= combat.xlsx/Weapons.Id）
+   characters.xlsx/VariantAssembly 的 Weapon 同样指向 combat.xlsx/Weapons.Id
+   ★ T193 起武器唯一真源就是 combat.xlsx/Weapons；characters.xlsx 已没有 Weapons 表
 ⑥ 收尾
    l10n.xlsx 加 item.<Id> / proj.<Id> 中文名 → validate → gen_codex → dotnet test
 ```
@@ -366,13 +366,13 @@
 | # | 问题 | 证据 | 建议 |
 |---|---|---|---|
 | Q1 | **`data/generated/` 目前不存在**，而 `rules/04` §5.1/§7.1、`ARCHITECTURE.md` §4.2 大量描述「生成物 .tres / index.json」 | `ls data/` 只有 `excel/`；`ARCHITECTURE.md` §4.1 自己也写「仍缺：`data/generated/` 及 xlsx → 生成物的转换器」 | 策划 README 与任务里「不许手改 `data/generated`」的禁令**写的是将来规则**；当前事实是「运行期直接读 `CharacterContentSet` 内置副本 + xlsx 只被校验器与测试读」。请整合阶段确认是否要在 `MODULE_MAP.md` 里标注这条现状差 |
-| Q2 | **改表之后「运行时是否真的变了」取决于 C# 镜像**：`CharacterContentSet.BuildBuiltinV1()` 里硬编码了一份角色内容（含 5 把武器数值），与 `characters.xlsx` 逐项比对（`CharacterXlsxParityTests`） | `scripts/data/CharacterContentSet.cs` 里 `new CharacterWeaponSpec("pistol_basic", 2001, 20f, …)`，注释写明「镜像 Weapons 表」+ `arch-ok`；`ARCHITECTURE.md` §15.5 也写「`CharacterContentSet` 是逐项一致的兜底副本」 | 策划改 `characters.xlsx` 数值时**必须同时提一句「要同步 C# 镜像」**给角色/开发，否则回归必红。这是「代码 0 行」口号与当前实现之间唯一的落差，建议在 `MODULE_MAP.md` 的单页总览里点明 |
+| Q2 | **改表之后「运行时是否真的变了」取决于 C# 镜像**：`CharacterContentSet.BuildBuiltinV1()` 里硬编码了一份角色内容（含 5 把武器数值），与 `characters.xlsx` 逐项比对（`CharacterXlsxParityTests`） | `scripts/data/CharacterContentSet.cs` 里 `new CharacterWeaponSpec("pistol_basic", 2001, 20f, …)`，注释写明「镜像 Weapons 表」+ `arch-ok`；`ARCHITECTURE.md` §15.5 也写「`CharacterContentSet` 是逐项一致的兜底副本」 | 策划改 `characters.xlsx` 数值时**必须同时提一句「要同步 C# 镜像」**给角色/开发，否则回归必红。这是「代码 0 行」口号与当前实现之间唯一的落差，建议在 `MODULE_MAP.md` 的单页总览里点明。**T193 已结清武器部分：武器表与 `CharacterWeaponSpec` 删除，武器数值只读 combat 契约；镜像里只剩武器 id** |
 | Q3 | `design/character-hud-contract.md` §7 的 `characters.xlsx` sheet 清单已过时：它写「追加 4 个 sheet 段」并列举 `VisualPacks`= `hero_default/hero_tank/…`、`CameraPacks`=`topdown_standard/…`、`InputPacks`=`kbm_standard/…` | 真表（只读核对）现有 10 张 Sheet，`VisualPacks` 实际为 `lit_test_hero*`、`CameraPacks` 为 `follow_std/heavy/fast`、`InputPacks` 为 `pad_std/heavy/fast`；另有 §7 未提的 `Assemblies` / `VariantAssembly` / `Weapons` | 策划读 §7 时**只用来理解「为什么有这几张表」**，列清单以真表 + `validate_content_xlsx.py` 的 `CHARACTERS_COLUMNS` 为准。建议整合阶段在 `MODULE_MAP.md` 标注该节「列清单已过时」 |
 | Q4 | `tools/data_pipeline/README.md` 与 `ARCHITECTURE.md` 的检查项数**互相漂移**：前者没写总数，`ARCHITECTURE.md` §17.6 写 4553 项、§22.8 写 4569 项 | 2026-11-11 实测 `validate_content_xlsx.py` = `OK: 4531 项检查通过` | 检查项数是内容增长的函数，任何一处写死的数字都会漂。建议各模块 README **只写「退出码 0 + 最后一行 OK」**，不写具体数字（本 README §5 已按此处理，数字只作当日快照引用） |
 | Q5 | `tools/data_pipeline/README.md` §3.6 写 `combat.xlsx` 的 `SchemaVersion(=1)`，真表 `_Meta` 是 `2`；`validate_content_xlsx.py` 的 `SCHEMA_VERSIONS` 也是 `combat.xlsx: 2` | 只读核对：`combat.xlsx/_Meta` → `SchemaVersion=2, Updated=2026-11-09` | 该 README 属开发维护，建议开发侧就地更新（策划不越界改） |
 | Q6 | `tools/data_pipeline/README.md` §3.1 写「现有 40 个 tag，其中 16 个占 BitMask（bit 0~15）」 | 真表 `Tags` 数据行 ≈ 62 行 | 同为开发维护的过期数字，建议一并更新 |
 | Q7 | `docs/codex/index.html` 是**生成物**（基线 §6 Q6 建议写成只读）——本 README 已在 §2.4 / §6 写明「只读、重跑 `gen_codex.py`」 | `ARCHITECTURE.md` §22.6、§23.4 | 已按建议执行，无需裁决；保留在此供整合阶段核对 |
-| Q8 | `characters.xlsx` 有两张语义不同的 `Weapons`：`characters.xlsx/Weapons`（角色视角：`WeaponId` 整数主键 / `Damage` / `ShotCooldown`）与 `combat.xlsx/Weapons`（战斗契约：`ObjectId` 外键 / 13 个规则值列） | 只读核对两表列定义；`SkillLoads.WeaponId` 指向前者，`Objects.Weapon` 指向后者 | 这是真实的双真源风险（改一处、另一处不动 → 玩家拿到的武器与战斗契约不一致）。建议整合阶段在 `MODULE_MAP.md` 显式列出「两把 Weapons」并指定「谁是数值真源」（我的判断：战斗手感以 `combat.xlsx` 为准，角色装配以 `characters.xlsx` 为准） |
+| Q8 | `characters.xlsx` 有两张语义不同的 `Weapons`：`characters.xlsx/Weapons`（角色视角：`WeaponId` 整数主键 / `Damage` / `ShotCooldown`）与 `combat.xlsx/Weapons`（战斗契约：`ObjectId` 外键 / 13 个规则值列） | 只读核对两表列定义；`SkillLoads.WeaponId` 指向前者，`Objects.Weapon` 指向后者 | 这是真实的双真源风险（改一处、另一处不动 → 玩家拿到的武器与战斗契约不一致）。建议整合阶段在 `MODULE_MAP.md` 显式列出「两把 Weapons」并指定「谁是数值真源」（我的判断：战斗手感以 `combat.xlsx` 为准，角色装配以 `characters.xlsx` 为准）。**T193 已结清：characters.xlsx/Weapons 删除，`combat.xlsx/Weapons` 为唯一真源** |
 
 ---
 

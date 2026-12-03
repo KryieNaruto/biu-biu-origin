@@ -286,7 +286,6 @@ namespace BiuBiuOrigin.Tests.Content.Data
 						 ("characters", "Characters"),
 						 ("characters", "StatPacks"),
 						 ("characters", "SkillLoads"),
-						 ("characters", "Weapons"),
 						 ("characters", "VariantAssembly"),
 						 ("combat", "Tags"),
 						 ("combat", "Objects"),

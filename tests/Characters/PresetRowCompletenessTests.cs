@@ -18,6 +18,7 @@ public sealed class PresetRowCompletenessTests
 	public void EveryCharacterRow_DeclaresCharacterWeaponProjectile()
 	{
 		CharacterContentSet content = CharacterContentSet.BuildFromGeneratedFiles();
+		var contracts = BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent();
 		int checkedRows = 0;
 		for (int i = 0; i < content.Definitions.Count; i++)
 		{
@@ -38,19 +39,19 @@ public sealed class PresetRowCompletenessTests
 			Assert.IsFalse(string.IsNullOrEmpty(row.Value.WeaponId),
 				where + " 缺 WeaponId —— 没有武器行就没有伤害/弹速/射程。");
 
-			CharacterWeaponSpec? weapon = content.Assemblies.FindWeapon(row.Value.WeaponId);
-			Assert.IsNotNull(weapon,
-				where + " 的 WeaponId「" + row.Value.WeaponId + "」在 characters.xlsx/Weapons 里不存在（外键断链）。");
+			Assert.IsTrue(contracts.TryResolveByDefId(row.Value.WeaponId, out Game.Core.Content.WeaponContract? weapon)
+				&& weapon is not null,
+				where + " 的 WeaponId「" + row.Value.WeaponId + "」在 combat.xlsx/Weapons 里不存在（外键断链）。");
 
-			if (weapon!.BulletSpeed > 0f)
+			if (weapon!.Delivery == Game.Core.Content.WeaponDelivery.Projectile)
 			{
 				Assert.IsFalse(string.IsNullOrEmpty(row.Value.ProjectileId),
-					where + " 是远程武器（BulletSpeed>0）却缺 ProjectileId —— 运行期会把这一枪判成近战，一颗子弹都不出。");
+					where + " 是远程武器（Delivery=Projectile）却缺 ProjectileId —— 运行期会把这一枪判成近战，一颗子弹都不出。");
 			}
 			else
 			{
 				Assert.IsTrue(string.IsNullOrEmpty(row.Value.ProjectileId),
-					where + " 是近战武器（BulletSpeed=0），ProjectileId 必须留空（空 = 近战是显式取值）。");
+					where + " 是近战武器（Delivery≠Projectile），ProjectileId 必须留空（空 = 近战是显式取值）。");
 			}
 			checkedRows++;
 		}

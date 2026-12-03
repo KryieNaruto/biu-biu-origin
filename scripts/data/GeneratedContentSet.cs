@@ -60,9 +60,9 @@ public static class GeneratedContentSchema
 	public static readonly IReadOnlyDictionary<string, int> ExpectedSchemaVersions =
 		new Dictionary<string, int>(StringComparer.Ordinal)
 		{
-			{ "characters", 7 },
+			{ "characters", 8 },
 			{ "combat", 5 },
-			{ "progression", 2 },
+			{ "progression", 3 },
 		};
 }
 

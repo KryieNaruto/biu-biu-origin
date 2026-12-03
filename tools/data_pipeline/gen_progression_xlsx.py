@@ -31,7 +31,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 ROOT = Path(__file__).resolve().parents[2] / "data" / "excel"
 OUT = ROOT / "progression.xlsx"
 
-SCHEMA_VERSION = 2
+# v3（T193）：Equipments.WeaponId 直接引用 combat.xlsx/Weapons.Id（characters.xlsx/Weapons 删除）。
+SCHEMA_VERSION = 3
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -79,7 +80,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     "Equipments": [
         ("Id", "string", "装备id", "小写下划线，全局唯一"),
         ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
-        ("WeaponId", "string", "武器id", "指向 characters.xlsx/Weapons.Id；必须是真实存在的武器行"),
+        ("WeaponId", "string", "武器id", "指向 combat.xlsx/Weapons.Id；必须是真实存在的武器行"),
         ("Affixes", "string", "词条列表", "逗号分隔的 AffixId；每个都必须存在于 Affixes"),
         ("Note", "string", "备注", "人读说明"),
     ],
@@ -156,11 +157,9 @@ def main(out: "Path | None" = None) -> int:
         "Equipments",
         COLUMNS["Equipments"],
         [
-            # ★ T150：武器真源改向 characters.xlsx/Weapons —— ak47 行由
-            #   tools/data_pipeline/migrate_variant_progression.py 幂等补入（数值暂借
-            #   pistol_legacy，combat 契约仍走 rifle_202）。
-            ["equip_ak47", "equip.ak47", "ak47", "affix_belief",
-             "AK47：发射普通子弹（combat 契约 rifle_202），词条·信念"],
+            # ★ T193：武器唯一真源 = combat.xlsx/Weapons —— 直接引用 rifle_202。
+            ["equip_ak47", "equip.ak47", "rifle_202", "affix_belief",
+             "AK47：发射普通子弹（combat 武器 rifle_202），词条·信念"],
         ],
     )
 
