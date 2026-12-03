@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Game.Core;
+using Game.Core.Content;
 using Game.Core.Ecs;
 
 namespace Game.Combat;
@@ -31,9 +32,19 @@ namespace Game.Combat;
 /// 都相同而不是只比槽位号：槽位会被复用，只比槽位号会把"新生成的另一只怪"误判成"我自己"。
 /// </para>
 /// <para>
-/// <b>命中结果不在这里产生副作用</b>：只往 <see cref="HitBuffer"/> 追加记录（以及递减穿透/标记消耗）；
-/// 伤害由 <see cref="DamageResolutionSystem"/> 结算，特效由 <see cref="ImpactEventSystem"/> 处理。
-/// 这样"遍历中不允许结构变更"（J5）永远不会被违反。
+/// <b>命中结果不在这里产生副作用</b>：只往 <see cref="HitBuffer"/> 追加记录 + 按
+/// <see cref="ProjectileMotion.HitPolicy"/> 记账（穿透/弹跳配额、返程、改向请求），以及向
+/// <see cref="AreaDamageBuffer"/> 投递范围伤害请求；
+/// 伤害由 <see cref="DamageResolutionSystem"/> 结算，特效由 <see cref="ImpactEventSystem"/> 处理，
+/// 范围请求由 <see cref="AreaDamageSystem"/> 展开。这样"遍历中不允许结构变更"（J5）永远不会被违反。
+/// </para>
+/// <para>
+/// <b>命中策略在这里分派</b>：<see cref="ConsumeHit"/> 按 <see cref="ProjectileMotion.HitPolicy"/>
+/// 决定"打完这一发还剩什么"（Single 即死 / Pierce 减配额 / Bounce 改向 / Return 掉头 /
+/// Splash·Explode·Chain 走范围 / Ignore 不判定）。范围策略本身不在这里扣血 —— 只投递
+/// <see cref="AreaDamageRequest"/>，把"炸哪里、伤害多少、最多打几个"交给
+/// <see cref="AreaDamageSystem"/> 统一展开。**Explode 不写直接命中记录**：爆炸只在范围结算里出现一次，
+/// 否则主目标会同时吃到直接伤害与爆炸伤害（双倍）。
 /// </para>
 /// <para>
 /// <b>几何口径（★ 扫掠球 × 竖直胶囊）</b>：子弹视为半径 <see cref="Hurtbox.Radius"/> 的球，
@@ -54,6 +65,7 @@ namespace Game.Combat;
 public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, Hurtbox, ProjectileMotion, Transform3>, ISpanAction<IncomingDamage, Hurtbox, Team, Transform3>
 {
 	private readonly HitBuffer _hits;
+	private readonly AreaDamageBuffer _areas;
 
 	private Query _projectileQuery = null!;
 	private Query _targetQuery = null!;
@@ -85,9 +97,17 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 	public int TotalHits { get; private set; }
 
 	/// <summary>构造：注入命中缓冲（与 <see cref="ImpactEventSystem"/> / <see cref="DamageResolutionSystem"/> 共享同一个实例）。</summary>
-	public HitDetectionSystem(HitBuffer hits)
+	public HitDetectionSystem(HitBuffer hits) : this(hits, new AreaDamageBuffer())
+	{
+	}
+
+	/// <summary>构造：注入命中缓冲与范围伤害缓冲（范围策略的请求写进后者，由 <see cref="AreaDamageSystem"/> 消费）。</summary>
+	/// <param name="hits">与 <see cref="ImpactEventSystem"/> / <see cref="DamageResolutionSystem"/> 共享的命中缓冲。</param>
+	/// <param name="areas">范围伤害请求缓冲（必须与 <see cref="AreaDamageSystem"/> 用的是同一个实例）。</param>
+	public HitDetectionSystem(HitBuffer hits, AreaDamageBuffer areas)
 	{
 		_hits = hits ?? throw new ArgumentNullException(nameof(hits));
+		_areas = areas ?? throw new ArgumentNullException(nameof(areas));
 		_projectileAction = this;
 		_targetAction = this;
 	}
@@ -230,6 +250,45 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 			// 各自对 PierceLeft 的 0 做不同推理。现在调用点只有这一行，改一处必须同时看另一处。
 			ConsumeHit(ref motions[i], hit.Entity);
 
+			// 接触点（路径上最早命中处），保留高度信息供后续爆头判定；
+			// 不要用帧末 position —— 它可能已经飞过目标。
+			Vector3 contact = Vector3.Lerp(previous, position, bestFraction);
+
+			// Bounce：命中后不结束，而是折向半径内最近的下一个敌对目标。
+			// 找不到下一目标（半径内没有别的敌人）→ 本次命中即结束，交给下面的 PierceSpent 置死。
+			if (motions[i].HitPolicy == ProjectileHitPolicy.Bounce && !motions[i].PierceSpent)
+			{
+				if (!TryRedirectBounce(ref motions[i], position, team, shooter))
+				{
+					motions[i].PierceSpent = true;
+				}
+			}
+
+			// 范围策略：把"炸哪里、伤害多少、最多打几个"记成请求，由 AreaDamageSystem 统一展开成命中记录。
+			// 没有范围半径就不投递（半径 <= 0 的"范围伤害"没有意义，且会让请求被下游静默忽略）。
+			bool isAreaPolicy = (motions[i].HitPolicy == ProjectileHitPolicy.Splash
+				|| motions[i].HitPolicy == ProjectileHitPolicy.Explode
+				|| motions[i].HitPolicy == ProjectileHitPolicy.Chain)
+				&& motions[i].AreaRadius > 0f;
+			if (isAreaPolicy)
+			{
+				// 缩放系数在投递时一次乘完（规则4：数值来自数据行，不在两个系统里各乘一遍）。
+				DamageProfile areaProfile = damages[i];
+				areaProfile.Amount *= motions[i].AreaDamageScale;
+				_areas.Add(new AreaDamageRequest(
+					areaProfile,
+					projectile,
+					shooter,
+					// Explode 只在范围里结算一次，不排除主目标（排除会让主目标吃不到爆炸）；
+					// Splash / Chain 主目标已吃过直接命中，排除它避免双倍伤害。
+					motions[i].HitPolicy == ProjectileHitPolicy.Explode ? Entity.None : hit.Entity,
+					contact,
+					motions[i].AreaRadius,
+					motions[i].HitPolicy == ProjectileHitPolicy.Chain ? motions[i].ChainLeft : 0,
+					team,
+					World.Commands.FlushCount));
+			}
+
 			// ★ 穿透耗尽即置死：否则子弹会带着"已经打不动任何人"的状态飞完剩余射程与寿命，
 			//   表现层看起来就是「穿过了后面的敌人却没造成伤害」。
 			//   走命令缓冲（J5：chunk 遍历中不得结构变更）；死因 Despawned = 主动回收，
@@ -239,23 +298,25 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 				DeathResolution.KillDeferred(World.Commands, projectile, DeathCause.Despawned, Entity.None);
 			}
 
-			_hits.Add(new HitRecord(
-				projectile,
-				shooter.IsNone ? -1 : shooter.Index,
-				shooter.IsNone ? 0 : shooter.Generation,
-				hit.Entity,
-				// 接触点（路径上最早命中处），保留高度信息供后续爆头判定；
-				// 不要用帧末 position —— 它可能已经飞过目标。
-				Vector3.Lerp(previous, position, bestFraction),
-				damages[i].Amount,
-				damages[i].Critical,
-				damages[i].Type,
-				damages[i].SourceWeaponSlot,
-				World.Commands.FlushCount,
-				damages[i].CriticalMultiplier,
-				damages[i].EffectSlot,
-				damages[i].HitStopMs,
-				damages[i].ShakeIntensity));
+			// Explode 不写直接命中记录：爆炸只在范围结算里出现一次，写了会让主目标吃双倍伤害。
+			if (motions[i].HitPolicy != ProjectileHitPolicy.Explode)
+			{
+				_hits.Add(new HitRecord(
+					projectile,
+					shooter.IsNone ? -1 : shooter.Index,
+					shooter.IsNone ? 0 : shooter.Generation,
+					hit.Entity,
+					contact,
+					damages[i].Amount,
+					damages[i].Critical,
+					damages[i].Type,
+					damages[i].SourceWeaponSlot,
+					World.Commands.FlushCount,
+					damages[i].CriticalMultiplier,
+					damages[i].EffectSlot,
+					damages[i].HitStopMs,
+					damages[i].ShakeIntensity));
+			}
 		}
 	}
 
@@ -299,6 +360,12 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 	/// <returns>true = 允许对这一目标做命中判定。</returns>
 	internal static bool CanStillHit(in ProjectileMotion motion, Entity target)
 	{
+		// ⓪ 完全不与任何东西碰撞（纯视觉 / 传送门）：连"能不能打"都不问。
+		if (motion.HitPolicy == ProjectileHitPolicy.Ignore)
+		{
+			return false;
+		}
+
 		// ① 无限穿透：配额概念不适用，永远可打。
 		if (motion.PierceLeft == ProjectileMotion.Infinite)
 		{
@@ -347,23 +414,158 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 	/// <param name="target">本次命中的目标。</param>
 	internal static void ConsumeHit(ref ProjectileMotion motion, Entity target)
 	{
-		// ① 无限穿透：配额概念不适用，只记目标。
-		if (motion.PierceLeft != ProjectileMotion.Infinite)
+		// 按命中策略分派"这一发命中之后变成什么状态"。
+		// 每个分支只回答"还能不能再打"，配额字段的递减方式各不相同：
+		switch (motion.HitPolicy)
 		{
-			// ② 有限穿透：还有配额就减一格；已经到 0（"命中即消耗"的子弹）就不再减，避免为负。
-			if (motion.PierceLeft > 0)
-			{
-				motion.PierceLeft--;
-			}
-
-			// ③ 归零即用完 —— 由独立的 bool 回答，与 CanStillHit 的 ③ 是同一件事的写入侧。
-			if (motion.PierceLeft == 0)
-			{
+			case ProjectileHitPolicy.Single:
+				// 命中即消耗：打完第一个就结束。
 				motion.PierceSpent = true;
-			}
+				break;
+
+			case ProjectileHitPolicy.Pierce:
+				// ① 无限穿透：配额概念不适用，只记目标（动了就会撞 Infinite 哨兵）。
+				if (motion.PierceLeft != ProjectileMotion.Infinite)
+				{
+					// ② 有限穿透：还有配额就减一格；已经到 0（"命中即消耗"的子弹）就不再减，避免为负。
+					if (motion.PierceLeft > 0)
+					{
+						motion.PierceLeft--;
+					}
+
+					// ③ 归零即用完 —— 由独立的 bool 回答，与 CanStillHit 的 ③ 是同一件事的写入侧。
+					if (motion.PierceLeft == 0)
+					{
+						motion.PierceSpent = true;
+					}
+				}
+				break;
+
+			case ProjectileHitPolicy.Bounce:
+				// 无限弹跳：不减；还有配额就减一格；== 0（本次是最后一跳）→ 没有下一跳。
+				if (motion.BounceLeft == ProjectileMotion.Infinite)
+				{
+					// 无限弹跳，不递减。
+				}
+				else if (motion.BounceLeft > 0)
+				{
+					motion.BounceLeft--;
+				}
+				else
+				{
+					motion.PierceSpent = true;
+				}
+				break;
+
+			case ProjectileHitPolicy.Return:
+				if (motion.Returning)
+				{
+					// 返程再命中即结束（一去一回各一次）。
+					motion.PierceSpent = true;
+				}
+				else
+				{
+					// 去程命中：掉头返航。真正写速度的是推进系统（见 RedirectRequested 的注释）。
+					motion.Returning = true;
+					motion.Traveled = 0f;
+					motion.LaunchDirection = -motion.LaunchDirection;
+					motion.RedirectRequested = true;
+				}
+				break;
+
+			case ProjectileHitPolicy.Splash:
+			case ProjectileHitPolicy.Explode:
+			case ProjectileHitPolicy.Chain:
+				// 这三种策略的后续伤害都走范围请求（AreaDamageSystem），弹体本身命中一次即结束。
+				motion.PierceSpent = true;
+				break;
+
+			case ProjectileHitPolicy.Ignore:
+				// 理论上到不了（CanStillHit 会先拒绝），但规则5 §3.4-D 要求枚举成员有显式实现，
+				// 不用 default 把"未实现"伪装成"不该发生"。
+				break;
+
+			default:
+				throw new ArgumentOutOfRangeException(
+					nameof(motion.HitPolicy), motion.HitPolicy, "未实现的 ProjectileHitPolicy");
 		}
 
 		motion.LastHitTarget = target;
+	}
+
+	/// <summary>
+	/// Bounce 策略：在 <see cref="ProjectileMotion.BounceRadius"/> 内找最近的下一个敌对目标，
+	/// 把 <see cref="ProjectileMotion.LaunchDirection"/> 指向它，并置 <see cref="ProjectileMotion.RedirectRequested"/>
+	/// 让推进系统在下一步把速度真正转过去。
+	/// </summary>
+	/// <param name="motion">子弹的运动学组件（被写入方向与请求位）。</param>
+	/// <param name="position">本次命中的接触点（从这里起算距离）。</param>
+	/// <param name="team">子弹阵营（敌我判定）。</param>
+	/// <param name="shooter">射手（跳过自己，避免反弹到枪口）。</param>
+	/// <returns>true = 找到新目标；false = 半径内没有下一个目标（本次命中即结束）。</returns>
+	private bool TryRedirectBounce(ref ProjectileMotion motion, Vector3 position, TeamId team, Entity shooter)
+	{
+		float bounceRadius = motion.BounceRadius;
+		if (bounceRadius <= 0f)
+		{
+			return false;
+		}
+
+		int best = -1;
+		float bestDistanceSquared = float.PositiveInfinity;
+
+		for (int t = 0; t < _targetCount; t++)
+		{
+			TargetSnapshot target = _targets[t];
+
+			// 跳过射手：槽位号 + 世代号都一致才算"同一个实体"。
+			if (!shooter.IsNone
+				&& target.Entity.Index == shooter.Index
+				&& target.Entity.Generation == shooter.Generation)
+			{
+				continue;
+			}
+
+			// 敌我：中立不参战（与窄相位口径一致）。
+			if (!team.IsHostileTo(target.Team))
+			{
+				continue;
+			}
+
+			// 跳过刚打中的目标（ConsumeHit 已把 LastHitTarget 写成它）：否则会原地弹回同一只怪。
+			if (target.Entity.Index == motion.LastHitTarget.Index
+				&& target.Entity.Generation == motion.LastHitTarget.Generation)
+			{
+				continue;
+			}
+
+			// 距离判据用「探测半径 + 目标半径」，与几何命中用胶囊包围球的口径一致。
+			float reach = bounceRadius + target.Radius;
+			float distanceSquared = Vector3.DistanceSquared(position, target.Position);
+			if (distanceSquared > reach * reach)
+			{
+				continue;
+			}
+
+			if (distanceSquared < bestDistanceSquared)
+			{
+				bestDistanceSquared = distanceSquared;
+				best = t;
+			}
+		}
+
+		if (best < 0)
+		{
+			return false;
+		}
+
+		Vector3 direction = _targets[best].Position - position;
+		if (direction.LengthSquared() > 1e-8f)  // arch-ok: 方向归一化安全阈值（数学常量）
+		{
+			motion.LaunchDirection = Vector3.Normalize(direction);
+			motion.RedirectRequested = true;
+		}
+		return true;
 	}
 
 	/// <summary>目标快照（值类型：把窄相位需要的数据从 chunk 里搬出来，避免在双层循环里反复查列）。</summary>

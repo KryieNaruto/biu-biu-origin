@@ -142,7 +142,10 @@ public sealed class ProjectileContract
 		int affixSlot1 = ContentIndex.NoneSlot,
 		int affixSlot2 = ContentIndex.NoneSlot,
 		int affixSlot3 = ContentIndex.NoneSlot,
-		int affixCount = 0)
+		int affixCount = 0,
+		float bounceRadius = 0f,
+		float areaRadius = 0f,
+		float areaDamageScale = 0f)
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
@@ -170,6 +173,10 @@ public sealed class ProjectileContract
 		AffixSlot2 = affixSlot2;
 		AffixSlot3 = affixSlot3;
 		AffixCount = affixCount;
+
+		BounceRadius = bounceRadius;
+		AreaRadius = areaRadius;
+		AreaDamageScale = areaDamageScale;
 	}
 
 	/// <summary>投射物数字 id（仓库槽位 / 存档用）。</summary>
@@ -222,6 +229,23 @@ public sealed class ProjectileContract
 
 	/// <summary>反弹次数。</summary>
 	public float Bounce { get; }
+
+	/// <summary>
+	/// 反弹探测半径（米），仅 <see cref="ProjectileHitPolicy.Bounce"/> 使用：
+	/// 命中后在该半径内寻找下一个敌对目标的半径（米）。
+	/// </summary>
+	public float BounceRadius { get; }
+
+	/// <summary>
+	/// 范围伤害半径（米），供 <see cref="ProjectileHitPolicy.Splash"/> / <see cref="ProjectileHitPolicy.Explode"/> /
+	/// <see cref="ProjectileHitPolicy.Chain"/> 使用。
+	/// </summary>
+	public float AreaRadius { get; }
+
+	/// <summary>
+	/// 范围伤害倍率（× <see cref="Damage"/>），与 <see cref="AreaRadius"/> 配套使用。
+	/// </summary>
+	public float AreaDamageScale { get; }
 
 	/// <summary>重力加速度（Falling 运动用）。</summary>
 	public float Gravity { get; }

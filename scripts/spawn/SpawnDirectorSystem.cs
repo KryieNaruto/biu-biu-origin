@@ -1,6 +1,7 @@
 using System;
 using Game.Combat;
 using Game.Core;
+using Game.Core.Content;
 using Game.Core.Ecs;
 using NVector3 = System.Numerics.Vector3;
 using NQuaternion = System.Numerics.Quaternion;
@@ -163,6 +164,13 @@ public sealed class SpawnDirectorSystem : SystemBase
 			PierceLeft = 0,
 			BounceLeft = 0,
 			ChainDepth = 0,
+			// 冒烟子弹的伤害为 0，命中策略显式取 Single（不使用穿透/弹射/范围），参数全 0 表示本策略不用它们。
+			HitPolicy = ProjectileHitPolicy.Single,
+			BounceRadius = 0f,
+			AreaRadius = 0f,
+			AreaDamageScale = 0f,
+			ChainLeft = 0,
+			Returning = false,
 		};
 		Lifespan life = new Lifespan
 		{

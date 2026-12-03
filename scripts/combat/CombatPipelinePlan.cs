@@ -42,9 +42,9 @@ public static class CombatPipelinePlan
 	/// Fire 模块**必须**包含的系统（顺序即讲解顺序，真实帧内顺序由各系统的
 	/// <c>[UpdateBefore]</c>/<c>[UpdateAfter]</c> 拓扑排序决定，见 ARCH §26.4）。
 	/// <para>
-	/// 七个缺一不可：少了门控"表里的 Semi/Auto/Charge 全部退化成按住刷技能"、少了推进"子弹不飞"、
-	/// 少了命中"打不中"、少了近战扇形"近战挥出去没有伤害"、少了结算"扣不了血"、
-	/// 少了受击"没有无敌帧/击退"、少了表现"没有命中反馈"。
+	/// 缺一不可：少了门控"表里的 Semi/Auto/Charge 全部退化成按住刷技能"、少了推进"子弹不飞"、
+	/// 少了命中"打不中"、少了范围伤害展开"爆炸/溅射只打主目标"、少了近战扇形"近战挥出去没有伤害"、
+	/// 少了结算"扣不了血"、少了受击"没有无敌帧/击退"、少了表现"没有命中反馈"。
 	/// </para>
 	/// </summary>
 	public static readonly Type[] FireModuleSystems =
@@ -59,6 +59,8 @@ public static class CombatPipelinePlan
 		typeof(AffixTriggerSystem),
 		// 几何命中：子弹 × 受击体（两层宽窄相位）。
 		typeof(HitDetectionSystem),
+		// 范围伤害展开：消费命中投递的 AreaDamageRequest（Splash/Explode/Chain），把范围命中写回同一个 HitBuffer。
+		typeof(AreaDamageSystem),
 		// 近战扇形判定：按 WeaponState 阶段窗口，在伤害结算前把近战命中写入同一个 HitBuffer。
 		typeof(MeleeArcSystem),
 		// 伤害结算：扣血 + 置死 + 事件。

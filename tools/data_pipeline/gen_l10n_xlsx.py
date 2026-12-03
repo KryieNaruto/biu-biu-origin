@@ -74,6 +74,7 @@ OBJECTS = [
     # 子弹
     ("proj.bullet_101",           "标准弹"),
     ("proj.bullet_102",           "穿透弹"),
+    ("proj.bullet_bounce",        "弹射弹"),
     ("proj.bullet_103",           "重弹"),
     ("proj.arrow_202",            "穿甲箭"),
     ("proj.bullet_201",           "追踪弹"),
