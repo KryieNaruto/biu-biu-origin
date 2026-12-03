@@ -17,11 +17,6 @@ except ImportError:  # 以包方式导入时（测试）
     from . import schema_rules
     from .display import DisplayCatalog
 
-#: 词条表位置别名：来源见 schema_rules，避免在本文件散落字面量。
-AFFIX_FILE = schema_rules.AFFIX_FILE
-AFFIX_DEFS_SHEET = schema_rules.AFFIX_DEFS_SHEET
-AFFIX_LINKS_SHEET = schema_rules.AFFIX_LINKS_SHEET
-
 #: 五族的固定标题与顺序。
 _FAMILY_TITLES = (
     ("characters", "人物"),
@@ -320,142 +315,10 @@ def _object_monster_sections(workbook, catalog, enum_domains, owners, entity_id,
     return sections
 
 
-# ── 词条（Affixes / AffixLinks） ─────────────────────────────────────────
-AFFIX_MAX_LINKS = 4
-AFFIX_DETAILS = (
-    ("Trigger", "触发"), ("ActionKind", "动作"), ("Target", "目标"),
-    ("Value", "数值"), ("CooldownSeconds", "冷却秒"), ("MaxTriggers", "最大次数"),
-)
-
-
-def affix_link_rows(workbook, owner_kind, owner_id):
-    """AffixLinks 中 OwnerKind/OwnerId 匹配的行，按 Slot 数字升序。空 owner_id 返回 []。"""
-    if not owner_id:
-        return []
-    sheet = _get_sheet(workbook, AFFIX_FILE, AFFIX_LINKS_SHEET)
-    if sheet is None:
-        return []
-    kind_col = _col(sheet, "OwnerKind")
-    id_col = _col(sheet, "OwnerId")
-    if kind_col is None or id_col is None:
-        return []
-    rows = [
-        row for row in sheet.rows
-        if _text(_cell(row, kind_col)) == owner_kind
-        and _text(_cell(row, id_col)) == owner_id
-    ]
-    slot_col = _col(sheet, "Slot")
-
-    def slot_key(row):
-        raw = _cell(row, slot_col) if slot_col else None
-        try:
-            return int(raw)
-        except (TypeError, ValueError):
-            return 10 ** 9
-
-    rows.sort(key=slot_key)
-    return rows
-
-
-def affix_used_slots(workbook, owner_kind, owner_id):
-    """返回已占用的 Slot 整数列表（解析失败的行忽略）。"""
-    sheet = _get_sheet(workbook, AFFIX_FILE, AFFIX_LINKS_SHEET)
-    slot_col = _col(sheet, "Slot") if sheet is not None else None
-    used = []
-    for row in affix_link_rows(workbook, owner_kind, owner_id):
-        raw = _cell(row, slot_col) if slot_col else None
-        try:
-            used.append(int(raw))
-        except (TypeError, ValueError):
-            continue
-    return used
-
-
-def first_free_affix_slot(used_slots):
-    """0..3 中最小的空闲槽；满则返回 None。"""
-    used = set(used_slots)
-    for slot in range(AFFIX_MAX_LINKS):
-        if slot not in used:
-            return slot
-    return None
-
-
-def _affix_section(workbook, catalog, enum_domains, owners, entity_id,
-                   owner_kind, owner_id):
-    links = affix_link_rows(workbook, owner_kind, owner_id)
-    affixes = _get_sheet(workbook, AFFIX_FILE, AFFIX_DEFS_SHEET)
-    links_sheet = _get_sheet(workbook, AFFIX_FILE, AFFIX_LINKS_SHEET)
-    slot_col = _col(links_sheet, "Slot")
-    affix_col = _col(links_sheet, "AffixId")
-
-    fields = []
-    for link_row in links:
-        raw_slot = _cell(link_row, slot_col) if slot_col else None
-        try:
-            slot = int(raw_slot)
-        except (TypeError, ValueError):
-            slot = 0
-
-        if slot_col is not None:
-            fields.append(_field(
-                workbook, links_sheet, link_row, slot_col, enum_domains, catalog,
-                label="词条%d 槽位" % slot, readonly=True,
-            ))
-        if affix_col is not None:
-            fields.append(_field(
-                workbook, links_sheet, link_row, affix_col, enum_domains, catalog,
-                label="词条%d 词条" % slot,
-            ))
-
-        affix_id = _text(_cell(link_row, affix_col)) if affix_col else ""
-        affix_row = _sheet_row(affixes, affix_id)
-        if affix_row is None:
-            continue
-        _register(owners, AFFIX_FILE, AFFIX_DEFS_SHEET, affix_row, entity_id)
-        for column_name, cn in AFFIX_DETAILS:
-            column = _col(affixes, column_name)
-            if column is None:
-                continue
-            fields.append(_field(
-                workbook, affixes, affix_row, column, enum_domains, catalog,
-                label="词条%d %s" % (slot, cn),
-            ))
-
-    count = len(links)
-    if not owner_id:
-        hint = "该宿主没有关联行，无法挂词条"
-    elif count > AFFIX_MAX_LINKS:
-        hint = "该宿主已挂 %d 条词条，超过 %d 条上限；请先删除多余行" % (
-            count, AFFIX_MAX_LINKS)
-    elif count == AFFIX_MAX_LINKS:
-        hint = "该宿主已挂满 %d 条词条" % AFFIX_MAX_LINKS
-    else:
-        hint = ""
-
-    options = [
-        {
-            "value": affix_id,
-            "label": meta.get("label") or affix_id,
-            "details": list(meta.get("details") or []),
-        }
-        for affix_id, meta in catalog.row_meta(
-            AFFIX_FILE, AFFIX_DEFS_SHEET
-        ).items()
-    ]
-
-    return {
-        "title": "词条",
-        "fields": fields,
-        "affix": {
-            "ownerKind": owner_kind,
-            "ownerId": owner_id,
-            "count": count,
-            "max": AFFIX_MAX_LINKS,
-            "canAdd": bool(owner_id) and count < AFFIX_MAX_LINKS,
-            "options": options,
-            "hint": hint,
-        },
-    }
+# ── 词条（T196：AffixLinks 已删，仅保留空白分区） ───────────────────────
+def _affix_section():
+    """武器 / 子弹的「词条」分区；无事件词条来源时为空，不报错。"""
+    return {"title": "词条", "fields": []}
 
 
 # ── 武器 / 子弹 ─────────────────────────────────────────────────────────
@@ -482,9 +345,7 @@ def _weapon_sections(workbook, catalog, enum_domains, owners, entity_id, row_rec
             ),
         })
 
-    sections.append(_affix_section(
-        workbook, catalog, enum_domains, owners, entity_id, "Weapon", entity_id
-    ))
+    sections.append(_affix_section())
     return sections
 
 
@@ -511,9 +372,7 @@ def _projectile_sections(workbook, catalog, enum_domains, owners, entity_id, row
             ),
         })
 
-    sections.append(_affix_section(
-        workbook, catalog, enum_domains, owners, entity_id, "Projectile", entity_id
-    ))
+    sections.append(_affix_section())
     return sections
 
 
@@ -711,74 +570,18 @@ def _check_field(workbook, field):
     return None
 
 
-def affix_selftest(workbook, entities):
-    """词条区自检；0 = 通过，失败打印中文原因并返回 1。不写盘。"""
-    # 最小原型（T171）没有事件词条链接：AffixLinks 为空时本自检跳过。
-    try:
-        links = workbook.sheet("progression", "AffixLinks")
-    except Exception:
-        links = None
-    if links is None or not links.rows:
-        print("affix=skipped（无事件词条链接）")
-        return 0
-    sections = []
-    try:
-        for key in ("weapons", "projectiles"):
-            family = entities.get(key) or {}
-            forms = family.get("forms") or {}
-            if not forms:
-                print("[affix selftest] %s 没有实体，无法验证词条区" % key)
-                return 1
-            for entity_id, form in forms.items():
-                found = None
-                for section in form.get("sections") or []:
-                    if section.get("title") == "词条":
-                        found = section
-                        break
-                if found is None:
-                    print("[affix selftest] %s/%s 缺少「词条」分区" % (key, entity_id))
-                    return 1
-                sections.append((key, entity_id, found))
-    except Exception as exc:
-        print("[affix selftest] 遍历词条区失败：%s" % exc)
-        return 1
-
-    if not any(section.get("fields") for _, _, section in sections):
-        print("[affix selftest] 所有「词条」分区都是空的（期望 proj_bullet_501 有词条）")
-        return 1
-
-    for key, entity_id, section in sections:
-        for field in section.get("fields") or []:
-            reason = _check_field(workbook, field)
-            if reason:
-                print("[affix selftest] %s/%s 词条字段失败：%s"
-                      % (key, entity_id, reason))
-                return 1
-
-    target = None
-    for key, entity_id, section in sections:
-        affix = section.get("affix") or {}
-        if affix.get("count") == 3:
-            target = (key, entity_id, affix)
-            break
-    if target is None:
-        print("[affix selftest] 找不到挂 3 条词条的武器/子弹实体")
-        return 1
-
-    key, entity_id, affix = target
-    owner_kind = affix.get("ownerKind")
-    owner_id = affix.get("ownerId")
-    free = first_free_affix_slot(affix_used_slots(workbook, owner_kind, owner_id))
-    if free != 3:
-        print("[affix selftest] %s/%s 下一个空闲槽应为 3，实际 %r"
-              % (key, entity_id, free))
-        return 1
-    if first_free_affix_slot([0, 1, 2, 3]) is not None:
-        print("[affix selftest] 满槽时 first_free_affix_slot 应返回 None")
-        return 1
-
-    print("affix=ok")
-    return 0
+def _option_counts(workbook):
+    """Options 按 Type 计数；缺表返回 None（调用方跳过）。"""
+    sheet = _get_sheet(workbook, "progression", "Options")
+    type_col = _col(sheet, "Type") if sheet is not None else None
+    if sheet is None or type_col is None:
+        return None
+    counts = {"tag.option_relic": 0, "tag.option_levelup": 0, "tag.option_equipment": 0}
+    for row in sheet.rows:
+        type_id = _text(_cell(row, type_col))
+        if type_id in counts:
+            counts[type_id] += 1
+    return counts
 
 
 def entity_selftest():
@@ -817,9 +620,13 @@ def entity_selftest():
                               % (key, entity_id, reason))
                         return 1
 
-    code = affix_selftest(workbook, entities)
-    if code != 0:
-        return 1
+    counts = _option_counts(workbook)
+    if counts is not None:
+        for type_id, count in counts.items():
+            if count != 1:
+                print("[entity selftest] Options %s 行数 %d，期望 1"
+                      % (type_id, count))
+                return 1
 
     print("entity=ok")
     return 0

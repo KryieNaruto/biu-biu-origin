@@ -6,8 +6,9 @@
 ## 1. 意图
 
 策划/开发需要在浏览器里集中调整**全部预设参数**，而不是在 Excel 里逐表翻找。编辑器按
-**人物 / 怪物 / 武器 / 子弹 / 技能 / 词条 / 遗物 / 升级 / 装备** 九个常规页签组织，覆盖真表的
+**人物 / 怪物 / 武器 / 子弹 / 词条 / 选项** 六个常规页签组织，覆盖真表的
 **每一列**（不手写字段清单）；**场景**与**原始 sheet 视图**收进可切换的「高级模式」，功能保留。
+（T196 起 `Relics / LevelUps / Equipments` 合并为 `Options`，按 `Type` 区分；`AffixLinks` 已删除。）
 
 真源不变：**`data/excel/*.xlsx` 仍是唯一数值真源**（规则 4）。
 编辑器只负责「读真表 → 改单元格 → 校验 → 重新生成」，不引入第二份数据。
@@ -16,7 +17,7 @@
 
 **目标**
 
-- 五个页签覆盖 `characters.xlsx`（10 Sheet）与 `combat.xlsx`（8 Sheet）的全部行/列。
+- 常规页签覆盖 `characters.xlsx`（Actors / StatPacks / SkillLoads / CameraPacks / InputPacks）、`combat.xlsx`（Tags / Objects / Weapons / Effects / Projectiles / ArtPacks）与 `progression.xlsx`（Affixes / Options）的全部行/列。
 - 表头第 2/3/4 行（类型/中文名/备注）直接用于渲染，新增列自动出现在 UI。
 - 保存是**原子的**：校验失败时文件还原，磁盘上不会留下半坏的表。
 - 保存后自动跑 `gen_content_json.py`，运行期读到的就是刚改的值。
@@ -71,7 +72,7 @@ tools/preset_editor/
 5. 红 → 还原 xlsx 字节，返回校验器原始中文错误。
 6. 返回 `{ok, validation, changedFiles}`。
 
-### 4.3 五页签 → Sheet 映射
+### 4.3 常规页签 → Sheet 映射
 
 | 页签 | Sheet（含来源文件） |
 |---|---|
@@ -81,22 +82,22 @@ tools/preset_editor/
 | 子弹 | combat：Projectiles / Objects（Projectile 能力位）/ Effects |
 | 技能 | characters：SkillLoads（按 LoadoutId 聚合） |
 | 词条 | progression：Affixes（`StatId` 复用中文下拉，`Value` 为增量） |
-| 遗物 | progression：Relics |
-| 升级 | progression：LevelUps |
-| 装备 | progression：Equipments（`WeaponId` → combat/Weapons.Id，`Affixes` 多值 → AffixId） |
+| 选项 | progression：Options（`Type` / `Rarity` → combat/Tags.Id；`Affixes` 多值 → AffixId；`GrantWeaponId` → combat/Weapons.Id） |
 | 高级模式 | 场景（`config/dungeon_generation.json`、`config/tile_catalog.json`）+ 以上各常规页签的原始 sheet 视图 |
 
 `progression.xlsx` 由 T144 生成；**文件缺失时编辑器不崩溃**，对应页签显示
-「表未生成（等待 T144）」，其余页签照常可用。`Affixes` 多值列（`Relics/LevelUps/Equipments.Affixes`）
-在 `schema_rules.py` 同时登记 `LIST_REFS` 与 `FOREIGN_KEYS`：语义是逗号分隔多值，候选取自
-`Affixes.AffixId`。
+「表未生成（等待 T144）」，其余页签照常可用。`Options.Affixes` 在 `schema_rules.py`
+同时登记 `LIST_REFS` 与 `FOREIGN_KEYS`：语义是逗号分隔多值，候选取自
+`Affixes.AffixId`。`Type`（`tag.option_relic/levelup/equipment`）与 `Rarity` 都是 TagId，
+候选来自 `combat.xlsx/Tags.Id`；`Weight` 仅升级行必填、`GrantWeaponId` 仅装备行必填，
+由 `model.progression_selftest` 校验。
 
 每个页签提供「来源表切换」，未归类的 Sheet 也始终可达 —— **不留死角**。
 
 ### 4.4 控件
 
 - `enum:` 类型 → 下拉；`bool` → 开关；颜色列（`TintHex`/`color`）→ 取色器。
-- 外键列（`ObjectId`/`WeaponId`/`ProjectileRef`/`VisualPack`/`BasePackage` 等）
+- 外键列（`ObjectId`/`GrantWeaponId`/`ProjectileRef`/`VisualPack`/`BasePackage` 等）
   → 下拉，选项来自目标列现有值 + 空值。
 - 其余 → 文本/数字输入；未知列兜底为文本框。
 
@@ -109,7 +110,7 @@ tools/preset_editor/
 
 ## 6. 验证方式
 
-- `python3 tools/preset_editor/server.py --selftest`：加载 18 张表、九类页签非空、合法/非法保存各一次并断言还原；`progression.xlsx` 存在时追加四表检查（打印 `progression=ok`），不存在时打印 `progression=skipped` 且退出码仍为 0。
+- `python3 tools/preset_editor/server.py --selftest`：加载 16 张表、七类页签非空、合法/非法保存各一次并断言还原；`progression.xlsx` 存在时追加两表检查（Affixes / Options，打印 `progression=ok`），不存在时打印 `progression=skipped` 且退出码仍为 0。
 - `dotnet build` / `dotnet test tests\BiuBiuOrigin.Tests.csproj` / `tools/check_architecture.ps1`。
 - A/B 探针：改一个值 → 重新生成 → headless 场景读数随之变化（见各任务验收）。
 
@@ -128,7 +129,7 @@ Excel 中对应单元格确实变化。
 
 - 必须绑 `0.0.0.0`：Windows 浏览器访问 WSL 的 `127.0.0.1` 不通（2026-12-02 实测）。
 - 自检：`python3 tools/preset_editor/server.py --selftest`，输出
-  `sheets=18 categories=9 coverage=ok / valid_edit=ok / invalid_restored=ok / progression=ok|skipped /
+  `sheets=16 categories=7 coverage=ok / valid_edit=ok / invalid_restored=ok / progression=ok|skipped /
   scene=ok / tiles=ok / display=ok / entity=ok`。
 - 保存后数据链路：写 `data/excel/*.xlsx` 或 `config/*.json` → 校验 → 生成 `data/generated/*.json`。
 - 要让 Windows 侧游戏读到新数据：提交并合并回 `main` 后跑 `./tools/publish_and_build.sh`

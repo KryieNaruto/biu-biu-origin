@@ -14,8 +14,8 @@ namespace Game.Data.Content;
 /// 也不持有任何内置副本 —— 数据只有一条链：xlsx → 生成物 → 本类。
 /// </para>
 /// <para>
-/// 例外：词条（<c>Affixes</c> / <c>AffixLinks</c>）来自 <c>progression</c> 生成物（<c>progression.xlsx</c>），
-/// 其余表（Tags / Objects / Weapons / Projectiles / Effects）来自 combat。
+/// 例外：词条（<c>Affixes</c>）来自 <c>progression</c> 生成物（<c>progression.xlsx</c>），
+/// 其余表（Tags / Objects / Weapons / Projectiles / Effects）来自 combat。T196 起 <c>AffixLinks</c> 表已删除。
 /// </para>
 /// <para>
 /// <b>行号是生成物行序</b>：生成器按整行字典序排序后落盘，因此 <see cref="ContentRow.RowNumber"/>
@@ -135,7 +135,6 @@ public sealed class CombatContentTable
 			Table(generated.RequireSheet(DocumentName, "Projectiles")),
 			effects: Table(generated.RequireSheet(DocumentName, "Effects")),
 			affixes: Table(generated.RequireSheet(ProgressionDocumentName, "Affixes")),
-			affixLinks: Table(generated.RequireSheet(ProgressionDocumentName, "AffixLinks")),
 			artPacks: Table(generated.RequireSheet(DocumentName, "ArtPacks")));
 		return new CombatContentTable(set);
 	}

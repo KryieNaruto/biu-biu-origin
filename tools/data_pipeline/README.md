@@ -577,7 +577,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ```json
 {
-  "schemaVersion": 9,                       ← 来自 xlsx 的 _Meta.SchemaVersion（characters=9 / combat=7）
+  "schemaVersion": 9,                       ← 来自 xlsx 的 _Meta.SchemaVersion（characters=9 / combat=8 / progression=4）
   "formatVersion": 1,                       ← 生成器自己的 JSON 形状版本
   "sourceFile": "data/excel/characters.xlsx",
   "generator": "tools/data_pipeline/gen_content_json.py",

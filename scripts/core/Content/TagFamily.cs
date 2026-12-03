@@ -83,6 +83,13 @@ public enum TagFamily
 
 	/// <summary>合成原料类别（**标识层，可叠加**）：金属 / 木材 / 宝石 / 精华。</summary>
 	Craft = 16,
+
+	/// <summary>
+	/// 可选奖励类型（**逻辑层**）：遗物 / 升级 / 装备。
+	/// 只做 <c>Options.Type</c> 的取值域（<c>tag.option_relic</c> / <c>tag.option_levelup</c> / <c>tag.option_equipment</c>），
+	/// 一张 Options 行只属于一种奖励，故为互斥轴。
+	/// </summary>
+	OptionType = 17,
 }
 
 /// <summary>
@@ -147,7 +154,7 @@ public static class TagFamilies
 	{
 		"None", "Kind", "WeaponKind", "ProjectileKind", "Element", "Ability",
 		"Trigger", "Rarity", "Race", "Role", "Effect",
-		"Loot", "Attract", "Faction", "Theme", "Aura", "Craft",
+		"Loot", "Attract", "Faction", "Theme", "Aura", "Craft", "OptionType",
 	});
 
 	/// <summary>
@@ -167,6 +174,7 @@ public static class TagFamilies
 		TagFamily.Rarity => true,
 		TagFamily.Role => true,
 		TagFamily.Effect => true,
+		TagFamily.OptionType => true, // 一条 Options 行只属于遗物/升级/装备之一
 		// ── 标识层 ──
 		TagFamily.Loot => true,      // 一件东西不会既是弹药物又是金币
 		TagFamily.Faction => true,   // 一件东西只会属于一方
@@ -188,6 +196,7 @@ public static class TagFamilies
 		TagFamily.Theme => TagTier.Identity,
 		TagFamily.Aura => TagTier.Identity,
 		TagFamily.Craft => TagTier.Identity,
+		TagFamily.OptionType => TagTier.Logic,
 		TagFamily.None => TagTier.None,
 		_ => TagTier.Logic,
 	};
@@ -214,5 +223,5 @@ public static class TagFamilies
 		(int)family >= 0 && (int)family < Names.Count ? Names[(int)family] : "None";
 
 	/// <summary>枚举全部取值数量（<see cref="TagFamily.None"/> 计入，用作索引数组长度）。</summary>
-	public const int Count = 17;
+	public const int Count = 18;
 }

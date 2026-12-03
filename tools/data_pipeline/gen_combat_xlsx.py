@@ -47,7 +47,8 @@ OUT = ROOT / "combat.xlsx"
 # v5（T193）：Weapons 吸收 PelletsPerShot 与 ArtPack（characters.xlsx/Weapons 删除）。
 # v6（T194）：Projectiles 收缩为 Id/ObjectId/Motion/Speed/Radius/Lifetime/Damage/Pierce/Note；删除命中策略/弹射/范围伤害/事件派生列。
 # v7（T198）：ArtPacks 新增 HitVisual/DeathVisual；Weapons 删除 EffectRef/ImpactEffect（命中特效唯一来源=ArtPack.HitVisual）。
-SCHEMA_VERSION = 7
+# v8（T196）：Tags 新增 OptionType 轴（tag.option_relic/levelup/equipment，下标 63/64/65），供 progression.xlsx/Options 的 Type 列复用标签轴。
+SCHEMA_VERSION = 8
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -244,6 +245,10 @@ TAGS: list[list] = [
     ["tag.craft_essence", 61, "Identity", "Craft", "Stat", "None", -1, "原料：精华/液体"],
     # ── 轴：词条分类（供流派聚合；Ability 轴可叠加）──────────────────────────
     ["tag.affix_damage", 62, "Logic", "Ability", "Ability", "Ability", -1, "词条标签：增伤类（提高伤害输出，供流派聚合）"],
+    # ── 轴：可选奖励类型 / OptionType（T196；progression.xlsx/Options.Type 直接引用本轴 TagId）──
+    ["tag.option_relic", 63, "Logic", "OptionType", "Stat", "OptionType", -1, "可选奖励：遗物"],
+    ["tag.option_levelup", 64, "Logic", "OptionType", "Stat", "OptionType", -1, "可选奖励：升级选项"],
+    ["tag.option_equipment", 65, "Logic", "OptionType", "Stat", "OptionType", -1, "可选奖励：装备"],
 ]
 
 # 每行：Id, DisplayKey, Tags, Weapon, Projectile, Actor, Effect,

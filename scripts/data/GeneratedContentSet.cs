@@ -61,8 +61,8 @@ public static class GeneratedContentSchema
 		new Dictionary<string, int>(StringComparer.Ordinal)
 		{
 			{ "characters", 9 },
-			{ "combat", 7 },
-			{ "progression", 3 },
+			{ "combat", 8 },
+			{ "progression", 4 },
 		};
 }
 
