@@ -53,7 +53,8 @@ OUT = ROOT / "combat.xlsx"
 # v10（T211）：Weapons 收缩为 Trigger/Delivery/DamageType + Rarity + 五数值 + ProjectileRef/ArtPack + Affixes；
 #              Projectiles 收缩为 Id/Motion/Radius/ArtPack/Note（新增 Radius 碰撞半径、删 Lifetime）；
 #              Effects 删 HitStopMs/ShakeIntensity；ArtPacks 删 TintHex。
-SCHEMA_VERSION = 10
+# v11（T212）：Weapons 加 DisplayKey/FireRateMul；Projectiles 加 DisplayKey。
+SCHEMA_VERSION = 11
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -74,12 +75,14 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     ],
     "Weapons": [
         ("Id", "string", "武器id", "小写下划线，本表唯一"),
+        ("DisplayKey", "string", "显示名key", "本地化 key，如 item.rifle_202；不写中文"),
         ("Trigger", "enum:WeaponTrigger", "触发方式", "Auto/Semi/Charge/Hold/Triggered/Manual"),
         ("Delivery", "enum:WeaponDelivery", "投送方式", "Projectile/Melee"),
         ("DamageType", "enum:DamageType", "伤害类型", "None/Kinetic/Energy/Fire"),
         ("Rarity", "enum:Rarity", "稀有度", "None/Common/Uncommon/Rare/Legendary"),
         ("BaseDamage", "float", "基础伤害", "数字"),
         ("FireInterval", "float", "射击间隔", "秒"),
+        ("FireRateMul", "float", "攻速倍率", ">0；有效射击间隔 = FireInterval / FireRateMul，1.0 = 原速"),
         ("ProjectileSpeed", "float", "弹速", "米/秒"),
         ("Range", "float", "射程", "米"),
         ("ProjectileRef", "string", "发射的子弹", "指向 combat.xlsx/Projectiles.Id；Delivery=Projectile 时必填"),
@@ -95,6 +98,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     ],
     "Projectiles": [
         ("Id", "string", "子弹id", "小写下划线，本表唯一"),
+        ("DisplayKey", "string", "显示名key", "本地化 key，如 proj.bullet_102；不写中文"),
         ("Motion", "enum:ProjectileMotion", "运动方式", "Straight/Wave/Boomerang/Orbit/Spiral/Anchor"),
         ("Radius", "float", "碰撞半径", "米；必须 > 0"),
         ("ArtPack", "string", "外观包", "指向 ArtPacks.Id；子弹模型/缩放的唯一来源，必填"),
@@ -131,11 +135,11 @@ ART_PACKS: list[list] = [
      "训练假人（白模，不染色）"],
 ]
 
-# 每行：Id, Trigger, Delivery, DamageType, Rarity, BaseDamage, FireInterval,
-#       ProjectileSpeed, Range, ProjectileRef, ArtPack, Affixes, Note
+# 每行：Id, DisplayKey, Trigger, Delivery, DamageType, Rarity, BaseDamage, FireInterval,
+#       FireRateMul, ProjectileSpeed, Range, ProjectileRef, ArtPack, Affixes, Note
 WEAPONS: list[list] = [
-    ["rifle_202", "Auto", "Projectile", "Kinetic", "None", "12", "0.14", "28", "24",
-     "proj_bullet_102", "vp_weapon_rifle", "", "突击步枪：常见长枪"],
+    ["rifle_202", "item.rifle_202", "Auto", "Projectile", "Kinetic", "Common", "12", "0.14",
+     "1.0", "28", "24", "proj_bullet_102", "vp_weapon_rifle", None, "突击步枪：常见长枪"],
 ]
 
 # 每行：Id, ArtPack, Lifetime, Note
@@ -144,9 +148,9 @@ EFFECTS: list[list] = [
     ["fx_impact_light", "vp_none", 0.25, "普通命中火花（手枪/步枪/弓）"],
 ]
 
-# 每行：Id, Motion, Radius, ArtPack, Note
+# 每行：Id, DisplayKey, Motion, Radius, ArtPack, Note
 PROJECTILES: list[list] = [
-    ["proj_bullet_102", "Straight", 0.05, "vp_proj_bullet_small", "冲锋枪弹：命中即消耗"],
+    ["proj_bullet_102", "proj.bullet_102", "Straight", 0.05, "vp_proj_bullet_small", "冲锋枪弹：命中即消耗"],
 ]
 
 

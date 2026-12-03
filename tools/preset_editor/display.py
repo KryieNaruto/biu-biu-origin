@@ -311,9 +311,6 @@ class DisplayCatalog:
                 cooldown = _fmt(record.get("CooldownSeconds"))
                 if cooldown:
                     parts.append("冷却 %ss" % cooldown)
-                mana = _fmt(record.get("ManaCost"))
-                if mana:
-                    parts.append("法力 %s" % mana)
                 note = _text(record.get("Note"))
                 if note:
                     parts.append(note)
@@ -523,16 +520,16 @@ def selftest():
             print("[display selftest] first_hero_base details 少于 5 条：%d"
                   % len(pack.get("details") or []))
             return 1
-        if catalog.stat_label("Hp") != "生命":
-            print("[display selftest] stat_label(Hp) != 生命：%s" % catalog.stat_label("Hp"))
+        if catalog.stat_label("HpMax") != "最大生命":
+            print("[display selftest] stat_label(HpMax) != 最大生命：%s" % catalog.stat_label("HpMax"))
             return 1
         actor = catalog.enum_meta("ActorKind").get("Player")
         if not isinstance(actor, dict) or actor.get("label") != "玩家":
             print("[display selftest] enum_meta(ActorKind).Player.label != 玩家")
             return 1
-        stat = catalog.enum_meta("StatId").get("Hp")
-        if not isinstance(stat, dict) or stat.get("label") != "生命":
-            print("[display selftest] enum_meta(StatId).Hp.label != 生命")
+        stat = catalog.enum_meta("StatId").get("HpMax")
+        if not isinstance(stat, dict) or stat.get("label") != "最大生命":
+            print("[display selftest] enum_meta(StatId).HpMax.label != 最大生命")
             return 1
         options = catalog.option_meta("characters", "Actors", "BasePackage")
         if not options.get("first_hero_base", {}).get("label"):

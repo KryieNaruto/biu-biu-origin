@@ -125,7 +125,9 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 			bool pressed = (intent.PressedMask & fireBit) != 0;
 			bool held = (intent.HeldMask & fireBit) != 0;
 
-			float fireInterval = contract.FireInterval;
+			// 攻速倍率：有效间隔 = FireInterval / FireRateMul；<=0 按 1 处理（数据坏不改变射速）。
+			float fireRateMul = contract.FireRateMul > 0f ? contract.FireRateMul : 1f;
+			float fireInterval = contract.FireInterval / fireRateMul;
 			int ammo = weapon.AmmoMax == WeaponState.AmmoUnlimited ? -1 : weapon.AmmoCurrent;
 
 			// T211：蓄力 / 三段时序已删，传给规则的蓄力参数一律取中性值（0 = 瞬发）。

@@ -23,6 +23,8 @@ public readonly record struct CharacterSelectEntry(
 	float HpMax,
 	float MoveSpeed,
 	string WeaponId,        // combat 武器 id；无武器为空串
+	string WeaponDisplayName, // 武器显示名（DisplayKey，空则回退 WeaponId）
+	string WeaponRarity,    // 武器稀有度（契约缺失/无武器时为 "None"）
 	float WeaponDamage,
 	float WeaponCooldown,
 	string DisabledReason); // Playable=true 时为空串
@@ -91,6 +93,10 @@ public static class CharacterSelectCatalog
 			contracts.TryResolveByDefId(weaponId ?? string.Empty, out WeaponContract? contract);
 			float weaponDamage = contract?.BaseDamage ?? 0f;
 			float weaponCooldown = contract?.FireInterval ?? 0f;
+			string weaponDisplayName = string.IsNullOrEmpty(contract?.DisplayKey)
+				? (weaponId ?? string.Empty)
+				: contract!.DisplayKey;
+			string weaponRarity = contract is null ? "None" : contract.Rarity.ToString();
 
 			entries.Add(new CharacterSelectEntry(
 				def.Id,
@@ -98,6 +104,8 @@ public static class CharacterSelectCatalog
 				hpMax,
 				moveSpeed,
 				weaponId ?? string.Empty,
+				weaponDisplayName,
+				weaponRarity,
 				weaponDamage,
 				weaponCooldown,
 				playable ? string.Empty : MissingAssemblyReason));

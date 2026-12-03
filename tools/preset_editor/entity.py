@@ -211,13 +211,6 @@ def _character_sections(workbook, catalog, enum_domains, owners, entity_id, row_
             "fields": _expand_pack(workbook, catalog, enum_domains, owners, entity_id, growth_id),
         })
 
-    equip_id = _text(_cell(row_record, _col(sheet, "EquipmentPackage")))
-    if equip_id:
-        sections.append({
-            "title": "装备数值",
-            "fields": _expand_pack(workbook, catalog, enum_domains, owners, entity_id, equip_id),
-        })
-
     skill_fields = _named_fields(
         workbook, sheet, row_record, ("SkillLoadout",), enum_domains, catalog
     )
@@ -246,16 +239,15 @@ def _character_sections(workbook, catalog, enum_domains, owners, entity_id, row_
 
 def _character_appearance(workbook, catalog, enum_domains, owners, entity_id,
                           char_sheet, char_row):
-    """外观：T195 后 VisualPack/CameraPack/InputPack/Weapon 都在 Actors 同一行。"""
+    """外观：T195 后 VisualPack/CameraPack/Weapon 都在 Actors 同一行。"""
     fields = _named_fields(
-        workbook, char_sheet, char_row, ("VisualPack", "CameraPack", "InputPack"),
+        workbook, char_sheet, char_row, ("VisualPack", "CameraPack"),
         enum_domains, catalog,
     )
 
     for column_name, target_file, target_sheet, prefix in (
         ("VisualPack", "combat", "ArtPacks", "外观 · "),
         ("CameraPack", "characters", "CameraPacks", "相机 · "),
-        ("InputPack", "characters", "InputPacks", "输入 · "),
     ):
         column = _col(char_sheet, column_name)
         pack_id = _text(_cell(char_row, column)) if column else ""
