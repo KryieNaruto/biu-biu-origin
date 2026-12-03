@@ -105,6 +105,10 @@ tools/preset_editor/
   `assets/` 被 `.gitignore` 忽略：候选为空时下拉只剩「（空）」，先跑 `tools/art/normalize_models.py`
   把模型产出到 `assets/models/`。
 - 其余 → 文本/数字输入；未知列兜底为文本框。
+- **所有引用了外观包的实体页都展开外观字段**：人物/怪物（`Actors.VisualPack`）、武器
+  （`Weapons.ArtPack`）、子弹（`Projectiles.ArtPack`）共用 `entity._art_pack_fields`，
+  把目标 `combat/ArtPacks` 行展开为 `外观 · 模型路径/缩放/动画片段映射/击中特效/销毁·死亡特效/备注`；
+  外键控件仍保留用于切换外观包。`entity_selftest` 有漂移断言：引用非空外观包却没展开外观字段即判红。
 
 ## 5. 场景参数数据化（T114）
 
