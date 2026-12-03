@@ -34,14 +34,27 @@ public sealed class PresetRowCompletenessTests
 				definition.SkillLoadoutId, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
 			Assert.IsNotNull(row,
 				where + " 的左键槽没有技能行 —— 这一行不是完整预设（角色必须自带人物 + 武器 + 子弹）。");
-			Assert.IsTrue(row!.Value.IsProjectile,
-				where + " 的左键必须是 fire_projectile；Kind=data 是占位，运行期按了不出子弹。");
-			Assert.IsFalse(string.IsNullOrEmpty(row.Value.WeaponId),
-				where + " 缺 WeaponId —— 没有武器行就没有伤害/弹速/射程。");
+			Assert.IsTrue(row!.Value.SkillId > 0,
+				where + " 的左键技能行必须指向一个真实技能 id（0 = 空槽占位，运行期按了不出子弹）。");
 
-			Assert.IsTrue(contracts.TryResolveByDefId(row.Value.WeaponId, out Game.Core.Content.WeaponContract? weapon)
+			// T208：技能行为由 Skills 表挂的词条描述；主攻击槽的词条动作必须是 WeaponAttack。
+			Game.Core.Content.SkillContract? skill = content.SkillOf(row.Value.SkillId);
+			Assert.IsNotNull(skill,
+				where + " 的左键技能 id=" + row.Value.SkillId + " 在 characters.xlsx/Skills 里查不到（外键断链）。");
+			Assert.IsTrue(HasAffixAction(contracts.Index, skill!, Game.Core.Content.AffixAction.WeaponAttack),
+				where + " 的左键技能词条必须包含 WeaponAttack（否则按左键不出子弹）。");
+
+			// T208：武器唯一来源是变体（技能行不再携带 WeaponId）。
+			CharacterVariantSpec? variant = content.Assemblies.FindVariantSpec(definition.Id);
+			Assert.IsNotNull(variant,
+				where + " 没有变体行 —— 角色需要一条 Actors 行来绑定武器。");
+			string weaponId = variant!.WeaponRowId;
+			Assert.IsFalse(string.IsNullOrEmpty(weaponId),
+				where + " 缺 WeaponRowId —— 没有武器行就没有伤害/弹速/射程。");
+
+			Assert.IsTrue(contracts.TryResolveByDefId(weaponId, out Game.Core.Content.WeaponContract? weapon)
 				&& weapon is not null,
-				where + " 的 WeaponId「" + row.Value.WeaponId + "」在 combat.xlsx/Weapons 里不存在（外键断链）。");
+				where + " 的 WeaponRowId「" + weaponId + "」在 combat.xlsx/Weapons 里不存在（外键断链）。");
 
 			if (weapon!.Delivery == Game.Core.Content.WeaponDelivery.Projectile)
 			{
@@ -52,5 +65,23 @@ public sealed class PresetRowCompletenessTests
 		}
 
 		Assert.IsGreaterThan(0, checkedRows, "生成物里必须至少有一个角色行");
+	}
+
+	/// <summary>该技能挂的词条里是否有一条的动作是 <paramref name="action"/>（数据坏了返回 false）。</summary>
+	private static bool HasAffixAction(
+		Game.Core.Content.ContentIndex index,
+		Game.Core.Content.SkillContract skill,
+		Game.Core.Content.AffixAction action)
+	{
+		for (int i = 0; i < skill.AffixIds.Count; i++)
+		{
+			int slot = index.AffixSlotOf(skill.AffixIds[i]);
+			Game.Core.Content.AffixContract? affix = index.GetAffix(slot);
+			if (affix is not null && affix.Value.ActionKind == action)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 }

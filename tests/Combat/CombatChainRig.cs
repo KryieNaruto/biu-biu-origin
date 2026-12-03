@@ -209,8 +209,11 @@ public class CombatChainRig : IDisposable
 		SkillLoadout? loadout = Registry.Find(Content.Definitions.Get(identity.DefinitionSlot)!.SkillLoadoutId);
 		Assert.IsNotNull(loadout, "角色的技能包必须能按 id 找到");
 		ISkill? primary = loadout!.Get(SkillSlot.PrimaryAttack);
-		Assert.IsInstanceOfType<FireProjectileSkill>(primary,
-			"左键槽必须是真的 FireProjectileSkill（不是 DataSkill 占位）");
+		var affixSkill = primary as AffixSkill;
+		Assert.IsNotNull(affixSkill, "左键槽必须是词条技能（T208：技能 = 词条 + 视觉），而不是 DataSkill 占位。");
+		Assert.IsTrue(
+			System.Linq.Enumerable.Any(affixSkill!.Affixes, a => a.ActionKind == AffixAction.WeaponAttack),
+			"左键技能必须挂 WeaponAttack 词条，否则按左键不会出子弹。");
 
 		Vector3 direction = World.TryGet(actor, out AimTarget aim) ? aim.Direction : Vector3.UnitZ;
 		Vector3 origin = World.Get<Transform3>(actor).Position;
@@ -470,6 +473,28 @@ internal sealed class RigWeaponStatsSource : IWeaponStatsSource
 		}
 		contractSlot = slot;
 		return true;
+	}
+
+	/// <summary>
+	/// 角色定义的初始武器在 combat 契约表里的槽位（写进 <c>WeaponState.ContractSlot</c>）。
+	/// <para>T208：技能行不再带武器 id，技能只能从实体身上的武器契约读数值；
+	/// 夹具必须像生产装配一样给出真实槽位，否则开火路径会明确失败。</para>
+	/// </summary>
+	public int ContractSlotOf(int definitionSlot)
+	{
+		ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
+		if (definition is null)
+		{
+			return WeaponState.NoContractSlot;
+		}
+		string? weaponId = _content.WeaponOfActor(definition.Id);
+		if (string.IsNullOrEmpty(weaponId)
+			|| !_contracts.TryResolveByDefId(weaponId!, out WeaponContract? contract)
+			|| contract is null)
+		{
+			return WeaponState.NoContractSlot;
+		}
+		return _contracts.Index.WeaponSlotOf(contract.DefId);
 	}
 }
 

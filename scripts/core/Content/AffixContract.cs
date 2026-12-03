@@ -1,5 +1,8 @@
 namespace Game.Core.Content;
 
+// T208：词条宿主扩展到技能（AffixOwnerKind.Skill），动作词条新增「技能施放时触发」的应用动作
+// （Reload / WeaponAttack / Dash / SwapWeapon），与 characters.xlsx/Skills.Affixes 对应。
+
 /// <summary>词条触发事件。每个成员都必须有实现（规则5 §3.4-D）。</summary>
 public enum AffixTrigger : byte
 {
@@ -11,6 +14,9 @@ public enum AffixTrigger : byte
 
 	/// <summary>被动数值词条：不触发任何事件，由数值折叠消费。</summary>
 	Passive = 2,
+
+	/// <summary>技能施放时触发。</summary>
+	OnCast = 3,
 }
 
 /// <summary>词条动作类型。每个成员都必须有执行分支。</summary>
@@ -27,6 +33,18 @@ public enum AffixAction : byte
 
 	/// <summary>被动属性增量（由 <c>AffixFold</c> 消费，不走动作执行器）。</summary>
 	ModifyStat = 3,
+
+	/// <summary>把当前武器备弹补满。</summary>
+	Reload = 4,
+
+	/// <summary>用当前武器攻击一次。</summary>
+	WeaponAttack = 5,
+
+	/// <summary>给施放者挂冲刺状态。</summary>
+	Dash = 6,
+
+	/// <summary>请求切下一把武器。</summary>
+	SwapWeapon = 7,
 }
 
 /// <summary>词条挂在哪种宿主上。</summary>
@@ -37,6 +55,9 @@ public enum AffixOwnerKind : byte
 
 	/// <summary>挂在 Weapons.Id 上。</summary>
 	Weapon = 1,
+
+	/// <summary>挂在 characters.xlsx/Skills.Id 上。</summary>
+	Skill = 2,
 }
 
 /// <summary>

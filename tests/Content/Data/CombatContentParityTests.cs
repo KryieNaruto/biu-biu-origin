@@ -218,7 +218,8 @@ public sealed class CombatContentParityTests
 				expected = new[]
 				{
 					"Id", "DisplayKey", "Trigger", "Delivery", "DamageType", "Rarity", "BaseDamage", "FireInterval",
-					"FireRateMul", "ProjectileSpeed", "Range", "ProjectileRef", "ArtPack", "Affixes", "Note",
+					"FireRateMul", "ProjectileSpeed", "Range", "ProjectileRef", "ArtPack", "Affixes",
+					"SkillLoadout", "MagazineSize", "Note",
 				};
 				break;
 			case "Projectiles":

@@ -29,12 +29,6 @@
     "Signature": "大招",
     "Interact": "交互"
   },
-  "skillKinds": {
-    "data": "数据占位",
-    "fire_projectile": "发射子弹",
-    "dash": "冲刺",
-    "weapon_swap": "切武器"
-  },
   "enums": {
     "ActorKind": {
       "Player": "玩家",
@@ -91,12 +85,6 @@
       "Signature": "大招",
       "Interact": "交互"
     },
-    "SkillKind": {
-      "data": "数据占位",
-      "fire_projectile": "发射子弹",
-      "dash": "冲刺",
-      "weapon_swap": "切武器"
-    },
     "OptionType": {
       "Relic": "遗物",
       "LevelUp": "升级",
@@ -112,13 +100,18 @@
     "AffixTrigger": {
       "OnHit": "命中",
       "OnExpire": "消失",
-      "Passive": "被动"
+      "Passive": "被动",
+      "OnCast": "施放"
     },
     "AffixAction": {
       "SpawnProjectile": "生成子弹",
       "Heal": "回血",
       "Knockback": "击退",
-      "ModifyStat": "修改属性"
+      "ModifyStat": "修改属性",
+      "Reload": "换弹",
+      "WeaponAttack": "武器攻击",
+      "Dash": "冲刺",
+      "SwapWeapon": "切武器"
     }
   }
 }

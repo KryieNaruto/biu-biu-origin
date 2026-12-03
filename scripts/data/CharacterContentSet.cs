@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Game.Core;
 using Game.Core.Actors;
+using Game.Core.Content;
 using Game.Core.Skills;
 using Game.Data.Content;
 
@@ -27,6 +29,16 @@ public sealed class CharacterContentSet
 
 	/// <summary>数值包仓库。</summary>
 	public StatPackageRepository StatPacks { get; } = new StatPackageRepository();
+
+	/// <summary>技能契约（characters.xlsx/Skills 一行 = 一个技能的身份 / 词条 / 特效）。</summary>
+	public IReadOnlyList<SkillContract> Skills => _skills;
+
+	/// <summary>按 characters.xlsx/Skills.Id 取技能契约；不存在返回 <c>null</c>。</summary>
+	public SkillContract? SkillOf(int skillId) =>
+		_skillsById.TryGetValue(skillId, out SkillContract? skill) ? skill : null;
+
+	private readonly List<SkillContract> _skills = new();
+	private readonly Dictionary<int, SkillContract> _skillsById = new();
 
 	/// <summary>技能包仓库。</summary>
 	public SkillLoadoutRegistry Loadouts { get; } = new SkillLoadoutRegistry();
@@ -237,6 +249,10 @@ public sealed class CharacterContentSet
 		FillStatPacks(generated.RequireSheet(GeneratedDocumentCharacters, "StatPacks"), "characters/StatPacks");
 		FlushStatPacks();
 
+		// ★ T208：Skills 是技能身份表（id / 显示名 / 词条 / 特效），必须早于 SkillLoads 读入，
+		//   因为 Slot 行引用它的 SkillId 作为主键。
+		FillSkills(generated.RequireSheet(GeneratedDocumentCharacters, "Skills"), "characters/Skills");
+
 		// ★ 技能包分两步：先按行累积（与数值包同一理由，表是按槽位逐行写的），
 		//   等**全部**表都读完、最后一句 FlushLoadouts() 才入仓。
 		//   以前的写法在 VariantAssembly 读之前就 Flush 了，于是：
@@ -294,7 +310,49 @@ public sealed class CharacterContentSet
 	}
 
 	/// <summary>
-	/// `SkillLoads`：一行 = 某包某槽装哪个技能 + 冷却/消耗 +（两件套）<c>Kind</c>/<c>WeaponId</c>。
+	/// `Skills`：一行 = 一个技能的身份（<c>Id</c> / <c>DisplayKey</c> / <c>Affixes</c> / <c>Vfx</c>）。
+	/// <para><c>Affixes</c> 是逗号分隔的词条 id 列表（去空白、丢空项）；<c>Vfx</c> 原样字符串。</para>
+	/// </summary>
+	private void FillSkills(GeneratedContentSheet sheet, string context)
+	{
+		for (int i = 0; i < sheet.Count; i++)
+		{
+			GeneratedContentRow row = sheet.Rows[i];
+			string where = RowContext(context, row, i);
+
+			int id = row.Int("Id", where);
+			if (_skillsById.ContainsKey(id))
+			{
+				throw new ContentLoadException(string.Concat(
+					where, "：Skills.Id=", id.ToString(), " 重复（技能主键必须唯一）。"));
+			}
+
+			var skill = new SkillContract(
+				id,
+				id.ToString(CultureInfo.InvariantCulture),
+				row.Text("DisplayKey"),
+				SplitIds(row.Text("Affixes")),
+				row.Text("Vfx"));
+
+			_skills.Add(skill);
+			_skillsById.Add(id, skill);
+		}
+	}
+
+	/// <summary>登记一条内置技能契约（T208 内置镜像，与 characters.xlsx/Skills 逐行一致）。</summary>
+	private void RegisterBuiltinSkill(int id, string displayKey, params string[] affixIds)
+	{
+		if (_skillsById.ContainsKey(id))
+		{
+			throw new ContentLoadException(string.Concat("内置 Skills.Id=", id.ToString(), " 重复。"));
+		}
+		var skill = new SkillContract(id, id.ToString(System.Globalization.CultureInfo.InvariantCulture), displayKey, affixIds);
+		_skills.Add(skill);
+		_skillsById.Add(id, skill);
+	}
+
+	/// <summary>
+	/// `SkillLoads`：一行 = 某包某槽装哪个技能（SkillId → characters.xlsx/Skills.Id）+ 冷却。
 	/// <para>
 	/// 走的是与 `RegisterLoadoutRow` / `RegisterSkillRow` 同一套登记动作，
 	/// 但**按行**（表里的数据决定形状，代码不预设「人物五槽 / 怪物一槽」）。
@@ -312,41 +370,19 @@ public sealed class CharacterContentSet
 			string where = RowContext(context, row, i);
 
 			string loadoutId = RequireId(row, "LoadoutId", where);
-			// ★ 2026-11-11 修复：`SkillId` 列在真表里是**分段技能号**（1001 = Dash 段的 1 号、1101 = PrimaryAttack 段…），
-			//   不是裸槽位号。以前 `CharacterSkillSpecs.ToSlotNumber(slot)` 之外没人看 SkillId，
-			//   而 SkillCastSystem 用的正是 spec.Slot —— 于是 1201/1304/1401 三行落成"槽位非法"被跳过，
-			//   玩家的 Q/R/F 三槽永远没有技能（日志只有一行 warning，画面照样能跑）。
-			//   现在：槽位以 SkillId 的槽位段为准，并与 Slot 列交叉校验；两者不一致当场抛（不猜哪边对）。
+			// T208：SkillId 现在指向 characters.xlsx/Skills.Id（独立身份表），不再编码槽位段；
+			//   槽位只由 `Slot` 列决定。
 			SkillSlot slot = ParseSkillSlot(RequireText(row, "Slot", where), string.Concat(where, " 的 Slot"));
 			int skillId = row.Int("SkillId", where);
 			float cooldown = row.Float("CooldownSeconds", where);
 
-			// ★ 槽位以 `Slot` 列为准（它是 enum:SkillSlot 的**权威列**，校验器也按它交叉检查），
-			//   `SkillId` 只做**一致性校验 + 段内序号**，不参与决定落哪个槽。
-			//   曾经的反向做法（用技能号的百位段推槽）在真表上就错了：表里 Interact 段是 1401，
-			//   而 SkillSlot 枚举的数值顺序是 Interact=5 → 百位段 4 对 5，把 good 的数据判成坏数据。
-			//   枚举的数值顺序是历史顺序，不是槽位号，永远不要拿它当槽位号用。
 			int declaredSlotNumber = CharacterSkillSpecs.ToSlotNumber(slot);
-			int bandSlotNumber = SkillNumberSlot(skillId);
-			if (skillId >= CharacterSkillSpecs.MinSlotNumber && skillId <= CharacterSkillSpecs.MaxSlotNumber)
-			{
-				bandSlotNumber = skillId;
-			}
-			if (bandSlotNumber != declaredSlotNumber)
-			{
-				throw SlotMismatch(skillId, declaredSlotNumber, where);
-			}
-
-			string kind = ParseSkillKind(RequireText(row, "Kind", where), string.Concat(where, " 的 Kind"));
-			string weaponId = row.Text("WeaponId");
 
 			// ① 占位技能包（= 逐槽 DataSkill，保证「冷却/资源门控」这条能力在工厂接上之前也成立）。
 			RegisterLoadoutRow(loadoutId, slot, skillId, cooldown);
 
-			// ② 数据行（宿主 ISkillFactory 的输入）：Kind/WeaponId 的**唯一载体**。
-			//    槽位号取 `Slot` 列（上面已与技能号校验一致）。
-			var spec = new CharacterSkillSpec(skillId, kind, weaponId, cooldown,
-				declaredSlotNumber);
+			// ② 数据行（宿主 ISkillFactory 的输入）：纯数据描述（id / 冷却 / 槽位）。
+			var spec = new CharacterSkillSpec(skillId, cooldown, declaredSlotNumber);
 
 			RegisterGlobalSkillRow(spec);
 			RegisterSkillRow(loadoutId, spec);
@@ -386,100 +422,6 @@ public sealed class CharacterContentSet
 	}
 
 
-
-	/// <summary>
-	/// 从 <c>SkillLoads.SkillId</c> 反推它声明的是第几个槽（裸槽位号或分段技能号，两种写法都认），
-	/// 返回槽位号（1..5）；返回 <c>0</c> = 不属于任何已知写法。
-	/// <list type="bullet">
-	/// <item>裸写法：<c>SkillId</c> 本身就是 1..5；</item>
-	/// <item>口径 A：<c>1000 + 槽位号 × 100 + 序号</c>（真表当前口径：1001/1101/1201/1301/1401 …）；</item>
-	/// <item>口径 B：<c>槽位号 × 1000 + 序号</c>（另一种常见编号：1001/2001/3001/4001/5001 …）。</item>
-	/// </list>
-	/// <para>
-	/// 两种分段口径都试而不是"二选一猜一个"：它们在 1001（槽位 1）上撞车，但其余槽位互不重叠，
-	/// 而 <c>Slot</c> 列随后会交叉校验 —— 猜错了会被那张表当场拦下，不会让两边静默取其一。
-	/// </para>
-	/// </summary>
-	private static int SkillNumberSlot(int skillId)
-	{
-		if (skillId >= CharacterSkillSpecs.MinSlotNumber && skillId <= CharacterSkillSpecs.MaxSlotNumber)
-		{
-			return skillId;
-		}
-		return SlotNumberFromSkillId(skillId);
-	}
-
-	/// <summary>
-	/// 从**分段**技能号反推**槽位号**（1..5；返回 <c>0</c> = 两种分段口径都对不上）。
-	/// 裸槽位号写法不走这里（见 <see cref="SkillNumberSlot"/>）。
-	/// </summary>
-	private static int SlotNumberFromSkillId(int skillId)
-	{
-		// 口径 A：1000 + 槽位号 × 100 + 序号。
-		// ★ 必须写成「减基 → 除 100」两段式：直接 skillId / 100 会把 1000 这个基算进商里，
-		//   1401 / 100 = 14 → 越界；skillId / 1000 又会把 1401 算成 1（= Dash）。两步分开才不会错位。
-		int offset = skillId - SkillIdHundredBase;
-		if (offset > 0 && offset < SkillIdHundredStride * SkillIdHundredSlots)
-		{
-			// 槽位号占「百位及更高位」，序号是后两位：1001 → 槽位 1 / 序号 1，1401 → 槽位 4 / 序号 1。
-			// 先算序号再减掉它求槽位，避免除法的向下取整把 1001（槽位 1）算成槽位 0。
-			int serial = offset % SkillIdHundredStride;
-			int slotNo = (offset - serial) / SkillIdHundredStride;
-			// 序号 0 不在合法范围内（表里从 xx01 起编），0 号位视作"不是这个口径"。
-			if (serial > 0 && slotNo >= CharacterSkillSpecs.MinSlotNumber
-				&& slotNo <= CharacterSkillSpecs.MaxSlotNumber)
-			{
-				// ★ 百位是**零基段号**，槽位号要 +1（实测口径，characters.xlsx 全表 42 行 100% 吻合）：
-				//   1001/1101.. → 槽位 1（Dash）、1201 → 2（PrimaryAttack）、1301.. → 3（WeaponSwap）、
-				//   1401 → 4（Signature）、1501 → 5（Interact）。
-				//   它**不用** Slot 列的编号（那是 1=Dash … 5=Interact）：技能号的自分段比 Slot 列整体左移一位。
-				//   上一版按"百位就是槽位号"直译，结果 Interact 的 1401 算成 4、Slot 写 5 → 好数据被判成坏数据。
-				return slotNo + 1;
-			}
-		}
-
-		// 口径 B：槽位号 × 1000 + 序号
-		if (skillId >= SkillIdSlotStride)
-		{
-			int band = skillId / SkillIdSlotStride;
-			int serial = skillId % SkillIdSlotStride;
-
-			if (serial > 0 && band >= CharacterSkillSpecs.MinSlotNumber && band <= CharacterSkillSpecs.MaxSlotNumber)
-			{
-				return band;
-			}
-		}
-
-		return CharacterSkillSpecs.ToSlotNumber(SkillSlot.None);
-	}
-
-	/// <summary>技能号与 <c>Slot</c> 列不一致时的统一报错（带两种写法的说明，便于内容作者自查）。</summary>
-	private static ContentLoadException SlotMismatch(int skillId, int declaredSlotNumber, string where) =>
-		new(string.Concat(
-			where, "：SkillId=", skillId.ToString(), " 与 Slot 列（槽位 ", declaredSlotNumber.ToString(),
-			"）对不上 —— 技能号里的槽位段必须与该行 Slot 一致。可接受写法：1..",
-			CharacterSkillSpecs.MaxSlotNumber.ToString(), " 的裸槽位号，或 基 ", SkillIdHundredBase.ToString(),
-			" + 槽位号×", SkillIdHundredStride.ToString(), " + 段内序号（槽位段必须在 ",
-			CharacterSkillSpecs.MinSlotNumber.ToString(), "..", CharacterSkillSpecs.MaxSlotNumber.ToString(),
-			" 之内）。"));
-
-	/// <summary>
-	/// <c>SkillId</c> 分段号的口径 A：千位基（1001 = 1000 + 1×100 + 1 → 槽位 1 Dash；1401 → 槽位 5 Interact）。
-	/// <para>这是"表里技能号怎么编号"的**格式约定**，不是玩法数值；改它等于改表格式，须同时改校验器。</para>
-	/// </summary>
-	private const int SkillIdHundredBase = 1000; // arch-ok: 技能号编码基（表格式约定），由 validate_content_xlsx.py 同步
-
-	/// <summary>口径 A 的百位步长（槽位号每 +1，技能号 +100）。</summary>
-	private const int SkillIdHundredStride = 100; // arch-ok: 技能号编码步长（表格式约定），由 validate_content_xlsx.py 同步
-
-	/// <summary>口径 A 能表达的槽位数（百位最多到 9）。</summary>
-	private const int SkillIdHundredSlots = 10; // arch-ok: 编码容量（表格式约定），非玩法数值
-
-	/// <summary>
-	/// <c>SkillId</c> 分段号的口径 B 步长（槽位号 × 1000 + 序号：1001 / 2001 / 3001 …）。
-	/// <para>同样只是表格式约定，不是玩法数值。</para>
-	/// </summary>
-	private const int SkillIdSlotStride = 1000; // arch-ok: 技能号编码步长（表格式约定），由 validate_content_xlsx.py 同步
 
 	/// <summary>
 	/// `Actors`：T195 起 <c>Characters</c> + <c>Assemblies</c> + <c>VariantAssembly</c> **三表合并成一张** ——
@@ -527,14 +469,8 @@ public sealed class CharacterContentSet
 				row.Float("HitRadius", where),
 				row.Float("HitHeight", where));
 
-			// 定义 → combat 武器 id：左键槽的 WeaponId 现在直接就是 combat.xlsx/Weapons.Id。
-			CharacterSkillSpec? primary = SkillRowOf(loadoutId, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
-			if (primary is CharacterSkillSpec spec && !string.IsNullOrEmpty(spec.WeaponId))
-			{
-				RequireCombatWeapon(spec.WeaponId, string.Concat(
-					where, "：技能包「", loadoutId, "」的左键槽武器"));
-				_actorWeapons[id] = spec.WeaponId;
-			}
+			// 定义 → combat 武器 id：T208 起技能行不再携带 WeaponId，
+			// 怪物/旧版角色的天生武器取 `Actors.Weapon` 列（下面 ② 之前登记）。
 
 			// ② 隐式装配：首次遇到该 Group 时登记，模块取该行 Modules（数据侧已合并装配模块 ∪ ExtraModules）。
 			CharacterModuleSet modules = SplitModules(row.Text("Modules"));
@@ -567,6 +503,8 @@ public sealed class CharacterContentSet
 			if (!string.IsNullOrEmpty(weaponId))
 			{
 				RequireCombatWeapon(weaponId, string.Concat(where, "：Weapon"));
+				// 没有变体行的角色（怪物）靠这里登记天生武器（T208 起不再从技能行读 WeaponId）。
+				_actorWeapons[id] = weaponId;
 			}
 
 			string visualId = RequireText(row, "VisualPack", where);
@@ -861,29 +799,6 @@ public sealed class CharacterContentSet
 		_ => throw Unmapped("SkillSlot", text, where),
 	};
 
-	/// <summary>
-	/// `Kind` 列 → 技能行种类串。只接受 <see cref="CharacterSkillSpecs.KnownKinds"/> 里的值。
-	/// <para>
-	/// 这一列过去正是「表里写了 <c>dash</c>、校验器白名单漏登记、运行期落成 NullSkill」的事故点
-	/// （§26.9-7）。这里显式查 <see cref="CharacterSkillSpecs.KnownKinds"/> —— 未知 Kind 当场报错，
-	/// 而不是让宿主工厂按 kind 分支落空。
-	/// </para>
-	/// </summary>
-	private static string ParseSkillKind(string text, string where)
-	{
-		IReadOnlyList<string> known = CharacterSkillSpecs.KnownKinds;
-		for (int i = 0; i < known.Count; i++)
-		{
-			if (string.Equals(known[i], text, StringComparison.Ordinal))
-			{
-				return text;
-			}
-		}
-		throw new ContentLoadException(string.Concat(
-			where, "：技能种类「", text, "」没有实现。已登记的种类见 CharacterSkillSpecs.KnownKinds（",
-			string.Join(", ", known), "）。新增一种技能要同时在数据层登记 + 宿主 ContentSkillFactory 加分支。"));
-	}
-
 	private static ContentLoadException Unmapped(string enumName, string text, string where) =>
 		new(string.Concat(where, "：", enumName, " 没有取值「", text,
 			"」的实现。每个枚举成员都必须有实现（红线 14），未知取值不许静默落默认值。"));
@@ -959,19 +874,27 @@ public sealed class CharacterContentSet
 		// ── combat 武器 id（武器唯一真源；内置镜像只用到 rifle_202）──
 		_combatWeaponIds = new HashSet<string>(StringComparer.Ordinal) { "rifle_202" };
 
+		// ── 内置 Skills 镜像（与 characters.xlsx/Skills 逐行一致，T208）──
+		RegisterBuiltinSkill(1002, "skill.dash", "affix_skill_dash");
+		RegisterBuiltinSkill(1112, "skill.fire", "affix_skill_weapon_attack");
+		RegisterBuiltinSkill(1202, "skill.swap", "affix_skill_swap_weapon");
+		RegisterBuiltinSkill(1309, "skill.signature");
+		RegisterBuiltinSkill(1402, "skill.interact");
+		RegisterBuiltinSkill(1502, "skill.reload", "affix_skill_reload");
+		RegisterBuiltinSkill(1009, "skill.none");
+		RegisterBuiltinSkill(1119, "skill.none");
+		RegisterBuiltinSkill(1219, "skill.none");
+		RegisterBuiltinSkill(1319, "skill.none");
+		RegisterBuiltinSkill(1419, "skill.none");
+
 		// ── 技能包 first_hero_kit（五槽；左键 = rifle_202 + 普通子弹外观）──
 		var firstHeroRows = new[]
 		{
-			new CharacterSkillSpec(1002, CharacterSkillSpec.KindDash, string.Empty,
-				1.2f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),
-			new CharacterSkillSpec(1112, CharacterSkillSpec.KindFireProjectile, "rifle_202",
-				0.14f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
-			new CharacterSkillSpec(1202, CharacterSkillSpec.KindWeaponSwap, string.Empty,
-				1f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
-			new CharacterSkillSpec(1309, CharacterSkillSpec.KindData, string.Empty,
-				12f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
-			new CharacterSkillSpec(1402, CharacterSkillSpec.KindData, string.Empty,
-				1f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
+			new CharacterSkillSpec(1002, 1.2f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),
+			new CharacterSkillSpec(1112, 0.14f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
+			new CharacterSkillSpec(1202, 1f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
+			new CharacterSkillSpec(1309, 12f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
+			new CharacterSkillSpec(1402, 1f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
 		};
 		var firstHeroSkills = new ISkill[firstHeroRows.Length];
 		for (int i = 0; i < firstHeroRows.Length; i++)
@@ -984,6 +907,24 @@ public sealed class CharacterContentSet
 				(SkillSlot)row.Slot, row.CooldownSeconds);
 		}
 		Loadouts.Register(SkillLoadout.FromSkills("first_hero_kit", firstHeroSkills));
+
+		// ── 技能包 rifle_kit（T208 武器技能包：只挂 Signature = 换弹 1502，冷却 1.5s）──
+		//    与 characters.xlsx/SkillLoads 的 rifle_kit 行逐项一致（Builtin 是 parity 的对照尺）。
+		var rifleKitRows = new[]
+		{
+			new CharacterSkillSpec(1502, 1.5f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
+		};
+		var rifleKitSkills = new ISkill[rifleKitRows.Length];
+		for (int i = 0; i < rifleKitRows.Length; i++)
+		{
+			CharacterSkillSpec row = rifleKitRows[i];
+			RegisterGlobalSkillRow(row);
+			RegisterSkillRow("rifle_kit", row);
+			RecordLoadoutSlot("rifle_kit", row.Slot, row.SkillId);
+			rifleKitSkills[i] = new DataSkill(row.SkillId, string.Concat("skill_", row.SkillId.ToString()),
+				(SkillSlot)row.Slot, row.CooldownSeconds);
+		}
+		Loadouts.Register(SkillLoadout.FromSkills("rifle_kit", rifleKitSkills));
 
 		// ── 表现包：外观 / 镜头（与 characters.xlsx 两张表逐项一致）──
 		Assemblies.RegisterVisualPack(new CharacterVisualPack("lit_test_hero",
@@ -1031,16 +972,11 @@ public sealed class CharacterContentSet
 			string.Empty, string.Empty));
 		var dummyRows = new[]
 		{
-			new CharacterSkillSpec(1009, CharacterSkillSpec.KindData, string.Empty,
-				0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),
-			new CharacterSkillSpec(1119, CharacterSkillSpec.KindData, string.Empty,
-				0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
-			new CharacterSkillSpec(1219, CharacterSkillSpec.KindData, string.Empty,
-				0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
-			new CharacterSkillSpec(1319, CharacterSkillSpec.KindData, string.Empty,
-				0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
-			new CharacterSkillSpec(1419, CharacterSkillSpec.KindData, string.Empty,
-				0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
+			new CharacterSkillSpec(1009, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),
+			new CharacterSkillSpec(1119, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
+			new CharacterSkillSpec(1219, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
+			new CharacterSkillSpec(1319, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
+			new CharacterSkillSpec(1419, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
 		};
 		var dummySkills = new ISkill[dummyRows.Length];
 		for (int i = 0; i < dummyRows.Length; i++)
@@ -1495,29 +1431,13 @@ public sealed class CharacterContentSet
 	/// </summary>
 	private void RegisterGlobalSkillRow(in CharacterSkillSpec row)
 	{
-		if (_skillRows.TryGetValue(row.SkillId, out CharacterSkillSpec existing)
-			&& existing.Kind != CharacterSkillSpec.KindData
-			&& row.Kind == CharacterSkillSpec.KindData)
-		{
-			return;
-		}
 		_skillRows[row.SkillId] = row;
 	}
 
 	/// <summary>把一行技能数据登记到「技能包 + 槽位」上（真开火行与占位行都走这里）。</summary>
 	private void RegisterSkillRow(string loadoutId, in CharacterSkillSpec row)
 	{
-		// 「真行」优先级高于占位行（KindData）：同一个包+槽位先由 RegisterLoadoutRow 写占位，
-		// 再由真正的开火行覆盖；反过来不许发生（会把真行盖回占位）。
-		string key = LoadoutSlotKey(loadoutId, row.Slot);
-		if (_loadoutRows.TryGetValue(key, out CharacterSkillSpec existing)
-			&& existing.Kind != CharacterSkillSpec.KindData
-			&& row.Kind == CharacterSkillSpec.KindData)
-		{
-			// 已有真行：占位行不得把它盖回 data（否则宿主的 ISkillFactory 又实例化出 NullSkill）。
-			return;
-		}
-		_loadoutRows[key] = row;
+		_loadoutRows[LoadoutSlotKey(loadoutId, row.Slot)] = row;
 	}
 
 	/// <summary>包级技能行的复合键（`包 id + '#' + 槽位号`；槽位号 1..5 不可能含 <c>#</c>，故无歧义）。</summary>

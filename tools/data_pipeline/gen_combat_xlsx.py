@@ -54,7 +54,8 @@ OUT = ROOT / "combat.xlsx"
 #              Projectiles 收缩为 Id/Motion/Radius/ArtPack/Note（新增 Radius 碰撞半径、删 Lifetime）；
 #              Effects 删 HitStopMs/ShakeIntensity；ArtPacks 删 TintHex。
 # v11（T212）：Weapons 加 DisplayKey/FireRateMul；Projectiles 加 DisplayKey。
-SCHEMA_VERSION = 11
+# v12（T208）：Weapons 加 SkillLoadout/MagazineSize（武器可挂技能包 + 弹匣容量）。
+SCHEMA_VERSION = 12
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -88,6 +89,8 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("ProjectileRef", "string", "发射的子弹", "指向 combat.xlsx/Projectiles.Id；Delivery=Projectile 时必填"),
         ("ArtPack", "string", "外观包", "指向 ArtPacks.Id；武器模型/缩放的唯一来源，必填"),
         ("Affixes", "string", "词条列表", "逗号分隔 AffixId；只允许 ModifyStat 词条，空 = 无"),
+        ("SkillLoadout", "string", "武器技能包", "指向 characters.xlsx/SkillLoads.LoadoutId；空 = 该武器不带技能"),
+        ("MagazineSize", "int", "弹匣容量", "-1 = 无限；> 0 = 每匣发数"),
         ("Note", "string", "备注", "人读说明"),
     ],
     "Effects": [
@@ -136,10 +139,11 @@ ART_PACKS: list[list] = [
 ]
 
 # 每行：Id, DisplayKey, Trigger, Delivery, DamageType, Rarity, BaseDamage, FireInterval,
-#       FireRateMul, ProjectileSpeed, Range, ProjectileRef, ArtPack, Affixes, Note
+#       FireRateMul, ProjectileSpeed, Range, ProjectileRef, ArtPack, Affixes, SkillLoadout, MagazineSize, Note
 WEAPONS: list[list] = [
     ["rifle_202", "item.rifle_202", "Auto", "Projectile", "Kinetic", "Common", "12", "0.14",
-     "1.0", "28", "24", "proj_bullet_102", "vp_weapon_rifle", None, "突击步枪：常见长枪"],
+     "1.0", "28", "24", "proj_bullet_102", "vp_weapon_rifle", None, "rifle_kit", 30,
+     "突击步枪：常见长枪"],
 ]
 
 # 每行：Id, ArtPack, Lifetime, Note

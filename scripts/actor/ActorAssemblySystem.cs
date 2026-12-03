@@ -4,6 +4,7 @@ using Game.Combat;
 using Game.Combat.Factory;
 using Game.Core;
 using Game.Core.Actors;
+using Game.Core.Content;
 using Game.Core.Ecs;
 using Game.Core.Skills;
 
@@ -221,6 +222,12 @@ public sealed class ActorAssemblySystem : SystemBase
 	private readonly IWeaponStatsSource? _weapons;
 
 	/// <summary>
+	/// 武器契约来源（可选）：用它读 <see cref="WeaponContract.MagazineSize"/> 初始化弹药。
+	/// <para><c>null</c> = 这个构建里读不到弹匣容量，统一按"不限弹"处理（与旧行为一致）。</para>
+	/// </summary>
+	private readonly IWeaponContractSource? _weaponContracts;
+
+	/// <summary>
 	/// 外观/标签来源（可选）。<c>null</c> = 没接外观源：外观字段走兜底（<see cref="ViewAppearance.VisualSlotIndex"/>
 	/// 仍写定义槽位号，保证角色看得见），而不是 <see cref="NoVisualSource"/>。
 	/// </summary>
@@ -273,7 +280,8 @@ public sealed class ActorAssemblySystem : SystemBase
 		ActorSpawnQueue queue,
 		ActorIntentSystem? intentSource = null,
 		IWeaponStatsSource? weapons = null,
-		IActorDecorSource? decor = null)
+		IActorDecorSource? decor = null,
+		IWeaponContractSource? weaponContracts = null)
 	{
 		_definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
 		_loadouts = loadouts ?? throw new ArgumentNullException(nameof(loadouts));
@@ -283,6 +291,7 @@ public sealed class ActorAssemblySystem : SystemBase
 		_intentSource = intentSource;
 		_weapons = weapons;
 		_decor = decor;
+		_weaponContracts = weaponContracts;
 	}
 
 	/// <inheritdoc />
@@ -501,9 +510,20 @@ public sealed class ActorAssemblySystem : SystemBase
 		{
 			// ★ ContractSlot 是 WeaponTriggerSystem 查武器契约的唯一地址；这里必须写真实槽位，
 			//   否则门控永远拿不到契约 → 只认按下边沿，按住不连发（T47）。
+			// T208：弹匣容量来自武器契约（combat.xlsx/Weapons.MagazineSize）；查不到契约时仍按不限弹。
+			int ammoMax = WeaponState.AmmoUnlimited;
+			if (weaponContractSlot >= 0
+				&& _weaponContracts is not null
+				&& _weaponContracts.TryResolve(weaponContractSlot, out WeaponContract? contract)
+				&& contract is not null)
+			{
+				ammoMax = contract.MagazineSize;
+			}
 			init.Weapon = new WeaponState
 			{
 				ContractSlot = weaponContractSlot,
+				AmmoCurrent = ammoMax > 0 ? ammoMax : 0,
+				AmmoMax = ammoMax,
 				CooldownRemaining = 0f,
 			};
 		}

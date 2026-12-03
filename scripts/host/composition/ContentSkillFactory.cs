@@ -1,4 +1,5 @@
 using System;
+using Game.Combat;
 using Game.Core;
 using Game.Core.Content;
 using Game.Core.Skills;
@@ -7,12 +8,15 @@ using Game.Skill;
 namespace Game.Host.Composition;
 
 /// <summary>
-/// 把数据行的 <c>Kind</c> 绑到具体的技能实现类（本工程里唯一的「技能种类」映射表）。
+/// 把 <see cref="SkillContract"/> 绑到「词条 + 视觉」的运行期实现（本工程里唯一的技能装配点）。
 /// <para>
-/// <b>为什么在宿主层</b>：数据层禁止 <c>using Game.Skill</c>（分层守卫），它只描述"这个槽位是什么种类"；
-/// "种类 → 类"的绑定是组合根的职责 —— 它决定了"这一局里 <c>fire_projectile</c> 意味着什么"。
-/// 新增一种技能 = 数据加一行 + 这里加一个 case —— 那次改动换来的是<u>一项新能力</u>，
-/// 不是一条新配置，符合规则7 的判据。
+/// <b>T208 起不再有「种类」</b>：技能的行为由它挂的词条（<see cref="AffixTrigger.OnCast"/>）决定。
+/// 旧实现的 <c>Kind</c> 字符串分发与 <c>NullSkill</c> 兜底一并删除 —— 配了却没实现的行
+/// 必须在装配期炸出来（数据错误），而不是在运行期静默变成一个空操作。
+/// </para>
+/// <para>
+/// <b>为什么在宿主层</b>：数据层禁止 <c>using Game.Skill</c>（分层守卫），它只描述"这个技能挂什么"；
+/// "词条动作 → 具体技能"的绑定是组合根的职责 —— 它决定了"这一局里 WeaponAttack 意味着什么"。
 /// </para>
 /// <para>
 /// <b>为什么单独成文件、且不碰 Godot</b>：它必须能被无引擎进程（<c>tests/</c>）编译，
@@ -26,69 +30,112 @@ public sealed class ContentSkillFactory : ISkillFactory
 	/// 武器契约来源（**构造期由宿主注入**）。
 	/// <para>
 	/// 为什么在构造期注入而不是每次 <see cref="Create"/> 传：内容源在整个会话生命周期里是同一个对象，
-	/// 而 <see cref="ISkillFactory.Create"/> 的签名要服务所有技能种类（冲刺不需要它）。
-	/// 注入在构造期，缺了就在**构造期抛中文异常** —— 不留"运行期才发现"的口子（captain 裁定 b）。
+	/// 而 <see cref="ISkillFactory.Create"/> 的签名要服务所有技能（不是每个技能都需要武器）。
+	/// 注入在构造期，缺了就在**构造期抛中文异常** —— 不留"运行期才发现"的口子。
 	/// </para>
 	/// </summary>
 	private readonly IWeaponContractSource _weaponContracts;
 
+	/// <summary>
+	/// 内容索引：把技能的 <see cref="SkillContract.AffixIds"/> 解析成运行期词条槽位。
+	/// <para>只在技能配置了词条时才必需；没有词条的技能可以在未注入索引的测试里照常构建。</para>
+	/// </summary>
+	private readonly ContentIndex? _index;
+
+	/// <summary>
+	/// 词条动作执行器（延迟取）。<c>Reload</c> 词条需要它把当前武器备弹补满。
+	/// <para>延迟是因为会话里的执行器要到管线装配阶段（拿到 <c>ContentSpawner</c>）才建得出来。</para>
+	/// </summary>
+	private readonly Func<AffixActionExecutor?>? _executor;
+
 	/// <summary>构造。</summary>
 	/// <param name="weaponContracts">
-	/// 武器契约来源（必需）。射击技能靠它读伤害/弹速/射程 —— 没有它就只能打 0 伤害的子弹。
+	/// 武器契约来源（必需）。射击/切武器技能靠它读武器数值 —— 没有它就只能打 0 伤害的子弹。
 	/// </param>
-	public ContentSkillFactory(IWeaponContractSource weaponContracts)
+	/// <param name="index">内容索引（技能挂词条时必需；无词条的技能可不传）。</param>
+	/// <param name="executor">词条动作执行器工厂（Reload 词条必需；其他动作可不传）。</param>
+	public ContentSkillFactory(
+		IWeaponContractSource weaponContracts,
+		ContentIndex? index = null,
+		Func<AffixActionExecutor?>? executor = null)
 	{
 		_weaponContracts = weaponContracts
 			?? throw new ArgumentException(
-				"ContentSkillFactory 必须注入 IWeaponContractSource：射击技能的武器数值来自 combat 内容契约。",
+				"ContentSkillFactory 必须注入 IWeaponContractSource：射击/切武器技能的武器数值来自 combat 内容契约。",
 				nameof(weaponContracts));
+		// T208：词条表就在 combat/progression 内容索引里，而武器契约源已经握着同一个索引。
+		// 调用方不传 index 时直接复用它 —— 少一个必须记得接的可选参数（漏了就会在施放时炸）。
+		_index = index ?? weaponContracts.Index;
+		_executor = executor;
 	}
 
-	/// <summary>技能种类：发射一颗投射物（左键射击 / 部分独有技能）。</summary>
-	public const string KindFireProjectile = "fire_projectile";
-
-	/// <summary>
-	/// 技能种类：冲刺（Shift）。T210 起倍率/时长按用户裁定冻结为常量（<c>DashSkill</c> 内），
-	/// 不再从角色数值包读取。
-	/// </summary>
-	public const string KindDash = "dash";
-
-	/// <summary>
-	/// 技能种类：切换武器（Q）。调试关卡里按 <c>WeaponDelivery.Projectile/Melee</c> 循环切下一把，
-	/// 跳过生怪/即时/射线等非"手持武器"的交付方式。
-	/// </summary>
-	public const string KindWeaponSwap = "weapon_swap";
-
 	/// <inheritdoc />
-	public ISkill Create(
-		int skillId,
-		string kind,
-		float cooldownSeconds,
-		SkillSlot slot,
-		string weaponId = "")
+	public ISkill Create(SkillContract skill, float cooldownSeconds, SkillSlot slot)
 	{
-		if (string.Equals(kind, KindFireProjectile, StringComparison.OrdinalIgnoreCase))
+		if (skill is null)
 		{
-			// weaponId 是武器行 id（见 CharacterSkillSpec 的注释），
-			// 正好当 IWeaponContractSource 的字符串主键用：实体还没编址时按它查契约。
-			return new FireProjectileSkill(
-				skillId, cooldownSeconds, slot,
-				content: _weaponContracts, weaponDefId: weaponId);
+			throw new ArgumentNullException(nameof(skill));
 		}
 
-		if (string.Equals(kind, KindDash, StringComparison.OrdinalIgnoreCase))
+		AffixContract[] affixes = ResolveAffixes(skill);
+
+		// 三个行为技能是词条动作的执行载体：WeaponAttack / Dash / SwapWeapon 各对应一个。
+		// 它们都很轻（只存参数），且同一个技能实例可能被多个槽复用，这里一次建齐最简单。
+		ISkill weaponAttack = new FireProjectileSkill(
+			skill.Id, cooldownSeconds, SkillSlot.PrimaryAttack, content: _weaponContracts);
+		ISkill dash = new DashSkill(skill.Id, cooldownSeconds, SkillSlot.Dash);
+		ISkill swapWeapon = new WeaponSwapSkill(
+			skill.Id, cooldownSeconds, SkillSlot.WeaponSwap, _weaponContracts);
+
+		return new AffixSkill(
+			skill.Id,
+			skill.DefId,
+			slot,
+			cooldownSeconds,
+			affixes,
+			skill.VfxId,
+			_executor,
+			weaponAttack,
+			dash,
+			swapWeapon);
+	}
+
+	/// <summary>把技能行里的词条 id 解析成运行期契约；任何缺失都抛数据错误。</summary>
+	private AffixContract[] ResolveAffixes(SkillContract skill)
+	{
+		if (skill.AffixIds.Count == 0)
 		{
-			return new DashSkill(skillId, cooldownSeconds, slot);
+			return Array.Empty<AffixContract>();
+		}
+		if (_index is null)
+		{
+			throw new ArgumentException(
+				string.Concat(
+					"技能 '", skill.DefId, "' 配置了词条，但 ContentSkillFactory 没有注入 ContentIndex。",
+					"配置了词条就必须注入索引 —— 不允许静默丢弃词条。"),
+				nameof(_index));
 		}
 
-		if (string.Equals(kind, KindWeaponSwap, StringComparison.OrdinalIgnoreCase))
+		var affixes = new AffixContract[skill.AffixIds.Count];
+		for (int i = 0; i < skill.AffixIds.Count; i++)
 		{
-			return new WeaponSwapSkill(skillId, cooldownSeconds, slot, _weaponContracts);
+			string affixId = skill.AffixIds[i];
+			int affixSlot = _index.AffixSlotOf(affixId);
+			if (affixSlot == ContentIndex.NoneSlot)
+			{
+				throw new ContentException(string.Concat(
+					"技能 '", skill.DefId, "' 引用了不存在的词条 '", affixId,
+					"'（progression.xlsx/Affixes 里没有这一行）。"));
+			}
+			AffixContract? affix = _index.GetAffix(affixSlot);
+			if (affix is null)
+			{
+				throw new ContentException(string.Concat(
+					"技能 '", skill.DefId, "' 引用的词条 '", affixId,
+					"' 槽位 ", affixSlot.ToString(), " 取不到契约。"));
+			}
+			affixes[i] = affix.Value;
 		}
-
-		// 其余种类（"data" 占位、以及将来新增但运行时尚未实现的）走空技能：
-		// 槽位照样占住、冷却照样倒计时，绝不因为一行数据配错就让整局起不来。
-		// 调用方（ContentSkillSet）会把这些 id 记进 skipped，让"配了却没实现"在日志与测试里可见。
-		return new NullSkill(skillId, cooldownSeconds, slot);
+		return affixes;
 	}
 }

@@ -137,13 +137,20 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 			float fireRateMul = contract.FireRateMul > 0f ? contract.FireRateMul : 1f;
 			float fireInterval = contract.FireInterval / fireRateMul;
 
-			// T212：弹药 / 蓄力 / 三段时序已从数据与组件删除，只剩「Trigger 语义 + FireInterval 冷却」两层门控。
+			// T208：弹药只剩弹匣一层（MagazineSize），蓄力/三段时序仍不存在。
 			WeaponFireDecision decision = WeaponFireRules.Evaluate(
 				contract.Trigger,
 				pressed,
 				held,
 				fireInterval,
 				weapon.CooldownRemaining);
+
+			// T208：有限弹匣打空后必须换弹（Reload 词条）；不限弹（AmmoMax <= 0）不受影响。
+			if (decision == WeaponFireDecision.Fire && weapon.AmmoMax > 0 && weapon.AmmoCurrent <= 0)
+			{
+				_blocked++;
+				continue;
+			}
 
 			if (decision != WeaponFireDecision.Fire)
 			{
@@ -163,6 +170,10 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 			weapon.Phase = AttackPhase.Active;
 			weapon.MeleeHitDone = false;
 			weapon.FireRequested = true;
+			if (weapon.AmmoMax > 0 && weapon.AmmoCurrent > 0)
+			{
+				weapon.AmmoCurrent--;
+			}
 			_fired++;
 		}
 	}

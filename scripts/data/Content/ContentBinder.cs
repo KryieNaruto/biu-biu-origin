@@ -373,6 +373,15 @@ public sealed class ContentBinder
 
 		int[] slots = AffixSlotsOf(AffixOwnerKind.Weapon, Required(row, "Id"));
 
+		// T208：弹匣容量 -1 = 无限；比 -1 更小是非法数据。
+		int magazineSize = ParseIntCellOr(row, "MagazineSize", -1);
+		if (magazineSize < -1)
+		{
+			throw new ContentException(string.Concat(
+				row.WhereOf("MagazineSize"), "：必须 >= -1（-1 = 无限），实际 ",
+				magazineSize.ToString(CultureInfo.InvariantCulture), "。"));
+		}
+
 		return new WeaponContract(
 			id: slot,
 			defId: id,
@@ -394,7 +403,9 @@ public sealed class ContentBinder
 			affixSlot1: slots[1],
 			affixSlot2: slots[2],
 			affixSlot3: slots[3],
-			affixCount: CountAffixSlots(slots));
+			affixCount: CountAffixSlots(slots),
+			skillLoadoutId: OptionalCell(row, "SkillLoadout"),
+			magazineSize: magazineSize);
 	}
 
 	/// <summary>绑定 Projectiles 表的一行（T197：Id 即契约主键）。</summary>
@@ -514,6 +525,9 @@ public sealed class ContentBinder
 		{
 			case AffixTrigger.OnHit:
 			case AffixTrigger.OnExpire:
+			// T208：技能施放时触发（Reload / WeaponAttack / Dash / SwapWeapon）。
+			// 执行器分支在 T208 运行期阶段接入；数据层先允许这类行通过装配。
+			case AffixTrigger.OnCast:
 				break;
 			default:
 				// 枚举加了成员却没有执行器分支 = 词条永远不触发且不报错，必须在装配期拦下（规则5 §3.4-D）。
