@@ -1,4 +1,4 @@
-"""九个页签 → 数据来源的分组（唯一声明点）。
+"""七个页签 → 数据来源的分组（唯一声明点）。
 
 页签不手写字段清单：每个来源都是一张完整 Sheet，列/行由 model.py 直接解析。
 ``advanced=True`` 的类别只出现在「高级模式」（原始 sheet 视图），其余为常规页签。
@@ -72,25 +72,13 @@ CATEGORIES = [
     {
         "id": "affixes",
         "title": "词条",
-        "sources": [
-            {"file": "progression", "sheet": "Affixes"},
-            {"file": "progression", "sheet": "AffixLinks"},
-        ],
+        "sources": [{"file": "progression", "sheet": "Affixes"}],
     },
     {
-        "id": "relics",
-        "title": "遗物",
-        "sources": [{"file": "progression", "sheet": "Relics"}],
-    },
-    {
-        "id": "levelups",
-        "title": "升级",
-        "sources": [{"file": "progression", "sheet": "LevelUps"}],
-    },
-    {
-        "id": "equipments",
-        "title": "装备",
-        "sources": [{"file": "progression", "sheet": "Equipments"}],
+        "id": "options",
+        "title": "选项",
+        # T196：Relics / LevelUps / Equipments 合并为一张 Options，按 Type 区分。
+        "sources": [{"file": "progression", "sheet": "Options"}],
     },
 ]
 

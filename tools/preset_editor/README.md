@@ -5,7 +5,7 @@
 真源仍是这些 xlsx：编辑器只负责「读表 → 改单元格 → 校验 → 重新生成」，不引入第二份数据。
 `progression.xlsx` 由 T144 生成；**文件缺失时对应页签显示「表未生成（等待 T144）」**，其余页签照常可用。
 
-当前为 **T111 底座**：模型、原子保存、五页签分组、健康检查与占位页。完整编辑界面在 T112。
+当前为 **T111 底座**：模型、原子保存、七页签分组、健康检查与占位页。完整编辑界面在 T112。
 
 ## 依赖
 
@@ -45,13 +45,15 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ## UI
 
-页面按常规页签组织：**人物 / 怪物 / 武器 / 子弹 / 技能 / 词条 / 遗物 / 升级 / 装备**；
-「高级模式」勾选后追加**场景**与各页签的**原始 sheet 视图**（保留全部列）。页签与来源表由
+页面按常规页签组织：**人物 / 怪物 / 武器 / 子弹 / 词条 / 选项**；
+「高级模式」勾选后追加**场景**页签与各页签的**原始 sheet 视图**（保留全部列）。页签与来源表由
 `/api/model` 动态生成，不硬编码字段清单。
 
 覆盖范围：人物页（`characters.xlsx` 的 Actors / StatPacks / SkillLoads 等；T195 起三表合并为 Actors）、场景页
-（地牢生成参数 + 地块/物件外观两份 config JSON，高级模式）、怪物/武器/子弹/技能页（`combat.xlsx`
-对应 Sheet）、词条/遗物/升级/装备页（`progression.xlsx` 的四张表）。**`l10n.xlsx` 暂不在编辑器内编辑**。
+（地牢生成参数 + 地块/物件外观两份 config JSON，高级模式）、怪物/武器/子弹页（`combat.xlsx`
+对应 Sheet）、词条/选项页（`progression.xlsx` 的 `Affixes` / `Options`；T196 起
+`Relics / LevelUps / Equipments` 合并为 `Options`，按 `Type` 区分，`AffixLinks` 已删除）。
+**`l10n.xlsx` 暂不在编辑器内编辑**。
 
 - 左侧列出当前页签的全部来源表（Sheet 名 + 行数），点击切换；右侧为全列网格，
   表头显示中文名（第 3 行）与类型（第 2 行），悬停可看备注（第 4 行）。
@@ -76,11 +78,12 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 python3 tools/preset_editor/server.py --selftest
 ```
 
-检查：三个工作簿共 19 张 Sheet、九类页签全覆盖；做一次合法编辑（`Actors` 第 6 行
-`HitRadius` +0.01）并断言校验器输出 `OK:`；再做一次非法编辑（`BasePackage` 指向不存在的
-数值包）并断言文件被逐字节还原。随后检查 `progression.xlsx`：存在则断言四表（Affixes /
-Relics / LevelUps / Equipments）都有列与数据行并打印 `progression=ok`；不存在则打印
-`progression=skipped` 且退出码仍为 0。随后跑场景自检：加载 `config/dungeon_generation.json`
+检查：三个工作簿共 16 张 Sheet、七类页签全覆盖；在 `progression/Options` 做一次合法编辑
+（升级行的 `Weight` 递增）并断言校验器输出 `OK:`；再做一次非法编辑（`Type` 指向不存在的
+`tag.option_selftest_missing`）并断言文件被逐字节还原。随后检查 `progression.xlsx`：存在则断言
+两表（Affixes / Options）都有列与数据行，且 Options 的 `tag.option_relic/levelup/equipment`
+各一行、`Type` 合法、`Weight`（升级）与 `GrantWeaponId`（装备）按 `Type` 条件必填，打印
+`progression=ok`；不存在则打印 `progression=skipped` 且退出码仍为 0。随后跑场景自检：加载 `config/dungeon_generation.json`
 （字段数 ≥ 30），做一次合法改区间上界并读回确认，再做一次 `min > max` 的非法改并断言
 被拒、文件字节不变。最后跑地块自检：加载 `config/tile_catalog.json`（字段数 > 20），把某个
 Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒且文件字节不变。
@@ -127,6 +130,6 @@ Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | `{ok:true}` |
-| GET | `/api/model` | 五页签及其来源；scene 页签返回地牢生成与地块外观两份可编辑表单 |
+| GET | `/api/model` | 七个页签及其来源；scene 页签返回地牢生成与地块外观两份可编辑表单 |
 | POST | `/api/save` | 原子保存 xlsx（`edits`）与/或地牢生成（`sceneEdits`）、地块外观（`tileEdits`），见上 |
 | GET | 其它 | `static/` 下的静态文件，`/` 返回 `index.html` |

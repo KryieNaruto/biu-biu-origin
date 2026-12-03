@@ -219,6 +219,7 @@ public sealed partial class EquipmentPanel : CanvasLayer
 		foreach (EquipmentContent equipment in content.Equipments.Values.OrderBy(e => e.Id, StringComparer.Ordinal))
 		{
 			string text = equipment.Id
+				+ RaritySuffix(equipment.RarityTag)
 				+ "｜武器 " + equipment.WeaponId
 				+ "｜词条 " + string.Join(", ", equipment.AffixIds);
 			string id = equipment.Id;
@@ -239,7 +240,7 @@ public sealed partial class EquipmentPanel : CanvasLayer
 		IReadOnlyList<string> owned = _session?.RunState?.RelicIds ?? Array.Empty<string>();
 		foreach (RelicContent relic in content.Relics.Values.OrderBy(r => r.Id, StringComparer.Ordinal))
 		{
-			string text = relic.Id + "｜词条 " + string.Join(", ", relic.AffixIds);
+			string text = relic.Id + RaritySuffix(relic.RarityTag) + "｜词条 " + string.Join(", ", relic.AffixIds);
 			string id = relic.Id;
 			bool has = owned.Contains(id);
 			AddActionRow(text, has ? "已拥有" : "获得", has, () => _session!.AddRelic(id));
@@ -254,6 +255,7 @@ public sealed partial class EquipmentPanel : CanvasLayer
 		foreach (LevelUpContent levelUp in content.LevelUps.Values.OrderBy(l => l.Id, StringComparer.Ordinal))
 		{
 			string text = levelUp.Id
+				+ RaritySuffix(levelUp.RarityTag)
 				+ "｜权重 " + levelUp.Weight.ToString("0.##", ci)
 				+ "｜词条 " + string.Join(", ", levelUp.AffixIds);
 			string id = levelUp.Id;
@@ -286,6 +288,20 @@ public sealed partial class EquipmentPanel : CanvasLayer
 				+ "｜" + (on ? "生效" : "未生效");
 			AddInfoRow(text, on ? DebugUiStyle.TextValue : DebugUiStyle.TextStatus);
 		}
+	}
+
+	/// <summary>稀有度展示后缀：<c>tag.rare</c> → <c>｜[rare]</c>；未配置为空串。真正读取内容行的 RarityTag，避免死列。</summary>
+	private static string RaritySuffix(string? rarityTag)
+	{
+		if (string.IsNullOrWhiteSpace(rarityTag))
+		{
+			return string.Empty;
+		}
+		const string prefix = "tag.";
+		string name = rarityTag.StartsWith(prefix, StringComparison.Ordinal)
+			? rarityTag.Substring(prefix.Length)
+			: rarityTag;
+		return "｜[" + name + "]";
 	}
 
 	private void AddSectionTitle(string text)

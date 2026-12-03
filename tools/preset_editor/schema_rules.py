@@ -14,10 +14,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 VALIDATOR = ROOT / "tools" / "data_pipeline" / "validate_content_xlsx.py"
 
-#: 词条表的唯一真源位置；T153 会把它们迁到 progression.xlsx，届时只改这三行。
+#: 词条表的唯一真源位置；T153 会把它们迁到 progression.xlsx，届时只改这两行。
 AFFIX_FILE = "progression"
 AFFIX_DEFS_SHEET = "Affixes"
-AFFIX_LINKS_SHEET = "AffixLinks"
 
 #: (文件, Sheet, 列) -> [(目标文件, 目标 Sheet, 目标列), ...]
 FOREIGN_KEYS = {
@@ -33,7 +32,7 @@ FOREIGN_KEYS = {
     # T150：局外人物两列。Affixes 是多值列表（同时登记在 LIST_REFS），
     # StartingEquipment 是单值外键。
     ("characters", "Actors", "Affixes"): [("progression", "Affixes", "AffixId")],
-    ("characters", "Actors", "StartingEquipment"): [("progression", "Equipments", "Id")],
+    ("characters", "Actors", "StartingEquipment"): [("progression", "Options", "Id")],
     ("characters", "SkillLoads", "WeaponId"): [("combat", "Weapons", "Id")],
     ("characters", "SkillLoads", "ProjectileId"): [("combat", "Projectiles", "Id")],
     # ── combat ────────────────────────────────────────────────────
@@ -50,13 +49,12 @@ FOREIGN_KEYS = {
     ("combat", "Projectiles", "ObjectId"): [("combat", "Objects", "Id")],
     ("combat", "Effects", "ObjectId"): [("combat", "Objects", "Id")],
     # ── progression（T144 生成；缺失时列富集自动回退空候选） ──────────
+    # T196：Relics / LevelUps / Equipments 合并为 Options，按 Type 区分。
     # ★ 武器唯一真源 = combat.xlsx/Weapons（characters.xlsx/Weapons 已删除）。
-    ("progression", "Equipments", "WeaponId"): [("combat", "Weapons", "Id")],
-    ("progression", "Relics", "Affixes"): [("progression", "Affixes", "AffixId")],
-    ("progression", "LevelUps", "Affixes"): [("progression", "Affixes", "AffixId")],
-    ("progression", "Equipments", "Affixes"): [("progression", "Affixes", "AffixId")],
-    # ── T153 统一词条：行为链接 ──────────────────────────────────
-    (AFFIX_FILE, AFFIX_LINKS_SHEET, "AffixId"): [(AFFIX_FILE, AFFIX_DEFS_SHEET, "AffixId")],
+    ("progression", "Options", "GrantWeaponId"): [("combat", "Weapons", "Id")],
+    # Type / Rarity 都是 TagId（tag.option_* / Rarity 轴），候选取 Tags.Id。
+    ("progression", "Options", "Type"): [("combat", "Tags", "Id")],
+    ("progression", "Options", "Rarity"): [("combat", "Tags", "Id")],
     (AFFIX_FILE, AFFIX_DEFS_SHEET, "Target"): [("combat", "Objects", "Id")],
 }
 
@@ -65,9 +63,7 @@ FOREIGN_KEYS = {
 LIST_REFS = {
     ("characters", "Actors", "Affixes"),
     ("combat", "Objects", "Tags"),
-    ("progression", "Relics", "Affixes"),
-    ("progression", "LevelUps", "Affixes"),
-    ("progression", "Equipments", "Affixes"),
+    ("progression", "Options", "Affixes"),
 }
 
 #: ``#RRGGBB`` 取色器列。

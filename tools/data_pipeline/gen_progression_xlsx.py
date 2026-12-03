@@ -1,15 +1,12 @@
 """生成 data/excel/progression.xlsx —— 局外成长 / 局内遗物 / 升级 / 装备的数据真源。
 
 契约见 docs/architecture/CONTENT_LAYERS.md：**词条（Affix）是唯一原子效果**，
-其余四张表只是「词条怎么组装」。运行期只读 data/generated/progression.json，
+`Options` 表只是「词条怎么组装」。运行期只读 data/generated/progression.json，
 xlsx 由本脚本生成、由策划直接改（改完重跑 gen_content_json.py）。
 
 Sheets:
   Affixes     统一词条：ModifyStat 被动属性增量 或 行为动作（触发事件+条件+动作）
-  AffixLinks  行为词条 → 宿主
-  Relics      局内遗物：一行 = 一个遗物，引用若干词条
-  LevelUps    局内升级奖励：一行 = 一个候选，引用若干词条 + 权重
-  Equipments  局外装备：一行 = 一件装备，绑定一把武器 + 若干词条
+  Options     可选奖励：遗物 / 升级选项 / 装备，用 Type 列（OptionType 轴 TagId）区分
   _Meta       schema 版本
 
 为什么用脚本生成 Excel：4 行表头（字段名/类型/中文名/备注）是硬约定，手搓易漏；
@@ -32,7 +29,8 @@ ROOT = Path(__file__).resolve().parents[2] / "data" / "excel"
 OUT = ROOT / "progression.xlsx"
 
 # v3（T193）：Equipments.WeaponId 直接引用 combat.xlsx/Weapons.Id（characters.xlsx/Weapons 删除）。
-SCHEMA_VERSION = 3
+# v4（T196）：Relics + LevelUps + Equipments 合并为 Options（Type 复用 Tags 的 OptionType 轴）；删除 AffixLinks。
+SCHEMA_VERSION = 4
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -42,7 +40,7 @@ TYPE_FILL = PatternFill("solid", fgColor="F2F2F2")
 # 所以「列定义」只有这一份，生成器与校验器不会漂移。
 COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     "Affixes": [
-        ("AffixId", "string", "词条id", "小写下划线，全局唯一；被 Relics/LevelUps/Equipments.Affixes 与 AffixLinks.AffixId 引用"),
+        ("AffixId", "string", "词条id", "小写下划线，全局唯一；被 Options.Affixes 与 Actors.Affixes 引用"),
         ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
         ("ActionKind", "enum:AffixAction", "动作类型", "ModifyStat=被动属性增量（走数值折叠）；SpawnActor/SpawnProjectile/Heal/Knockback=事件行为（走触发系统）。同一行只能属于一类"),
         ("Trigger", "enum:AffixTrigger", "触发事件", "ModifyStat 必须是 Passive；行为动作必须是 OnHit/OnExpire"),
@@ -56,32 +54,16 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("Priority", "int", "优先级", "同一事件按此排序；默认 0"),
         ("Note", "string", "备注", "人读说明"),
     ],
-    # 行为词条挂在哪个宿主上（被动 ModifyStat 词条不挂宿主，由 Relics/LevelUps/Equipments 引用）
-    "AffixLinks": [
-        ("OwnerKind", "enum:AffixOwnerKind", "宿主类型", "Projectile / Weapon"),
-        ("OwnerId", "string", "宿主id", "Projectile→combat.xlsx/Projectiles.Id；Weapon→combat.xlsx/Weapons.Id"),
-        ("Slot", "int", "槽位", "0..3，同一 owner 内唯一；每个 owner 最多 4 条"),
-        ("AffixId", "string", "词条id", "指向 Affixes.AffixId；必须是行为类词条（不能挂 ModifyStat）"),
-        ("Note", "string", "备注", "人读说明"),
-    ],
-    "Relics": [
-        ("Id", "string", "遗物id", "小写下划线，全局唯一"),
+    # T196：可选奖励唯一表。Type 复用 Tags 的 OptionType 轴（tag.option_*），
+    # 原来的 Relics / LevelUps / Equipments 三张表的差异只在这三列上按 Type 表达。
+    "Options": [
+        ("Id", "string", "奖励id", "小写下划线，全局唯一；装备行同时是 Actors.StartingEquipment 的引用目标"),
         ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
-        ("Affixes", "string", "词条列表", "逗号分隔的 AffixId；每个都必须存在于 Affixes"),
-        ("Note", "string", "备注", "人读说明"),
-    ],
-    "LevelUps": [
-        ("Id", "string", "升级奖励id", "小写下划线，全局唯一"),
-        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
-        ("Affixes", "string", "词条列表", "逗号分隔的 AffixId；每个都必须存在于 Affixes"),
-        ("Weight", "float", "权重", ">0 的抽取权重；0 会让该候选永远抽不到"),
-        ("Note", "string", "备注", "人读说明"),
-    ],
-    "Equipments": [
-        ("Id", "string", "装备id", "小写下划线，全局唯一"),
-        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
-        ("WeaponId", "string", "武器id", "指向 combat.xlsx/Weapons.Id；必须是真实存在的武器行"),
-        ("Affixes", "string", "词条列表", "逗号分隔的 AffixId；每个都必须存在于 Affixes"),
+        ("Type", "string", "奖励类型", "必填，必须是 Tags 表中 Family=OptionType 的 TagId（tag.option_relic/levelup/equipment）"),
+        ("Rarity", "string", "稀有度", "可空；非空必须是 Tags 表中 Family=Rarity 的 TagId（tag.common/uncommon/rare/legendary）"),
+        ("Affixes", "string", "词条列表", "逗号分隔的 AffixId；至少 1 条，每个都必须存在于 Affixes 且为 ModifyStat"),
+        ("Weight", "float", "抽取权重", "仅 Type=tag.option_levelup 必填，>=0；其余行留空"),
+        ("GrantWeaponId", "string", "授予武器id", "仅 Type=tag.option_equipment 必填，指向 combat.xlsx/Weapons.Id；其余行留空"),
         ("Note", "string", "备注", "人读说明"),
     ],
 }
@@ -129,36 +111,14 @@ def main(out: "Path | None" = None) -> int:
 
     sheet(
         wb,
-        "AffixLinks",
-        COLUMNS["AffixLinks"],
-        [],
-    )
-
-    sheet(
-        wb,
-        "Relics",
-        COLUMNS["Relics"],
+        "Options",
+        COLUMNS["Options"],
         [
-            ["relic_belief", "relic.belief", "affix_belief", "遗物·信念"],
-        ],
-    )
-
-    sheet(
-        wb,
-        "LevelUps",
-        COLUMNS["LevelUps"],
-        [
-            ["levelup_belief_ii", "levelup.belief_ii", "affix_belief_ii", 1.0, "升级·信念 II"],
-        ],
-    )
-
-    sheet(
-        wb,
-        "Equipments",
-        COLUMNS["Equipments"],
-        [
-            # ★ T193：武器唯一真源 = combat.xlsx/Weapons —— 直接引用 rifle_202。
-            ["equip_ak47", "equip.ak47", "rifle_202", "affix_belief",
+            # Id, DisplayKey, Type, Rarity, Affixes, Weight, GrantWeaponId, Note
+            ["relic_belief", "relic.belief", "tag.option_relic", "", "affix_belief", "", "", "遗物·信念"],
+            ["levelup_belief_ii", "levelup.belief_ii", "tag.option_levelup", "", "affix_belief_ii", 1.0, "", "升级·信念 II"],
+            # ★ T193：武器唯一真源 = combat.xlsx/Weapons —— 装备行直接授予 rifle_202。
+            ["equip_ak47", "equip.ak47", "tag.option_equipment", "", "affix_belief", "", "rifle_202",
              "AK47：发射普通子弹（combat 武器 rifle_202），词条·信念"],
         ],
     )

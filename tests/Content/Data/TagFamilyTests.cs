@@ -197,12 +197,13 @@ public sealed class TagFamilyTests
 		Assert.AreEqual(Array.Empty<int>(), (int[])rules.TagsOfFamily(TagFamily.None),
 			"真实表里不该有未声明轴的 tag。");
 
-		// 十个业务轴每一个都得有内容，否则「按轴做强化/图鉴」会有一块范围是空的。
+		// 业务轴每一个都得有内容，否则「按轴做强化/图鉴」会有一块范围是空的。
 		TagFamily[] expectedAxes =
 		{
 			TagFamily.Kind, TagFamily.WeaponKind, TagFamily.ProjectileKind, TagFamily.Element,
 			TagFamily.Ability, TagFamily.Trigger, TagFamily.Rarity, TagFamily.Race,
 			TagFamily.Role, TagFamily.Effect,
+			TagFamily.OptionType, // T196：可选奖励类型轴
 		};
 		foreach (TagFamily axis in expectedAxes)
 		{
@@ -355,6 +356,7 @@ public sealed class TagFamilyTests
 			TagFamily.Kind, TagFamily.WeaponKind, TagFamily.ProjectileKind, TagFamily.Element,
 			TagFamily.Ability, TagFamily.Trigger, TagFamily.Rarity, TagFamily.Race,
 			TagFamily.Role, TagFamily.Effect,
+			TagFamily.OptionType, // T196：可选奖励类型轴
 		};
 		foreach (TagFamily axis in logicAxes)
 		{

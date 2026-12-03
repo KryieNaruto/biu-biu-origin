@@ -16,6 +16,8 @@
 
 四个系统是同一层并列的四张表：**局外人物 / 遗物 / 局内升级 / 装备**。它们之间没有继承关系，只有「引用同一批 ModifyStat 词条」这一种关系。行为词条不经过这四个系统，而是由 `AffixLinks` 挂到子弹/武器宿主上。
 
+> **T196 更新（2026-12-03）**：`Relics` / `LevelUps` / `Equipments` 已合并为 `progression.xlsx / Options`（列：`Id, DisplayKey, Type, Rarity, Affixes, Weight, GrantWeaponId, Note`；`Type` 取 `tag.option_relic / tag.option_levelup / tag.option_equipment`，`Rarity` 取 Rarity 轴标签）。`AffixLinks` 表已删除（当前数据本就为空；运行期 `ContentBinder` 仍保留手工表入口供测试）。下文 §3.2–§3.4 保留为历史设计说明，字段以 `Options` 为准。
+
 ```
 层 1  局外人物   遗物      局内升级    装备        AffixLinks（子弹/武器宿主）
         │         │           │         │                │
@@ -91,7 +93,7 @@
 
 ---
 
-## 2.1 行为词条的宿主：`progression.xlsx / AffixLinks`
+## 2.1 行为词条的宿主：`progression.xlsx / AffixLinks`（T196 已删除）
 
 | 列 | 类型 | 说明 |
 |---|---|---|
@@ -114,7 +116,7 @@
 | 新列 | 类型 | 说明 |
 |---|---|---|
 | `Affixes` | 逗号分隔 `AffixId` | 该人物常驻的被动词条（「携带技能·信念」就是这里的一组） |
-| `StartingEquipment` | `Equipments.Id` | 出生时装备的武器；空 = 空手，不能攻击 |
+| `StartingEquipment` | `Options.Id`（T196 前为 `Equipments.Id`） | 出生时装备的武器；空 = 空手，不能攻击 |
 
 现有列继续生效：`BasePackage`（绝对基础数值）、`GrowthPackage`（成长）、`SkillLoadout`（主动技能五槽）、`VisualPack`、`CameraPack`、`InputPack`。
 
@@ -122,7 +124,7 @@
 - **调整携带技能** = `Affixes` 管被动，`SkillLoadout` 管主动；两者都只是「引用词条/技能行」，人物行不写效果。
 - `VariantAssembly.Weapon` 在 T145 被 `StartingEquipment` 取代后删除。
 
-### 3.2 遗物（`progression.xlsx / Relics`）
+### 3.2 遗物（`progression.xlsx / Relics`，T196 起为 `Options.Type=tag.option_relic`）
 
 | 列 | 类型 | 说明 |
 |---|---|---|
@@ -131,7 +133,7 @@
 | `Affixes` | 逗号分隔 `AffixId` | 持有即生效 |
 | `Note` | string | 人读说明 |
 
-### 3.3 局内升级（`progression.xlsx / LevelUps`）
+### 3.3 局内升级（`progression.xlsx / LevelUps`，T196 起为 `Options.Type=tag.option_levelup`）
 
 | 列 | 类型 | 说明 |
 |---|---|---|
@@ -141,7 +143,7 @@
 | `Weight` | float | 随机抽取权重，必须 > 0 |
 | `Note` | string | 人读说明 |
 
-### 3.4 装备（`progression.xlsx / Equipments`）
+### 3.4 装备（`progression.xlsx / Equipments`，T196 起为 `Options.Type=tag.option_equipment`，列名 `GrantWeaponId`）
 
 | 列 | 类型 | 说明 |
 |---|---|---|
@@ -197,7 +199,7 @@ Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ Dam
 |---|---|---|
 | `data/excel/characters.xlsx` | Characters / StatPacks / SkillLoads / Assemblies / VariantAssembly / CameraPacks / InputPacks / Weapons | 人物与怪物（Actor）、主动技能、人物侧数值与表现 |
 | `data/excel/combat.xlsx` | Weapons / Projectiles / Effects / StatPacks / ArtPacks（T148 后不再有 Objects / Tags / Recipe） | 武器、子弹、特效，外观包唯一来源 |
-| **`data/excel/progression.xlsx`** | **Affixes / AffixLinks / Relics / LevelUps / Equipments** | 统一词条（被动 + 行为）、行为宿主链接、肉鸽成长四系统 |
+| **`data/excel/progression.xlsx`** | **Affixes / Options** | 统一词条（被动 + 行为）与可选奖励（遗物/升级/装备三类，按 `Type` 区分） |
 | `data/excel/l10n.xlsx` | 本地化 | 名字真源 |
 
 生成物：`data/generated/{characters,combat,progression}.json`，由 `tools/data_pipeline/gen_content_json.py` 统一生成，**禁止手改**。
@@ -214,10 +216,8 @@ Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ Dam
 | 怪物 | `characters.xlsx / Characters`（Kind=Monster…） |
 | 武器 | `combat.xlsx / Weapons` |
 | 子弹 | `combat.xlsx / Projectiles` |
-| **词条** | `progression.xlsx / Affixes` + `progression.xlsx / AffixLinks` |
-| **遗物** | `progression.xlsx / Relics` |
-| **升级** | `progression.xlsx / LevelUps` |
-| **装备** | `progression.xlsx / Equipments` |
+| **词条** | `progression.xlsx / Affixes` |
+| **可选奖励** | `progression.xlsx / Options`（按 Type 分遗物/升级/装备） |
 | 高级模式 | 原始 sheet 视图（保留全部列） |
 
 词条页必须能回答两个问题：这个效果加在哪个属性上（`StatId` 中文 + 悬浮当前值），加多少（`Value` 直接是百分比/数值）。

@@ -10,7 +10,7 @@ namespace Game.Data.Content;
 
 /// <summary>
 /// <b>progression 内容源的运行期唯一入口</b>：从 <c>data/generated/progression.json</c> 读出
-/// 词条（Affixes）/ 遗物（Relics）/ 升级（LevelUps）/ 装备（Equipments）四张只读表。
+/// 词条（Affixes）+ 可选奖励（Options：遗物 / 升级 / 装备）两张只读表。
 /// <para>
 /// <b>Affixes 是本项目唯一的词条表</b>：<c>ActionKind=ModifyStat</c> 的被动属性增量进入本类的
 /// <see cref="Affixes"/> 字典；其余 <c>ActionKind</c>（行为词条）在此被跳过，由 <c>ContentBinder</c> →
@@ -24,7 +24,7 @@ namespace Game.Data.Content;
 /// </para>
 /// <para>
 /// <b>为什么不复用 <see cref="GeneratedContentSet"/></b>：它的 <c>KnownDocuments</c> 只登记
-/// characters / combat；progression 是本任务新增的第三份生成物，且本类只需要四张表的强类型投影，
+/// characters / combat；progression 是本任务新增的第三份生成物，且本类只需要两张表的强类型投影，
 /// 不需要 <c>ContentSet</c> 那套绑定。JSON 形状（四行表头反射出的 <c>sheets[表名].rows</c>）
 /// 与其它生成物完全一致。
 /// </para>
@@ -39,8 +39,17 @@ public sealed class ProgressionContentTable
 	/// <summary>生成物文件名主干（<c>progression.json</c>）。</summary>
 	private const string DocumentName = "progression";
 
-	/// <summary>progression.xlsx 的 <c>_Meta.SchemaVersion</c>（表结构版本；T193 起为 3）。</summary>
-	private const int ExpectedSchemaVersion = 3;
+	/// <summary>progression.xlsx 的 <c>_Meta.SchemaVersion</c>（表结构版本；T196 起为 4）。</summary>
+	private const int ExpectedSchemaVersion = 4;
+
+	/// <summary>Options.Type 取值域：遗物（TagId = <c>tag.option_relic</c>）。</summary>
+	private const string OptionTypeRelic = "tag.option_relic";
+
+	/// <summary>Options.Type 取值域：升级选项（TagId = <c>tag.option_levelup</c>）。</summary>
+	private const string OptionTypeLevelUp = "tag.option_levelup";
+
+	/// <summary>Options.Type 取值域：装备（TagId = <c>tag.option_equipment</c>）。</summary>
+	private const string OptionTypeEquipment = "tag.option_equipment";
 
 	private readonly Dictionary<string, AffixContent> _affixes;
 	private readonly Dictionary<string, RelicContent> _relics;
@@ -163,12 +172,11 @@ public sealed class ProgressionContentTable
 
 			Dictionary<string, AffixContent> affixes = ParseAffixes(
 				RequireRows(sheets, "Affixes", path), path, out HashSet<string> behaviorAffixIds);
-			Dictionary<string, RelicContent> relics = ParseRelics(
-				RequireRows(sheets, "Relics", path), path, affixes, behaviorAffixIds);
-			Dictionary<string, LevelUpContent> levelUps = ParseLevelUps(
-				RequireRows(sheets, "LevelUps", path), path, affixes, behaviorAffixIds);
-			Dictionary<string, EquipmentContent> equipments = ParseEquipments(
-				RequireRows(sheets, "Equipments", path), path, affixes, behaviorAffixIds);
+			ParseOptions(
+				RequireRows(sheets, "Options", path), path, affixes, behaviorAffixIds,
+				out Dictionary<string, RelicContent> relics,
+				out Dictionary<string, LevelUpContent> levelUps,
+				out Dictionary<string, EquipmentContent> equipments);
 			return new ProgressionContentTable(affixes, relics, levelUps, equipments);
 		}
 	}
@@ -245,73 +253,71 @@ public sealed class ProgressionContentTable
 		return result;
 	}
 
-	private static Dictionary<string, RelicContent> ParseRelics(
+	/// <summary>
+	/// 解析 <c>Options</c> 表：一张表按 <c>Type</c>（TagId）分派到三份强类型字典。
+	/// <para>Type 取值域 = Tags 的 <c>tag.option_*</c>（<see cref="Game.Core.Content.TagFamily.OptionType"/>）：
+	/// <c>tag.option_relic</c> / <c>tag.option_levelup</c> / <c>tag.option_equipment</c>。
+	/// 未知 Type 一律抛中文异常（带行号与值），绝不静默丢弃。</para>
+	/// </summary>
+	private static void ParseOptions(
 		JsonElement rows, string path,
 		IReadOnlyDictionary<string, AffixContent> affixes,
-		IReadOnlySet<string> behaviorAffixIds)
+		IReadOnlySet<string> behaviorAffixIds,
+		out Dictionary<string, RelicContent> relics,
+		out Dictionary<string, LevelUpContent> levelUps,
+		out Dictionary<string, EquipmentContent> equipments)
 	{
-		var result = new Dictionary<string, RelicContent>(StringComparer.Ordinal);
-		int index = 0;
-		foreach (JsonElement row in rows.EnumerateArray())
-		{
-			index++;
-			string context = RowContext(path, "Relics", index);
-			string id = RequireId(row, context);
-			string[] affixIds = RequireAffixIds(row, context, affixes, behaviorAffixIds);
-			if (!result.TryAdd(id, new RelicContent(id, affixIds)))
-			{
-				throw new ContentLoadException(string.Concat(context, " 的「Id」重复：", id, "。"));
-			}
-		}
-		return result;
-	}
+		relics = new Dictionary<string, RelicContent>(StringComparer.Ordinal);
+		levelUps = new Dictionary<string, LevelUpContent>(StringComparer.Ordinal);
+		equipments = new Dictionary<string, EquipmentContent>(StringComparer.Ordinal);
 
-	private static Dictionary<string, LevelUpContent> ParseLevelUps(
-		JsonElement rows, string path,
-		IReadOnlyDictionary<string, AffixContent> affixes,
-		IReadOnlySet<string> behaviorAffixIds)
-	{
-		var result = new Dictionary<string, LevelUpContent>(StringComparer.Ordinal);
+		var seen = new HashSet<string>(StringComparer.Ordinal);
 		int index = 0;
 		foreach (JsonElement row in rows.EnumerateArray())
 		{
 			index++;
-			string context = RowContext(path, "LevelUps", index);
+			string context = RowContext(path, "Options", index);
 			string id = RequireId(row, context);
-			string[] affixIds = RequireAffixIds(row, context, affixes, behaviorAffixIds);
-			float weight = RequireFloat(row, "Weight", context);
-			if (!result.TryAdd(id, new LevelUpContent(id, affixIds, weight)))
+			if (!seen.Add(id))
 			{
 				throw new ContentLoadException(string.Concat(context, " 的「Id」重复：", id, "。"));
 			}
-		}
-		return result;
-	}
 
-	private static Dictionary<string, EquipmentContent> ParseEquipments(
-		JsonElement rows, string path,
-		IReadOnlyDictionary<string, AffixContent> affixes,
-		IReadOnlySet<string> behaviorAffixIds)
-	{
-		var result = new Dictionary<string, EquipmentContent>(StringComparer.Ordinal);
-		int index = 0;
-		foreach (JsonElement row in rows.EnumerateArray())
-		{
-			index++;
-			string context = RowContext(path, "Equipments", index);
-			string id = RequireId(row, context);
-			string weaponId = RequireText(row, "WeaponId", context);
-			if (weaponId.Length == 0)
-			{
-				throw new ContentLoadException(string.Concat(context, " 的「WeaponId」为空：装备必须绑定一把真实武器。"));
-			}
+			string type = RequireText(row, "Type", context).Trim();
+			string? rarity = OptionalText(row, "Rarity");
 			string[] affixIds = RequireAffixIds(row, context, affixes, behaviorAffixIds);
-			if (!result.TryAdd(id, new EquipmentContent(id, weaponId, affixIds)))
+
+			switch (type)
 			{
-				throw new ContentLoadException(string.Concat(context, " 的「Id」重复：", id, "。"));
+				case OptionTypeRelic:
+					relics.Add(id, new RelicContent(id, affixIds, rarity));
+					break;
+
+				case OptionTypeLevelUp:
+				{
+					float weight = RequireFloat(row, "Weight", context);
+					levelUps.Add(id, new LevelUpContent(id, affixIds, weight, rarity));
+					break;
+				}
+
+				case OptionTypeEquipment:
+				{
+					string grantWeaponId = RequireText(row, "GrantWeaponId", context).Trim();
+					if (grantWeaponId.Length == 0)
+					{
+						throw new ContentLoadException(string.Concat(
+							context, " 的「GrantWeaponId」为空：type=", OptionTypeEquipment, " 必须绑定一把真实武器。"));
+					}
+					equipments.Add(id, new EquipmentContent(id, grantWeaponId, affixIds, rarity));
+					break;
+				}
+
+				default:
+					throw new ContentLoadException(string.Concat(
+						context, " 的「Type」取值「", type, "」不是已知的可选奖励类型（合法值：",
+						OptionTypeRelic, " / ", OptionTypeLevelUp, " / ", OptionTypeEquipment, "）。"));
 			}
 		}
-		return result;
 	}
 
 	private static string RequireId(JsonElement row, string context)
@@ -392,6 +398,21 @@ public sealed class ProgressionContentTable
 			return Array.Empty<string>();
 		}
 		return raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+	}
+
+	/// <summary>读取可空的单值文本列（如 <c>Rarity</c>）：缺失 / null / 空白 → <c>null</c>。</summary>
+	private static string? OptionalText(JsonElement row, string column)
+	{
+		if (row.ValueKind != JsonValueKind.Object
+			|| !row.TryGetProperty(column, out JsonElement element)
+			|| element.ValueKind == JsonValueKind.Null)
+		{
+			return null;
+		}
+		string raw = element.ValueKind == JsonValueKind.String
+			? element.GetString() ?? string.Empty
+			: element.GetRawText();
+		return string.IsNullOrWhiteSpace(raw) ? null : raw.Trim();
 	}
 
 	private static JsonElement RequireRows(JsonElement sheets, string sheetName, string path)
@@ -509,30 +530,35 @@ public sealed class AffixContent
 /// <summary>一个遗物：若干词条的组装。</summary>
 public sealed class RelicContent
 {
-	internal RelicContent(string id, string[] affixIds)
+	internal RelicContent(string id, string[] affixIds, string? rarityTag)
 	{
 		Id = id;
 		AffixIds = affixIds;
+		RarityTag = rarityTag;
 	}
 
-	/// <summary>遗物 id（= progression.xlsx/Relics.Id）。</summary>
+	/// <summary>遗物 id（= progression.xlsx/Options.Id，Type = <c>tag.option_relic</c>）。</summary>
 	public string Id { get; }
 
 	/// <summary>引用的词条 id 列表（已在构造期逐个闭合到 Affixes）。</summary>
 	public IReadOnlyList<string> AffixIds { get; }
+
+	/// <summary>稀有度 TagId（Rarity 轴；可空 = 未配置）。</summary>
+	public string? RarityTag { get; }
 }
 
 /// <summary>一个升级奖励候选：若干词条 + 抽取权重。</summary>
 public sealed class LevelUpContent
 {
-	internal LevelUpContent(string id, string[] affixIds, float weight)
+	internal LevelUpContent(string id, string[] affixIds, float weight, string? rarityTag)
 	{
 		Id = id;
 		AffixIds = affixIds;
 		Weight = weight;
+		RarityTag = rarityTag;
 	}
 
-	/// <summary>升级奖励 id（= progression.xlsx/LevelUps.Id）。</summary>
+	/// <summary>升级奖励 id（= progression.xlsx/Options.Id，Type = <c>tag.option_levelup</c>）。</summary>
 	public string Id { get; }
 
 	/// <summary>引用的词条 id 列表（已在构造期逐个闭合到 Affixes）。</summary>
@@ -540,24 +566,31 @@ public sealed class LevelUpContent
 
 	/// <summary>抽取权重。</summary>
 	public float Weight { get; }
+
+	/// <summary>稀有度 TagId（Rarity 轴；可空 = 未配置）。</summary>
+	public string? RarityTag { get; }
 }
 
 /// <summary>一件装备：绑定一把武器 + 若干词条。</summary>
 public sealed class EquipmentContent
 {
-	internal EquipmentContent(string id, string weaponId, string[] affixIds)
+	internal EquipmentContent(string id, string weaponId, string[] affixIds, string? rarityTag)
 	{
 		Id = id;
 		WeaponId = weaponId;
 		AffixIds = affixIds;
+		RarityTag = rarityTag;
 	}
 
-	/// <summary>装备 id（= progression.xlsx/Equipments.Id）。</summary>
+	/// <summary>装备 id（= progression.xlsx/Options.Id，Type = <c>tag.option_equipment</c>）。</summary>
 	public string Id { get; }
 
-	/// <summary>绑定的武器行 id（= combat.xlsx/Weapons.Id；建表期由校验器闭合）。</summary>
+	/// <summary>绑定的武器行 id（= Options.GrantWeaponId → combat.xlsx/Weapons.Id；建表期由校验器闭合）。</summary>
 	public string WeaponId { get; }
 
 	/// <summary>引用的词条 id 列表（已在构造期逐个闭合到 Affixes）。</summary>
 	public IReadOnlyList<string> AffixIds { get; }
+
+	/// <summary>稀有度 TagId（Rarity 轴；可空 = 未配置）。</summary>
+	public string? RarityTag { get; }
 }

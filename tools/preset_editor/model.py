@@ -112,6 +112,11 @@ def _is_blank(value) -> bool:
     return value is None or (isinstance(value, str) and value.strip() == "")
 
 
+def _column(sheet, name):
+    """按列名取列定义；缺列返回 None。"""
+    return next((c for c in sheet.columns if c["name"] == name), None)
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -474,8 +479,8 @@ class WorkbookModel:
             print("[selftest] 无法导入 categories：%s" % exc)
             return False
 
-        if len(CATEGORIES) != 9:
-            print("[selftest] 页签数不是 9，实际 %d" % len(CATEGORIES))
+        if len(CATEGORIES) != 7:
+            print("[selftest] 页签数不是 7，实际 %d" % len(CATEGORIES))
             return False
 
         covered = coverage()
@@ -503,25 +508,38 @@ class WorkbookModel:
     def _selftest_valid_edit(self):
         snapshot = self._snapshot(self._all_paths())
         try:
-            sheet = self.sheet("characters", "Actors")
-            col, current, error = self._find_cell(sheet, FIRST_DATA_ROW, "HitRadius")
-            if error:
-                print("[selftest] 合法编辑准备失败：%s" % error)
+            if "progression" in self.missing:
+                print("[selftest] progression 缺失，跳过合法编辑")
+                return True
+            sheet = self.sheet("progression", "Options")
+            type_col, weight_col = _column(sheet, "Type"), _column(sheet, "Weight")
+            if type_col is None or weight_col is None:
+                print("[selftest] 合法编辑准备失败：Options 缺少 Type / Weight 列")
                 return False
-            if current is None:
-                print("[selftest] HitRadius 为空，无法做合法编辑自检")
+            target_row = next((
+                row for row in sheet.rows
+                if _text(row["values"][type_col["index"] - 1]) == "tag.option_levelup"
+                and not _is_blank(row["values"][weight_col["index"] - 1])
+            ), None)
+            if target_row is None:
+                print("[selftest] 找不到带 Weight 的升级选项行，无法做合法编辑自检")
                 return False
+            current = target_row["values"][weight_col["index"] - 1]
 
-            new_value = round(float(current) + 0.01, 4)
-            path = ROOT / EDITABLE_FILES["characters"]
+            base = (weight_col["type"] or "").split(":", 1)[0].strip().lower()
+            if base in ("int", "int32", "int64"):
+                new_value = int(current) + 1
+            else:
+                new_value = round(float(current) + 0.01, 4)
+            path = ROOT / EDITABLE_FILES["progression"]
             before = _sha256(path.read_bytes())
 
             result = self.save_atomic(
                 [{
-                    "file": "characters",
-                    "sheet": "Actors",
-                    "row": FIRST_DATA_ROW,
-                    "column": "HitRadius",
+                    "file": "progression",
+                    "sheet": "Options",
+                    "row": target_row["row"],
+                    "column": "Weight",
                     "value": new_value,
                 }],
                 generate=True,
@@ -538,9 +556,9 @@ class WorkbookModel:
                 return False
 
             check = WorkbookModel().load()
-            check_sheet = check.sheet("characters", "Actors")
-            _, written, error = self._find_cell(check_sheet, FIRST_DATA_ROW, "HitRadius")
-            if error or written is None or abs(float(written) - new_value) > 1e-9:
+            check_sheet = check.sheet("progression", "Options")
+            _, written, error = self._find_cell(check_sheet, target_row["row"], "Weight")
+            if error or written is None or abs(float(written) - float(new_value)) > 1e-9:
                 print("[selftest] 写回值不符：期望 %r，实际 %r" % (new_value, written))
                 return False
             return True
@@ -553,22 +571,26 @@ class WorkbookModel:
     def _selftest_invalid_edit(self):
         snapshot = self._snapshot(self._all_paths())
         try:
-            sheet = self.sheet("characters", "Actors")
-            _, _, error = self._find_cell(sheet, FIRST_DATA_ROW, "BasePackage")
-            if error:
-                print("[selftest] 非法编辑准备失败：%s" % error)
+            if "progression" in self.missing:
+                print("[selftest] progression 缺失，跳过非法编辑")
+                return True
+            sheet = self.sheet("progression", "Options")
+            type_col = _column(sheet, "Type")
+            if type_col is None or not sheet.rows:
+                print("[selftest] 非法编辑准备失败：Options 缺少 Type 列或数据行")
                 return False
+            target_row = sheet.rows[0]
 
-            path = ROOT / EDITABLE_FILES["characters"]
+            path = ROOT / EDITABLE_FILES["progression"]
             before = _sha256(path.read_bytes())
 
             result = self.save_atomic(
                 [{
-                    "file": "characters",
-                    "sheet": "Actors",
-                    "row": FIRST_DATA_ROW,
-                    "column": "BasePackage",
-                    "value": "pkg_selftest_missing",
+                    "file": "progression",
+                    "sheet": "Options",
+                    "row": target_row["row"],
+                    "column": "Type",
+                    "value": "tag.option_selftest_missing",
                 }],
                 generate=False,
             )
@@ -586,12 +608,19 @@ class WorkbookModel:
             self._restore(snapshot)
 
 
-#: progression.xlsx 的五张业务表（T144 生成）。
-PROGRESSION_SHEETS = ("Affixes", "AffixLinks", "Relics", "LevelUps", "Equipments")
+#: progression.xlsx 的两张业务表（T196：Options 合并遗物/升级/装备）。
+PROGRESSION_SHEETS = ("Affixes", "Options")
+
+#: Options.Type 的合法取值（TagId）与「哪一类才必填」的列。
+OPTION_TYPES = {
+    "tag.option_relic": None,
+    "tag.option_levelup": "Weight",
+    "tag.option_equipment": "GrantWeaponId",
+}
 
 
 def progression_selftest():
-    """progression.xlsx 自检：缺失时打印 ``progression=skipped`` 并返回 0；存在时校验四表。"""
+    """progression.xlsx 自检：缺失时打印 ``progression=skipped`` 并返回 0；存在时校验两表。"""
     path = ROOT / EDITABLE_FILES["progression"]
     if not path.exists():
         print("progression=skipped")
@@ -618,7 +647,7 @@ def progression_selftest():
         if any(not _text(column["name"]).strip() for column in sheet.columns):
             print("[selftest] progression/%s 存在空列名" % name)
             return 1
-        if not sheet.rows and name != "AffixLinks":
+        if not sheet.rows:
             print("[selftest] progression/%s 没有数据行" % name)
             return 1
         for row in sheet.rows:
@@ -631,7 +660,50 @@ def progression_selftest():
                       % (name, row["row"]))
                 return 1
 
+    code = _options_selftest(workbook)
+    if code != 0:
+        return code
+
     print("progression=ok")
+    return 0
+
+
+def _options_selftest(workbook):
+    """Options：三类各至少一行；Type 合法；Weight / GrantWeaponId 按 Type 条件必填。"""
+    try:
+        sheet = workbook.sheet("progression", "Options")
+    except (KeyError, ValueError):
+        print("[selftest] progression 缺少 Options")
+        return 1
+    type_col = _column(sheet, "Type")
+    if type_col is None:
+        print("[selftest] progression/Options 缺少 Type 列")
+        return 1
+
+    seen = {name: 0 for name in OPTION_TYPES}
+    for row in sheet.rows:
+        type_id = _text(row["values"][type_col["index"] - 1])
+        if type_id not in OPTION_TYPES:
+            print("[selftest] progression/Options 第 %d 行 Type 未知：%r"
+                  % (row["row"], type_id))
+            return 1
+        seen[type_id] += 1
+        required = OPTION_TYPES[type_id]
+        if not required:
+            continue
+        required_col = _column(sheet, required)
+        if required_col is None:
+            print("[selftest] progression/Options 缺少 %s 列" % required)
+            return 1
+        if _is_blank(row["values"][required_col["index"] - 1]):
+            print("[selftest] progression/Options 第 %d 行（%s）缺少 %s"
+                  % (row["row"], type_id, required))
+            return 1
+
+    for type_id, count in seen.items():
+        if count == 0:
+            print("[selftest] progression/Options 缺少 %s 行" % type_id)
+            return 1
     return 0
 
 

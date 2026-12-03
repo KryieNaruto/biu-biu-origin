@@ -51,15 +51,15 @@ SHEETS_OF_FILE = {
     # T195：Characters + Assemblies + VariantAssembly 合并为 Actors
     "characters.xlsx": ["Actors", "StatPacks", "SkillLoads",
                         "CameraPacks", "InputPacks", "_Meta"],
-    # T144：词条（Affixes）是唯一原子效果；遗物 / 升级 / 装备只是词条组装（CONTENT_LAYERS.md）
-    "progression.xlsx": ["Affixes", "AffixLinks", "Relics", "LevelUps", "Equipments", "_Meta"],
+    # T144：词条（Affixes）是唯一原子效果；T196 起遗物 / 升级 / 装备合并为 Options（Type 区分）。
+    "progression.xlsx": ["Affixes", "Options", "_Meta"],
 }
 
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
-    "combat.xlsx": 7,
+    "combat.xlsx": 8,
     "characters.xlsx": 9,
-    "progression.xlsx": 3,
+    "progression.xlsx": 4,
 }
 
 # ★ 外观包表（T192 起只在 combat.xlsx/ArtPacks，列定义以 gen_combat_xlsx.py 为唯一来源）。
@@ -87,7 +87,7 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id"),
         ("InputPack", "string", "手柄包", "指向 InputPacks.Id"),
         ("Affixes", "string", "词条列表", "逗号分隔 AffixId"),
-        ("StartingEquipment", "string", "出生装备", "指向 progression.xlsx/Equipments.Id"),
+        ("StartingEquipment", "string", "出生装备", "指向 progression.xlsx/Options.Id（Type=tag.option_equipment）"),
         ("HitRadius", "float", "受击半径", "米"),
         ("HitHeight", "float", "受击高度", "米"),
         ("VisualSlot", "int", "视图槽位", "表现层用"),
@@ -147,9 +147,13 @@ ENUMS: "dict[str, list[str]]" = {
     "TagFamily": ["Kind", "WeaponKind", "ProjectileKind", "Element", "Ability", "Trigger",
                   "Rarity", "Race", "Role", "Effect",
                   # 标识层轴
-                  "Loot", "Attract", "Faction", "Theme", "Aura", "Craft"],
+                  "Loot", "Attract", "Faction", "Theme", "Aura", "Craft",
+                  # 逻辑层：可选奖励类型轴（T196）
+                  "OptionType"],
     "TagGroup": ["None", "ObjectKind", "WeaponKind", "ProjectileKind", "Element", "Ability", "Chain",
-                 "Trigger", "Rarity", "Race", "Role", "Effect"],
+                 "Trigger", "Rarity", "Race", "Role", "Effect",
+                 # T196：可选奖励类型（progression.xlsx/Options.Type 引用本组 tag）
+                 "OptionType"],
     "WeaponTrigger": ["Auto", "Semi", "Burst", "Charge", "Hold", "Triggered", "Manual"],
     "WeaponDelivery": ["Instant", "Projectile", "Beam", "Melee", "Aura", "SpawnActor", "Throw"],
     "WeaponAimKind": ["Forward", "AimPoint", "AimLock", "Orbit", "RandomSpread", "Grid",
@@ -177,10 +181,9 @@ ENUMS: "dict[str, list[str]]" = {
     #   而表里 7 行真的写着 dash、运行期 `ContentSkillFactory.KindDash` 也真的实现了它。
     #   两者不一致不报错的原因见 `validate_skillloads` 里 Kind 那一段的注释。
     "SkillKind": ["data", "fire_projectile", "dash", "weapon_swap"],
-    # T130 词条系统（Affixes / AffixLinks）
+    # T130 词条系统（Affixes；T196 起 AffixLinks 已删除）
     "AffixTrigger": ["OnHit", "OnExpire", "Passive"],
     "AffixAction": ["SpawnActor", "SpawnProjectile", "Heal", "Knockback", "ModifyStat"],
-    "AffixOwnerKind": ["Projectile", "Weapon"],
 }
 
 # 标签「组 → 轴」的唯一例外映射（其余情况下 Family 必须等于 Group）。
@@ -223,7 +226,7 @@ ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
     # T130 词条系统
     "AffixTrigger":      {"Affixes"},
     "AffixAction":       {"Affixes"},
-    "AffixOwnerKind":    {"AffixLinks"},
+    # T196：TagFamily / TagGroup 的 OptionType 成员由 Tags 表承载，随上面两族一起接线。
 }
 
 # ② **不**走 `as_enum`、但确有专门校验路径的枚举族 → 说明为什么，并指明那条路径在哪。
@@ -258,6 +261,8 @@ IDENTITY_FAMILIES = {"Loot", "Attract", "Faction", "Theme", "Aura", "Craft"}
 LOGIC_FAMILIES = {
     "Kind", "WeaponKind", "ProjectileKind", "Element", "Ability",
     "Trigger", "Rarity", "Race", "Role", "Effect",
+    # T196：可选奖励类型轴（Options.Type 引用），代码按它分组消费
+    "OptionType",
 }
 
 def family_tier(family: str) -> str:
@@ -2376,7 +2381,7 @@ def check_actor_refs(report: Report, actors_t: "Table | None",
             ("Weapon", weapon_ids, "combat.xlsx/Weapons.Id"),
             ("CameraPack", camera_ids, "characters.xlsx/CameraPacks.Id"),
             ("InputPack", input_ids, "characters.xlsx/InputPacks.Id"),
-            ("StartingEquipment", equipment_ids, "progression.xlsx/Equipments.Id"),
+            ("StartingEquipment", equipment_ids, "progression.xlsx/Options.Id（Type=tag.option_equipment）"),
         ):
             as_ref(report, actors_t, row, field, key,
                    t_cell(actors_t, cells, field), target, target_name)
@@ -2579,6 +2584,8 @@ _KEY_ARG_FUNCS = (
     # 这些调用的第一个实参就是列名字符串，与 `Rule(` / `Get(` 属同一判据。
     "row.Text(", "row.Float(", "row.Int(", "row.String(",
     "RequireText(", "RequireId(", "OptionalId(",
+    # T196：运行期读 Options.Weight 用 `RequireFloat(row, "Weight")`，死列判据须认得出。
+    "RequireFloat(",
 )
 _RESULT_LITERAL_RE = re.compile(r'"([A-Za-z_][A-Za-z0-9_]*)"')
 
@@ -2610,6 +2617,11 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
     ("progression.xlsx", "Affixes", "DisplayKey"):
         ("本地化 key：当前由编辑器/表校验使用，运行期尚未接线（不是漏填）", "图鉴/UI 接 DisplayKey 时移除"),
     ("progression.xlsx", "Affixes", "Note"):
+        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    # T196：Options 的 DisplayKey / Note 同属「有意不接」；Rarity 由运行期读取，不豁免。
+    ("progression.xlsx", "Options", "DisplayKey"):
+        ("本地化 key：当前由编辑器/表校验使用，运行期尚未接线（不是漏填）", "图鉴/UI 接 DisplayKey 时移除"),
+    ("progression.xlsx", "Options", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
 
     # ── T150 局外人物两列已随 T195 合并进 Actors，运行期门控已由 T151 接上 ──
@@ -3609,12 +3621,11 @@ def _split_affixes(v) -> "list[str]":
     return [p.strip() for p in _s(v).split(",") if p.strip()]
 
 
-def validate_progression(report: Report, affix_t: Table, affixlink_t: Table,
-                         relic_t: Table, levelup_t: Table, equip_t: Table,
-                         tag_ids: "set[str]", object_ids: "set[str]",
-                         weapon_ids: "set[str] | dict[str, object]",
-                         projectile_ids: "set[str]") -> None:
-    """progression.xlsx：一张统一词条表 + AffixLinks + 三个组装表。
+def validate_progression(report: Report, affix_t: Table, options_t: Table,
+                         tag_ids: "set[str]", tag_family: "dict[str, str]",
+                         object_ids: "set[str]",
+                         weapon_ids: "set[str] | dict[str, object]") -> None:
+    """progression.xlsx：一张统一词条表 + 一张可选奖励表（Options）。
 
     统一词条按 ActionKind 分两类，同一行只能属于一类：
       · ModifyStat + Trigger=Passive：被动属性增量。StatId 必填、Value 必须是字面量数值、
@@ -3622,10 +3633,13 @@ def validate_progression(report: Report, affix_t: Table, affixlink_t: Table,
       · SpawnActor/SpawnProjectile/Heal/Knockback + Trigger=OnHit/OnExpire：行为词条。
         StatId 必须为空；Spawn* 的 Target 必须闭合到 Objects；Value 用规则值；
         CooldownSeconds>=0、MaxTriggers>=-1。
-    Relics/LevelUps/Equipments 与 AffixLinks 只能引用 ModifyStat 词条。
+    Options 只能引用 ModifyStat 词条。
 
-    外键口径（T193 起统一）：`AffixLinks.OwnerKind=Weapon` 的 OwnerId 与 `Equipments.WeaponId`
-    都指向 **combat.xlsx/Weapons.Id** —— 武器唯一真源。
+    ★ T196：Relics / LevelUps / Equipments 合并为 `Options`，用 `Type` 列（Family=OptionType
+    轴的 TagId）区分遗物 / 升级选项 / 装备；原三表的差异收敛到 Rarity / Weight / GrantWeaponId
+    三列的「按 Type 条件必填」。`AffixLinks` 已删除。
+
+    外键口径：`Options.GrantWeaponId` 指向 **combat.xlsx/Weapons.Id** —— 武器唯一真源。
     """
     affix_kind: "dict[str, str]" = {}
     for row, cells in affix_t.rows:
@@ -3759,100 +3773,97 @@ def validate_progression(report: Report, affix_t: Table, affixlink_t: Table,
 
         as_string(report, affix_t, row, "Note", key, affix_t.cell(cells, "Note"))
 
-    # ── AffixLinks：宿主/槽位/词条外键；只能挂行为词条 ──
-    used: "dict[tuple[str, str, int], int]" = {}
-    counts: "dict[tuple[str, str], int]" = {}
-    for row, cells in affixlink_t.rows:
-        owner_id = _s(affixlink_t.cell(cells, "OwnerId"))
-        raw_kind = _s(affixlink_t.cell(cells, "OwnerKind"))
-        if not raw_kind:
-            report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("OwnerKind"), owner_id,
-                        "OwnerKind", "必填，不能为空")
-        owner_kind = as_enum(report, affixlink_t, row, "OwnerKind", "",
-                             affixlink_t.cell(cells, "OwnerKind"), "AffixOwnerKind")
-        if not owner_id:
-            report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("OwnerId"), "",
-                        "OwnerId", "必填，不能为空")
-        elif owner_kind == "Projectile" and owner_id not in projectile_ids:
-            hint = _suggest(owner_id, projectile_ids)
-            report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("OwnerId"), owner_id,
-                        "OwnerId", f"Projectile 宿主「{owner_id}」不存在于 Projectiles.Id"
-                        + (f"（是否想写 {hint}?）" if hint else ""))
-        elif owner_kind == "Weapon" and owner_id not in weapon_ids:
-            hint = _suggest(owner_id, weapon_ids)
-            report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("OwnerId"), owner_id,
-                        "OwnerId", f"Weapon 宿主「{owner_id}」不存在于 Weapons.Id"
-                        + (f"（是否想写 {hint}?）" if hint else ""))
-        elif owner_id:
+    # ── Options：遗物 / 升级选项 / 装备（T196 合并；Type 复用 OptionType 轴）──
+    option_types = {tag for tag, fam in tag_family.items() if fam == "OptionType"}
+    rarities = {tag for tag, fam in tag_family.items() if fam == "Rarity"}
+    seen: "dict[str, int]" = {}
+    for row, cells in options_t.rows:
+        key = _s(options_t.cell(cells, "Id"))
+        if not key:
+            report.cell(options_t.file, options_t.name, row, options_t.col("Id"), "", "Id",
+                        "必填，不能为空")
+            continue
+        as_id(report, options_t, row, "Id", key)
+        if key in seen:
+            report.cell(options_t.file, options_t.name, row, options_t.col("Id"), key, "Id",
+                        f"Id 重复（第 {seen[key]} 行已出现）")
+        else:
+            seen[key] = row
             report.ok()
 
-        slot = as_int(report, affixlink_t, row, "Slot", owner_id,
-                      affixlink_t.cell(cells, "Slot"), required=True)
-        if slot is not None:
-            if slot < 0 or slot > 3:
-                report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("Slot"), owner_id,
-                            "Slot", f"Slot 必须在 0..3（定长 4 槽），实际 {slot}")
-            key = (owner_kind or "", owner_id, slot)
-            if key in used:
-                report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("Slot"), owner_id,
-                            "Slot", f"同一宿主「{owner_id}」的 Slot {slot} 重复（第 {used[key]} 行已出现）")
-            else:
-                used[key] = row
-                report.ok()
-            ckey = (owner_kind or "", owner_id)
-            counts[ckey] = counts.get(ckey, 0) + 1
+        as_string(report, options_t, row, "DisplayKey", key, options_t.cell(cells, "DisplayKey"))
 
-        affix_id = _s(affixlink_t.cell(cells, "AffixId"))
-        if affix_id and affix_kind.get(affix_id) == "ModifyStat":
-            report.cell(affixlink_t.file, affixlink_t.name, row, affixlink_t.col("AffixId"), affix_id,
-                        "AffixId",
-                        f"词条「{affix_id}」是 ModifyStat（被动属性增量），由数值折叠消费，"
-                        "不能挂到行为宿主（AffixLinks 只能指向行为词条）")
+        # Type：必填 + 必须是 Tags 表中 Family=OptionType 的 TagId（外键到 Tags.Id + 轴检查）
+        opt_type = _s(options_t.cell(cells, "Type"))
+        if not opt_type:
+            report.cell(options_t.file, options_t.name, row, options_t.col("Type"), key, "Type",
+                        "必填，必须是 Tags 表中 Family=OptionType 的 TagId")
+        elif opt_type not in tag_ids:
+            hint = _suggest(opt_type, option_types or tag_ids)
+            report.cell(options_t.file, options_t.name, row, options_t.col("Type"), key, "Type",
+                        f"「{opt_type}」不存在于 Tags 表"
+                        + (f"（是否想写 {hint}?）" if hint else ""))
+        elif opt_type not in option_types:
+            report.cell(options_t.file, options_t.name, row, options_t.col("Type"), key, "Type",
+                        f"「{opt_type}」不是 Family=OptionType 轴的标签"
+                        f"（允许：{'/'.join(sorted(option_types))}）")
         else:
-            as_ref(report, affixlink_t, row, "AffixId", owner_id,
-                   affixlink_t.cell(cells, "AffixId"), affix_kind, "Affixes", required=True)
-        as_string(report, affixlink_t, row, "Note", owner_id, affixlink_t.cell(cells, "Note"))
+            report.ok()
 
-    for (kind, owner), n in sorted(counts.items()):
-        if n > 4:
-            report.err(f"{affixlink_t.file}/{affixlink_t.name}",
-                       f"宿主 {kind}「{owner}」挂了 {n} 条词条，超过每 owner 最多 4 条")
-
-    # ── Relics / LevelUps / Equipments：只能引用 ModifyStat 词条 ──
-    for t in (relic_t, levelup_t, equip_t):
-        seen: "dict[str, int]" = {}
-        for row, cells in t.rows:
-            key = _s(t.cell(cells, "Id"))
-            if not key:
-                report.cell(t.file, t.name, row, t.col("Id"), "", "Id", "必填，不能为空")
-                continue
-            as_id(report, t, row, "Id", key)
-            if key in seen:
-                report.cell(t.file, t.name, row, t.col("Id"), key, "Id",
-                            f"Id 重复（第 {seen[key]} 行已出现）")
+        # Rarity：可空；非空必须是 Tags 表中 Family=Rarity 的 TagId
+        rarity = _s(options_t.cell(cells, "Rarity"))
+        if rarity:
+            if rarity not in tag_ids:
+                hint = _suggest(rarity, rarities or tag_ids)
+                report.cell(options_t.file, options_t.name, row, options_t.col("Rarity"), key, "Rarity",
+                            f"「{rarity}」不存在于 Tags 表"
+                            + (f"（是否想写 {hint}?）" if hint else ""))
+            elif rarity not in rarities:
+                report.cell(options_t.file, options_t.name, row, options_t.col("Rarity"), key, "Rarity",
+                            f"「{rarity}」不是 Family=Rarity 轴的标签"
+                            f"（允许：{'/'.join(sorted(rarities))}）")
             else:
-                seen[key] = row
                 report.ok()
 
-            affixes = _split_affixes(t.cell(cells, "Affixes"))
-            for affix_id in affixes:
-                if affix_id not in affix_kind:
-                    report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
-                                f"引用的词条「{affix_id}」在 Affixes.AffixId 里不存在")
-                elif affix_kind[affix_id] != "ModifyStat":
-                    report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
-                                f"词条「{affix_id}」是行为词条（ActionKind != ModifyStat），"
-                                "不能被遗物/升级/装备引用（被动折叠只接受 ModifyStat 词条）")
-                else:
-                    report.ok()
+        # Affixes：至少 1 条；每个都必须存在且只能是 ModifyStat
+        affixes = _split_affixes(options_t.cell(cells, "Affixes"))
+        if not affixes:
+            report.cell(options_t.file, options_t.name, row, options_t.col("Affixes"), key, "Affixes",
+                        "至少需要 1 条词条")
+        for affix_id in affixes:
+            if affix_id not in affix_kind:
+                report.cell(options_t.file, options_t.name, row, options_t.col("Affixes"), key, "Affixes",
+                            f"引用的词条「{affix_id}」在 Affixes.AffixId 里不存在")
+            elif affix_kind[affix_id] != "ModifyStat":
+                report.cell(options_t.file, options_t.name, row, options_t.col("Affixes"), key, "Affixes",
+                            f"词条「{affix_id}」是行为词条（ActionKind != ModifyStat），"
+                            "不能被遗物/升级/装备引用（被动折叠只接受 ModifyStat 词条）")
+            else:
+                report.ok()
 
-            if t is levelup_t:
-                as_float(report, t, row, "Weight", key,
-                         t.cell(cells, "Weight"), required=True)
-            if t is equip_t:
-                as_ref(report, t, row, "WeaponId", key,
-                       t.cell(cells, "WeaponId"), weapon_ids,
-                       "combat.xlsx/Weapons.Id", required=True)
+        # Weight：仅 Type=tag.option_levelup 必填且 >=0；其它行空值合法
+        if opt_type == "tag.option_levelup":
+            weight = as_float(report, options_t, row, "Weight", key,
+                              options_t.cell(cells, "Weight"), required=True)
+            if weight is not None and weight < 0:
+                report.cell(options_t.file, options_t.name, row, options_t.col("Weight"), key, "Weight",
+                            f"权重必须 >= 0（实际 {weight:g}）")
+            elif weight is not None:
+                report.ok()
+        else:
+            as_float(report, options_t, row, "Weight", key, options_t.cell(cells, "Weight"))
+
+        # GrantWeaponId：仅 Type=tag.option_equipment 必填且命中 combat.xlsx/Weapons.Id
+        if opt_type == "tag.option_equipment":
+            as_ref(report, options_t, row, "GrantWeaponId", key,
+                   options_t.cell(cells, "GrantWeaponId"), weapon_ids,
+                   "combat.xlsx/Weapons.Id", required=True)
+        else:
+            as_ref(report, options_t, row, "GrantWeaponId", key,
+                   options_t.cell(cells, "GrantWeaponId"), weapon_ids,
+                   "combat.xlsx/Weapons.Id")
+
+        as_string(report, options_t, row, "Note", key, options_t.cell(cells, "Note"))
 
 
 def main(argv: "list[str]") -> int:
@@ -3896,13 +3907,10 @@ def main(argv: "list[str]") -> int:
     chsp_t = read_sheet(report, chars_path, "StatPacks", CHARACTERS_COLUMNS["StatPacks"])
     sl_t = read_sheet(report, chars_path, "SkillLoads", CHARACTERS_COLUMNS["SkillLoads"])
 
-    # ── progression.xlsx（词条 → 遗物 / 升级 / 装备；列定义从生成器 import）──
+    # ── progression.xlsx（词条 → 可选奖励 Options；列定义从生成器 import）──
     prog_cols = _load_pipeline_module(PIPELINE_DIR / "gen_progression_xlsx.py").COLUMNS
     affix_t = read_sheet(report, progression_path, "Affixes", prog_cols["Affixes"])
-    al_t = read_sheet(report, progression_path, "AffixLinks", prog_cols["AffixLinks"])
-    relic_t = read_sheet(report, progression_path, "Relics", prog_cols["Relics"])
-    levelup_t = read_sheet(report, progression_path, "LevelUps", prog_cols["LevelUps"])
-    equip_t = read_sheet(report, progression_path, "Equipments", prog_cols["Equipments"])
+    opt_t = read_sheet(report, progression_path, "Options", prog_cols["Options"])
 
     # v4 结构表：read_sheet 已覆盖「列集合 + 类型 + 枚举」，这里再确认 Id 合法
     chars_cam_t = None
@@ -3925,7 +3933,7 @@ def main(argv: "list[str]") -> int:
     combat_vp_ids, combat_no_model = validate_visual_packs(report, cvp_t)
 
     if any(t is None for t in (tags_t, obj_t, w_t, e_t, p_t, ct_t, chsp_t, sl_t,
-                               affix_t, al_t, relic_t, levelup_t, equip_t)):
+                               affix_t, opt_t)):
         return _finish(report)
 
     tags = validate_tags(report, tags_t)
@@ -3940,13 +3948,13 @@ def main(argv: "list[str]") -> int:
     check_artpack_visuals(report, cvp_t, effect_ids)
     # ★ T198：Weapons.ArtPack 指向 combat.xlsx/ArtPacks.Id（空 = 无外观包）。
     weapon_ids = validate_weapons(report, w_t, obj_tag_map, combat_vp_ids)
-    projectile_ids = validate_projectiles(report, p_t, obj_tag_map)
-    # ★ T153：一张统一词条表（ModifyStat 被动折叠 + 行为动作），并校验两个消费者各自的引用侧。
-    # ★ T193：Equipments.WeaponId 与 AffixLinks 的 Weapon 宿主都指向 combat.xlsx/Weapons.Id
-    #   （武器唯一真源），统一用上面刚建好的 weapon_ids。
-    validate_progression(report, affix_t, al_t, relic_t, levelup_t, equip_t,
-                         set(tags), set(obj_tag_map), weapon_ids,
-                         projectile_ids)
+    validate_projectiles(report, p_t, obj_tag_map)
+    # ★ T153：一张统一词条表（ModifyStat 被动折叠 + 行为动作）+ 可选奖励 Options。
+    # ★ T196：Options.Type 复用 Tags 的 OptionType 轴，故把 tag_family 一并传进去做轴检查；
+    #   Options.GrantWeaponId 指向 combat.xlsx/Weapons.Id（武器唯一真源）。
+    validate_progression(report, affix_t, opt_t,
+                         set(tags), tag_family, set(obj_tag_map),
+                         weapon_ids)
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
     validate_statpacks(report, chsp_t, char_packs)
@@ -3987,7 +3995,8 @@ def main(argv: "list[str]") -> int:
         report, ct_t, weapon_ids,
         {_s(c[0]) for _, c in chars_cam_t.rows} if chars_cam_t is not None else set(),
         {_s(c[0]) for _, c in chars_in_t.rows} if chars_in_t is not None else set(),
-        {_s(c[0]) for _, c in equip_t.rows},
+        {_s(c[0]) for _, c in opt_t.rows
+         if _s(t_cell(opt_t, c, "Type")) == "tag.option_equipment"},
         {_s(c[0]) for _, c in affix_t.rows},
     )
     check_reference_cycles(report, obj_t)
@@ -4000,7 +4009,7 @@ def main(argv: "list[str]") -> int:
     # 新增一列也一样。_Meta / l10n 这类纯元数据表不在其中（它们不是玩法数据）。
     dead_scan_tables: "list[Table]" = [
         t for t in (tags_t, obj_t, w_t, e_t, p_t, cvp_t,
-                    affix_t, al_t,
+                    affix_t, opt_t,
                     ct_t, chsp_t, sl_t, chars_cam_t, chars_in_t)
         if t is not None
     ]
