@@ -46,7 +46,7 @@
 | T131 | 编辑器实体视图（后端） | done | — | preset-entity-t131 | 486bc89 |
 | T132 | 编辑器实体表单（前端） | done | — |  | 486bc89 |
 | T133 | 词条动作扩展：弹射/爆炸/中毒/击飞 | todo | — | — | — |
-| T134 | 技能独立表 Skills + 技能页 | todo | — | — | — |
+| T134 | 技能独立表 Skills + 技能页 | done | — | — | — |
 | T135 | 新增实体（模板克隆） | todo | — | — | — |
 | T136 | 文档 + 发布 + 人验：实体视图与词条 | todo | — | — | — |
 | T137 | 敌人受击无敌帧归零，修快速武器「吞子弹」 | done | — | enemy-invuln-t137 | 665acb5 |
@@ -113,7 +113,7 @@
 | T205 | 已删概念死代码清除 | done | — | field-deadcode-t205 | 2c421fb |
 | T206 | 伤害结算正确性：按步游标 + 派生子弹统一入口 | done | — | field-damage-t206 | b66cef1 |
 | T207 | 美术接入闭环：怪物/特效样式、染色、命中特效单源 | done | — | field-art-t207 | 04db290 |
-| T208 | 技能 = 词条 + 视觉；人物/武器可挂载 | done | — | skill-affix-t208 | — |
+| T208 | 技能 = 词条 + 视觉；人物/武器可挂载 | done | — | skill-affix-t208 | 640461e |
 | T209 | 角色域收口：删 InputPacks 与 Actors 死列 | done | — | field-character-t209 | 8a79447 |
 | T21 | 操作接入 ECS + 三处方向缺陷（W/S 反、屏幕上方取错轴、朝向偏 90°） | done | — | input-debug | 1b8ceb1 |
 | T210 | 人物数值面按原始清单收口：StatPacks 58 → 15 | done | — | field-stats-t210 | 75ce01a |
@@ -121,7 +121,7 @@
 | T212 | 本轮字段清洗收尾：新列接线、旧反馈不回退、死字段清零 | done | — | field-cleanup-t212 | 8343360 |
 | T213 | T211 行为退化与死字段收尾 | done | — | field-deadcode-t213 | 3865674 |
 | T214 | T210/T211 死系统收尾：顿帧震屏、Mana 链、孤儿 CastRequest | done | — | field-deadcode-t214 | 23b5b35 |
-| T215 | 武器相位与充能死字段清理：PhaseRemaining / PhaseDuration / ChargeElapsed / Recoil / SpreadSeed | todo | — |  | — |
+| T215 | 武器相位与充能死字段清理：PhaseRemaining / PhaseDuration / ChargeElapsed / Recoil / SpreadSeed | done | — |  | — |
 | T22 | 预设组合测试组：共享整链测试台 + 全角色矩阵 | done | — | combat-chain-fixture | a9be09b |
 | T23 | 数据陈旧导致整族系统不注册时启动即失败 | done | — | stale-content-guard | 1b8ceb1 |
 | T24 | 准星旁的朝向箭头方向错误 | done | — | t24-crosshair-aim | 1b8ceb1 |
@@ -158,7 +158,7 @@
 | T53 | 死亡端闭环：死者不再开火/施法、尸体按数据回收 | todo | — | — | — |
 | T54 | 子弹两条生成路径组件统一 + `ContentSlot` 哨兵 | todo | — | — | — |
 | T55 | 命中缓冲跨固定步重放 + HUD 护甲公式分叉 | todo | — | — | — |
-| T56 | 无读取方数据列 / 死代码清理（或接线） | todo | — | — | 24c13e4 |
+| T56 | 无读取方数据列 / 死代码清理（或接线） | done | — | — | 24c13e4 |
 | T57 | 战斗框架前置收尾：T37 数值补值（抗性/尸体延迟）+ T36 Effects 表与命中载荷 | done | — | 依赖 T36, T37 · combat-prereq | 26fc685 |
 | T58 | DungeonGame 正式场景接地块预设 + 相机俯角 90°→60°（看得到立方体） | review | — | tile-game-preset-t57 / Claude | — |
 | T59 | 3D 地块最基础光照：方向光 + 环境光 + 受光材质（看清立方体） | review | — | tile-light-t59 / Claude | 3962af7 |
@@ -205,5 +205,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 15 / doing 0 / review 14 / done 168
-分类：T todo 15
+统计：todo 12 / doing 0 / review 14 / done 171
+分类：T todo 12
