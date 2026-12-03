@@ -48,7 +48,8 @@ SHEETS_OF_FILE = {
                     "ArtPacks", "_Meta"],
     # v4（hero-1）新增：装配 / 变体 / 镜头 / 手柄 / 英雄武器
     # T193：删除 Weapons（武器唯一真源迁到 combat.xlsx/Weapons）
-    "characters.xlsx": ["Characters", "StatPacks", "SkillLoads", "Assemblies", "VariantAssembly",
+    # T195：Characters + Assemblies + VariantAssembly 合并为 Actors
+    "characters.xlsx": ["Actors", "StatPacks", "SkillLoads",
                         "CameraPacks", "InputPacks", "_Meta"],
     # T144：词条（Affixes）是唯一原子效果；遗物 / 升级 / 装备只是词条组装（CONTENT_LAYERS.md）
     "progression.xlsx": ["Affixes", "AffixLinks", "Relics", "LevelUps", "Equipments", "_Meta"],
@@ -57,7 +58,7 @@ SHEETS_OF_FILE = {
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
     "combat.xlsx": 7,
-    "characters.xlsx": 8,
+    "characters.xlsx": 9,
     "progression.xlsx": 3,
 }
 
@@ -66,19 +67,31 @@ SCHEMA_VERSIONS = {
 
 # characters.xlsx 的表头（保持向后兼容：这张表由 gen_characters_xlsx.py 生成，列清单镜像自它）
 CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
-    "Characters": [
+    # v9（T195）：Characters + Assemblies + VariantAssembly 合并为一张 Actors。
+    "Actors": [
         ("Id", "string", "角色id", "小写下划线，全局唯一"),
         ("DisplayKey", "string", "显示名key", "本地化 key"),
+        ("DisplayName", "string", "显示名", "HUD 中文覆写；空 = 用 DisplayKey 的 l10n"),
+        ("VariantTag", "string", "变体标签", "HUD 小字；空串 = 不画"),
+        ("Group", "string", "装配分组", "隐式装配分组；同组共享 Modules 语义"),
         ("Kind", "enum:ActorKind", "角色类型", "Player/Monster/Elite/Boss/Summon/Destructible"),
         ("DefaultTeam", "enum:TeamId", "默认阵营", "TeamId"),
         ("Control", "enum:ControlScheme", "控制方案", "PlayerInput/Ai/Script"),
+        ("Modules", "string", "模块集合", "装配模块 ∪ 变体追加模块"),
         ("BasePackage", "string", "基础数值包", "必填"),
         ("GrowthPackage", "string", "成长数值包", "可空"),
         ("EquipmentPackage", "string", "装备数值包", "可空"),
         ("SkillLoadout", "string", "技能包", "指向 SkillLoads.LoadoutId"),
+        ("Weapon", "string", "武器", "指向 combat.xlsx/Weapons.Id"),
+        ("VisualPack", "string", "外观包", "指向 combat.xlsx/ArtPacks.Id"),
+        ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id"),
+        ("InputPack", "string", "手柄包", "指向 InputPacks.Id"),
+        ("Affixes", "string", "词条列表", "逗号分隔 AffixId"),
+        ("StartingEquipment", "string", "出生装备", "指向 progression.xlsx/Equipments.Id"),
         ("HitRadius", "float", "受击半径", "米"),
         ("HitHeight", "float", "受击高度", "米"),
         ("VisualSlot", "int", "视图槽位", "表现层用"),
+        ("Note", "string", "备注", "说明"),
     ],
     "StatPacks": [
         ("PackId", "string", "数值包id", "同 PackId 多行 = 同一层多个数值"),
@@ -87,7 +100,7 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("Value", "float", "值", "倍率型默认 1.0"),
     ],
     "SkillLoads": [
-        ("LoadoutId", "string", "技能包id", "指向 Characters.SkillLoadout"),
+        ("LoadoutId", "string", "技能包id", "指向 Actors.SkillLoadout"),
         ("Slot", "enum:SkillSlot", "槽位", "Dash/PrimaryAttack/WeaponSwap/Signature/Interact"),
         ("SkillId", "int", "技能id", "0 = 留空"),
         ("CooldownSeconds", "float", "冷却", "秒"),
@@ -97,34 +110,9 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("ProjectileId", "string", "子弹外观id", "非射击技能留空；不得与 WeaponId 相同"),
         ("Note", "string", "备注", "说明"),
     ],
-    # ── v4 新增（hero-1：变体装配 / 外观 / 镜头 / 手柄 / 英雄武器）──
-    "Assemblies": [
-        ("Id", "string", "装配id", "一组变体共用的模块集合"),
-        ("Note", "string", "备注", "这个装配代表什么"),
-        ("Modules", "string", "模块集合", "逗号分隔的 CharacterModuleSet 成员"),
-    ],
-    "VariantAssembly": [
-        ("Id", "string", "变体id", "一行 = 一个可玩变体"),
-        ("AssemblyId", "string", "装配id", "指向 Assemblies.Id"),
-        ("DisplayName", "string", "显示名", "人读名字"),
-        ("VariantTag", "string", "变体标签", "变体分类"),
-        ("BasePackage", "string", "基础数值包", "指向 StatPacks.PackId"),
-        ("SkillLoadout", "string", "技能包", "指向 SkillLoads.LoadoutId"),
-        ("GrowthPackage", "string", "成长数值包", "可空"),
-        ("EquipmentPackage", "string", "装备数值包", "可空"),
-        ("Weapon", "string", "武器", "指向 combat.xlsx/Weapons.Id"),
-        ("VisualPack", "string", "外观包", "指向 combat.xlsx/ArtPacks.Id"),
-        ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id"),
-        ("InputPack", "string", "手柄包", "指向 InputPacks.Id"),
-        ("ExtraModules", "string", "附加模块", "额外挂的模块"),
-        # T150：局外人物两列（真源是 characters.xlsx；数据由 migrate_variant_progression.py 维护）
-        ("Affixes", "string", "词条列表",
-         "逗号分隔 AffixId；该人物常驻的被动技能/词条"),
-        ("StartingEquipment", "string", "出生装备",
-         "指向 progression.xlsx/Equipments.Id；空 = 空手，不能攻击"),
-    ],
+    # ── v4 新增（hero-1：镜头 / 手柄），T195 后只剩这两张结构表 ──
     "CameraPacks": [
-        ("Id", "string", "镜头包id", "指向 VariantAssembly.CameraPack"),
+        ("Id", "string", "镜头包id", "指向 Actors.CameraPack"),
         ("Distance", "float", "距离", "米"),
         ("Height", "float", "高度", "米"),
         ("FollowRatePerSecond", "float", "跟随收敛速率", ">0，每秒（不是每帧 lerp 系数）"),
@@ -133,7 +121,7 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("LookAheadMaxMeters", "float", "瞄准偏移上限", ">=0，米（0 = 不封顶）"),
     ],
     "InputPacks": [
-        ("Id", "string", "手柄包id", "指向 VariantAssembly.InputPack"),
+        ("Id", "string", "手柄包id", "指向 Actors.InputPack"),
         ("LookSensitivity", "float", "转向灵敏度", "倍率"),
         ("StickDeadZone", "float", "摇杆死区", "0..1"),
         ("AimAssistStrength", "float", "辅助瞄准强度", "0..1"),
@@ -224,11 +212,11 @@ ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
     "WeaponDelivery":    {"Weapons"},
     "WeaponAimKind":     {"Weapons"},
     "DamageType":        {"Weapons"},
-    "TeamId":            {"Weapons", "Characters"},
+    "TeamId":            {"Weapons", "Actors"},
     "ProjectileMotion":  {"Projectiles"},
     "StatLayer":         {"StatPacks"},
-    "ActorKind":         {"Characters"},
-    "ControlScheme":     {"Characters"},
+    "ActorKind":         {"Actors"},
+    "ControlScheme":     {"Actors"},
     "SkillSlot":         {"SkillLoads"},
     # ★ t11 补上的那一格：Kind 列从此真的被 as_enum 读过。
     "SkillKind":         {"SkillLoads"},
@@ -879,7 +867,7 @@ def check_tag_axes_per_object(report: Report, obj_t: Table, tag_family: "dict[st
 
 
 def validate_structure_only(report: Report, t: Table) -> None:
-    """结构表（v4 的 Assemblies / VariantAssembly / 各种 Pack / 英雄 Weapons）：只校验结构。
+    """结构表（CameraPacks / InputPacks 等各种 Pack）：只校验结构。
 
     这些表的业务外键由 C# 加载期校验器（tests/Characters/CharacterXlsxBinder）负责，
     那里的报错能直接指到「缺哪个包」。本函数确认 Id 非空且格式合法。
@@ -1493,23 +1481,97 @@ def validate_statpacks(report: Report, t: Table, packs: "dict[str, dict[str, set
             packs.setdefault(pid, {}).setdefault(layer, set()).add(stat)
 
 
-def check_statpack_surface(report: Report, t: Table) -> None:
-    """★ T129：角色/怪物数值包是**通用固定项** —— 每个 (PackId, Layer) 的 StatId 集合
-    必须等于 StatId 全集（scripts/core/StatId.cs 的正整数成员，按数值升序）。
+# ★ T195：数值包固定面由「全集」改为「按域必填集」。
+#
+# 为什么不再要求每个包写满 58 个 StatId：合并出 Actors 后，一个角色行就能说明
+# 「它是什么 Kind、用什么层」，于是可以按用途分域——玩家不需要 Ai* 五项，
+# 怪物的 Base 也不需要冲刺两项。固定面的原意是「没配」与「配成 0」不能同义
+# （红线 15），按域必填同样满足，而且不会逼着策划给用不到的属性填无意义的 0。
+#
+# 域划分是**本文件唯一声明点**：complete_statpacks.py 仍按全集补，它填出来的值
+# 一定满足这里任何域的子集，故无需同步；若将来要按域精简，改这里即可。
+STAT_DOMAINS: "dict[str, tuple[str, ...]]" = {
+    "Vitals": ("Hp", "HpMax", "Mana", "ManaMax", "ManaRegenPerSec",
+               "Stamina", "StaminaMax", "StaminaRegenPerSec"),
+    "Move": ("MoveSpeed", "MoveSpeedMul", "MoveAccelTime",
+             "TurnResponseTime", "AimRange"),
+    "Combat": ("Damage", "DamageMul", "DamageBonusMul",
+               "CritChance", "CritMultiplier",
+               "Armor", "ArmorFlat", "ArmorK",
+               "Strength", "StrengthMul",
+               "Dexterity", "DexterityMul",
+               "Luck", "LuckMul"),
+    "Weapon": ("WeaponFireRate", "WeaponDamage", "WeaponProjectileSpeed",
+               "WeaponProjectileCount", "WeaponSpread", "WeaponRange",
+               "WeaponPierce", "WeaponKnockback", "WeaponRecoil",
+               "WeaponChargeTime", "WeaponCritChance", "WeaponCritMultiplier"),
+    "Projectile": ("ProjectileLifeTime", "ProjectileRadius", "ProjectileBounce",
+                   "ProjectileHomingSpeed", "ProjectileGravity"),
+    "Ai": ("AiAimHeight", "AiReactionTime", "AiTargetMemory",
+           "PreferredRange", "SeparationRadius"),
+    "Hurt": ("HurtInvulnTime", "HitFlashDuration", "KnockbackResist", "CorpseDelay"),
+    "Resist": ("ResistKinetic", "ResistEnergy", "ResistFire"),
+    "Dash": ("DashSpeedMul", "DashDuration"),
+}
+
+# (Kind, Layer) → 必须存在的域。`"*"` 表示所有 Kind 都适用。
+# Player 不要求 Ai，Monster 不要求 Dash；差量层只要求真正会被加成的域。
+REQUIRED_DOMAINS: "dict[tuple[str, str], tuple[str, ...]]" = {
+    ("Player", "Base"): ("Vitals", "Move", "Combat", "Weapon",
+                         "Projectile", "Hurt", "Resist", "Dash"),
+    ("Monster", "Base"): ("Vitals", "Move", "Combat", "Weapon",
+                          "Projectile", "Ai", "Hurt", "Resist"),
+    ("*", "Growth"): ("Vitals", "Combat", "Move"),
+    # Equipment 层当前不在 StatLayer 枚举内（Base/Growth 两层）；保留规则以防将来恢复。
+    ("*", "Equipment"): ("Vitals", "Combat"),
+}
+
+
+def _required_stats(kind: str, layer: str) -> "set[str]":
+    """(Kind, Layer) 对应的必填 StatId 集合；无规则时返回空集（调用方回退全集）。"""
+    domains: "set[str]" = set()
+    for (k, lay), names in REQUIRED_DOMAINS.items():
+        if lay == layer and k in ("*", kind):
+            domains.update(names)
+    stats: "set[str]" = set()
+    for domain in domains:
+        stats.update(STAT_DOMAINS[domain])
+    return stats
+
+
+def check_statpack_surface(report: Report, t: Table,
+                           actors_t: "Table | None" = None) -> None:
+    """★ T195：角色/怪物数值包按「域必填集」检查（见上方 STAT_DOMAINS / REQUIRED_DOMAINS）。
+
+    【判据】先用 `Actors` 行建立 `PackId → {(Kind, Layer)}`：BasePackage 属 Base 层、
+    GrowthPackage 属 Growth 层、EquipmentPackage 属 Equipment 层。然后对每个 (PackId, Layer)：
+      · 被某个 Actor 引用 → 必填集 = 该 Actor 的 Kind 在 REQUIRED_DOMAINS 里的域并集；
+      · 未被任何 Actor 引用（或规则里没有该层）→ 回退旧口径（StatId 全集），
+        保证「孤儿包」不会因为没人引用就免检。
+    缺项仍只报一条：点名前 5 个 + 总缺数。
 
     【为什么】缺行在运行期被 `StatPackageRepository.Compose` 读成 0；对倍率属性（*Mul）
-    0 会把结果恒乘成 0，对加算属性 0 虽等价于「无加成」，但「没配」与「配成 0」从此无法
-    区分（红线 15）。固定面的意义就是让每个包对每个属性都有一个**显式**取值。
+    0 会把结果恒乘成 0，对加算属性则「没配」与「配成 0」不可区分（红线 15）。
 
-    【只查 characters.xlsx】combat.xlsx 的 StatPacks 是武器/子弹的数值包，它们的固定面
-    由 Weapons/Projectiles 的列表达，不走这条规则。
-
-    【一个包报一条】缺 20 个属性时报 20 条会淹没有效信息；这里点名前 5 个 + 总缺数。
+    【只查 characters.xlsx】combat.xlsx 的 StatPacks 是武器/子弹的数值包，其固定面由
+    Weapons/Projectiles 的列表达，不走这条规则。
     """
-    # 固定面与 tools/data_pipeline/complete_statpacks.py 必须是同一个定义：
-    #   排除 None / Reserved*（Reserved900 是号段占位，不是可配置属性）。
+    # 回退用的全集（排除 Reserved* 号段占位）。
     ordered = [name for name, _ in sorted(STAT_ID_VALUES.items(), key=lambda kv: kv[1])
                if not name.startswith("Reserved")]
+
+    # PackId → 引用它的 (Kind, Layer) 集合
+    owners: "dict[str, set[tuple[str, str]]]" = {}
+    if actors_t is not None:
+        for _row, cells in actors_t.rows:
+            kind = _s(t_cell(actors_t, cells, "Kind"))
+            for field, layer in (("BasePackage", "Base"),
+                                 ("GrowthPackage", "Growth"),
+                                 ("EquipmentPackage", "Equipment")):
+                pack = _s(t_cell(actors_t, cells, field))
+                if pack and kind:
+                    owners.setdefault(pack, set()).add((kind, layer))
+
     groups: "dict[tuple[str, str], set[str]]" = {}
     first_row: "dict[tuple[str, str], int]" = {}
     for row, cells in t.rows:
@@ -1526,16 +1588,22 @@ def check_statpack_surface(report: Report, t: Table) -> None:
 
     for key in sorted(groups):
         pid, layer = key
-        missing = [name for name in ordered if name not in groups[key]]
+        required: "set[str]" = set()
+        for kind, lay in owners.get(pid, set()):
+            if lay == layer:
+                required |= _required_stats(kind, layer)
+        if not required:
+            required = set(ordered)  # 孤儿包 / 无规则层：保持旧的全集口径
+
+        missing = [name for name in ordered if name in required and name not in groups[key]]
         if not missing:
             report.ok()
             continue
         head = "、".join(missing[:5])
         more = "" if len(missing) <= 5 else f" …（共 {len(missing)} 项）"
         report.cell(t.file, t.name, first_row[key], t.col("StatId"), pid, "StatId",
-                    f"数值包「{pid}」（{layer} 层）的固定面不完整：缺 {len(missing)} 个属性"
-                    f"（{head}{more}）。角色/怪物数值包必须是 StatId 全集的固定项："
-                    f"缺的项运行期读成 0，倍率属性（*Mul）会被恒乘成 0，"
+                    f"数值包「{pid}」（{layer} 层）的按域必填集不完整：缺 {len(missing)} 个属性"
+                    f"（{head}{more}）。缺的项运行期读成 0，倍率属性（*Mul）会被恒乘成 0，"
                     f"其余属性则「没配」与「配成 0」不可区分（红线 15）。"
                     f"请用 tools/data_pipeline/complete_statpacks.py 补齐")
 
@@ -1625,12 +1693,12 @@ def validate_dash_kit_stats(report: Report, sl_t: Table,
     表和代码在「不做」这件事上是一致的 —— 那属于**有意不实现**，不该被拦。
     「暂缺」与「永远不做」的分界只能由 Kind 这一列表达，这正是要求 B 的落点。
 
-    【为什么看「所有使用者」而不是只看技能包本身】数值在**角色行**上（`Characters.BasePackage`），
+    【为什么看「所有使用者」而不是只看技能包本身】数值在**角色行**上（`Actors.BasePackage`），
     技能包本身不带数值。同一个技能包被多个角色引用时，任意一个缺数值都会静默失效，
-    所以按 `SkillLoadout` 反查 `Characters` 里的全部引用者逐个检查。
+    所以按 `SkillLoadout` 反查 `Actors` 里的全部引用者逐个检查。
 
     【行号指向哪】错误报在**数值包**那一行（不是 SkillLoads 行）：要改的地方是 StatPacks。
-    包一行都没有时（本次病历的形态），退回报在 `characters.xlsx/Characters` 里
+    包一行都没有时（本次病历的形态），退回报在 `characters.xlsx/Actors` 里
     该角色那一行的 `BasePackage` 列上 —— 那里才是「应填而未填」的位置。
     """
     dash_kits = {_s(cells[0]) for row, cells in sl_t.rows
@@ -1638,11 +1706,9 @@ def validate_dash_kit_stats(report: Report, sl_t: Table,
     if not dash_kits:
         return
 
-    # ── ① 谁在用这些技能包：`Characters` 是角色定义表（BasePackage + SkillLoadout 同在一行），
+    # ── ① 谁在用这些技能包：`Actors` 是角色定义表（BasePackage + SkillLoadout 同在一行），
     #    **表侧反查**，不靠"SkillLoads 有这行就算有人在用"这种假设。
-    #    ⚠ 刻意**不**拿 `VariantAssembly` 当使用者：它是 5 行的**测试人物变体清单**，
-    #    只覆盖 test_hero 系列；把它当全集会得出「player_kit / chosen_kit 没有使用者」的
-    #    假结论（实测过，就是这条把检查器写错了两次）。谁真的用这个包，只有 Characters 说了算。
+    #    T195 合并后不再有 VariantAssembly，每个可生成角色都在 Actors 里，反查即全集。
     users: "dict[str, list[tuple[int, str, str]]]" = {}
     for row, cells in char_t.rows:
         cid = _s(cells[0])
@@ -1657,7 +1723,7 @@ def validate_dash_kit_stats(report: Report, sl_t: Table,
         if not users.get(kit):
             report.cell(sl_t.file, sl_t.name, _row_of_loadout(sl_t, kit),
                         sl_t.col("Kind"), kit, "Kind",
-                        f"技能包「{kit}」声明了 `dash`，但 `characters.xlsx/Characters` 里"
+                        f"技能包「{kit}」声明了 `dash`，但 `characters.xlsx/Actors` 里"
                         f"**没有任何角色的 SkillLoadout 指向它** —— 这条技能永远不会被装配，"
                         f"冲刺数值也就无从校验。要么给某个角色接上它，要么删掉这一行")
 
@@ -1737,7 +1803,7 @@ def validate_character_base_resist_group(report: Report, char_t: Table,
     都是**合法取值**（无抗性 / 不自动回收）——「没配」与「配成 0」在运行期完全同义（红线 15）。
     表现是「火抗从来没生效」「尸体永远不回收」且不报任何错。
 
-    【判据】只看 `Characters.BasePackage` 引用到的包（谁真的被当角色装配，谁就必须有）：
+    【判据】只看 `Actors.BasePackage` 引用到的包（谁真的被当角色装配，谁就必须有）：
       · 四行必须同时存在，缺哪个就在错误里点名哪个；
       · `Resist*` ∈ [-1, 1]（负值 = 易伤）；`CorpseDelay >= 0`；
       · 包一律落在 characters.xlsx 的 StatPacks 里（combat.xlsx 侧已无该表）。
@@ -1745,7 +1811,7 @@ def validate_character_base_resist_group(report: Report, char_t: Table,
     【行号指向哪】包存在时报在**数值包那一行**（要改的是 StatPacks）；包整个不存在时
     由 `validate_characters` 报过，这里不重复刷屏。
     """
-    # 同一个 BasePackage 被多个角色引用时只查一次
+    # 同一个 BasePackage 被多个角色引用时只查一次（T195：角色行在 Actors）
     users: "dict[str, tuple[int, str]]" = {}
     for row, cells in char_t.rows:
         cid = _s(cells[0])
@@ -1895,7 +1961,7 @@ def validate_camera_packs(report: Report, t: Table) -> None:
 
 def validate_characters(report: Report, t: Table, packs: "dict[str, dict[str, set[str]]]",
                         loadouts: "dict[str, set[str]]") -> None:
-    """characters.xlsx 的 Characters 表（向后兼容）。"""
+    """characters.xlsx 的 Actors 表（T195：合并 Characters + Assemblies + VariantAssembly）。"""
     seen: "dict[str, int]" = {}
     for row, cells in t.rows:
         key = _s(cells[0])
@@ -1907,9 +1973,25 @@ def validate_characters(report: Report, t: Table, packs: "dict[str, dict[str, se
             seen[key] = row
 
         as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"), required=True)
-        as_enum(report, t, row, "Kind", key, t.cell(cells, "Kind"), "ActorKind")
-        as_enum(report, t, row, "DefaultTeam", key, t.cell(cells, "DefaultTeam"), "TeamId")
-        as_enum(report, t, row, "Control", key, t.cell(cells, "Control"), "ControlScheme")
+        as_string(report, t, row, "Group", key, t.cell(cells, "Group"), required=True)
+        # as_enum 对空值静默放行，而 Kind/DefaultTeam/Control 是合并后**必填**的三列
+        # （缺 Kind 无法选数值域，缺 Team 无法区分敌我，缺 Control 无法选意图源），
+        # 所以空值单独报一条。★ 不能写成 for 循环把族名放进变量：元检查靠 AST 找
+        # `as_enum(..., "族名")` 的**字面量**第 7 实参，变量族名会让枚举接线台账失明（红线 14）。
+        if _blank(t.cell(cells, "Kind")):
+            report.cell(t.file, t.name, row, t.col("Kind"), key, "Kind", "必填，不能为空")
+        else:
+            as_enum(report, t, row, "Kind", key, t.cell(cells, "Kind"), "ActorKind")
+
+        if _blank(t.cell(cells, "DefaultTeam")):
+            report.cell(t.file, t.name, row, t.col("DefaultTeam"), key, "DefaultTeam", "必填，不能为空")
+        else:
+            as_enum(report, t, row, "DefaultTeam", key, t.cell(cells, "DefaultTeam"), "TeamId")
+
+        if _blank(t.cell(cells, "Control")):
+            report.cell(t.file, t.name, row, t.col("Control"), key, "Control", "必填，不能为空")
+        else:
+            as_enum(report, t, row, "Control", key, t.cell(cells, "Control"), "ControlScheme")
 
         base = _s(t.cell(cells, "BasePackage"))
         if not base:
@@ -1933,12 +2015,14 @@ def validate_characters(report: Report, t: Table, packs: "dict[str, dict[str, se
                 report.ok()
 
         loadout = _s(t.cell(cells, "SkillLoadout"))
-        if loadout:
-            if loadout not in loadouts:
-                report.cell(t.file, t.name, row, t.col("SkillLoadout"), key, "SkillLoadout",
-                            f"SkillLoads 里没有技能包「{loadout}」")
-            else:
-                report.ok()
+        if not loadout:
+            report.cell(t.file, t.name, row, t.col("SkillLoadout"), key, "SkillLoadout",
+                        "必填，指向 SkillLoads.LoadoutId（空技能包 = 角色没有任何槽位）")
+        elif loadout not in loadouts:
+            report.cell(t.file, t.name, row, t.col("SkillLoadout"), key, "SkillLoadout",
+                        f"SkillLoads 里没有技能包「{loadout}」")
+        else:
+            report.ok()
 
         for f in ("HitRadius", "HitHeight"):
             v = as_float(report, t, row, f, key, t.cell(cells, f))
@@ -2243,32 +2327,62 @@ def check_object_visuals(report: Report, obj_t: Table, art_packs: "set[str]",
             report.ok()
 
 
-def check_variant_visuals(report: Report, va_t: "Table | None",
+def check_variant_visuals(report: Report, actors_t: "Table | None",
                           art_packs: "set[str]") -> None:
-    """VariantAssembly 的外观列外键：`VisualPack` 必须指向 `combat.xlsx/ArtPacks.Id`。
+    """Actors 的外观列外键：`VisualPack` 必须指向 `combat.xlsx/ArtPacks.Id`。
 
     T192 起外观包的唯一真源是 combat.xlsx/ArtPacks，characters.xlsx 不再有 VisualPacks 表。
-    这一列是**跨工作簿**的关联键，查不到 = 断链（运行期装配会找不到外观包）；此前的
-    结构校验只看列存在，不查引用闭合，属于外键缺口。
+    T195 起角色行合并为 Actors，这一列仍在同一行上。它是**跨工作簿**的关联键，
+    查不到 = 断链（运行期装配会找不到外观包）；此前的结构校验只看列存在，不查引用闭合。
     """
-    if va_t is None or va_t.at("VisualPack") < 0:
+    if actors_t is None or actors_t.at("VisualPack") < 0:
         return
-    for row, cells in va_t.rows:
+    for row, cells in actors_t.rows:
         key = _s(cells[0])
-        pack = _s(va_t.cell(cells, "VisualPack"))
+        pack = _s(actors_t.cell(cells, "VisualPack"))
         if not pack:
-            report.cell(va_t.file, va_t.name, row, va_t.col("VisualPack"), key, "VisualPack",
-                        "必填：characters/VariantAssembly.VisualPack "
+            report.cell(actors_t.file, actors_t.name, row, actors_t.col("VisualPack"),
+                        key, "VisualPack",
+                        "必填：characters/Actors.VisualPack "
                         "必须指向 combat.xlsx/ArtPacks.Id")
             continue
         if pack in art_packs:
             report.ok()
             continue
         hint = _suggest(pack, art_packs)
-        report.cell(va_t.file, va_t.name, row, va_t.col("VisualPack"), key, "VisualPack",
-                    f"characters/VariantAssembly.VisualPack「{pack}」"
+        report.cell(actors_t.file, actors_t.name, row, actors_t.col("VisualPack"),
+                    key, "VisualPack",
+                    f"characters/Actors.VisualPack「{pack}」"
                     f"必须指向 combat.xlsx/ArtPacks.Id（ArtPacks 里不存在该 Id）"
                     + (f"（是否想写 {hint}?）" if hint else ""))
+
+
+def check_actor_refs(report: Report, actors_t: "Table | None",
+                     weapon_ids: "set[str]", camera_ids: "set[str]",
+                     input_ids: "set[str]", equipment_ids: "set[str]",
+                     affix_ids: "set[str]") -> None:
+    """Actors 行上的其余外键闭合（T195 合并后集中在一行）。
+
+    `VisualPack` 由 `check_variant_visuals` 单独查（它跨工作簿且必填），这里补
+    `Weapon` / `CameraPack` / `InputPack` / `StartingEquipment` / `Affixes`。
+    空值一律允许（武器/包/装备/词条都可无）；非空必须能解析到目标表，
+    否则运行期 `CharacterVariantSpec` 解析或 `Assemblies.Resolve` 才报，离改表太远。
+    """
+    if actors_t is None:
+        return
+    for row, cells in actors_t.rows:
+        key = _s(cells[0])
+        for field, target, target_name in (
+            ("Weapon", weapon_ids, "combat.xlsx/Weapons.Id"),
+            ("CameraPack", camera_ids, "characters.xlsx/CameraPacks.Id"),
+            ("InputPack", input_ids, "characters.xlsx/InputPacks.Id"),
+            ("StartingEquipment", equipment_ids, "progression.xlsx/Equipments.Id"),
+        ):
+            as_ref(report, actors_t, row, field, key,
+                   t_cell(actors_t, cells, field), target, target_name)
+        for affix_id in _split_affixes(t_cell(actors_t, cells, "Affixes")):
+            as_ref(report, actors_t, row, "Affixes", key, affix_id,
+                   affix_ids, "progression.xlsx/Affixes.AffixId")
 
 
 def _object_needs_visible_body(obj_t: Table, cells) -> bool:
@@ -2413,7 +2527,7 @@ COLUMN_IDENTIFIER_OVERRIDES: "dict[tuple[str, str], list[str]]" = {
     # 表的 `FovDegrees` 在 C# 侧是俯仰角 `PitchDeg`。两处都只是改名，不是另一个概念。
     ("characters.xlsx", "Height"): ["Distance"],
     ("characters.xlsx", "FovDegrees"): ["PitchDeg"],
-    # characters.xlsx/VariantAssembly：表列 `Weapon` 在 C# 侧是 `WeaponRowId`
+    # characters.xlsx/Actors（T195 合并自 VariantAssembly）：表列 `Weapon` 在 C# 侧是 `WeaponRowId`
     ("characters.xlsx", "Weapon"): ["WeaponRowId"],
     # 同表的引用列在 C# 侧统一加了 `Id` 后缀（`CharacterVariantSpec.CameraPackId` /
     # `InputPackId`），值就是表里的包 id，是同一个概念。
@@ -2457,6 +2571,14 @@ _KEY_ARG_FUNCS = (
     # `CharacterAssemblySpec` 的包引用校验：`CheckPack(owner, "BasePackage", variant.BasePackageId, …)`
     # —— 第二个实参是列名，第三个实参是该列的值，是真读取。
     "CheckPack(",
+    # `GeneratedContentRow` 的按列名读取 API（`FillActors` / `FillVisualPacks` / `FillCameraPacks`
+    # 等运行期读取方）。T195 三表合并后，`Group` / `SkillLoadout` / `StartingEquipment` /
+    # `Affixes` / `EquipmentPackage` 等列在 C# 侧没有与列名完全同名的属性（分别落到
+    # `CharacterAssemblySpec.Id` / `LoadoutId` / `StartingEquipmentId` / `AffixIds` /
+    # `EquipmentPackageId`），形状 B 看不见；不登记这里会被死列检查误判成「没人读」。
+    # 这些调用的第一个实参就是列名字符串，与 `Rule(` / `Get(` 属同一判据。
+    "row.Text(", "row.Float(", "row.Int(", "row.String(",
+    "RequireText(", "RequireId(", "OptionalId(",
 )
 _RESULT_LITERAL_RE = re.compile(r'"([A-Za-z_][A-Za-z0-9_]*)"')
 
@@ -2483,27 +2605,14 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("characters.xlsx", "SkillLoads", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
-    ("characters.xlsx", "Assemblies", "Note"):
+    ("characters.xlsx", "Actors", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("progression.xlsx", "Affixes", "DisplayKey"):
         ("本地化 key：当前由编辑器/表校验使用，运行期尚未接线（不是漏填）", "图鉴/UI 接 DisplayKey 时移除"),
     ("progression.xlsx", "Affixes", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
 
-    # ── VariantAssembly.AssemblyId：值恒等于 Assemblies 表唯一那行 `hero` ──
-    # `CharacterContentSet` 直接用 `HeroAssemblyId` 常量建装配，从不读这一列。
-    ("characters.xlsx", "VariantAssembly", "AssemblyId"):
-        ("运行期用 `CharacterContentSet.HeroAssemblyId` 常量直接建装配，从不读这一列；"
-         "表里这一列恒为 `hero`，尚无第二个装配",
-         "待「多装配 / 角色-装配分离」任务"),
-
-    # ── T150 局外人物两列：数据先落地，运行期门控由 T151 接 ──
-    ("characters.xlsx", "VariantAssembly", "Affixes"):
-        ("T150 只补数据层；`CharacterVariantSpec` 尚未读取该列",
-         "T151「初代勇者运行期门控」（词条折叠 + 出生装备）"),
-    ("characters.xlsx", "VariantAssembly", "StartingEquipment"):
-        ("T150 只补数据层；`CharacterVariantSpec` 尚未读取该列",
-         "T151「初代勇者运行期门控」（词条折叠 + 出生装备）"),
+    # ── T150 局外人物两列已随 T195 合并进 Actors，运行期门控已由 T151 接上 ──
 
     # ── InputPacks 的 3 列：`CharacterInputPack` 根本没有对应字段 ──
     # 镜像里 `CharacterInputPack` 存的是 5 个 action 名（MoveAction/AimAxisAction/…），
@@ -3481,8 +3590,8 @@ def collect_l10n_refs(combat: Path, chars: Path) -> "dict[str, str]":
                     refs.setdefault(tid, f"Tags.{tid}")
 
     wb2 = load_workbook(chars, data_only=True)
-    if "Characters" in wb2.sheetnames:
-        ws = wb2["Characters"]
+    if "Actors" in wb2.sheetnames:
+        ws = wb2["Actors"]
         hdr = hdr_of(ws)
         if "Id" in hdr:
             for r in range(6, ws.max_row + 1):
@@ -3491,7 +3600,7 @@ def collect_l10n_refs(combat: Path, chars: Path) -> "dict[str, str]":
                     continue
                 dk = _s(ws.cell(row=r, column=hdr["DisplayKey"]).value) if "DisplayKey" in hdr else ""
                 # 人物表里 DisplayKey 可能为空 → 按约定回退查 actor.<Id>
-                refs.setdefault(dk or f"actor.{cid}", f"Characters.{cid}")
+                refs.setdefault(dk or f"actor.{cid}", f"Actors.{cid}")
     return refs
 
 
@@ -3782,8 +3891,8 @@ def main(argv: "list[str]") -> int:
     p_t = read_sheet(report, combat_path, "Projectiles", gen.COLUMNS["Projectiles"])
     cvp_t = read_sheet(report, combat_path, "ArtPacks", gen.COLUMNS["ArtPacks"])
 
-    # ── characters.xlsx（向后兼容：四个业务 Sheet 一起校验）──
-    ct_t = read_sheet(report, chars_path, "Characters", CHARACTERS_COLUMNS["Characters"])
+    # ── characters.xlsx（T195：Characters + Assemblies + VariantAssembly → Actors）──
+    ct_t = read_sheet(report, chars_path, "Actors", CHARACTERS_COLUMNS["Actors"])
     chsp_t = read_sheet(report, chars_path, "StatPacks", CHARACTERS_COLUMNS["StatPacks"])
     sl_t = read_sheet(report, chars_path, "SkillLoads", CHARACTERS_COLUMNS["SkillLoads"])
 
@@ -3797,11 +3906,10 @@ def main(argv: "list[str]") -> int:
 
     # v4 结构表：read_sheet 已覆盖「列集合 + 类型 + 枚举」，这里再确认 Id 合法
     chars_cam_t = None
-    chars_asm_t = None
-    chars_va_t = None
     chars_in_t = None
+    # T195：Assemblies / VariantAssembly 已合并进 Actors；只剩两个包表。
     # T193：characters.xlsx/Weapons 已删除，武器唯一真源=combat.xlsx/Weapons。
-    for name in ("Assemblies", "VariantAssembly", "CameraPacks", "InputPacks"):
+    for name in ("CameraPacks", "InputPacks"):
         v4_t = read_sheet(report, chars_path, name, CHARACTERS_COLUMNS[name])
         if v4_t is not None:
             if name == "CameraPacks":
@@ -3810,12 +3918,7 @@ def main(argv: "list[str]") -> int:
                 validate_structure_only(report, v4_t)
                 validate_camera_packs(report, v4_t)
             else:
-                if name == "Assemblies":
-                    chars_asm_t = v4_t
-                elif name == "VariantAssembly":
-                    chars_va_t = v4_t
-                elif name == "InputPacks":
-                    chars_in_t = v4_t
+                chars_in_t = v4_t
                 validate_structure_only(report, v4_t)
 
     # ── 外观包（唯一真源 combat.xlsx/ArtPacks，含 ★ 模型路径磁盘存在性）──
@@ -3847,9 +3950,9 @@ def main(argv: "list[str]") -> int:
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
     validate_statpacks(report, chsp_t, char_packs)
-    # ★ T129：角色/怪物数值包必须是 StatId 全集的固定面（只查 characters.xlsx；
+    # ★ T195：角色/怪物数值包按「域必填集」检查（只查 characters.xlsx；
     #   combat.xlsx 的固定面由 Weapons/Projectiles 列表达）。
-    check_statpack_surface(report, chsp_t)
+    check_statpack_surface(report, chsp_t, ct_t)
     # ★ 受击反馈三件套成组存在性（t5）：角色数值包在 characters.xlsx。
     validate_hurt_feedback_group(report, chsp_t, char_packs)
     loadouts: "dict[str, set[str]]" = {}
@@ -3877,8 +3980,16 @@ def main(argv: "list[str]") -> int:
     check_capabilities(report, obj_t, weapon_obj, projectile_obj)
     check_tag_axes_per_object(report, obj_t, tag_family)
     check_object_visuals(report, obj_t, combat_vp_ids, combat_no_model)
-    # ★ T192：外观包唯一真源迁到 combat.xlsx/ArtPacks 后，补上跨工作簿外键闭合。
-    check_variant_visuals(report, chars_va_t, combat_vp_ids)
+    # ★ T192/T195：外观包唯一真源迁到 combat.xlsx/ArtPacks 后，补上跨工作簿外键闭合。
+    check_variant_visuals(report, ct_t, combat_vp_ids)
+    # ★ T195：Actors 其余外键（武器 / 镜头 / 手柄 / 出生装备 / 词条）也必须闭合。
+    check_actor_refs(
+        report, ct_t, weapon_ids,
+        {_s(c[0]) for _, c in chars_cam_t.rows} if chars_cam_t is not None else set(),
+        {_s(c[0]) for _, c in chars_in_t.rows} if chars_in_t is not None else set(),
+        {_s(c[0]) for _, c in equip_t.rows},
+        {_s(c[0]) for _, c in affix_t.rows},
+    )
     check_reference_cycles(report, obj_t)
 
     # ── l10n.xlsx：中文名（放最后，此时引用清单才完整）──
@@ -3890,8 +4001,7 @@ def main(argv: "list[str]") -> int:
     dead_scan_tables: "list[Table]" = [
         t for t in (tags_t, obj_t, w_t, e_t, p_t, cvp_t,
                     affix_t, al_t,
-                    ct_t, chsp_t, sl_t, chars_cam_t,
-                    chars_asm_t, chars_va_t, chars_in_t)
+                    ct_t, chsp_t, sl_t, chars_cam_t, chars_in_t)
         if t is not None
     ]
     check_dead_columns(report, dead_scan_tables)

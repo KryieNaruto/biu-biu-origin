@@ -1003,9 +1003,9 @@ public sealed class CharacterAssemblyRepository
 					continue;
 				}
 
-				// ⑦ 定义里的数值包 / 技能包必须与变体行一致。
-				//    两处都写 id 是刻意的冗余（表可读 + 定义可独立查），但一旦漂移，
-				//    "表里看到的技能包"和"真正装上的技能包"就不是同一个 —— 必须当场炸。
+				// ⑦ 自洽校验：T195 起角色定义与变体来自同一 Actors 行，BasePackage / SkillLoadout 本应一致。
+				//    保留为不变量断言（BuildBuiltinV1 手工注册两条路径同样必须自洽）；哪天又拆回两处写入，
+				//    这里会当场炸出漂移 —— "表里看到的技能包"和"真正装上的技能包"必须永远同一个。
 				if (!string.Equals(def.StatPackageIds.Base, variant.BasePackageId, StringComparison.Ordinal))
 				{
 					errors.Add(string.Concat(owner, ": BasePackage='", variant.BasePackageId,

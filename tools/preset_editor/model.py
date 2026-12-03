@@ -461,8 +461,8 @@ class WorkbookModel:
     def _selftest_structure(self):
         # 动态统计：新增 Sheet/工作簿不应让自检变红；真正的覆盖检查在 coverage()。
         total = sum(len(wb.sheetnames) for wb in self.workbooks.values())
-        if total < 18:
-            print("[selftest] 已加载 Sheet 总数异常偏小：%d（应至少 18）" % total)
+        if total < 16:
+            print("[selftest] 已加载 Sheet 总数异常偏小：%d（应至少 16）" % total)
             return False
 
         try:
@@ -503,7 +503,7 @@ class WorkbookModel:
     def _selftest_valid_edit(self):
         snapshot = self._snapshot(self._all_paths())
         try:
-            sheet = self.sheet("characters", "Characters")
+            sheet = self.sheet("characters", "Actors")
             col, current, error = self._find_cell(sheet, FIRST_DATA_ROW, "HitRadius")
             if error:
                 print("[selftest] 合法编辑准备失败：%s" % error)
@@ -519,7 +519,7 @@ class WorkbookModel:
             result = self.save_atomic(
                 [{
                     "file": "characters",
-                    "sheet": "Characters",
+                    "sheet": "Actors",
                     "row": FIRST_DATA_ROW,
                     "column": "HitRadius",
                     "value": new_value,
@@ -538,7 +538,7 @@ class WorkbookModel:
                 return False
 
             check = WorkbookModel().load()
-            check_sheet = check.sheet("characters", "Characters")
+            check_sheet = check.sheet("characters", "Actors")
             _, written, error = self._find_cell(check_sheet, FIRST_DATA_ROW, "HitRadius")
             if error or written is None or abs(float(written) - new_value) > 1e-9:
                 print("[selftest] 写回值不符：期望 %r，实际 %r" % (new_value, written))
@@ -553,7 +553,7 @@ class WorkbookModel:
     def _selftest_invalid_edit(self):
         snapshot = self._snapshot(self._all_paths())
         try:
-            sheet = self.sheet("characters", "Characters")
+            sheet = self.sheet("characters", "Actors")
             _, _, error = self._find_cell(sheet, FIRST_DATA_ROW, "BasePackage")
             if error:
                 print("[selftest] 非法编辑准备失败：%s" % error)
@@ -565,7 +565,7 @@ class WorkbookModel:
             result = self.save_atomic(
                 [{
                     "file": "characters",
-                    "sheet": "Characters",
+                    "sheet": "Actors",
                     "row": FIRST_DATA_ROW,
                     "column": "BasePackage",
                     "value": "pkg_selftest_missing",

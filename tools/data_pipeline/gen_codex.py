@@ -221,7 +221,7 @@ def build(out_path: Path) -> int:
     _, objects = read_rows(combat["Objects"])
     _, weapons = read_rows(combat["Weapons"])
     _, projectiles = read_rows(combat["Projectiles"])
-    _, chars_rows = read_rows(chars["Characters"])
+    _, chars_rows = read_rows(chars["Actors"])
     _, sp_rows = read_rows(chars["StatPacks"])
     _, skill_rows = read_rows(chars["SkillLoads"])
 
@@ -290,7 +290,8 @@ def build(out_path: Path) -> int:
             stats += [("武器", l10n(weapon_id)), ("武器伤害", w.get("BaseDamage")),
                       ("武器冷却", w.get("FireInterval"))]
         chips = chip(l10n(c.get("Kind")), "#5DD97A")
-        hero_cards.append(card(l10n(c.get("DisplayKey")), str(c["Id"]),
+        title = str(c.get("DisplayName") or "") or l10n(c.get("DisplayKey"))
+        hero_cards.append(card(title, str(c["Id"]),
                                str(c.get("SkillLoadout") or ""), chips, stats))
     hero_html = "\n".join(hero_cards)
 
@@ -300,8 +301,9 @@ def build(out_path: Path) -> int:
             continue
         pack = packs.get(str(c.get("BasePackage")), {})
         kind_zh = l10n(c.get("Kind"))
+        title = str(c.get("DisplayName") or "") or l10n(c.get("DisplayKey"))
         monster_cards.append(card(
-            l10n(c.get("DisplayKey")), str(c["Id"]),
+            title, str(c["Id"]),
             f'{kind_zh} · {l10n(c.get("DefaultTeam"))}',
             chip(kind_zh, "#D97A3F"),
             [("生命", pack.get("Hp")), ("护甲", pack.get("Armor")),

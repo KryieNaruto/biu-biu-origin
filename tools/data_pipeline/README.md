@@ -323,7 +323,7 @@ tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|
 | 让子弹具有武器属性 | `Objects` 里那个子弹行的 `Weapon` 列 → 填武器 `Id` |
 | 新增一把武器 | ① `Objects` 加一行（`Tags` 含 `tag.weapon` + 一个 `WeaponKind`）<br>② `Weapons` 加一行，`ObjectId` 指向①的 `Id`，伤害/射速直接写在规则值列 |
 | 新增一种子弹 | ① `Objects` 加一行（`Tags` 含 `tag.projectile`）<br>② `Projectiles` 加一行，`ObjectId` 指向①的 `Id`<br>③ 回到武器表 `ProjectileRef` 指向它 |
-| 新增一个怪物 | ① `characters.xlsx` 的 `Characters` 加一行（`BasePackage` 必填）<br>② `Characters.StatPacks` 加该 Base 包的数值行<br>③ 若要让它拿武器：`weapons`/`combat` 里对应加行并在 `Objects.Weapon` 指向 |
+| 新增一个怪物 | ① `characters.xlsx` 的 `Actors` 加一行（`BasePackage` 必填）<br>② `StatPacks` 加该 Base 包的数值行<br>③ 若要让它拿武器：`combat.xlsx` 的 `Weapons` 加行并在 `Objects.Weapon` 指向 |
 | 新增一个标签 | `Tags` 表最后加一行（`TagIndex` = 最大值+1，`Family` 填轴，`BitMask` 用没用过的位或 `-1`） |
 | 改中文显示名 | `DisplayKey`（本地化 key），不要直接写中文 |
 
@@ -348,7 +348,7 @@ tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|
 7. **`Recipe`**：8 段、每段 TagId 存在、且该 tag 有配方位。
 8. **规则值**：逐格真解析（正则 + StatId 存在性 + `flags:` 的 TagId 存在性 + 数值合理范围）。
 9. **`StatPacks`**：`StatId` 在白名单、`Layer` 合法、`(PackId, Layer, StatId)` 唯一、`Value` 必填。
-10. **`characters.xlsx`**：`Characters` / `StatPacks` / `SkillLoads` 三张业务表一起校验（向后兼容）。
+10. **`characters.xlsx`**：`Actors` / `StatPacks` / `SkillLoads` 三张业务表一起校验（T195 起三张角色表合并为 `Actors`）。
 11. **引用回环**：`Objects` 的四个引用列构成的图不能成环。
 
 > `[提醒]` 与 `[错误]` 的区别：`[提醒]` **不会**让构建失败（exit 仍为 0），它提示「表能跑，但很
@@ -479,7 +479,7 @@ python tools/data_pipeline/fill_core_roster.py    # 幂等：按主键覆盖，�
 python tools/data_pipeline/validate_content_xlsx.py
 ```
 
-它写四类内容：① 人物与怪物的 `StatPacks` 数值包 ② `Characters` 行 ③ 人物武器行
+它写四类内容：① 人物与怪物的 `StatPacks` 数值包 ② `Actors` 行 ③ 人物武器行
 ④ 人物子弹的 `Objects` + `Projectiles` 行，并把 5 个人物的 `SkillLoads` 整体重写（左键槽指向各自武器）。
 
 > ⚠️ **T171/T193 后已过时**：内容收敛为单人物，且 `characters.xlsx/Weapons` 表已删除（T193）。
@@ -505,7 +505,7 @@ python tools/data_pipeline/gen_codex.py      # → docs/codex/index.html，浏�
 
 | Key 形态 | 例子 | 谁在用 |
 |---|---|---|
-| `actor.*` / `item.*` / `proj.*` / `fx.*` | `actor.slime_401`、`item.pistol_101` | `Objects.DisplayKey`、`Characters.DisplayKey` |
+| `actor.*` / `item.*` / `proj.*` / `fx.*` | `actor.slime_401`、`item.pistol_101` | `Objects.DisplayKey`、`Actors.DisplayKey` |
 | `tag.*` | `tag.kinetic` | `Tags.TagId` |
 | 裸枚举名 | `Pierce`、`Explosive`、`Semi` | 表里的枚举单元格（图鉴直接显示） |
 
@@ -514,7 +514,7 @@ python tools/data_pipeline/gen_codex.py      # → docs/codex/index.html，浏�
 
 ```powershell
 python tools/data_pipeline/validate_content_xlsx.py
-#   → [错误] l10n.xlsx/L10n: 缺少中文名：actor.新怪物（被 Characters.新怪物 引用）
+#   → [错误] l10n.xlsx/L10n: 缺少中文名：actor.新怪物（被 Actors.新怪物 引用）
 
 python tools/data_pipeline/gen_codex.py
 #   → [warn] 1 个 key 缺中文名（已原样显示英文）： - 新怪物
@@ -577,12 +577,12 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ```json
 {
-  "schemaVersion": 8,                       ← 来自 xlsx 的 _Meta.SchemaVersion（characters=8 / combat=7）
+  "schemaVersion": 9,                       ← 来自 xlsx 的 _Meta.SchemaVersion（characters=9 / combat=7）
   "formatVersion": 1,                       ← 生成器自己的 JSON 形状版本
   "sourceFile": "data/excel/characters.xlsx",
   "generator": "tools/data_pipeline/gen_content_json.py",
   "sheets": {
-    "Characters": { "columns": ["Id", "..."], "rows": [{ "Id": "player_hero", "...": "..." }] },
+    "Actors": { "columns": ["Id", "..."], "rows": [{ "Id": "first_hero", "...": "..." }] },
     "...": {}
   }
 }

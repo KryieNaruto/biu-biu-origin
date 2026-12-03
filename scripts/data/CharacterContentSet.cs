@@ -8,7 +8,7 @@ using Game.Data.Content;
 namespace Game.Data;
 
 /// <summary>
-/// 角色内容的**注册清单**（v1）：把 Excel 的 Characters / StatPacks / SkillLoads 三张表
+/// 角色内容的**注册清单**（v1）：把 Excel 的 Actors / StatPacks / SkillLoads 等表
 /// 翻译成运行时仓库里的一批对象。
 /// <para>
 /// <b>为什么需要一个这样的类，而不是在加载器里散着注册</b>：
@@ -32,8 +32,8 @@ public sealed class CharacterContentSet
 	public SkillLoadoutRegistry Loadouts { get; } = new SkillLoadoutRegistry();
 
 	/// <summary>
-	/// 装配清单仓库（v1 追加）：Excel 的 <c>Assemblies</c> / <c>VariantAssembly</c> /
-	/// <c>CameraPacks</c> / <c>InputPacks</c> 四张表在这里落地成"可生成的变体"。
+	/// 装配清单仓库（v1 追加）：Excel 的 <c>Actors</c>（T195 起合并了旧 <c>Assemblies</c> / <c>VariantAssembly</c>）/
+	/// <c>CameraPacks</c> / <c>InputPacks</c> 三张表在这里落地成"可生成的变体"。
 	/// 武器不在这里：<c>combat.xlsx/Weapons</c> 是武器唯一真源（T193 删除 characters.xlsx/Weapons）。
 	/// 外观包也不在这里：它是 <c>combat.xlsx/ArtPacks</c>（T192 起外观包唯一来源）。
 	/// <para>
@@ -210,11 +210,11 @@ public sealed class CharacterContentSet
 	/// <b>能覆盖到哪一层，说清楚不装懂</b>：
 	/// </para>
 	/// <list type="bullet">
-	/// <item><b>已接</b>：<c>Characters</c> / <c>StatPacks</c> / <c>SkillLoads</c> /
-	/// <c>Assemblies</c> / <c>VariantAssembly</c> / <c>CameraPacks</c> / <c>InputPacks</c>
-	/// 七张 characters 表 + <c>combat.xlsx / Weapons</c>（武器唯一真源）+ <c>combat.xlsx / ArtPacks</c>（外观唯一真源）
+	/// <item><b>已接</b>：<c>Actors</c>（T195 起合并了旧 <c>Characters</c> / <c>Assemblies</c> / <c>VariantAssembly</c>）/
+	/// <c>StatPacks</c> / <c>SkillLoads</c> / <c>CameraPacks</c> / <c>InputPacks</c>
+	/// 五张 characters 表 + <c>combat.xlsx / Weapons</c>（武器唯一真源）+ <c>combat.xlsx / ArtPacks</c>（外观唯一真源）
 	/// —— 也就是「角色定义 + 数值包 + 技能包 + 变体与装配 + 三张表现包」这条运行期链路（武器数值按 id 查 combat 契约）。</item>
-	/// <item><b>模块名的裁定</b>：<c>Assemblies.Modules</c> 直接写运行期 <c>CharacterModuleSet</c> 的模块 id
+	/// <item><b>模块名的裁定</b>：<c>Actors.Modules</c> 直接写运行期 <c>CharacterModuleSet</c> 的模块 id
 	/// （<c>move_standard</c> …）。这里**不做字的映射**：模块集合以变体行 + 装配行的并集原样带进
 	/// <see cref="CharacterVariantSpec.Modules"/>，由宿主按模块名挂系统族；不认识的名字由
 	/// <c>CharacterSession</c> 在装配期报错，而不是在这里被静默翻译成另一个词。</item>
@@ -248,24 +248,22 @@ public sealed class CharacterContentSet
 		// ★ T193：characters.xlsx/Weapons 已删除，combat.xlsx/Weapons 是武器唯一真源。
 		//   先读出合法武器 id 集合，供下面的技能行/变体/装备做外键闭合。
 		FillCombatWeaponIds(generated.RequireSheet("combat", "Weapons"), "combat/Weapons");
-		FillCharacters(generated.RequireSheet(GeneratedDocumentCharacters, "Characters"), "characters/Characters");
 
-		// ★ 2026-11-11 修复：下面五张表原先**没有接**（见本方法说明里被删掉的「未接」清单），
+		// ★ 2026-11-11 修复：下面几张表原先**没有接**（见本方法说明里被删掉的「未接」清单），
 		//   结果是运行期 `Assemblies.Count == 0` —— 场景里再传 test_hero 就抛
 		//   「找不到变体 'test_hero'。已解析的变体：<尚未解析>」。
-		//   它们不是"没有裁定就能不接"的表：VariantAssembly 是**变体的唯一身份**，
-		//   Assemblies 是变体挂靠的装配，Visual/Camera/Input 三包是变体解析时必填的外键。
+		//   它们不是"没有裁定就能不接"的表：Actors 是**变体的唯一身份**并同时给出它挂靠的装配，
+		//   Visual/Camera/Input 三包是变体解析时必填的外键。
 		//   缺任何一张，运行期就一个变体都没有 —— 这不是优雅降级，是静默的空世界（红线 11/13/15）。
-		FillAssemblies(generated.RequireSheet(GeneratedDocumentCharacters, "Assemblies"), "characters/Assemblies");
 		FillVisualPacks(generated.RequireSheet("combat", "ArtPacks"), "combat/ArtPacks");
 		CombatVisualPacks = CombatVisualPackCatalog.FromSheet(
 			generated.RequireSheet("combat", "ArtPacks"));
 		FillCameraPacks(generated.RequireSheet(GeneratedDocumentCharacters, "CameraPacks"), "characters/CameraPacks");
 		FillInputPacks(generated.RequireSheet(GeneratedDocumentCharacters, "InputPacks"), "characters/InputPacks");
-		// 变体最后读：它引用上面全部表（装配 / 数值包 / 技能包 / 武器 / 外观 / 镜头 / 手柄），
-		// 顺序反过来就会把「表还没读」误报成「包不存在」。武器 id 查的是 combat.xlsx/Weapons。
-		FillVariants(
-			generated.RequireSheet(GeneratedDocumentCharacters, "VariantAssembly"), "characters/VariantAssembly");
+		// T195：Characters / Assemblies / VariantAssembly 三表合并为 `Actors` —— 一行同时给出
+		//   角色定义、它所属装配（Group）和变体。放在最后读：它引用上面全部表
+		//   （数值包 / 技能包 / 武器 / 外观 / 镜头 / 手柄），顺序反过来会把「表还没读」误报成「包不存在」。
+		FillActors(generated.RequireSheet(GeneratedDocumentCharacters, "Actors"), "characters/Actors");
 
 		// 全部内容就位后一次性入仓（技能包），保证任何一行读到的是完整的装配/武器 id 表。
 		FlushLoadouts();
@@ -399,47 +397,6 @@ public sealed class CharacterContentSet
 		}
 	}
 
-	/// <summary>
-	/// `Characters`：一行 = 一个角色定义（<see cref="ActorDefinition"/>）。
-	/// <para>
-	/// 顺带把「定义 → 武器行」的关联登记进 <c>_actorWeapons</c>：取该角色技能包左键槽的
-	/// <c>WeaponId</c>。于是 <see cref="WeaponOfActor"/> 在生成物路径下也只有一个查询入口
-	/// （不再需要人物查变体、怪物查显式表两条来源）。
-	/// </para>
-	/// </summary>
-	private void FillCharacters(GeneratedContentSheet sheet, string context)
-	{
-		for (int i = 0; i < sheet.Count; i++)
-		{
-			GeneratedContentRow row = sheet.Rows[i];
-			string where = RowContext(context, row, i);
-
-			string id = RequireId(row, "Id", where);
-			string loadoutId = row.Text("SkillLoadout");
-			RegisterCharacterRow(
-				id,
-				row.Text("DisplayKey"),
-				ParseActorKind(RequireText(row, "Kind", where), string.Concat(where, " 的 Kind")),
-				ParseTeamId(RequireText(row, "DefaultTeam", where), string.Concat(where, " 的 DefaultTeam")),
-				ParseControlScheme(RequireText(row, "Control", where), string.Concat(where, " 的 Control")),
-				new StatPackageIds(
-					RequireId(row, "BasePackage", where),
-					growth: OptionalId(row, "GrowthPackage")),
-				loadoutId,
-				row.Float("HitRadius", where),
-				row.Float("HitHeight", where),
-				row.Int("VisualSlot", where));
-
-			// 定义 → combat 武器 id：左键槽的 WeaponId 现在直接就是 combat.xlsx/Weapons.Id。
-			CharacterSkillSpec? primary = SkillRowOf(loadoutId, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
-			if (primary is CharacterSkillSpec spec && !string.IsNullOrEmpty(spec.WeaponId))
-			{
-				RequireCombatWeapon(spec.WeaponId, string.Concat(
-					where, "：技能包「", loadoutId, "」的左键槽武器"));
-				_actorWeapons[id] = spec.WeaponId;
-			}
-		}
-	}
 
 
 	/// <summary>
@@ -537,37 +494,29 @@ public sealed class CharacterContentSet
 	private const int SkillIdSlotStride = 1000; // arch-ok: 技能号编码步长（表格式约定），由 validate_content_xlsx.py 同步
 
 	/// <summary>
-	/// `Assemblies`：一行 = 一个装配（<c>hero</c> 等），<c>Modules</c> 逗号分隔。
-	/// <para>装配只建壳、不带变体；变体由 <see cref="FillVariants"/> 按 <c>AssemblyId</c> 挂上去。</para>
-	/// </summary>
-	private void FillAssemblies(GeneratedContentSheet sheet, string context)
-	{
-		for (int i = 0; i < sheet.Count; i++)
-		{
-			GeneratedContentRow row = sheet.Rows[i];
-			string where = RowContext(context, row, i);
-			string id = RequireId(row, "Id", where);
-			Assemblies.RegisterAssembly(new CharacterAssemblySpec(
-				id,
-				row.Text("Note"),
-				SplitModules(row.Text("Modules")),
-				variants: null));
-		}
-	}
-
-	/// <summary>
-	/// `VariantAssembly`：一行 = 一个变体（**变体 id 同时就是 <c>Characters.Id</c>**）。
+	/// `Actors`：T195 起 <c>Characters</c> + <c>Assemblies</c> + <c>VariantAssembly</c> **三表合并成一张** ——
+	/// 一行同时描述：① 角色定义（<see cref="ActorDefinition"/>）② 它所属的装配（<c>Group</c> 列）③ 变体。
 	/// <para>
-	/// 外键顺序即报错顺序：装配 → 数值包 → 技能包 → combat 武器 → 外观/镜头/手柄包。
+	/// <b>三件事一行做完，因此不再有跨表一致性问题</b>：定义与变体引用的是同一行的
+	/// <c>BasePackage</c> / <c>SkillLoadout</c>，不可能漂移。
+	/// </para>
+	/// <para>
+	/// <b>装配按 Group 隐式建立</b>：首次遇到某个 <c>Group</c>（<c>hero</c> / <c>dummy</c>）时登记一个装配，
+	/// 模块取该行的 <c>Modules</c>（数据侧已把装配模块 ∪ ExtraModules 合并进这一列）。
+	/// 之后的同 Group 行只追加变体。
+	/// </para>
+	/// <para>
+	/// 外键顺序即报错顺序：数值包 → 技能包 → combat 武器 → 外观/镜头/手柄包。
 	/// 缺任何一项都当场抛中文 <see cref="ContentLoadException"/>（带表名 + 行号 + 列名），
 	/// 而不是等 <c>Assemblies.Resolve</c> 时才变成一句「找不到变体」。
 	/// </para>
 	/// <para>
 	/// <b>武器可空</b>：表中留空 = 这个变体没有武器；填了就必须是 <c>combat.xlsx/Weapons.Id</c> 里的行（武器唯一真源）。
-	/// 变体的模块集合 = 装配模块 ∪ <c>ExtraModules</c>（并集口径与 <see cref="CharacterAssemblySpec"/> 一致）。
+	/// 顺带把「定义 → 武器行」登记进 <c>_actorWeapons</c>：取该角色技能包左键槽的 <c>WeaponId</c>，
+	/// 于是 <see cref="WeaponOfActor"/> 在生成物路径下只有一个查询入口。
 	/// </para>
 	/// </summary>
-	private void FillVariants(GeneratedContentSheet sheet, string context)
+	private void FillActors(GeneratedContentSheet sheet, string context)
 	{
 		for (int i = 0; i < sheet.Count; i++)
 		{
@@ -575,21 +524,50 @@ public sealed class CharacterContentSet
 			string where = RowContext(context, row, i);
 
 			string id = RequireId(row, "Id", where);
-			string assemblyId = RequireText(row, "AssemblyId", where);
-			if (Assemblies.FindAssembly(assemblyId) is null)
+
+			// ① 角色定义（复用原 FillCharacters 的解析口径）。
+			string loadoutId = row.Text("SkillLoadout");
+			string basePack = RequireId(row, "BasePackage", where);
+			RegisterCharacterRow(
+				id,
+				row.Text("DisplayKey"),
+				ParseActorKind(RequireText(row, "Kind", where), string.Concat(where, " 的 Kind")),
+				ParseTeamId(RequireText(row, "DefaultTeam", where), string.Concat(where, " 的 DefaultTeam")),
+				ParseControlScheme(RequireText(row, "Control", where), string.Concat(where, " 的 Control")),
+				new StatPackageIds(basePack, growth: OptionalId(row, "GrowthPackage")),
+				loadoutId,
+				row.Float("HitRadius", where),
+				row.Float("HitHeight", where),
+				row.Int("VisualSlot", where));
+
+			// 定义 → combat 武器 id：左键槽的 WeaponId 现在直接就是 combat.xlsx/Weapons.Id。
+			CharacterSkillSpec? primary = SkillRowOf(loadoutId, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack));
+			if (primary is CharacterSkillSpec spec && !string.IsNullOrEmpty(spec.WeaponId))
 			{
-				throw new ContentLoadException(string.Concat(
-					where, "：AssemblyId「", assemblyId, "」，但 Assemblies 表里没有这个装配（外键断链）。"));
+				RequireCombatWeapon(spec.WeaponId, string.Concat(
+					where, "：技能包「", loadoutId, "」的左键槽武器"));
+				_actorWeapons[id] = spec.WeaponId;
 			}
 
-			string basePack = RequireText(row, "BasePackage", where);
+			// ② 隐式装配：首次遇到该 Group 时登记，模块取该行 Modules（数据侧已合并装配模块 ∪ ExtraModules）。
+			CharacterModuleSet modules = SplitModules(row.Text("Modules"));
+			string group = RequireText(row, "Group", where);
+			if (Assemblies.FindAssembly(group) is null)
+			{
+				Assemblies.RegisterAssembly(new CharacterAssemblySpec(
+					group,
+					displayName: group,
+					modules: modules,
+					variants: null));
+			}
+
+			// ③ 变体（外键闭合）。
 			if (StatPacksIds().AsSpan().IndexOf(basePack) < 0) // arch-ok: 线性查找只发生在构建期
 			{
 				throw new ContentLoadException(string.Concat(
 					where, "：BasePackage「", basePack, "」，但 StatPacks 表里没有这个数值包（外键断链）。"));
 			}
 
-			string loadoutId = RequireText(row, "SkillLoadout", where);
 			// ★ 查的是**累积缓冲**而不是 Loadouts 仓库：技能行此时还没 Flush（见 BuildFromGenerated 的顺序说明），
 			//   查仓库会永远查不到，于是每条合法变体都被误判成"技能包不存在"。
 			if (!_loadoutBuilders.ContainsKey(loadoutId))
@@ -637,9 +615,15 @@ public sealed class CharacterContentSet
 				}
 			}
 
-			Assemblies.RegisterVariant(assemblyId, new CharacterVariantSpec(
+			string displayName = row.Text("DisplayName");
+			if (string.IsNullOrEmpty(displayName))
+			{
+				displayName = row.Text("DisplayKey");
+			}
+
+			Assemblies.RegisterVariant(group, new CharacterVariantSpec(
 				id: id,
-				displayName: row.Text("DisplayName"),
+				displayName: displayName,
 				variantTag: row.Text("VariantTag"),
 				definitionId: id,
 				basePackageId: basePack,
@@ -650,7 +634,7 @@ public sealed class CharacterContentSet
 				visualPackId: visualId,
 				cameraPackId: row.Text("CameraPack"),
 				inputPackId: row.Text("InputPack"),
-				modules: SplitModules(row.Text("ExtraModules")),
+				modules: modules,
 				startingEquipmentId: startingEquipmentId,
 				startingWeaponId: startingWeaponId,
 				affixIds: SplitIds(row.Text("Affixes"))));
@@ -658,7 +642,7 @@ public sealed class CharacterContentSet
 	}
 
 	/// <summary>
-	/// 逗号分隔的 id 列表 → 去空白、丢空项的数组（<c>VariantAssembly.Affixes</c> / <c>Equipments.Affixes</c> 用）。
+	/// 逗号分隔的 id 列表 → 去空白、丢空项的数组（<c>Actors.Affixes</c> / <c>Equipments.Affixes</c> 用）。
 	/// <para>空串 = 空数组（不是 null）："没有词条"与"没填"在这里是同一个合法状态。</para>
 	/// </summary>
 	private static string[] SplitIds(string value)

@@ -21,24 +21,19 @@ AFFIX_LINKS_SHEET = "AffixLinks"
 
 #: (文件, Sheet, 列) -> [(目标文件, 目标 Sheet, 目标列), ...]
 FOREIGN_KEYS = {
-    # ── characters ────────────────────────────────────────────────
-    ("characters", "Characters", "BasePackage"): [("characters", "StatPacks", "PackId")],
-    ("characters", "Characters", "GrowthPackage"): [("characters", "StatPacks", "PackId")],
-    ("characters", "Characters", "EquipmentPackage"): [("characters", "StatPacks", "PackId")],
-    ("characters", "Characters", "SkillLoadout"): [("characters", "SkillLoads", "LoadoutId")],
-    ("characters", "VariantAssembly", "AssemblyId"): [("characters", "Assemblies", "Id")],
-    ("characters", "VariantAssembly", "BasePackage"): [("characters", "StatPacks", "PackId")],
-    ("characters", "VariantAssembly", "GrowthPackage"): [("characters", "StatPacks", "PackId")],
-    ("characters", "VariantAssembly", "EquipmentPackage"): [("characters", "StatPacks", "PackId")],
-    ("characters", "VariantAssembly", "SkillLoadout"): [("characters", "SkillLoads", "LoadoutId")],
-    ("characters", "VariantAssembly", "Weapon"): [("combat", "Weapons", "Id")],
-    ("characters", "VariantAssembly", "VisualPack"): [("combat", "ArtPacks", "Id")],
-    ("characters", "VariantAssembly", "CameraPack"): [("characters", "CameraPacks", "Id")],
-    ("characters", "VariantAssembly", "InputPack"): [("characters", "InputPacks", "Id")],
+    # ── characters（T195：Characters + Assemblies + VariantAssembly → Actors）──
+    ("characters", "Actors", "BasePackage"): [("characters", "StatPacks", "PackId")],
+    ("characters", "Actors", "GrowthPackage"): [("characters", "StatPacks", "PackId")],
+    ("characters", "Actors", "EquipmentPackage"): [("characters", "StatPacks", "PackId")],
+    ("characters", "Actors", "SkillLoadout"): [("characters", "SkillLoads", "LoadoutId")],
+    ("characters", "Actors", "Weapon"): [("combat", "Weapons", "Id")],
+    ("characters", "Actors", "VisualPack"): [("combat", "ArtPacks", "Id")],
+    ("characters", "Actors", "CameraPack"): [("characters", "CameraPacks", "Id")],
+    ("characters", "Actors", "InputPack"): [("characters", "InputPacks", "Id")],
     # T150：局外人物两列。Affixes 是多值列表（同时登记在 LIST_REFS），
     # StartingEquipment 是单值外键。
-    ("characters", "VariantAssembly", "Affixes"): [("progression", "Affixes", "AffixId")],
-    ("characters", "VariantAssembly", "StartingEquipment"): [("progression", "Equipments", "Id")],
+    ("characters", "Actors", "Affixes"): [("progression", "Affixes", "AffixId")],
+    ("characters", "Actors", "StartingEquipment"): [("progression", "Equipments", "Id")],
     ("characters", "SkillLoads", "WeaponId"): [("combat", "Weapons", "Id")],
     ("characters", "SkillLoads", "ProjectileId"): [("combat", "Projectiles", "Id")],
     # ── combat ────────────────────────────────────────────────────
@@ -68,7 +63,7 @@ FOREIGN_KEYS = {
 #: 英文逗号分隔的多值列（不做单值下拉）。
 #: 同时在 FOREIGN_KEYS 登记目标的列，候选值取自目标列（如 Affixes → AffixId）。
 LIST_REFS = {
-    ("characters", "VariantAssembly", "Affixes"),
+    ("characters", "Actors", "Affixes"),
     ("combat", "Objects", "Tags"),
     ("progression", "Relics", "Affixes"),
     ("progression", "LevelUps", "Affixes"),
