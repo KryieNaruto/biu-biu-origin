@@ -38,31 +38,30 @@ namespace BiuBiuOrigin.Tests.Characters
 	}
 
 	/// <summary>
-	/// 测试用技能：只记录施放次数。冷却与消耗都来自构造参数（数据），不写死。
+	/// 测试用技能：只记录施放次数。冷却来自构造参数（数据），不写死。
 	/// </summary>
 	internal sealed class ProbeSkill : ISkill
 	{
 		public int Casts;
 		public int CanCastCalls;
 
-		public ProbeSkill(int id, SkillSlot slot, float cooldown, float manaCost)
+		// T210：ISkill 不再有 ManaCost，法力也不参与门控 —— 探针只剩冷却一门。
+		public ProbeSkill(int id, SkillSlot slot, float cooldown)
 		{
 			Id = id;
 			DefaultSlot = slot;
 			CooldownSeconds = cooldown;
-			ManaCost = manaCost;
 		}
 
 		public int Id { get; }
 		public string DefId => string.Concat("probe_", Id.ToString());
 		public SkillSlot DefaultSlot { get; }
 		public float CooldownSeconds { get; }
-		public float ManaCost { get; }
 
 		public bool CanCast(in SkillContext ctx)
 		{
 			CanCastCalls++;
-			return ctx.IsOffCooldown && ctx.HasMana(ManaCost);
+			return ctx.IsOffCooldown;
 		}
 
 		public SkillCastResult Cast(in SkillContext ctx)
@@ -120,13 +119,11 @@ namespace BiuBiuOrigin.Tests.Characters
 	{
 		// ───────────────────────── 构造夹具 ─────────────────────────
 
-		private static StatPackageLayer BaseLayer(string id, float hp, float mana, float armor) =>
+		// T210：StatId 只剩 15 项（Hp/Mana/ManaMax 等已删）；血量上限走 HpMax，法力不再由数值包给。
+		private static StatPackageLayer BaseLayer(string id, float hp, float armor) =>
 			new StatPackageLayer(id, StatLayer.Base, new List<KeyValuePair<StatId, float>>
 			{
-				new KeyValuePair<StatId, float>(StatId.Hp, hp),
 				new KeyValuePair<StatId, float>(StatId.HpMax, hp),
-				new KeyValuePair<StatId, float>(StatId.Mana, mana),
-				new KeyValuePair<StatId, float>(StatId.ManaMax, mana),
 				new KeyValuePair<StatId, float>(StatId.Armor, armor),
 				new KeyValuePair<StatId, float>(StatId.MoveSpeed, 4f),
 			});
@@ -151,12 +148,12 @@ namespace BiuBiuOrigin.Tests.Characters
 
 			public Fixture(InputIntent playerIntent)
 			{
-				Packages.Register(BaseLayer("player_base", hp: 100f, mana: 50f, armor: 5f));
-				Packages.Register(BaseLayer("goblin_base", hp: 30f, mana: 0f, armor: 1f));
-				Packages.Register(BaseLayer("chosen_base", hp: 300f, mana: 20f, armor: 9f));
+				Packages.Register(BaseLayer("player_base", hp: 100f, armor: 5f));
+				Packages.Register(BaseLayer("goblin_base", hp: 30f, armor: 1f));
+				Packages.Register(BaseLayer("chosen_base", hp: 300f, armor: 9f));
 
-				Dash = new ProbeSkill(1, SkillSlot.Dash, cooldown: 1f, manaCost: 0f);
-				Attack = new ProbeSkill(2, SkillSlot.PrimaryAttack, cooldown: 0.25f, manaCost: 5f);
+				Dash = new ProbeSkill(1, SkillSlot.Dash, cooldown: 1f);
+				Attack = new ProbeSkill(2, SkillSlot.PrimaryAttack, cooldown: 0.25f);
 
 				Loadouts.Register(SkillLoadout.FromSkills("player_loadout", new ISkill[] { Dash, Attack }));
 				Loadouts.Register(SkillLoadout.FromSkills("goblin_loadout", new ISkill[] { Attack }));
@@ -244,13 +241,12 @@ namespace BiuBiuOrigin.Tests.Characters
 		// ───────────────────── 需求1：基础数值与额外数值 ─────────────────────
 
 		[TestMethod]
-		public void StatId_HasThreeCoreResources_AndExtraAttributes()
+		public void StatId_RetainsCoreAndExtraAttributes()
 		{
-			// 需求1：血量 / 法力 / 护甲 三个基础数值 + 力量 / 敏捷 / 幸运等额外数值。
+			// 需求1（T210 收口后）：保留血量上限 / 护甲两个核心数值，以及幸运这类额外数值。
 			foreach (StatId id in new[]
 					 {
-						 StatId.Hp, StatId.HpMax, StatId.Mana, StatId.ManaMax, StatId.Armor,
-						 StatId.Strength, StatId.Dexterity, StatId.Luck,
+						 StatId.HpMax, StatId.Armor, StatId.Luck,
 					 })
 			{
 				Assert.AreNotEqual(StatId.None, id, "基础/额外数值必须存在");
@@ -262,19 +258,16 @@ namespace BiuBiuOrigin.Tests.Characters
 		public void Compose_FoldsBaseAndDeltasPerRule6()
 		{
 			var repo = new StatPackageRepository();
-			repo.Register(BaseLayer("base", hp: 100f, mana: 40f, armor: 5f));
+			repo.Register(BaseLayer("base", hp: 100f, armor: 5f));
 			repo.Register(DeltaLayer("growth", StatLayer.Growth,
 				new KeyValuePair<StatId, float>(StatId.HpMax, 20f),
-				new KeyValuePair<StatId, float>(StatId.Armor, 4f),
-				new KeyValuePair<StatId, float>(StatId.Strength, 3f)));
+				new KeyValuePair<StatId, float>(StatId.Armor, 4f)));
 
 			IReadOnlyStatView view = repo.Compose(new StatPackageIds("base", growth: "growth"));
 
 			Assert.AreEqual(120f, view.Get(StatId.HpMax), "Base 100 + 成长差量 20；Base 不能被差量层覆盖掉");
 			Assert.AreEqual(100f, view.GetLayerValue(StatLayer.Base, StatId.HpMax), "单层读取仍能拿到 Base 原值");
 			Assert.AreEqual(9f, view.Get(StatId.Armor), "护甲 5 + 4");
-			Assert.AreEqual(3f, view.Get(StatId.Strength));
-			Assert.IsTrue(view.Has(StatId.Strength));
 			Assert.IsFalse(view.Has(StatId.Luck), "未声明的数值应可区分于 0");
 		}
 
@@ -282,7 +275,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		public void Compose_MissingLayerIsSimplyNotFolded()
 		{
 			var repo = new StatPackageRepository();
-			repo.Register(BaseLayer("base", hp: 10f, mana: 0f, armor: 0f));
+			repo.Register(BaseLayer("base", hp: 10f, armor: 0f));
 			IReadOnlyStatView view = repo.Compose(new StatPackageIds("base", growth: "not_registered_layer"));
 			Assert.AreEqual(10f, view.Get(StatId.HpMax));
 		}
@@ -292,11 +285,11 @@ namespace BiuBiuOrigin.Tests.Characters
 		[TestMethod]
 		public void SkillLoadout_MapsFiveFixedSlots()
 		{
-			var dash = new ProbeSkill(1, SkillSlot.Dash, 1f, 0f);
-			var attack = new ProbeSkill(2, SkillSlot.PrimaryAttack, 0f, 0f);
-			var swap = new ProbeSkill(3, SkillSlot.WeaponSwap, 0f, 0f);
-			var signature = new ProbeSkill(4, SkillSlot.Signature, 2f, 0f);
-			var interact = new ProbeSkill(5, SkillSlot.Interact, 0f, 0f);
+			var dash = new ProbeSkill(1, SkillSlot.Dash, 1f);
+			var attack = new ProbeSkill(2, SkillSlot.PrimaryAttack, 0f);
+			var swap = new ProbeSkill(3, SkillSlot.WeaponSwap, 0f);
+			var signature = new ProbeSkill(4, SkillSlot.Signature, 2f);
+			var interact = new ProbeSkill(5, SkillSlot.Interact, 0f);
 
 			SkillLoadout loadout = SkillLoadout.FromSkills("full", new ISkill[] { dash, attack, swap, signature, interact });
 
@@ -312,7 +305,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		[TestMethod]
 		public void SkillLoadout_CooldownTicksDownAndGates()
 		{
-			var skill = new ProbeSkill(9, SkillSlot.Signature, 2f, 0f);
+			var skill = new ProbeSkill(9, SkillSlot.Signature, 2f);
 			SkillLoadout loadout = SkillLoadout.FromSkills("l", new ISkill[] { skill });
 
 			Assert.IsTrue(loadout.IsReady(SkillSlot.Signature));
@@ -394,8 +387,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.AreEqual(100f, heroHp.Max, "血量上限来自数值包 player_base");
 			Assert.AreEqual(100f, heroHp.Current);
 			Assert.AreEqual(30f, goblinHp.Max, "血量上限来自数值包 goblin_base");
-			Assert.AreEqual(50f, fixture.World.Get<Mana>(hero).Max, "法力上限来自数值包");
-			Assert.AreEqual(0f, fixture.World.Get<Mana>(goblin).Max);
 		}
 
 		[TestMethod]
@@ -445,28 +436,6 @@ namespace BiuBiuOrigin.Tests.Characters
 
 			fixture.Pipeline.Execute(1f); // 累计 >= 1s
 			Assert.AreEqual(2, fixture.World.Query<ActorIdentity>().Count > 0 ? fixture.Dash.Casts : -1);
-		}
-
-		[TestMethod]
-		public void ManaIsSpent_AndInsufficientManaBlocksCast()
-		{
-			var fixture = new Fixture(Press(SkillSlot.PrimaryAttack));
-			Entity hero = fixture.Spawn("player_hero");
-
-			Mana mana = fixture.World.Get<Mana>(hero);
-			Assert.AreEqual(45f, mana.Current, "法力 50 - 消耗 5");
-
-			// 把法力打到不足：直接改组件，然后推进一帧（冷却 0.25s 已过）。
-			World w = fixture.World;
-			Entity e = hero;
-			Mana low = w.Get<Mana>(e);
-			low.Current = 1f;
-			w.Set(e, low);
-
-			int before = fixture.Attack.Casts;
-			fixture.Pipeline.Execute(0.3f);
-			Assert.AreEqual(before, fixture.Attack.Casts, "法力不足时不得施放");
-			Assert.AreEqual(SkillCastFailure.NoMana, w.Get<SkillState>(e).LastFailure);
 		}
 
 		[TestMethod]

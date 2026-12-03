@@ -9,8 +9,8 @@ namespace Game.UI;
 /// <para>
 /// <b>画什么</b>（Chunky Sticker UI：硬边投影 + 暖白描边 + 圆角）：
 /// <list type="number">
-/// <item>左上「贴纸面板」：第一行角色名（醒目）+ 变体标签（小号强调色胶囊）；第二段血/蓝/体力三条圆头资源条
-/// （带内高光，数值右对齐画在条内，掉血闪色 + 低血变红）；第三段小属性「护甲 · 移速 · 暴击 · Lv」。</item>
+/// <item>左上「贴纸面板」：第一行角色名（醒目）+ 变体标签（小号强调色胶囊）；第二段血条（圆头资源条，
+/// 带内高光，数值右对齐画在条内，掉血闪色 + 低血变红）；第三段小属性「护甲 · 移速 · 暴击 · Lv」。</item>
 /// <item>右下「技能条」：5 个圆角方片。空槽暗灰 / 就绪亮边（克制脉动）/ 冷却扇形遮罩 + 剩余秒数 / 角落按键标签。</item>
 /// <item>屏幕中心准星：小十字 + 朝向指示，半透明白 + 深色描边，任何背景都看得见。</item>
 /// </list>
@@ -22,7 +22,7 @@ namespace Game.UI;
 /// <para>
 /// <b>每帧预算</b>（契约：字符串格式化 ≤ 8 次、托管分配 ≈ 0）：
 /// 托管对象全部在「皮肤或视图尺寸变化」时预分配（点集、描边盒）；数值文本按整数刻度缓存，值不变就不重新格式化
-/// —— 稳态每帧 0 次格式化，最坏 3 次（血/蓝/体力文字各一次）。
+/// —— 稳态每帧 0 次格式化，最坏 1 次（血条文字）。
 /// </para>
 /// </summary>
 [GlobalClass]
@@ -101,8 +101,6 @@ public partial class CharacterHudDrawer : Control
 	private float _presentationSeconds;
 
 	private float _shownHealth;
-	private float _shownMana;
-	private float _shownStamina;
 	private float _shownArmor;
 	private float _shownSpeed;
 	private float _shownCritChance;
@@ -117,8 +115,6 @@ public partial class CharacterHudDrawer : Control
 	private CharacterHudSkin? _geometrySkin;
 	private Rect2 _panelRect;
 	private Rect2 _barHealth;
-	private Rect2 _barMana;
-	private Rect2 _barStamina;
 	private Vector2 _statOrigin;
 	private float _statLineHeight;
 	private Rect2 _skillStrip;
@@ -184,8 +180,6 @@ public partial class CharacterHudDrawer : Control
 		_flashStrength = 0f;
 		_presentationSeconds = 0f;
 		_shownHealth = 0f;
-		_shownMana = 0f;
-		_shownStamina = 0f;
 		_shownArmor = 0f;
 		_shownSpeed = 0f;
 		_shownCritChance = 0f;
@@ -484,8 +478,6 @@ public partial class CharacterHudDrawer : Control
 		}
 
 		_shownHealth = LerpToward(_shownHealth, hp, k);
-		_shownMana = LerpToward(_shownMana, _snapshot.Mana.Value, k);
-		_shownStamina = LerpToward(_shownStamina, _snapshot.Stamina.Value, k);
 		_shownArmor = LerpToward(_shownArmor, _snapshot.Armor, k);
 		_shownSpeed = LerpToward(_shownSpeed, _snapshot.MoveSpeed, k);
 		_shownCritChance = LerpToward(_shownCritChance, _snapshot.CritChance, k);
@@ -519,7 +511,6 @@ public partial class CharacterHudDrawer : Control
 
 		var pad = skin.PanelPadding * s;
 		var barH = skin.BarHeight * s;
-		var barGap = skin.BarSpacing * s;
 		var nameFontSize = ScaleFontSize(skin.NameFontSize, s);
 		var tagFontSize = ScaleFontSize(skin.TagFontSize, s);
 		var statFontSize = ScaleFontSize(skin.StatFontSize, s);
@@ -529,7 +520,7 @@ public partial class CharacterHudDrawer : Control
 		_titleGap = tagFontSize * 0.6f;
 		_statLineHeight = statFontSize * 1.4f;
 
-		var barsHeight = (barH * 3f) + (barGap * 2f);
+		var barsHeight = barH;
 		var contentW = skin.BarWidth * s;
 		var contentH = _titleLineHeight + _sectionGap + barsHeight + _sectionGap + _statLineHeight;
 
@@ -541,10 +532,6 @@ public partial class CharacterHudDrawer : Control
 		y += _titleLineHeight + _sectionGap;
 
 		_barHealth = new Rect2(x, y, contentW, barH);
-		y += barH + barGap;
-		_barMana = new Rect2(x, y, contentW, barH);
-		y += barH + barGap;
-		_barStamina = new Rect2(x, y, contentW, barH);
 		y += barH + _sectionGap;
 		_statOrigin = new Vector2(x, y);
 
@@ -586,8 +573,6 @@ public partial class CharacterHudDrawer : Control
 		{
 			var r = skin.BarHeight * ctx.Scale * skin.BarCornerRatio;
 			ctx.DrawRoundedRect(_barHealth, r, skin.BarTrack);
-			ctx.DrawRoundedRect(_barMana, r, skin.BarTrack);
-			ctx.DrawRoundedRect(_barStamina, r, skin.BarTrack);
 			return;
 		}
 
@@ -596,10 +581,6 @@ public partial class CharacterHudDrawer : Control
 
 		DrawResourceBar(ctx, _barHealth, _snapshot.Health,
 			ResolveBarColor(skin, skin.HealthColor, _snapshot.Health.Ratio, true, flash, pulse), BarKind.Health);
-		DrawResourceBar(ctx, _barMana, _snapshot.Mana,
-			ResolveBarColor(skin, skin.ManaColor, _snapshot.Mana.Ratio, false, 0f, 0f), BarKind.Mana);
-		DrawResourceBar(ctx, _barStamina, _snapshot.Stamina,
-			ResolveBarColor(skin, skin.StaminaColor, _snapshot.Stamina.Ratio, false, 0f, 0f), BarKind.Stamina);
 
 		DrawStatLine(ctx);
 	}
@@ -993,13 +974,11 @@ public partial class CharacterHudDrawer : Control
 	private enum BarKind
 	{
 		Health = 0,
-		Mana = 1,
-		Stamina = 2,
 	}
 
-	private readonly string[] _barTextCache = { Empty, Empty, Empty };
-	private readonly int[] _barCacheValue = { int.MinValue, int.MinValue, int.MinValue };
-	private readonly int[] _barCacheMax = { int.MinValue, int.MinValue, int.MinValue };
+	private readonly string[] _barTextCache = { Empty };
+	private readonly int[] _barCacheValue = { int.MinValue };
+	private readonly int[] _barCacheMax = { int.MinValue };
 
 	private string _armorText = Empty;
 	private string _speedText = Empty;

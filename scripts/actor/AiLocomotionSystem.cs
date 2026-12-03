@@ -40,7 +40,9 @@ public sealed class AiLocomotionSystem : SystemBase,
 	/// <summary>邻域位置表的预分配容量（内存参数，不是玩法数值）。</summary>
 	private const int InitialNeighborCapacity = 64; // arch-ok: 缓冲区预分配容量（内存/性能参数），不是玩法数值
 
-	private readonly IActorStatReader _stats;
+	// T210：用户裁定清单外直接删功能，值冻结自 first_hero_base。
+	private const float FrozenPreferredRange = 0f; // arch-ok: T210 冻结自 first_hero_base
+	private const float FrozenSeparationRadius = 0f; // arch-ok: T210 冻结自 first_hero_base
 
 	private Query _query = null!;
 	private Query _neighborQuery = null!;
@@ -54,10 +56,10 @@ public sealed class AiLocomotionSystem : SystemBase,
 	private int _neighborCount;
 
 	/// <summary>构造。</summary>
-	/// <param name="stats">数值读取器（追击距离 / 分离半径都来自数值包）。</param>
+	/// <param name="stats">数值读取器（T210 起追击距离 / 分离半径已冻结为常量，保留参数仅为不改调用方签名）。</param>
 	public AiLocomotionSystem(IActorStatReader stats)
 	{
-		_stats = stats ?? throw new ArgumentNullException(nameof(stats));
+		ArgumentNullException.ThrowIfNull(stats);
 		_mainAction = this;
 		_neighborAction = this;
 	}
@@ -178,8 +180,8 @@ public sealed class AiLocomotionSystem : SystemBase,
 			delta.Y = 0f;
 			float distance = MathF.Sqrt((delta.X * delta.X) + (delta.Z * delta.Z));
 
-			float preferredRange = _stats.Read(self, StatId.PreferredRange, 0f);
-			float separationRadius = _stats.Read(self, StatId.SeparationRadius, 0f);
+			float preferredRange = FrozenPreferredRange;
+			float separationRadius = FrozenSeparationRadius;
 
 			// 径向：dist > preferred 接近（越接近越慢）、< preferred 后退、== preferred 站住。
 			// 除以 dist 把"还差多远"压成 0..1 的强度，于是接近过程是减速的，不会贴脸后又猛地刹住。

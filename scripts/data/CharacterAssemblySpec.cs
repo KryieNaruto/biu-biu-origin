@@ -10,7 +10,7 @@ namespace Game.Data;
 /// <summary>
 /// 一行技能数据的**纯数据描述**（对应 Excel <c>SkillLoads</c> 表的一行）。
 /// <para>
-/// <b>本类型不含任何实现</b>：它只说"这一格装什么"（id / 种类 / 冷却 / 消耗 / 槽位），
+/// <b>本类型不含任何实现</b>：它只说"这一格装什么"（id / 种类 / 冷却 / 槽位），
 /// 把行变成 <see cref="ISkill"/> 实例的活儿由宿主组合根通过 <c>ISkillFactory</c> 完成。
 /// 这就是「声明与构造分离」——数据层是被依赖方（AGENTS.md 规则5/规则7），不得反向依赖技能层
 /// 去 new 具体实现，否则架构反转且被 <c>tests/Layering</c> 守卫抓。
@@ -31,19 +31,17 @@ public readonly record struct CharacterSkillSpec(
 	string Kind,
 	string WeaponId,
 	float CooldownSeconds,
-	float ManaCost,
 	int Slot)
 {
 	/// <summary>种类：投射物射击（宿主侧实例化为技能层的射击技能）。</summary>
 	public const string KindFireProjectile = "fire_projectile";
 
-	/// <summary>种类：占位（只有 id/冷却/消耗，施放不产出任何东西）。</summary>
+	/// <summary>种类：占位（只有 id/冷却，施放不产出任何东西）。</summary>
 	public const string KindData = "data";
 
 	/// <summary>
-	/// 种类：冲刺（Shift）。参数（倍率/时长）不在本行，而在<u>角色数值包</u>
-	/// （<c>StatId.DashSpeedMul</c> / <c>StatId.DashDuration</c>）—— 于是同一个技能行
-	/// 装在四个变体上会冲出四种手感，数据层无需为此新增列（规则7）。
+	/// 种类：冲刺（Shift）。T210 起倍率/时长按用户裁定冻结为常量（<c>DashSkill</c> 内），
+	/// 不再从角色数值包读取；数据层无需为此新增列（规则7）。
 	/// </summary>
 	public const string KindDash = "dash";
 

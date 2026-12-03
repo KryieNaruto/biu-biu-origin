@@ -219,7 +219,7 @@ public class CombatChainRig : IDisposable
 		var ctx = new SkillContext(
 			actor.Index, actor, World.Get<Team>(actor).Value, ActorKind.Player,
 			SkillSlot.PrimaryAttack, direction, origin + direction, origin,
-			0f, 1000f, new TestSkillContext(World, Commands, ViewOfActorId));
+			0f, new TestSkillContext(World, Commands, ViewOfActorId));
 
 		SkillCastResult result = primary!.Cast(in ctx);
 		World.Commands.Flush();

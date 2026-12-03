@@ -110,7 +110,6 @@ namespace BiuBiuOrigin.Tests.Characters
 				string slotText = Cell(line, col, "Slot").Trim();
 				string skillIdText = Cell(line, col, "SkillId").Trim();
 				string cooldownText = Cell(line, col, "CooldownSeconds").Trim();
-				string manaText = Cell(line, col, "ManaCost").Trim();
 				int excelRow = r + 1;
 
 				if (!Enum.TryParse(slotText, ignoreCase: false, out SkillSlot slot) || !Enum.IsDefined(typeof(SkillSlot), slot))
@@ -120,12 +119,12 @@ namespace BiuBiuOrigin.Tests.Characters
 						+ "行 Slot 无法解析：「" + slotText + "」；应为 Dash/PrimaryAttack/WeaponSwap/Signature/Interact。");
 				}
 
+				// T210：SkillLoads.ManaCost 已删除，技能行只剩 id / 槽位 / 冷却。
 				set.RegisterLoadoutRow(
 					loadoutId,
 					slot,
 					ParseInt(skillIdText, "SkillLoads", excelRow, "SkillId"),
-					ParseFloat(cooldownText, "SkillLoads", excelRow, "CooldownSeconds"),
-					ParseFloat(manaText, "SkillLoads", excelRow, "ManaCost"));
+					ParseFloat(cooldownText, "SkillLoads", excelRow, "CooldownSeconds"));
 			}
 		}
 

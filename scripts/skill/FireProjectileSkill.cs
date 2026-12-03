@@ -15,7 +15,7 @@ namespace Game.Skill;
 /// <b>为什么是一个技能，而不是"输入里直接 Spawn 子弹"</b>
 /// </para>
 /// <list type="bullet">
-/// <item>冷却、法力、失败原因由 <c>SkillCastSystem</c> 统一门控 —— 射击与冲刺、换武器走完全相同的管线，
+/// <item>冷却、失败原因由 <c>SkillCastSystem</c> 统一门控 —— 射击与冲刺、换武器走完全相同的管线，
 ///       于是"新角色换一把武器"只是技能包里换一个技能实例（规则7）；</item>
 /// <item>技能是<u>数据 + 策略</u>：本类只管"怎么开火"，伤害/弹速/射程/散布/暴击全部来自施放者身上的
 ///       <see cref="WeaponStats"/> 组件（由数据行解析而来）。所以同一个技能实例可以被 4 个变体共享，
@@ -41,9 +41,6 @@ public sealed class FireProjectileSkill : ISkill
 	/// <summary>冷却时长（秒）= 两发之间的最小间隔。0 = 每帧都能打（调试用）。</summary>
 	private readonly float _cooldownSeconds;
 
-	/// <summary>法力消耗。</summary>
-	private readonly float _manaCost;
-
 	/// <summary>武器契约来源（必需依赖；见构造函数与 <see cref="IWeaponContractSource"/>）。</summary>
 	private readonly IWeaponContractSource? _content;
 
@@ -55,12 +52,10 @@ public sealed class FireProjectileSkill : ISkill
 	/// </summary>
 	/// <param name="id">技能 id（&gt; 0）。</param>
 	/// <param name="cooldownSeconds">两发之间的最小间隔（来自武器数据的 <see cref="WeaponStats.ShotIntervalSeconds"/>）。</param>
-	/// <param name="manaCost">每次开火消耗的法力（0 = 免费，绝大多数枪械）。</param>
 	/// <param name="slot">装在哪个槽（默认 <see cref="SkillSlot.PrimaryAttack"/>）。</param>
 	public FireProjectileSkill(
 		int id,
 		float cooldownSeconds,
-		float manaCost = 0f,
 		SkillSlot slot = SkillSlot.PrimaryAttack,
 		IWeaponContractSource? content = null,
 		string weaponDefId = "")
@@ -82,7 +77,6 @@ public sealed class FireProjectileSkill : ISkill
 		_weaponDefId = weaponDefId ?? string.Empty;
 		_id = id;
 		_cooldownSeconds = cooldownSeconds > 0f ? cooldownSeconds : 0f;
-		_manaCost = manaCost > 0f ? manaCost : 0f;
 		DefaultSlot = slot;
 	}
 
@@ -98,14 +92,11 @@ public sealed class FireProjectileSkill : ISkill
 	/// <inheritdoc />
 	public float CooldownSeconds => _cooldownSeconds;
 
-	/// <inheritdoc />
-	public float ManaCost => _manaCost;
-
 	/// <summary>最近一次 <see cref="Cast"/> 是否成功地排出了一颗子弹（调试/HUD 用）。</summary>
 	public bool LastCastSpawned { get; private set; }
 
 	/// <summary>
-	/// 预检：冷却就绪 + 法力足够 + <u>施放者身上有武器</u>。
+	/// 预检：冷却就绪 + <u>施放者身上有武器</u>。
 	/// <para>
 	/// 为什么"没有武器"要在预检里拦：没有武器数据时开火只能打出 0 伤害的子弹，
 	/// 那在玩家看来就是"打了没反应"；把它变成一次明确的 <see cref="SkillCastFailure.TargetInvalid"/>，
@@ -115,7 +106,6 @@ public sealed class FireProjectileSkill : ISkill
 	/// </summary>
 	public bool CanCast(in SkillContext ctx) =>
 		ctx.IsOffCooldown
-		&& ctx.HasMana(_manaCost)
 		&& ctx.World.Ecs is not null
 		// ★ 2026-11-11（captain 裁定 b）：判据从"实体身上有没有 WeaponStats 快照"改为
 		//   "能不能查到武器契约" —— 契约是唯一真源；快照组件已不再是运行期读取点。
@@ -124,7 +114,7 @@ public sealed class FireProjectileSkill : ISkill
 	/// <summary>
 	/// 开火：读武器数据 → 掷暴击 → 加散布 → 通过命令门面排出一颗子弹。
 	/// <para>
-	/// <b>冷却/法力不在这里扣</b>：由 <c>SkillCastSystem</c> 在成功后统一扣（"先问后放"的原子性，
+	/// <b>冷却不在这里扣</b>：由 <c>SkillCastSystem</c> 在成功后统一扣（"先问后放"的原子性，
 	/// 见该系统的类注释）；技能只是策略。
 	/// </para>
 	/// </summary>

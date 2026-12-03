@@ -13,7 +13,7 @@ namespace Game.Skill;
 /// <summary>
 /// 技能门控与执行系统（Update）：按槽位顺序消费本帧意图 → 预检 → 施放 → 进入冷却。
 /// <para>
-/// <b>为什么"门控"和"执行"在同一个系统</b>：预检读数（冷却/法力）与施放写数（冷却/法力/命令）
+/// <b>为什么"门控"和"执行"在同一个系统</b>：预检读数（冷却）与施放写数（冷却/命令）
 /// 必须在同一时刻完成，否则两个系统之间会被别的系统插进来，出现"预检通过、施放时资源已被用光"。
 /// 这是把"先问后放"合并成一个原子步骤的经典做法。
 /// </para>
@@ -27,19 +27,19 @@ namespace Game.Skill;
 /// </para>
 /// </summary>
 [UpdateInGroup(UpdateGroup.Update)]
-public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, SkillState, Mana, ActorIntent>
+public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, SkillState, ActorIntent>
 {
 	private readonly SkillLoadoutRegistry _loadouts;
 	private readonly ISkillContext _context;
 	private readonly HostEventSink? _events;
 	private Query _query = null!;
 	/// <summary>接口视图（自身）：避免 `in this` 把 class 装箱成只读副本。</summary>
-	private readonly ISpanAction<ActorIdentity, SkillState, Mana, ActorIntent> _action;
+	private readonly ISpanAction<ActorIdentity, SkillState, ActorIntent> _action;
 
 	/// <summary>本帧成功施放次数（调试/性能面板）。</summary>
 	public int CastCount { get; private set; }
 
-	/// <summary>本帧因资源不足/冷却失败次数。</summary>
+	/// <summary>本帧因冷却/目标无效失败次数。</summary>
 	public int RejectCount { get; private set; }
 
 	/// <summary>
@@ -57,7 +57,7 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
 	/// <inheritdoc />
 	protected override void OnInitialize()
 	{
-		_query = World.Query<ActorIdentity, SkillState, Mana>().With<ActorIntent>().With<Transform3>();
+		_query = World.Query<ActorIdentity, SkillState>().With<ActorIntent>().With<Transform3>();
 	}
 
 	/// <inheritdoc />
@@ -67,7 +67,7 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
 		CastCount = 0;
 		RejectCount = 0;
 		TickAllCooldowns(deltaTime);
-		_query.ForEach<ActorIdentity, SkillState, Mana, ActorIntent>(in _action);
+		_query.ForEach<ActorIdentity, SkillState, ActorIntent>(in _action);
 	}
 
 	private void TickAllCooldowns(float deltaTime)
@@ -82,7 +82,6 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
 	public void Execute(
 		Span<ActorIdentity> identity,
 		Span<SkillState> state,
-		Span<Mana> mana,
 		Span<ActorIntent> intent,
 		int count)
 	{
@@ -154,7 +153,6 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
 				origin,
 				origin,
 				loadout.CooldownRemaining(requested),
-				mana[i].Current,
 				_context);
 
 			state[i].RequestedSlot = requested;
@@ -162,9 +160,10 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
 
 			if (!skill.CanCast(in ctx))
 			{
+				// T210：法力已从 StatId 删除、不再参与门控；剩余失败原因只有冷却/目标无效。
 				state[i].LastFailure = loadout.CooldownRemaining(requested) > 0f
 					? SkillCastFailure.Cooldown
-					: SkillCastFailure.NoMana;
+					: SkillCastFailure.TargetInvalid;
 				RejectCount++;
 				continue;
 			}
@@ -177,13 +176,7 @@ public sealed class SkillCastSystem : SystemBase, ISpanAction<ActorIdentity, Ski
 				continue;
 			}
 
-			// 法力扣减与冷却都只在成功后发生（数据：ManaCost / CooldownSeconds）。
-			float cost = skill.ManaCost;
-			if (cost > 0f)
-			{
-				float next = mana[i].Current - cost;
-				mana[i].Current = next > 0f ? next : 0f;
-			}
+			// 冷却只在成功后起（T210：法力扣减已随 Mana 属性删除）。
 			if (result.StartCooldown)
 			{
 				loadout.StartCooldown(requested);

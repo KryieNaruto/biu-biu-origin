@@ -102,7 +102,6 @@ public sealed class WeaponSwapTests
 			Vector3.UnitZ,
 			Vector3.Zero,
 			0f,
-			100f, // arch-ok: 测试用充足法力，不是玩法数值
 			context);
 
 	private static (World World, Entity Caster, FakeContext Context, WeaponSwapSkill Skill) BuildRig(ContentIndex index)
@@ -115,7 +114,6 @@ public sealed class WeaponSwapTests
 		var skill = new WeaponSwapSkill(
 			id: 1201,
 			cooldownSeconds: 0f,
-			manaCost: 0f,
 			slot: SkillSlot.WeaponSwap,
 			source: new FakeSource(index));
 		return (world, caster, context, skill);

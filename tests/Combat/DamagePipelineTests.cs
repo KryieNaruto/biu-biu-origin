@@ -56,38 +56,9 @@ public sealed class DamagePipelineTests
 	}
 
 	/// <summary>
-	/// <b>每种伤害类型查自己的抗性</b>：Kinetic/Energy/Fire 映射到三个独立 StatId，
-	/// 不允许"配了能量抗性，物理弹也跟着减伤"。
-	/// </summary>
-	[TestMethod]
-	public void ResistanceModifier_MapsEachDamageTypeToItsOwnStat()
-	{
-		var modifier = new ResistanceModifier();
-		var stats = new StatMap();
-		Entity target = new Entity(2, 1);
-
-		stats[StatId.ResistKinetic] = 0.5f;
-		stats[StatId.ResistEnergy] = 0.25f;
-		stats[StatId.ResistFire] = 1f;
-
-		Assert.AreEqual(50f, modifier.Apply(Context(target, DamageType.Kinetic), 100f, stats), 1e-4f,
-			"物理抗性 0.5 应只作用于 Kinetic：100 → 50");
-		Assert.AreEqual(75f, modifier.Apply(Context(target, DamageType.Energy), 100f, stats), 1e-4f,
-			"能量抗性 0.25 应只作用于 Energy：100 → 75（不能读到物理那一档）");
-		Assert.AreEqual(0f, modifier.Apply(Context(target, DamageType.Fire), 100f, stats), 1e-4f,
-			"抗性 >= 1 是完全免疫，必须归 0 —— 绝不允许出现负伤害（那等于治疗）");
-
-		Assert.AreEqual(100f, modifier.Apply(Context(target, DamageType.None), 100f, stats), 1e-4f,
-			"无类型伤害不过任何抗性");
-
-		stats[StatId.ResistKinetic] = -0.5f;
-		Assert.AreEqual(150f, modifier.Apply(Context(target, DamageType.Kinetic), 100f, stats), 1e-4f,
-			"负抗性 = 易伤：100 应被放大到 150");
-	}
-
-	/// <summary>
-	/// <b>默认修正链顺序是玩法契约</b>：暴击快照(100) → 类型抗性(200) → 护甲(300)。
+	/// <b>默认修正链顺序是玩法契约</b>：暴击快照(100) → 护甲(300)。
 	/// 顺序由 <see cref="IDamageModifier.Order"/> 决定，不靠注册顺序。
+	/// <para>T210 起三抗不再参与伤害结算，默认链只剩两环。</para>
 	/// </summary>
 	[TestMethod]
 	public void DefaultChain_RunsInAscendingOrder()
@@ -96,20 +67,18 @@ public sealed class DamagePipelineTests
 
 		int[] orders = system.Modifiers.Select(m => m.Order).ToArray();
 		CollectionAssert.AreEqual(
-			new[] { CritSnapshotModifier.PipelineOrder, ResistanceModifier.PipelineOrder, ArmorModifier.PipelineOrder },
+			new[] { CritSnapshotModifier.PipelineOrder, ArmorModifier.PipelineOrder },
 			orders,
-			"修正链必须按 Order 升序装配：先暴击、再抗性、最后护甲");
+			"修正链必须按 Order 升序装配：先暴击、最后护甲（三抗已不参与伤害）");
 
 		Assert.IsInstanceOfType<CritSnapshotModifier>(system.Modifiers[0],
 			"第一环必须是暴击快照（开火时已掷好的骰子只在此处搬运）");
-		Assert.IsInstanceOfType<ResistanceModifier>(system.Modifiers[1],
-			"第二环必须是类型抗性（读目标数值包）");
-		Assert.IsInstanceOfType<ArmorModifier>(system.Modifiers[2],
-			"第三环必须是护甲（与 HUD 共用 ArmorFormula）");
+		Assert.IsInstanceOfType<ArmorModifier>(system.Modifiers[1],
+			"第二环必须是护甲（与 HUD 共用 ArmorFormula）");
 	}
 
 	/// <summary>
-	/// <b>通过真实结算系统走完整链</b>：一条暴击 + 抗性的命中，最终扣血 = 基础 × 暴击倍率 × (1 - 抗性)。
+	/// <b>通过真实结算系统走完整链</b>：一条暴击的命中，最终扣血 = 基础 × 暴击倍率 × 护甲减免。
 	/// <para>
 	/// <b>HitBuffer 清理写法</b>：第一发结算完先断言，再显式 <c>Hits.Clear()</c>，然后才追加第二发。
 	/// 结算系统本身<u>不</u>清缓冲（唯一清空方是表现层的 ImpactEventSystem），若不清，第二帧会把第一发
@@ -117,12 +86,12 @@ public sealed class DamagePipelineTests
 	/// </para>
 	/// </summary>
 	[TestMethod]
-	public void LethalPipeline_AppliesCritThenResist_ThroughRealResolutionSystem()
+	public void LethalPipeline_AppliesCritThenArmor_ThroughRealResolutionSystem()
 	{
 		using var rig = new CombatChainRig();
 
-		Entity dummy1 = rig.SpawnDummy(Vector3.Zero, TeamId.Enemy, 0.5f, 1.8f, 2000f);
-		rig.Views[dummy1] = new FlatStatView((StatId.ResistKinetic, 0.5f));
+		Entity dummy1 = rig.SpawnDummy(Vector3.Zero, TeamId.Enemy, 0.5f, 1.8f, 5000f);
+		rig.Views[dummy1] = new FlatStatView((StatId.Armor, 1f), (StatId.ArmorK, 1f));
 		rig.Hits.Add(new HitRecord(
 			Entity.None, -1, 0, dummy1, Vector3.Zero,
 			1000f, true, DamageType.Kinetic, DamageProfile.NoSourceWeapon, 1, 2f));
@@ -130,14 +99,15 @@ public sealed class DamagePipelineTests
 		rig.Damage.Tick(Dt);
 		rig.World.Commands.Flush();
 
-		Assert.AreEqual(1000f, rig.World.Get<Health>(dummy1).Current, 1e-3f,
-			"暴击 1000×2=2000，再按 0.5 物理抗性减半 = 1000；扣血必须由真实结算系统一次算对");
+		// 暴击 1000×2=2000，护甲 1 / k=1 再减半 = 1000；5000 → 4000。
+		Assert.AreEqual(4000f, rig.World.Get<Health>(dummy1).Current, 1e-3f,
+			"暴击 1000×2=2000，再按护甲 1/k=1 减半 = 1000；扣血必须由真实结算系统一次算对");
 
 		// 共享缓冲只有表现层会清；用例手动清，避免第二发把第一发再结算一次。
 		rig.Hits.Clear();
 
-		Entity dummy2 = rig.SpawnDummy(new Vector3(1f, 0f, 0f), TeamId.Enemy, 0.5f, 1.8f, 2000f);
-		rig.Views[dummy2] = new FlatStatView((StatId.ResistEnergy, 0.25f));
+		Entity dummy2 = rig.SpawnDummy(new Vector3(1f, 0f, 0f), TeamId.Enemy, 0.5f, 1.8f, 5000f);
+		rig.Views[dummy2] = new FlatStatView((StatId.Armor, 0f), (StatId.ArmorK, 1f));
 		rig.Hits.Add(new HitRecord(
 			Entity.None, -1, 0, dummy2, Vector3.Zero,
 			1000f, false, DamageType.Energy, DamageProfile.NoSourceWeapon, 1, 1f));
@@ -145,8 +115,8 @@ public sealed class DamagePipelineTests
 		rig.Damage.Tick(Dt);
 		rig.World.Commands.Flush();
 
-		Assert.AreEqual(1250f, rig.World.Get<Health>(dummy2).Current, 1e-3f,
-			"非暴击能量弹 1000 × (1-0.25) = 750，目标 2000 → 1250（不得误读物理抗性或暴击倍率）");
+		Assert.AreEqual(4000f, rig.World.Get<Health>(dummy2).Current, 1e-3f,
+			"非暴击且护甲为 0：1000 原样扣除，5000 → 4000（伤害类型不再带来任何抗性减免）");
 	}
 
 	/// <summary>
@@ -163,7 +133,6 @@ public sealed class DamagePipelineTests
 	{
 		var world = new World(chunkCapacity: 64);
 		var stats = new StatMap();
-		stats[StatId.CorpseDelay] = 0.5f;
 
 		var hits = new HitBuffer();
 		var damage = new DamageResolutionSystem(hits, new NullEventSink(), stats);
@@ -191,9 +160,9 @@ public sealed class DamagePipelineTests
 		Assert.IsTrue(world.TryGet<DeathState>(target, out DeathState death) && death.IsDead,
 			"致命伤害必须通过 DeathResolution 置死");
 		Assert.IsTrue(world.TryGet<Lifespan>(target, out Lifespan life),
-			"致死时必须按目标数值包的 CorpseDelay 写入 Lifespan（复用唯一回收链）");
-		Assert.AreEqual(0.5f, life.RemainingSeconds, 1e-4f,
-			"回收倒计时的初值必须等于 CorpseDelay");
+			"致死时必须写入 Lifespan（复用唯一回收链）；T210 起回收时长是冻结常量 1.5s");
+		Assert.AreEqual(1.5f, life.RemainingSeconds, 1e-4f,
+			"回收倒计时的初值必须等于 T210 冻结常量 1.5s");
 
 		for (int i = 0; i < 10; i++)
 		{
@@ -204,7 +173,7 @@ public sealed class DamagePipelineTests
 		Assert.IsTrue(world.IsAlive(target),
 			"CorpseDelay 还没走完时尸体必须留在场上（否则死亡表现来不及播放）");
 
-		for (int i = 0; i < 40; i++)
+		for (int i = 0; i < 100; i++)
 		{
 			pipeline.Execute(Dt);
 			world.Commands.Flush();
@@ -251,7 +220,7 @@ public sealed class DamagePipelineTests
 			aimPoint: Vector3.UnitZ,
 			origin: Vector3.Zero,
 			cooldownRemaining: 0f,
-			manaCurrent: 1000f,
+			// T210：法力系统已删除，SkillContext 不再接收 manaCurrent。
 			world: skillContext);
 
 		SkillCastResult result = skill.Cast(in ctx);
@@ -275,9 +244,6 @@ public sealed class DamagePipelineTests
 		Assert.AreEqual(42f, profile.Value.Amount, 1e-3f,
 			"快照只存基础伤害：暴击倍率留到命中结算时再乘（T37）");
 	}
-
-	private static DamageContext Context(Entity target, DamageType type) =>
-		new DamageContext(target, type, critical: false, criticalMultiplier: 1f);
 
 	/// <summary>「实体 → 一组 StatId 读数」的最小数值读取接缝。</summary>
 	private sealed class StatMap : IActorStatReader

@@ -7,7 +7,7 @@ namespace Game.Core;
 /// <summary>
 /// 技能运行时（**纯数据契约**，docs/rules/03 §4.1 仲裁 #3-2：声明在底层、实现在 <c>scripts/skill/</c>）。
 /// <para>
-/// 一个技能 = 一组<u>数据</u>（id / 占哪个槽 / 冷却 / 消耗）+ 一个<u>执行策略</u>。
+/// 一个技能 = 一组<u>数据</u>（id / 占哪个槽 / 冷却）+ 一个<u>执行策略</u>。
 /// 召唤、射击、冲刺、切换武器、交互，在系统眼里都是同一个东西 —— 于是
 /// 「新增一个技能」= 新增一个 <see cref="ISkill"/> 实现 + Excel 一行（规则7）。
 /// </para>
@@ -30,10 +30,7 @@ public interface ISkill
 	/// <summary>冷却时长（秒）。0 = 无冷却。</summary>
 	float CooldownSeconds { get; }
 
-	/// <summary>法力消耗；不足则 <see cref="CanCast"/> 返回 false。</summary>
-	float ManaCost { get; }
-
-	/// <summary>预检（先问后放）：冷却是否就绪、资源是否足够、是否满足目标条件。不得有副作用。</summary>
+	/// <summary>预检（先问后放）：冷却是否就绪、是否满足目标条件。不得有副作用。</summary>
 	bool CanCast(in SkillContext ctx);
 
 	/// <summary>执行一次。返回 <see cref="SkillCastResult"/> 表示是否成功、是否触发冷却、失败原因。</summary>
@@ -86,9 +83,6 @@ public readonly struct SkillContext
 	/// <summary>该技能的冷却剩余（秒，由冷却系统镜像进来；0 = 就绪）。</summary>
 	public readonly float CooldownRemaining;
 
-	/// <summary>施放者法力当前值（由数值系统镜像）。</summary>
-	public readonly float ManaCurrent;
-
 	/// <summary>承接施放副作用的上下文（命令 / 随机 / 事件）。</summary>
 	public readonly ISkillContext World;
 
@@ -102,7 +96,6 @@ public readonly struct SkillContext
 		System.Numerics.Vector3 aimPoint,
 		System.Numerics.Vector3 origin,
 		float cooldownRemaining,
-		float manaCurrent,
 		ISkillContext world)
 		: this(
 			casterActorId,
@@ -114,7 +107,6 @@ public readonly struct SkillContext
 			aimPoint,
 			origin,
 			cooldownRemaining,
-			manaCurrent,
 			world)
 	{
 	}
@@ -130,7 +122,6 @@ public readonly struct SkillContext
 		System.Numerics.Vector3 aimPoint,
 		System.Numerics.Vector3 origin,
 		float cooldownRemaining,
-		float manaCurrent,
 		ISkillContext world)
 	{
 		CasterActorId = casterActorId;
@@ -142,15 +133,11 @@ public readonly struct SkillContext
 		AimPoint = aimPoint;
 		Origin = origin;
 		CooldownRemaining = cooldownRemaining;
-		ManaCurrent = manaCurrent;
 		World = world;
 	}
 
 	/// <summary>是否冷却就绪。</summary>
 	public bool IsOffCooldown => CooldownRemaining <= 0f;
-
-	/// <summary>法力是否足够支付 <paramref name="cost"/>。</summary>
-	public bool HasMana(float cost) => ManaCurrent >= cost;
 }
 
 /// <summary>
@@ -270,9 +257,6 @@ public enum SkillCastFailure : byte
 
 	/// <summary>冷却中。</summary>
 	Cooldown = 2,
-
-	/// <summary>法力不足。</summary>
-	NoMana = 3,
 
 	/// <summary>目标条件不满足（无法瞄准/无交互对象）。</summary>
 	TargetInvalid = 4,

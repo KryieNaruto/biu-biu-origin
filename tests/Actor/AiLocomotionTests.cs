@@ -13,14 +13,20 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace BiuBiuOrigin.Tests.Actor;
 
 /// <summary>
-/// <b>AI 移动测试（T38）</b>：把「目标 → 移动意图 → 速度 → 位移 → 墙体阻挡」整条链跑起来，
-/// 钉住三件事：
+/// <b>AI 移动测试（T38 / T210 改口径）</b>：把「目标 → 移动意图 → 速度 → 位移 → 墙体阻挡」整条链跑起来，
+/// 钉住两件事：
 /// <list type="number">
 /// <item><b>AiTarget 的唯一写入口是意图采集</b> —— 看得见就写目标、看不见且记忆过期就显式清成
 ///   <see cref="Entity.None"/>；移动系统只读它，不自己索敌。</item>
-/// <item><b>追击会停在 PreferredRange 上</b> —— 不是一路贴脸，也不是永远追不上；且全程不穿墙。</item>
-/// <item><b>分离会把贴在一起的同阵营 AI 推开</b> —— 不给 SeparationRadius 就会叠成一坨。</item>
+/// <item><b>追击会走到目标身上，且全程不穿墙</b> —— T210 把 PreferredRange / SeparationRadius
+///   冻结为 0（用户裁定清单外功能直接删），所以默认行为就是一路追到贴着目标。</item>
 /// </list>
+/// <para>
+/// <b>T210 口径</b>：射程 / 反应延迟 / 目标记忆 / 瞄准高度、加速 / 转向、追击距离 / 分离半径
+/// 都不再从数值包读取，生产侧冻结为常量（AimRange=18、反应/记忆/瞄高=0、追击/分离=0、
+/// 加速=0.12、转向=0.1）。因此原先「改这些数值会改变行为」的用例语义已不存在，
+/// 分离用例删除，只保留默认行为用例。
+/// </para>
 /// <para>
 /// 为什么用真实 <see cref="World"/> + 真实系统（而不是给系统喂假数据）：本任务要证明的正是「接线对不对」，
 /// 单独测一个纯函数证明不了组件有没有按帧写入、管线顺序有没有把意图吃成速度。
@@ -35,11 +41,8 @@ public sealed class AiLocomotionTests
 	/// <summary>格边长 1 米：让「格中心 x+0.5」「1 米正好一格」的算术一目了然。</summary>
 	private const float Cell = 1f;
 
-	/// <summary>追击用例的推进帧数：15 秒足够从 19 米外走到 5 米处。</summary>
+	/// <summary>追击用例的推进帧数：15 秒足够从 19 米外走到目标身上。</summary>
 	private const int ChaseFrames = 900; // arch-ok: 循环上限（诊断参数），不是玩法数值
-
-	/// <summary>分离用例的推进帧数：1 秒足够把 0.2 米推开。</summary>
-	private const int SeparationFrames = 60; // arch-ok: 循环上限（诊断参数），不是玩法数值
 
 	// ─────────────────────────────────────────────────────────────
 	// 测试替身
@@ -68,19 +71,21 @@ public sealed class AiLocomotionTests
 
 		public float MoveSpeed(Entity entity, float fallback) => Read(entity, StatId.MoveSpeed, fallback);
 
-		public float AccelerationSeconds(Entity entity, float fallback) => Read(entity, StatId.MoveAccelTime, fallback);
+		// T210：加速 / 转向 / 瞄准距离 / AI 参数不再由数值包配置，值冻结自 first_hero_base
+		// （与生产 ActorStatReader 同口径）。
+		public float AccelerationSeconds(Entity entity, float fallback) => 0.12f; // arch-ok: T210 冻结自 first_hero_base
 
-		public float TurnResponseSeconds(Entity entity, float fallback) => Read(entity, StatId.TurnResponseTime, fallback);
+		public float TurnResponseSeconds(Entity entity, float fallback) => 0.1f; // arch-ok: T210 冻结自 first_hero_base
 
-		public float AimRangeMeters(Entity entity, float fallback) => Read(entity, StatId.AimRange, fallback);
+		public float AimRangeMeters(Entity entity, float fallback) => 18f; // arch-ok: T210 冻结自 first_hero_base
 	}
 
 	// ─────────────────────────────────────────────────────────────
-	// 测试 1：AiTarget 的唯一写入口是意图采集，且目标过期会被清成 None
+	// 测试 1：AiTarget 的唯一写入口是意图采集，且目标超出射程会被清成 None
 	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
-	/// <b>看得见 → 写目标；看不见且记忆耗尽 → 显式清成 <see cref="Entity.None"/>。</b>
+	/// <b>看得见 → 写目标；看不见（射程外，记忆=0）→ 显式清成 <see cref="Entity.None"/>。</b>
 	/// <para>
 	/// 这条钉住「感知只有一处」：<see cref="AiLocomotionSystem"/> 只读 <see cref="AiTarget"/>，
 	/// 绝不自己索敌；因此目标的生命周期必须完全由意图采集（<see cref="ActorIntentSystem"/>）决定。
@@ -110,10 +115,8 @@ public sealed class AiLocomotionTests
 		world.Set(monster, new AiTarget());
 		world.Commands.Flush();
 
-		stats.Set(monster, StatId.AimRange, 100f);
-		stats.Set(monster, StatId.AiReactionTime, 0f);
-		stats.Set(monster, StatId.AiTargetMemory, 0.5f);
-		stats.Set(monster, StatId.AiAimHeight, 0f);
+		// AI 参数已冻结（AimRange=18、反应/记忆/瞄高=0），这里只需让 HasStats 为真。
+		stats.Set(monster, StatId.MoveSpeed, 4f);
 
 		var ai = new AiIntentSource(world, stats);
 		var intents = new ActorIntentSystem(NullIntentSource.Instance, ai, NullIntentSource.Instance);
@@ -127,7 +130,7 @@ public sealed class AiLocomotionTests
 		Assert.AreEqual(player, world.Get<AiTarget>(monster).Target,
 			"AI 盯上目标后，AiTarget 组件必须由意图采集写出（移动系统只读它，不允许自己索敌）");
 
-		// 玩家瞬移到视野外（AimRange=100），推进 40 帧 ≈ 0.667 秒 > 记忆 0.5 秒。
+		// 玩家瞬移到射程（18 米）外：记忆冻结为 0 秒 ⇒ 下一帧就应遗忘。
 		Transform3 far = world.Get<Transform3>(player);
 		far.Position = new Vector3(10000f, 0f, 0f);
 		world.Set(player, far);
@@ -142,26 +145,25 @@ public sealed class AiLocomotionTests
 	}
 
 	// ─────────────────────────────────────────────────────────────
-	// 测试 2：追到 PreferredRange 就停，且全程不进墙
+	// 测试 2：默认追击（PreferredRange=0）会走到目标身上，且全程不进墙
 	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
-	/// <b>直线追击会停在 PreferredRange，而不是贴脸或永不抵达；每一步都在可走格内。</b>
+	/// <b>直线追击一路走到目标（默认 PreferredRange=0）；每一步都在可走格内。</b>
 	/// <para>
 	/// 用真实地图实体 + <see cref="TileCollisionSystem"/> 跑 900 个固定步：若移动意图没写出去，
-	/// 怪原地不动、距离恒为 19 米；若没有距离刹车，怪会一路撞到玩家身上（distance ≈ 0）；
-	/// 若撞墙回滚没接上，位置会落进墙体格。
+	/// 怪原地不动、距离恒为 19 米；若撞墙回滚没接上，位置会落进墙体格。
 	/// </para>
 	/// </summary>
 	[TestMethod]
-	public void Monster_ChasesToPreferredRange_WithoutEnteringWalls()
+	public void Monster_ChasesDefaultTarget_WithoutEnteringWalls()
 	{
 		var stats = new EntityStats();
 		Rig rig = BuildRig(stats, BoxedArt(CorridorWidth, CorridorHeight));
 
 		Entity player = SpawnPlayer(rig.World, new Vector3(20.5f, 0f, 1.5f));
 		Entity monster = SpawnChaser(rig.World, new Vector3(1.5f, 0f, 1.5f), player);
-		ConfigureChaser(stats, monster, preferredRange: 5f, separationRadius: 0f);
+		ConfigureChaser(stats, monster);
 
 		bool everDriven = false;
 		for (int i = 0; i < ChaseFrames; i++)
@@ -178,59 +180,12 @@ public sealed class AiLocomotionTests
 
 		Vector3 final = rig.World.Get<Transform3>(monster).Position;
 		Vector3 target = rig.World.Get<Transform3>(player).Position;
-		float dx = final.X - target.X;
-		float dz = final.Z - target.Z;
-		float distance = MathF.Sqrt((dx * dx) + (dz * dz));
+		float distance = PlanarDistance(final, target);
 
 		Assert.IsTrue(everDriven,
 			"AiLocomotionSystem 必须真的写出过移动意图（DrivenCount 从未 > 0 = 系统空转）");
-		Assert.IsTrue(distance >= 4.5f && distance <= 5.5f,
-			$"15 秒内怪物必须停在 PreferredRange=5 ±10% 内，实际距离 {distance:0.000} 米");
-	}
-
-	// ─────────────────────────────────────────────────────────────
-	// 测试 3：分离把贴在一起的同阵营 AI 推开
-	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>
-	/// <b>两只相距 0.2 米的 AI 在 SeparationRadius=2 下必须被推开。</b>
-	/// <para>
-	/// 没有分离时它们会沿着同一方向一路叠在一起（距离恒为 0.2 甚至更小）；有分离时，
-	/// 邻域斥力叠加到追击方向上，60 帧后距离必须变大。同时钉住推开的位移仍在可走格内。
-	/// </para>
-	/// </summary>
-	[TestMethod]
-	public void Separation_PushesNeighbouringMonstersApart()
-	{
-		var stats = new EntityStats();
-		Rig rig = BuildRig(stats, BoxedArt(ArenaWidth, ArenaHeight));
-
-		Entity player = SpawnPlayer(rig.World, new Vector3(20.5f, 0f, 5.5f));
-		Entity a = SpawnChaser(rig.World, new Vector3(5.5f, 0f, 5.5f), player);
-		Entity b = SpawnChaser(rig.World, new Vector3(5.5f, 0f, 5.7f), player);
-		ConfigureChaser(stats, a, preferredRange: 0f, separationRadius: 2f);
-		ConfigureChaser(stats, b, preferredRange: 0f, separationRadius: 2f);
-
-		float d0 = PlanarDistance(
-			rig.World.Get<Transform3>(a).Position,
-			rig.World.Get<Transform3>(b).Position);
-
-		for (int i = 0; i < SeparationFrames; i++)
-		{
-			Step(rig);
-		}
-
-		Vector3 pa = rig.World.Get<Transform3>(a).Position;
-		Vector3 pb = rig.World.Get<Transform3>(b).Position;
-		float d1 = PlanarDistance(pa, pb);
-
-		Assert.IsTrue(d1 > d0,
-			$"分离必须把相邻 AI 推开：初始距离 {d0:0.000} 米，60 帧后 {d1:0.000} 米");
-
-		Assert.IsTrue(rig.Spawn.IsWalkable((int)MathF.Floor(pa.X), (int)MathF.Floor(pa.Z)),
-			"被分离推开的 A 必须仍在可走格内");
-		Assert.IsTrue(rig.Spawn.IsWalkable((int)MathF.Floor(pb.X), (int)MathF.Floor(pb.Z)),
-			"被分离推开的 B 必须仍在可走格内");
+		Assert.IsTrue(distance < 1f,
+			$"默认 PreferredRange=0 时怪物必须追到目标身上（15 秒后距离应 < 1 米），实际 {distance:0.000} 米");
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -245,17 +200,11 @@ public sealed class AiLocomotionTests
 		public SystemPipeline Pipeline = null!;
 	}
 
-	/// <summary>追击/分离用例的走廊宽度（格）：28 格够放一只怪与 20 米外的玩家。</summary>
+	/// <summary>追击用例的走廊宽度（格）：28 格够放一只怪与 20 米外的玩家。</summary>
 	private const int CorridorWidth = 28; // arch-ok: 用例布局尺寸，不是玩法数值
 
 	/// <summary>走廊高度（格）：上下各一排墙，中间可走。</summary>
 	private const int CorridorHeight = 4; // arch-ok: 用例布局尺寸，不是玩法数值
-
-	/// <summary>分离用例的场地宽度（格）。</summary>
-	private const int ArenaWidth = 28; // arch-ok: 用例布局尺寸，不是玩法数值
-
-	/// <summary>分离用例的场地高度（格）：要给 z=5.5 附近留出可走的纵深。</summary>
-	private const int ArenaHeight = 12; // arch-ok: 用例布局尺寸，不是玩法数值
 
 	/// <summary>四周一圈墙、中间全地面的方盒地图。</summary>
 	private static string[] BoxedArt(int width, int height)
@@ -347,15 +296,10 @@ public sealed class AiLocomotionTests
 		return monster;
 	}
 
-	/// <summary>给追击怪填移动/AI 数值（全部来自数值包；测试里直接给值）。</summary>
-	private static void ConfigureChaser(EntityStats stats, Entity monster, float preferredRange, float separationRadius)
+	/// <summary>给追击怪填移速（其余移动/AI 参数 T210 起为冻结常量）。</summary>
+	private static void ConfigureChaser(EntityStats stats, Entity monster)
 	{
 		stats.Set(monster, StatId.MoveSpeed, 4f);
-		stats.Set(monster, StatId.MoveAccelTime, 0f);
-		stats.Set(monster, StatId.TurnResponseTime, 0f);
-		stats.Set(monster, StatId.PreferredRange, preferredRange);
-		stats.Set(monster, StatId.SeparationRadius, separationRadius);
-		stats.Set(monster, StatId.AimRange, 100f);
 	}
 
 	/// <summary>地面平面距离（忽略高度差，与 AiLocomotionSystem 的口径一致）。</summary>

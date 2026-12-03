@@ -318,13 +318,14 @@ namespace BiuBiuOrigin.Tests.Characters
 		/// <c>SkillLoads</c> 逐行逐字段比对：真表读出来的与内置副本读出来的必须一致。
 		/// <para>
 		/// 这是「左键开不开枪」那条链上最关键的一张表：<c>SkillId</c> 决定装哪个技能、
-		/// <c>CooldownSeconds</c>/<c>ManaCost</c> 决定能不能放、<c>Slot</c> 决定放进哪个槽。
+		/// <c>CooldownSeconds</c> 决定能不能放、<c>Slot</c> 决定放进哪个槽。
 		/// 任何一格与镜像不符，症状都是"按了没反应"而不是报错。
 		/// </para>
 		/// <para>
-		/// <b>可比的有 6 列</b>：<c>SkillId</c> / <c>Slot</c> / <c>CooldownSeconds</c> / <c>ManaCost</c>
+		/// <b>可比的有 5 列</b>：<c>SkillId</c> / <c>Slot</c> / <c>CooldownSeconds</c>
 		/// 走技能包对象比对；<c>Kind</c> / <c>WeaponId</c> 走
 		/// <c>CharacterContentSet.SkillRowOf(loadoutId, slot)</c>（技能行的唯一运行期载体）比对。
+		/// （T210 起 <c>ManaCost</c> 列已删除。）
 		/// <para>
 		/// 子弹外观不再由技能行声明：唯一来源是武器契约的 <c>WeaponContract.Projectile</c>。
 		/// （T209 起技能行不再有这一列。）
@@ -364,10 +365,10 @@ namespace BiuBiuOrigin.Tests.Characters
 				Assert.IsNotNull(want, string.Concat(where, " 真表解析后该槽为空 —— binder 漏了这条技能。"));
 				Assert.IsNotNull(got, string.Concat(where, " 在 C# 内置副本里是空槽 —— 镜像漏了这条技能。"));
 
-				// 逐字段：SkillId / Slot / CooldownSeconds / ManaCost。
+				// 逐字段：SkillId / Slot / CooldownSeconds。（ManaCost 已随 T210 删除。）
 				//
 				// ★ 为什么不比 `DefId`：真表侧 binder 用 `RegisterLoadoutRow` 建技能包，它**只收**
-				//   (slot, skillId, cooldown, mana) —— `DefId` 由 binder 自己合成（"skill_" + id）；
+				//   (slot, skillId, cooldown) —— `DefId` 由 binder 自己合成（"skill_" + id）；
 				//   而镜像侧 `RegisterHeroKit` / `RegisterMonsterKit` 显式传 `proj_*` 作为 DefId。
 				//   两者来源不同，比它只会得到一条噪音。
 				Assert.AreEqual(want!.Id, got!.Id, string.Concat(where,
@@ -377,7 +378,6 @@ namespace BiuBiuOrigin.Tests.Characters
 					" 字段 Slot 不一致：期望 ", want.DefaultSlot, "（来自 characters.xlsx），实际 ",
 					got.DefaultSlot, "（来自 C# 镜像）"));
 				AssertFloat(want.CooldownSeconds, got.CooldownSeconds, where, "CooldownSeconds");
-				AssertFloat(want.ManaCost, got.ManaCost, where, "ManaCost");
 
 				// ★ 2026-11-30（T27）：Kind / WeaponId 现在有运行期载体（SkillRowOf），
 				//   必须纳入比对 —— 这正是「真表怪物行还是 Kind=data 占位、C# 镜像早已真开火」

@@ -30,7 +30,6 @@ public sealed class WeaponSwapSkill : ISkill
 {
 	private readonly int _id;
 	private readonly float _cooldownSeconds;
-	private readonly float _manaCost;
 	private readonly IWeaponContractSource _source;
 
 	/// <summary>
@@ -38,13 +37,11 @@ public sealed class WeaponSwapSkill : ISkill
 	/// </summary>
 	/// <param name="id">技能 id（&gt; 0；0 在契约里表示空技能）。</param>
 	/// <param name="cooldownSeconds">冷却秒数（数据行原值）。</param>
-	/// <param name="manaCost">法力消耗（数据行原值）。</param>
 	/// <param name="slot">安装槽（默认 <see cref="SkillSlot.WeaponSwap"/>）。</param>
 	/// <param name="source">武器契约来源（必需依赖：循环的候选集合就是内容表的武器列表）。</param>
 	public WeaponSwapSkill(
 		int id,
 		float cooldownSeconds,
-		float manaCost,
 		SkillSlot slot,
 		IWeaponContractSource source)
 	{
@@ -58,7 +55,6 @@ public sealed class WeaponSwapSkill : ISkill
 				nameof(source));
 		_id = id;
 		_cooldownSeconds = cooldownSeconds > 0f ? cooldownSeconds : 0f;
-		_manaCost = manaCost > 0f ? manaCost : 0f;
 		DefaultSlot = slot;
 	}
 
@@ -73,9 +69,6 @@ public sealed class WeaponSwapSkill : ISkill
 
 	/// <inheritdoc />
 	public float CooldownSeconds => _cooldownSeconds;
-
-	/// <inheritdoc />
-	public float ManaCost => _manaCost;
 
 	/// <summary>预检：有世界句柄，且武器表里至少有两把可切换的武器。无副作用。</summary>
 	public bool CanCast(in SkillContext ctx) =>

@@ -13,8 +13,8 @@ namespace Game.Skill;
 /// 沿当前移动方向（没在移动时朝瞄准方向）瞬间提速，持续一段极短时间。
 /// <para>
 /// <b>为什么"冲刺"是一个技能而不是输入里的特殊分支</b>：它和射击走完全相同的管线 ——
-/// 冷却、法力、失败原因由 <c>SkillCastSystem</c> 统一门控。于是"这个角色能冲多快、冲几次"
-/// 全部是数据（<see cref="StatId.DashSpeedMul"/> / <see cref="StatId.DashDuration"/> / 技能行的冷却与法力），
+/// 冷却、失败原因由 <c>SkillCastSystem</c> 统一门控。于是"这个角色能冲多快、冲几次"
+/// 全部是数据（冷却来自技能数据行；T210 起冲刺时长/倍率按用户裁定冻结为常量，见本类顶端），
 /// 四个变体共享同一个技能实例，差异只在数值包（规则4/规则6）。
 /// </para>
 /// <para>
@@ -34,19 +34,20 @@ public sealed class DashSkill : ISkill
 	private readonly int _id;
 
 	private readonly float _cooldownSeconds;
-	private readonly float _manaCost;
+
+	// T210：用户裁定清单外直接删功能，值冻结自 first_hero_base。
+	private const float FrozenDashDuration = 0.18f; // arch-ok: T210 冻结自 first_hero_base
+	private const float FrozenDashSpeedMul = 2.2f; // arch-ok: T210 冻结自 first_hero_base
 
 	/// <summary>
 	/// 构造。
 	/// </summary>
 	/// <param name="id">技能 id（&gt; 0；0 在契约里表示空技能）。</param>
 	/// <param name="cooldownSeconds">冷却秒数（数据行原值）。</param>
-	/// <param name="manaCost">法力消耗（数据行原值）。</param>
 	/// <param name="slot">安装槽（默认 <see cref="SkillSlot.Dash"/>）。</param>
 	public DashSkill(
 		int id,
 		float cooldownSeconds,
-		float manaCost,
 		SkillSlot slot = SkillSlot.Dash)
 	{
 		if (id <= 0)
@@ -55,14 +56,14 @@ public sealed class DashSkill : ISkill
 		}
 		_id = id;
 		_cooldownSeconds = cooldownSeconds > 0f ? cooldownSeconds : 0f;
-		_manaCost = manaCost > 0f ? manaCost : 0f;
 		DefaultSlot = slot;
 	}
 
 	/// <summary>
 	/// 数据没配倍率时的回退值 = 1（按普通移速冲）。
 	/// <para>为什么这是"数学恒等"而不是玩法数值：1 表示"不加速"，它不定义手感，
-	/// 只定义"缺配置时不要造出一个 0 速度的静止冲刺"。真实倍率由 <see cref="StatId.DashSpeedMul"/> 给。</para>
+	/// 只定义"缺配置时不要造出一个 0 速度的静止冲刺"。T210 起真实倍率由本类常量
+	/// <c>FrozenDashSpeedMul</c> 给出。</para>
 	/// </summary>
 	public const float DefaultSpeedMul = 1f; // arch-ok: 乘法恒等元（缺配置时的安全回退），不是玩法数值
 
@@ -78,22 +79,11 @@ public sealed class DashSkill : ISkill
 	/// <inheritdoc />
 	public float CooldownSeconds => _cooldownSeconds;
 
-	/// <inheritdoc />
-	public float ManaCost => _manaCost;
-
 	/// <summary>最近一次 <see cref="Cast"/> 是否成功排出了冲刺（调试用）。</summary>
 	public bool LastCastAccepted { get; private set; }
 
 	/// <summary>
-	/// 预检：冷却就绪 + 法力足够 + 角色配了冲刺时长 + <u>当前不在冲刺中</u>。
-	/// <para>
-	/// 最后一条是关键：连按 Shift 若每次都成功，冲刺会不断被重置（等于无限速度）。
-	/// 把"正在冲刺"做成一次明确的失败，玩家看到的是一句提示，而不是一个跑得比谁都快的主角。
-	/// </para>
-	/// <para>本方法<b>无副作用</b>：只读数值包与该实体身上是否已有 <see cref="DashState"/>。</para>
-	/// </summary>
-	/// <summary>
-	/// 预检：冷却就绪 + 法力足够 + 角色配了冲刺时长 + <u>当前不在冲刺中</u>。
+	/// 预检：冷却就绪 + <u>当前不在冲刺中</u>。
 	/// <para>
 	/// 最后一条是关键：连按 Shift 若每次都成功，冲刺会不断被重置（等于无限速度）。
 	/// 把"正在冲刺"做成一次明确的失败，玩家看到的是一句提示，而不是一个跑得比谁都快的主角。
@@ -102,7 +92,7 @@ public sealed class DashSkill : ISkill
 	/// </summary>
 	public bool CanCast(in SkillContext ctx)
 	{
-		if (!ctx.IsOffCooldown || !ctx.HasMana(_manaCost) || DurationOf(ctx) <= 0f)
+		if (!ctx.IsOffCooldown || DurationOf(ctx) <= 0f)
 		{
 			return false;
 		}
@@ -138,10 +128,6 @@ public sealed class DashSkill : ISkill
 			{
 				return SkillCastResult.Fail(SkillCastFailure.Cooldown);
 			}
-			if (!ctx.HasMana(_manaCost))
-			{
-				return SkillCastResult.Fail(SkillCastFailure.NoMana);
-			}
 			return SkillCastResult.Fail(SkillCastFailure.TargetInvalid);
 		}
 
@@ -171,19 +157,14 @@ public sealed class DashSkill : ISkill
 	}
 
 	/// <summary>
-	/// 冲刺时长（秒）：读施放者数值包的 <see cref="StatId.DashDuration"/>；未配置返回 0（= 不能冲）。
+	/// 冲刺时长（秒）：T210 起冻结为常量（用户裁定清单外直接删功能，值来自 first_hero_base）。
 	/// <para>为什么在 <b>施放时</b>读而不是构造时注入：技能实例被整个技能包共享，
-	/// 而"冲多久"属于<u>角色</u>的数值。同一个 <c>DashSkill</c> 实例装在敏捷型身上冲得更久，
-	/// 换到重甲型身上立刻变短 —— 这正是用户要的"拼接变体"。</para>
+	/// 而"冲多久"属于<u>角色</u>的数值；现在冻结后所有角色共用同一时长。</para>
 	/// </summary>
-	private static float DurationOf(in SkillContext ctx) => StatOf(ctx, StatId.DashDuration);
+	private static float DurationOf(in SkillContext ctx) => FrozenDashDuration;
 
-	/// <summary>冲刺速度倍率：读 <see cref="StatId.DashSpeedMul"/>；未配置回退 <see cref="DefaultSpeedMul"/>。</summary>
-	private static float SpeedMulOf(in SkillContext ctx)
-	{
-		float mul = StatOf(ctx, StatId.DashSpeedMul);
-		return mul > 0f ? mul : DefaultSpeedMul;
-	}
+	/// <summary>冲刺速度倍率：T210 起冻结为常量（值来自 first_hero_base）。</summary>
+	private static float SpeedMulOf(in SkillContext ctx) => FrozenDashSpeedMul;
 
 	/// <summary>按 <see cref="StatId"/> 取施放者的最终属性；取不到（没有属性视图/未声明）返回 0。</summary>
 	private static float StatOf(in SkillContext ctx, StatId id)

@@ -275,6 +275,9 @@ public sealed class ActorAssemblySystem : SystemBase
 	/// </summary>
 	public const int NoVisualSource = -1;
 
+	// T210：用户裁定清单外直接删功能，值冻结自 first_hero_base。
+	private const float FrozenHitFlashDuration = 0.15f; // arch-ok: T210 冻结自 first_hero_base
+
 	/// <summary>
 	/// 本帧新建的实体句柄（含世代号，可直接用于 <c>World.Get/Set</c>）。
 	/// <para>为什么系统要把它公开：生成之后几乎总要紧接一件事 —— 视图层要建节点、AI 要认领、HUD 要挂血条。
@@ -349,7 +352,6 @@ public sealed class ActorAssemblySystem : SystemBase
 
 		IReadOnlyStatView stats = _packages.Compose(ids);
 		float hpMax = stats.Get(StatId.HpMax);
-		float manaMax = stats.Get(StatId.ManaMax);
 		TeamId team = request.TeamOverride ?? def.DefaultTeam;
 
 		// ── 武器：生成请求优先（刷怪表/掉落/夺舍当场指定），否则按定义查表 ──
@@ -379,7 +381,7 @@ public sealed class ActorAssemblySystem : SystemBase
 		//   同一概念两套组件集合（红线 11），症状是"子弹射出的怪物没有 Health，打上去不掉血"。
 		//   现在两条造人路径都只填 SpawnInit，组件集合由 CapabilitySets 唯一决定。
 		Capability capabilities = CapacityOf(hasWeapon);
-		SpawnInit init = BuildInit(in request, def, ids, stats, team, hpMax, manaMax, baseSlot, in weapon, hasWeapon);
+		SpawnInit init = BuildInit(in request, def, ids, stats, team, hpMax, baseSlot, in weapon, hasWeapon);
 		CapabilityAssembler assembler = _assembler!;
 		if (!assembler.TrySpawn(capabilities, in init, SpawnReason.Placed, out Entity entity))
 		{
@@ -419,7 +421,6 @@ public sealed class ActorAssemblySystem : SystemBase
 		IReadOnlyStatView stats,
 		TeamId team,
 		float hpMax,
-		float manaMax,
 		int baseSlot,
 		in WeaponStats weapon,
 		bool hasWeapon)
@@ -429,7 +430,8 @@ public sealed class ActorAssemblySystem : SystemBase
 		SpawnInit init = SpawnInit.At(request.Position, team);
 		init.Velocity = new Velocity();
 		init.Move = new MoveIntent();
-		init.Mana = new Mana { Current = manaMax, Max = manaMax };
+		// T210：法力属性已删；组件保留（技能门控不再消费），统一填 0/0。
+		init.Mana = new Mana { Current = 0f, Max = 0f };
 
 		// 瞄准初始"朝 +Z、无目标"：方向给一个合法的单位向量而不是零向量
 		// （零向量在"归一化朝向"的代码里没有意义，而 +Z 是模型的默认前方）。
@@ -474,14 +476,14 @@ public sealed class ActorAssemblySystem : SystemBase
 
 		init.Hurtbox = new Hurtbox { Radius = def.HitRadius, Height = def.HitHeight };
 
-		// 受击状态：无敌帧/闪白时长/击退抵抗全部来自数值包（规则6）。
-		// 不用 0 兜底 —— 0 在这三个字段上都是**合法取值**（0 秒无敌 / 不闪白 / 完整承受击退），
+		// 受击状态：无敌帧/击退抵抗来自数值包，闪白时长在 T210 按用户裁定冻结为常量。
+		// 不用 0 兜底 —— 0 在这些字段上都是**合法取值**（0 秒无敌 / 不闪白 / 完整承受击退），
 		// 拿它兼做"没配"就永远分不清两者（红线 15）。"没配"由**数据层校验器**在构建期拦下：
-		// validate_content_xlsx.py 对 (HurtInvulnTime, HitFlashDuration, KnockbackResist) 做成组存在性检查。
+		// validate_content_xlsx.py 对 (HurtInvulnTime, KnockbackResist) 做成组存在性检查。
 		init.Incoming = new IncomingDamage
 		{
 			InvulnerableDuration = stats.Get(StatId.HurtInvulnTime),
-			FlashDuration = stats.Get(StatId.HitFlashDuration),
+			FlashDuration = FrozenHitFlashDuration,
 			// 击退**抵抗比例**：0 = 完整承受，1 = 完全免疫（方向见 StatId.KnockbackResist 的注释）。
 			// ★ 不再回退 ArmorFlat：留一条"没配就借护甲"的退路 = 给下一次踩坑留门，
 			//   而且 ArmorFlat 在真表里零配置，借用的实际效果是"击退恒为 0"（功能从未生效）。
@@ -552,8 +554,7 @@ public sealed class ActorAssemblySystem : SystemBase
 			};
 		}
 
-		// Mana 不在能力集合里（它不是能力位带来的），但技能门控要读它 —— 由装配在这里补。
-		// （Mana 属于"角色这条数据行的数值"，不属于"能力组合"；能力组合只决定组件形状。）
+		// T210：Mana 属性已删；组件仍在能力集合之外，由装配补一个 0/0 的占位。
 		init.Source = Entity.None;
 		return init;
 	}

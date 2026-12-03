@@ -48,9 +48,8 @@ public sealed class ContentSkillFactory : ISkillFactory
 	public const string KindFireProjectile = "fire_projectile";
 
 	/// <summary>
-	/// 技能种类：冲刺（Shift）。参数（倍率/时长）不在技能行里，而是施放时从<u>角色数值包</u>读
-	/// （<see cref="StatId.DashSpeedMul"/> / <see cref="StatId.DashDuration"/>），
-	/// 所以同一个技能实例装在四个变体上会冲出四种手感 —— 这正是「拼接变体」要的效果。
+	/// 技能种类：冲刺（Shift）。T210 起倍率/时长按用户裁定冻结为常量（<c>DashSkill</c> 内），
+	/// 不再从角色数值包读取。
 	/// </summary>
 	public const string KindDash = "dash";
 
@@ -65,7 +64,6 @@ public sealed class ContentSkillFactory : ISkillFactory
 		int skillId,
 		string kind,
 		float cooldownSeconds,
-		float manaCost,
 		SkillSlot slot,
 		string weaponId = "")
 	{
@@ -74,23 +72,23 @@ public sealed class ContentSkillFactory : ISkillFactory
 			// weaponId 是武器行 id（见 CharacterSkillSpec 的注释），
 			// 正好当 IWeaponContractSource 的字符串主键用：实体还没编址时按它查契约。
 			return new FireProjectileSkill(
-				skillId, cooldownSeconds, manaCost, slot,
+				skillId, cooldownSeconds, slot,
 				content: _weaponContracts, weaponDefId: weaponId);
 		}
 
 		if (string.Equals(kind, KindDash, StringComparison.OrdinalIgnoreCase))
 		{
-			return new DashSkill(skillId, cooldownSeconds, manaCost, slot);
+			return new DashSkill(skillId, cooldownSeconds, slot);
 		}
 
 		if (string.Equals(kind, KindWeaponSwap, StringComparison.OrdinalIgnoreCase))
 		{
-			return new WeaponSwapSkill(skillId, cooldownSeconds, manaCost, slot, _weaponContracts);
+			return new WeaponSwapSkill(skillId, cooldownSeconds, slot, _weaponContracts);
 		}
 
 		// 其余种类（"data" 占位、以及将来新增但运行时尚未实现的）走空技能：
 		// 槽位照样占住、冷却照样倒计时，绝不因为一行数据配错就让整局起不来。
 		// 调用方（ContentSkillSet）会把这些 id 记进 skipped，让"配了却没实现"在日志与测试里可见。
-		return new NullSkill(skillId, cooldownSeconds, manaCost, slot);
+		return new NullSkill(skillId, cooldownSeconds, slot);
 	}
 }

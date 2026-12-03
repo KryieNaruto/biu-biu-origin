@@ -142,13 +142,15 @@ public sealed class ActorStatReader : IActorStatReader, IMoveStatReader, IAimSta
 
 	/// <inheritdoc />
 	/// <remarks>
-	/// 加速响应取 <see cref="StatId.MoveAccelTime"/>（追加区 id，见 StatId 的 1023）。
+	/// T210：用户裁定清单外直接删功能，值冻结自 first_hero_base（0.12 秒）。
 	/// </remarks>
-	public float AccelerationSeconds(Entity entity, float fallback) => Read(entity, StatId.MoveAccelTime, fallback);
+	public float AccelerationSeconds(Entity entity, float fallback) => 0.12f; // arch-ok: T210 冻结自 first_hero_base
 
 	/// <inheritdoc />
-	public float TurnResponseSeconds(Entity entity, float fallback) => Read(entity, StatId.TurnResponseTime, fallback);
+	/// <remarks>T210：值冻结自 first_hero_base（0.1 秒）。</remarks>
+	public float TurnResponseSeconds(Entity entity, float fallback) => 0.1f; // arch-ok: T210 冻结自 first_hero_base
 
 	/// <inheritdoc />
-	public float AimRangeMeters(Entity entity, float fallback) => Read(entity, StatId.AimRange, fallback);
+	/// <remarks>T210：值冻结自 first_hero_base（18 米）。</remarks>
+	public float AimRangeMeters(Entity entity, float fallback) => 18f; // arch-ok: T210 冻结自 first_hero_base
 }

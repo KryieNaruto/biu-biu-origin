@@ -393,14 +393,12 @@ namespace BiuBiuOrigin.Tests.Characters
 				$"[{variantId}] VisualSlotIndex 必须 >= 0（-1 表示宿主没接外观源，玩家会看不见自己）");
 			Assert.IsGreaterThan(0f, visual.Scale, $"[{variantId}] 外观缩放必须 > 0");
 
-			// 三个新细分的数值必须来自数据且为正 —— 否则移动/转向会退化成"不动"或"瞬移"。
+			// 移速必须来自数据且为正 —— 否则移动会退化成"不动"。
+			// 加速/转向手感已改为生产冻结值（加速 0.12s / 转向 0.1s），不再由数值包配置，
+			// 因此这里不再断言这两项；真实手感由下面的端到端位移/转向用例钉住。
 			IReadOnlyStatView stats = loop.Views[hero];
 			Assert.IsTrue(stats.Has(StatId.MoveSpeed), $"[{variantId}] 数值包缺 MoveSpeed");
 			Assert.IsGreaterThan(0f, stats.Get(StatId.MoveSpeed), $"[{variantId}] MoveSpeed 必须 > 0");
-			Assert.IsTrue(stats.Has(StatId.MoveAccelTime), $"[{variantId}] 数值包缺 MoveAccelTime（加速手感）");
-			Assert.IsGreaterThanOrEqualTo(0f, stats.Get(StatId.MoveAccelTime), $"[{variantId}] MoveAccelTime 不能为负");
-			Assert.IsTrue(stats.Has(StatId.TurnResponseTime), $"[{variantId}] 数值包缺 TurnResponseTime（转向手感）");
-			Assert.IsGreaterThanOrEqualTo(0f, stats.Get(StatId.TurnResponseTime), $"[{variantId}] TurnResponseTime 不能为负");
 		}
 
 		[TestMethod]
@@ -424,7 +422,8 @@ namespace BiuBiuOrigin.Tests.Characters
 
 			float expected = speed * 60f * Dt;
 			// 精确的解析解，不用"扣 10%"这种拍脑袋容差：加速损失是可以用公式算出来的定值。
-			float response = loop.Views[loop.Hero].Get(StatId.MoveAccelTime);
+			// 加速响应已是生产冻结值（0.12s），不再从数值包读取。
+			const float response = 0.12f;
 			float analytic = AnalyticDistance(speed, response, 60);
 			Assert.AreEqual(analytic, moved.Length(), MathF.Max(analytic * 0.02f, 0.02f),
 				$"位移必须等于加速模型的解析解 {analytic:0.000}（理想匀速是 {expected:0.000}）");
@@ -446,7 +445,8 @@ namespace BiuBiuOrigin.Tests.Characters
 			loop.Boot(CharacterContentSet.HeroDefaultVariantId);
 
 			float speed = loop.Views[loop.Hero].Get(StatId.MoveSpeed);
-			float accel = loop.Views[loop.Hero].Get(StatId.MoveAccelTime);
+			// 加速响应已是生产冻结值（0.12s），不再从数值包读取。
+			const float accel = 0.12f;
 
 			loop.Input.MoveDirection = Vector3.UnitX;
 			Vector3 start = loop.World.Get<Transform3>(loop.Hero).Position;

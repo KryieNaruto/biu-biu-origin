@@ -135,7 +135,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			public string DefId => "origin_probe";
 			public SkillSlot DefaultSlot => SkillSlot.PrimaryAttack;
 			public float CooldownSeconds => 0f;
-			public float ManaCost => 0f;
 
 			public bool CanCast(in SkillContext ctx) => true;
 

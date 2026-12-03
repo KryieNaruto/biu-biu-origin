@@ -31,10 +31,10 @@ namespace Game.Combat;
 /// 死亡之后还有事要发生（死亡动画、掉落、尸体），而且"先扣血再出表现"的顺序必须可推理。
 /// </para>
 /// <para>
-/// <b>修正链</b>：伤害不是一步扣掉，而是依次经过默认三个 <see cref="IDamageModifier"/>
-/// （暴击快照 → 类型抗性 → 护甲，顺序由各自的 <see cref="IDamageModifier.Order"/> 决定）；
-/// 构造时可用参数替换整条链（测试/特殊玩法）。致死时还会按目标数值包的 <see cref="StatId.CorpseDelay"/>
-/// 给尸体挂一个回收倒计时（0 / 未配置 = 不自动回收）。
+/// <b>修正链</b>：伤害不是一步扣掉，而是依次经过默认两个 <see cref="IDamageModifier"/>
+/// （暴击快照 → 护甲，顺序由各自的 <see cref="IDamageModifier.Order"/> 决定）；
+/// 构造时可用参数替换整条链（测试/特殊玩法）。致死时按冻结常量 <c>FrozenCorpseDelay</c>
+/// 给尸体挂一个回收倒计时（T210：用户裁定清单外直接删功能，值冻结自 first_hero_base）。
 /// </para>
 /// <para>
 /// <b>零分配</b>：<see cref="HitBuffer"/> 是复用数组，遍历走 <c>ReadOnlySpan</c>，不 new 任何东西。
@@ -49,6 +49,9 @@ public sealed class DamageResolutionSystem : SystemBase
 	private readonly HostEventSink _events;
 	private readonly IActorStatReader _stats;
 	private readonly IDamageModifier[] _modifiers;
+
+	// T210：用户裁定清单外直接删功能，值冻结自 first_hero_base。
+	private const float FrozenCorpseDelay = 1.5f; // arch-ok: T210 冻结自 first_hero_base
 
 	private int _applied;
 	private int _killed;
@@ -140,7 +143,7 @@ public sealed class DamageResolutionSystem : SystemBase
 			return;
 		}
 
-		// ③ 修正链：暴击快照 → 类型抗性 → 护甲（顺序由各 modifier 的 Order 决定，构造期已排序）。
+		// ③ 修正链：暴击快照 → 护甲（顺序由各 modifier 的 Order 决定，构造期已排序；T210 起抗性不再参与减伤）。
 		var context = new DamageContext(target, record.DamageType, record.Critical, record.CriticalMultiplier);
 		float final = record.Damage;
 		for (int m = 0; m < _modifiers.Length; m++)
@@ -190,14 +193,13 @@ public sealed class DamageResolutionSystem : SystemBase
 	/// 必须走帧末命令提交（J5）。
 	/// </para>
 	/// <para>
-	/// <b>0 / 未配置 = 不自动回收</b>：CorpseDelay 的合法值域是「&gt; 0 的秒数」；
-	/// 0 与「数值包里没这一项」都表示「不写 Lifespan、尸体留在场上」（两者语义相同，不是红线 15 的
-	/// 一个 0 两种含义）。这样没补数据时行为与以前一致，不会让怪物一死就凭空消失。
+	/// <b>0 / 未配置 = 不自动回收</b>：T210 起延迟冻结为常量 <c>FrozenCorpseDelay</c>（1.5 秒），
+	/// 数值包里已无此项；保留 <c>delay &lt;= 0</c> 的守卫只作为常量被改成 0 时的安全回退。
 	/// </para>
 	/// </summary>
 	private void WriteCorpseLifespan(Entity target)
 	{
-		float delay = _stats.Read(target, StatId.CorpseDelay, 0f);
+		float delay = FrozenCorpseDelay;
 		if (delay <= 0f)
 		{
 			return;

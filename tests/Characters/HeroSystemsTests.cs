@@ -44,9 +44,11 @@ namespace BiuBiuOrigin.Tests.Characters
 			_views.TryGetValue(entity, out IReadOnlyStatView? view) ? view.Get(stat) : fallback;
 
 		public float MoveSpeed(Entity entity, float fallback) => Read(entity, StatId.MoveSpeed, fallback);
-		public float AccelerationSeconds(Entity entity, float fallback) => Read(entity, StatId.MoveAccelTime, fallback);
-		public float TurnResponseSeconds(Entity entity, float fallback) => Read(entity, StatId.TurnResponseTime, fallback);
-		public float AimRangeMeters(Entity entity, float fallback) => Read(entity, StatId.AimRange, fallback);
+
+		// T210：加速/转向/瞄准距离不再由数值包配置，值冻结自 first_hero_base（与生产 ActorStatReader 同口径）。
+		public float AccelerationSeconds(Entity entity, float fallback) => 0.12f; // arch-ok: T210 冻结自 first_hero_base
+		public float TurnResponseSeconds(Entity entity, float fallback) => 0.1f; // arch-ok: T210 冻结自 first_hero_base
+		public float AimRangeMeters(Entity entity, float fallback) => 18f; // arch-ok: T210 冻结自 first_hero_base
 	}
 
 	/// <summary>
@@ -578,11 +580,11 @@ namespace BiuBiuOrigin.Tests.Characters
 			{
 				IReadOnlyStatView view = box.Views[hero];
 				float speed = view.Get(StatId.MoveSpeed);
-				float accel = view.Get(StatId.MoveAccelTime);
+				float accel = box.Stats.AccelerationSeconds(hero, 0f);
 
 				input.Direction = direction;
 
-				// 跑足够多帧让"加速响应"收敛（响应时间来自数值包，不在这里写死帧数以外的假设）。
+				// 跑足够多帧让"加速响应"收敛（T210 起响应时间为冻结常量，不在这里写死帧数以外的假设）。
 				int frames = ConvergeFrames(accel);
 				Vector3 start = box.World.Get<Transform3>(hero).Position;
 				for (int f = 0; f < frames; f++)
@@ -647,7 +649,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			if (box.World.Has<ActorIdentity>(hero)) { present.Add("ActorIdentity"); }
 			if (box.World.Has<Team>(hero)) { present.Add("Team"); }
 			if (box.World.Has<Health>(hero)) { present.Add("Health"); }
-			if (box.World.Has<Mana>(hero)) { present.Add("Mana"); }
 			if (box.World.Has<SkillState>(hero)) { present.Add("SkillState"); }
 			if (box.World.Has<ActorIntent>(hero)) { present.Add("ActorIntent"); }
 			if (box.World.Has<ViewAppearance>(hero)) { present.Add("ViewAppearance"); }
@@ -677,7 +678,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			using (box)
 			{
 				float speed = box.Views[hero].Get(StatId.MoveSpeed);
-				float accel = box.Views[hero].Get(StatId.MoveAccelTime);
+				float accel = box.Stats.AccelerationSeconds(hero, 0f);
 				input.Direction = new Vector3(0f, 0f, 1f);
 				input.Magnitude = 0.5f;
 
@@ -700,7 +701,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			(HeroSandbox box, Entity hero, WasdMoveIntentSystem input, _) = Build(Vector3.Zero);
 			using (box)
 			{
-				float accel = box.Views[hero].Get(StatId.MoveAccelTime);
+				float accel = box.Stats.AccelerationSeconds(hero, 0f);
 				input.Direction = Vector3.UnitZ;
 
 				int frames = ConvergeFrames(accel);
@@ -731,8 +732,8 @@ namespace BiuBiuOrigin.Tests.Characters
 			{
 				input.Direction = Vector3.Zero;
 				box.World.Set(hero, new AimTarget { Point = new Vector3(1f, 0f, 1f), Direction = Vector3.Normalize(new Vector3(1f, 0f, 1f)), HasTarget = true });
-				// 转向响应来自数据（TurnResponseTime）；跑够收敛的帧数。
-				float turn = box.Views[hero].Get(StatId.TurnResponseTime);
+				// T210：转向响应已按常量冻结（MoveAimSystem 内部的 ActorStatReader 口径）；跑够收敛的帧数。
+				float turn = box.Stats.TurnResponseSeconds(hero, 0f);
 				int frames = ConvergeFrames(turn);
 				for (int f = 0; f < frames; f++)
 				{
@@ -814,7 +815,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			(HeroSandbox box, Entity hero, WasdMoveIntentSystem input, _) = Build(Vector3.Zero);
 			using (box)
 			{
-				float accel = box.Views[hero].Get(StatId.MoveAccelTime);
+				float accel = box.Stats.AccelerationSeconds(hero, 0f);
 				input.Direction = direction;
 				int frames = ConvergeFrames(accel);
 				for (int f = 0; f < frames; f++)
@@ -889,7 +890,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			{
 				Entity hero = box.SpawnHero(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
 
-				// 换一个"记录型射击技能"：冷却/消耗取自数据表的 PrimaryAttack 行，行为是记录一次开火。
+				// 换一个"记录型射击技能"：冷却取自数据表的 PrimaryAttack 行，行为是记录一次开火。
 				SkillLoadout kit = box.Content.Loadouts.Find("first_hero_kit")!;
 				ISkill original = kit.Get(SkillSlot.PrimaryAttack)!;
 				float cooldown = original.CooldownSeconds;
@@ -897,7 +898,7 @@ namespace BiuBiuOrigin.Tests.Characters
 
 				var sink = new RecordingCommandSink();
 				var skillContext = new TestSkillContext(sink, new Game.Core.Randomness.DeterministicRandom(7)) { World = box.World };
-				var probe = new ProbeSkill(1101, SkillSlot.PrimaryAttack, cooldown, original.ManaCost);
+				var probe = new ProbeSkill(1101, SkillSlot.PrimaryAttack, cooldown);
 				SkillLoadout probeKit = SkillLoadout.FromSkills("probe_kit", new ISkill[] { probe });
 				box.Content.Loadouts.Register(probeKit);
 				int loadoutSlot = box.Content.Loadouts.SlotOf("probe_kit");
@@ -945,7 +946,7 @@ namespace BiuBiuOrigin.Tests.Characters
 				var sink = new RecordingCommandSink();
 				var skillContext = new TestSkillContext(sink, new Game.Core.Randomness.DeterministicRandom(11)) { World = box.World };
 
-				var probe = new ProbeSkill(1101, SkillSlot.PrimaryAttack, 0.15f, 0f);
+				var probe = new ProbeSkill(1101, SkillSlot.PrimaryAttack, 0.15f);
 				SkillLoadout probeKit = SkillLoadout.FromSkills("probe_kit_tap", new ISkill[] { probe });
 				box.Content.Loadouts.Register(probeKit);
 				box.World.Set(hero, new SkillState { LoadoutSlot = box.Content.Loadouts.SlotOf("probe_kit_tap"), RequestedSlot = SkillSlot.None });
@@ -966,34 +967,6 @@ namespace BiuBiuOrigin.Tests.Characters
 		}
 
 		[TestMethod]
-		public void Fire_InsufficientMana_RecordsFailureAndDoesNotFire()
-		{
-			// 失败原因要写回组件（契约 §2：HUD 要显示"法力不足"）而不是静默吞掉。
-			using (HeroSandbox box = new HeroSandbox())
-			{
-				Entity hero = box.SpawnHero(CharacterContentSet.HeroDefaultVariantId, Vector3.Zero);
-				var sink = new RecordingCommandSink();
-				var skillContext = new TestSkillContext(sink, new Game.Core.Randomness.DeterministicRandom(13)) { World = box.World };
-
-				var probe = new ProbeSkill(1999, SkillSlot.PrimaryAttack, 0.1f, 1000f); // 消耗远大于法力
-				SkillLoadout kit = SkillLoadout.FromSkills("probe_kit_poor", new ISkill[] { probe });
-				box.Content.Loadouts.Register(kit);
-				box.World.Set(hero, new SkillState { LoadoutSlot = box.Content.Loadouts.SlotOf("probe_kit_poor"), RequestedSlot = SkillSlot.None });
-
-				var hold = new HoldPrimaryButtonSystem { PressedMask = InputIntent.MaskOf(SkillSlot.PrimaryAttack) };
-				box.Pipeline.Add(hold, 0);
-				box.Pipeline.Add(new SkillCastSystem(box.Content.Loadouts, skillContext), 1);
-				box.Pipeline.Build();
-				box.Pipeline.Execute(Dt);
-
-				Assert.AreEqual(0, probe.Casts, "法力不足时不得开火");
-				Assert.AreEqual(0, sink.Projectiles.Count);
-				Assert.AreEqual(SkillCastFailure.NoMana, box.World.Get<SkillState>(hero).LastFailure,
-					"法力不足的失败原因必须写回组件（HUD 要显示它）");
-			}
-		}
-
-		[TestMethod]
 		public void Fire_CooldownFailureIsVisibleOnTheComponent()
 		{
 			using (HeroSandbox box = new HeroSandbox())
@@ -1002,7 +975,7 @@ namespace BiuBiuOrigin.Tests.Characters
 				var sink = new RecordingCommandSink();
 				var skillContext = new TestSkillContext(sink, new Game.Core.Randomness.DeterministicRandom(17)) { World = box.World };
 
-				var probe = new ProbeSkill(1101, SkillSlot.PrimaryAttack, 1f, 0f); // 1 秒冷却
+				var probe = new ProbeSkill(1101, SkillSlot.PrimaryAttack, 1f); // 1 秒冷却
 				SkillLoadout kit = SkillLoadout.FromSkills("probe_kit_cd", new ISkill[] { probe });
 				box.Content.Loadouts.Register(kit);
 				box.World.Set(hero, new SkillState { LoadoutSlot = box.Content.Loadouts.SlotOf("probe_kit_cd"), RequestedSlot = SkillSlot.None });
@@ -1032,7 +1005,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			public string DefId => "always_castable";
 			public SkillSlot DefaultSlot => SkillSlot.Signature;
 			public float CooldownSeconds => 2f;
-			public float ManaCost => 0f;
 			public bool CanCast(in SkillContext ctx) => true;
 			public SkillCastResult Cast(in SkillContext ctx) { Casts++; return SkillCastResult.Ok(); }
 			public void Tick(float deltaTime, in SkillContext ctx) { _ = deltaTime; _ = ctx; }

@@ -122,12 +122,6 @@ public struct HudSnapshot
 	/// <summary>生命值。</summary>
 	public HudBar Health;
 
-	/// <summary>法力值。</summary>
-	public HudBar Mana;
-
-	/// <summary>体力值。</summary>
-	public HudBar Stamina;
-
 	/// <summary>护甲值（展示原值）。</summary>
 	public float Armor;
 

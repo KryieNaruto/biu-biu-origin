@@ -13,7 +13,7 @@ namespace Game.Host.Composition;
 /// <para>
 /// <b>为什么需要这一步（这是"左键开不了枪"的根因）</b>：
 /// 数据层在装配技能包时只能放一个 <c>DataSkill</c> 占位（它不允许 <c>using Game.Skill</c>，
-/// 见分层守卫）。占位技能被施放时什么也不做 —— 于是左键按下、冷却照走、法力照扣，
+/// 见分层守卫）。占位技能被施放时什么也不做 —— 于是左键按下、冷却照走，
 /// 世界里却一颗子弹都没有。测试 <c>EndToEnd_PressingPrimarySpawnsRealProjectile</c>
 /// 从第一天起就是红的，等的就是这里：**把数据行翻译成真技能**。
 /// </para>
@@ -148,14 +148,13 @@ public sealed class ContentSkillSet
 				row.SkillId,
 				row.Kind,
 				row.CooldownSeconds,
-				row.ManaCost,
 				slot,
 				// ★ 2026-11-11（captain 裁定 b）：把"哪把枪"一并交给工厂。
 				//   子弹外观由武器契约的 Projectile 决定，技能行不再带 ProjectileId。
 				row.WeaponId);
 			if (IsPlaceholder(skill))
 			{
-				// 未知种类：照样占住槽位（冷却/法力语义完整），但要被看见 —— 记的是**槽位号**，
+				// 未知种类：照样占住槽位（冷却语义完整），但要被看见 —— 记的是**槽位号**，
 				// 因为内容作者要去改的正是"这个槽的技能还没实现"。
 				placeholderSlots.Add(row.Slot);
 			}

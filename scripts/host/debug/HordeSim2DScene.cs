@@ -703,6 +703,6 @@ public partial class HordeSim2DScene : Godot.Control
 
 		public float TurnResponseSeconds(Entity entity, float fallback) => 0f; // arch-ok: 调试场景的瞬时响应
 
-		public float AimRangeMeters(Entity entity, float fallback) => Read(entity, StatId.AimRange, fallback);
+		public float AimRangeMeters(Entity entity, float fallback) => 18f; // arch-ok: T210 冻结自 first_hero_base
 	}
 }

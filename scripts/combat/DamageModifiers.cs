@@ -95,59 +95,6 @@ public sealed class CritSnapshotModifier : IDamageModifier
 }
 
 /// <summary>
-/// <b>类型抗性</b>：按伤害类型扣掉目标对应抗性比例的伤害。
-/// <para>
-/// <b>为什么按类型分成三档、而不是一张通用抗性表</b>：<see cref="DamageType"/> 是闭枚举
-/// （Kinetic / Energy / Fire），三档各自是独立的角色数值，可以同时存在于一个数值包里
-/// （火抗高的冰怪同时怕物理）。用 <see cref="StatOf"/> 把枚举映射到 <see cref="StatId"/>；
-/// 新增伤害类型时这里必须显式登记，决不允许静默落进 <c>default</c>（规则5 §3.4-D / 红线 14）。
-/// </para>
-/// <para>
-/// <b>语义</b>：抗性对所有类型生效（含 Kinetic）；0 = 无抗性（未配置与配成 0 同义）；
-/// 负值 = 易伤（公式自然放大）；&gt;= 1 视为完全免疫，直接归 0 —— 绝不允许出现负伤害（那等于治疗）。
-/// </para>
-/// </summary>
-public sealed class ResistanceModifier : IDamageModifier
-{
-	/// <summary>修正链里的执行序号。</summary>
-	public const int PipelineOrder = 200; // arch-ok: 修正链执行序号
-
-	/// <inheritdoc />
-	public int Order => PipelineOrder;
-
-	/// <summary>
-	/// 伤害类型 → 抗性属性。每一种类型都必须在这里登记，未登记直接抛异常。
-	/// <para>用抛异常而不是返回 <see cref="StatId.None"/> 兜底：静默返回 None 会让"新类型忘了配抗性"
-	/// 变成"新类型永远不吃抗性"，而且查不出原因。</para>
-	/// </summary>
-	private static StatId StatOf(DamageType type) => type switch
-	{
-		DamageType.None => StatId.None,
-		DamageType.Kinetic => StatId.ResistKinetic,
-		DamageType.Energy => StatId.ResistEnergy,
-		DamageType.Fire => StatId.ResistFire,
-		_ => throw new ArgumentOutOfRangeException(nameof(type), type,
-			"新增伤害类型必须在 ResistanceModifier.StatOf 里登记抗性属性（规则5 §3.4-D：不允许静默 default）。"),
-	};
-
-	/// <inheritdoc />
-	public float Apply(in DamageContext context, float amount, IActorStatReader stats)
-	{
-		StatId stat = StatOf(context.Type);
-		if (stat.IsNone())
-		{
-			return amount;
-		}
-		float resist = stats.Read(context.Target, stat, 0f);
-		if (resist >= 1f)
-		{
-			return 0f;
-		}
-		return amount * (1f - resist);
-	}
-}
-
-/// <summary>
 /// <b>护甲减伤</b>：修正链的最后一道。
 /// <para>
 /// <b>为什么唯一实现仍是 <see cref="ArmorFormula"/></b>：HUD 面板与伤害结算必须调同一个纯函数，
@@ -173,7 +120,7 @@ public sealed class ArmorModifier : IDamageModifier
 }
 
 /// <summary>
-/// <b>修正链的装配与排序</b>：默认三个 modifier（暴击快照 → 类型抗性 → 护甲），并提供按
+/// <b>修正链的装配与排序</b>：默认两个 modifier（暴击快照 → 护甲），并提供按
 /// <see cref="IDamageModifier.Order"/> 升序排序的辅助方法。
 /// <para>
 /// <b>为什么排序在构造期一次做完</b>：结算发生在每帧的命中循环里，热路径只该做一次数组遍历，
@@ -182,11 +129,10 @@ public sealed class ArmorModifier : IDamageModifier
 /// </summary>
 public static class DamageModifiers
 {
-	/// <summary>默认修正链（顺序即玩法契约：先应用暴击，再按类型扣抗性，最后过护甲）。</summary>
+	/// <summary>默认修正链（顺序即玩法契约：先应用暴击，最后过护甲；T210 起伤害类型不再参与减免）。</summary>
 	public static IReadOnlyList<IDamageModifier> Default { get; } = new IDamageModifier[]
 	{
 		new CritSnapshotModifier(),
-		new ResistanceModifier(),
 		new ArmorModifier(),
 	};
 

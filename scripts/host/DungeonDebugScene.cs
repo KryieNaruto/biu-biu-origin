@@ -653,7 +653,6 @@ public sealed partial class DungeonDebugScene : Node3D
 		return string.Concat(
 			" HP=", hud.Health.Value.ToString("0", System.Globalization.CultureInfo.InvariantCulture),
 			"/", hud.Health.Max.ToString("0", System.Globalization.CultureInfo.InvariantCulture),
-			" 法力=", hud.Mana.Value.ToString("0", System.Globalization.CultureInfo.InvariantCulture),
 			" 护甲减伤=", (hud.ArmorReduction * PercentScale).ToString("0", System.Globalization.CultureInfo.InvariantCulture), "%",
 			" 施放=", _character.CastCount,
 			" HUD=", _character.HudSubmitCount);

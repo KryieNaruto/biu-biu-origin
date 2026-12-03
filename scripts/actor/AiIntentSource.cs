@@ -17,10 +17,8 @@ namespace Game.Actor;
 /// 之后发生的一切（门控、开火、命中、伤害）都在同一条链上。
 /// </para>
 /// <para>
-/// <b>数值零硬编码</b>：射程/视野用 <see cref="StatId.AimRange"/>，反应延迟用
-/// <see cref="StatId.AiReactionTime"/>，目标记忆用 <see cref="StatId.AiTargetMemory"/>，
-/// 瞄准高度用 <see cref="StatId.AiAimHeight"/> —— 全部来自数值包（规则4）。
-/// 本类里出现的常量只有「单位换算」与「Q16 定点表示法」这类结构性常数。
+/// <b>数值来源（T210）</b>：射程/反应延迟/目标记忆/瞄准高度按用户裁定属清单外功能，
+/// 直接冻结为常量（见本类顶端），不再从 <see cref="StatId"/> 读取。
 /// </para>
 /// <para>
 /// <b>它为什么是 Actoer 层的类而不是 Host 层的</b>：它只读 ECS 组件、只写一个值类型，
@@ -29,6 +27,12 @@ namespace Game.Actor;
 /// </summary>
 public sealed class AiIntentSource : IIntentSource
 {
+	// T210：用户裁定清单外直接删功能，值冻结自 first_hero_base。
+	private const float FrozenAimRange = 18f; // arch-ok: T210 冻结自 first_hero_base
+	private const float FrozenReactionSeconds = 0f; // arch-ok: T210 冻结自 first_hero_base
+	private const float FrozenTargetMemorySeconds = 0f; // arch-ok: T210 冻结自 first_hero_base
+	private const float FrozenAimHeight = 0f; // arch-ok: T210 冻结自 first_hero_base
+
 	private readonly World _world;
 	private readonly IActorStatReader _stats;
 
@@ -104,10 +108,10 @@ public sealed class AiIntentSource : IIntentSource
 			return default;
 		}
 
-		float sightRange = _stats.Read(self, StatId.AimRange, 0f);
-		float reaction = _stats.Read(self, StatId.AiReactionTime, 0f);
-		float memorySeconds = _stats.Read(self, StatId.AiTargetMemory, 0f);
-		float aimHeight = _stats.Read(self, StatId.AiAimHeight, 0f);
+		float sightRange = FrozenAimRange;
+		float reaction = FrozenReactionSeconds;
+		float memorySeconds = FrozenTargetMemorySeconds;
+		float aimHeight = FrozenAimHeight;
 
 		Entity target = FindNearestHostile(self, selfTeam.Value, selfTransform.Position, sightRange);
 		if (target.IsNone)
@@ -305,10 +309,10 @@ public sealed class AiIntentSource : IIntentSource
 		/// <summary>当前锁定的目标（换人即重新计反应时间）。</summary>
 		public Entity Target;
 
-		/// <summary>已锁定多少秒（与 <see cref="StatId.AiReactionTime"/> 比）。</summary>
+		/// <summary>已锁定多少秒（与 <c>FrozenReactionSeconds</c> 比）。</summary>
 		public float LockedElapsed;
 
-		/// <summary>看不见目标已多少秒（与 <see cref="StatId.AiTargetMemory"/> 比）。</summary>
+		/// <summary>看不见目标已多少秒（与 <c>FrozenTargetMemorySeconds</c> 比）。</summary>
 		public float ForgetElapsed;
 
 		/// <summary>目标记忆剩余秒数（写进 AiTarget 组件）。</summary>
