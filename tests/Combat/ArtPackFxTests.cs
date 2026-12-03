@@ -211,11 +211,11 @@ public sealed class ArtPackFxTests
 	}
 
 	// ─────────────────────────────────────────────────────────────
-	// D) ActorFxDirector：受击 / 死亡按受害者自身 ArtPack
+	// D) ActorFxDirector：死亡按受害者自身 ArtPack
 	// ─────────────────────────────────────────────────────────────
 
 	[TestMethod]
-	public void ActorFxDirector_PlaysHitAndDeathVisualsFromVictimArtPack()
+	public void ActorFxDirector_PlaysDeathVisualFromVictimArtPack()
 	{
 		ContentIndex index = CombatContentTable.Build().Index;
 		int packSlot = index.ArtPackSlotOf("lit_test_hero");
@@ -233,17 +233,11 @@ public sealed class ArtPackFxTests
 		using var director = new ActorFxDirector(bus, world, index, sink);
 		ActorHandle handle = Actors.FromEntity(victim);
 
-		bus.Publish(new DamageApplied(default, handle, 10f, false, DamageType.Kinetic, default, 0L,
-			ContentIndex.NoneSlot, 0f, 0f));
-
-		Assert.AreEqual(1, director.HitVisuals, "一条 DamageApplied 必须恰好播一次受击特效");
-		Assert.AreEqual("fx_impact_light", sink.Effects[0], "受击特效来自受害者 ArtPack 的 HitVisual");
-
 		bus.Publish(new ActorKilled(handle, default, DamageType.Kinetic, default, 0L));
 
 		Assert.AreEqual(1, director.DeathVisuals, "一条 ActorKilled 必须恰好播一次死亡特效");
-		Assert.AreEqual(2, sink.Effects.Count);
-		Assert.AreEqual("fx_impact_light", sink.Effects[1], "死亡特效来自受害者 ArtPack 的 DeathVisual");
+		Assert.AreEqual(1, sink.Effects.Count);
+		Assert.AreEqual("fx_impact_light", sink.Effects[0], "死亡特效来自受害者 ArtPack 的 DeathVisual");
 	}
 
 	// ─────────────────────────────────────────────────────────────

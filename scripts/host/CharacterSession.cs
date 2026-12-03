@@ -937,6 +937,8 @@ public sealed class CharacterSession : IDisposable
 		RegisterWeaponStyles();
 		// 投射物外观：键 = VisualSlotIds.ProjectileBase + 投射物的 Objects 槽位，与技能写入的槽位同源。
 		RegisterProjectileStyles();
+		// 特效外观：键 = VisualSlotIds.EffectBase + 特效契约槽位，与 ContentSpawner.TrySpawnEffect 同源。
+		RegisterEffectStyles();
 
 		_viewQuery = world.Query<Transform3, View>();
 		_appearanceQuery = world.Query<View, ViewAppearance>();
@@ -2132,8 +2134,8 @@ private void OnProjectileDespawn(
 	}
 
 	/// <summary>
-	/// 给「怪物 / 精英」注册外观：T197 删除 Objects 表后，怪物没有 combat 侧外观来源，
-	/// 统一回退箭头白模（灰盒里仍能一眼可辨朝向）。
+	/// 给「怪物 / 精英」注册外观：走自身变体装配的 VisualPack（经 combat 外观包表）。
+	/// <para>包无 ModelPath 时 <see cref="BuildArtPackViewStyle"/> 自然回落箭头白模，因此不再无条件箭头。</para>
 	/// </summary>
 	private void RegisterEnemyPlaceholderStyles()
 	{
@@ -2150,23 +2152,25 @@ private void OnProjectileDespawn(
 			}
 			if (definition.Kind == ActorKind.Monster || definition.Kind == ActorKind.Elite)
 			{
-				_viewDirector.Register(slot, ArrowFallbackStyle(slot));
+				CharacterAssemblyOf<SkillLoadout>? assembly = _content.Assemblies.Find(definition.Id);
+				string packId = assembly?.Variant.VisualPackId ?? string.Empty;
+				_viewDirector.Register(slot, BuildArtPackViewStyle(slot, packId));
 			}
 		}
 	}
 
-	/// <summary>按外观包造样式：包里有 ModelPath 就用模型，否则箭头回退。</summary>
+	/// <summary>按外观包造样式：包里有 ModelPath 就用模型，否则箭头白模；TintHex 只作用于白模。</summary>
 	private ActorViewStyle BuildArtPackViewStyle(int visualSlot, string artPackId)
 	{
-		if (!string.IsNullOrEmpty(artPackId)
-			&& _content.CombatVisualPacks.TryGet(artPackId, out VisualPackSpec spec)
-			&& !string.IsNullOrEmpty(spec.ModelPath))
+		if (string.IsNullOrEmpty(artPackId)
+			|| !_content.CombatVisualPacks.TryGet(artPackId, out VisualPackSpec spec))
 		{
-			return new ActorViewStyle(
-				visualSlot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow,
-				0f, 0f, default, false, 1f, AnimationClipMap.Parse(spec.AnimClips));
+			return ArrowFallbackStyle(visualSlot);
 		}
-		return ArrowFallbackStyle(visualSlot);
+		bool hasColor = ActorViewStyle.TryParseColor(spec.TintHex, out Color color);
+		return new ActorViewStyle(
+			visualSlot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow,
+			0f, 0f, color, hasColor, 1f, AnimationClipMap.Parse(spec.AnimClips));
 	}
 
 	private static ActorViewStyle ArrowFallbackStyle(int visualSlot) =>
@@ -2190,6 +2194,23 @@ private void OnProjectileDespawn(
 		}
 	}
 
+	/// <summary>
+	/// 给每个特效注册外观：键 = VisualSlotIds.EffectBase + 特效契约槽位，
+	/// 与 ContentSpawner.TrySpawnEffect 写入 ViewAppearance.VisualSlotIndex 的算法同源。
+	/// </summary>
+	private void RegisterEffectStyles()
+	{
+		if (_viewDirector is null) return;
+		ContentIndex index = _combatContent.Index;
+		for (int slot = 0; slot < index.EffectCount; slot++)
+		{
+			EffectContract? effect = index.GetEffect(slot);
+			if (effect is null) continue;
+			int visualSlot = VisualSlotIds.EffectBase + slot;
+			_viewDirector.Register(visualSlot, BuildArtPackViewStyle(visualSlot, effect.ArtPack));
+		}
+	}
+
 	/// <summary>给每把武器注册外观：键 = 武器契约槽位号（与 <c>WeaponState.ContractSlot</c> 同源）。</summary>
 	private void RegisterWeaponStyles()
 	{
@@ -2205,16 +2226,7 @@ private void OnProjectileDespawn(
 			{
 				continue;
 			}
-			string packId = weapon.ArtPack;
-			if (string.IsNullOrEmpty(packId)
-				|| !_content.CombatVisualPacks.TryGet(packId, out VisualPackSpec spec)
-				|| string.IsNullOrEmpty(spec.ModelPath))
-			{
-				continue;
-			}
-			_viewDirector.RegisterWeaponStyle(slot, new ActorViewStyle(
-				slot, spec.ModelPath, spec.Scale, ActorBodyShape.Arrow, 0f, 0f, default, false, 1f,
-				AnimationClipMap.Parse(spec.AnimClips)));
+			_viewDirector.RegisterWeaponStyle(slot, BuildArtPackViewStyle(slot, weapon.ArtPack));
 		}
 	}
 
