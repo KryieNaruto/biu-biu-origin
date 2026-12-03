@@ -177,6 +177,192 @@ public sealed class HitPolicyTests
 	}
 
 	// ─────────────────────────────────────────────────────────────
+	// c2) Bounce：锁定目标阵亡 → 半径内重选另一个
+	// ─────────────────────────────────────────────────────────────
+
+	/// <summary>
+	/// <see cref="ProjectileHitPolicy.Bounce"/> 的<b>目标锁失效重选</b>：首次命中锁定了侧方目标之一后，
+	/// 把被锁定的那只杀死 —— 推进系统应在半径内重选另一个，而不是追着尸体飞或直接放弃。
+	/// <para>
+	/// 两个目标刻意放在 z=±6（都在半径 12 内），这样「重选」在数值上表现为「另一个目标被命中」，
+	/// 而不是碰巧打了原来那只。首个目标在 +X 1.5，命中发生在 x≈0.9，此时锁定目标还没被打到。
+	/// </para>
+	/// </summary>
+	[TestMethod]
+	public void Bounce_RetargetsWhenLockedTargetDies()
+	{
+		using var world = new World();
+		var hits = new HitBuffer();
+		var areas = new AreaDamageBuffer();
+		SystemPipeline pipeline = BuildPipeline(world, hits, areas);
+
+		Entity first = SpawnTarget(world, new Vector3(1.5f, 0f, 0f));
+		Entity sidePositive = SpawnTarget(world, new Vector3(2f, 0f, 6f));
+		Entity sideNegative = SpawnTarget(world, new Vector3(2f, 0f, -6f));
+		Entity bullet = SpawnProjectile(
+			world, Vector3.Zero, speed: 10f, range: 100f, ProjectileHitPolicy.Bounce,
+			bounceLeft: 3, bounceRadius: 12f);
+
+		var seen = new List<HitRecord>();
+
+		// 飞到首个目标并命中 —— 首中前 Bounce 不抢锁（BounceCommitted=false），首中后才由
+		// TryRedirectBounce 写锁；因此必须等 first 被命中再读锁，不能只等 LockedTarget 非 None。
+		Entity locked = Entity.None;
+		for (int f = 0; f < 60; f++)
+		{
+			Step(world, pipeline, hits, seen);
+			if (CountOn(seen, first) >= 1)
+			{
+				locked = world.Get<ProjectileMotion>(bullet).LockedTarget;
+				break;
+			}
+		}
+
+		Assert.IsFalse(locked.IsNone,
+			"Bounce 首次命中后必须在半径内锁定下一个目标"
+			+ "（未锁定 = 目标扫描没跑，或 Team 仍是 Neutral 导致敌我判据恒假）");
+
+		bool lockedIsPositive = SameEntity(locked, sidePositive);
+		bool lockedIsNegative = SameEntity(locked, sideNegative);
+		Assert.IsTrue(lockedIsPositive || lockedIsNegative,
+			"锁定目标必须是两个侧方靶子之一（锁到了别的实体 = 扫描半径 / 排除逻辑不对）");
+		Entity other = lockedIsPositive ? sideNegative : sidePositive;
+
+		// 杀死被锁定的那个：后续步应在半径内重选到另一个。
+		world.Set(locked, new DeathState { IsDead = true, Cause = DeathCause.Damaged, DiedStep = 1 });
+		world.Commands.Flush();
+
+		for (int f = 0; f < 120 && CountOn(seen, other) == 0 && !IsDead(world, bullet); f++)
+		{
+			Step(world, pipeline, hits, seen);
+		}
+
+		Assert.IsTrue(CountOn(seen, other) >= 1,
+			"锁定目标阵亡后必须在半径内重选并命中另一个目标"
+			+ "（0 次 = 阵亡后没有重选，子弹沿原方向飞走 / 追着尸体）");
+	}
+
+	// ─────────────────────────────────────────────────────────────
+	// c3) Bounce：锁定目标阵亡且没有备选 → 清锁沿当前方向继续
+	// ─────────────────────────────────────────────────────────────
+
+	/// <summary>
+	/// <see cref="ProjectileHitPolicy.Bounce"/> 的<b>无备选退化</b>：锁定目标阵亡、半径内又没有第三个目标时，
+	/// 子弹必须清锁并沿当前方向继续飞 —— 既不停在原地，也不追尸体、更不因此立即死亡。
+	/// </summary>
+	[TestMethod]
+	public void Bounce_NoReplacement_ContinuesStraight()
+	{
+		using var world = new World();
+		var hits = new HitBuffer();
+		var areas = new AreaDamageBuffer();
+		SystemPipeline pipeline = BuildPipeline(world, hits, areas);
+
+		Entity first = SpawnTarget(world, new Vector3(1.5f, 0f, 0f));
+		Entity second = SpawnTarget(world, new Vector3(2f, 0f, 5f));
+		Entity bullet = SpawnProjectile(
+			world, Vector3.Zero, speed: 10f, range: 100f, ProjectileHitPolicy.Bounce,
+			bounceLeft: 3, bounceRadius: 12f);
+
+		var seen = new List<HitRecord>();
+
+		// 等首个目标被命中（首中后锁才会指向唯一的第二个目标）。
+		Entity locked = Entity.None;
+		for (int f = 0; f < 60; f++)
+		{
+			Step(world, pipeline, hits, seen);
+			if (CountOn(seen, first) >= 1)
+			{
+				locked = world.Get<ProjectileMotion>(bullet).LockedTarget;
+				break;
+			}
+		}
+
+		Assert.IsTrue(SameEntity(locked, second),
+			"首次命中后应锁定唯一的第二个目标（没锁上 = 目标扫描不工作）");
+
+		// 杀死唯一的备选目标，此后没有任何可重选对象。
+		world.Set(second, new DeathState { IsDead = true, Cause = DeathCause.Damaged, DiedStep = 1 });
+		world.Commands.Flush();
+
+		float xBefore = world.Get<Transform3>(bullet).Position.X;
+		for (int f = 0; f < 20; f++)
+		{
+			Step(world, pipeline, hits, seen);
+		}
+
+		ProjectileMotion motion = world.Get<ProjectileMotion>(bullet);
+		Assert.IsFalse(IsDead(world, bullet),
+			"目标阵亡且没有备选时子弹不应立即死亡（应沿当前方向继续飞）");
+		Assert.IsTrue(motion.LockedTarget.IsNone,
+			"没有备选目标时必须清锁（仍非 None = 还在追尸体）");
+		Assert.IsTrue(world.Get<Transform3>(bullet).Position.X > xBefore,
+			"没有备选目标时必须沿当前方向继续前进（X 不增 = 停在原地 / 追尸体）");
+	}
+
+	// ─────────────────────────────────────────────────────────────
+	// c4) Bounce：锁定移动目标 → 瞄准点带提前量，能追上
+	// ─────────────────────────────────────────────────────────────
+
+	/// <summary>
+	/// <see cref="ProjectileHitPolicy.Bounce"/> 的<b>移动目标跟踪</b>：目标持续沿 +Z 移动，
+	/// 瞄准点必须带 <see cref="ProjectileTargeting.AimPoint"/> 的提前量，才能追上而不是飞向旧位置。
+	/// <para>
+	/// 目标带 <see cref="Velocity"/>（0,0,6）：无提前量时子弹会在约 0.3 秒后到达目标的初始位置，
+	/// 而目标已沿 +Z 移开约 1.8 米（远超靶子半径 0.5），必然打空。
+	/// </para>
+	/// </summary>
+	[TestMethod]
+	public void Bounce_TracksMovingTarget()
+	{
+		using var world = new World();
+		var hits = new HitBuffer();
+		var areas = new AreaDamageBuffer();
+		SystemPipeline pipeline = BuildPipeline(world, hits, areas);
+
+		Entity first = SpawnTarget(world, new Vector3(1.5f, 0f, 0f));
+		Entity moving = SpawnTarget(world, new Vector3(2f, 0f, 3f));
+		world.Set(moving, new Velocity { Linear = new Vector3(0f, 0f, 6f), Angular = Vector3.Zero });
+		world.Commands.Flush();
+
+		Entity bullet = SpawnProjectile(
+			world, Vector3.Zero, speed: 10f, range: 100f, ProjectileHitPolicy.Bounce,
+			bounceLeft: 3, bounceRadius: 12f);
+
+		var seen = new List<HitRecord>();
+		const float zSpeed = 6f;
+
+		// 阶段一：飞到首个目标并命中（首中后锁才指向移动目标）。
+		Entity locked = Entity.None;
+		for (int f = 0; f < 60; f++)
+		{
+			Step(world, pipeline, hits, seen);
+			if (CountOn(seen, first) >= 1)
+			{
+				locked = world.Get<ProjectileMotion>(bullet).LockedTarget;
+				break;
+			}
+		}
+
+		Assert.IsTrue(SameEntity(locked, moving), "首次命中后应锁定移动中的第二个目标");
+
+		// 阶段二：锁定之后每帧在 Step 之前把目标往前推 velocity*Dt（模拟真实移动）。
+		for (int f = 0; f < 120 && CountOn(seen, moving) == 0 && !IsDead(world, bullet); f++)
+		{
+			Transform3 transform = world.Get<Transform3>(moving);
+			transform.Position += new Vector3(0f, 0f, zSpeed * Dt);
+			world.Set(moving, transform);
+			world.Commands.Flush();
+
+			Step(world, pipeline, hits, seen);
+		}
+
+		Assert.IsTrue(CountOn(seen, moving) >= 1,
+			"锁定目标持续移动时必须靠提前量追上并命中"
+			+ "（0 次 = 瞄准点没有加提前量，只会飞向旧位置）");
+	}
+
+	// ─────────────────────────────────────────────────────────────
 	// d) Splash：范围伤害排除主目标，只溅射周围
 	// ─────────────────────────────────────────────────────────────
 
@@ -447,6 +633,84 @@ public sealed class HitPolicyTests
 	}
 
 	// ─────────────────────────────────────────────────────────────
+	// j) 尸体过滤：已死亡实体不参与命中收集
+	// ─────────────────────────────────────────────────────────────
+
+	/// <summary>
+	/// <see cref="ProjectileHitPolicy.Bounce"/> 的<b>尸体过滤</b>：弹道上摆一具尸体、更远处摆一个活靶，
+	/// 命中检测的目标收集必须跳过 <see cref="DeathState.IsDead"/> —— 否则尸体被当成一次几何命中，
+	/// 白白消耗一次弹射配额，子弹连活靶都没碰到就提前结束。
+	/// <para>
+	/// 断言的是「尸体 0 条记录 + 活靶至少 1 条」：只断言后者会漏掉「打中尸体又改向到活靶」这条
+	/// 侥幸路径（配额被多扣一次，仍可能命中活靶）。
+	/// </para>
+	/// </summary>
+	[TestMethod]
+	public void Bounce_DoesNotHitCorpse()
+	{
+		using var world = new World();
+		var hits = new HitBuffer();
+		var areas = new AreaDamageBuffer();
+		SystemPipeline pipeline = BuildPipeline(world, hits, areas);
+
+		Entity corpse = SpawnTarget(world, new Vector3(1.0f, 0f, 0f));
+		world.Set(corpse, new DeathState { IsDead = true, Cause = DeathCause.Damaged, DiedStep = 1 });
+		world.Commands.Flush();
+
+		Entity live = SpawnTarget(world, new Vector3(3.0f, 0f, 0f));
+		Entity bullet = SpawnProjectile(
+			world, Vector3.Zero, speed: 10f, range: 100f, ProjectileHitPolicy.Bounce,
+			bounceLeft: 3, bounceRadius: 12f);
+
+		var seen = new List<HitRecord>();
+		for (int f = 0; f < 120 && !IsDead(world, bullet); f++)
+		{
+			Step(world, pipeline, hits, seen);
+		}
+
+		Assert.AreEqual(0, CountOn(seen, corpse),
+			"尸体不应产生任何命中记录（有记录 = 目标收集没跳过 DeathState.IsDead，会白耗一次弹射配额）");
+		Assert.IsTrue(CountOn(seen, live) >= 1,
+			"活靶仍应被命中（0 次 = 子弹被尸体拦下改向到别处，或命中收集把尸体误当有效目标）");
+	}
+
+	/// <summary>
+	/// <see cref="ProjectileHitPolicy.Splash"/> 的<b>尸体过滤</b>：范围伤害展开时同样只能命中活体。
+	/// <para>
+	/// 主靶在 (1.5,0,0)、尸体在 (1.5,0,1)（1 m 旁，就在半径 3 内）。若 <see cref="AreaDamageSystem"/>
+	/// 不跳过尸体，会多出一条指向尸体的 <see cref="HitRecord"/>，断言 0 就是钉住这条范围侧过滤。
+	/// </para>
+	/// </summary>
+	[TestMethod]
+	public void Splash_DoesNotHitCorpse()
+	{
+		using var world = new World();
+		var hits = new HitBuffer();
+		var areas = new AreaDamageBuffer();
+		SystemPipeline pipeline = BuildPipeline(world, hits, areas);
+
+		Entity main = SpawnTarget(world, new Vector3(1.5f, 0f, 0f));
+		Entity corpse = SpawnTarget(world, new Vector3(1.5f, 0f, 1.0f));
+		world.Set(corpse, new DeathState { IsDead = true, Cause = DeathCause.Damaged, DiedStep = 1 });
+		world.Commands.Flush();
+
+		Entity bullet = SpawnProjectile(
+			world, Vector3.Zero, speed: 10f, range: 100f, ProjectileHitPolicy.Splash,
+			areaRadius: 3f, areaScale: 1f);
+
+		var seen = new List<HitRecord>();
+		for (int f = 0; f < 30 && !IsDead(world, bullet); f++)
+		{
+			Step(world, pipeline, hits, seen);
+		}
+
+		Assert.AreEqual(1, CountOn(seen, main),
+			"Splash 主目标应恰好收到 1 条直接命中记录（多 = 溅射又打了一次主目标）");
+		Assert.AreEqual(0, CountOn(seen, corpse),
+			"范围内尸体不应收到任何命中记录（有记录 = AreaDamageSystem 展开时没跳过 DeathState.IsDead）");
+	}
+
+	// ─────────────────────────────────────────────────────────────
 	// 管线与夹具
 	// ─────────────────────────────────────────────────────────────
 
@@ -542,6 +806,10 @@ public sealed class HitPolicyTests
 			AreaDamageScale = areaScale,
 			ChainLeft = chainLeft,
 			LastHitTarget = Entity.None,
+			// 阵营与目标锁必须显式写：Team 默认 Neutral 会让 IsHostileTo 恒 false（锁不上任何目标），
+			// LockedTarget 默认 default(Entity) 会与 0 号槽撞值（红线 15 的同一形状）。
+			Team = TeamId.Player,
+			LockedTarget = Entity.None,
 		});
 
 		world.Set(bullet, new Hurtbox { Radius = 0.1f, Height = 0f });

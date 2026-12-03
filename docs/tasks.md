@@ -96,7 +96,7 @@
 | T190 | 子弹穿透耗尽后立即消失（视觉不再穿过敌人） | review | — | bullet-pierce-despawn-t190 | — |
 | T191 | 删战斗侧死表/死列：combat.StatPacks + Objects.StatPacks/RenderId | done | — | preset-slim-t183 | 6eecf96 |
 | T192 | VisualPacks 合并为单张 ArtPacks（纯表合并，零行为） | done | — | preset-slim-t192 | c5c3188 |
-| T193 | 武器单一真源：删 characters.xlsx/Weapons | review | — | preset-slim-t193 | — |
+| T193 | 武器单一真源：删 characters.xlsx/Weapons | review | — | preset-slim-t193 | 064729c |
 | T194 | 子弹表收缩：删零生产读取列 | todo | — |  | — |
 | T195 | Actors 合表 + 数值面按域必填 | todo | — |  | — |
 | T196 | Options 统一：Relics/LevelUps/Equipments 合并 | todo | — |  | — |
@@ -106,6 +106,7 @@
 | T2 | `MapTileSpawnSystem` 把 `DungeonMap` 变成 ECS 实体 | done | — | dungeon-ecs-spawn | cb98b71 |
 | T20 | 清掉「武器自己开火」死路 | done | — | weapon-dead-path | 3eda0cb |
 | T200 | 弹道命中策略运行期结算（HitPolicy 8 成员） | review | — | projectile-hit-policies | 17fc549 |
+| T201 | 弹道目标锁：阵亡重选与移动目标提前量（Bounce/Homing 共用） | review | — | bounce-target-lock | — |
 | T21 | 操作接入 ECS + 三处方向缺陷（W/S 反、屏幕上方取错轴、朝向偏 90°） | done | — | input-debug | 1b8ceb1 |
 | T22 | 预设组合测试组：共享整链测试台 + 全角色矩阵 | done | — | combat-chain-fixture | a9be09b |
 | T23 | 数据陈旧导致整族系统不注册时启动即失败 | done | — | stale-content-guard | 1b8ceb1 |
@@ -190,5 +191,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 19 / doing 0 / review 17 / done 146
+统计：todo 19 / doing 0 / review 18 / done 146
 分类：T todo 19

@@ -164,6 +164,16 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 				// 无敌帧中的目标不进入候选集：不是"命中了但忽略"，而是"根本没打中"（音效/命中数都不该算）。
 				continue;
 			}
+
+			// 已死实体不再作为命中目标：尸体在回收前仍带 IncomingDamage/Hurtbox，
+			// 若不排除，弹射弹会把「撞到尸体」当成一次命中并消耗弹射次数/从尸体位置改向。
+			// 这是目标阵亡逻辑的一部分：目标锁在 ProjectileMotionSystem 里重选，
+			// 几何命中在这里（目标收集阶段）排除尸体。
+			if (World.TryGet<DeathState>(incoming[i].Owner, out DeathState death) && death.IsDead)
+			{
+				continue;
+			}
+
 			if (_targetCount >= _targets.Length)
 			{
 				Array.Resize(ref _targets, _targets.Length * 2);
@@ -414,6 +424,10 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 	/// <param name="target">本次命中的目标。</param>
 	internal static void ConsumeHit(ref ProjectileMotion motion, Entity target)
 	{
+		// 本次命中后旧的目标锁作废：Bounce 的 TryRedirectBounce 会立刻写新锁，
+		// 其余策略不建立新锁（回到"无锁定"状态，由推进系统按原方向飞）。
+		motion.LockedTarget = Entity.None;
+
 		// 按命中策略分派"这一发命中之后变成什么状态"。
 		// 每个分支只回答"还能不能再打"，配额字段的递减方式各不相同：
 		switch (motion.HitPolicy)
@@ -442,6 +456,8 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 				break;
 
 			case ProjectileHitPolicy.Bounce:
+				// 首次命中后才允许目标锁跟踪：出生时是直线弹，命中之后才进入 Bounce 锁。
+				motion.BounceCommitted = true;
 				// 无限弹跳：不减；还有配额就减一格；== 0（本次是最后一跳）→ 没有下一跳。
 				if (motion.BounceLeft == ProjectileMotion.Infinite)
 				{
@@ -497,8 +513,16 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 	/// Bounce 策略：在 <see cref="ProjectileMotion.BounceRadius"/> 内找最近的下一个敌对目标，
 	/// 把 <see cref="ProjectileMotion.LaunchDirection"/> 指向它，并置 <see cref="ProjectileMotion.RedirectRequested"/>
 	/// 让推进系统在下一步把速度真正转过去。
+	/// <para>
+	/// <b>同时建立目标锁</b>：找到新目标后写 <see cref="ProjectileMotion.LockedTarget"/>，
+	/// 让推进系统在飞行途中持续追踪该目标。
+	/// </para>
+	/// <para>
+	/// <b>锁定目标阵亡后的重选不在这里做</b>：本方法只在「发生一次命中」时调用一次，不是每帧扫描。
+	/// 锁定目标失效（阵亡 / 无敌 / 已销毁）后的重选由 <see cref="ProjectileMotionSystem"/> 负责。
+	/// </para>
 	/// </summary>
-	/// <param name="motion">子弹的运动学组件（被写入方向与请求位）。</param>
+	/// <param name="motion">子弹的运动学组件（被写入方向、请求位与目标锁）。</param>
 	/// <param name="position">本次命中的接触点（从这里起算距离）。</param>
 	/// <param name="team">子弹阵营（敌我判定）。</param>
 	/// <param name="shooter">射手（跳过自己，避免反弹到枪口）。</param>
@@ -532,6 +556,13 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 				continue;
 			}
 
+			// 目标有效性：排除尸体 / 无敌 / 已销毁。_targets 是每帧快照，
+			// 其中仍可能残留本帧上半段已死亡的目标，不能仅凭敌我关系就锁上去。
+			if (!ProjectileTargeting.IsValid(World, target.Entity, team))
+			{
+				continue;
+			}
+
 			// 跳过刚打中的目标（ConsumeHit 已把 LastHitTarget 写成它）：否则会原地弹回同一只怪。
 			if (target.Entity.Index == motion.LastHitTarget.Index
 				&& target.Entity.Generation == motion.LastHitTarget.Generation)
@@ -558,6 +589,9 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 		{
 			return false;
 		}
+
+		// 建立目标锁：推进系统据此在飞行途中持续追踪该目标。
+		motion.LockedTarget = _targets[best].Entity;
 
 		Vector3 direction = _targets[best].Position - position;
 		if (direction.LengthSquared() > 1e-8f)  // arch-ok: 方向归一化安全阈值（数学常量）
