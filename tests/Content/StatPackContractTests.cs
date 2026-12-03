@@ -11,7 +11,7 @@ namespace BiuBiuOrigin.Tests.Content
 	/// <summary>
 	/// T210 收口的三条最小可失败断言：
 	/// <list type="number">
-	/// <item>每个数值包（每层）恰好 15 行，且每一行的 StatId 都在用户清单内；</item>
+	/// <item>每个数值包（每层）恰好 16 行，且每一行的 StatId 都在用户清单内；</item>
 	/// <item>法力系统不再存在（<see cref="ISkill"/> / <see cref="SkillContext"/> 上没有任何法力成员）；</item>
 	/// <item>三抗不参与伤害（默认修正链里没有抗性环节）。</item>
 	/// </list>
@@ -23,7 +23,7 @@ namespace BiuBiuOrigin.Tests.Content
 	[TestClass]
 	public sealed class StatPackContractTests
 	{
-		/// <summary>用户清单（15 项）。</summary>
+		/// <summary>用户清单（16 项）。</summary>
 		private static readonly StatId[] Contract =
 		{
 			StatId.HpMax, StatId.HurtInvulnTime,
@@ -31,10 +31,11 @@ namespace BiuBiuOrigin.Tests.Content
 			StatId.Damage, StatId.DamageMul, StatId.CritChance, StatId.CritMultiplier,
 			StatId.Armor, StatId.ArmorK, StatId.Luck, StatId.LuckMul,
 			StatId.KnockbackResist, StatId.DamageBonusMul, StatId.KnockbackPower,
+			StatId.MagazineSizeAdd,
 		};
 
 		[TestMethod]
-		public void EveryStatPackLayer_HasExactlyFifteenRows_AndOnlyContractStats()
+		public void EveryStatPackLayer_HasExactlySixteenRows_AndOnlyContractStats()
 		{
 			CharacterContentSet content = new CharacterContentSet().BuildBuiltinV1();
 			var expected = new HashSet<StatId>(Contract);
@@ -45,8 +46,8 @@ namespace BiuBiuOrigin.Tests.Content
 				StatPackageLayer? layer = content.StatPacks.Find(packId);
 				Assert.IsNotNull(layer, $"数值包「{packId}」登记后按 id 查不到");
 
-				Assert.AreEqual(15, layer!.Count,
-					$"数值包「{packId}」必须恰好 15 行（T210 收口），实际 {layer.Count} 行");
+				Assert.AreEqual(16, layer!.Count,
+					$"数值包「{packId}」必须恰好 16 行（T210/T221 收口），实际 {layer.Count} 行");
 
 				for (int i = 0; i < layer.Count; i++)
 				{

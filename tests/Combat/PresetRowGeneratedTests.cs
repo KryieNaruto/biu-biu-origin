@@ -104,8 +104,8 @@ public sealed class PresetRowGeneratedTests
 			ISkill? primary = built!.Get(SkillSlot.PrimaryAttack);
 			var affixSkill = primary as AffixSkill;
 			Assert.IsNotNull(affixSkill, "左键槽必须是词条技能（T208：技能 = 词条 + 视觉）。");
-			Assert.IsTrue(affixSkill!.Affixes.Any(a => a.ActionKind == AffixAction.WeaponAttack),
-				"左键技能必须挂 WeaponAttack 词条，否则按左键不会攻击。");
+			Assert.AreEqual(SkillAction.WeaponAttack, affixSkill!.Action,
+				"左键技能的动作必须是 WeaponAttack，否则按左键不会攻击。");
 			rangedRows++;
 		}
 

@@ -32,6 +32,7 @@ OUT = ROOT / "progression.xlsx"
 # v4（T196）：Relics + LevelUps + Equipments 合并为 Options（Type 用 OptionType 枚举）；删除 AffixLinks。
 # v5（T208）：技能 = 词条 + 视觉表现。Affixes 新增 4 条技能动作词条
 #             （Dash / WeaponAttack / SwapWeapon / Reload，Trigger=OnCast），供 characters.xlsx/Skills 引用。
+# v5 保持结构版本 4（T221：本表列没变，只删了技能动作词条、加了 affix_magazine_plus）。
 SCHEMA_VERSION = 4
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
@@ -43,7 +44,7 @@ TYPE_FILL = PatternFill("solid", fgColor="F2F2F2")
 COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     "Affixes": [
         ("AffixId", "string", "词条id", "小写下划线，全局唯一；被 Options.Affixes 与 Actors.Affixes 引用"),
-        ("ActionKind", "enum:AffixAction", "动作类型", "ModifyStat=被动属性增量（走数值折叠）；SpawnActor/SpawnProjectile/Heal/Knockback/Dash/WeaponAttack/SwapWeapon/Reload=事件行为（走触发系统）。同一行只能属于一类"),
+        ("ActionKind", "enum:AffixAction", "动作类型", "ModifyStat=被动属性增量（走数值折叠）；SpawnProjectile/Heal/Knockback=事件行为（走触发系统）。同一行只能属于一类；技能动作不在词条里（见 characters.xlsx/Skills.Action）"),
         ("Trigger", "enum:AffixTrigger", "触发事件", "ModifyStat 必须是 Passive；行为动作必须是 OnHit/OnExpire/OnCast"),
         ("StatId", "enum:StatId", "属性id", "仅 ActionKind=ModifyStat 必填；其余留空"),
         ("Value", "float", "值", "ModifyStat 必须是字面量数值；Heal/Knockback 直接用字面量（规则值层已在 T162 删除）"),
@@ -106,11 +107,7 @@ def main(out: "Path | None" = None) -> int:
             ["affix_belief", "ModifyStat", "Passive", "DamageMul", 0.2, "", "", True, 0, -1, 0, "信念：伤害 +20%（被动折叠）"],
             ["affix_belief_ii", "ModifyStat", "Passive", "DamageMul", 0.5, "", "", True, 0, -1, 0, "信念 II：伤害 +50%（被动折叠）"],
             ["affix_damage_amp", "ModifyStat", "Passive", "DamageBonusMul", 0.3, "", "", True, 0, -1, 0, "增伤强化：其它增伤类词条效果 +30%"],
-            # ── T208：技能动作词条（Trigger=OnCast，由 characters.xlsx/Skills 引用）──
-            ["affix_skill_dash", "Dash", "OnCast", "", 0, "", "", False, 0, -1, 0, "技能动作：冲刺（给施放者挂 DashState）"],
-            ["affix_skill_weapon_attack", "WeaponAttack", "OnCast", "", 0, "", "", False, 0, -1, 0, "技能动作：用当前武器攻击一次"],
-            ["affix_skill_swap_weapon", "SwapWeapon", "OnCast", "", 0, "", "", False, 0, -1, 0, "技能动作：切换到下一把武器"],
-            ["affix_skill_reload", "Reload", "OnCast", "", 0, "", "", False, 0, -1, 0, "技能动作：把当前武器备弹补满"],
+            ["affix_magazine_plus", "ModifyStat", "Passive", "MagazineSizeAdd", 10, "", "", False, 0, -1, 0, "扩容弹匣：弹匣容量 +10 发"],
         ],
     )
 

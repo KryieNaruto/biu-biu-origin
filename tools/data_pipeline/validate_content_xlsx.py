@@ -64,7 +64,7 @@ SCHEMA_VERSIONS = {
     # T212：Weapons 加 DisplayKey/FireRateMul；Projectiles 加 DisplayKey。
     # T208：Weapons 加 SkillLoadout/MagazineSize；characters.xlsx 加 Skills、SkillLoads 收缩为 5 列。
     "combat.xlsx": 12,
-    "characters.xlsx": 12,
+    "characters.xlsx": 13,
     "progression.xlsx": 4,
 }
 
@@ -102,12 +102,13 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("StatId", "enum:StatId", "属性id", "必须在 StatId 枚举内"),
         ("Value", "float", "值", "倍率型默认 1.0"),
     ],
-    # T208：技能 = 词条（progression.xlsx/Affixes 的行为动作）+ 视觉表现（combat.xlsx/Effects）。
+    # T221：技能 = 动作 + 可设数值的词条 + 视觉表现。
     "Skills": [
         ("Id", "int", "技能id", "> 0；被 SkillLoads.SkillId 引用（0 = 留空）"),
         ("DisplayKey", "string", "显示名key", "本地化 key"),
+        ("Action", "enum:SkillAction", "技能动作", "None/WeaponAttack/Dash/SwapWeapon/Reload"),
         ("Affixes", "string", "词条列表",
-         "逗号分隔 AffixId；每个必须是行为动作（非 ModifyStat）且 Trigger=OnCast；空 = 无动作"),
+         "逗号分隔 AffixId；每个必须是 Trigger=OnCast 的行为词条（非 ModifyStat）；空 = 无"),
         ("Vfx", "string", "视觉表现", "指向 combat.xlsx/Effects.Id；空 = 无特效"),
         ("Note", "string", "备注", "说明"),
     ],
@@ -170,11 +171,12 @@ ENUMS: "dict[str, list[str]]" = {
     #   而表里 7 行真的写着 dash、运行期 `ContentSkillFactory.KindDash` 也真的实现了它。
     #   两者不一致不报错的原因见 `validate_skillloads` 里 Kind 那一段的注释。
     # T208：SkillLoads.Kind 列已删除（技能行为改由 Skills.Affixes 决定），SkillKind 族随之下线。
+    # T221：技能动作（None/WeaponAttack/Dash/SwapWeapon/Reload）由 characters.xlsx/Skills.Action 承载。
+    "SkillAction": ["None", "WeaponAttack", "Dash", "SwapWeapon", "Reload"],
     # T130 词条系统（Affixes；T196 起 AffixLinks 已删除）
-    # T208：Trigger 增 OnCast（技能施放时触发）；ActionKind 增技能动作 Dash/WeaponAttack/SwapWeapon/Reload。
+    # T221：技能动作（换弹/射击/冲刺/切枪）已从词条移到 characters.xlsx/Skills.Action。
     "AffixTrigger": ["OnHit", "OnExpire", "OnCast", "Passive"],
-    "AffixAction": ["SpawnProjectile", "Heal", "Knockback", "ModifyStat",
-                    "Dash", "WeaponAttack", "SwapWeapon", "Reload"],
+    "AffixAction": ["SpawnProjectile", "Heal", "Knockback", "ModifyStat"],
 }
 
 
@@ -204,6 +206,8 @@ ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
     "ActorKind":         {"Actors"},
     "ControlScheme":     {"Actors"},
     "SkillSlot":         {"SkillLoads"},
+    # T221：Skills.Action 由 Skills 表承载。
+    "SkillAction":       {"Skills"},
     # T208：SkillLoads.Kind 删除，SkillKind 族下线。
     # T130 词条系统
     "AffixTrigger":      {"Affixes"},
@@ -1191,25 +1195,26 @@ def validate_statpacks(report: Report, t: Table, packs: "dict[str, dict[str, set
             packs.setdefault(pid, {}).setdefault(layer, set()).add(stat)
 
 
-# ★ T210：数值包固定面从 58 个 StatId 收缩到 15 个（玩家/怪物同一套）。
+# ★ T210：数值包固定面从 58 个 StatId 收缩到 16 个（玩家/怪物同一套）。
 #   固定面的原意是「没配」与「配成 0」不能同义（红线 15）。域划分仍是本文件唯一
-#   声明点；Base / Growth / 预留的 Equipment 层都要求同一套 15 项，
+#   声明点；Base / Growth / 预留的 Equipment 层都要求同一套 16 项，
 #   故用 `"*"` 覆盖所有 Kind，避免新增 Kind 静默落到「全集」回退口径。
-#   15 项 = HpMax / Armor / ArmorK / Damage / DamageMul / DamageBonusMul /
+#   16 项 = HpMax / Armor / ArmorK / Damage / DamageMul / DamageBonusMul /
 #          MoveSpeed / MoveSpeedMul / Luck / LuckMul / CritChance / CritMultiplier /
-#          KnockbackResist / KnockbackPower / HurtInvulnTime。
+#          KnockbackResist / KnockbackPower / HurtInvulnTime / MagazineSizeAdd。
 STAT_DOMAINS: "dict[str, tuple[str, ...]]" = {
     "Vitals": ("HpMax", "HurtInvulnTime"),
     "Move": ("MoveSpeed", "MoveSpeedMul"),
     "Combat": ("Damage", "DamageMul", "DamageBonusMul",
                "CritChance", "CritMultiplier",
                "Armor", "ArmorK",
-               "Luck", "LuckMul"),
+               "Luck", "LuckMul",
+               "MagazineSizeAdd"),
     "Knockback": ("KnockbackResist", "KnockbackPower"),
 }
 
 # (Kind, Layer) → 必须存在的域。`"*"` 表示所有 Kind 都适用。
-# T210：固定面收缩为同一套 15 项，故各域组合一致（保留原 (Kind, Layer) 键形状）；
+# T210：固定面收缩为同一套 16 项，故各域组合一致（保留原 (Kind, Layer) 键形状）；
 # Equipment 层当前不在 StatLayer 枚举内（Base/Growth 两层），保留规则以防将来恢复。
 REQUIRED_DOMAINS: "dict[tuple[str, str], tuple[str, ...]]" = {
     ("Player", "Base"): ("Vitals", "Move", "Combat", "Knockback"),
@@ -1553,18 +1558,15 @@ def _collect_affix_defs(affix_t: "Table | None") -> "dict[str, tuple[str, str]]"
     return defs
 
 
-# T208：技能 OnCast 能执行的动作集合（与 AffixSkill 的实现一一对应；改这里 = 改技能能力）。
-SKILL_CAST_ACTIONS = {"Reload", "WeaponAttack", "Dash", "SwapWeapon"}
-
-
 def validate_skills(report: Report, t: "Table | None",
                     affix_defs: "dict[str, tuple[str, str]]",
                     effect_ids: "set[str]") -> "set[int]":
-    """Skills：技能 = 若干词条（行为动作）+ 视觉表现。
+    """Skills：技能 = 动作（Action）+ 可设数值的词条 + 视觉表现。
 
-    T208：技能行为不再由 Kind 字符串决定，而是由引用的 Affixes 词条决定。因此这里硬性要求：
+    T221：技能动作由 Skills.Action 表达（枚举归属 SkillAction）；Affixes 只收
+    施放时触发的行为词条。因此这里硬性要求：
       · Affixes 里每个 id 都必须存在于 progression.xlsx/Affixes；
-      · 该词条必须是**行为动作**（ActionKind != ModifyStat，被动词条不能当技能行为）；
+      · 不能是 ModifyStat（被动属性词条不能当技能施放词条）；
       · 该词条的 Trigger 必须是 OnCast（技能施放时触发）。
     Vfx 若填写，必须闭合到 combat.xlsx/Effects.Id。
     返回 Id 集合供 SkillLoads.SkillId 外键闭合。
@@ -1590,6 +1592,7 @@ def validate_skills(report: Report, t: "Table | None",
                 report.ok()
 
         as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"), required=True)
+        as_enum(report, t, row, "Action", key, t.cell(cells, "Action"), "SkillAction")
 
         for affix_id in _split_affixes(t.cell(cells, "Affixes")):
             if affix_id not in affix_defs:
@@ -1599,14 +1602,10 @@ def validate_skills(report: Report, t: "Table | None",
             action, trigger = affix_defs[affix_id]
             if action == "ModifyStat":
                 report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
-                            f"词条「{affix_id}」是被动属性词条（ModifyStat），不能当技能行为")
-            elif action not in SKILL_CAST_ACTIONS:
-                report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
-                            f"词条「{affix_id}」的动作 {action} 不是技能施放动作"
-                            f"（可用：{'/'.join(sorted(SKILL_CAST_ACTIONS))}）")
+                            f"词条「{affix_id}」是被动属性词条（ModifyStat），不能当技能施放词条")
             elif trigger != "OnCast":
                 report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
-                            f"词条「{affix_id}」的 Trigger 是 {trigger!r}，技能行为必须是 OnCast")
+                            f"词条「{affix_id}」的 Trigger 是 {trigger!r}，技能施放词条必须是 OnCast")
             else:
                 report.ok()
 
@@ -2888,10 +2887,9 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
     统一词条按 ActionKind 分两类，同一行只能属于一类：
       · ModifyStat + Trigger=Passive：被动属性增量。StatId 必填、Value 必须是字面量数值、
         Target/ConditionTags 必须为空、CooldownSeconds=0、MaxTriggers=-1。
-      · SpawnProjectile/Heal/Knockback/Dash/WeaponAttack/SwapWeapon/Reload + Trigger=OnHit/OnExpire/OnCast：行为词条。
+      · SpawnProjectile/Heal/Knockback + Trigger=OnHit/OnExpire/OnCast：行为词条。
         StatId 必须为空；SpawnProjectile 的 Target 必须闭合到 Projectiles.Id（T197）；Value 用规则值；
         CooldownSeconds>=0、MaxTriggers>=-1。（SpawnActor 已在 T205 删除。）
-        T208：Dash/WeaponAttack/SwapWeapon/Reload 是技能动作词条，供 characters.xlsx/Skills 在 OnCast 时驱动技能行为。
     Options 只能引用 ModifyStat 词条。
 
     ★ T204：Relics / LevelUps / Equipments 合并为 `Options`，用 `Type` 枚举列
@@ -2959,16 +2957,9 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
             as_int(report, affix_t, row, "Priority", key,
                    affix_t.cell(cells, "Priority"), required=True)
 
-        elif action in ("SpawnProjectile", "Heal", "Knockback",
-                        "Dash", "WeaponAttack", "SwapWeapon", "Reload"):
+        elif action in ("SpawnProjectile", "Heal", "Knockback"):
             affix_kind[key] = "Behavior"
-            if action in ("Dash", "WeaponAttack", "SwapWeapon", "Reload"):
-                if trigger != "OnCast":
-                    report.cell(affix_t.file, affix_t.name, row, affix_t.col("Trigger"), key,
-                                "Trigger", f"ActionKind={action} 是技能施放动作，Trigger 必须是 OnCast")
-                else:
-                    report.ok()
-            elif trigger not in ("OnHit", "OnExpire", "OnCast"):
+            if trigger not in ("OnHit", "OnExpire", "OnCast"):
                 report.cell(affix_t.file, affix_t.name, row, affix_t.col("Trigger"), key,
                             "Trigger", "行为动作的 Trigger 必须是 OnHit / OnExpire / OnCast")
             if stat_raw:

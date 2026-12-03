@@ -16,7 +16,8 @@
     "LuckMul": "幸运倍率",
     "KnockbackResist": "击退抗性",
     "DamageBonusMul": "伤害加成",
-    "KnockbackPower": "击退强度"
+    "KnockbackPower": "击退强度",
+    "MagazineSizeAdd": "弹匣容量加成"
   },
   "layers": {
     "Base": "基础",
@@ -59,6 +60,13 @@
     "WeaponDelivery": {
       "Projectile": "子弹",
       "Melee": "近战"
+    },
+    "SkillAction": {
+      "None": "无动作",
+      "WeaponAttack": "武器攻击",
+      "Dash": "冲刺",
+      "SwapWeapon": "切换武器",
+      "Reload": "换弹"
     },
     "ProjectileMotion": {
       "Straight": "直线",

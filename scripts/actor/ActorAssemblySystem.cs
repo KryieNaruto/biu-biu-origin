@@ -510,20 +510,17 @@ public sealed class ActorAssemblySystem : SystemBase
 		{
 			// ★ ContractSlot 是 WeaponTriggerSystem 查武器契约的唯一地址；这里必须写真实槽位，
 			//   否则门控永远拿不到契约 → 只认按下边沿，按住不连发（T47）。
-			// T208：弹匣容量来自武器契约（combat.xlsx/Weapons.MagazineSize）；查不到契约时仍按不限弹。
-			int ammoMax = WeaponState.AmmoUnlimited;
-			if (weaponContractSlot >= 0
-				&& _weaponContracts is not null
-				&& _weaponContracts.TryResolve(weaponContractSlot, out WeaponContract? contract)
-				&& contract is not null)
+			// T221：弹匣容量走唯一算式（武器行 + 数值包里的 MagazineSizeAdd）；查不到契约时按不限弹。
+			WeaponContract? weaponContract = null;
+			if (weaponContractSlot >= 0 && _weaponContracts is not null)
 			{
-				ammoMax = contract.MagazineSize;
+				_weaponContracts.TryResolve(weaponContractSlot, out weaponContract);
 			}
+			int ammoCapacity = WeaponMagazine.Capacity(weaponContract, stats.Get(StatId.MagazineSizeAdd));
 			init.Weapon = new WeaponState
 			{
 				ContractSlot = weaponContractSlot,
-				AmmoCurrent = ammoMax > 0 ? ammoMax : 0,
-				AmmoMax = ammoMax,
+				AmmoCurrent = ammoCapacity > 0 ? ammoCapacity : 0,
 				CooldownRemaining = 0f,
 			};
 		}

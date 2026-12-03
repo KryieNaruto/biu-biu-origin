@@ -45,7 +45,8 @@ OUT = ROOT / "characters.xlsx"
 # v10（T209）：删除 InputPacks 表与 Actors.EquipmentPackage/VisualSlot/InputPack、SkillLoads.ProjectileId、CameraPacks.Height/FovDegrees。
 # v11（T210）：StatPacks 固定面 58→15（新增 KnockbackPower），SkillLoads 删除 ManaCost（法力系统整体删除）。
 # v12（T208）：新增 Skills 表（技能 = 词条 + 视觉表现）；SkillLoads 收缩为 LoadoutId/Slot/SkillId/CooldownSeconds/Note。
-SCHEMA_VERSION = 12
+# v13（T221）：Skills 新增 Action 列（技能动作回归技能表）；Affixes 只收可设数值的词条。
+SCHEMA_VERSION = 13
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -138,9 +139,10 @@ def main(out: "Path | None" = None) -> int:
         ("Value", "float", "值", "倍率型(以 Mul 结尾)默认 1.0"),
     ]
     stat_pack_data = [
-        # ★ T210 固定面：每个角色数值包都写满 15 个 StatId（缺省值写 0 / 1），
+        # ★ T210/T221 固定面：每个角色数值包都写满 16 个 StatId（缺省值写 0 / 1），
             #   这样「没配」与「配成 0」不再混为一谈（红线 15）。
             #   KnockbackPower 是新增「击退强度」（Base=1.0、Growth=0）。
+            #   MagazineSizeAdd 是 T221 新增「弹匣容量加成」（Base=0、Growth=0）。
             # ── first_hero_base（Base 绝对值）──
             ["first_hero_base", "Base", "Armor", 6],
             ["first_hero_base", "Base", "ArmorK", 100],
@@ -155,6 +157,7 @@ def main(out: "Path | None" = None) -> int:
             ["first_hero_base", "Base", "KnockbackResist", 0.35],
             ["first_hero_base", "Base", "Luck", 3],
             ["first_hero_base", "Base", "LuckMul", 1],
+            ["first_hero_base", "Base", "MagazineSizeAdd", 0],
             ["first_hero_base", "Base", "MoveSpeed", 5.2],
             ["first_hero_base", "Base", "MoveSpeedMul", 1],
             # ── first_hero_growth（Growth 差量）──
@@ -171,6 +174,7 @@ def main(out: "Path | None" = None) -> int:
             ["first_hero_growth", "Growth", "KnockbackResist", 0],
             ["first_hero_growth", "Growth", "Luck", 0],
             ["first_hero_growth", "Growth", "LuckMul", 0],
+            ["first_hero_growth", "Growth", "MagazineSizeAdd", 0],
             ["first_hero_growth", "Growth", "MoveSpeed", 0],
             ["first_hero_growth", "Growth", "MoveSpeedMul", 0],
     ]
@@ -189,33 +193,34 @@ def main(out: "Path | None" = None) -> int:
     sheet(wb, "StatPacks", stat_pack_columns, stat_pack_data)
 
     # ─────────────────────────────── Skills ───────────────────────────────
-    # T208：技能 = 若干词条（progression.xlsx/Affixes 的行为动作）+ 视觉表现（combat.xlsx/Effects）。
-    # SkillId 号段：1000+Dash / 1100+PrimaryAttack / 1200+WeaponSwap / 1300+Signature /
-    #              1400+Interact / 1500+自定义。
+    # T221：技能 = 动作（Action）+ 可挂载的词条（只收可设数值的修正）+ 视觉表现。
+    # 动作属于技能本身（换弹/射击/冲刺/切枪），不是词条 —— 它没有可调数值。
     sheet(
         wb,
         "Skills",
         [
             ("Id", "int", "技能id", "技能主键，> 0；被 SkillLoads.SkillId 引用（0 = 留空，沿用旧语义）"),
             ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
+            ("Action", "enum:SkillAction", "技能动作",
+             "None/WeaponAttack/Dash/SwapWeapon/Reload；动作属于技能，不属于词条"),
             ("Affixes", "string", "词条列表",
-             "逗号分隔的 progression.xlsx/Affixes.AffixId；每个必须是行为动作（非 ModifyStat）且 Trigger=OnCast；空 = 无动作"),
+             "逗号分隔的 progression.xlsx/Affixes.AffixId；只收可设数值的修正（非 ModifyStat 以外的行为词条）且 Trigger=OnCast；空 = 无"),
             ("Vfx", "string", "视觉表现", "指向 combat.xlsx/Effects.Id；空 = 无特效"),
             ("Note", "string", "备注", "人读说明"),
         ],
         [
-            # Id, DisplayKey, Affixes, Vfx, Note
-            [1002, "skill.dash", "affix_skill_dash", "", "冲刺（Shift）"],
-            [1112, "skill.fire", "affix_skill_weapon_attack", "", "武器攻击（左键）"],
-            [1202, "skill.swap", "affix_skill_swap_weapon", "", "切换武器（Q）"],
-            [1309, "skill.signature", "", "", "角色独有技能（R，当前为空）"],
-            [1402, "skill.interact", "", "", "交互（F，当前为空）"],
-            [1502, "skill.reload", "affix_skill_reload", "", "换弹：补满当前武器备弹"],
-            [1009, "skill.none", "", "", "假人无技能（Dash）"],
-            [1119, "skill.none", "", "", "假人无技能（PrimaryAttack）"],
-            [1219, "skill.none", "", "", "假人无技能（WeaponSwap）"],
-            [1319, "skill.none", "", "", "假人无技能（Signature）"],
-            [1419, "skill.none", "", "", "假人无技能（Interact）"],
+            # Id, DisplayKey, Action, Affixes, Vfx, Note
+            [1002, "skill.dash", "Dash", "", "", "冲刺（Shift）"],
+            [1112, "skill.fire", "WeaponAttack", "", "", "武器攻击（左键）"],
+            [1202, "skill.swap", "SwapWeapon", "", "", "切换武器（Q）"],
+            [1309, "skill.signature", "None", "", "", "角色独有技能（R，当前为空）"],
+            [1402, "skill.interact", "None", "", "", "交互（F，当前为空）"],
+            [1502, "skill.reload", "Reload", "", "", "换弹：补满当前武器弹匣"],
+            [1009, "skill.none", "None", "", "", "假人无技能（Dash）"],
+            [1119, "skill.none", "None", "", "", "假人无技能（PrimaryAttack）"],
+            [1219, "skill.none", "None", "", "", "假人无技能（WeaponSwap）"],
+            [1319, "skill.none", "None", "", "", "假人无技能（Signature）"],
+            [1419, "skill.none", "None", "", "", "假人无技能（Interact）"],
         ],
     )
 

@@ -8,9 +8,9 @@ using Game.Skill;
 namespace Game.Host.Composition;
 
 /// <summary>
-/// 把 <see cref="SkillContract"/> 绑到「词条 + 视觉」的运行期实现（本工程里唯一的技能装配点）。
+/// 把 <see cref="SkillContract"/> 绑到「动作 + 词条 + 视觉」的运行期实现（本工程里唯一的技能装配点）。
 /// <para>
-/// <b>T208 起不再有「种类」</b>：技能的行为由它挂的词条（<see cref="AffixTrigger.OnCast"/>）决定。
+/// <b>T221 起技能 = 动作 + 词条 + 视觉</b>：动作由 Skills.Action 一列决定，词条只负责施放时的数值修正。
 /// 旧实现的 <c>Kind</c> 字符串分发与 <c>NullSkill</c> 兜底一并删除 —— 配了却没实现的行
 /// 必须在装配期炸出来（数据错误），而不是在运行期静默变成一个空操作。
 /// </para>
@@ -78,27 +78,36 @@ public sealed class ContentSkillFactory : ISkillFactory
 		}
 
 		AffixContract[] affixes = ResolveAffixes(skill);
-
-		// 三个行为技能是词条动作的执行载体：WeaponAttack / Dash / SwapWeapon 各对应一个。
-		// 它们都很轻（只存参数），且同一个技能实例可能被多个槽复用，这里一次建齐最简单。
-		ISkill weaponAttack = new FireProjectileSkill(
-			skill.Id, cooldownSeconds, SkillSlot.PrimaryAttack, content: _weaponContracts);
-		ISkill dash = new DashSkill(skill.Id, cooldownSeconds, SkillSlot.Dash);
-		ISkill swapWeapon = new WeaponSwapSkill(
-			skill.Id, cooldownSeconds, SkillSlot.WeaponSwap, _weaponContracts);
+		ISkill? actionSkill = CreateAction(skill, cooldownSeconds, slot);
 
 		return new AffixSkill(
 			skill.Id,
 			skill.DefId,
 			slot,
 			cooldownSeconds,
+			skill.Action,
+			actionSkill,
 			affixes,
 			skill.VfxId,
-			_executor,
-			weaponAttack,
-			dash,
-			swapWeapon);
+			_executor);
 	}
+
+	/// <summary>把 <see cref="SkillAction"/> 绑到唯一实现；<see cref="SkillAction.None"/> = 没有动作技能。</summary>
+	private ISkill? CreateAction(SkillContract skill, float cooldownSeconds, SkillSlot slot) =>
+		skill.Action switch
+		{
+			SkillAction.None => null,
+			SkillAction.WeaponAttack => new FireProjectileSkill(
+				skill.Id, cooldownSeconds, SkillSlot.PrimaryAttack, content: _weaponContracts),
+			SkillAction.Dash => new DashSkill(skill.Id, cooldownSeconds, slot),
+			SkillAction.SwapWeapon => new WeaponSwapSkill(
+				skill.Id, cooldownSeconds, slot, _weaponContracts),
+			SkillAction.Reload => new ReloadSkill(
+				skill.Id, cooldownSeconds, slot, _weaponContracts),
+			_ => throw new ContentException(string.Concat(
+				"技能 '", skill.DefId, "' 的动作 ", skill.Action.ToString(),
+				" 没有实现（SkillAction 新增成员必须同步 ContentSkillFactory.CreateAction）。")),
+		};
 
 	/// <summary>把技能行里的词条 id 解析成运行期契约；任何缺失都抛数据错误。</summary>
 	private AffixContract[] ResolveAffixes(SkillContract skill)
