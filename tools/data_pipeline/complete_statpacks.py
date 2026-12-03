@@ -1,5 +1,11 @@
 """把 characters.xlsx/StatPacks 补齐为「StatId 全集的固定面」。
 
+★ T195 备注：数值包的**按域必填集**（Vitals / Move / Combat / Weapon / Projectile /
+Ai / Hurt / Resist / Dash）唯一声明点是 ``validate_content_xlsx.py`` 的
+``STAT_DOMAINS`` / ``REQUIRED_DOMAINS``。本脚本仍按**全集**补默认值 ——
+全集是任何域必填集的超集，补出来的包必然满足校验；若将来要按域精简，只改校验器，
+不要在这里再造一份域表（两份手写清单一定会漂移）。
+
 背景（T129）：角色/怪物的数值包从此是**通用固定项** —— 每个 (PackId, Layer)
 都必须包含 scripts/core/StatId.cs 里的全部属性，缺的按约定补默认值。
 这样「没配」不再是一个隐式状态：任何属性在任何包里都有明确的取值。

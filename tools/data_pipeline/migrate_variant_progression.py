@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """一次性、幂等地把「初代勇者 + AK47 装备」补进 data/excel/characters.xlsx。
 
+⚠ T195 后角色表已合并为 `Actors`（Characters + Assemblies + VariantAssembly），
+  本脚本仅作历史参考，**勿运行**。当前内容真源见 `data/excel/characters.xlsx/Actors`。
+
 为什么是脚本而不是手改 xlsx：本表是**唯一真源**，手改容易漏掉四行表头约定；
 而重跑 ``gen_characters_xlsx.py`` 会把编辑器里已经改过的内容全部覆盖掉。
 所以这里用 openpyxl 直接改真表，且每一步都按「列名 / 主键」判存在，跑第二次零 diff。

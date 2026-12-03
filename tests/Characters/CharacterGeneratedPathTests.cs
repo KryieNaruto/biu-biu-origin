@@ -77,13 +77,13 @@ namespace BiuBiuOrigin.Tests.Characters
 			// 期望集合**从真表推出来**，而不是硬编码一串 id：新增一个变体时本用例自动跟上（规则 7），
 			// 但「表里有、运行期查不到」这种漏接会立刻红。
 			string[] variantIds = VariantIdsFromXlsx();
-			Assert.IsGreaterThan(0, variantIds.Length, "characters.xlsx/VariantAssembly 里一个变体都没有。");
+			Assert.IsGreaterThan(0, variantIds.Length, "characters.xlsx/Actors 里一个变体都没有。");
 
 			for (int i = 0; i < variantIds.Length; i++)
 			{
 				Assert.IsNotNull(content.Assemblies.Find(variantIds[i]), string.Concat(
 					"变体 '", variantIds[i], "' 在真表里存在，但运行期内容集查不到 —— ",
-					"VariantAssembly 表没有被完整读进仓库。"));
+					"Actors 表没有被完整读进仓库。"));
 			}
 
 			Assert.AreEqual(variantIds.Length, content.Assemblies.Count, string.Concat(
@@ -112,17 +112,17 @@ namespace BiuBiuOrigin.Tests.Characters
 			}
 		}
 
-		/// <summary>从真 xlsx 的 <c>VariantAssembly</c> 表读变体 id（与生成器无关的第二条读法）。</summary>
+		/// <summary>从真 xlsx 的 <c>Actors</c> 表读变体 id（与生成器无关的第二条读法）。</summary>
 		private static string[] VariantIdsFromXlsx()
 		{
 			string path = Path.Combine(ProjectRoot(), "data", "excel", "characters.xlsx");
 			Assert.IsTrue(File.Exists(path), "找不到真表：" + path);
 
 			XlsxReader reader = XlsxReader.Open(path);
-			IReadOnlyList<IReadOnlyList<string>> grid = reader.ReadSheet("VariantAssembly");
+			IReadOnlyList<IReadOnlyList<string>> grid = reader.ReadSheet("Actors");
 
 			// 四行表头：0 列名 / 1 类型 / 2 中文名 / 3 说明，第 4 行是 #data 标记。
-			Assert.IsGreaterThanOrEqualTo(5, grid.Count, "VariantAssembly 的行数不足以构成「表头 + 数据」。");
+			Assert.IsGreaterThanOrEqualTo(5, grid.Count, "Actors 的行数不足以构成「表头 + 数据」。");
 			int idColumn = -1;
 			for (int c = 0; c < grid[0].Count; c++)
 			{
@@ -132,7 +132,7 @@ namespace BiuBiuOrigin.Tests.Characters
 					break;
 				}
 			}
-			Assert.IsGreaterThanOrEqualTo(0, idColumn, "VariantAssembly 没有 Id 列。");
+			Assert.IsGreaterThanOrEqualTo(0, idColumn, "Actors 没有 Id 列。");
 
 			var ids = new List<string>();
 			for (int r = 4; r < grid.Count; r++)

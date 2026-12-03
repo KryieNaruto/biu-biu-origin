@@ -44,7 +44,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			set.FlushStatPacks();
 			LoadSkillLoadouts(reader, set);
 			set.FlushLoadouts();
-			LoadCharacters(reader, set);
+			LoadActors(reader, set);
 
 			return set;
 		}
@@ -129,11 +129,11 @@ namespace BiuBiuOrigin.Tests.Characters
 			}
 		}
 
-		/// <summary>读 <c>Characters</c> 表：一行 = 一个角色定义。</summary>
-		private static void LoadCharacters(XlsxReader reader, CharacterContentSet set)
+		/// <summary>读 <c>Actors</c> 表：一行 = 一个角色定义（T195 起合并了旧 Characters / Assemblies / VariantAssembly）。</summary>
+		private static void LoadActors(XlsxReader reader, CharacterContentSet set)
 		{
-			string[][] grid = reader.ReadSheet("Characters");
-			Dictionary<string, int> col = Columns(grid, "Characters");
+			string[][] grid = reader.ReadSheet("Actors");
+			Dictionary<string, int> col = Columns(grid, "Actors");
 
 			for (int r = DataStartRowIndex; r < grid.Length; r++)
 			{
@@ -153,20 +153,20 @@ namespace BiuBiuOrigin.Tests.Characters
 				if (!Enum.TryParse(kindText, ignoreCase: false, out ActorKind kind) || !Enum.IsDefined(typeof(ActorKind), kind))
 				{
 					throw new FormatException(
-						"characters.xlsx/Characters 第" + excelRow.ToString(CultureInfo.InvariantCulture)
+						"characters.xlsx/Actors 第" + excelRow.ToString(CultureInfo.InvariantCulture)
 						+ "行 Kind 无法解析：「" + kindText + "」。");
 				}
 				if (!Enum.TryParse(teamText, ignoreCase: false, out TeamId team) || !Enum.IsDefined(typeof(TeamId), team))
 				{
 					throw new FormatException(
-						"characters.xlsx/Characters 第" + excelRow.ToString(CultureInfo.InvariantCulture)
+						"characters.xlsx/Actors 第" + excelRow.ToString(CultureInfo.InvariantCulture)
 						+ "行 DefaultTeam 无法解析：「" + teamText + "」。");
 				}
 				if (!Enum.TryParse(controlText, ignoreCase: false, out ControlScheme control)
 					|| !Enum.IsDefined(typeof(ControlScheme), control))
 				{
 					throw new FormatException(
-						"characters.xlsx/Characters 第" + excelRow.ToString(CultureInfo.InvariantCulture)
+						"characters.xlsx/Actors 第" + excelRow.ToString(CultureInfo.InvariantCulture)
 						+ "行 Control 无法解析：「" + controlText + "」。");
 				}
 
@@ -182,9 +182,9 @@ namespace BiuBiuOrigin.Tests.Characters
 					control,
 					packages,
 					Cell(line, col, "SkillLoadout").Trim(),
-					ParseFloat(Cell(line, col, "HitRadius"), "Characters", excelRow, "HitRadius"),
-					ParseFloat(Cell(line, col, "HitHeight"), "Characters", excelRow, "HitHeight"),
-					ParseInt(Cell(line, col, "VisualSlot"), "Characters", excelRow, "VisualSlot"));
+					ParseFloat(Cell(line, col, "HitRadius"), "Actors", excelRow, "HitRadius"),
+					ParseFloat(Cell(line, col, "HitHeight"), "Actors", excelRow, "HitHeight"),
+					ParseInt(Cell(line, col, "VisualSlot"), "Actors", excelRow, "VisualSlot"));
 			}
 		}
 

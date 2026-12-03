@@ -12,13 +12,12 @@ try:
 except ImportError:  # 以包方式导入时（测试）
     from . import schema_rules
 
-#: characters.xlsx 的 8 张 Sheet（含 _Meta）。武器唯一真源已迁到 combat.xlsx/Weapons。
+#: characters.xlsx 的 6 张 Sheet（含 _Meta）。武器唯一真源已迁到 combat.xlsx/Weapons。
+#: T195：Characters + Assemblies + VariantAssembly 合并为 Actors（每个可生成角色一行）。
 _CHARACTERS_SHEETS = [
-    "Characters",
+    "Actors",
     "StatPacks",
     "SkillLoads",
-    "Assemblies",
-    "VariantAssembly",
     "CameraPacks",
     "InputPacks",
     "_Meta",

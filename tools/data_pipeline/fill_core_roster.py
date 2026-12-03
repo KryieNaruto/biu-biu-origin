@@ -1,5 +1,8 @@
 """填充「5 人物 / 5 怪物 / 5 武器 / 5 子弹」的**数值内容**（2026-11-06）。
 
+⚠ T195 后角色表已合并为 `Actors`（Characters + Assemblies + VariantAssembly），
+  本脚本仅作历史参考，**勿运行**。当前内容真源见 `data/excel/characters.xlsx/Actors`。
+
 背景
 ----
 用户最初的需求是「5 武器 / 5 子弹 / 5 怪物 / 5 人物，用 ECS 组合机制做出来」，

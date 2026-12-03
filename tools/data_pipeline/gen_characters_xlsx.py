@@ -1,21 +1,20 @@
-"""生成 data/excel/characters.xlsx —— 角色抽象的数据真源（v4）。
+"""生成 data/excel/characters.xlsx —— 角色抽象的数据真源（v9）。
 
 为什么用脚本生成 Excel 而不是让策划手动建：表头 4 行（字段名/类型/中文名/备注）是本项目的
 硬约定（ARCHITECTURE.md §4.2），手搓容易漏；脚本生成保证第一次就合规，重复运行幂等。
 生成之后 **Excel 就是唯一真源**，改数值请直接改 xlsx（或本脚本后重跑），不要改 data/generated/。
 
 Sheets:
-  Characters       角色定义：类型 + 默认阵营 + 控制方案 + 数值包组合 + 技能包
+  Actors           角色定义：每个可生成角色一行（类型 + 阵营 + 控制 + 数值包 + 技能包 + 装配模块 + 外观/镜头/手柄）
   StatPacks        数值包：每行 = 某个包在某一层里的一项数值（(PackId, Layer, StatId) 唯一）
   SkillLoads       技能包：每行 = 某个包在某槽位装哪个技能（含 Kind/WeaponId/ProjectileId）
-  Assemblies       装配：模块集合（哪些系统族参与）
-  VariantAssembly  变体：一行 = 一个可玩变体（数值包组合 + 技能包 + 武器 + 外观/镜头/手柄）
-  VisualPacks      外观包：模型/材质/尺寸
   CameraPacks      镜头包：跟随参数
   InputPacks       手柄包：灵敏度/死区
   _Meta            schema 版本
 
   武器表不在本文件：唯一真源 = combat.xlsx/Weapons（T193 删除 characters.xlsx/Weapons）。
+
+v9 变更（T195）：Characters + Assemblies + VariantAssembly 合并为 Actors（每个可生成角色一行）。
 
 v4 变更（相对 v3）：
   - SkillLoads 的 ProjectileId 列（原为「武器行 id」）拆成两列：
@@ -42,7 +41,8 @@ OUT = ROOT / "characters.xlsx"
 # v6：CameraPacks 新增 LookAheadRatio / LookAheadMaxMeters，FollowLerp 改名为 FollowRatePerSecond（与运行时语义对齐）
 # v7（T192）：VisualPacks 表迁到 combat.xlsx/ArtPacks（外观唯一真源）。
 # v8（T193）：删除 Weapons 表，武器唯一真源=combat.xlsx/Weapons；SkillLoads/VariantAssembly 直接引用 combat 武器 id。
-SCHEMA_VERSION = 8
+# v9（T195）：Characters+Assemblies+VariantAssembly 合并为 Actors（每个可生成角色一行）。
+SCHEMA_VERSION = 9
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -80,29 +80,53 @@ def main(out: "Path | None" = None) -> int:
     wb = Workbook()
     wb.remove(wb.active)
 
-    # ─────────────────────────────── Characters ───────────────────────────────
+    # ─────────────────────────────── Actors ───────────────────────────────
+    # v9（T195）：Characters + Assemblies + VariantAssembly 合并为一张表。
+    # 每个可生成角色一行，装配模块（原 Assemblies.Modules ∪ VariantAssembly.ExtraModules）
+    # 与外观/镜头/手柄（原 VariantAssembly 各列）同在这一行，避免同 id 跨三张表对不齐。
     sheet(
         wb,
-        "Characters",
+        "Actors",
         [
             ("Id", "string", "角色id", "小写下划线，全局唯一；= ActorDefinition.Id"),
             ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
+            ("DisplayName", "string", "显示名", "HUD 中文覆写；空 = 用 DisplayKey 的 l10n"),
+            ("VariantTag", "string", "变体标签", "HUD 小字，如「变体 · 重甲」；空串 = 不画"),
+            ("Group", "string", "装配分组", "隐式装配分组；同组共享 Modules 语义"),
             ("Kind", "enum:ActorKind", "角色类型", "Player/Monster/Elite/Boss/Summon/Destructible"),
             ("DefaultTeam", "enum:TeamId", "默认阵营", "怪物与角色同源，靠这一列区分敌我"),
             ("Control", "enum:ControlScheme", "控制方案", "PlayerInput/Ai/Script；夺舍只改这个"),
+            ("Modules", "string", "模块集合",
+             "装配模块 ∪ 变体追加模块（逗号分隔的 CharacterModuleSet 成员；宿主按它挂系统族）"),
             ("BasePackage", "string", "基础数值包", "必填，指向 StatPacks.Base"),
             ("GrowthPackage", "string", "成长数值包", "可空"),
             ("EquipmentPackage", "string", "装备数值包", "可空"),
             ("SkillLoadout", "string", "技能包", "指向 SkillLoads.LoadoutId"),
+            ("Weapon", "string", "武器行", "指向 combat.xlsx/Weapons.Id；空 = 不带武器"),
+            ("VisualPack", "string", "外观包", "指向 combat.xlsx/ArtPacks.Id"),
+            ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id；空 = 用默认"),
+            ("InputPack", "string", "手柄包", "指向 InputPacks.Id；空 = 用默认"),
+            ("Affixes", "string", "词条列表",
+             "逗号分隔 AffixId；该人物常驻的被动技能/词条"),
+            ("StartingEquipment", "string", "出生装备",
+             "指向 progression.xlsx/Equipments.Id；空 = 空手，不能攻击"),
             ("HitRadius", "float", "受击半径", "米"),
             ("HitHeight", "float", "受击高度", "米"),
             ("VisualSlot", "int", "视图槽位", "表现层选模型用；逻辑层不解释"),
+            ("Note", "string", "备注", "说明这个角色为什么这么配"),
         ],
         [
-            ["first_hero", "char.first_hero", "Player", "Player", "PlayerInput",
-             "first_hero_base", "first_hero_growth", "", "first_hero_kit", 0.45, 1.8, 1],
-            ["test_dummy", "char.training_dummy", "Monster", "Enemy", "Script",
-             "dummy_base", "", "", "dummy_kit", 0.45, 1.8, 1],
+            ["first_hero", "char.first_hero", "初代勇者", "变体 · 标准", "hero", "Player", "Player",
+             "PlayerInput",
+             "move_standard,aim_cursor,fire_primary,input_cursor,camera_ortho_topdown,hud_character",
+             "first_hero_base", "first_hero_growth", "", "first_hero_kit", "rifle_202", "lit_test_hero",
+             "follow_std", "pad_std", "affix_belief", "equip_ak47", 0.45, 1.8, 1,
+             "初代勇者（测试人物装配）"],
+            ["test_dummy", "char.training_dummy", "训练假人", "测试对象", "dummy", "Monster", "Enemy",
+             "Script",
+             "move_standard,aim_cursor",
+             "dummy_base", "", "", "dummy_kit", "", "vp_dummy", "follow_std", "pad_std", "", "",
+             0.45, 1.8, 1, "训练假人"],
         ],
     )
 
@@ -256,7 +280,7 @@ def main(out: "Path | None" = None) -> int:
         wb,
         "SkillLoads",
         [
-            ("LoadoutId", "string", "技能包id", "指向 Characters.SkillLoadout"),
+            ("LoadoutId", "string", "技能包id", "指向 Actors.SkillLoadout"),
             ("Slot", "enum:SkillSlot", "槽位", "Dash/PrimaryAttack/WeaponSwap/Signature/Interact"),
             ("SkillId", "int", "技能id", "指向 Skills 表主键；0 = 该槽留空"),
             ("CooldownSeconds", "float", "冷却", "秒；本行覆盖技能默认冷却；射击技能必须 == combat.xlsx/Weapons.FireInterval"),
@@ -280,59 +304,12 @@ def main(out: "Path | None" = None) -> int:
         ],
     )
 
-    # ─────────────────────────────── Assemblies ───────────────────────────────
-    sheet(
-        wb,
-        "Assemblies",
-        [
-            ("Id", "string", "装配id", "一组变体共用的模块集合；如 hero"),
-            ("Note", "string", "备注", "这个装配代表什么"),
-            ("Modules", "string", "模块集合", "逗号分隔的 CharacterModuleSet 成员；宿主按它挂系统族"),
-        ],
-        [
-            ["hero", "测试人物装配", "move_standard,aim_cursor,fire_primary,input_cursor,camera_ortho_topdown,hud_character"],
-            ["dummy", "训练假人", "move_standard,aim_cursor"],
-        ],
-    )
-
-    # ──────────────────────────── VariantAssembly ────────────────────────────
-    sheet(
-        wb,
-        "VariantAssembly",
-        [
-            ("Id", "string", "变体id", "全局唯一；= ActorDefinition.Id"),
-            ("AssemblyId", "string", "所属装配", "指向 Assemblies.Id"),
-            ("DisplayName", "string", "显示名", "HUD 用中文，如「测试人物」"),
-            ("VariantTag", "string", "变体标签", "HUD 小字，如「变体 · 重甲」；空串 = 不画"),
-            ("BasePackage", "string", "基础数值包", "必填，指向 StatPacks.Base"),
-            ("SkillLoadout", "string", "技能包", "指向 SkillLoads.LoadoutId"),
-            ("GrowthPackage", "string", "成长数值包", "可空"),
-            ("EquipmentPackage", "string", "装备数值包", "可空"),
-            ("Weapon", "string", "武器行", "指向 combat.xlsx/Weapons.Id；空 = 不带武器"),
-            ("VisualPack", "string", "外观包", "指向 combat.xlsx/ArtPacks.Id"),
-            ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id；空 = 用默认"),
-            ("InputPack", "string", "手柄包", "指向 InputPacks.Id；空 = 用默认"),
-            ("ExtraModules", "string", "变体额外模块", "逗号分隔；与装配模块取并集"),
-            ("Affixes", "string", "词条列表",
-             "逗号分隔 AffixId；该人物常驻的被动技能/词条"),
-            ("StartingEquipment", "string", "出生装备",
-             "指向 progression.xlsx/Equipments.Id；空 = 空手，不能攻击"),
-        ],
-        [
-            ["first_hero", "hero", "初代勇者", "变体 · 标准", "first_hero_base", "first_hero_kit",
-             "first_hero_growth", "", "rifle_202", "lit_test_hero", "follow_std", "pad_std", "",
-             "affix_belief", "equip_ak47"],
-            ["test_dummy", "dummy", "训练假人", "测试对象", "dummy_base", "dummy_kit",
-             "", "", "", "vp_dummy", "follow_std", "pad_std", "", "", ""],
-        ],
-    )
-
     # ─────────────────────────────── CameraPacks ───────────────────────────────
     sheet(
         wb,
         "CameraPacks",
         [
-            ("Id", "string", "镜头包id", "指向 VariantAssembly.CameraPack"),
+            ("Id", "string", "镜头包id", "指向 Actors.CameraPack"),
             ("Distance", "float", "距离", "米"),
             ("Height", "float", "高度", "米"),
             ("FollowRatePerSecond", "float", "跟随收敛速率",
@@ -354,7 +331,7 @@ def main(out: "Path | None" = None) -> int:
         wb,
         "InputPacks",
         [
-            ("Id", "string", "手柄包id", "指向 VariantAssembly.InputPack"),
+            ("Id", "string", "手柄包id", "指向 Actors.InputPack"),
             ("LookSensitivity", "float", "视角灵敏度", "倍率"),
             ("StickDeadZone", "float", "摇杆死区", "0~1"),
             ("AimAssistStrength", "float", "瞄准辅助强度", "0~1"),

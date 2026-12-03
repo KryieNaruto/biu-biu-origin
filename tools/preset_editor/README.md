@@ -49,7 +49,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 「高级模式」勾选后追加**场景**与各页签的**原始 sheet 视图**（保留全部列）。页签与来源表由
 `/api/model` 动态生成，不硬编码字段清单。
 
-覆盖范围：人物页（`characters.xlsx` 的 Characters / StatPacks / SkillLoads 等）、场景页
+覆盖范围：人物页（`characters.xlsx` 的 Actors / StatPacks / SkillLoads 等；T195 起三表合并为 Actors）、场景页
 （地牢生成参数 + 地块/物件外观两份 config JSON，高级模式）、怪物/武器/子弹/技能页（`combat.xlsx`
 对应 Sheet）、词条/遗物/升级/装备页（`progression.xlsx` 的四张表）。**`l10n.xlsx` 暂不在编辑器内编辑**。
 
@@ -76,7 +76,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 python3 tools/preset_editor/server.py --selftest
 ```
 
-检查：两个工作簿共 18 张 Sheet、九类页签全覆盖；做一次合法编辑（`Characters` 第 6 行
+检查：三个工作簿共 19 张 Sheet、九类页签全覆盖；做一次合法编辑（`Actors` 第 6 行
 `HitRadius` +0.01）并断言校验器输出 `OK:`；再做一次非法编辑（`BasePackage` 指向不存在的
 数值包）并断言文件被逐字节还原。随后检查 `progression.xlsx`：存在则断言四表（Affixes /
 Relics / LevelUps / Equipments）都有列与数据行并打印 `progression=ok`；不存在则打印

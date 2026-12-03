@@ -283,10 +283,9 @@ namespace BiuBiuOrigin.Tests.Content.Data
 			// 至少抽查几张关键表非空 —— 「全空表」也算加载成功，那是假绿。
 			foreach ((string document, string sheet) in new[]
 					 {
-						 ("characters", "Characters"),
+						 ("characters", "Actors"),
 						 ("characters", "StatPacks"),
 						 ("characters", "SkillLoads"),
-						 ("characters", "VariantAssembly"),
 						 ("combat", "Tags"),
 						 ("combat", "Objects"),
 						 ("combat", "Weapons"),

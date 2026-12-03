@@ -140,7 +140,7 @@ class DisplayCatalog:
         return None
 
     def _owner_maps(self):
-        """扫 Characters / VariantAssembly，建 ``PackId → [owner…]`` 与 ``LoadoutId → [owner…]``。"""
+        """扫 Actors（T195 合并表），建 ``PackId → [owner…]`` 与 ``LoadoutId → [owner…]``。"""
         if self._owners is not None:
             return self._owners
         packs = {}
@@ -151,22 +151,19 @@ class DisplayCatalog:
             if owner not in bucket:
                 bucket.append(owner)
 
-        for sheet in ("Characters", "VariantAssembly"):
-            for rid, records in self._rows("characters", sheet).items():
-                if not records:
-                    continue
-                record = records[0]
-                if sheet == "Characters":
-                    owner = self.l10n.get(_text(record.get("DisplayKey"))) or rid
-                else:
-                    owner = _text(record.get("DisplayName")) or rid
-                for column in ("BasePackage", "GrowthPackage", "EquipmentPackage"):
-                    pack_id = _text(record.get(column))
-                    if pack_id:
-                        add(packs, pack_id, owner)
-                loadout_id = _text(record.get("SkillLoadout"))
-                if loadout_id:
-                    add(loadouts, loadout_id, owner)
+        for rid, records in self._rows("characters", "Actors").items():
+            if not records:
+                continue
+            record = records[0]
+            owner = (_text(record.get("DisplayName"))
+                     or self.l10n.get(_text(record.get("DisplayKey"))) or rid)
+            for column in ("BasePackage", "GrowthPackage", "EquipmentPackage"):
+                pack_id = _text(record.get(column))
+                if pack_id:
+                    add(packs, pack_id, owner)
+            loadout_id = _text(record.get("SkillLoadout"))
+            if loadout_id:
+                add(loadouts, loadout_id, owner)
         self._owners = (packs, loadouts)
         return self._owners
 
@@ -186,12 +183,11 @@ class DisplayCatalog:
             return self._derived_label(sheet, rid, records)
 
         # 人物 / 物件：显示名 key 是显式约定的唯一名字来源。
-        if sheet == "Characters":
-            return self.l10n.get(display_key) or note or rid
         if sheet == "Objects":
             return self.l10n.get(display_key) or note or rid
-        if sheet == "VariantAssembly":
-            return display_name or note or rid
+        if sheet == "Actors":
+            # T195 合并行：DisplayName 是 HUD 中文覆写，优先于 l10n(DisplayKey)。
+            return display_name or self.l10n.get(display_key) or note or rid
 
         if sheet == schema_rules.AFFIX_DEFS_SHEET:
             if note:
@@ -235,7 +231,7 @@ class DisplayCatalog:
             return "%s · %d 项属性" % (layer, len(records))
         if sheet == "SkillLoads":
             return "%d 条技能" % len(records)
-        if sheet == "Characters":
+        if sheet == "Actors":
             parts = [
                 self._enum_label("ActorKind", _text(record.get("Kind"))),
                 self._enum_label("TeamId", _text(record.get("DefaultTeam"))),
@@ -315,26 +311,17 @@ class DisplayCatalog:
                 if note:
                     parts.append(note)
                 out.append([slot or "槽位", " · ".join(parts)])
-        elif sheet == "Characters":
-            # 人物行：基本属性 + 基础数值包的实际数值（悬浮即可看到生命/移速等）。
+        elif sheet == "Actors":
+            # T195 合并行：角色定义 + 装配 + 变体引用全在同一行。
             record = records[0]
             add("类型", self._enum_label("ActorKind", _text(record.get("Kind"))))
             add("阵营", self._enum_label("TeamId", _text(record.get("DefaultTeam"))))
             add("控制", self._enum_label("ControlScheme", _text(record.get("Control"))))
-            base = _text(record.get("BasePackage"))
-            add("基础数值包", self._ref_label("characters", "StatPacks", base))
-            add("技能包", self._ref_label(
-                "characters", "SkillLoads", _text(record.get("SkillLoadout"))))
-            add("受击半径", record.get("HitRadius"))
-            add("受击高度", record.get("HitHeight"))
-            out.extend(self._ref_details("characters", "StatPacks", base))
-        elif sheet == "VariantAssembly":
-            # 变体行：全部引用都翻成中文 label，数值取基础包。
-            record = records[0]
-            base = _text(record.get("BasePackage"))
             add("显示名", record.get("DisplayName"))
-            add("装配", self._ref_label(
-                "characters", "Assemblies", _text(record.get("AssemblyId"))))
+            add("变体标签", record.get("VariantTag"))
+            add("装配分组", record.get("Group"))
+            add("模块", record.get("Modules"))
+            base = _text(record.get("BasePackage"))
             add("基础数值包", self._ref_label("characters", "StatPacks", base))
             add("成长数值包", self._ref_label(
                 "characters", "StatPacks", _text(record.get("GrowthPackage"))))
@@ -348,6 +335,8 @@ class DisplayCatalog:
                 "characters", "CameraPacks", _text(record.get("CameraPack"))))
             add("输入包", self._ref_label(
                 "characters", "InputPacks", _text(record.get("InputPack"))))
+            add("受击半径", record.get("HitRadius"))
+            add("受击高度", record.get("HitHeight"))
             out.extend(self._ref_details("characters", "StatPacks", base))
         elif file == "combat" and sheet == "Weapons":
             add("伤害", record_value(records, "BaseDamage"))
@@ -388,9 +377,6 @@ class DisplayCatalog:
             add("寿命", record_value(records, "Lifetime"))
             add("顿帧", record_value(records, "HitStopMs"))
             add("震屏", record_value(records, "ShakeIntensity"))
-            add("备注", record_value(records, "Note"))
-        elif sheet == "Assemblies":
-            add("模块", record_value(records, "Modules"))
             add("备注", record_value(records, "Note"))
         elif sheet == schema_rules.AFFIX_DEFS_SHEET:
             add("触发", self._enum_label(
@@ -556,9 +542,9 @@ def selftest():
         if not isinstance(stat, dict) or stat.get("label") != "生命":
             print("[display selftest] enum_meta(StatId).Hp.label != 生命")
             return 1
-        options = catalog.option_meta("characters", "Characters", "BasePackage")
+        options = catalog.option_meta("characters", "Actors", "BasePackage")
         if not options.get("first_hero_base", {}).get("label"):
-            print("[display selftest] Characters.BasePackage 候选缺少 first_hero_base 的 label")
+            print("[display selftest] Actors.BasePackage 候选缺少 first_hero_base 的 label")
             return 1
     except Exception as exc:
         print("[display selftest] 异常：%s" % exc)

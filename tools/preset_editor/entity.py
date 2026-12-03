@@ -180,20 +180,21 @@ def _expand_pack(workbook, catalog, enum_domains, owners, entity_id, pack_id):
     return fields
 
 
-# ── 角色（人物 / 怪物共用） ──────────────────────────────────────────────
+# ── 角色（人物 / 怪物共用；T195 起 Actors 一行即全部） ─────────────────
 _CHARACTER_IDENTITY = (
-    "Id", "DisplayKey", "Kind", "DefaultTeam", "Control", "HitRadius", "HitHeight",
+    "Id", "DisplayKey", "DisplayName", "VariantTag", "Group",
+    "Kind", "DefaultTeam", "Control", "Modules", "HitRadius", "HitHeight",
 )
 
 
 def _character_sections(workbook, catalog, enum_domains, owners, entity_id, row_record):
-    sheet = _get_sheet(workbook, "characters", "Characters")
+    sheet = _get_sheet(workbook, "characters", "Actors")
     if sheet is None:
         return [{"title": "身份", "fields": []}, {"title": "基础数值", "fields": []},
                 {"title": "技能", "fields": []}, {"title": "外观", "fields": []},
                 {"title": "词条", "fields": []}]
 
-    _register(owners, "characters", "Characters", row_record, entity_id)
+    _register(owners, "characters", "Actors", row_record, entity_id)
     sections = [{
         "title": "身份",
         "fields": _named_fields(
@@ -238,26 +239,21 @@ def _character_sections(workbook, catalog, enum_domains, owners, entity_id, row_
             workbook, catalog, enum_domains, owners, entity_id, sheet, row_record
         ),
     })
-    sections.append({"title": "词条", "fields": []})
+    sections.append({
+        "title": "词条",
+        "fields": _named_fields(
+            workbook, sheet, row_record, ("Affixes", "StartingEquipment"),
+            enum_domains, catalog,
+        ),
+    })
     return sections
 
 
 def _character_appearance(workbook, catalog, enum_domains, owners, entity_id,
                           char_sheet, char_row):
-    va = _get_sheet(workbook, "characters", "VariantAssembly")
-    variant_row = _sheet_row(va, entity_id) if va is not None else None
-    if variant_row is None:
-        slot_col = _col(char_sheet, "VisualSlot")
-        if slot_col is None:
-            return []
-        return [_field(
-            workbook, char_sheet, char_row, slot_col, enum_domains, catalog,
-            label="外观槽位（无变体装配，只读）", readonly=True,
-        )]
-
-    _register(owners, "characters", "VariantAssembly", variant_row, entity_id)
+    """外观：T195 后 VisualPack/CameraPack/InputPack/Weapon 都在 Actors 同一行。"""
     fields = _named_fields(
-        workbook, va, variant_row, ("VisualPack", "CameraPack", "InputPack"),
+        workbook, char_sheet, char_row, ("VisualPack", "CameraPack", "InputPack"),
         enum_domains, catalog,
     )
 
@@ -266,8 +262,8 @@ def _character_appearance(workbook, catalog, enum_domains, owners, entity_id,
         ("CameraPack", "characters", "CameraPacks", "相机 · "),
         ("InputPack", "characters", "InputPacks", "输入 · "),
     ):
-        column = _col(va, column_name)
-        pack_id = _text(_cell(variant_row, column)) if column else ""
+        column = _col(char_sheet, column_name)
+        pack_id = _text(_cell(char_row, column)) if column else ""
         if not pack_id:
             continue
         pack_sheet = _get_sheet(workbook, target_file, target_sheet)
@@ -283,8 +279,8 @@ def _character_appearance(workbook, catalog, enum_domains, owners, entity_id,
                 label=prefix + (pack_column.get("label") or pack_column["name"]),
             ))
 
-    weapon_column = _col(va, "Weapon")
-    weapon_id = _text(_cell(variant_row, weapon_column)) if weapon_column else ""
+    weapon_column = _col(char_sheet, "Weapon")
+    weapon_id = _text(_cell(char_row, weapon_column)) if weapon_column else ""
     if weapon_id:
         weapon_sheet = _get_sheet(workbook, "combat", "Weapons")
         weapon_row = _sheet_row(weapon_sheet, weapon_id)
@@ -565,9 +561,9 @@ def build_entities(workbook, catalog, enum_domains):
     families = {key: {"title": title, "list": [], "forms": {}}
                 for key, title in _FAMILY_TITLES}
 
-    # 人物 / 怪物（Characters）
-    char_sheet = _get_sheet(workbook, "characters", "Characters")
-    char_meta = catalog.row_meta("characters", "Characters")
+    # 人物 / 怪物（T195：Actors 一行即角色定义 + 装配 + 变体）
+    char_sheet = _get_sheet(workbook, "characters", "Actors")
+    char_meta = catalog.row_meta("characters", "Actors")
     char_rows = []
     char_ids = set()
     if char_sheet is not None:

@@ -98,10 +98,10 @@
 | T192 | VisualPacks 合并为单张 ArtPacks（纯表合并，零行为） | done | — | preset-slim-t192 | c5c3188 |
 | T193 | 武器单一真源：删 characters.xlsx/Weapons | done | — | preset-slim-t193 | 064729c |
 | T194 | 子弹表收缩：删零生产读取列 | done | — | preset-slim-t194 | 44b1434 |
-| T195 | Actors 合表 + 数值面按域必填 | todo | — |  | — |
+| T195 | Actors 合表 + 数值面按域必填 | done | — | preset-slim-t195 | — |
 | T196 | Options 统一：Relics/LevelUps/Equipments 合并 | todo | — |  | — |
 | T197 | 删 Objects/Tags 位矩阵与能力位（承接 T148） | todo | — |  | — |
-| T198 | ArtPacks 四字段：击中/销毁 + ImpactEffect 迁移 | done | — | preset-slim-t198 | 1cfb8b4 |
+| T198 | ArtPacks 四字段：击中/销毁 + ImpactEffect 迁移 | done | — | preset-slim-t198 | 7de436f |
 | T199 | 子弹出生首帧幽灵扫掠：PreviousPosition 未初始化 + 命中检测先于推进 | done | — |  | c301528 |
 | T2 | `MapTileSpawnSystem` 把 `DungeonMap` 变成 ECS 实体 | done | — | dungeon-ecs-spawn | cb98b71 |
 | T20 | 清掉「武器自己开火」死路 | done | — | weapon-dead-path | 3eda0cb |
@@ -191,5 +191,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 17 / doing 0 / review 16 / done 150
-分类：T todo 17
+统计：todo 16 / doing 0 / review 16 / done 151
+分类：T todo 16
