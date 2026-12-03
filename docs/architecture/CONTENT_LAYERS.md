@@ -97,6 +97,14 @@
 | `affix_hit_heal_5` | `Heal` | `OnHit` | — | 5 | — | — |
 | `affix_expire_spawn_bolt` | `SpawnProjectile` | `OnExpire` | — | 0 | `proj_bullet_102` | — |
 
+### 2.0 Luck / LuckMul 的语义与「武器沿用人物词条」（T222）
+
+- `StatId.Luck` = 幸运一击概率，**百分数**（`3` = 3%），运行期 `clamp(Luck × 0.01, 0, 1)`。
+- `StatId.LuckMul` = 幸运一击的伤害倍率，基底 `1.0`，**>1 才加伤**（≤1 或非有限值按 `1` 处理）。
+- 同一套参数同时适用于远程、近战与派生子弹：开火/挥击时掷一次，随伤害快照 `DamageProfile.Lucky` 一路传到 `DamageApplied.IsLucky`，结算阶段不重掷。
+- **「武器沿用人物词条」的复用方向已经成立**：武器行只提供 `BaseDamage / ProjectileSpeed / Range / FireInterval`，伤害、暴击、击退、幸运全部在开火时从**射手的数值视图**读取；该视图 = `Base + Growth + 词条折叠`。所以给人物加一条 `ModifyStat / Passive / StatId=Luck` 的词条，武器/近战/派生子弹**自动享有**，C# 0 行改动。
+- 证据：`tests/Combat/LuckyStrikeTests.cs` 用 `CombatChainRig` + `AffixFold` 把 Luck 抬到 100 / 降到 0，断言 `DamageProfile.Lucky` 与 `Amount` 跟着变（武器行数据一个字没改）。
+
 ---
 
 ## 2.1 行为词条的宿主：`progression.xlsx / AffixLinks`（T196 已删除）
