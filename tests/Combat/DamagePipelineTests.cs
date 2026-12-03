@@ -111,9 +111,8 @@ public sealed class DamagePipelineTests
 	/// <summary>
 	/// <b>通过真实结算系统走完整链</b>：一条暴击 + 抗性的命中，最终扣血 = 基础 × 暴击倍率 × (1 - 抗性)。
 	/// <para>
-	/// <b>HitBuffer 清理写法</b>：第一发结算完先断言，再显式 <c>Hits.Clear()</c>，然后才追加第二发。
-	/// 结算系统本身<u>不</u>清缓冲（唯一清空方是表现层的 ImpactEventSystem），若不清，第二帧会把第一发
-	/// 再结算一次 —— 那是共享缓冲的固有语义，不是本用例要验的东西。
+	/// <b>HitBuffer 清理写法</b>：本用例**不清缓冲**。结算系统按固定步游标消费命中（T206），
+	/// 第一发不会被第二个固定步重复结算；第二发追加在队尾，由游标继续消费。
 	/// </para>
 	/// </summary>
 	[TestMethod]
@@ -133,8 +132,7 @@ public sealed class DamagePipelineTests
 		Assert.AreEqual(1000f, rig.World.Get<Health>(dummy1).Current, 1e-3f,
 			"暴击 1000×2=2000，再按 0.5 物理抗性减半 = 1000；扣血必须由真实结算系统一次算对");
 
-		// 共享缓冲只有表现层会清；用例手动清，避免第二发把第一发再结算一次。
-		rig.Hits.Clear();
+		// 不清缓冲：游标保证第一发不会在第二个固定步被重复结算；第二发追加在队尾，应被消费。
 
 		Entity dummy2 = rig.SpawnDummy(new Vector3(1f, 0f, 0f), TeamId.Enemy, 0.5f, 1.8f, 2000f);
 		rig.Views[dummy2] = new FlatStatView((StatId.ResistEnergy, 0.25f));
@@ -147,6 +145,41 @@ public sealed class DamagePipelineTests
 
 		Assert.AreEqual(1250f, rig.World.Get<Health>(dummy2).Current, 1e-3f,
 			"非暴击能量弹 1000 × (1-0.25) = 750，目标 2000 → 1250（不得误读物理抗性或暴击倍率）");
+	}
+
+	/// <summary>
+	/// <b>同一批命中跨两个固定步只结算一次</b>：<see cref="HitBuffer"/> 只在 Update 组的
+	/// <c>ImpactEventSystem</c> 清空，掉帧时一个渲染帧会跑多个固定步。结算系统必须按步消费游标前进，
+	/// 否则同一发子弹会在同一渲染帧里被扣多次血（这种失效不报错，只表现为"伤害翻倍"）。
+	/// </summary>
+	[TestMethod]
+	public void NonLethalHit_AcrossTwoFixedSteps_AppliesOnce()
+	{
+		var world = new World(chunkCapacity: 64);
+		var stats = new StatMap();
+		var hits = new HitBuffer();
+		var damage = new DamageResolutionSystem(hits, new NullEventSink(), stats);
+		var pipeline = new SystemPipeline(world);
+		pipeline.Add(damage, 0);
+		pipeline.Build();
+
+		Entity target = world.Create(
+			new Health { Current = 100f, Max = 100f },
+			DeathResolution.Alive(Entity.None),
+			new IncomingDamage { KnockbackResistance = 0f, LastAttacker = Entity.None });
+
+		hits.Add(new HitRecord(
+			Entity.None, -1, 0, target, Vector3.Zero,
+			10f, false, DamageType.Kinetic, DamageProfile.NoSourceWeapon, 1, 1f));
+
+		// 模拟掉帧：一个渲染帧跑两个固定步，HitBuffer 中间不清空。
+		pipeline.Execute(Dt);
+		world.Commands.Flush();
+		pipeline.Execute(Dt);
+		world.Commands.Flush();
+
+		Assert.AreEqual(90f, world.Get<Health>(target).Current, 1e-4f,
+			"同一批命中跨两个固定步只能扣一次血（修复前会扣两次 → 80）");
 	}
 
 	/// <summary>
