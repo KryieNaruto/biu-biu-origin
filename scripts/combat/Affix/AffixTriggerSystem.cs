@@ -39,7 +39,6 @@ public sealed class AffixTriggerSystem : SystemBase
 
 	public AffixTriggerSystem(
 		ContentIndex index,
-		ObjectTagGrid? objectTags,
 		HitBuffer hits,
 		ProjectileExpireBuffer expires,
 		ContentSpawner spawner)
@@ -47,7 +46,7 @@ public sealed class AffixTriggerSystem : SystemBase
 		_index = index ?? throw new ArgumentNullException(nameof(index));
 		_hits = hits ?? throw new ArgumentNullException(nameof(hits));
 		_expires = expires ?? throw new ArgumentNullException(nameof(expires));
-		_executor = new AffixActionExecutor(WorldOrThrow(spawner), index, spawner, objectTags);
+		_executor = new AffixActionExecutor(WorldOrThrow(spawner), spawner);
 	}
 
 	/// <summary>spawner 必须已绑定世界（ContentSpawner 构造时已注入）。</summary>
@@ -207,11 +206,6 @@ public sealed class AffixTriggerSystem : SystemBase
 		if (content.ContractKind == Capability.ProjectileMotion && content.ContractSlot >= 0)
 		{
 			return _index.GetProjectile(content.ContractSlot);
-		}
-		if (content.ObjectSlot >= 0)
-		{
-			ObjectArchetype? archetype = _index.GetObject(content.ObjectSlot);
-			return archetype?.ProjectileContract;
 		}
 		return null;
 	}

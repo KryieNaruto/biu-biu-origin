@@ -72,7 +72,6 @@ public sealed class MeleeArcTests
 		var weapon = new WeaponContract(
 			id: 101,
 			defId: "weapon_melee_under_test",
-			objectDefId: ContentHash.Fnv1a32("weapon_melee_under_test"),
 			delivery: WeaponDelivery.Melee,
 			damageType: DamageType.Kinetic,
 			damage: 24f,
@@ -80,8 +79,7 @@ public sealed class MeleeArcTests
 			spreadDegrees: 10f,
 			hitRadius: 1.2f);
 
-		index.RegisterObject(new ObjectArchetype(
-			"weapon_melee_under_test", ObjectCapability.Weapon, weaponContract: weapon));
+		index.RegisterWeapon(weapon);
 		int weaponSlot = index.WeaponSlotOf("weapon_melee_under_test");
 
 		var world = new World(chunkCapacity: 64);

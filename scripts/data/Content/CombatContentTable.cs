@@ -5,7 +5,7 @@ using Game.Core.Content;
 namespace Game.Data.Content;
 
 /// <summary>
-/// <b>combat 内容源的运行期唯一入口</b>：从 <c>data/generated/combat.json</c> 读出五张表，
+/// <b>combat 内容源的运行期唯一入口</b>：从 <c>data/generated/combat.json</c> 读出四张表，
 /// 绑成 <see cref="ContentSet"/>，并在同一个对象里把 <see cref="ContentIndex"/> 建好注册完
 /// （ARCHITECTURE §26.11 A'）。
 /// <para>
@@ -15,7 +15,7 @@ namespace Game.Data.Content;
 /// </para>
 /// <para>
 /// 例外：词条（<c>Affixes</c>）来自 <c>progression</c> 生成物（<c>progression.xlsx</c>），
-/// 其余表（Tags / Objects / Weapons / Projectiles / Effects）来自 combat。T196 起 <c>AffixLinks</c> 表已删除。
+/// 其余表（Tags / Weapons / Projectiles / Effects / ArtPacks）来自 combat。T196 起 <c>AffixLinks</c> 表已删除。
 /// </para>
 /// <para>
 /// <b>行号是生成物行序</b>：生成器按整行字典序排序后落盘，因此 <see cref="ContentRow.RowNumber"/>
@@ -47,17 +47,7 @@ public sealed class CombatContentTable
 	{
 		_set = set;
 		Index = new ContentIndex { Name = DocumentName };
-		// 编址必须**完整**：物件、武器、子弹各自建索引之后，装配期才能把 ContentRef 翻译成槽位号。
-		// 顺序有意义：物件先登记（物件会顺手登记它携带的契约），再把"没有物件引用"的契约补登记
-		// —— 这段顺序与 ContentBinder 内部的收口逻辑一致，这里只是把结果搬进运行期索引。
-		for (int i = 0; i < set.Index.ObjectCount; i++)
-		{
-			ObjectArchetype? archetype = set.Index.GetObject(i);
-			if (archetype is not null)
-			{
-				Index.RegisterObject(archetype);
-			}
-		}
+		// 编址必须**完整**：武器、子弹、特效、外观包、词条各自建索引之后，装配期才能把 ContentRef 翻译成槽位号。
 		for (int i = 0; i < set.Index.WeaponCount; i++)
 		{
 			WeaponContract? weapon = set.Index.GetWeapon(i);
@@ -102,7 +92,7 @@ public sealed class CombatContentTable
 		}
 	}
 
-	/// <summary>运行期内容索引（物件 / 武器 / 子弹 / 命中特效四张编址表，热路径只做数组下标）。</summary>
+	/// <summary>运行期内容索引（武器 / 子弹 / 命中特效 / 外观包 / 词条，热路径只做数组下标）。</summary>
 	public ContentIndex Index { get; }
 
 	/// <summary>绑定结果（规则值、位矩阵、熔炉簇都在这上面）。</summary>
@@ -130,7 +120,6 @@ public sealed class CombatContentTable
 
 		ContentSet set = ContentBinder.BuildFrom(
 			Table(generated.RequireSheet(DocumentName, "Tags")),
-			Table(generated.RequireSheet(DocumentName, "Objects")),
 			Table(generated.RequireSheet(DocumentName, "Weapons")),
 			Table(generated.RequireSheet(DocumentName, "Projectiles")),
 			effects: Table(generated.RequireSheet(DocumentName, "Effects")),

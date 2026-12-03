@@ -284,37 +284,6 @@ def _character_appearance(workbook, catalog, enum_domains, owners, entity_id,
     return fields
 
 
-# ── 仅出现在 combat/Objects 的怪物 ───────────────────────────────────────
-_OBJECT_IDENTITY = (
-    "Id", "DisplayKey", "Tags", "Radius", "Height", "Note",
-)
-
-
-def _object_monster_sections(workbook, catalog, enum_domains, owners, entity_id, row_record):
-    sheet = _get_sheet(workbook, "combat", "Objects")
-    if sheet is None:
-        return [{"title": "身份", "fields": []}]
-
-    _register(owners, "combat", "Objects", row_record, entity_id)
-    sections = [{
-        "title": "身份",
-        "fields": _named_fields(
-            workbook, sheet, row_record, _OBJECT_IDENTITY,
-            enum_domains, catalog, readonly_names=("Id",),
-        ),
-    }]
-
-    sections.append({"title": "技能", "fields": []})
-    sections.append({
-        "title": "外观",
-        "fields": _named_fields(
-            workbook, sheet, row_record, ("VisualPack",), enum_domains, catalog
-        ),
-    })
-    sections.append({"title": "词条", "fields": []})
-    return sections
-
-
 # ── 词条（T196：AffixLinks 已删，仅保留空白分区） ───────────────────────
 def _affix_section():
     """武器 / 子弹的「词条」分区；无事件词条来源时为空，不报错。"""
@@ -324,7 +293,6 @@ def _affix_section():
 # ── 武器 / 子弹 ─────────────────────────────────────────────────────────
 def _weapon_sections(workbook, catalog, enum_domains, owners, entity_id, row_record):
     sheet = _get_sheet(workbook, "combat", "Weapons")
-    objects = _get_sheet(workbook, "combat", "Objects")
 
     _register(owners, "combat", "Weapons", row_record, entity_id)
     sections = [{
@@ -334,24 +302,12 @@ def _weapon_sections(workbook, catalog, enum_domains, owners, entity_id, row_rec
         ),
     }]
 
-    object_id = _text(_cell(row_record, _col(sheet, "ObjectId")))
-    object_row = _sheet_row(objects, object_id)
-    if object_row is not None:
-        _register(owners, "combat", "Objects", object_row, entity_id)
-        sections.append({
-            "title": "物件",
-            "fields": _all_column_fields(
-                workbook, objects, object_row, enum_domains, catalog
-            ),
-        })
-
     sections.append(_affix_section())
     return sections
 
 
 def _projectile_sections(workbook, catalog, enum_domains, owners, entity_id, row_record):
     sheet = _get_sheet(workbook, "combat", "Projectiles")
-    objects = _get_sheet(workbook, "combat", "Objects")
 
     _register(owners, "combat", "Projectiles", row_record, entity_id)
     sections = [{
@@ -360,17 +316,6 @@ def _projectile_sections(workbook, catalog, enum_domains, owners, entity_id, row
             workbook, sheet, row_record, enum_domains, catalog
         ),
     }]
-
-    object_id = _text(_cell(row_record, _col(sheet, "ObjectId")))
-    object_row = _sheet_row(objects, object_id)
-    if object_row is not None:
-        _register(owners, "combat", "Objects", object_row, entity_id)
-        sections.append({
-            "title": "物件",
-            "fields": _all_column_fields(
-                workbook, objects, object_row, enum_domains, catalog
-            ),
-        })
 
     sections.append(_affix_section())
     return sections
@@ -424,7 +369,6 @@ def build_entities(workbook, catalog, enum_domains):
     char_sheet = _get_sheet(workbook, "characters", "Actors")
     char_meta = catalog.row_meta("characters", "Actors")
     char_rows = []
-    char_ids = set()
     if char_sheet is not None:
         id_column = _col(char_sheet, "Id")
         kind_column = _col(char_sheet, "Kind")
@@ -432,7 +376,6 @@ def build_entities(workbook, catalog, enum_domains):
             rid = _text(_cell(row, id_column)) if id_column else ""
             if not rid:
                 continue
-            char_ids.add(rid)
             kind = _text(_cell(row, kind_column)) if kind_column else ""
             char_rows.append((rid, kind, row))
 
@@ -449,27 +392,6 @@ def build_entities(workbook, catalog, enum_domains):
                 families["monsters"], rid,
                 _character_sections(workbook, catalog, enum_domains, owners, rid, row),
                 char_meta,
-            )
-
-    # 怪物（仅 combat/Objects 的 tag.actor）
-    objects_sheet = _get_sheet(workbook, "combat", "Objects")
-    objects_meta = catalog.row_meta("combat", "Objects")
-    if objects_sheet is not None:
-        id_column = _col(objects_sheet, "Id")
-        tags_column = _col(objects_sheet, "Tags")
-        for row in objects_sheet.rows:
-            rid = _text(_cell(row, id_column)) if id_column else ""
-            if not rid or rid in char_ids:
-                continue
-            tags = _text(_cell(row, tags_column)) if tags_column else ""
-            if "tag.actor" not in tags:
-                continue
-            _add_entity(
-                families["monsters"], rid,
-                _object_monster_sections(
-                    workbook, catalog, enum_domains, owners, rid, row
-                ),
-                objects_meta,
             )
 
     # 武器（combat.xlsx/Weapons 是唯一真源）

@@ -90,7 +90,6 @@ public sealed class ContentSpawner
 		float lifetime = contract.Lifetime;
 		float radius = contract.Radius;
 		float damage = contract.Damage * damageScale;
-		int archetypeSlot = _index.ObjectSlotOfHash(contract.ObjectDefId);
 
 		SpawnInit init = SpawnInit.At(position, team);
 		init.Transform.Rotation = LookRotation(in direction);
@@ -117,7 +116,7 @@ public sealed class ContentSpawner
 
 		// 命中表现（特效槽位 / 顿帧 / 震屏）随伤害一起快照：先取子弹自身外观包的 HitVisual，
 		// 没配再回落武器契约的 ArtPack；都查不到时取中性值（NoneSlot + 0 + 0）。
-		ResolveImpact(archetypeSlot, sourceWeapon, out int effectSlot, out float hitStopMs, out float shakeIntensity);
+		ResolveImpact(contract.ArtPack, sourceWeapon, out int effectSlot, out float hitStopMs, out float shakeIntensity);
 
 		// 伤害快照：开火那一刻定死，之后随产物飞（命中结算只读它）。
 		init.Damage = new DamageProfile
@@ -147,7 +146,7 @@ public sealed class ContentSpawner
 			ExpireCause = DeathCause.Expired,
 		};
 
-		FillAppearanceBySlot(ref init, archetypeSlot);
+		FillAppearance(ref init, contract.ArtPack, VisualSlotIds.ProjectileBase + projectileSlot);
 
 		if (!_assembler.TrySpawn(Capability.Bullet, in init, SpawnReason.Fired, out produced))
 		{
@@ -158,7 +157,7 @@ public sealed class ContentSpawner
 		// 内容槽位（取代散落在 ProjectileState 里的两个 int）。
 		_world.Commands.Set(produced, new ContentSlot
 		{
-			ObjectSlot = archetypeSlot,
+			ObjectSlot = ContentSlot.NoSlot,
 			ContractSlot = projectileSlot,
 			ContractKind = Capability.ProjectileMotion,
 		});
@@ -181,9 +180,8 @@ public sealed class ContentSpawner
 	/// 表示「不播命中表现」，不是错误。
 	/// </para>
 	/// </summary>
-	private void ResolveImpact(int archetypeSlot, Entity sourceWeapon, out int effectSlot, out float hitStopMs, out float shakeIntensity)
+	private void ResolveImpact(string bulletPack, Entity sourceWeapon, out int effectSlot, out float hitStopMs, out float shakeIntensity)
 	{
-		string bulletPack = _index.GetObject(archetypeSlot)?.VisualPackId ?? string.Empty;
 		if (ArtPackContract.TryResolveHitVisual(_index, bulletPack, out effectSlot, out hitStopMs, out shakeIntensity))
 		{
 			return;
@@ -204,61 +202,13 @@ public sealed class ContentSpawner
 	}
 
 	/// <summary>
-	/// 造一个"角色实体"（能被命中检测看见、能被结算扣血的东西）。
-	/// <para>
-	/// <b>「武器射出怪物」与「子弹变成怪物」共用本方法</b>——这正是"高自由度拼装"的落点：
-	/// 两者在数据上只是 <c>WeaponContract.Actor</c> 与 <c>ProjectileContract.OnExpireActor</c> 两列。
-	/// </para>
-	/// <para>
-	/// <b>与本方法等价的另一条路</b>：<c>ActorAssemblySystem</c>（玩家/怪物从角色定义出生）。
-	/// 两者都调 <see cref="CapabilityAssembler"/>.TrySpawn，于是**组件集合必然相同** ——
-	/// 搬迁前这里只造 6 件、那里造 13 件，于是"子弹射出的怪物"没有 Health，打上去不掉血。
-	/// </para>
-	/// </summary>
-	/// <param name="objectSlot">物件的槽位号（尺寸、外观、数值包都在物件那一行）。</param>
-	public bool TrySpawnActor(int objectSlot, in NVector3 position, TeamId team, out Entity produced)
-	{
-		produced = Entity.None;
-		ObjectArchetype? archetype = _index.GetObject(objectSlot);
-		if (archetype is null)
-		{
-			return false;
-		}
-
-		SpawnInit init = SpawnInit.At(position, team);
-		init.Hurtbox = new Hurtbox { Radius = archetype.Radius, Height = archetype.Height };
-		FillAppearanceBySlot(ref init, objectSlot);
-
-		// 角色 = Actor 组合位；带武器契约的物件额外获得 Firers + MuzzleLaunch（"持枪的怪"）。
-		Capability capabilities = Capability.Actor;
-		if (archetype.HasCapability(ObjectCapability.Weapon))
-		{
-			capabilities |= Capability.Firers | Capability.MuzzleLaunch;
-		}
-
-		if (!_assembler.TrySpawn(capabilities, in init, SpawnReason.Derived, out produced))
-		{
-			produced = Entity.None;
-			return false;
-		}
-
-		_world.Commands.Set(produced, new ContentSlot
-		{
-			ObjectSlot = objectSlot,
-			ContractSlot = ContentSlot.NoSlot,
-			ContractKind = Capability.None,
-		});
-		return true;
-	}
-
-	/// <summary>
 	/// 造一个特效实体（纯计时存在，无判定）。
 	/// </summary>
-	public bool TrySpawnEffect(int objectSlot, in NVector3 position, float lifetime, out Entity produced)
+	public bool TrySpawnEffect(int effectSlot, in NVector3 position, float lifetime, out Entity produced)
 	{
 		produced = Entity.None;
-		ObjectArchetype? effectArchetype = _index.GetObject(objectSlot);
-		if (effectArchetype is null)
+		EffectContract? effect = _index.GetEffect(effectSlot);
+		if (effect is null)
 		{
 			return false;
 		}
@@ -270,7 +220,7 @@ public sealed class ContentSpawner
 			TotalSeconds = lifetime,
 			ExpireCause = DeathCause.Expired,
 		};
-		FillAppearanceBySlot(ref init, objectSlot);
+		FillAppearance(ref init, effect.ArtPack, ContentIndex.NoneSlot);
 
 		if (!_assembler.TrySpawn(Capability.EffectBurst, in init, SpawnReason.Placed, out produced))
 		{
@@ -281,31 +231,21 @@ public sealed class ContentSpawner
 	}
 
 	/// <summary>
-	/// <b>视觉的唯一写入口</b>：按物件契约把「长什么样」填进初值（<see cref="View"/> + <see cref="ViewAppearance"/>）。
+	/// <b>视觉的唯一写入口</b>：按外观包把「长什么样」填进初值（<see cref="View"/> + <see cref="ViewAppearance"/>）。
 	/// <para>
-	/// <b>为什么必须有这一个方法</b>：曾经子弹 / 物件 / 特效各自决定要不要带视觉，结果是"有的有 View、
-	/// 有的没 View、有的有 View 却没有 ViewAppearance"，而数据表每行都填了 VisualPack —— 属于
-	/// 「新增一种产物要改 N 处」的反例。收成一个方法后，三种产物的视觉写入路径只有一份。
-	/// </para>
-	/// <para>
-	/// <b>为什么写 <see cref="ObjectArchetype.VisualSlot"/> 而不是模型路径</b>：组件必须 unmanaged（J2），
-	/// 路径是字符串；它由宿主在装配期注册进 <c>ActorViewDirector</c>，槽位号是两者之间的接缝。
-	/// 物件契约没给槽位（&lt; 0）时写 -1 = 未解析，表现层回退白模而不是让实体隐身。
+	/// 组件必须 unmanaged（J2），模型路径是字符串；外观包在装配期被编址成 <c>ArtPackSlot</c>，
+	/// 槽位号是内容层与表现层之间的接缝。解析不到写 -1 = 未解析，表现层回退白模。
 	/// </para>
 	/// </summary>
-	private void FillAppearanceBySlot(ref SpawnInit init, int objectSlot)
+	private void FillAppearance(ref SpawnInit init, string artPack, int visualSlot)
 	{
-		ObjectArchetype? archetype = _index.GetObject(objectSlot);
-		int visualSlot = archetype is null ? ContentIndex.NoneSlot : archetype.VisualSlot;
-		string packId = archetype?.VisualPackId ?? string.Empty;
-
 		init.View = new View { Slot = 0, Kind = 0, Dirty = true };
 		init.Appearance = new ViewAppearance
 		{
-			VisualKey = archetype is null ? 0 : archetype.IdHash,
+			VisualKey = 0,
 			VisualSlotIndex = visualSlot,
 			PaletteSlot = ObjectVisualSentinel.Unresolved,
-			ArtPackSlot = _index.ArtPackSlotOf(packId),
+			ArtPackSlot = _index.ArtPackSlotOf(artPack),
 			Scale = 1f, // arch-ok: "原始尺寸"的中性填充值（真实缩放来自外观包）
 		};
 	}

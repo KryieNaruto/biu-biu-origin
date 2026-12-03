@@ -290,10 +290,10 @@ public sealed class PlayerArmedFireChainTests
 			"武器必须能查到 combat 契约");
 		Assert.IsNotNull(contract, "武器行必须能查到 combat 契约");
 		int expectedContractSlot = rig.Contracts.Index.ProjectileSlotOf(contract!.Projectile);
-		int expectedObjectSlot = rig.Contracts.Index.ObjectSlotOf(contract.Projectile);
 		Assert.IsGreaterThanOrEqualTo(0, expectedContractSlot, "武器契约必须指向一颗真实存在的子弹");
 
-		Assert.AreEqual(expectedObjectSlot, slot.ObjectSlot, "ObjectSlot 必须指向武器契约的子弹物件");
+		// T197 删除了 Objects 层：子弹实体不再有「物件槽位」，ObjectSlot 恒为 NoSlot 哨兵。
+		Assert.AreEqual(ContentSlot.NoSlot, slot.ObjectSlot, "ObjectSlot 必须是 NoSlot（T197 没有物件层）");
 		Assert.AreEqual(expectedContractSlot, slot.ContractSlot, "ContractSlot 必须指向武器契约的子弹契约");
 		Assert.AreEqual(Capability.ProjectileMotion, slot.ContractKind, "ContractKind 必须标明这是子弹契约");
 		Assert.IsNotNull(rig.Contracts.Index.GetProjectile(slot.ContractSlot),

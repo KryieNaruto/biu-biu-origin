@@ -155,9 +155,6 @@ public sealed class FireProjectileSkill : ISkill
 		// 这颗子弹在内容表里的真实契约：写在 ContentSlot 上，词条/到期派生才能找到它。
 		// 注意不能用技能行的 ProjectileId 字符串（那是表现层旧 id），契约的唯一真源是 WeaponContract.Projectile。
 		int projectileContractSlot = _content!.Index.ProjectileSlotOf(contract.Projectile);
-		int projectileObjectSlot = projectileContractSlot >= 0
-			? _content.Index.ObjectSlotOf(contract.Projectile)
-			: Game.Combat.ContentSlot.NoSlot;
 
 		// ★ T64（Q 切武器）：近战判定改看**契约的 Delivery**，不再看技能行的 ProjectileId 是否为空。
 		//   切到大锤这类近战武器时，技能行仍是同一份数据，靠字符串猜"是不是近战"会猜错。
@@ -245,7 +242,7 @@ public sealed class FireProjectileSkill : ISkill
 		{
 			Vector3 shotDirection = ApplySpread(direction, spread, random);
 			SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, shotDirection, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, pierceLeft, bulletRadius, contract.DamageType,
-				effectSlot, hitStopMs, shakeIntensity, projectileContractSlot, projectileObjectSlot);
+				effectSlot, hitStopMs, shakeIntensity, projectileContractSlot);
 		}
 
 		LastCastSpawned = true;
@@ -299,10 +296,10 @@ public sealed class FireProjectileSkill : ISkill
 	private void ResolveImpact(in WeaponContract contract, out int effectSlot, out float hitStopMs, out float shakeIntensity)
 	{
 		ContentIndex index = _content!.Index;
-		int bulletObjectSlot = index.ObjectSlotOf(contract.Projectile);
-		string bulletPack = bulletObjectSlot == ContentIndex.NoneSlot
+		int projectileSlot = index.ProjectileSlotOf(contract.Projectile);
+		string bulletPack = projectileSlot == ContentIndex.NoneSlot
 			? string.Empty
-			: index.GetObject(bulletObjectSlot)?.VisualPackId ?? string.Empty;
+			: index.GetProjectile(projectileSlot)?.ArtPack ?? string.Empty;
 
 		if (ArtPackContract.TryResolveHitVisual(index, bulletPack, out effectSlot, out hitStopMs, out shakeIntensity))
 		{
@@ -313,17 +310,17 @@ public sealed class FireProjectileSkill : ISkill
 	}
 
 	/// <summary>
-	/// 子弹外观槽位：武器契约的 ProjectileRef → Objects 槽位 → ProjectileBase + 槽位。
-	/// 没有 ProjectileRef / 查不到 Objects 行时回退占位箭头（显式回退，不静默画错）。
+	/// 子弹外观槽位：武器契约的 ProjectileRef → Projectiles 槽位 → ProjectileBase + 槽位。
+	/// 没有 ProjectileRef / 查不到 Projectiles 行时回退占位箭头（显式回退，不静默画错）。
 	/// </summary>
 	private int ResolveProjectileVisualSlot(in WeaponContract contract)
 	{
 		if (!contract.Projectile.IsEmpty)
 		{
-			int objectSlot = _content!.Index.ObjectSlotOf(contract.Projectile);
-			if (objectSlot != ContentIndex.NoneSlot)
+			int projectileSlot = _content!.Index.ProjectileSlotOf(contract.Projectile);
+			if (projectileSlot != ContentIndex.NoneSlot)
 			{
-				return VisualSlotIds.ProjectileBase + objectSlot;
+				return VisualSlotIds.ProjectileBase + projectileSlot;
 			}
 		}
 		return VisualSlotIds.ProjectilePlaceholder;
@@ -366,8 +363,7 @@ public sealed class FireProjectileSkill : ISkill
 		int effectSlot,
 		float hitStopMs,
 		float shakeIntensity,
-		int projectileContractSlot,
-		int projectileObjectSlot)
+		int projectileContractSlot)
 	{
 		Quaternion rotation = MoveAimSystem.LookTowards(direction);
 		var at = new SpawnPoint(origin, rotation);
@@ -459,7 +455,7 @@ public sealed class FireProjectileSkill : ISkill
 		// 查不到契约时显式写 NoSlot（不能留默认 0：0 是合法槽位，红线 15）。
 		world.Commands.Set(entity, new ContentSlot
 		{
-			ObjectSlot = projectileObjectSlot,
+			ObjectSlot = ContentSlot.NoSlot,
 			ContractSlot = projectileContractSlot,
 			ContractKind = projectileContractSlot >= 0 ? Capability.ProjectileMotion : Capability.None,
 		});
@@ -469,11 +465,11 @@ public sealed class FireProjectileSkill : ISkill
 		// 而且没有任何报错（T33 的根因）。外观槽位由武器契约的投射物解析成真实外观包；
 		// 占位箭头只在解析不到真实投射物时作为显式回退（不再所有子弹共用同一支箭头）。
 		world.Commands.Set(entity, new View { Slot = 0, Kind = 0, Dirty = true });
-		// T198：外观包槽位来自子弹自身的 ObjectArchetype.VisualPackId；解析不到写 -1（0 是合法槽位）。
-		ObjectArchetype? bulletArchetype = _content!.Index.GetObject(projectileObjectSlot);
-		int artPackSlot = bulletArchetype is null
+		// T197：外观包槽位来自子弹契约自己的 ArtPack；解析不到写 -1（0 是合法槽位）。
+		ProjectileContract? bulletContract = _content!.Index.GetProjectile(projectileContractSlot);
+		int artPackSlot = bulletContract is null
 			? ContentIndex.NoneSlot
-			: _content.Index.ArtPackSlotOf(bulletArchetype.VisualPackId);
+			: _content.Index.ArtPackSlotOf(bulletContract.ArtPack);
 		world.Commands.Set(entity, new ViewAppearance
 		{
 			VisualKey = 0,

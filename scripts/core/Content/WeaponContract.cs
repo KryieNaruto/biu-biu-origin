@@ -35,8 +35,7 @@ public enum WeaponTrigger : byte
 /// <summary>
 /// 武器的**投送方式**：这一次发射"把什么送到哪个目标"。
 /// <para>
-/// 它与 <see cref="ObjectArchetype.Capabilities"/> 里的 <see cref="ObjectCapability.Weapon"/> 位配合：
-/// 有 Weapon 位说明「能开火」，<see cref="WeaponDelivery"/> 说明「开火后生成什么」。
+/// 它描述「开火后生成什么」：<see cref="Projectile"/> 指向 Projectiles.Id。
 ///
 /// 例如 <see cref="SpawnActor"/> 让「枪里射出的是怪」成为一条表数据，而不是一个特殊类。
 /// </para>
@@ -83,7 +82,6 @@ public sealed class WeaponContract
 	public WeaponContract(
 		int id,
 		string defId,
-		int objectDefId,
 		WeaponTrigger trigger = WeaponTrigger.Auto,
 		WeaponDelivery delivery = WeaponDelivery.Projectile,
 		WeaponAimKind aim = WeaponAimKind.AimPoint,
@@ -94,8 +92,8 @@ public sealed class WeaponContract
 		int chainDepthLimit = 0,
 		float chainShrink = 0f,
 		in ContentRef projectile = default,
-		in ContentRef actor = default,
 		string artPack = "",
+		string displayKey = "",
 		float fireDelay = 0f,
 		float damage = 0f,
 		float speed = 0f,
@@ -116,7 +114,6 @@ public sealed class WeaponContract
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
-		ObjectDefId = objectDefId;
 		Trigger = trigger;
 		Delivery = delivery;
 		Aim = aim;
@@ -127,8 +124,8 @@ public sealed class WeaponContract
 		ChainDepthLimit = chainDepthLimit;
 		ChainShrink = chainShrink;
 		Projectile = projectile;
-		Actor = actor;
 		ArtPack = artPack ?? string.Empty;
+		DisplayKey = displayKey ?? string.Empty;
 
 		FireDelay = fireDelay;
 		Damage = damage;
@@ -155,9 +152,6 @@ public sealed class WeaponContract
 
 	/// <summary>武器定义 id（Excel 主键字符串）。</summary>
 	public string DefId { get; }
-
-	/// <summary>指向的 <see cref="ObjectArchetype"/>（同一把武器既是物件也是武器：物件给数值包与外观，这里给行为）。</summary>
-	public int ObjectDefId { get; }
 
 	/// <summary>触发方式。</summary>
 	public WeaponTrigger Trigger { get; }
@@ -195,14 +189,13 @@ public sealed class WeaponContract
 	/// <summary>子引用：发射的投射物。</summary>
 	public ContentRef Projectile { get; }
 
-	/// <summary>子引用：生成的实体（Delivery = SpawnActor 时用）。</summary>
-	public ContentRef Actor { get; }
-
 	/// <summary>
 	/// 指向 ArtPacks.Id；T197 删除 Objects 后成为武器外观唯一来源。
-	/// 本任务只落字段，运行期消费在 T197 接线。
 	/// </summary>
 	public string ArtPack { get; }
+
+	/// <summary>本地化展示键（l10n.xlsx 的键；空 = 用 DefId 兜底）。</summary>
+	public string DisplayKey { get; }
 
 	/// <summary>开火间隔（秒）。这是"射速"的唯一来源，代码里不出现任何射速常量。</summary>
 	public float FireDelay { get; }

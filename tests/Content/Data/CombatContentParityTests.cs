@@ -60,7 +60,6 @@ public sealed class CombatContentParityTests
 
 	[TestMethod]
 	[DataRow("Tags")]
-	[DataRow("Objects")]
 	[DataRow("Weapons")]
 	[DataRow("Projectiles")]
 	[DataRow("Effects")]
@@ -220,52 +219,68 @@ public sealed class CombatContentParityTests
 		using XlsxGrid xlsx = XlsxGrid.Open(CombatXlsxPath());
 
 		ContentSet fromXlsx = ContentBinder.BuildFrom(
-			xlsx.ToTable("Tags"), xlsx.ToTable("Objects"), xlsx.ToTable("Weapons"), xlsx.ToTable("Projectiles"),
-			effects: xlsx.ToTable("Effects"));
+			xlsx.ToTable("Tags"), xlsx.ToTable("Weapons"), xlsx.ToTable("Projectiles"),
+			effects: xlsx.ToTable("Effects"), artPacks: xlsx.ToTable("ArtPacks"));
 		ContentSet fromGenerated = CombatContentTable.Build().Set;
 
-		Assert.AreEqual(fromXlsx.Index.ObjectCount, fromGenerated.Index.ObjectCount, "物件数量必须一致");
 		Assert.AreEqual(fromXlsx.Index.WeaponCount, fromGenerated.Index.WeaponCount, "武器契约数量必须一致");
 		Assert.AreEqual(fromXlsx.Index.ProjectileCount, fromGenerated.Index.ProjectileCount, "子弹契约数量必须一致");
 		Assert.AreEqual(fromXlsx.Index.EffectCount, fromGenerated.Index.EffectCount, "命中特效契约数量必须一致");
+		Assert.AreEqual(fromXlsx.Index.ArtPackCount, fromGenerated.Index.ArtPackCount, "外观包数量必须一致");
 
-		// 行序不可比：xlsx 按表内行序，生成物按首列排序。统一按 Id 查找。
-		var generatedById = new Dictionary<string, ObjectArchetype>(StringComparer.Ordinal);
-		for (int i = 0; i < fromGenerated.Index.ObjectCount; i++)
+		// 行序不可比：xlsx 按表内行序，生成物按首列排序。统一按 DefId 查找。
+		for (int i = 0; i < fromGenerated.Index.WeaponCount; i++)
 		{
-			ObjectArchetype? archetype = fromGenerated.Index.GetObject(i);
-			if (archetype is not null)
-			{
-				generatedById[archetype.Id] = archetype;
-			}
+			WeaponContract generated = fromGenerated.Index.GetWeapon(i)!;
+			int xlsxSlot = fromXlsx.Index.WeaponSlotOf(generated.DefId);
+			Assert.AreNotEqual(ContentIndex.NoneSlot, xlsxSlot, "生成物多出武器 '" + generated.DefId + "'");
+			WeaponContract expected = fromXlsx.Index.GetWeapon(xlsxSlot)!;
+
+			Assert.AreEqual(expected.Trigger, generated.Trigger, "武器 '" + generated.DefId + "' 的 Trigger 必须一致");
+			Assert.AreEqual(expected.Delivery, generated.Delivery, "武器 '" + generated.DefId + "' 的 Delivery 必须一致");
+			Assert.AreEqual(expected.Aim, generated.Aim, "武器 '" + generated.DefId + "' 的 Aim 必须一致");
+			Assert.AreEqual(expected.Projectile.Id, generated.Projectile.Id,
+				"武器 '" + generated.DefId + "' 的 ProjectileRef 必须一致");
+			Assert.AreEqual(expected.ArtPack, generated.ArtPack, "武器 '" + generated.DefId + "' 的 ArtPack 必须一致");
+			Assert.AreEqual(expected.DisplayKey, generated.DisplayKey, "武器 '" + generated.DefId + "' 的 DisplayKey 必须一致");
+			Assert.AreEqual(expected.FireDelay, generated.FireDelay, 1e-6f,
+				"武器 '" + generated.DefId + "' 的 FireDelay 必须一致");
+			Assert.AreEqual(expected.Damage, generated.Damage, 1e-6f,
+				"武器 '" + generated.DefId + "' 的 Damage 必须一致");
 		}
 
-		Assert.AreEqual(fromXlsx.Index.ObjectCount, generatedById.Count, "物件 Id 集合必须完全相同（数量）");
-
-		for (int i = 0; i < fromXlsx.Index.ObjectCount; i++)
+		for (int i = 0; i < fromGenerated.Index.ProjectileCount; i++)
 		{
-			ObjectArchetype expected = fromXlsx.Index.GetObject(i)!;
-			if (!generatedById.TryGetValue(expected.Id, out ObjectArchetype? actual) || actual is null)
-			{
-				Assert.Fail("生成物缺少物件 '" + expected.Id + "'");
-				continue;
-			}
-			Assert.AreEqual(expected.Capabilities, actual.Capabilities,
-				"物件 '" + expected.Id + "' 的能力位必须一致（Tags 列改了但生成物没跟上）");
-			Assert.AreEqual(expected.VisualSlot, actual.VisualSlot,
-				"物件 '" + expected.Id + "' 的外观槽位必须一致");
-			Assert.AreEqual(expected.Radius, actual.Radius, 1e-6f, "物件 '" + expected.Id + "' 受击半径必须一致");
-			Assert.AreEqual(expected.Height, actual.Height, 1e-6f, "物件 '" + expected.Id + "' 受击高度必须一致");
+			ProjectileContract generated = fromGenerated.Index.GetProjectile(i)!;
+			int xlsxSlot = fromXlsx.Index.ProjectileSlotOf(generated.DefId);
+			Assert.AreNotEqual(ContentIndex.NoneSlot, xlsxSlot, "生成物多出子弹 '" + generated.DefId + "'");
+			ProjectileContract expected = fromXlsx.Index.GetProjectile(xlsxSlot)!;
 
-			// 四个 ContentRef（Weapon/Projectile/Actor/Effect）必须指向同一个目标。
-			Assert.AreEqual(expected.WeaponContract?.DefId ?? string.Empty, actual.WeaponContract?.DefId ?? string.Empty,
-				"物件 '" + expected.Id + "' 的武器引用必须一致");
-			Assert.AreEqual(expected.ProjectileContract?.DefId ?? string.Empty, actual.ProjectileContract?.DefId ?? string.Empty,
-				"物件 '" + expected.Id + "' 的子弹引用必须一致");
-			Assert.AreEqual(expected.Actor.IsEmpty, actual.Actor.IsEmpty,
-				"物件 '" + expected.Id + "' 的角色引用有无必须一致");
-			Assert.AreEqual(expected.Effect.IsEmpty, actual.Effect.IsEmpty,
-				"物件 '" + expected.Id + "' 的特效引用有无必须一致");
+			Assert.AreEqual(expected.Motion, generated.Motion, "子弹 '" + generated.DefId + "' 的 Motion 必须一致");
+			Assert.AreEqual(expected.ArtPack, generated.ArtPack, "子弹 '" + generated.DefId + "' 的 ArtPack 必须一致");
+			Assert.AreEqual(expected.DisplayKey, generated.DisplayKey, "子弹 '" + generated.DefId + "' 的 DisplayKey 必须一致");
+			Assert.AreEqual(expected.Speed, generated.Speed, 1e-6f, "子弹 '" + generated.DefId + "' 的 Speed 必须一致");
+			Assert.AreEqual(expected.Lifetime, generated.Lifetime, 1e-6f,
+				"子弹 '" + generated.DefId + "' 的 Lifetime 必须一致");
+			Assert.AreEqual(expected.Damage, generated.Damage, 1e-6f, "子弹 '" + generated.DefId + "' 的 Damage 必须一致");
+		}
+
+		for (int i = 0; i < fromGenerated.Index.EffectCount; i++)
+		{
+			EffectContract generated = fromGenerated.Index.GetEffect(i)!;
+			int xlsxSlot = fromXlsx.Index.EffectSlotOf(generated.DefId);
+			Assert.AreNotEqual(ContentIndex.NoneSlot, xlsxSlot, "生成物多出命中特效 '" + generated.DefId + "'");
+			EffectContract expected = fromXlsx.Index.GetEffect(xlsxSlot)!;
+
+			Assert.AreEqual(expected.LifetimeSeconds, generated.LifetimeSeconds, 1e-6f,
+				"特效 '" + generated.DefId + "' 的 Lifetime 必须一致");
+			Assert.AreEqual(expected.HitStopMs, generated.HitStopMs, 1e-6f,
+				"特效 '" + generated.DefId + "' 的 HitStopMs 必须一致");
+			Assert.AreEqual(expected.ShakeIntensity, generated.ShakeIntensity, 1e-6f,
+				"特效 '" + generated.DefId + "' 的 ShakeIntensity 必须一致");
+			Assert.AreEqual(expected.ArtPack, generated.ArtPack, "特效 '" + generated.DefId + "' 的 ArtPack 必须一致");
+			Assert.AreEqual(expected.DisplayKey, generated.DisplayKey,
+				"特效 '" + generated.DefId + "' 的 DisplayKey 必须一致");
 		}
 	}
 
@@ -278,23 +293,21 @@ public sealed class CombatContentParityTests
 	{
 		CombatContentTable content = CombatContentTable.Build();
 
-		// 最小可玩原型的确切规模：4 个物件 / 1 把武器 / 1 颗子弹。
-		Assert.AreEqual(4, content.Index.ObjectCount, "运行期索引应只有 4 个物件");
+		// 最小可玩原型的确切规模：1 把武器 / 1 颗子弹（T197 起没有物件层）。
 		Assert.AreEqual(1, content.Index.WeaponCount, "运行期索引应只有 1 把武器契约");
 		Assert.AreEqual(1, content.Index.ProjectileCount, "运行期索引应只有 1 颗子弹契约");
 
 		// 生产里真会被用到的那几行必须能按 id 查到槽位号（这也是"ID 链路真的接上了"的最小判据）。
 		Assert.IsGreaterThanOrEqualTo(0, content.Index.WeaponSlotOf("rifle_202"), "rifle_202 必须在武器索引里");
-		Assert.IsGreaterThanOrEqualTo(0, content.Index.ProjectileSlotOf("bullet_102"), "bullet_102 必须在子弹索引里");
-		Assert.IsGreaterThanOrEqualTo(0, content.Index.ObjectSlotOf("rifle_202"), "rifle_202 必须在物件索引里");
+		Assert.IsGreaterThanOrEqualTo(0, content.Index.ProjectileSlotOf("proj_bullet_102"), "proj_bullet_102 必须在子弹索引里");
 
 		// 反向：不存在的 id 必须返回 NoneSlot，而不是 0（0 是合法的第一个槽位）。
 		Assert.AreEqual(ContentIndex.NoneSlot, content.Index.WeaponSlotOf("no_such_weapon"));
 	}
 
 	/// <summary>
-	/// <b>Effects 表 → 契约 → 外观包引用</b>的整条编号链：Effects 行绑成契约、ObjectDefId 能用稳定哈希
-	/// 解析回 Objects（<c>fx_hit_spark</c>）、<c>ArtPacks.HitVisual/DeathVisual</c> 能按 ContentRef 命中特效槽位。
+	/// <b>Effects 表 → 契约 → 外观包引用</b>的整条编号链：Effects 行绑成契约（Id 即主键）、
+	/// <c>ArtPacks.HitVisual/DeathVisual</c> 能按 ContentRef 命中特效槽位。
 	/// <para>光有字符串一致不算数 —— 这条用例才证明「命中时真能查到手感参数」。</para>
 	/// </summary>
 	[TestMethod]
@@ -307,8 +320,8 @@ public sealed class CombatContentParityTests
 
 		EffectContract? light = index.GetEffect(index.EffectSlotOf("fx_impact_light"));
 		Assert.IsTrue(light is not null, "fx_impact_light 必须能按 id 查到");
-		Assert.AreEqual("fx_hit_spark", index.ObjectIdOf(index.ObjectSlotOfHash(light!.ObjectDefId)),
-			"Effect.ObjectDefId 必须能用稳定哈希解析回 Objects.Id = fx_hit_spark");
+		Assert.AreEqual("fx_impact_light", light!.DefId,
+			"T197 起 EffectContract 的主键就是 Effects.Id（不再经过 Objects.ObjectDefId）");
 
 		// T198：Weapons 只剩 ArtPack 引用；命中特效的唯一来源是发射方产物的外观包。
 		WeaponContract rifle = index.GetWeapon(index.WeaponSlotOf("rifle_202"))!;

@@ -75,20 +75,25 @@ public sealed class ProjectileVisibilityTests
 			resolved = rig.Contracts.TryResolveByDefId(heroWeaponId!, out contract);
 		}
 		Assert.IsTrue(resolved, "英雄的武器必须能解析出 combat 契约");
-		int objectSlot = rig.Contracts.Index.ObjectSlotOf(contract!.Projectile);
-		int expectedSlot = VisualSlotIds.ProjectileBase + objectSlot;
+		int projectileSlot = rig.Contracts.Index.ProjectileSlotOf(contract!.Projectile);
+		int expectedSlot = VisualSlotIds.ProjectileBase + projectileSlot;
 
 		Assert.AreEqual(expectedSlot, appearance.VisualSlotIndex,
-			"子弹外观槽位必须是 ProjectileBase + 武器契约投射物的 Objects 槽位");
+			"子弹外观槽位必须是 ProjectileBase + 武器契约投射物的 Projectiles 槽位");
 		Assert.AreNotEqual(VisualSlotIds.ProjectilePlaceholder, expectedSlot,
 			"真实投射物槽位不能退化成占位箭头（否则本用例证明不了任何事）");
+
+		// 外观包槽位来自 ProjectileContract.ArtPack（T197：不再经过 Objects.VisualPack）。
+		ProjectileContract projectile = rig.Contracts.Index.GetProjectile(projectileSlot)!;
+		Assert.AreEqual(rig.Contracts.Index.ArtPackSlotOf(projectile.ArtPack), appearance.ArtPackSlot,
+			"子弹外观包槽位必须来自 ProjectileContract.ArtPack");
 	}
 
 	/// <summary>
 	/// <b>每把发射投射物的武器，其 ProjectileRef 都必须解析到「有模型的」外观包。</b>
 	/// <para>
 	/// 技能路径只负责把契约的投射物翻译成槽位；槽位背后有没有模型取决于数据。
-	/// 这条用例从真生成物出发，钉住「武器 → 投射物 → Objects → VisualPack → ModelPath」整条链，
+	/// 这条用例从真生成物出发，钉住「武器 → Projectiles → ArtPack → ModelPath」整条链，
 	/// 避免某个武器配了 ProjectileRef 却指向空外观包（运行期静默回退箭头，不报错）。
 	/// </para>
 	/// </summary>
@@ -114,14 +119,14 @@ public sealed class ProjectileVisibilityTests
 			Assert.IsFalse(weapon.Projectile.IsEmpty,
 				$"武器 '{weapon.DefId}'（槽位 {slot}）是投射物武器，ProjectileRef 不能为空");
 
-			int objectSlot = index.ObjectSlotOf(weapon.Projectile);
-			Assert.AreNotEqual(ContentIndex.NoneSlot, objectSlot,
-				$"武器 '{weapon.DefId}' 的 ProjectileRef 查不到 Objects 行");
+			int projectileSlot = index.ProjectileSlotOf(weapon.Projectile);
+			Assert.AreNotEqual(ContentIndex.NoneSlot, projectileSlot,
+				$"武器 '{weapon.DefId}' 的 ProjectileRef 查不到 Projectiles 行");
 
-			ObjectArchetype? archetype = index.GetObject(objectSlot);
-			string packId = archetype?.VisualPackId ?? string.Empty;
+			ProjectileContract projectile = index.GetProjectile(projectileSlot)!;
+			string packId = projectile.ArtPack;
 			Assert.IsFalse(string.IsNullOrEmpty(packId),
-				$"武器 '{weapon.DefId}' 的投射物 Objects（槽位 {objectSlot}）没配 VisualPack");
+				$"武器 '{weapon.DefId}' 的投射物（槽位 {projectileSlot}）没配 ArtPack");
 
 			Assert.IsTrue(packs.TryGet(packId, out VisualPackSpec spec),
 				$"武器 '{weapon.DefId}' 的投射物外观包 '{packId}' 不存在");

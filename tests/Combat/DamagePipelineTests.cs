@@ -227,7 +227,6 @@ public sealed class DamagePipelineTests
 		var contract = new WeaponContract(
 			id: 1,
 			defId: "energy_test",
-			objectDefId: ContentHash.Fnv1a32("energy_test"),
 			damageType: DamageType.Energy,
 			damage: 42f,
 			speed: 10f,

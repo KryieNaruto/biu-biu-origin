@@ -9,18 +9,19 @@
 
 Sheets（Sheet 名 = 表名，见 docs/architecture/ARCHITECTURE.md §4.3）:
   Tags        位矩阵的列定义 = 「属性/标签字典」（TagId / TagIndex / Category / Group / BitMask）
-  Objects     唯一的「物体原型」表：人物 / 怪物 / 武器 / 子弹都在这里（这就是「同源」）
   Weapons     武器契约：怎么发射、发射什么、命中干什么（时序/伤害等数值均为 float 列）
   Effects     命中特效契约：存活时长 / 顿帧 / 震屏强度（被 ArtPacks.HitVisual / DeathVisual 按行引用）
   Projectiles 子弹契约：怎么飞、飞多快、伤害/穿透（数值同样为 float 列）
+  ArtPacks    外观包（模型/缩放/染色/动画/击中特效/死亡特效）
   _Meta       SchemaVersion / Owner / Source / Updated
 
+★ T197：`Objects` 表已删除。它曾经是「人物/怪物/武器/子弹同源」的原型表，但能力位推导与
+  四引用拼装链路已下线；现在武器/子弹/特效各自是 typed 表，靠 `DisplayKey` + `ArtPack` 表达显示名与外观，
+  不再经由一个通用 Objects.Id 中转。
+
 设计要点（给后面接手的程序看）:
-  · Objects 的 Weapon/Projectile/Actor/Effect 四个引用**谁都可以指向任何 Objects.Id**，这是
-    「高自由度拼装」的全部机制：子弹里可以喷出怪物、子弹可以带武器属性反过来再开一枪。
-    因此「谁引用谁」是**任意有向图**，不允许回环（校验器会查），但环以外的组合随便拼。
-  · Weapons.ProjectileRef 指向的是 **Objects.Id**（不是 Weapons.Id / 自己的 Id），
-    因为运行时拿到的永远是物体原型；Weapons/Projectiles 两张表只是「契约叠加」。
+  · Weapons.ProjectileRef 指向 **Projectiles.Id**（发射的子弹契约，不是武器自己的 Id）。
+  · Weapons/Projectiles/Effects 都有 `DisplayKey`（本地化 key，不写中文）与 `ArtPack`（外观包，指向 ArtPacks.Id）。
   · Weapons/Projectiles 的数值列已扁平化为 float（T152）；规则值语法与其求值环境已在 T153 删除。
   · VisualPacks.AnimClips 是「**规范动画状态 → 模型里的动画片段名**」的映射，写 `state=clip`、
     逗号分隔，合法状态键只有 idle/walk/run/attack/hurt/dead。空 = 按状态同名匹配。
@@ -48,7 +49,9 @@ OUT = ROOT / "combat.xlsx"
 # v6（T194）：Projectiles 收缩为 Id/ObjectId/Motion/Speed/Radius/Lifetime/Damage/Pierce/Note；删除命中策略/弹射/范围伤害/事件派生列。
 # v7（T198）：ArtPacks 新增 HitVisual/DeathVisual；Weapons 删除 EffectRef/ImpactEffect（命中特效唯一来源=ArtPack.HitVisual）。
 # v8（T196）：Tags 新增 OptionType 轴（tag.option_relic/levelup/equipment，下标 63/64/65），供 progression.xlsx/Options 的 Type 列复用标签轴。
-SCHEMA_VERSION = 8
+# v9（T197）：删除 Objects 表与能力位推导；Weapons 删 ObjectId/ActorRef、ProjectileRef 改指 Projectiles.Id、新增 DisplayKey；
+#             Projectiles/Effects 删 ObjectId、新增 DisplayKey/ArtPack。
+SCHEMA_VERSION = 9
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -72,20 +75,6 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("BitMask", "int", "配方位", "该 tag 在 64 位配方字里的位，0..63 唯一；-1 = 不进配方字"),
         ("Note", "string", "备注", "人读说明"),
     ],
-    "Objects": [
-        ("Id", "string", "物体id", "小写下划线；人物/怪物/武器/子弹/爆炸都在这一张表里"),
-        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
-        ("Tags", "string", "标签", "逗号分隔的 TagId，必须都存在于 Tags 表"),
-        ("Weapon", "string", "武器契约", "指向 Weapons.Id；空 = 没有武器"),
-        ("Projectile", "string", "子弹契约", "指向 Objects.Id，且该物件必须被某行 Projectiles 引用；空 = 没有子弹契约"),
-        ("Actor", "string", "角色契约", "指向 Objects.Id；★ 子弹也能引用怪物（从弹体里喷出怪物）"),
-        ("Effect", "string", "特效契约", "指向 Objects.Id；空 = 无"),
-        ("VisualPack", "string", "外观包", "★ 必填，指向 ArtPacks.Id；模型/缩放/染色/动画全在包里。"
-                                          "有意不要模型（特效/纯逻辑物件）写 vp_none，不要留空"),
-        ("Radius", "float", "半径", "米，碰撞/贴地用"),
-        ("Height", "float", "高度", "米"),
-        ("Note", "string", "备注", "人读说明"),
-    ],
     "ArtPacks": [
         ("Id", "string", "外观包id", "表现层选模型/材质；本表唯一"),
         ("ModelPath", "string", "模型路径", "项目资源路径（如 res://art/...）；★ 空 = 暂用白模，构建期校验磁盘真实存在"),
@@ -98,7 +87,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     ],
     "Weapons": [
         ("Id", "string", "武器id", "小写下划线，本表唯一"),
-        ("ObjectId", "string", "物体原型", "必填，指向 Objects.Id，且该 Objects 的 Tags 必须含 tag.weapon"),
+        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
         ("Trigger", "enum:WeaponTrigger", "触发方式", "Auto/Semi/Burst/Charge/Hold/Triggered/Manual"),
         ("Delivery", "enum:WeaponDelivery", "投送方式", "Instant/Projectile/Beam/Melee/Aura/SpawnActor/Throw"),
         ("Aim", "enum:WeaponAimKind", "瞄准方式",
@@ -116,9 +105,8 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("WindupTime", "float", "前摇时长", "秒，0 = 瞬发"),
         ("ActiveTime", "float", "判定窗口", "秒，近战必须 > 0"),
         ("RecoveryTime", "float", "后摇时长", "秒，0 = 无后摇"),
-        ("ProjectileRef", "string", "发射的子弹", "指向 Objects.Id（该 Objects 的 Tags 应含 tag.projectile）"),
-        ("ActorRef", "string", "生成的物体", "指向 Objects.Id；空 = 无"),
-        ("ArtPack", "string", "外观包", "指向 ArtPacks.Id；武器模型/缩放的唯一来源"),
+        ("ProjectileRef", "string", "发射的子弹", "指向 combat.xlsx/Projectiles.Id；Delivery=Projectile 时必填"),
+        ("ArtPack", "string", "外观包", "指向 ArtPacks.Id；武器模型/缩放的唯一来源，必填"),
         ("DamageType", "enum:DamageType", "伤害类型", "None/Kinetic/Energy/Fire"),
         ("TeamLayer", "enum:TeamId", "阵营层", "Neutral/Player/Enemy"),
         ("InheritWeaponStats", "bool", "继承武器数值", "TRUE = 发射出去的子弹吃武器的 wstat:*"),
@@ -128,8 +116,8 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     ],
     "Effects": [
         ("Id", "string", "特效id", "小写字母开头；本表唯一，被 ArtPacks.HitVisual / DeathVisual 引用"),
-        ("ObjectId", "string", "物体原型",
-         "必填，指向 Objects.Id；该物件必须带 Group=Effect 的标签（EffectBurst 能力位）"),
+        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
+        ("ArtPack", "string", "外观包", "指向 ArtPacks.Id；纯表现的特效可指向 vp_none"),
         ("Lifetime", "float", "存活时长", "秒；必须 > 0（表现层到点回收）"),
         ("HitStopMs", "float", "顿帧时长", "毫秒；0 = 不顿帧，必须 >= 0"),
         ("ShakeIntensity", "float", "震屏强度", "0..1；0 = 不震屏"),
@@ -137,7 +125,8 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     ],
     "Projectiles": [
         ("Id", "string", "子弹id", "小写下划线，本表唯一"),
-        ("ObjectId", "string", "物体原型", "必填，指向 Objects.Id，且该 Objects 的 Tags 必须含 tag.projectile"),
+        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
+        ("ArtPack", "string", "外观包", "指向 ArtPacks.Id；子弹模型/缩放的唯一来源，必填"),
         ("Motion", "enum:ProjectileMotion", "运动方式", "Straight/Wave/Boomerang/Orbit/Spiral/Anchor"),
         ("Speed", "float", "速度", "米/秒"),
         ("Radius", "float", "半径", "米"),
@@ -251,36 +240,6 @@ TAGS: list[list] = [
     ["tag.option_equipment", 65, "Logic", "OptionType", "Stat", "OptionType", -1, "可选奖励：装备"],
 ]
 
-# 每行：Id, DisplayKey, Tags, Weapon, Projectile, Actor, Effect,
-#       VisualPack, Radius, Height, Note
-#
-# ★ 模型列（VisualPack）—— 外观只有这一条路：
-#   · 模型路径 / 缩放 / 染色 / 动画剪辑全部收在 VisualPacks 表里，Objects 只存一个 id。
-#   · **必填**。曾经并存过 `AssetPath`（直连路径）与 `AssetAnim`（默认动画名）两个旁路列，
-#     结果是同一概念有三种写法、表里必然长出「有的有、有的没有」—— 已删除。
-#   · 「有意没有模型」（特效/纯逻辑物件）写 `vp_none`（包里 ModelPath 留空），
-#     于是「有意为空」与「忘了填」在数据上永远可区分。
-#   · 所有模型路径都经 Test-Path 实测存在，且构建期由 validate_content_xlsx.py 再验一遍。
-_IDLE = "CharacterArmature|CharacterArmature|CharacterArmature|Idle"
-OBJECTS: list[list] = [
-        # ── 武器 ──
-    ["rifle_202", "item.rifle_202",
-     "tag.weapon,tag.rifle,tag.kinetic,tag.common,tag.multi_shot,tag.projectile_fired", "", "bullet_102", "", "",
-     "vp_weapon_rifle", 0.10, 0.10, "突击步枪：常见长枪"],
-    # ── 子弹 ──
-    ["bullet_102", "proj.bullet_102",
-     "tag.projectile,tag.kinetic,tag.pierce,tag.bounce,tag.uncommon", "", "", "", "",
-     "vp_proj_bullet_small", 0.05, 0.05, "冲锋枪弹"],
-    # ── 特效（也是物体：Effect 引用谁都可以指向这里；无 Kind 标签 → Capability = None）──
-    # ★ 特效不挂模型：视觉由 shader/粒子负责，三个 fx_* 的模型列全部留空（有意为之，非遗漏）。
-    ["fx_muzzle_small", "fx.muzzle_small",
-     "tag.muzzle,tag.kinetic,tag.common", "", "", "", "",
-     "vp_none", 0.10, 0.10, "枪口火花（无 Kind 标签 → Capability = None）"],
-    ["fx_hit_spark", "fx.hit_spark",
-     "tag.hit,tag.kinetic,tag.common", "", "", "", "",
-     "vp_none", 0.10, 0.10, "命中火花"],
-]
-
 # 每行：Id, ModelPath, Scale, TintHex, AnimClips, HitVisual, DeathVisual, Note
 # ★ 2026-12-01（T73）已挑选并接入 19 个包的真实模型（14 个 actor/武器 + 5 个投射物，
 #    `assets/models/`，由 `tools/art/normalize_models.py` 从 `素材/` 归一化产出）；
@@ -314,30 +273,30 @@ ART_PACKS: list[list] = [
      "训练假人（白模，不染色）"],
 ]
 
-# 每行：Id, ObjectId, Trigger, Delivery, Aim, FireInterval, BaseDamage, ProjectileSpeed, Range,
+# 每行：Id, DisplayKey, Trigger, Delivery, Aim, FireInterval, BaseDamage, ProjectileSpeed, Range,
 #       SpreadDeg, PelletsPerShot, Pierce, Knockback, HitRadius, ChargeTime, WindupTime,
-#       ActiveTime, RecoveryTime, ProjectileRef, ActorRef, ArtPack, DamageType, TeamLayer,
+#       ActiveTime, RecoveryTime, ProjectileRef, ArtPack, DamageType, TeamLayer,
 #       InheritWeaponStats, ChainDepthLimit, ChainShrink, Note
 WEAPONS: list[list] = [
-    ["rifle_202", "rifle_202", "Auto", "Projectile", "RandomSpread",
+    ["rifle_202", "item.rifle_202", "Auto", "Projectile", "RandomSpread",
      "0.14", "12",
      "28", "24",
      "2", "1", "0", "1", "0.05", "0", "0.03", "0", "0.05",
-     "bullet_102", "", "vp_weapon_rifle", "Kinetic", "Player", "TRUE", 2, 0.85,
+     "proj_bullet_102", "vp_weapon_rifle", "Kinetic", "Player", "TRUE", 2, 0.85,
      "突击步枪：常见长枪"],
 ]
 
-# 每行：Id, ObjectId, Lifetime, HitStopMs, ShakeIntensity, Note
+# 每行：Id, DisplayKey, ArtPack, Lifetime, HitStopMs, ShakeIntensity, Note
 # ★ 命中特效 = 「打中了」的三个表现参数（存活 / 顿帧 / 震屏），被 ArtPacks.HitVisual / DeathVisual 按行引用。
-#   轻击与重击**共用同一个物体**（fx_hit_spark），差异只在这三个数 ——
+#   轻击与重击**共用同一个特效**（fx_impact_light），差异只在这三个数 ——
 #   同一种手感换一组数即可复用，不必为每把武器各写一份。
 EFFECTS: list[list] = [
-    ["fx_impact_light", "fx_hit_spark", 0.25, 25, 0.15, "普通命中火花（手枪/步枪/弓）"],
+    ["fx_impact_light", "fx.hit_spark", "vp_none", 0.25, 25, 0.15, "普通命中火花（手枪/步枪/弓）"],
 ]
 
-# 每行：Id, ObjectId, Motion, Speed, Radius, Lifetime, Damage, Pierce, Note
+# 每行：Id, DisplayKey, ArtPack, Motion, Speed, Radius, Lifetime, Damage, Pierce, Note
 PROJECTILES: list[list] = [
-    ["proj_bullet_102", "bullet_102", "Straight", "22", "0.05", "1.2", "4", "2", "冲锋枪弹：穿透 2"],
+    ["proj_bullet_102", "proj.bullet_102", "vp_proj_bullet_small", "Straight", "22", "0.05", "1.2", "4", "2", "冲锋枪弹：穿透 2"],
 ]
 
 
@@ -368,7 +327,7 @@ def sheet(wb: Workbook, title: str, columns: list[tuple[str, str, str, str]], da
 def main() -> int:
     # 生成前自检「每个引用都闭合」这一条太强，交给 validate_content_xlsx.py；
     # 这里只做最便宜的一致性检查：行宽与列数一致（否则 openpyxl 会静默错位）。
-    for title, rows in (("Tags", TAGS), ("Objects", OBJECTS), ("Weapons", WEAPONS),
+    for title, rows in (("Tags", TAGS), ("Weapons", WEAPONS),
                         ("Effects", EFFECTS), ("Projectiles", PROJECTILES),
                         ("ArtPacks", ART_PACKS)):
         width = len(COLUMNS[title])
@@ -381,7 +340,6 @@ def main() -> int:
     wb.remove(wb.active)
 
     sheet(wb, "Tags", COLUMNS["Tags"], TAGS)
-    sheet(wb, "Objects", COLUMNS["Objects"], OBJECTS)
     sheet(wb, "Weapons", COLUMNS["Weapons"], WEAPONS)
     sheet(wb, "Effects", COLUMNS["Effects"], EFFECTS)
     sheet(wb, "Projectiles", COLUMNS["Projectiles"], PROJECTILES)
@@ -401,7 +359,7 @@ def main() -> int:
     OUT.parent.mkdir(parents=True, exist_ok=True)
     wb.save(OUT)
     print(f"wrote {OUT}")
-    print(f"  Tags={len(TAGS)} Objects={len(OBJECTS)} Weapons={len(WEAPONS)} "
+    print(f"  Tags={len(TAGS)} Weapons={len(WEAPONS)} "
           f"Effects={len(EFFECTS)} Projectiles={len(PROJECTILES)} "
           f"ArtPacks={len(ART_PACKS)}")
     return 0

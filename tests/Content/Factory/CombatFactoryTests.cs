@@ -36,59 +36,30 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 		/// <summary>固定随机源（工厂契约里的随机项读它；恒 0.5 让结果可手算）。</summary>
 		private static readonly FakeRandom Random = new FakeRandom(0.5f);
 
-		/// <summary>建一份内容表：手枪 + 手枪子弹（+ 可选：怪物）。</summary>
-		private static ContentIndex BuildIndex(bool withMonster = false)
+		/// <summary>建一份内容表：手枪 + 手枪子弹（T197 起各自直接注册，不再经过 ObjectArchetype）。</summary>
+		private static ContentIndex BuildIndex()
 		{
 			var index = new ContentIndex { Name = "test" };
 
-			// 契约的 ObjectDefId 必须指向"契约属于哪个物件"（半径 / 渲染都挂在物件那一行）。
-			// 写成 0 是错的：ContentIndex 的哈希查找以 0 作为「未设置」的哨兵，查询会静默失败。
-			int pistolHash = ContentHash.Fnv1a32("weapon_pistol");
-			int bulletHash = ContentHash.Fnv1a32("bullet_pistol");
-
 			var pistolBullet = new ProjectileContract(
-				id: 201,
+				id: 0,
 				defId: "bullet_pistol",
-				objectDefId: bulletHash,
 				motion: ProjectileMotionKind.Straight,
 				speed: 20f,
 				lifetime: 1f,
 				damage: 5f,
 				radius: 0.1f);
+			index.RegisterProjectile(pistolBullet);
 
 			var pistolWeapon = new WeaponContract(
-				id: 101,
+				id: 0,
 				defId: "weapon_pistol",
-				objectDefId: pistolHash,
 				trigger: WeaponTrigger.Auto,
 				delivery: WeaponDelivery.Projectile,
 				aim: WeaponAimKind.AimPoint,
 				projectile: ContentRef.To("bullet_pistol"),
 				fireDelay: 0.2f);
-
-			// 子弹物件必须先注册：契约里引用的子弹得在表里。
-			var bulletArchetype = new ObjectArchetype(
-				id: "bullet_pistol",
-				capabilities: ObjectCapability.Projectile,
-				projectileContract: pistolBullet);
-			index.RegisterObject(bulletArchetype);
-
-			var pistol = new ObjectArchetype(
-				id: "weapon_pistol",
-				capabilities: ObjectCapability.Actor | ObjectCapability.Weapon,
-				projectile: ContentRef.To("bullet_pistol"),
-				weaponContract: pistolWeapon);
-			index.RegisterObject(pistol);
-
-			if (withMonster)
-			{
-				var monster = new ObjectArchetype(
-					id: "monster_grunt",
-					capabilities: ObjectCapability.Actor,
-					radius: 0.4f,
-					height: 1.2f);
-				index.RegisterObject(monster);
-			}
+			index.RegisterWeapon(pistolWeapon);
 
 			return index;
 		}
@@ -112,71 +83,25 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 		public void ContentIndex_DuplicateIdThrowsChinese_OutOfRangeReturnsNull()
 		{
 			var index = new ContentIndex();
-			var archetype = new ObjectArchetype("dup_thing", ObjectCapability.Actor);
-			index.RegisterObject(archetype);
+			index.RegisterWeapon(new WeaponContract(id: 0, defId: "dup_thing"));
 
 			// 为什么必须抛：Excel 的 id 列重复是策划的常见笔误；静默取后者会让"改了表没生效"变成玄学。
-			var ex = Assert.ThrowsExactly<ContentException>(() => index.RegisterObject(
-				new ObjectArchetype("dup_thing", ObjectCapability.Actor)));
+			var ex = Assert.ThrowsExactly<ContentException>(() => index.RegisterWeapon(
+				new WeaponContract(id: 1, defId: "dup_thing")));
 			Assert.IsTrue(ex.Message.Contains("重复"), "异常信息必须点明是重复注册，实际：" + ex.Message);
 
 			// 为什么越界返回 null 而不是抛：内容不是加载期失败的（热重载 / 数据缺失），
 			// 运行期每帧都可能查一次，抛异常会把"某颗子弹没数据"升级成"整个游戏崩掉"。
-			Assert.IsNull(index.GetObject(999));
-			Assert.IsNull(index.GetObject(ContentIndex.NoneSlot));
 			Assert.IsNull(index.GetWeapon(999));
 			Assert.IsNull(index.GetProjectile(999));
 
 			// 槽位解析是纯 int 查表（热路径）：不认识的 id 给 NoneSlot，绝不抛。
-			Assert.AreEqual(ContentIndex.NoneSlot, index.ObjectSlotOf("does_not_exist"));
+			Assert.AreEqual(ContentIndex.NoneSlot, index.WeaponSlotOf("does_not_exist"));
 			Assert.AreEqual(ContentIndex.NoneSlot, index.ProjectileSlotOf("does_not_exist"));
 		}
 
 		// ─────────────────────────────────────────────────────────────
-		// ③ 武器射出怪物：同一个工厂，只因为 Delivery=SpawnActor 就走了"造人"分支
-		// ─────────────────────────────────────────────────────────────
-
-		[TestMethod]
-		public void Factory_WeaponSpawnsActor_ProducesHurtboxEntity()
-		{
-			var index = BuildIndex(withMonster: true);
-			var (world, _, factory) = BuildRig(index);
-
-			var summonWeapon = new WeaponContract(
-				id: 103,
-				defId: "weapon_summon",
-				objectDefId: 0,
-				delivery: WeaponDelivery.SpawnActor,
-				actor: ContentRef.To("monster_grunt"));
-			index.RegisterWeapon(summonWeapon);
-			int summonSlot = index.WeaponSlotOf("weapon_summon");
-
-			var request = new CastRequest(
-				source: Entity.None,
-				origin: new NVector3(1f, 0f, 2f),
-				aimDirection: NVector3.UnitZ,
-				team: TeamId.Enemy,
-				weaponSlotId: summonSlot,
-				manaAvailable: 1f);
-
-			Assert.IsTrue(factory.TryCast(in request, out Entity produced));
-			world.Commands.Flush();
-
-			// ★ 这就是"高自由度拼装"的证据：这段调用与上面"射子弹"完全一样，
-			//   差别只在数据里 Delivery 那一列 —— C# 里没有第二个 SpawnMonster() 方法。
-			Assert.IsTrue(world.IsAlive(produced));
-			Assert.IsTrue(world.Has<Hurtbox>(produced), "被射出的怪物必须是一个能被命中检测看见的角色实体");
-			// 「是不是子弹」由能力决定：角色有 IncomingDamage（能挨打），子弹没有。
-			Assert.IsTrue(world.Has<IncomingDamage>(produced), "被射出的怪物必须有受击状态（否则打上去不掉血）");
-			Assert.IsFalse(world.Has<ProjectileMotion>(produced), "走造人分支时不该带弹道运动学");
-
-			ref Transform3 transform = ref world.Get<Transform3>(produced);
-			Assert.AreEqual(1f, transform.Position.X, 1e-5f, "怪物出生在武器的枪口位置");
-			Assert.AreEqual(2f, transform.Position.Z, 1e-5f);
-		}
-
-		// ─────────────────────────────────────────────────────────────
-		// ④ 弹道推进：位置积分 + 寿命递减 + 到期计数
+		// ③ 弹道推进：位置积分 + 寿命递减 + 到期计数
 		// ─────────────────────────────────────────────────────────────
 
 		[TestMethod]
