@@ -30,13 +30,6 @@ namespace Game.Combat;
 /// 回调里手写 <c>for</c> 逐实体处理）；寿终事实先写进定长缓冲，派生动作由
 /// <see cref="AffixTriggerSystem"/> 在同一个固定步里执行（生成实体内部走 <c>World.Commands</c>，J5）。
 /// </para>
-/// <para>
-/// <b>目标锁与阵亡重选</b>：Bounce 与 Homing 共用同一套锁定（<see cref="UpdateTargetLock"/>）——
-/// 锁失效（阵亡 / 无敌 / 销毁 / 换阵营）时在本步扫描里自动在半径内重选；没有备选就清锁、沿当前方向继续，
-/// 不追尸体、也不因此立即死亡。移动目标用 <see cref="ProjectileTargeting.AimPoint"/> 加提前量。
-/// 两者的差别只在转向速率：Bounce 是即时跟踪（每步把方向指向瞄准点），
-/// Homing 受 <see cref="ProjectileMotion.HomingTurnDegrees"/> 限速。
-/// </para>
 /// </summary>
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
 [Module("fire_primary")]
@@ -44,27 +37,7 @@ public sealed class ProjectileMotionSystem : SystemBase
 {
 	private readonly ContentIndex _index;
 	private readonly ProjectileExpireBuffer _expires;
-	private readonly AreaDamageBuffer _areas;
 	private Query _query = null!;
-
-	// Bounce / Homing 的候选目标池：能被打（IncomingDamage）且能判定死活与敌我的东西才是目标。
-	// 注意用 IncomingDamage 而不是 Hurtbox：Hurtbox 是所有有判定体积的东西（含子弹自己），
-	// 拿它当目标会让子弹互相追。
-	private Query _targetQuery = null!;
-
-	// 目标扫描的暂存结果（放在系统字段上，因为 ISpanAction 是按值传递的，结构体副本无法写回）。
-	// 一整套扫描参数在 UpdateTargetLock 里逐项赋值，TargetScan 只读它们并把结果写回。
-	private NVector3 _scanFrom;
-	private TeamId _scanTeam;
-	private Entity _scanExclude;
-	private Entity _scanLocked;
-	private float _scanRadiusSquared;
-	private bool _scanLockFound;
-	private NVector3 _scanLockPoint;
-	private bool _scanBestFound;
-	private NVector3 _scanBestPoint;
-	private Entity _scanBestTarget;
-	private float _scanBestDistanceSquared;
 
 	// 本步的推进/到期计数（诊断用）。
 	private float _deltaTime;
@@ -78,19 +51,9 @@ public sealed class ProjectileMotionSystem : SystemBase
 	/// <param name="index">内容表（读契约的到期行为）。</param>
 	/// <param name="expires">寿终缓冲（到期事实写进去，由词条触发系统消费）。</param>
 	public ProjectileMotionSystem(ContentIndex index, ProjectileExpireBuffer expires)
-		: this(index, expires, new AreaDamageBuffer())
-	{
-	}
-
-	/// <summary>构造：额外注入范围伤害缓冲（到期爆炸的请求写进它，由 <see cref="AreaDamageSystem"/> 消费）。</summary>
-	/// <param name="index">内容表（读契约的到期行为）。</param>
-	/// <param name="expires">寿终缓冲（到期事实写进去，由词条触发系统消费）。</param>
-	/// <param name="areas">范围伤害请求缓冲（必须与 <see cref="AreaDamageSystem"/> 用的是同一个实例）。</param>
-	public ProjectileMotionSystem(ContentIndex index, ProjectileExpireBuffer expires, AreaDamageBuffer areas)
 	{
 		_index = index ?? throw new System.ArgumentNullException(nameof(index));
 		_expires = expires ?? throw new System.ArgumentNullException(nameof(expires));
-		_areas = areas ?? throw new System.ArgumentNullException(nameof(areas));
 		_pass = new Pass(this);
 	}
 
@@ -125,16 +88,6 @@ public sealed class ProjectileMotionSystem : SystemBase
 			World.Register<Velocity>(),
 			World.Register<Transform3>(),
 			World.Register<Lifespan>(),
-		});
-		// 目标侧四列：受击状态 + 阵营 + 位置 + 死亡状态。四元组超出内核的 3 元泛型重载，走显式组件表。
-		// DeathState 进查询是为了让 TargetScan 直接读本 chunk 的列判断尸体，
-		// 而不是逐候选 World.TryGet（那是每帧、每候选一次字典/原型解析）。
-		_targetQuery = World.Query(new[]
-		{
-			World.Register<IncomingDamage>(),
-			World.Register<Team>(),
-			World.Register<Transform3>(),
-			World.Register<DeathState>(),
 		});
 	}
 
@@ -201,38 +154,6 @@ public sealed class ProjectileMotionSystem : SystemBase
 				continue;
 			}
 
-			// 目标锁：Bounce 与 Homing 共用同一套「锁定 → 每步校验 → 失效重选 → 提前量瞄准」。
-			// 没有锁定目标（或模式不需要）时 hasAim = false，运动模式自行退化为沿当前方向。
-			bool hasAim = UpdateTargetLock(ref motion, transform.Position, out NVector3 aimPoint);
-
-			// Bounce 是**即时跟踪**：每步把方向直接指向目标（不受转向速率限制），
-			// 因此命中后子弹会一直贴着锁定目标飞，目标移动也不会追丢。
-			if (motion.HitPolicy == ProjectileHitPolicy.Bounce && motion.BounceCommitted && hasAim)
-			{
-				NVector3 toTarget = aimPoint - transform.Position;
-				if (toTarget.LengthSquared() > 1e-8f)  // arch-ok: 方向归一化安全阈值（数学常量）
-				{
-					motion.LaunchDirection = NVector3.Normalize(toTarget);
-					motion.RedirectRequested = true;
-				}
-			}
-
-			// 命中系统请求改向（Bounce / Return）：Velocity 的唯一写入方仍是本系统，
-			// 命中系统只写 RedirectRequested + LaunchDirection，这里在积分前把它们落成真正的速度。
-			if (motion.RedirectRequested)
-			{
-				NVector3 redirect = motion.LaunchDirection;
-				float redirectLengthSquared = redirect.LengthSquared();
-				redirect = redirectLengthSquared > 0f
-					? redirect / System.MathF.Sqrt(redirectLengthSquared)
-					: NVector3.UnitZ;  // 退化输入（零方向）当成 +Z，与 AdvanceMotion 的兜底一致
-				velocity.Linear = redirect * motion.BaseSpeed;
-				// 表现层从 Transform3.Rotation 插值朝向：Bounce / Return 改向后子弹模型必须跟着转，
-				// 否则会出现"位置折向、模型仍朝旧方向飞"的观感。
-				transform.Rotation = LookRotation(in redirect);
-				motion.RedirectRequested = false;
-			}
-
 			// 契约只在"到期后派生什么"时用得到；推进本身只依赖 ProjectileMotion（发射瞬间定死的快照）。
 			ProjectileContract? contract = TryContractOf(in motion, out int contractSlot);
 
@@ -240,8 +161,7 @@ public sealed class ProjectileMotionSystem : SystemBase
 			motion.PreviousPosition = transform.Position;
 
 			// ① 位置积分：位置真值只有 Transform3 一处（ECS.md §4.2）。
-			//    hasAim / aimPoint 只对 Homing 有意义（Bounce 的改向已在上面落进 LaunchDirection）。
-			AdvanceMotion(ref motion, ref velocity, ref transform, _deltaTime, hasAim, in aimPoint);
+			AdvanceMotion(ref motion, ref velocity, ref transform, _deltaTime);
 			_advanced++;
 
 			// ② 到期判定：**只读** Lifespan（递减归 LifespanSystem，见类注释）。
@@ -253,21 +173,6 @@ public sealed class ProjectileMotionSystem : SystemBase
 			}
 
 			// ③ 到期：按契约的词条决定去向（数据驱动，代码里没有 if (kind == 爆炸)）。
-			//    Explode 策略在消亡点投递一条范围伤害请求，由 AreaDamageSystem 展开成命中记录。
-			//    没有 DamageProfile 就不投递（没有伤害数值的爆炸没有意义），但子弹照样判死。
-			if (motion.HitPolicy == ProjectileHitPolicy.Explode
-				&& motion.AreaRadius > 0f
-				&& World.TryGet(motion.Owner, out DamageProfile profile))
-			{
-				DamageProfile area = profile;
-				area.Amount *= motion.AreaDamageScale;
-				TeamId team = World.TryGet(motion.Owner, out Team ownerTeam) ? ownerTeam.Value : TeamId.Neutral;
-				Entity shooter = World.TryGet(motion.Owner, out SpawnTrace trace) ? trace.Source : Entity.None;
-				_areas.Add(new AreaDamageRequest(
-					area, motion.Owner, shooter, Entity.None, transform.Position,
-					motion.AreaRadius, 0, team, World.Commands.FlushCount));
-			}
-
 			_expired++;
 			ProjectileContract? deathContract = contract;
 			ResolveDeath(in motion, in lifespan, rangeOver);
@@ -287,7 +192,7 @@ public sealed class ProjectileMotionSystem : SystemBase
 	{
 		contractSlot = ContentIndex.NoneSlot;
 		// 没有内容槽位记录时，仍按"纯运动学"推进：运动参数已经全部落在 ProjectileMotion 里
-		// （速度/射程/重力/追踪都是发射瞬间定死的），推进只需要它。
+		// （速度/射程都是发射瞬间定死的），推进只需要它。
 		// 契约**只**在"到期后要派生出什么"这一步才需要；没有契约 = 到期后什么都不派生。
 		//
 		// ★ 这条兜底是必须的：手搓实体（调试/用例）、以及内容表缺失的对象都会没有 ContentSlot，
@@ -373,13 +278,7 @@ public sealed class ProjectileMotionSystem : SystemBase
 	/// 下游（命中判定、表现层插值）只读。这样「蛇形弹的位置」与「蛇形弹的速度」永远一致。
 	/// </para>
 	/// </summary>
-	private void AdvanceMotion(
-		ref ProjectileMotion motion,
-		ref Velocity velocity,
-		ref Transform3 transform,
-		float dt,
-		bool hasTarget,
-		in NVector3 targetPoint)
+	private void AdvanceMotion(ref ProjectileMotion motion, ref Velocity velocity, ref Transform3 transform, float dt)
 	{
 		motion.Age += dt;
 		NVector3 launch = motion.LaunchDirection;
@@ -403,49 +302,6 @@ public sealed class ProjectileMotionSystem : SystemBase
 		{
 			case ProjectileMotionKind.Straight:
 				break;
-
-			case ProjectileMotionKind.Homing:
-			{
-				// 朝锁定目标转向。目标由 UpdateTargetLock 统一解析（Bounce / Homing 同一套锁定逻辑），
-				// 这里只负责按 HomingTurnDegrees 限速转过去；没有目标就沿当前方向继续飞。
-				if (!hasTarget)
-				{
-					break;
-				}
-				NVector3 desired = targetPoint - transform.Position;
-				float desiredLengthSquared = desired.LengthSquared();
-				if (desiredLengthSquared <= 0f)
-				{
-					break;
-				}
-				desired /= System.MathF.Sqrt(desiredLengthSquared);
-
-				NVector3 current = velocity.Linear;
-				float currentLength = current.Length();
-				if (currentLength > 0f)
-				{
-					current /= currentLength;
-				}
-				else
-				{
-					current = launch;
-					currentLength = motion.BaseSpeed;
-				}
-
-				// 限速转向：本步最多转 maxStep 弧度。
-				float maxStep = motion.HomingTurnDegrees * (System.MathF.PI / 180f) * dt;  // arch-ok: 度→弧度换算
-				NVector3 next = RotateTowards(in current, in desired, maxStep);
-				velocity.Linear = next * (motion.BaseSpeed > 0f ? motion.BaseSpeed : currentLength);
-				transform.Rotation = LookRotation(in next);
-				break;
-			}
-
-			case ProjectileMotionKind.Falling:
-			{
-				// 重力只改竖直分量；水平初速保持（抛体运动）。
-				velocity.Linear += new NVector3(0f, -motion.Gravity * dt, 0f);
-				break;
-			}
 
 			case ProjectileMotionKind.Wave:
 			{
@@ -560,39 +416,6 @@ public sealed class ProjectileMotionSystem : SystemBase
 		return true;
 	}
 
-	/// <summary>把 <paramref name="from"/> 朝 <paramref name="to"/> 限速旋转（球面插值，避免万向锁）。</summary>
-	private static NVector3 RotateTowards(in NVector3 from, in NVector3 to, float maxRadiansDelta)
-	{
-		float dot = NVector3.Dot(from, to);
-		if (dot >= 1f - 1e-6f)  // arch-ok: 浮点相等判定阈值（数学常量）
-		{
-			return to;
-		}
-		if (dot <= -1f + 1e-6f)  // arch-ok: 同上
-		{
-			// 完全反向：没有唯一的最短路径，任选一个垂直轴转过去（否则会除零）。
-			NVector3 axis = System.Math.Abs(from.Y) < 0.99f  // arch-ok: 叉积防退化阈值（数学常量）
-				? NVector3.Normalize(NVector3.Cross(from, NVector3.UnitY))
-				: NVector3.Normalize(NVector3.Cross(from, NVector3.UnitX));
-			return RotateAxis(in from, in axis, maxRadiansDelta);
-		}
-		float angle = System.MathF.Acos(System.Math.Clamp(dot, -1f, 1f));
-		if (angle <= maxRadiansDelta)
-		{
-			return to;
-		}
-		NVector3 axisOf = NVector3.Normalize(NVector3.Cross(from, to));
-		return RotateAxis(in from, in axisOf, maxRadiansDelta);
-	}
-
-	/// <summary>绕过原点、单位轴旋转（罗德里格斯公式）。</summary>
-	private static NVector3 RotateAxis(in NVector3 v, in NVector3 axis, float radians)
-	{
-		float cos = System.MathF.Cos(radians);
-		float sin = System.MathF.Sin(radians);
-		return v * cos + NVector3.Cross(axis, v) * sin + axis * (NVector3.Dot(axis, v) * (1f - cos));
-	}
-
 	/// <summary>由前向方向构造四元数（右手系 Y-up）。</summary>
 	private static NQuaternion LookRotation(in NVector3 forward)
 	{
@@ -610,165 +433,5 @@ public sealed class ProjectileMotionSystem : SystemBase
 			correctedUp.X, correctedUp.Y, correctedUp.Z, 0f,
 			f.X, f.Y, f.Z, 0f,
 			0f, 0f, 0f, 1f));
-	}
-
-	/// <summary>
-	/// <b>目标锁更新</b>：Bounce 与 Homing 共用。
-	/// <para>
-	/// 每步扫描一次候选目标：优先沿用 <see cref="ProjectileMotion.LockedTarget"/>（本步仍有效），
-	/// 否则在半径内重选最近的有效目标，没有备选就清锁。
-	/// </para>
-	/// <para>
-	/// <b>锁定目标阵亡 / 无敌 / 销毁 / 换阵营</b> → 本轮扫描找不到它，自动在半径内重选；
-	/// 连备选都没有就清锁、返回 false，调用方沿当前方向继续飞（不追尸体、也不因此立即死亡）。
-	/// 移动目标由 <see cref="ProjectileTargeting.AimPoint"/> 加提前量，避免追一个总也追不上的位置。
-	/// </para>
-	/// <para>
-	/// <b>两种模式的区别只在转向速率</b>：Bounce 是即时跟踪（调用方直接把方向指向瞄准点），
-	/// Homing 受 <see cref="ProjectileMotion.HomingTurnDegrees"/> 限速。锁定逻辑本身是同一套。
-	/// </para>
-	/// </summary>
-	/// <param name="motion">子弹的运动学组件（读取阵营/锁/上次命中，写入新的目标锁）。</param>
-	/// <param name="position">子弹当前位置（距离起算点）。</param>
-	/// <param name="aimPoint">输出：锁定目标的提前量瞄准点；无目标时为 default。</param>
-	/// <returns>true = 有锁定目标（瞄准点有效）；false = 无目标或模式不需要跟踪。</returns>
-	private bool UpdateTargetLock(ref ProjectileMotion motion, NVector3 position, out NVector3 aimPoint)
-	{
-		aimPoint = default;
-
-		// Bounce 只有在首次命中之后才参与目标锁（BounceCommitted）；
-		// 未提交时即使没有 LockedTarget，也不许提前抢锁跟踪，否则弹射弹出膛就变追踪弹。
-		bool bounceTracking = motion.HitPolicy == ProjectileHitPolicy.Bounce && motion.BounceCommitted;
-		if (motion.Mode != ProjectileMotionKind.Homing && !bounceTracking)
-		{
-			return false;
-		}
-
-		// Bounce 的候选范围来自契约半径；Homing 不限距离（追任意远处目标，靠射程/寿命自然结束）。
-		float radius = motion.HitPolicy == ProjectileHitPolicy.Bounce
-			? motion.BounceRadius
-			: float.PositiveInfinity;
-
-		_scanFrom = position;
-		_scanTeam = motion.Team;
-		_scanExclude = motion.LastHitTarget;
-		_scanLocked = motion.LockedTarget;
-		_scanRadiusSquared = radius * radius;
-		_scanLockFound = false;
-		_scanLockPoint = NVector3.Zero;
-		_scanBestFound = false;
-		_scanBestPoint = NVector3.Zero;
-		_scanBestTarget = Entity.None;
-		_scanBestDistanceSquared = float.PositiveInfinity;
-
-		_targetQuery.ForEach<IncomingDamage, Team, Transform3, DeathState>(new TargetScan(this));
-
-		Entity target;
-		if (_scanLockFound)
-		{
-			target = motion.LockedTarget;
-
-			// 弹速 <= 0 时提前量没有意义（距离/速度无定义），扫描已经拿到目标本步位置，直接用；
-			// 省掉一次 World 查询，也让 _scanLockPoint 成为真正被读取的扫描结果。
-			if (motion.BaseSpeed <= 0f)
-			{
-				aimPoint = _scanLockPoint;
-				return true;
-			}
-		}
-		else if (_scanBestFound)
-		{
-			// 旧锁失效或本来就没有：在半径内建立新锁。
-			motion.LockedTarget = _scanBestTarget;
-			target = _scanBestTarget;
-
-			// 与锁定分支同理：弹速 <= 0 时直接用扫描到的位置（提前量无意义）。
-			if (motion.BaseSpeed <= 0f)
-			{
-				aimPoint = _scanBestPoint;
-				return true;
-			}
-		}
-		else
-		{
-			// 半径内没有备选：清锁，沿当前方向继续（不追尸体、也不立即死亡）。
-			motion.LockedTarget = Entity.None;
-			return false;
-		}
-
-		aimPoint = ProjectileTargeting.AimPoint(World, target, position, motion.BaseSpeed);
-		return true;
-	}
-
-	/// <summary>
-	/// <b>目标扫描执行器</b>（struct，零分配）：对一个 chunk 的候选目标做有效性 + 距离过滤，
-	/// 同时记录「锁定目标是否仍有效」与「最近的有效备选」。
-	/// <para>
-	/// 直接读 chunk 列（<see cref="IncomingDamage"/> / <see cref="DeathState"/> / <see cref="Team"/>），
-	/// 不逐候选 <c>World.TryGet</c>，保持稳态零分配。
-	/// </para>
-	/// </summary>
-	private readonly struct TargetScan : ISpanAction<IncomingDamage, Team, Transform3, DeathState>
-	{
-		private readonly ProjectileMotionSystem _owner;
-
-		public TargetScan(ProjectileMotionSystem owner) => _owner = owner;
-
-		public void Execute(
-			System.Span<IncomingDamage> incoming,
-			System.Span<Team> teams,
-			System.Span<Transform3> transforms,
-			System.Span<DeathState> deaths,
-			int count)
-		{
-			for (int i = 0; i < count; i++)
-			{
-				// 目标有效性唯一判据（非 None / 活着 / 可被打击 / 非无敌 / 非尸体 / 敌对）。
-				if (!ProjectileTargeting.IsValid(in incoming[i], in deaths[i], teams[i].Value, _owner._scanTeam))
-				{
-					continue;
-				}
-
-				Entity entity = incoming[i].Owner;
-
-				// 不重新锁定刚打中的目标：否则 Bounce 会原地弹回同一只怪。
-				if (entity.Index == _owner._scanExclude.Index
-					&& entity.Generation == _owner._scanExclude.Generation)
-				{
-					continue;
-				}
-
-				NVector3 candidate = transforms[i].Position;
-				float distanceSquared = DistanceSquared(candidate, _owner._scanFrom);
-				if (distanceSquared > _owner._scanRadiusSquared)
-				{
-					continue;
-				}
-
-				if (entity.Index == _owner._scanLocked.Index
-					&& entity.Generation == _owner._scanLocked.Generation)
-				{
-					// 旧锁仍有效：记下来，优先沿用（不因出现更近的敌人而换目标）。
-					_owner._scanLockFound = true;
-					_owner._scanLockPoint = candidate;
-				}
-				else if (!_owner._scanBestFound || distanceSquared < _owner._scanBestDistanceSquared)
-				{
-					// 维护最近的有效备选。
-					_owner._scanBestFound = true;
-					_owner._scanBestDistanceSquared = distanceSquared;
-					_owner._scanBestPoint = candidate;
-					_owner._scanBestTarget = entity;
-				}
-			}
-		}
-
-		private static float DistanceSquared(in NVector3 a, in NVector3 b)
-		{
-			float dx = a.X - b.X;
-			float dy = a.Y - b.Y;
-			float dz = a.Z - b.Z;
-			return dx * dx + dy * dy + dz * dz;
-		}
 	}
 }

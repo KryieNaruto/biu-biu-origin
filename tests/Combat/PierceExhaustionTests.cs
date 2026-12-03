@@ -3,7 +3,6 @@ using System.Numerics;
 using Game.Combat;
 using Game.Combat.Factory;
 using Game.Core;
-using Game.Core.Content;
 using Game.Core.Ecs;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -89,9 +88,6 @@ public sealed class PierceExhaustionTests
 			BaseSpeed = speed,
 			RangeMeters = 100f,
 			LaunchDirection = forward,
-			// 默认值 Single 会在首次命中就置死，本用例测的是「穿透配额递减」，
-			// 必须显式声明 Pierce，否则一颗子弹也穿不过去。
-			HitPolicy = ProjectileHitPolicy.Pierce,
 			PierceLeft = pierce,
 		});
 		world.Set(bullet, new Hurtbox { Radius = 0.1f, Height = 0f });

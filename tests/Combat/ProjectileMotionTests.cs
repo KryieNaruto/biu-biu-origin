@@ -14,11 +14,10 @@ namespace BiuBiuOrigin.Tests.Content.Factory;
 /// 断言每种 <see cref="ProjectileMotionKind"/> 的轨迹<b>确实不同</b>。
 /// <para>
 /// <b>为什么必须有这组测试</b>：改造前 <c>ProjectileMotionSystem</c>（原 ProjectileAdvanceSystem）只有一行
-/// <c>position += velocity * dt</c> —— 表里填 <c>Homing</c> / <c>Falling</c> / <c>Wave</c>
-/// 的子弹<b>全部按直线飞</b>，而 <c>combat.xlsx</c> 里恰好就有这三颗子弹
-/// （<c>proj_bullet_201</c> 追踪、<c>proj_bomb_301</c> 重力、<c>proj_bullet_501</c> 蛇形）。
-/// 也就是说表里的 <c>Gravity=9.8</c>、<c>HomingTurn=…</c> 是死数据。
-/// 本文件把「每种运动有自己的轨迹」钉死，防止再次退化成"全是直线"。
+/// <c>position += velocity * dt</c> —— 表里填 <c>Wave</c> 之类非直线运动的子弹
+/// <b>全部按直线飞</b>。本文件把「每种运动有自己的轨迹」钉死，防止再次退化成"全是直线"。
+/// 运动集合收敛为 Straight / Wave / Boomerang / Orbit / Spiral / Anchor（T194 删除了
+/// Homing / Falling 及相关 Gravity / HomingTurn 字段）。
 /// </para>
 /// </summary>
 [TestClass]
@@ -47,7 +46,7 @@ public sealed class ProjectileMotionKindTests
 	}
 
 	/// <summary>建一个只含「一颗指定运动的子弹」世界。</summary>
-	private static Rig BuildRig(ProjectileMotionKind motion, float speed = 10f, float lifetime = 1f, float homingTurn = 0f, float gravity = 0f)
+	private static Rig BuildRig(ProjectileMotionKind motion, float speed = 10f, float lifetime = 1f)
 	{
 		var index = new ContentIndex { Name = "motion-test" };
 
@@ -56,14 +55,10 @@ public sealed class ProjectileMotionKindTests
 			defId: "proj_under_test",
 			objectDefId: ContentHash.Fnv1a32("proj_under_test"),
 			motion: motion,
-			hitPolicy: ProjectileHitPolicy.Single,
-			onExpire: ProjectileDeath.None,
 			speed: speed,
 			lifetime: lifetime,
 			damage: 1f,
-			radius: 0.1f,
-			homingTurn: homingTurn,
-			gravity: gravity);
+			radius: 0.1f);
 
 		index.RegisterObject(new ObjectArchetype("proj_under_test", ObjectCapability.Projectile, projectileContract: contract));
 
@@ -91,8 +86,6 @@ public sealed class ProjectileMotionKindTests
 
 		// 运动学参数全部从契约读，与 ContentSpawner 的装配保持一致（避免测试与产线两套填法）。
 		float speed = contract.Speed;
-		float homingTurn = contract.HomingTurn;
-		float gravity = contract.Gravity;
 		float lifetime = contract.Lifetime;
 
 		// ★ 2026-11-11（ARCH §26.5）：子弹不再挂 ProjectileState（已废弃），改为三份各司其职的组件：
@@ -101,15 +94,9 @@ public sealed class ProjectileMotionKindTests
 			new ProjectileMotion
 			{
 				Mode = contract.Motion,
-				HomingTurnDegrees = homingTurn,
-				Gravity = gravity,
 				BaseSpeed = speed,
 				Age = 0f,
 				LaunchDirection = NVector3.UnitX,
-				// 阵营与目标锁必须显式写：Team 默认 Neutral 会让 IsHostileTo 恒 false（追踪弹锁不上目标），
-				// LockedTarget 默认 default(Entity) 会与 0 号槽撞值（红线 15 的同一形状）。
-				Team = TeamId.Player,
-				LockedTarget = Entity.None,
 			},
 			new Velocity { Linear = NVector3.UnitX * speed, Angular = NVector3.Zero },
 			new Transform3 { Position = NVector3.Zero, Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One });
@@ -186,172 +173,6 @@ public sealed class ProjectileMotionKindTests
 		ProjectileMotion motion = rig.World.Get<ProjectileMotion>(bullet);
 		Assert.AreEqual(0f, motion.PreviousPosition.X, 1e-4f, "第一步的上一帧位置必须是出生点 X=0");
 		Assert.IsTrue(rig.World.Get<Transform3>(bullet).Position.X > 0.1f, "当前位置必须已经前进");
-	}
-
-	// ── Falling：重力让子弹下坠 ──
-
-	[TestMethod]
-	public void Falling_DropsUnderGravity()
-	{
-		Rig rig = BuildRig(ProjectileMotionKind.Falling, speed: 10f, gravity: 9.8f);
-		Entity bullet = Fire(rig);
-
-		Step(rig, 30);
-
-		NVector3 position = rig.World.Get<Transform3>(bullet).Position;
-		Assert.IsTrue(position.Y < -0.5f,
-			"带重力 9.8 的子弹 0.5 秒后应明显下坠（实际 Y=" + position.Y.ToString("F2") + "）；"
-			+ "若不成立说明 Gravity 列是死数据。");
-	}
-
-	[TestMethod]
-	public void StraightAndFalling_DifferVertically()
-	{
-		// ★ 对照断言：同样的速度/寿命，仅 Motion 不同，落点必须在竖直方向分道扬镳。
-		Rig straightRig = BuildRig(ProjectileMotionKind.Straight, speed: 10f, gravity: 9.8f);
-		Entity straightBullet = Fire(straightRig);
-		Step(straightRig, 30);
-
-		Rig fallingRig = BuildRig(ProjectileMotionKind.Falling, speed: 10f, gravity: 9.8f);
-		Entity fallingBullet = Fire(fallingRig);
-		Step(fallingRig, 30);
-
-		float straightY = straightRig.World.Get<Transform3>(straightBullet).Position.Y;
-		float fallingY = fallingRig.World.Get<Transform3>(fallingBullet).Position.Y;
-
-		Assert.AreNotEqual(straightY, fallingY, 0.1f,
-			"Straight 与 Falling 的竖直位移必须不同，否则 Motion 列是死的。");
-	}
-
-	// ── Homing：朝目标转向 ──
-
-	[TestMethod]
-	public void Homing_TurnsTowardNearestTarget()
-	{
-		Rig rig = BuildRig(ProjectileMotionKind.Homing, speed: 10f, lifetime: 2f, homingTurn: 360f);
-		Entity bullet = Fire(rig);
-
-		// 在子弹初始朝向（+X）的「侧后方」放一个目标，追踪弹应当明显偏离原始 +X 轴。
-		var target = rig.World.Create(
-			new Transform3 { Position = new NVector3(5f, 0f, 5f), Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One },
-			new Hurtbox { Radius = 0.5f, Height = 1f },
-			// ★ 目标扫描是 4 列查询（IncomingDamage + Team + Transform3 + DeathState），
-			//   缺 Team/DeathState 的实体根本不进候选集，追踪弹会静默退化成直线。
-			new Team { Value = TeamId.Enemy });
-		// ★ 2026-11-11（ARCH §26.5）：追踪目标必须是"能挨打的东西"，即带 IncomingDamage
-		//   （受击状态已从 Hurtbox 里搬出来）。只有 Hurtbox 的实体（如子弹）不再被追踪 ——
-		//   这正是"子弹不该能打到子弹"的同一条口径。
-		rig.World.Set(target, new IncomingDamage { InvulnerableRemaining = 0f });
-		rig.World.Set(target, new DeathState { IsDead = false, Cause = DeathCause.None });
-		rig.World.Commands.Flush();
-
-		Step(rig, 60);
-
-		NVector3 position = rig.World.Get<Transform3>(bullet).Position;
-		Assert.IsTrue(position.Z > 0.5f,
-			"追踪弹应朝位于 +Z 侧的目标转向（实际 Z=" + position.Z.ToString("F2") + "）；"
-			+ "若不成立说明 HomingTurn 是死数据。");
-	}
-
-	[TestMethod]
-	public void Homing_WithoutTarget_FliesStraight()
-	{
-		// 没有目标时不该乱飞（退化为直线是合理行为，不是崩溃）。
-		Rig rig = BuildRig(ProjectileMotionKind.Homing, speed: 10f, homingTurn: 360f);
-		Entity bullet = Fire(rig);
-
-		Step(rig, 30);
-
-		NVector3 position = rig.World.Get<Transform3>(bullet).Position;
-		Assert.AreEqual(0f, position.Y, 0.01f);
-		Assert.AreEqual(0f, position.Z, 0.01f);
-		Assert.IsTrue(position.X > 1f, "无目标时追踪弹仍应前进");
-	}
-
-	/// <summary>
-	/// 造一个「可被追踪的目标」：必须同时具备目标扫描 4 列查询要求的
-	/// <see cref="IncomingDamage"/> / <see cref="Team"/> / <see cref="Transform3"/> / <see cref="DeathState"/>。
-	/// <para>缺任何一列都不会进候选集，追踪弹会静默退化成直线 —— 这正是本文件要钉住的形状。</para>
-	/// </summary>
-	private static Entity SpawnTarget(Rig rig, NVector3 at, TeamId team, bool dead = false)
-	{
-		Entity target = rig.World.Create(
-			new Transform3 { Position = at, Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One },
-			new Hurtbox { Radius = 0.5f, Height = 1f },
-			new Team { Value = team });
-		rig.World.Set(target, new IncomingDamage { InvulnerableRemaining = 0f });
-		rig.World.Set(target, new DeathState
-		{
-			IsDead = dead,
-			Cause = dead ? DeathCause.Damaged : DeathCause.None,
-			DiedStep = dead ? 1 : 0,
-		});
-		rig.World.Commands.Flush();
-		return target;
-	}
-
-	/// <summary>两个实体是否同一（槽位号 + 世代号都相同）。</summary>
-	private static bool SameEntity(Entity a, Entity b) => a.Index == b.Index && a.Generation == b.Generation;
-
-	/// <summary>
-	/// 追踪弹的<b>目标锁失效重选</b>：锁定一个目标后把它杀死，下一步必须在剩余敌人里重新锁定，
-	/// 而不是继续追尸体或直接清锁。
-	/// </summary>
-	[TestMethod]
-	public void Homing_LockedTargetDies_ReacquiresNeighbor()
-	{
-		Rig rig = BuildRig(ProjectileMotionKind.Homing, speed: 10f, lifetime: 2f, homingTurn: 360f);
-		Entity bullet = Fire(rig);
-
-		// 两个等价距离的敌人分居 z=±3：锁哪个都行，关键是阵亡后能换到另一个。
-		Entity first = SpawnTarget(rig, new NVector3(3f, 0f, 3f), TeamId.Enemy);
-		Entity second = SpawnTarget(rig, new NVector3(3f, 0f, -3f), TeamId.Enemy);
-
-		Step(rig, 2);
-
-		Entity target = rig.World.Get<ProjectileMotion>(bullet).LockedTarget;
-		Assert.IsFalse(target.IsNone, "追踪弹必须锁定一个目标");
-		bool targetIsFirst = SameEntity(target, first);
-		bool targetIsSecond = SameEntity(target, second);
-		Assert.IsTrue(targetIsFirst || targetIsSecond,
-			"锁定目标必须是两个敌人之一（锁到别的 = 目标扫描半径 / 阵营判据不对）");
-		Entity other = targetIsFirst ? second : first;
-
-		rig.World.Set(target, new DeathState { IsDead = true, Cause = DeathCause.Damaged, DiedStep = 1 });
-		rig.World.Commands.Flush();
-
-		Step(rig, 2);
-
-		Entity reacquired = rig.World.Get<ProjectileMotion>(bullet).LockedTarget;
-		Assert.IsFalse(reacquired.IsNone,
-			"锁定目标阵亡后必须重新锁定邻近敌人（None = 清锁后没有重选）");
-		Assert.IsTrue(SameEntity(reacquired, other),
-			"重选结果必须是另一个活着的敌人（仍锁尸体 = DeathState 判据失效）");
-	}
-
-	/// <summary>
-	/// 追踪弹的<b>候选过滤</b>：更近的尸体与更近的友军都必须被排除，只锁真正合法的活敌人。
-	/// <para>实体摆放刻意让「距离上最近的」恰好都是非法目标 —— 只看距离的实现会当场锁错。</para>
-	/// </summary>
-	[TestMethod]
-	public void Homing_IgnoresDeadAndAlly()
-	{
-		Rig rig = BuildRig(ProjectileMotionKind.Homing, speed: 10f, lifetime: 2f, homingTurn: 360f);
-		Entity bullet = Fire(rig);
-
-		// 最近：已死的敌人（尸体不能锁）。
-		_ = SpawnTarget(rig, new NVector3(2f, 0f, 1f), TeamId.Enemy, dead: true);
-		// 次近：同阵营的友军（不能锁）。
-		_ = SpawnTarget(rig, new NVector3(2f, 0f, -1f), TeamId.Player);
-		// 最远：唯一合法的活敌人。
-		Entity alive = SpawnTarget(rig, new NVector3(3f, 0f, 3f), TeamId.Enemy);
-
-		Step(rig, 3);
-
-		Entity locked = rig.World.Get<ProjectileMotion>(bullet).LockedTarget;
-		Assert.IsTrue(SameEntity(locked, alive),
-			"追踪弹必须只锁定活着的敌人"
-			+ "（锁到尸体 = DeathState 判据失效；锁到友军 = 阵营判据失效）");
 	}
 
 	// ── Wave：侧向摆动 ──
@@ -460,7 +281,7 @@ public sealed class ProjectileMotionKindTests
 		// 若实现里出现除零 / 非法叉积，这里会立刻暴露成 NaN。
 		foreach (ProjectileMotionKind motion in Enum.GetValues<ProjectileMotionKind>())
 		{
-			Rig rig = BuildRig(motion, speed: 10f, lifetime: 2f, homingTurn: 90f, gravity: 9.8f);
+			Rig rig = BuildRig(motion, speed: 10f, lifetime: 2f);
 			Entity bullet = Fire(rig);
 
 			Step(rig, 30);
@@ -481,27 +302,13 @@ public sealed class ProjectileMotionKindTests
 		var landing = new System.Collections.Generic.Dictionary<ProjectileMotionKind, NVector3>();
 		foreach (ProjectileMotionKind motion in Enum.GetValues<ProjectileMotionKind>())
 		{
-			Rig rig = BuildRig(motion, speed: 10f, lifetime: 2f, homingTurn: 90f, gravity: 9.8f);
+			Rig rig = BuildRig(motion, speed: 10f, lifetime: 2f);
 			Entity bullet = Fire(rig);
 
 			// Orbit / Boomerang 需要发射者才有独特轨迹（没有则按设计退化为直线）。
 			if (motion == ProjectileMotionKind.Orbit || motion == ProjectileMotionKind.Boomerang)
 			{
 				AttachSource(rig, bullet, new NVector3(0f, 0f, -3f));
-			}
-
-			// 追踪弹需要一个目标才能体现转向。
-			if (motion == ProjectileMotionKind.Homing)
-			{
-				Entity homingTarget = rig.World.Create(
-					new Transform3 { Position = new NVector3(5f, 0f, 5f), Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One },
-					new Hurtbox { Radius = 0.5f, Height = 1f },
-					// 4 列目标查询：缺 Team/DeathState 的实体不进候选集，追踪会静默退化成直线。
-					new Team { Value = TeamId.Enemy });
-				// 同上：目标是"能挨打的东西"（IncomingDamage 存在性）。
-				rig.World.Set(homingTarget, new IncomingDamage());
-				rig.World.Set(homingTarget, new DeathState { IsDead = false, Cause = DeathCause.None });
-				rig.World.Commands.Flush();
 			}
 
 			Step(rig, 45);
@@ -528,11 +335,10 @@ public sealed class ProjectileMotionKindTests
 			}
 		}
 
-		// 8 种运动里，Anchor（原地）与 Straight（直线）之外都应有各自的轨迹。
-		// 放宽到「至少 6 种不同」，给未来可能新增的相似运动留余地，
-		// 但仍能抓住"多种运动退化成同一轨迹"的回归。
+		// 保留的 6 种运动（Straight / Wave / Boomerang / Orbit / Spiral / Anchor）都应有各自的轨迹。
+		// 要求各不相同，仍能抓住"多种运动退化成同一轨迹"的回归。
 		Assert.IsTrue(distinct >= 6,
-			"8 种运动至少应产生 6 条不同轨迹，实际只有 " + distinct.ToString()
+			"6 种运动应产生 6 条不同轨迹，实际只有 " + distinct.ToString()
 			+ " 条。说明有 Motion 枚举值没有真正实现（退化成直线）。");
 	}
 }

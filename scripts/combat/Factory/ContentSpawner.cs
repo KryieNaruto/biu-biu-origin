@@ -104,29 +104,12 @@ public sealed class ContentSpawner
 			BaseSpeed = speed,
 			RangeMeters = 0f,
 			Traveled = 0f,
-			Gravity = contract.Gravity,
-			HomingTurnDegrees = contract.HomingTurn,
 			LaunchDirection = direction,
 			Age = 0f,
 			// 出生点即上一帧位置，避免首帧从世界原点拉出一条幽灵扫掠线段。
 			PreviousPosition = position,
 			PierceLeft = (int)contract.Pierce,
-			BounceLeft = (int)contract.Bounce,
 			ChainDepth = chainDepth,
-			// 命中策略与参数同属发射瞬间快照：之后命中系统只读本组件，不再回表。
-			HitPolicy = contract.HitPolicy,
-			BounceRadius = contract.BounceRadius,
-			AreaRadius = contract.AreaRadius,
-			AreaDamageScale = contract.AreaDamageScale,
-			ChainLeft = contract.MaxChainDepth,
-			Returning = false,
-			// 阵营快照：与 SpawnInit.At(position, team) 写进 Team 组件的是同一个值，避免热路径再查组件。
-			Team = team,
-			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
-			//   与"真实实体 0 号槽"撞值，会把"未锁定"误判成"锁定 0 号目标"。
-			LockedTarget = Entity.None,
-			// Bounce 出生即提交：首次命中后才允许目标锁跟踪，防止弹射弹出膛就变追踪弹。
-			BounceCommitted = false,
 			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
 			//   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
 			LastHitTarget = Entity.None,

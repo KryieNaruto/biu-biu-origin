@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v152  最后更新: 2026-12-03（**弹道目标锁：阵亡重选与移动目标提前量（T201）**：`ProjectileMotion` 新增 `Team` / `LockedTarget` / `BounceCommitted`；`ProjectileTargeting` 成为目标有效性唯一判据（活/未死/有受击/非无敌/敌对）并提供 Velocity 提前量；Bounce 首中后锁定跟踪，目标阵亡/失效时在 `BounceRadius` 内重选、无备选沿原方向继续；Homing 复用同一套锁并修掉追尸体/友军。新增 10 例测试。build 0/0、test **717/717**、守卫 errors=0）
+> 状态: v153  最后更新: 2026-12-03（**子弹表收缩（T194）**：`Projectiles` 只保留 `Id/ObjectId/Motion/Speed/Radius/Lifetime/Damage/Pierce/Note`；删除 HitPolicy/OnExpire/Bounce/Gravity/HomingTurn/OnHit*/OnExpire*/MaxChainDepth 及 T200 新增的 BounceRadius/AreaRadius/AreaDamageScale 共 13 列；T200/T201 的命中策略、范围伤害、弹射目标锁整体回退；`Weapons.Bounce` 死列一并删除。validator/build/test/守卫全绿）
+> 上一版: v152  最后更新: 2026-12-03（**弹道目标锁：阵亡重选与移动目标提前量（T201）**：`ProjectileMotion` 新增 `Team` / `LockedTarget` / `BounceCommitted`；`ProjectileTargeting` 成为目标有效性唯一判据（活/未死/有受击/非无敌/敌对）并提供 Velocity 提前量；Bounce 首中后锁定跟踪，目标阵亡/失效时在 `BounceRadius` 内重选、无备选沿原方向继续；Homing 复用同一套锁并修掉追尸体/友军。新增 10 例测试。build 0/0、test **717/717**、守卫 errors=0）
 > 上一版: v151  最后更新: 2026-12-03（**武器单一真源（T193）**：删除 `characters.xlsx/Weapons`，`combat.xlsx/Weapons` 成为唯一真源；`PelletsPerShot`/`ArtPack` 迁入 combat；三处引用直接写 combat 武器 id；`CombatWeaponId` 两级查找与 `CharacterWeaponSpec` 删除；射速统一 `FireInterval=0.14`）
 > 上一版: v150  最后更新: 2026-12-03（**弹道命中策略运行期结算（T200）**：`ProjectileHitPolicy` 八个成员首次全部有执行分支；`Bounce`/`BounceRadius`/`AreaRadius`/`AreaDamageScale` 接入数据与运行期；新增 `HitPolicy/AreaDamage.cs`（`AreaDamageBuffer` + `AreaDamageSystem`）；新增演示内容 `bullet_bounce` + `proj_bullet_bounce`。build 0/0、test **709/709**、校验 3022 项、守卫 errors=0）
 > 上一版: v149  最后更新: 2026-12-03（**子弹出生首帧幽灵扫掠修复（T199）**：用户报「站在假人同一水平线上朝反方向射击仍消费了击中，黄色小球在人物面前一闪」。根因：`HitDetectionSystem` 与 `ProjectileMotionSystem` 之间没有定序，命中检测按注册顺序先执行；子弹出生后第一步 `ProjectileMotion.PreviousPosition` 仍是默认 `(0,0,0)`，命中检测把「世界原点 → 枪口」当成本帧扫掠线段，打中站在这条连线上的目标（Pierce=0 时当场置死，表现为子弹在枪口消失）。修法：① 命中检测加 `[UpdateAfter(typeof(ProjectileMotionSystem))]`，恢复「先推进、再判定」；② 三个铸造点（`FireProjectileSkill` / `ContentSpawner` / `SpawnDirectorSystem`）出生时显式写 `PreviousPosition = 出生点`。回归用例 `SpawnFrame_SweepStartsAtSpawnPoint_NotWorldOrigin`（修复前 hits=1 / 修复后 0）。build 0/0、test **699/699**、守卫 errors=0）
@@ -2269,13 +2270,12 @@ public struct ContentSlot
 
 | 我想做 | 改哪里 | 代码文件数 |
 |---|---|---|
-| 一颗「会爆炸、爆炸后射出碎片」的子弹 | `combat.xlsx/Projectiles` 加一行（`OnExpire=SpawnProjectile`） | **0** |
+| 一颗「会爆炸、爆炸后射出碎片」的子弹 | **已不支持**：`Projectiles` 已无 `OnExpire/OnHit*` 派生列（T194）；派生只能走词条（`Affixes` + `AffixTrigger`） | — |
 | 一只「持枪射击的怪物」 | `characters.xlsx` + `combat.xlsx/Objects` 加行 | **0** |
 | 一只「会挨打的子弹」（弹幕对撞玩法） | `combat.xlsx/Objects.Tags` 给该行加 `tag.hurtable`（`Capability += IncomingDamage`） | **0** |
 | 新增一种能力「灼烧」（伤害 Tick） | `Capability` 加一位 + `CapabilitySets` 加一行（组件 `BurnState`）+ 一个 `BurnSystem.cs` | **2**（规则7 预算上限） |
 | 新增一种能力「击退」（无新状态） | `Capability` 加一位 + `CapabilitySets` 加一行 | **0**（复用 `Velocity`） |
 | 新增一件武器 / 一个特效 | Excel 加行 | **0** |
-| 新增一种命中策略 | `ProjectileHitPolicy` 加成员 + `HitDetectionSystem.ConsumeHit` 加分支（范围类复用 `AreaDamageBuffer`） | **1~2** |
 
 ### 26.8 显式「无」取值表（约束②的落地清单）
 
@@ -2785,7 +2785,9 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 ---
 
-### 26.15 弹道命中策略运行期结算（HitPolicy 八成员，2026-12-03 落地，T200）
+### 26.15 弹道命中策略运行期结算（HitPolicy 八成员，2026-12-03 落地，T200）——**已被 T194 撤销**
+
+> **T194（2026-12-03）已整体回退本节**：`Projectiles.HitPolicy/OnExpire/Bounce/*/MaxChainDepth` 等 13 列与 `ProjectileHitPolicy`/`ProjectileDeath` 枚举、`AreaDamage`、`ProjectileTargeting` 全部删除。子弹恢复为「命中一次 → 按 `Pierce` 配额继续或结束」单一路径（T190 的穿透耗尽销毁保留）。以下为历史记录，不再反映当前代码。
 
 **问题**：`Projectiles.HitPolicy` 与 `Bounce` 从骨架期起就在表里，但运行期零读取方：命中检测只认穿透配额，`BounceLeft` 只写不读，八成员中有七种策略没有执行分支（规则 5 §3.4-D 的违规形状）。T194/T56 曾计划把这两列当"死列"删除；本轮的正解是**让策略真正成为唯一分派点**，而不是删列。
 
@@ -2812,7 +2814,9 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 ---
 
-### 26.16 目标锁与阵亡重选（Bounce / Homing 共用，2026-12-03 落地，T201）
+### 26.16 目标锁与阵亡重选（Bounce / Homing 共用，2026-12-03 落地，T201）——**已被 T194 撤销**
+
+> **T194 已整体回退本节**：`ProjectileTargeting`、`ProjectileMotion.Team/LockedTarget/BounceCommitted/RedirectRequested` 与 Bounce/Homing 目标锁均已删除；`ProjectileMotionKind` 只保留 Straight/Wave/Boomerang/Orbit/Spiral/Anchor。以下为历史记录。
 
 **问题**：T200 的 `Bounce` 只在命中瞬间朝"下一个目标当时的位置"算一次方向；之后目标阵亡、被销毁或高速移动，子弹仍沿旧方向飞，表现为"弹射到空地"或"追不上"。`Homing` 虽然是每步扫描，但只按 `IncomingDamage + Transform3` 找最近实体，会把尸体、友军、无敌目标当成目标。
 
@@ -2848,6 +2852,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-03 | v153 | **子弹表收缩：Projectiles 只留 9 列，T200/T201 命中策略整体回退（T194）** | ① **数据**：`Projectiles` 保留 `Id/ObjectId/Motion/Speed/Radius/Lifetime/Damage/Pierce/Note`；删除 `HitPolicy/OnExpire/Bounce/Gravity/HomingTurn/OnHitProjectile/OnHitActor/OnExpireProjectile/OnExpireActor/MaxChainDepth/BounceRadius/AreaRadius/AreaDamageScale`（schema 5→6）；删除演示内容 `bullet_bounce`（Objects 5→4、Projectiles 2→1）；`Weapons.Bounce` 死列一并删除。② **运行期**：删除 `ProjectileHitPolicy`/`ProjectileDeath` 枚举与契约字段；命中恢复为「打中一次 → 按 `Pierce` 配额继续或结束」（T190 的耗尽销毁保留）；删除 `AreaDamage`/`ProjectileTargeting`、`ProjectileMotion` 的策略/弹跳/锁定字段、`EcsObjectFactory.TrySpawnDeath` 与 `ContentBinder.SynthesizeLegacyDeathAffixes`；`ProjectileMotionKind` 只保留 Straight/Wave/Boomerang/Orbit/Spiral/Anchor。③ **工具**：生成器/校验器/图鉴/预设编辑器/展示配置同步；编辑器自检全绿。**验证**：validator `OK: 2916` exit 0、build 0/0、test **692/692**、守卫 errors=0。 | `data/excel/{combat,l10n}.xlsx`、`scripts/core/Content/{ProjectileContract,WeaponContract}.cs`、`scripts/combat/{HitDetectionSystem,ProjectileMotionSystem,CombatPipelinePlan}.cs`、`scripts/combat/Components/LaunchComponents.cs`、`scripts/combat/Factory/{ContentSpawner,EcsObjectFactory}.cs`、`scripts/combat/Affix/AffixTriggerSystem.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/spawn/SpawnDirectorSystem.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/data/GeneratedContentSet.cs`、`scripts/host/CharacterSession.cs`、`tools/data_pipeline/**`、`tools/preset_editor/**`、`config/preset_display.json`、`tests/**`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-03 | v152 | **弹道目标锁：阵亡重选与移动目标提前量（T201）** | 用户指出「弹射找到新目标后飞过去的过程中目标阵亡/高速移动」的问题：Bounce 原来只在命中瞬间算一次方向，目标死了/跑了就飞空；Homing 每步扫最近 `IncomingDamage` 实体会追尸体/友军。修法：① `ProjectileMotion` 新增 `Team`（发射阵营快照）、`LockedTarget`（Entity.None 显式初始化）、`BounceCommitted`（Bounce 首中后才允许跟踪）；② 新增 `ProjectileTargeting`：`IsValid(World/列数据)` 统一判定「活 / 未死 / 有 IncomingDamage / 非无敌 / 敌对」，`AimPoint` 用目标 `Velocity × 距离/弹速` 做提前量；③ `ProjectileMotionSystem.UpdateTargetLock` 每步用 4 列查询（IncomingDamage+Team+Transform3+DeathState）校验锁定目标，失效则在 BounceRadius（Homing 无限）内重选最近有效目标并排除 LastHitTarget，无备选清锁沿原方向继续（不追尸体、不立即死亡）；Bounce 即时跟踪、Homing 仍受 HomingTurn 限速。**验证**：build 0/0、test **717/717**（新增 10 例）、守卫 errors=0。详见 §26.16 | `scripts/combat/ProjectileTargeting.cs`、`scripts/combat/ProjectileMotionSystem.cs`、`scripts/combat/HitDetectionSystem.cs`、`scripts/combat/Components/LaunchComponents.cs`、`scripts/combat/Factory/ContentSpawner.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/spawn/SpawnDirectorSystem.cs`、`tests/Combat/{ProjectileTargetingTests,HitPolicyTests,ProjectileMotionTests}.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-03 | v151 | **武器单一真源：删除 characters.xlsx/Weapons，combat.xlsx/Weapons 成为唯一来源（T193）** | ① **数据**：`characters.xlsx/Weapons` 整表删除；`combat.xlsx/Weapons` 新增 `PelletsPerShot`（→ `WeaponContract.MultiProjectile`）与 `ArtPack`（→ `WeaponContract.ArtPack`，T197 删除 Objects 后接线）；三处入站引用（`VariantAssembly.Weapon` / `SkillLoads.WeaponId` / `Equipments.WeaponId`）数据值直接写 combat 武器 id（`rifle_202`），`CombatWeaponId` 列删除；射速唯一真源 = `FireInterval = 0.14`，`SkillLoads.CooldownSeconds` 同步 0.14。② **运行期**：删除 `CharacterWeaponSpec` 与 `Assemblies.FindWeapon/RegisterWeapon`、`CharacterContentSet.BuildCombatWeaponIdMap`；`ContentIndexWeaponContracts` 去掉两级查找；`WeaponStats` 收缩为装配期 DTO（`SpreadDegrees`/`PelletsPerShot`，来自 `WeaponContract`）；删除零调用方的 `IWeaponReader`/`ComponentWeaponReader`；`CharacterSelectCatalog.Build` 注入 `IWeaponContractSource` 读 `Damage`/`FireDelay`。③ **工具**：生成器/校验器外键全部改指 combat（含 `check_weapon_cooldown_matches_skillload` 改为比较 combat Weapons 与 SkillLoads）、预设编辑器武器页与三处 FK 同步。**验证**：validator `OK: 2941` exit 0、build 0/0、test 全绿、守卫 errors=0。 | `data/excel/*.xlsx`、`scripts/data/{CharacterAssemblySpec,CharacterContentSet,CharacterSelectCatalog}.cs`、`scripts/data/Content/{ContentBinder,ContentIndexWeaponContracts}.cs`、`scripts/host/{CharacterSession,debug/CharacterSelectPanel}.cs`、`scripts/actor/{ActorComponents,ActorStatReading}.cs`、`scripts/core/Content/WeaponContract.cs`、`tools/data_pipeline/**`、`tools/preset_editor/**`、`tests/**`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-03 | v150 | **弹道命中策略运行期结算（T200）** | 用户「设计并接入弹射等一系列弹道相关逻辑」。`ProjectileHitPolicy` 八成员从「零运行期读取」改为全部有执行分支：`Single` 即死 / `Pierce` 原配额 / `Bounce` 命中后扣 1 次并在 `BounceRadius` 内折向最近的其他敌对目标 / `Splash` 直接 + 范围（排除主目标）/ `Explode` 只做范围（含主目标，未命中则寿终爆炸）/ `Chain` 直接 + 最近 `MaxChainDepth` 个 / `Return` 首次命中掉头、返程再命中销毁 / `Ignore` 不判定。① 数据：`Projectiles` 新增 `BounceRadius/AreaRadius/AreaDamageScale`（schema 4→5），校验器按策略收紧；新增演示内容 `bullet_bounce` + `proj_bullet_bounce`（Bounce=3 / 半径 8m）。② 组件：`ProjectileMotion` 增加策略快照与 `RedirectRequested`；改向由命中系统请求、推进系统落成 `Velocity` + `Rotation`（速度写入方不变）。③ 管线：新增 `AreaDamageBuffer` + `AreaDamageSystem`（Splash/Explode/Chain 唯一范围展开点，排命中之后、结算之前，写回同一 `HitBuffer`）。**验证**：build 0/0、test **709/709**、校验 3022 项、守卫 errors=0。详见 §26.15 | `scripts/combat/HitPolicy/AreaDamage.cs`、`scripts/combat/HitDetectionSystem.cs`、`scripts/combat/ProjectileMotionSystem.cs`、`scripts/combat/Components/LaunchComponents.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/combat/Factory/ContentSpawner.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/spawn/SpawnDirectorSystem.cs`、`scripts/core/Content/ProjectileContract.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/data/GeneratedContentSet.cs`、`scripts/host/CharacterSession.cs`、`data/excel/{combat,l10n}.xlsx`、`tools/data_pipeline/{gen_combat_xlsx,gen_l10n_xlsx,validate_content_xlsx,fill_core_roster}.py`、`tests/Combat/{HitPolicyTests,HitGateTableTests,PierceExhaustionTests}.cs`、`tests/Content/Data/{ContentBinderTests,CombatContentParityTests}.cs`、`docs/architecture/ARCHITECTURE.md` |

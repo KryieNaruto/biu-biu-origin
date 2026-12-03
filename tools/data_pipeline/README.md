@@ -207,15 +207,11 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 | 列 | 类型 | 含义 |
 |---|---|---|
 | `Id` / `ObjectId` | string | 子弹 id / 必填，指向 `Objects.Id`，那个物体必须带 `tag.projectile` |
-| `Motion` | enum `ProjectileMotion` | `Straight`/`Homing`/`Orbit`/`Wave`/`Boomerang`/`Falling`/`Spiral`/`Anchor` |
-| `HitPolicy` | enum `ProjectileHitPolicy` | `Single`/`Pierce`/`Bounce`/`Splash`/`Explode`/`Chain`/`Return`/`Ignore` |
-| `OnExpire` | enum `ProjectileDeath` | `None`/`SpawnEffect`/`SpawnProjectile`/`SpawnActor`/`Explode`/`Inherit` |
-| `Speed`/`Radius`/`Lifetime`/`Damage`/`Pierce`/`Bounce`/`Gravity`/`HomingTurn` | 规则值 | 弹体数值 |
-| `OnHitProjectile` / `OnHitActor` | string | 命中时生成什么（→ `Objects.Id`） |
-| `OnExpireProjectile` / `OnExpireActor` | string | 消散时生成什么（→ `Objects.Id`） |
-| `MaxChainDepth` | int | ≥1 |
-| `Recipe` | string | 熔炉配方：**8 段** TagId，见 §5 |
+| `Motion` | enum `ProjectileMotion` | `Straight`/`Wave`/`Boomerang`/`Orbit`/`Spiral`/`Anchor`（T194 删除了需要参数列的 `Homing`/`Falling`） |
+| `Speed`/`Radius`/`Lifetime`/`Damage`/`Pierce` | 规则值 | 弹体数值；命中行为只有「打中一次 → 按 `Pierce` 配额继续或结束」 |
 | `Note` | string | 备注 |
+
+> T194：`HitPolicy/OnExpire/Bounce/Gravity/HomingTurn/OnHit*/OnExpire*/MaxChainDepth` 等 13 列已删除；派生行为只能走词条（`Affixes` + `AffixTrigger`）。
 
 ### 3.5 `StatPacks` —— 武器 / 子弹的数值包
 
@@ -322,11 +318,9 @@ tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|
 | 武器射速手感 | `Weapons.FireInterval` 或 `StatPacks.WeaponFireRate` |
 | 子弹飞行速度 | `Projectiles.Speed` 或 `StatPacks.WeaponProjectileSpeed` |
 | 子弹打几下消失 | `Projectiles.Pierce` + `Projectiles.Lifetime` |
-| 子弹命中后干什么 | `Projectiles.HitPolicy` + `OnHit*` 两列 |
-| 子弹消失后变成什么 | `Projectiles.OnExpire` + `OnExpire*` 两列 |
+| 子弹命中后干什么 | 固定为「命中一次 → 按 `Pierce` 配额继续或结束」；派生行为走词条（`Affixes` + `AffixTrigger`） |
 | 让某把武器打出另一种子弹 | `Weapons.ProjectileRef` → 填目标 `Objects.Id` |
 | 让子弹具有武器属性 | `Objects` 里那个子弹行的 `Weapon` 列 → 填武器 `Id` |
-| 让子弹里喷出怪物 | `Projectiles.OnExpireActor` → 填怪物 `Objects.Id`，并把 `OnExpire` 设成 `SpawnActor` |
 | 新增一把武器 | ① `Objects` 加一行（`Tags` 含 `tag.weapon` + 一个 `WeaponKind`）<br>② `Weapons` 加一行，`ObjectId` 指向①的 `Id`，伤害/射速直接写在规则值列 |
 | 新增一种子弹 | ① `Objects` 加一行（`Tags` 含 `tag.projectile`）<br>② `Projectiles` 加一行，`ObjectId` 指向①的 `Id`<br>③ 回到武器表 `ProjectileRef` 指向它 |
 | 新增一个怪物 | ① `characters.xlsx` 的 `Characters` 加一行（`BasePackage` 必填）<br>② `Characters.StatPacks` 加该 Base 包的数值行<br>③ 若要让它拿武器：`weapons`/`combat` 里对应加行并在 `Objects.Weapon` 指向 |
@@ -343,7 +337,7 @@ tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|
 3. **外键闭合**：
    - `Objects.Weapon` → `Weapons.Id`；`Objects.Projectile/Actor/Effect` → `Objects.Id`
    - `Weapons.ObjectId/ProjectileRef/ActorRef/EffectRef` → 对应表
-   - `Projectiles.ObjectId/OnHit*/OnExpire*` → `Objects`
+   - `Projectiles.ObjectId` → `Objects`
 4. **能力位一致**：
    - `Tags` 含 `tag.weapon` ⇔ 有 `Weapons` 行指向它（双向）
    - `Tags` 含 `tag.projectile` ⇔ 有 `Projectiles` 行指向它（双向）
@@ -583,7 +577,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ```json
 {
-  "schemaVersion": 8,                       ← 来自 xlsx 的 _Meta.SchemaVersion（characters=8 / combat=5）
+  "schemaVersion": 8,                       ← 来自 xlsx 的 _Meta.SchemaVersion（characters=8 / combat=6）
   "formatVersion": 1,                       ← 生成器自己的 JSON 形状版本
   "sourceFile": "data/excel/characters.xlsx",
   "generator": "tools/data_pipeline/gen_content_json.py",

@@ -173,8 +173,6 @@ namespace BiuBiuOrigin.Tests.Content
 			defId: "bullet_pistol",
 			objectDefId: 0,
 			motion: ProjectileMotionKind.Straight,
-			hitPolicy: ProjectileHitPolicy.Single,
-			onExpire: ProjectileDeath.SpawnEffect,
 			speed: 20f,
 			lifetime: 1f);
 	}

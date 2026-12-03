@@ -137,16 +137,15 @@ public sealed class ContentBinderTests
 	}
 
 	// ─────────────────────────────────────────────────────────────
-	// 5. 契约：子弹的枚举列与未填引用绑成期望值
+	// 5. 契约：子弹的运动学枚举列绑成期望值
 	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
-	/// <c>proj_bullet_102</c>（按 ObjectId 挂在 <c>bullet_102</c> 上）的枚举列与未填引用必须绑成
-	/// 期望值：链式生成的两列都是空引用，而不是指向槽位 0 的假引用。
+	/// <c>proj_bullet_102</c>（按 ObjectId 挂在 <c>bullet_102</c> 上）的运动学枚举列必须绑成期望值。
 	/// </summary>
 	/// <remarks>
 	/// 查槽位用<b>物件 id</b>（<c>bullet_102</c>），不是 Projectiles 表的主键 <c>proj_bullet_102</c>：
-	/// 所有引用列（Weapons.ProjectileRef / Objects.Projectile / OnExpireProjectile）都按物件 id 指子弹，
+	/// 所有引用列（Weapons.ProjectileRef / Objects.Projectile）都按物件 id 指子弹，
 	/// 契约主键必须跟引用口径一致，否则 ContentIndex.ProjectileSlotOf 恒返回 NoneSlot。
 	/// </remarks>
 	[TestMethod]
@@ -156,66 +155,9 @@ public sealed class ContentBinderTests
 		ProjectileContract bullet = set.Index.GetProjectile(set.Index.ProjectileSlotOf("bullet_102"));
 
 		Assert.AreEqual(ProjectileMotionKind.Straight, bullet.Motion, "Motion 列应绑成枚举。");
-		Assert.AreEqual(ProjectileHitPolicy.Pierce, bullet.HitPolicy, "HitPolicy 列应绑成枚举。");
-		Assert.AreEqual(ProjectileDeath.None, bullet.OnExpire, "OnExpire 列应绑成 None（proj_bullet_102 到期不解体成别的东西）。");
-
-		// 没有填引用的列必须是空引用（而不是一个指向槽位 0 的假引用）。
-		Assert.IsTrue(bullet.OnExpireProjectile.IsEmpty, "proj_bullet_102 没填 OnExpireProjectile，应为空引用。");
-		Assert.IsTrue(bullet.OnExpireActor.IsEmpty, "proj_bullet_102 没填 OnExpireActor，应为空引用。");
 	}
 
 	
-	// ─────────────────────────────────────────────────────────────
-	// 5b. 真表：弹射弹那一行必须绑成 Bounce 策略与对应配额
-	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>
-	/// <c>combat.xlsx/Projectiles</c> 里 <c>proj_bullet_bounce</c> 必须绑成
-	/// <see cref="ProjectileHitPolicy.Bounce"/>：配额 3、探测半径 8 m、无范围半径。
-	/// <para>
-	/// 这条用例把「表 → 运行期策略」钉在真表的某一具体行上。只测手写契约的话，
-	/// 列名写错（例如 BounceRadius 与 AreaRadius 绑反）不会被任何用例发现。
-	/// </para>
-	/// <remarks>
-	/// 槽位按<b>物件 id</b>（该行的 ObjectId 列）查，不是按 Projectiles 表主键查：
-	/// 契约的 <c>DefId</c> 来自 Objects 行（见 <see cref="ContentBinder.BindProjectile"/>），
-	/// 用 <c>proj_bullet_bounce</c> 作键会恒得 <see cref="ContentIndex.NoneSlot"/>。
-	/// </remarks>
-	[TestMethod]
-	public void ProjectileContract_BindsRealBounceRow()
-	{
-		XlsxReader reader = XlsxReader.Open(CombatPath);
-		ContentTable projectiles = ReadTable(reader, "Projectiles");
-		ContentSet set = BuildRealSet();
-
-		string objectId = string.Empty;
-		for (int i = 0; i < projectiles.Rows.Count; i++)
-		{
-			if (string.Equals(projectiles.Rows[i].Get("Id").Trim(), "proj_bullet_bounce", StringComparison.Ordinal))
-			{
-				objectId = projectiles.Rows[i].Get("ObjectId").Trim();
-				break;
-			}
-		}
-
-		Assert.IsFalse(string.IsNullOrEmpty(objectId),
-			"combat.xlsx/Projectiles 应存在 Id='proj_bullet_bounce' 的弹射演示弹行。");
-		int slot = set.Index.ProjectileSlotOf(objectId);
-		Assert.IsTrue(slot >= 0,
-			"弹射弹的契约槽位应按物件 id '" + objectId
-			+ "' 查得到（DefId 口径 = ObjectId，不是 Projectiles 行主键）。");
-		ProjectileContract bounce = set.Index.GetProjectile(slot)!;
-
-		Assert.AreEqual(ProjectileHitPolicy.Bounce, bounce.HitPolicy,
-			"proj_bullet_bounce 的 HitPolicy 列应绑成 Bounce（绑成 Single = 命中即消失，弹射完全失效）。");
-		Assert.AreEqual(3f, bounce.Bounce,
-			"proj_bullet_bounce 的 Bounce 列应为 3。");
-		Assert.AreEqual(8f, bounce.BounceRadius,
-			"proj_bullet_bounce 的 BounceRadius 列应为 8 m。");
-		Assert.AreEqual(0f, bounce.AreaRadius,
-			"proj_bullet_bounce 的 AreaRadius 列应为 0（非零 = 弹射弹被错绑成范围弹）。");
-	}
-
 	// ─────────────────────────────────────────────────────────────
 	// 6. 「策划改表 → 运行时改变」闭环
 	// ─────────────────────────────────────────────────────────────
@@ -419,7 +361,7 @@ public sealed class ContentBinderTests
 	/// </para>
 	/// <para>
 	/// <b>为什么查槽位要用物件 id</b>：所有引用列（<c>Weapons.ProjectileRef</c> /
-	/// <c>Objects.Projectile</c> / <c>OnExpireProjectile</c>）填的都是 <c>Objects.Id</c>
+	/// <c>Objects.Projectile</c>）填的都是 <c>Objects.Id</c>
 	/// （见 <c>validate_content_xlsx.py</c> 的 <c>check_object_refs</c>），
 	/// 所以契约的对外主键也必须按物件 id 登记，否则运行时每次都查不到槽位。
 	/// </para>

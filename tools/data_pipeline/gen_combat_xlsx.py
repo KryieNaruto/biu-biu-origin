@@ -12,14 +12,14 @@ Sheets（Sheet 名 = 表名，见 docs/architecture/ARCHITECTURE.md §4.3）:
   Objects     唯一的「物体原型」表：人物 / 怪物 / 武器 / 子弹都在这里（这就是「同源」）
   Weapons     武器契约：怎么发射、发射什么、命中干什么（时序/伤害等数值均为 float 列）
   Effects     命中特效契约：存活时长 / 顿帧 / 震屏强度（被 Weapons.ImpactEffect 按行引用）
-  Projectiles 子弹契约：怎么飞、打到什么、死去变成什么（数值同样为 float 列）
+  Projectiles 子弹契约：怎么飞、飞多快、伤害/穿透（数值同样为 float 列）
   _Meta       SchemaVersion / Owner / Source / Updated
 
 设计要点（给后面接手的程序看）:
   · Objects 的 Weapon/Projectile/Actor/Effect 四个引用**谁都可以指向任何 Objects.Id**，这是
     「高自由度拼装」的全部机制：子弹里可以喷出怪物、子弹可以带武器属性反过来再开一枪。
     因此「谁引用谁」是**任意有向图**，不允许回环（校验器会查），但环以外的组合随便拼。
-  · Weapons.ProjectileRef / Projectiles.OnHit* 指向的是 **Objects.Id**（不是 Weapons.Id / 自己的 Id），
+  · Weapons.ProjectileRef 指向的是 **Objects.Id**（不是 Weapons.Id / 自己的 Id），
     因为运行时拿到的永远是物体原型；Weapons/Projectiles 两张表只是「契约叠加」。
   · Weapons/Projectiles 的数值列已扁平化为 float（T152）；规则值语法与其求值环境已在 T153 删除。
   · VisualPacks.AnimClips 是「**规范动画状态 → 模型里的动画片段名**」的映射，写 `state=clip`、
@@ -44,9 +44,9 @@ OUT = ROOT / "combat.xlsx"
 # v7（T147）：Weapons/Projectiles 数值已扁平化为字面量；规则值表达式仅剩解析器兼容，T152/T153 删除。
 # v3（T183）：删除死表 StatPacks 与 Objects 的 StatPacks/RenderId 两列（运行期零读取）。
 # v4（T192）：VisualPacks 由 characters.xlsx 合并进来并改名 ArtPacks（外观唯一真源）。
-# v5：Projectiles 新增 BounceRadius / AreaRadius / AreaDamageScale 三列（弹射搜索半径 / 范围伤害半径 / 范围伤害倍率）。
 # v5（T193）：Weapons 吸收 PelletsPerShot 与 ArtPack（characters.xlsx/Weapons 删除）。
-SCHEMA_VERSION = 5
+# v6（T194）：Projectiles 收缩为 Id/ObjectId/Motion/Speed/Radius/Lifetime/Damage/Pierce/Note；删除命中策略/弹射/范围伤害/事件派生列。
+SCHEMA_VERSION = 6
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -106,7 +106,6 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("SpreadDeg", "float", "散布角", "度"),
         ("PelletsPerShot", "int", "单次弹丸数", "1 = 单发；>1 = 霰弹"),
         ("Pierce", "float", "穿透", "数字"),
-        ("Bounce", "float", "弹跳", "数字"),
         ("Knockback", "float", "击退", "数字"),
         ("HitRadius", "float", "命中半径", "米"),
         ("ChargeTime", "float", "蓄力时长", "秒，0 = 不蓄力"),
@@ -138,25 +137,12 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     "Projectiles": [
         ("Id", "string", "子弹id", "小写下划线，本表唯一"),
         ("ObjectId", "string", "物体原型", "必填，指向 Objects.Id，且该 Objects 的 Tags 必须含 tag.projectile"),
-        ("Motion", "enum:ProjectileMotion", "运动方式", "Straight/Homing/Orbit/Wave/Boomerang/Falling/Spiral/Anchor"),
-        ("HitPolicy", "enum:ProjectileHitPolicy", "命中策略", "Single/Pierce/Bounce/Splash/Explode/Chain/Return/Ignore"),
-        ("OnExpire", "enum:ProjectileDeath", "消散行为", "None/SpawnEffect/SpawnProjectile/SpawnActor/Explode/Inherit"),
+        ("Motion", "enum:ProjectileMotion", "运动方式", "Straight/Wave/Boomerang/Orbit/Spiral/Anchor"),
         ("Speed", "float", "速度", "米/秒"),
         ("Radius", "float", "半径", "米"),
         ("Lifetime", "float", "存活时长", "秒"),
         ("Damage", "float", "伤害", "数字"),
         ("Pierce", "float", "穿透", "数字"),
-        ("Bounce", "float", "弹跳", "数字"),
-        ("Gravity", "float", "重力", "米/秒²"),
-        ("HomingTurn", "float", "追踪转向", "度/秒"),
-        ("OnHitProjectile", "string", "命中生成子弹", "指向 Objects.Id；空 = 无"),
-        ("OnHitActor", "string", "命中生成物体", "指向 Objects.Id；空 = 无（例：子弹里喷出怪物）"),
-        ("OnExpireProjectile", "string", "消散生成子弹", "指向 Objects.Id；空 = 无"),
-        ("OnExpireActor", "string", "消散生成物体", "指向 Objects.Id；空 = 无"),
-        ("MaxChainDepth", "int", "链深上限", ">=1"),
-        ("BounceRadius", "float", "弹射搜索半径", "米；HitPolicy=Bounce 时必填 >0：命中后搜索下一个敌对目标的半径"),
-        ("AreaRadius", "float", "范围伤害半径", "米；Splash/Explode/Chain 使用；这些策略必填 >0"),
-        ("AreaDamageScale", "float", "范围伤害倍率", "×Damage；Splash/Explode/Chain 使用；必填 >0"),
         ("Note", "string", "备注", "人读说明"),
     ],
 }
@@ -280,9 +266,6 @@ OBJECTS: list[list] = [
     ["bullet_102", "proj.bullet_102",
      "tag.projectile,tag.kinetic,tag.pierce,tag.bounce,tag.uncommon", "", "", "", "",
      "vp_proj_bullet_small", 0.05, 0.05, "冲锋枪弹"],
-    ["bullet_bounce", "proj.bullet_bounce",
-     "tag.projectile,tag.kinetic,tag.bounce,tag.uncommon", "", "", "", "",
-     "vp_proj_bullet_small", 0.05, 0.05, "弹射演示弹：命中后折向 8m 内下一个目标"],
     # ── 特效（也是物体：Effect 引用谁都可以指向这里；无 Kind 标签 → Capability = None）──
     # ★ 特效不挂模型：视觉由 shader/粒子负责，三个 fx_* 的模型列全部留空（有意为之，非遗漏）。
     ["fx_muzzle_small", "fx.muzzle_small",
@@ -326,14 +309,14 @@ ART_PACKS: list[list] = [
 ]
 
 # 每行：Id, ObjectId, Trigger, Delivery, Aim, FireInterval, BaseDamage, ProjectileSpeed, Range,
-#       SpreadDeg, PelletsPerShot, Pierce, Bounce, Knockback, HitRadius, ChargeTime, WindupTime,
+#       SpreadDeg, PelletsPerShot, Pierce, Knockback, HitRadius, ChargeTime, WindupTime,
 #       ActiveTime, RecoveryTime, ProjectileRef, ActorRef, EffectRef, ArtPack, DamageType, TeamLayer,
 #       InheritWeaponStats, ChainDepthLimit, ChainShrink, Note, ImpactEffect
 WEAPONS: list[list] = [
     ["rifle_202", "rifle_202", "Auto", "Projectile", "RandomSpread",
      "0.14", "12",
      "28", "24",
-     "2", "1", "0", "0", "1", "0.05", "0", "0.03", "0", "0.05",
+     "2", "1", "0", "1", "0.05", "0", "0.03", "0", "0.05",
      "bullet_102", "", "fx_muzzle_small", "vp_weapon_rifle", "Kinetic", "Player", "TRUE", 2, 0.85,
      "突击步枪：常见长枪", "fx_impact_light"],
 ]
@@ -346,16 +329,9 @@ EFFECTS: list[list] = [
     ["fx_impact_light", "fx_hit_spark", 0.25, 25, 0.15, "普通命中火花（手枪/步枪/弓）"],
 ]
 
-# 每行：Id, ObjectId, Motion, HitPolicy, OnExpire, Speed, Radius, Lifetime, Damage, Pierce, Bounce,
-#       Gravity, HomingTurn, OnHitProjectile, OnHitActor, OnExpireProjectile, OnExpireActor,
-#       MaxChainDepth, BounceRadius, AreaRadius, AreaDamageScale, Note
+# 每行：Id, ObjectId, Motion, Speed, Radius, Lifetime, Damage, Pierce, Note
 PROJECTILES: list[list] = [
-    ["proj_bullet_102", "bullet_102", "Straight", "Pierce", "None",
-     "22", "0.05", "1.2", "4", "2", "0", "0", "0",
-     "", "", "", "", 2, 0, 0, 0, "冲锋枪弹：穿透 2"],
-    ["proj_bullet_bounce", "bullet_bounce", "Straight", "Bounce", "None",
-     "22", "0.05", "1.2", "4", "0", "3", "0", "0",
-     "", "", "", "", 2, 8, 0, 0, "弹射弹：3 次弹射，搜索半径 8m"],
+    ["proj_bullet_102", "bullet_102", "Straight", "22", "0.05", "1.2", "4", "2", "冲锋枪弹：穿透 2"],
 ]
 
 

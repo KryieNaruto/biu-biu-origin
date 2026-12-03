@@ -27,9 +27,6 @@
     "MoveAccelTime": "移动加速度时间",
     "MoveSpeed": "移动速度",
     "PreferredRange": "偏好距离",
-    "ProjectileBounce": "子弹弹跳",
-    "ProjectileGravity": "子弹重力",
-    "ProjectileHomingSpeed": "子弹追踪速度",
     "ProjectileLifeTime": "子弹存活时间",
     "ProjectileRadius": "子弹半径",
     "ResistEnergy": "能量抗性",
@@ -121,31 +118,11 @@
     },
     "ProjectileMotion": {
       "Straight": "直线",
-      "Homing": "追踪",
       "Orbit": "环绕",
       "Wave": "波浪",
       "Boomerang": "回旋",
-      "Falling": "下落",
       "Spiral": "螺旋",
       "Anchor": "锚定"
-    },
-    "ProjectileHitPolicy": {
-      "Single": "单次",
-      "Pierce": "穿透",
-      "Bounce": "弹跳",
-      "Splash": "溅射",
-      "Explode": "爆炸",
-      "Chain": "链式",
-      "Return": "返回",
-      "Ignore": "忽略"
-    },
-    "ProjectileDeath": {
-      "None": "无",
-      "SpawnEffect": "生成特效",
-      "SpawnProjectile": "生成子弹",
-      "SpawnActor": "生成角色",
-      "Explode": "爆炸",
-      "Inherit": "继承"
     },
     "DamageType": {
       "None": "无",

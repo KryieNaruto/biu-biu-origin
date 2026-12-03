@@ -257,7 +257,7 @@ def build(out_path: Path) -> int:
             if p:
                 stats += [("伤害", p.get("Damage")), ("速度", p.get("Speed")),
                           ("存活", p.get("Lifetime")), ("穿透", p.get("Pierce")),
-                          ("弹跳", p.get("Bounce")), ("运动", l10n(p.get("Motion")))]
+                          ("运动", l10n(p.get("Motion")))]
             out.append(card(display, obj_id, str(o.get("DisplayKey") or ""),
                             tag_chips(axes, l10n), stats, str(o.get("Note") or ""),
                             accent_of(axes)))
@@ -325,10 +325,9 @@ def build(out_path: Path) -> int:
         prop_cards.append(card(
             l10n(o.get("DisplayKey")), pid, l10n(p.get("Motion")),
             tag_chips(tag_axes(tags_of(o)), l10n), [
-                ("命中策略", l10n(p.get("HitPolicy"))), ("速度", p.get("Speed")),
+                ("速度", p.get("Speed")), ("半径", p.get("Radius")),
                 ("伤害", p.get("Damage")), ("存活", p.get("Lifetime")),
-                ("穿透", p.get("Pierce")), ("弹跳", p.get("Bounce")),
-                ("重力", p.get("Gravity")), ("追踪转向", p.get("HomingTurn"))],
+                ("穿透", p.get("Pierce"))],
             accent=accent_of(tag_axes(tags_of(o)))))
     prop_html = "\n".join(prop_cards)
 

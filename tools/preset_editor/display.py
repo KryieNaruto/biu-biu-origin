@@ -362,12 +362,11 @@ class DisplayCatalog:
             add("特效", record_value(records, "ImpactEffect"))
         elif sheet == "Projectiles":
             add("运动", self._enum_label("ProjectileMotion", _text(records[0].get("Motion"))))
-            add("命中策略", self._enum_label("ProjectileHitPolicy", _text(records[0].get("HitPolicy"))))
             add("速度", record_value(records, "Speed"))
+            add("半径", record_value(records, "Radius"))
             add("伤害", record_value(records, "Damage"))
             add("寿命", record_value(records, "Lifetime"))
-            add("重力", record_value(records, "Gravity"))
-            add("追踪转向", record_value(records, "HomingTurn"))
+            add("穿透", record_value(records, "Pierce"))
         elif sheet == "Objects":
             add("标签", record_value(records, "Tags"))
             add("武器", record_value(records, "Weapon"))

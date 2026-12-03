@@ -56,7 +56,7 @@ SHEETS_OF_FILE = {
 
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
-    "combat.xlsx": 5,
+    "combat.xlsx": 6,
     "characters.xlsx": 8,
     "progression.xlsx": 3,
 }
@@ -166,12 +166,7 @@ ENUMS: "dict[str, list[str]]" = {
     "WeaponDelivery": ["Instant", "Projectile", "Beam", "Melee", "Aura", "SpawnActor", "Throw"],
     "WeaponAimKind": ["Forward", "AimPoint", "AimLock", "Orbit", "RandomSpread", "Grid",
                       "TargetSeek", "Ground", "ScreenEdge", "AroundSelf", "Cursor"],
-    "ProjectileMotion": ["Straight", "Homing", "Orbit", "Wave", "Boomerang", "Falling",
-                         "Spiral", "Anchor"],
-    "ProjectileHitPolicy": ["Single", "Pierce", "Bounce", "Splash", "Explode", "Chain",
-                            "Return", "Ignore"],
-    "ProjectileDeath": ["None", "SpawnEffect", "SpawnProjectile", "SpawnActor", "Explode",
-                        "Inherit"],
+    "ProjectileMotion": ["Straight", "Wave", "Boomerang", "Orbit", "Spiral", "Anchor"],
     "DamageType": ["None", "Kinetic", "Energy", "Fire"],
     "TeamId": ["Neutral", "Player", "Enemy"],
     "StatLayer": ["Base", "Growth"],
@@ -231,8 +226,6 @@ ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
     "DamageType":        {"Weapons"},
     "TeamId":            {"Weapons", "Characters"},
     "ProjectileMotion":  {"Projectiles"},
-    "ProjectileHitPolicy": {"Projectiles"},
-    "ProjectileDeath":   {"Projectiles"},
     "StatLayer":         {"StatPacks"},
     "ActorKind":         {"Characters"},
     "ControlScheme":     {"Characters"},
@@ -359,7 +352,7 @@ RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
     "Range": (0.0, 500.0, True, True, " 米"),
     "SpreadDeg": (0.0, 360.0, True, True, " 度"),
     "Pierce": (0.0, 100.0, True, True, " 次"),
-    "Bounce": (0.0, 100.0, True, True, " 次"),
+    # Bounce 列已随 Projectiles.T194 与 Weapons 一并删除，故不再有范围项
     "Knockback": (0.0, 1000.0, True, True, " 米/秒"),
     "HitRadius": (0.0, 50.0, True, True, " 米"),
     "Lifetime": (0.0, 120.0, False, True, " 秒"),
@@ -370,11 +363,6 @@ RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
     "Speed": (0.0, 1000.0, True, True, " 米/秒"),
     "Radius": (0.0, 50.0, True, True, " 米"),
     "Damage": (-1000.0, 100000.0, True, True, " 点"),
-    "Gravity": (-1000.0, 1000.0, True, True, " 米/秒²"),
-    "HomingTurn": (0.0, 3600.0, True, True, " 度/秒"),
-    "BounceRadius": (0.0, 100.0, True, True, " 米"),
-    "AreaRadius": (0.0, 100.0, True, True, " 米"),
-    "AreaDamageScale": (0.0, 100.0, True, True, " ×"),
 }
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_.]{1,47}$")       # 表内业务 Id（Objects/Weapons/… 允许带点）
@@ -1325,7 +1313,7 @@ def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
         delivery = as_enum(report, t, row, "Delivery", key, t.cell(cells, "Delivery"), "WeaponDelivery")
         weapon_floats = {}
         for f in ("FireInterval", "BaseDamage", "ProjectileSpeed", "Range", "SpreadDeg",
-                  "Pierce", "Bounce", "Knockback", "HitRadius",
+                  "Pierce", "Knockback", "HitRadius",
                   "ChargeTime", "WindupTime", "ActiveTime", "RecoveryTime"):
             value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
             check_float_range(report, t, row, f, key, value)
@@ -1402,50 +1390,10 @@ def validate_projectiles(report: Report, t: Table, obj_tags: "dict[str, list[str
                         f"Objects「{obj}」的 Tags 不含 tag.projectile（实际 {obj_tags[obj]}）")
 
         as_enum(report, t, row, "Motion", key, t.cell(cells, "Motion"), "ProjectileMotion")
-        hit_policy = as_enum(report, t, row, "HitPolicy", key, t.cell(cells, "HitPolicy"),
-                             "ProjectileHitPolicy")
-        as_enum(report, t, row, "OnExpire", key, t.cell(cells, "OnExpire"), "ProjectileDeath")
 
-        for f in ("Speed", "Radius", "Lifetime", "Damage", "Pierce", "Bounce",
-                  "Gravity", "HomingTurn", "BounceRadius", "AreaRadius", "AreaDamageScale"):
+        for f in ("Speed", "Radius", "Lifetime", "Damage", "Pierce"):
             value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
             check_float_range(report, t, row, f, key, value)
-
-        # ★ 按 HitPolicy 收紧跨列约束（其他策略不禁止这些列非零，避免误伤既有行）
-        if hit_policy == "Bounce":
-            for f, msg in (
-                ("Bounce", "HitPolicy=Bounce 时弹跳次数必须 > 0（否则命中即结束）"),
-                ("BounceRadius", "HitPolicy=Bounce 时弹射搜索半径必须 > 0（否则第 2 跳无目标可找）"),
-            ):
-                value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
-                check_float_range(report, t, row, f, key, value)
-                if value is not None and value <= 0:
-                    report.cell(t.file, t.name, row, t.col(f), key, f, msg)
-                elif value is not None:
-                    report.ok()
-        elif hit_policy in ("Splash", "Explode", "Chain"):
-            for f, msg in (
-                ("AreaRadius", f"HitPolicy={hit_policy} 时范围伤害半径必须 > 0"),
-                ("AreaDamageScale", f"HitPolicy={hit_policy} 时范围伤害倍率必须 > 0"),
-            ):
-                value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
-                check_float_range(report, t, row, f, key, value)
-                if value is not None and value <= 0:
-                    report.cell(t.file, t.name, row, t.col(f), key, f, msg)
-                elif value is not None:
-                    report.ok()
-
-        for f in ("OnHitProjectile", "OnHitActor", "OnExpireProjectile", "OnExpireActor"):
-            as_ref(report, t, row, f, key, t.cell(cells, f), obj_tags, "Objects")
-
-        mcd = as_int(report, t, row, "MaxChainDepth", key, t.cell(cells, "MaxChainDepth"),
-                     required=True)
-        if mcd is not None:
-            if mcd < 1:
-                report.cell(t.file, t.name, row, t.col("MaxChainDepth"), key, "MaxChainDepth",
-                            f"必须 >= 1（实际 {mcd}）")
-            else:
-                report.ok()
 
         as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
     return ids

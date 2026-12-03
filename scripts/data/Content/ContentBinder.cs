@@ -190,7 +190,7 @@ public sealed class ContentBinder
 	private static readonly string[] WeaponColumns =
 	{
 		"Id", "ObjectId", "Trigger", "Delivery", "Aim", "FireInterval", "BaseDamage", "ProjectileSpeed", "Range",
-		"SpreadDeg", "Pierce", "Bounce", "Knockback", "HitRadius", "ChargeTime",
+		"SpreadDeg", "Pierce", "Knockback", "HitRadius", "ChargeTime",
 		"ProjectileRef", "ActorRef", "EffectRef", "DamageType", "TeamLayer", "InheritWeaponStats",
 		"ChainDepthLimit", "ChainShrink",
 	};
@@ -198,9 +198,7 @@ public sealed class ContentBinder
 	/// <summary>Projectiles 表必需列。</summary>
 	private static readonly string[] ProjectileColumns =
 	{
-		"Id", "ObjectId", "Motion", "HitPolicy", "OnExpire", "Speed", "Radius", "Lifetime", "Damage", "Pierce",
-		"Bounce", "Gravity", "HomingTurn", "OnHitProjectile", "OnHitActor", "OnExpireProjectile", "OnExpireActor",
-		"MaxChainDepth", "BounceRadius", "AreaRadius", "AreaDamageScale",
+		"Id", "ObjectId", "Motion", "Speed", "Radius", "Lifetime", "Damage", "Pierce",
 	};
 
 	/// <summary>Affixes 表必需列。</summary>
@@ -700,34 +698,20 @@ public sealed class ContentBinder
 			defId: referencedId,
 			objectDefId: objectSlot,
 			motion: ParseEnumCell<ProjectileMotionKind>(row, "Motion"),
-			hitPolicy: ParseEnumCell<ProjectileHitPolicy>(row, "HitPolicy"),
-			onExpire: ParseEnumCell<ProjectileDeath>(row, "OnExpire"),
-			maxChainDepth: ParseIntCellOr(row, "MaxChainDepth", 0),
-			onHitProjectile: ResolveRef(row, "OnHitProjectile", RefDomain.Objects),
-			onHitActor: ResolveRef(row, "OnHitActor", RefDomain.Objects),
-			onExpireProjectile: ResolveRef(row, "OnExpireProjectile", RefDomain.Objects),
-			onExpireActor: ResolveRef(row, "OnExpireActor", RefDomain.Objects),
 			speed: ParseFloatCell(row, "Speed"),
 			radius: ParseFloatCell(row, "Radius"),
 			lifetime: ParseFloatCell(row, "Lifetime"),
 			damage: ParseFloatCell(row, "Damage"),
 			pierce: ParseFloatCell(row, "Pierce"),
-			bounce: ParseFloatCell(row, "Bounce"),
-			gravity: ParseFloatCell(row, "Gravity"),
-			homingTurn: ParseFloatCell(row, "HomingTurn"),
 			affixSlot0: slots[0],
 			affixSlot1: slots[1],
 			affixSlot2: slots[2],
 			affixSlot3: slots[3],
-			affixCount: CountAffixSlots(slots),
-			bounceRadius: ParseFloatCell(row, "BounceRadius"),
-			areaRadius: ParseFloatCell(row, "AreaRadius"),
-			areaDamageScale: ParseFloatCell(row, "AreaDamageScale"));
+			affixCount: CountAffixSlots(slots));
 	}
 
 	/// <summary>
-	/// 绑定 Affixes / AffixLinks，并把 legacy 的 OnExpireProjectile / OnExpireActor
-	/// 在装配期编译成等价词条（运行期只剩词条执行器这一条死亡派生路径）。
+	/// 绑定 Affixes / AffixLinks（运行期只剩词条执行器这一条死亡派生路径）。
 	/// </summary>
 	private void BuildAffixTables(ContentTable? affixes, ContentTable? affixLinks)
 	{
@@ -775,8 +759,6 @@ public sealed class ContentBinder
 				BindAffixLink(affixLinks.Rows[i]);
 			}
 		}
-
-		SynthesizeLegacyDeathAffixes();
 	}
 
 	/// <summary>绑定 Affixes 表的一行。</summary>
@@ -962,90 +944,6 @@ public sealed class ContentBinder
 				" 已经挂了词条 '", _affixIds[slots[slot]], "'（同一宿主内 Slot 必须唯一）。"));
 		}
 		slots[slot] = affixSlot;
-	}
-
-	/// <summary>
-	/// 把 legacy 的 <c>Projectiles.OnExpireProjectile / OnExpireActor</c> 编译成等价词条。
-	/// <para>合成后运行期只走词条执行器；这条列不再由 ProjectileMotionSystem 直接解释。</para>
-	/// </summary>
-	private void SynthesizeLegacyDeathAffixes()
-	{
-		for (int i = 0; i < _projectileRows.Count; i++)
-		{
-			ContentRow row = _projectileRows[i];
-			ProjectileDeath death = ParseEnumCell<ProjectileDeath>(row, "OnExpire");
-			AffixAction action;
-			string column;
-			if (death == ProjectileDeath.SpawnProjectile)
-			{
-				action = AffixAction.SpawnProjectile;
-				column = "OnExpireProjectile";
-			}
-			else if (death == ProjectileDeath.SpawnActor)
-			{
-				action = AffixAction.SpawnActor;
-				column = "OnExpireActor";
-			}
-			else
-			{
-				continue;
-			}
-
-			string targetId = row.Get(column).Trim();
-			if (targetId.Length == 0)
-			{
-				continue;
-			}
-
-			int targetSlot = ObjectSlotOf(row, column);
-			string ownerId = Required(row, "Id");
-			string affixId = string.Concat("legacy.", ownerId, ".", column);
-			if (_affixSlotById.ContainsKey(affixId))
-			{
-				continue;
-			}
-
-			int slot = _affixContracts.Count;
-			var synthesized = new AffixContract(
-				id: slot,
-				defHash: ContentHash.Fnv1a32(affixId),
-				trigger: AffixTrigger.OnExpire,
-				actionKind: action,
-				targetObjectSlot: targetSlot,
-				value: 0f,
-				cooldownSeconds: 0f,
-				maxTriggers: 1,
-				priority: 0,
-				conditionMask0: 0,
-				conditionMask1: 0,
-				hasConditions: false);
-			_affixContracts.Add(synthesized);
-			_affixIds.Add(affixId);
-			_affixSlotById.Add(affixId, slot);
-
-			var key = (AffixOwnerKind.Projectile, ownerId);
-			if (!_affixSlotsByOwner.TryGetValue(key, out int[]? slots))
-			{
-				slots = NewAffixSlots();
-				_affixSlotsByOwner.Add(key, slots);
-			}
-			int free = -1;
-			for (int s = 0; s < slots.Length; s++)
-			{
-				if (slots[s] == ContentIndex.NoneSlot)
-				{
-					free = s;
-					break;
-				}
-			}
-			if (free < 0)
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf("Id"), "：投射物 '", ownerId, "' 的显式词条 + legacy 消亡派生超过 ",
-					AffixContract.MaxSlotsPerOwner.ToString(CultureInfo.InvariantCulture), " 条（定长 4 槽）。"));
-			}
-			slots[free] = slot;
-		}
 	}
 
 	private static int[] NewAffixSlots() =>
