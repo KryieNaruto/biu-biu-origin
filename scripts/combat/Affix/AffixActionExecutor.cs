@@ -9,7 +9,8 @@ using NVector3 = System.Numerics.Vector3;
 namespace Game.Combat;
 
 /// <summary>
-/// 词条动作的**唯一执行器**：SpawnActor / SpawnProjectile / Heal / Knockback 都只在这里实现一次。
+/// 词条动作的**唯一执行器**：SpawnProjectile / Heal / Knockback 都只在这里实现一次。
+/// <para>SpawnActor 已在 T205 删除；<see cref="AffixAction"/> 只剩这三个行为动作与 ModifyStat。</para>
 /// <para>Heal 是 <see cref="Health"/> 的第二个写入方（第一个是伤害结算），必须集中在这里。</para>
 /// <para>结构变更（生成实体）一律走 <see cref="ContentSpawner"/>，它内部走 World.Commands（J5）。</para>
 /// </summary>

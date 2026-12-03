@@ -337,12 +337,12 @@ public sealed class FireProjectileSkill : ISkill
 	}
 
 	/// <summary>
-	/// 排出一颗子弹（命令门面 → 帧末提交）。
+	/// 自己建出一颗子弹实体（命令缓冲 → 帧末提交）。
 	/// <para>
-	/// 为什么要在 <see cref="Cast"/> 里立刻把子弹的组件值填好：<c>ICommandSink</c> 只描述"生成一个抛射物"，
-	/// 而子弹的伤害/暴击/射手是<u>玩法数据</u>，必须随子弹一起落进 ECS 组件 —— 否则命中检测读不到。
-	/// 做法是：先 <c>SpawnProjectile</c>（记录发射参数，给外观/统计用），
-	/// 再在同一个命令缓冲里 <c>Set</c> 组件值（命令按写入顺序执行，所以这两条总是成对且有序）。
+	/// <b>技能自己建实体，不再走命令门面</b>：子弹的伤害/暴击/射手是<u>玩法数据</u>，必须随子弹一起
+	/// 落进 ECS 组件 —— 否则命中检测读不到。技能在 <see cref="Cast"/> 里直接把整棵组件树排进
+	/// <c>ctx.World.Commands</c>（先 <c>CreateDeferred</c> 预留实体号，再按写入顺序逐条 <c>Set</c>），
+	/// 不再额外通知宿主（旧的 <c>ICommandSink.SpawnProjectile</c> 只打日志，已随 T205 下线）。
 	/// </para>
 	/// </summary>
 	private void SpawnProjectile(
@@ -369,11 +369,6 @@ public sealed class FireProjectileSkill : ISkill
 		ProjectileMotionKind motionKind)
 	{
 		Quaternion rotation = MoveAimSystem.LookTowards(direction);
-		var at = new SpawnPoint(origin, rotation);
-		var launch = new LaunchVector(direction, speed);
-
-		// ① 让宿主/数据侧知道"要生成一颗定义 id 为 X 的子弹"（外观、池化、统计都在那边）。
-		ctx.World.Commands.SpawnProjectile(projectileId, in at, in launch, ctx.CasterTeam);
 
 		// ★ 2026-11-11（ARCH §26.5）：子弹的组件集合从「hero-1 的 Projectile + Lifetime」改为
 		//   能力组合后统一的那一套 —— DamageProfile（伤害快照）/ ProjectileMotion（运动学）/

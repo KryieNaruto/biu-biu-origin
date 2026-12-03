@@ -100,22 +100,6 @@ internal sealed class HostCommandSink : ICommandSink
 	}
 
 	/// <inheritdoc />
-	public void SpawnProjectile(string projectileId, in SpawnPoint at, in LaunchVector launch, TeamId team)
-	{
-		PendingProjectiles++;
-		// 真正的子弹实体由技能自己通过 `ctx.World.Ecs.Commands.CreateDeferred + Set` 生成
-		// （玩法组件 Projectile/Transform3/Velocity/Lifetime/Team 属于战斗层，宿主不该重复组装一份）。
-		// 这里保留入口给"纯表现型子弹"（只有外观、没有判定）与统计使用；
-		// 首个请求打一行日志，便于确认"射击 → 子弹"这条链真的走通了。
-		if (PendingProjectiles == 1)
-		{
-			GD.Print("[Skill] 首个子弹请求 ", projectileId, " 阵营=", team,
-				" 位置=", at.Position.X.ToString("F2"), ",", at.Position.Y.ToString("F2"), ",", at.Position.Z.ToString("F2"),
-				" 弹速=", launch.Speed.ToString("F1"));
-		}
-	}
-
-	/// <inheritdoc />
 	public void SpawnEffect(string effectId, in SpawnPoint at)
 	{
 		// 特效系统未接入；保留入口，保证技能契约稳定。

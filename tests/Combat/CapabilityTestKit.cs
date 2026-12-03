@@ -9,7 +9,7 @@ namespace BiuBiuOrigin.Tests.Combat;
 /// <summary>
 /// 测试侧的**最小装配工具**：只建"够跑一条管线"的东西（空内容表 + 工厂 + 系统）。
 /// <para>
-/// <b>为什么不直接 <c>new ProjectileMotionSystem(...)</c> 了事</b>：它需要一个 <c>EcsObjectFactory</c>
+/// <b>为什么不直接 <c>new ProjectileMotionSystem(...)</c> 了事</b>：它需要一个 <c>ContentSpawner</c>
 /// 来处理"到期派生产物"，而工厂又需要内容索引、寄存器、随机源四个东西。
 /// 把它收在这里，是为了让每个用例只关心自己的断言，不关心这几行样板
 /// （也不让样板在几个文件里各写一遍然后漂移）。

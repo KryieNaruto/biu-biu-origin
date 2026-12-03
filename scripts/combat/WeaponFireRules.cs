@@ -137,7 +137,7 @@ public static class WeaponFireRules
 				return cooldownRemaining > 0f ? WeaponFireDecision.Cooldown : WeaponFireDecision.Fire;
 
 			default:
-				return WeaponFireDecision.Idle;
+				throw new System.ArgumentOutOfRangeException(nameof(trigger), trigger, "未知的 WeaponTrigger（T205：不允许静默落 Idle）");
 		}
 	}
 

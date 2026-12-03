@@ -2638,13 +2638,6 @@ internal sealed class SessionCommandSink : ICommandSink
 			" 位置=", at.Position.X.ToString("F1"), ",", at.Position.Z.ToString("F1"));
 	}
 
-	public void SpawnProjectile(string projectileId, in SpawnPoint at, in LaunchVector launch, TeamId team)
-	{
-		// 技能已经用 ctx.Ecs.Commands 直接建好了子弹实体；这里只做"外观/统计"登记。
-		GD.Print("[Combat] 子弹请求 id=", projectileId, " 阵营=", team,
-			" 弹速=", launch.Speed.ToString("F1"));
-	}
-
 	public void SpawnEffect(string effectId, in SpawnPoint at)
 	{
 		// 命中特效走内容铸造器：按 Effects.Id 找到契约，再用契约槽位 + 寿命生成实体。

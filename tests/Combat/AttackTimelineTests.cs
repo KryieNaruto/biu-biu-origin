@@ -92,7 +92,6 @@ public sealed class AttackTimelineTests
 				AmmoMax = ammoMax,
 				CooldownRemaining = 0f,
 				ChargeElapsed = 0f,
-				TeamLayer = TeamId.Player,
 			},
 			new Transform3 { Position = NVector3.Zero, Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One },
 			new Team { Value = TeamId.Player });

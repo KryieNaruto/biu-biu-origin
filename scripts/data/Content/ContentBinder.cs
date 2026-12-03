@@ -968,7 +968,6 @@ public sealed class ContentBinder
 
 	private enum RefDomain
 	{
-		Weapons,
 		Projectiles,
 		Effects,
 	}
@@ -987,9 +986,6 @@ public sealed class ContentBinder
 		bool found;
 		switch (domain)
 		{
-			case RefDomain.Weapons:
-				found = _weaponSlotById.ContainsKey(text);
-				break;
 			case RefDomain.Projectiles:
 				found = _projectileSlotById.ContainsKey(text);
 				break;
@@ -1011,7 +1007,6 @@ public sealed class ContentBinder
 
 	private static string TableNameOf(RefDomain domain) => domain switch
 	{
-		RefDomain.Weapons => "Weapons",
 		RefDomain.Projectiles => "Projectiles",
 		RefDomain.Effects => "Effects",
 		_ => throw new ArgumentOutOfRangeException(nameof(domain), domain, "未知的引用域。"),

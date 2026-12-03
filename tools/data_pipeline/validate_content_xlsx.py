@@ -160,7 +160,7 @@ ENUMS: "dict[str, list[str]]" = {
     "SkillKind": ["data", "fire_projectile", "dash", "weapon_swap"],
     # T130 词条系统（Affixes；T196 起 AffixLinks 已删除）
     "AffixTrigger": ["OnHit", "OnExpire", "Passive"],
-    "AffixAction": ["SpawnActor", "SpawnProjectile", "Heal", "Knockback", "ModifyStat"],
+    "AffixAction": ["SpawnProjectile", "Heal", "Knockback", "ModifyStat"],
 }
 
 
@@ -3042,9 +3042,9 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
     统一词条按 ActionKind 分两类，同一行只能属于一类：
       · ModifyStat + Trigger=Passive：被动属性增量。StatId 必填、Value 必须是字面量数值、
         Target/ConditionTags 必须为空、CooldownSeconds=0、MaxTriggers=-1。
-      · SpawnActor/SpawnProjectile/Heal/Knockback + Trigger=OnHit/OnExpire：行为词条。
-        StatId 必须为空；Spawn* 的 Target 必须闭合到 Projectiles.Id（T197）；Value 用规则值；
-        CooldownSeconds>=0、MaxTriggers>=-1。
+      · SpawnProjectile/Heal/Knockback + Trigger=OnHit/OnExpire：行为词条。
+        StatId 必须为空；SpawnProjectile 的 Target 必须闭合到 Projectiles.Id（T197）；Value 用规则值；
+        CooldownSeconds>=0、MaxTriggers>=-1。（SpawnActor 已在 T205 删除。）
     Options 只能引用 ModifyStat 词条。
 
     ★ T204：Relics / LevelUps / Equipments 合并为 `Options`，用 `Type` 枚举列
@@ -3112,7 +3112,7 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
             as_int(report, affix_t, row, "Priority", key,
                    affix_t.cell(cells, "Priority"), required=True)
 
-        elif action in ("SpawnActor", "SpawnProjectile", "Heal", "Knockback"):
+        elif action in ("SpawnProjectile", "Heal", "Knockback"):
             affix_kind[key] = "Behavior"
             if trigger not in ("OnHit", "OnExpire"):
                 report.cell(affix_t.file, affix_t.name, row, affix_t.col("Trigger"), key,
@@ -3121,7 +3121,7 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
                 report.cell(affix_t.file, affix_t.name, row, affix_t.col("StatId"), key,
                             "StatId", "只有 ActionKind=ModifyStat 能填 StatId")
             value = affix_t.cell(cells, "Value")
-            if action in ("SpawnActor", "SpawnProjectile"):
+            if action == "SpawnProjectile":
                 if not target:
                     report.cell(affix_t.file, affix_t.name, row, affix_t.col("Target"), key,
                                 "Target", f"ActionKind={action} 时 Target 必填，必须指向 Projectiles.Id")

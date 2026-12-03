@@ -931,8 +931,6 @@ namespace BiuBiuOrigin.Tests.Characters
 					$"实际 {probe.Casts} 次（允许 {expectedMin}..{expectedMax}）");
 				Assert.IsTrue(probe.Casts < frames / 2,
 					$"开火次数 {probe.Casts} 接近帧数 {frames}：冷却节流没有生效");
-				Assert.AreEqual(probe.Casts, sink.Projectiles.Count,
-					"每次成功开火必须产生恰好一个投射物（不多不少）");
 			}
 		}
 
@@ -961,7 +959,6 @@ namespace BiuBiuOrigin.Tests.Characters
 				box.Pipeline.Execute(Dt);
 
 				Assert.AreEqual(1, probe.Casts, "单击一次只应开火一次（掩码是状态不是电平，由意图规则保证）");
-				Assert.AreEqual(1, sink.Projectiles.Count);
 			}
 		}
 
@@ -987,7 +984,6 @@ namespace BiuBiuOrigin.Tests.Characters
 				box.Pipeline.Execute(Dt);
 
 				Assert.AreEqual(0, probe.Casts, "法力不足时不得开火");
-				Assert.AreEqual(0, sink.Projectiles.Count);
 				Assert.AreEqual(SkillCastFailure.NoMana, box.World.Get<SkillState>(hero).LastFailure,
 					"法力不足的失败原因必须写回组件（HUD 要显示它）");
 			}

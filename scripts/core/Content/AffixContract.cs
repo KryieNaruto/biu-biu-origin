@@ -16,20 +16,17 @@ public enum AffixTrigger : byte
 /// <summary>词条动作类型。每个成员都必须有执行分支。</summary>
 public enum AffixAction : byte
 {
-	/// <summary>在事件位置生成一个角色实体（Target = Objects.Id）。</summary>
-	SpawnActor = 0,
-
 	/// <summary>在事件位置生成一颗子弹（Target = Objects.Id，其物件必须挂子弹契约）。</summary>
-	SpawnProjectile = 1,
+	SpawnProjectile = 0,
 
 	/// <summary>给开火者回血（Value = 回血量）。</summary>
-	Heal = 2,
+	Heal = 1,
 
 	/// <summary>给命中目标加水平冲量（Value = 米/秒）。</summary>
-	Knockback = 3,
+	Knockback = 2,
 
 	/// <summary>被动属性增量（由 <c>AffixFold</c> 消费，不走动作执行器）。</summary>
-	ModifyStat = 4,
+	ModifyStat = 3,
 }
 
 /// <summary>词条挂在哪种宿主上。</summary>
