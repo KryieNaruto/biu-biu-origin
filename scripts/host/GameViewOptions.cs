@@ -353,6 +353,48 @@ public partial class GameViewOptions : Resource
 	[Export]
 	public Color DamageNumberCritIconColor { get; set; } = new Color("ffffff"); // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
+	// =========================================================================
+	// 屏幕震动（归一化规则的真源在 Game.Core.Feedback；这里只给表现参数）
+	// =========================================================================
+
+	/// <summary>
+	/// 震屏的**基准伤害**：幅度 = sqrt(伤害 / 本值)，再夹到上下限。改它等于整体调大/调小震动的敏感度。
+	/// </summary>
+	[ExportGroup("屏幕震动")]
+	[Export(PropertyHint.Range, "0.1,1000,0.1")]
+	public float ScreenShakeReferenceDamage { get; set; } = ScreenShakeReferenceDamageDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>幅度档位下限（低伤害也保留这点感知）。</summary>
+	[Export(PropertyHint.Range, "0,10,0.01")]
+	public float ScreenShakeMinScale { get; set; } = ScreenShakeMinScaleDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>幅度档位上限（高伤害都按这个倍率震）。</summary>
+	[Export(PropertyHint.Range, "0.1,50,0.1")]
+	public float ScreenShakeMaxScale { get; set; } = ScreenShakeMaxScaleDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>暴击在档位基础上的叠乘系数（刻意不再参与上下限夹取，最终仍受绝对上限约束）。</summary>
+	[Export(PropertyHint.Range, "1,5,0.05")]
+	public float ScreenShakeCritScale { get; set; } = ScreenShakeCritScaleDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>档位 1.0 对应的震动幅度（米）。</summary>
+	[Export(PropertyHint.Range, "0,2,0.005")]
+	public float ScreenShakeAmplitudeMeters { get; set; } = ScreenShakeAmplitudeMetersDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>
+	/// **绝对上限**（米）：无论伤害多大，相机偏移都不会超过这个值。
+	/// 它是「后期伤害上亿也不会把屏幕震飞」的唯一硬保证，与伤害数值彻底脱钩。
+	/// </summary>
+	[Export(PropertyHint.Range, "0,5,0.005")]
+	public float ScreenShakeMaxAmplitudeMeters { get; set; } = ScreenShakeMaxAmplitudeMetersDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>一次震屏的持续时间（秒）；期间再次触发会刷新时长并取较重的那一下。</summary>
+	[Export(PropertyHint.Range, "0.01,2,0.01")]
+	public float ScreenShakeDurationSeconds { get; set; } = ScreenShakeDurationSecondsDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>震动频率（Hz）：决定每秒抖动几个来回。</summary>
+	[Export(PropertyHint.Range, "1,60,0.5")]
+	public float ScreenShakeFrequencyHz { get; set; } = ScreenShakeFrequencyHzDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
 	/// <summary>
 	/// 「在走」判定的速度阈值（米/秒）：实体线速度超过它才算离开 <c>Idle</c>。
 	/// <para>
@@ -563,6 +605,20 @@ public partial class GameViewOptions : Resource
 			CameraLookAheadDeadZoneRatio,
 			CameraLookAheadMaxSpeed);
 	}
+
+	/// <summary>
+	/// 组装震屏的纯函数参数包（交给 <c>Game.Core.Feedback.ScreenShakeStyles.Resolve</c>）。
+	/// <para>本方法只做字段搬运，不做任何默认值兜底 —— 无效配置由纯函数统一退化，规则只有一份。</para>
+	/// </summary>
+	public Game.Core.Feedback.ScreenShakeTuning BuildScreenShakeTuning()
+		=> new Game.Core.Feedback.ScreenShakeTuning(
+			ScreenShakeReferenceDamage,
+			ScreenShakeMinScale,
+			ScreenShakeMaxScale,
+			ScreenShakeCritScale,
+			ScreenShakeAmplitudeMeters,
+			ScreenShakeMaxAmplitudeMeters,
+			ScreenShakeDurationSeconds);
 
 	/// <summary>
 	/// 按 <see cref="PaletteSlot"/> 取保底配色档位（0..5 循环；越界回落到档位 0）。
@@ -849,6 +905,30 @@ public partial class GameViewOptions : Resource
 
 	/// <summary>确定性扇形错位半径默认值。</summary>
 	public const float DamageNumberStaggerMetersDefault = 0.45f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>震屏基准伤害默认值（与伤害飘字同口径）。</summary>
+	public const float ScreenShakeReferenceDamageDefault = 20f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>震屏幅度档位下限默认值。</summary>
+	public const float ScreenShakeMinScaleDefault = 0.35f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>震屏幅度档位上限默认值。</summary>
+	public const float ScreenShakeMaxScaleDefault = 4f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>震屏暴击叠乘默认值。</summary>
+	public const float ScreenShakeCritScaleDefault = 1.5f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>震屏幅度单位默认值（米 / 档位 1.0）。</summary>
+	public const float ScreenShakeAmplitudeMetersDefault = 0.12f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>震屏绝对上限默认值（米）：伤害再高也不会超过它。</summary>
+	public const float ScreenShakeMaxAmplitudeMetersDefault = 0.45f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>震屏持续时长默认值（秒）。</summary>
+	public const float ScreenShakeDurationSecondsDefault = 0.18f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>震屏频率默认值（Hz）。</summary>
+	public const float ScreenShakeFrequencyHzDefault = 18f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 }
 
 /// <summary>
