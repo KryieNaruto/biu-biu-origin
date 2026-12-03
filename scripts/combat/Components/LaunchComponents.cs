@@ -96,8 +96,20 @@ public struct ProjectileMotion
 
 	/// <summary>
 	/// 本帧积分前的上一帧位置（世界坐标）。
-	/// <para>由 <c>ProjectileMotionSystem</c> 在推进前写入，命中判定用它做扫掠（CCD），
-	/// 防止高速子弹一帧跨过目标造成穿隧。唯一写入方：<c>ProjectileMotionSystem</c>。</para>
+	/// <para>
+	/// <b>写入方有两处</b>：
+	/// </para>
+	/// <list type="number">
+	/// <item><b>铸造方</b>（<c>FireProjectileSkill</c> / <c>ContentSpawner</c> / <c>SpawnDirectorSystem</c>）
+	///       在出生时写一次 = 出生点；</item>
+	/// <item><c>ProjectileMotionSystem</c> 在每步积分前写，供命中判定做扫掠（CCD），
+	///       防止高速子弹一帧跨过目标造成穿隧。</item>
+	/// </list>
+	/// <para>
+	/// <b>为什么默认值不能用</b>：<c>(0,0,0)</c> 是合法的世界坐标，与"未配置"无法区分。
+	/// 若铸造方不显式写出生点，命中检测在首帧（推进系统还没写过）会把默认原点当成起点，
+	/// 凭空扫掠出一条「世界原点 → 枪口」的幽灵线段，打中站在这条线上的目标。
+	/// </para>
 	/// </summary>
 	public NVector3 PreviousPosition;
 

@@ -108,6 +108,8 @@ public sealed class ContentSpawner
 			HomingTurnDegrees = contract.HomingTurn,
 			LaunchDirection = direction,
 			Age = 0f,
+			// 出生点即上一帧位置，避免首帧从世界原点拉出一条幽灵扫掠线段。
+			PreviousPosition = position,
 			PierceLeft = (int)contract.Pierce,
 			BounceLeft = (int)contract.Bounce,
 			ChainDepth = chainDepth,

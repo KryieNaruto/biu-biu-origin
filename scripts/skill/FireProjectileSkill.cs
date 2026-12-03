@@ -413,6 +413,9 @@ public sealed class FireProjectileSkill : ISkill
 			HomingTurnDegrees = 0f,
 			LaunchDirection = direction,
 			Age = 0f,
+			// ★ 出生点就是"上一帧位置"：推进系统要到下一步才写它；首帧扫掠必须从枪口出发，
+			//   不能用组件默认的 (0,0,0)（那是一条从世界原点射向枪口的幽灵线段）。
+			PreviousPosition = origin,
 			PierceLeft = pierceLeft,
 			BounceLeft = 0,
 			ChainDepth = 0,

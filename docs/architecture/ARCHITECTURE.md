@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v148  最后更新: 2026-12-03（**外观包合并为单张 combat.ArtPacks（T192）**：characters.xlsx 的 `VisualPacks` 与 combat.xlsx 的 `VisualPacks` 合并为单张 `combat.xlsx/ArtPacks`（5 行），characters 侧删除；运行期外观包唯一入口统一到 `CharacterContentSet.CombatVisualPacks`，诊断文案改指 ArtPacks；validator 新增 `VariantAssembly.VisualPack → ArtPacks.Id` 跨工作簿外键；validator/build/test/守卫全绿）
+> 状态: v149  最后更新: 2026-12-03（**子弹出生首帧幽灵扫掠修复（T199）**：用户报「站在假人同一水平线上朝反方向射击仍消费了击中，黄色小球在人物面前一闪」。根因：`HitDetectionSystem` 与 `ProjectileMotionSystem` 之间没有定序，命中检测按注册顺序先执行；子弹出生后第一步 `ProjectileMotion.PreviousPosition` 仍是默认 `(0,0,0)`，命中检测把「世界原点 → 枪口」当成本帧扫掠线段，打中站在这条连线上的目标（Pierce=0 时当场置死，表现为子弹在枪口消失）。修法：① 命中检测加 `[UpdateAfter(typeof(ProjectileMotionSystem))]`，恢复「先推进、再判定」；② 三个铸造点（`FireProjectileSkill` / `ContentSpawner` / `SpawnDirectorSystem`）出生时显式写 `PreviousPosition = 出生点`。回归用例 `SpawnFrame_SweepStartsAtSpawnPoint_NotWorldOrigin`（修复前 hits=1 / 修复后 0）。build 0/0、test **699/699**、守卫 errors=0）
+> 上一版: v148  最后更新: 2026-12-03（**外观包合并为单张 combat.ArtPacks（T192）**：characters.xlsx 的 `VisualPacks` 与 combat.xlsx 的 `VisualPacks` 合并为单张 `combat.xlsx/ArtPacks`（5 行），characters 侧删除；运行期外观包唯一入口统一到 `CharacterContentSet.CombatVisualPacks`，诊断文案改指 ArtPacks；validator 新增 `VariantAssembly.VisualPack → ArtPacks.Id` 跨工作簿外键；validator/build/test/守卫全绿）
 > 上一版: v147  最后更新: 2026-12-02（**删除 combat 侧死表/死列（T191）**：删除 `combat.xlsx/StatPacks` 表与 `Objects.StatPacks` / `Objects.RenderId` 两列；characters 侧数值包体系不变。同步生成器、校验器注释、数据管线 README、策划手册与 `PRESET_EDITOR.md`；validator/build/test/守卫全绿）
 > 上一版: v146  最后更新: 2026-12-02（**子弹穿透耗尽即销毁（T190）**：用户报「子弹只伤害第一个敌人，视觉上却穿过去」。两个独立根因：① 玩家开火只读 `Weapons.Pierce`（`rifle_202 = 0`），子弹行 `Projectiles.Pierce = 2` 在该路径不生效；② 配额耗尽后没有任何系统销毁子弹（`PierceSpent` 只有命中检测自己写/读），子弹继续飞到寿命/射程尽头。修法：`HitDetectionSystem` 在 `ConsumeHit` 之后若 `PierceSpent` 为真则 `DeathResolution.KillDeferred(..., DeathCause.Despawned, ...)`，由 `TransientReclaimSystem` 当帧回收并触发 §39.6 销毁特效；无限穿透（`PierceLeft == Infinite`）不受影响。口径按用户裁定：穿透以**武器行**为准。合并 T183 后复跑：build 0/0、test **699/699**、守卫 errors=0）
 > 上一版: v145  最后更新: 2026-12-02（**增伤放大改为标签驱动，删除 StatId 白名单（T183）**：`AffixEntry` 新增 `AmplifiesDamage`（来源 = `Affixes.Tags` 是否含 `tag.affix_damage`，由 `AffixContent.AmplifiesDamage` 计算），随词条一路传进 `AffixStatView`；`Get` 按条目拆分「未打标增量」与「打标增量」，只放大打标部分，放大器自己不放大自己。`StatIdExtensions.IsDamageBonusStat` 整个删除——属性不再决定是否被放大，未打标的 `DamageMul` 词条保持纯加法。例：打标 0.2 + 放大 0.3 → 1.26；未打标 0.2 → 1.2。新增两条折叠用例（未打标不放大 / 同属性打标与未打标共存）与数据断言；build 0/0、test **698/698**、守卫 errors=0）
@@ -2821,6 +2822,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-03 | v149 | **子弹出生首帧幽灵扫掠（T199）** | 用户报「站在假人同一水平线上朝反方向射击仍消费了击中，黄色小球在人物面前一闪」。根因：`HitDetectionSystem` 与 `ProjectileMotionSystem` 之间没有定序（注册顺序让命中检测先跑），子弹出生首帧 `PreviousPosition` 仍是默认 `(0,0,0)`，扫掠线段变成「世界原点 → 枪口」。修法：命中检测加 `[UpdateAfter(typeof(ProjectileMotionSystem))]` + 三个铸造点（`FireProjectileSkill` / `ContentSpawner` / `SpawnDirectorSystem`）出生时写 `PreviousPosition = 出生点`；回归用例 `SpawnFrame_SweepStartsAtSpawnPoint_NotWorldOrigin` 修复前 hits=1 / 修复后 0。build 0/0、test 699/699、守卫 errors=0 |
 | 2026-12-03 | v148 | **VisualPacks 合并为单张 combat.ArtPacks（5 行），characters 侧删除；两边读取入口统一；validator/build/test/守卫全绿（T192）** | 两处 `VisualPacks` 表合一：`characters.xlsx` 侧删除，唯一真源改为 `combat.xlsx/ArtPacks`（`vp_none` / `vp_weapon_rifle` / `vp_proj_bullet_small` / `lit_test_hero` / `vp_dummy`）。① 运行期诊断文案 `CharacterAssemblySpec` 的 `AddUnique(..., "VisualPacks")` 改为 `"ArtPacks"`，缺 Id 错误明确指向 `combat.xlsx/ArtPacks`；`CharacterContentSet` 类注释同步。② `validate_content_xlsx.py` 新增 `VariantAssembly.VisualPack → ArtPacks.Id` 跨工作簿外键（`check_variant_visuals`），删除 `check_object_visuals` 里的 `all_packs = art_packs` 冗余别名。③ `VisualPackModelWiringTests` 新增 `MigratedPacks_PinFieldValues`，用真表钉住 `lit_test_hero` / `vp_dummy` 的 `TintHex` / `AnimClips` / `Note`；`CharacterXlsxParityTests` 注释缩进修正。④ 文档同步：data_pipeline README（characters=7 / combat=4）、PRESET_EDITOR、CONTENT_LAYERS、策划/地编 README、character-hud-contract、本文 §17.10/§18.2。**未动**：`HitVisual`/`DeathVisual`（T198）、`Effects`/`ImpactEffect`、玩法数值、xlsx/`data/generated`、历史变更日志。 | `scripts/data/CharacterAssemblySpec.cs`、`scripts/data/CharacterContentSet.cs`、`tools/data_pipeline/validate_content_xlsx.py`、`tests/Content/Data/VisualPackModelWiringTests.cs`、`tests/Characters/CharacterXlsxParityTests.cs`、`tools/data_pipeline/README.md`、`docs/architecture/{ARCHITECTURE,PRESET_EDITOR,CONTENT_LAYERS}.md`、`docs/modules/{策划,地编}/README.md`、`docs/design/character-hud-contract.md` |
 | 2026-12-02 | v147 | **删除 combat 侧死表/死列（T191）** | 删除 `combat.xlsx/StatPacks` 表与 `Objects.StatPacks` / `Objects.RenderId` 两列；characters 侧数值包体系不变。同步生成器（`gen_combat_xlsx.py`）、校验器注释、数据管线 README、策划手册与 `PRESET_EDITOR.md`；§17.2 现状改为「已删除」。validator/build/test/守卫全绿。 | `data/excel/combat.xlsx`、`scripts/data/GeneratedContentSet.cs`、`scripts/data/Content/ContentBinder.cs`、`tools/data_pipeline/{gen_combat_xlsx,validate_content_xlsx}.py`、`tools/data_pipeline/README.md`、`docs/modules/策划/README.md`、`docs/architecture/{ARCHITECTURE,PRESET_EDITOR}.md`、`tests/Content/Data/{ContentBinderTests,GeneratedContentTests}.cs` |
 | 2026-12-02 | v146 | **子弹穿透耗尽即销毁（T190）** | 用户报「子弹只伤害第一个敌人，视觉上是一条路穿过去的」。两个独立根因：① **只伤第一个** = 玩家开火走 `FireProjectileSkill`，穿透只读 `Weapons.Pierce`（`rifle_202 = 0`，语义「命中即耗尽」）；子弹行 `proj_bullet_102` 的 `Pierce=2` 只服务 `ContentSpawner` 的分裂/词条弹，玩家这条路径不读它。② **视觉穿过去** = `PierceSpent` 只有 `HitDetectionSystem` 自己写/读，没有任何系统据此销毁子弹；子弹只在寿命/射程到期时才死，于是打完第一个后继续飞完整条弹道。修法（1 文件 7 行）：`ConsumeHit` 之后若 `PierceSpent` 则 `DeathResolution.KillDeferred(..., DeathCause.Despawned, ...)`，`TransientReclaimSystem` 对非 `Damaged` 死因当帧回收，§39.6 的销毁特效在命中点播放；无限穿透不会置 `PierceSpent`。口径由用户裁定：**穿透以武器行为准**，不合并子弹行。**验证**：新增 `PierceExhaustionTests.Pierce_ExhaustedProjectileIsDespawnedImmediately`（Pierce=0 命中 1 次即 `IsDead=true`/`Cause=Despawned`），无限穿透用例补 `IsDead=false` 断言；build 0/0、test **697/697**、守卫 errors=0（50 条既有 GS005 warning）。 | `scripts/combat/HitDetectionSystem.cs`、`tests/Combat/PierceExhaustionTests.cs`、`docs/architecture/ARCHITECTURE.md` |
@@ -7985,6 +7987,32 @@ TransientReclaimSystem（战斗层，只 Destroy 实体）
 
 **验证**：`PierceExhaustionTests.Pierce_ExhaustedProjectileIsDespawnedImmediately`（Pierce=0 命中 1 次即
 `IsDead=true` / `Cause=Despawned`）+ 无限穿透用例补 `IsDead=false` 断言；build 0/0、test **697/697**、守卫 errors=0。
+
+### 39.8 出生首帧幽灵扫掠：命中检测不再从世界原点起算（2026-12-03 落地，T199）
+
+**一句话**：命中检测必须排在弹道推进之后，且子弹出生时就要把 `PreviousPosition` 写成出生点；
+否则首帧会把组件默认的 `(0,0,0)` 当扫掠起点，凭空打中「世界原点 → 枪口」这条幽灵线段上的目标。
+
+**用户症状**：站在与 `test_dummy` 同一水平线上、朝假人反方向射击，仍然「消费了一次命中」——
+黄色小球（子弹本体）在人物面前一闪就消失。
+
+**根因（两个条件同时成立）**：
+① `CharacterSession` 按注册顺序装配 Fire 模块（`IncomingDamage → HitDetection → DamageResolution → ImpactEvent`，
+之后才 `AddModule(..., _projectileMotion)`），而 `HitDetectionSystem` 与 `ProjectileMotionSystem` 之间
+没有任何 `[UpdateAfter]`，拓扑排序按注册顺序回落 → **命中检测先跑**；
+② `ProjectileMotion.PreviousPosition` 的运行时写入方是推进系统，子弹出生那一步它还没写过；
+默认值 `(0,0,0)` 是**合法的世界坐标**（与「未配置」无法区分，红线 15 的同一形状）→
+扫掠线段变成「世界原点 → 枪口」。玩家站在假人身后、恰在这条连线上时，朝反方向开枪也会命中。
+
+**修法**：
+- `HitDetectionSystem` 增加 `[UpdateAfter(typeof(ProjectileMotionSystem))]`：先推进（写 `PreviousPosition`）、
+  再判定，扫掠线段恢复为本帧位移；未注册推进系统时该边自动跳过，不影响无战斗内容的变体；
+- 三个子弹铸造点（`FireProjectileSkill` / `ContentSpawner` / `SpawnDirectorSystem`）出生时显式写
+  `PreviousPosition = 出生点`——即使将来有系统在推进之后、判定之前造子弹，也不会再出现幽灵线段。
+
+**验证**：`PierceExhaustionTests.SpawnFrame_SweepStartsAtSpawnPoint_NotWorldOrigin` —— 照抄生产注册顺序
+（命中检测先注册），靶子放在原点到出生点的连线上，子弹朝反方向飞；修复前 `hits=1`，修复后 `hits=0` 且子弹存活。
+build 0/0、test **699/699**、守卫 errors=0。
 
 ## 40. 预设行：一行数据 = 人物 + 武器 + 子弹（2026-11-30 落地，T27）
 

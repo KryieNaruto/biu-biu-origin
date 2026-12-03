@@ -41,9 +41,15 @@ namespace Game.Combat;
 /// 判定用的是<b>本帧位移线段</b>（<c>PreviousPosition → Position</c>）与胶囊轴的最近距离，
 /// 因此高速子弹一帧跨过目标也不会穿隧漏判；命中记录的 <c>Position</c> 写接触点而非帧末位置。
 /// </para>
+/// <para>
+/// <b>排序要求</b>：命中检测必须排在弹道推进之后 —— 它读的 <c>PreviousPosition → Position</c>
+/// 是本帧扫掠线段，而推进系统在积分前才写 <c>PreviousPosition</c>。顺序反了首帧会拿组件默认的
+/// <c>(0,0,0)</c> 当起点，凭空造出一条「世界原点 → 枪口」的幽灵线段。
+/// </para>
 /// </summary>
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
 [UpdateAfter(typeof(IncomingDamageSystem))]
+[UpdateAfter(typeof(ProjectileMotionSystem))]
 [Module("fire_primary")]
 public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, Hurtbox, ProjectileMotion, Transform3>, ISpanAction<IncomingDamage, Hurtbox, Team, Transform3>
 {
