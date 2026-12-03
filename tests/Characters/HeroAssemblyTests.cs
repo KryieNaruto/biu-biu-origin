@@ -463,10 +463,14 @@ namespace BiuBiuOrigin.Tests.Characters
 
 			IReadOnlyStatView view = content.StatPacks.Compose(new StatPackageIds(row.BasePackageId, growth: row.GrowthPackageId));
 
+			// T210 契约：数值包只剩 15 项，逐项都要能折叠出值。
 			StatId[] folded =
 			{
-				StatId.Hp, StatId.HpMax, StatId.ManaMax, StatId.Armor, StatId.MoveSpeed,
-				StatId.CritChance, StatId.CritMultiplier, StatId.Strength, StatId.Dexterity, StatId.Luck,
+				StatId.HpMax, StatId.HurtInvulnTime,
+				StatId.MoveSpeed, StatId.MoveSpeedMul,
+				StatId.Damage, StatId.DamageMul, StatId.CritChance, StatId.CritMultiplier,
+				StatId.Armor, StatId.ArmorK, StatId.Luck, StatId.LuckMul,
+				StatId.KnockbackResist, StatId.DamageBonusMul, StatId.KnockbackPower,
 			};
 
 			for (int i = 0; i < folded.Length; i++)
@@ -479,10 +483,8 @@ namespace BiuBiuOrigin.Tests.Characters
 			}
 
 			// ── 数值本身的定性约束（与 §7 设计表一致，但不写死具体值） ──
+			// T210：Hp（当前血量）不再是可调属性，数值层只有上限 HpMax。
 			Assert.IsTrue(view.Get(StatId.HpMax) > 0f, "血量上限必须为正");
-			Assert.AreEqual(view.Get(StatId.Hp), view.Get(StatId.Hp) > 0f ? view.Get(StatId.Hp) : baseLayer.Get(StatId.Hp),
-				"当前血量与上限都必须来自数值包（同源）",
-				"当前血量必须来自数值包");
 			Assert.IsTrue(view.Get(StatId.MoveSpeed) > 0f, "移速必须为正（否则玩家一动不动）");
 			Assert.IsTrue(view.Get(StatId.Armor) >= 0f, "护甲不能为负");
 			Assert.IsTrue(view.Get(StatId.ArmorK) > 0f,

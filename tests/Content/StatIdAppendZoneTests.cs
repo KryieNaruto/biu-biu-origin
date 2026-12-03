@@ -6,115 +6,126 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace BiuBiuOrigin.Tests.Content
 {
 	/// <summary>
-	/// <see cref="StatId"/> 号段纪律的回归用例组（docs/rules/05 §5.2「只加不改」）。
+	/// <see cref="StatId"/> 的 T210 契约回归组：枚举只剩 <see cref="StatId.None"/> + 用户清单里的 15 个属性。
 	/// <para>
-	/// 为什么要有这条守卫：本任务往 <see cref="StatId"/> 追加了「武器身上的数值」与「投射物身上的数值」两组成员。
-	/// 一旦有人为了"好看"把它们挪回 200~399 的原生号段，就会改变已发布枚举的数值含义 ——
-	/// <c>WeaponDamage</c> 会和某个旧的攻击属性撞号，存盘与 Excel 生成物一起错位，
-	/// 而那类错误只会在很远的运行期以"伤害莫名其妙"的形式暴露。
+	/// <b>为什么改成「精确清单」而不是继续维护号段</b>：T210 起用户裁定「清单外直接删功能」，
+	/// 号段纪律只在<u>新增</u>时仍适用（新成员从 <see cref="StatIdRanges.AppendStart"/> 之上加），
+	/// 但既有成员的集合本身已成为必须逐项钉住的契约。少一个成员，运行期会静默读成 0；
+	/// 多一个成员，就说明有人又把清单外的东西加了回来。
+	/// </para>
+	/// <para>
+	/// 本组只做「枚举形状」的断言；「每个数值包恰好 15 行」与「法力系统已删」在
+	/// <see cref="StatPackContractTests"/> 里用数据/反射钉住。
 	/// </para>
 	/// </summary>
 	[TestClass]
 	public sealed class StatIdAppendZoneTests
 	{
-		/// <summary>本任务新增的武器数值（号段 1030..）。</summary>
-		private static readonly StatId[] WeaponStats =
+		/// <summary>用户清单：15 个可调属性。顺序按号段升序，便于人眼核对。</summary>
+		private static readonly StatId[] Contract =
 		{
-			StatId.WeaponFireRate, StatId.WeaponDamage, StatId.WeaponProjectileSpeed, StatId.WeaponProjectileCount,
-			StatId.WeaponSpread, StatId.WeaponRange, StatId.WeaponPierce, StatId.WeaponKnockback,
-			StatId.WeaponRecoil, StatId.WeaponChargeTime, StatId.WeaponCritChance, StatId.WeaponCritMultiplier,
+			StatId.HpMax, StatId.HurtInvulnTime,
+			StatId.MoveSpeed, StatId.MoveSpeedMul,
+			StatId.Damage, StatId.DamageMul, StatId.CritChance, StatId.CritMultiplier,
+			StatId.Armor, StatId.ArmorK, StatId.Luck, StatId.LuckMul,
+			StatId.KnockbackResist, StatId.DamageBonusMul, StatId.KnockbackPower,
 		};
 
-		/// <summary>本任务新增的投射物数值（号段 1050..）。</summary>
-		private static readonly StatId[] ProjectileStats =
+		/// <summary>清单外已经删除的成员名（含大小写敏感的原成员名）。</summary>
+		private static readonly string[] DeletedNames =
 		{
-			StatId.ProjectileLifeTime, StatId.ProjectileRadius, StatId.ProjectileBounce,
-			StatId.ProjectileHomingSpeed, StatId.ProjectileGravity,
+			"Hp", "ArmorFlat", "Mana", "ManaMax", "ManaRegenPerSec",
+			"Stamina", "StaminaMax", "StaminaRegenPerSec",
+			"Strength", "StrengthMul", "Dexterity", "DexterityMul",
+			"WeaponFireRate", "WeaponDamage", "WeaponProjectileSpeed", "WeaponProjectileCount",
+			"WeaponSpread", "WeaponRange", "WeaponPierce", "WeaponKnockback", "WeaponRecoil",
+			"WeaponChargeTime", "WeaponCritChance", "WeaponCritMultiplier",
+			"ProjectileLifeTime", "ProjectileRadius", "ProjectileBounce",
+			"ProjectileHomingSpeed", "ProjectileGravity",
+			"AiAimHeight", "AiReactionTime", "AiTargetMemory", "AimRange",
+			"PreferredRange", "SeparationRadius", "MoveAccelTime", "TurnResponseTime",
+			"DashDuration", "DashSpeedMul", "CorpseDelay", "HitFlashDuration",
+			"ResistKinetic", "ResistEnergy", "ResistFire", "Reserved900",
 		};
 
 		[TestMethod]
-		public void NewStats_AllLiveInTheAppendZone()
+		public void Contract_HasExactlyFifteenStats_PlusNone()
 		{
-			// 「300~399 是投射物号段」不等于可以往里插：已发布的枚举只允许在追加区末尾增加。
-			foreach (StatId id in AllNewStats())
+			Assert.AreEqual(15, Contract.Length, "用户清单必须恰好 15 个属性");
+
+			StatId[] all = Enum.GetValues<StatId>();
+			Assert.AreEqual(16, all.Length,
+				"StatId 应只剩 None + 15 个契约属性；多出来的成员说明清单外功能被加了回来");
+
+			var expected = new HashSet<StatId>(Contract);
+			foreach (StatId id in all)
 			{
-				Assert.IsTrue(id.IsAppendZone(),
-					$"{id} 必须落在追加区（≥ {StatIdRanges.AppendStart}），发布后的新成员不得插入中间号段");
-				Assert.AreEqual(StatIdRanges.AppendStart, id.RangeOf(), $"{id} 的号段必须判定为追加区");
-				Assert.IsTrue((int)id >= StatIdRanges.AppendStart, $"{id} 的数值太小");
+				if (id == StatId.None)
+				{
+					continue;
+				}
+
+				Assert.IsTrue(expected.Contains(id),
+					$"StatId 含清单外成员 {id}：T210 起清单外属性一律删除，不得留在枚举里");
 			}
 		}
 
 		[TestMethod]
-		public void NewStats_KeepAscendingOrderAndDoNotCollide()
+		public void Contract_ValuesAreStableAndAscending()
 		{
-			// 递增 + 不重复：数值重复意味着两个成员含义重叠（Excel 生成物按数值映射时会静默合并）。
-			int previous = (int)StatId.StaminaRegenPerSec;
-			foreach (StatId id in WeaponStats)
-			{
-				Assert.IsTrue((int)id > previous, $"{id} 必须接在 {StatId.StaminaRegenPerSec} 之后并保持递增");
-				previous = (int)id;
-			}
-			foreach (StatId id in ProjectileStats)
-			{
-				Assert.IsTrue((int)id > previous, $"{id} 必须保持递增");
-				previous = (int)id;
-			}
-
-			// 与全部已有成员（含历史成员）无重复：用整张枚举的数值集合做交叉检查。
-			var seen = new Dictionary<int, StatId>();
-			foreach (StatId id in Enum.GetValues<StatId>())
-			{
-				Assert.IsFalse(seen.ContainsKey((int)id),
-					$"StatId 数值重复：{id} 与 {seen.GetValueOrDefault((int)id)} 同为 {(int)id}");
-				seen.Add((int)id, id);
-			}
-		}
-
-		[TestMethod]
-		public void NewStats_DoNotChangeExistingMembers()
-		{
-			// 只加不改：已有成员的数值就是它们的身份，一个都不能动（用 int 比较避开枚举类型的重载陷阱）。
+			// 已发布成员的数值就是它们的身份（存盘 / Excel 生成物按数值映射），List 里的值一个都不能动。
 			var expected = new (StatId Id, int Value)[]
 			{
-				(StatId.None, 0), (StatId.Hp, 1), (StatId.HpMax, 2), (StatId.ArmorFlat, 4),
-				(StatId.MoveSpeed, 100), (StatId.Damage, 200), (StatId.Reserved900, 900),
-				(StatId.Mana, 1000), (StatId.StaminaRegenPerSec, 1022),
+				(StatId.None, 0),
+				(StatId.HpMax, 2),
+				(StatId.HurtInvulnTime, 8),
+				(StatId.MoveSpeed, 100),
+				(StatId.MoveSpeedMul, 101),
+				(StatId.Damage, 200),
+				(StatId.DamageMul, 201),
+				(StatId.CritChance, 202),
+				(StatId.CritMultiplier, 203),
+				(StatId.Armor, 1003),
+				(StatId.ArmorK, 1004),
+				(StatId.Luck, 1012),
+				(StatId.LuckMul, 1015),
+				(StatId.KnockbackResist, 1061),
+				(StatId.DamageBonusMul, 1068),
+				(StatId.KnockbackPower, 1069),
 			};
+
+			int previous = -1;
 			foreach ((StatId id, int value) in expected)
 			{
 				Assert.AreEqual(value, (int)id, $"{id} 的数值是已发布契约，不得改动");
+				Assert.IsTrue(value > previous, $"{id} 的数值必须严格递增（重复数值会让两个含义重叠）");
+				previous = value;
 			}
-
-			// 号段常量本身也是契约，不得为了"顺手"改掉（用变量绕开常量折叠，保证这是真的运行时检查）。
-			int appendStart = StatIdRanges.AppendStart;
-			int projectileStart = StatIdRanges.ProjectileStart;
-			int projectileEnd = StatIdRanges.ProjectileEnd;
-			Assert.AreEqual(1000, appendStart);
-			Assert.AreEqual(300, projectileStart);
-			Assert.AreEqual(399, projectileEnd);
 		}
 
 		[TestMethod]
-		public void WeaponStats_UseDedicatedMembersNotBaseDamage()
+		public void DeletedMembers_AreNotResurrected()
 		{
-			// 规则值层已在 T162 删除；仍要钉住的是「武器数值有独立成员」——
-			// 若复用 StatId.Damage，存盘与 Excel 映射会把"角色伤害"和"武器伤害"静默合并成同一个号。
-			Assert.AreNotEqual((int)StatId.Damage, (int)StatId.WeaponDamage);
-			Assert.IsTrue(StatId.WeaponDamage.IsAppendZone());
-			Assert.IsTrue(StatId.WeaponFireRate.IsAppendZone());
+			// 用字符串查而不是直接引用成员：这些名字必须**不存在**，直接引用会编译失败，
+			// 而字符串查能让「有人加回来」这件事以一条可读的断言失败呈现。
+			foreach (string name in DeletedNames)
+			{
+				Assert.IsFalse(Enum.TryParse(name, ignoreCase: false, out StatId _),
+					$"StatId 仍含已删成员 {name}：T210 起清单外属性必须从枚举清零");
+			}
 		}
 
-		private static IEnumerable<StatId> AllNewStats()
+		[TestMethod]
+		public void AppendZone_IsStillTheOnlyPlaceForNewStats()
 		{
-			foreach (StatId id in WeaponStats)
-			{
-				yield return id;
-			}
-			foreach (StatId id in ProjectileStats)
-			{
-				yield return id;
-			}
+			// 「只加不改」的「加」部分仍然有效：新属性只能从 1000 起，已删号段永久不复用。
+			int appendStart = StatIdRanges.AppendStart;
+			Assert.AreEqual(1000, appendStart, "追加区起点是已发布契约，不得改动");
+			Assert.AreEqual(300, StatIdRanges.ProjectileStart, "投射物号段边界是已发布契约");
+			Assert.AreEqual(399, StatIdRanges.ProjectileEnd, "投射物号段边界是已发布契约");
+
+			Assert.IsTrue(StatId.KnockbackPower.IsAppendZone(), "T210 新增的 KnockbackPower 必须落在追加区");
+			Assert.AreEqual(appendStart, StatId.KnockbackPower.RangeOf(), "KnockbackPower 的号段必须判定为追加区");
 		}
 	}
 }

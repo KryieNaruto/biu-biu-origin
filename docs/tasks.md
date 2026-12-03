@@ -112,10 +112,11 @@
 | T204 | 成长域收口：删 Tags、Options 改枚举、词条增伤显式化 | done | — | field-growth-t204 | 37f5ccf |
 | T205 | 已删概念死代码清除 | done | — | field-deadcode-t205 | fee8ea5 |
 | T206 | 伤害结算正确性：按步游标 + 派生子弹统一入口 | done | — | field-damage-t206 | b66cef1 |
-| T207 | 美术接入闭环：怪物/特效样式、染色、命中特效单源 | done | — | field-art-t207 | — |
+| T207 | 美术接入闭环：怪物/特效样式、染色、命中特效单源 | done | — | field-art-t207 | 04db290 |
 | T208 | 技能 = 词条 + 视觉；人物/武器可挂载 | todo | — |  | — |
 | T209 | 角色域收口：删 InputPacks 与 Actors 死列 | done | — | field-character-t209 | 8a79447 |
 | T21 | 操作接入 ECS + 三处方向缺陷（W/S 反、屏幕上方取错轴、朝向偏 90°） | done | — | input-debug | 1b8ceb1 |
+| T210 | 人物数值面按原始清单收口：StatPacks 58 → 15 | done | — | field-stats-t210 | fa3c54b |
 | T22 | 预设组合测试组：共享整链测试台 + 全角色矩阵 | done | — | combat-chain-fixture | a9be09b |
 | T23 | 数据陈旧导致整族系统不注册时启动即失败 | done | — | stale-content-guard | 1b8ceb1 |
 | T24 | 准星旁的朝向箭头方向错误 | done | — | t24-crosshair-aim | 1b8ceb1 |
@@ -199,5 +200,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 15 / doing 0 / review 14 / done 162
+统计：todo 15 / doing 0 / review 14 / done 163
 分类：T todo 15

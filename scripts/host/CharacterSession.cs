@@ -143,8 +143,6 @@ public sealed class CharacterSession : IDisposable
 
 	private DashSystem? _dashSystem;
 
-	/// <summary>法力回复（读数值包 ManaRegenPerSec 的唯一系统；无条件注册）。</summary>
-	private ManaRegenSystem? _manaRegen;
 	private MoveAimSystem? _moveAim;
 	private ScreenMoveIntentSystem? _screenMove;
 	/// <summary>AI 移动：读 <c>AiTarget</c> 写 <c>MoveIntent</c>（与玩家共用 MoveAim/Movement 这条链）。</summary>
@@ -861,11 +859,6 @@ public sealed class CharacterSession : IDisposable
 		//    DashState，系统空转，行为与今天完全一致 —— 这就是规则7 的「新增一种能力不惊动其他变体」。
 		_dashSystem = new DashSystem();
 		pipeline.AddModule(CharacterModules.Dash, _dashSystem);
-
-		// ⑤e 法力回复：ManaRegenPerSec 的唯一读取方。资源回复是「所有角色」的事，
-		//     不挂 CharacterModules（数据里 regen=0 的角色本系统就是纯空转）。
-		_manaRegen = new ManaRegenSystem(_statReader);
-		pipeline.Add(_manaRegen, CharacterSessionRail.Fixed);
 
 		// 表现层模块：宿主层按帧驱动，不在 ECS 管线里；按管线约定以「空模块」登记，
 		// 这样下面的一致性检查就不需要维护一张「哪些模块允许没有系统」的白名单。
@@ -1955,11 +1948,8 @@ private void OnProjectileDespawn(
 		}
 
 		_world.TryGet(_player, out Health health);
-		_world.TryGet(_player, out Mana mana);
 
 		_hud.Health = new HudBar(health.Current, health.Max);
-		_hud.Mana = new HudBar(mana.Current, mana.Max);
-		_hud.Stamina = new HudBar(view.Get(StatId.Stamina), view.Get(StatId.StaminaMax));
 
 		float armor = view.Get(StatId.Armor);
 		float armorK = view.Get(StatId.ArmorK);
@@ -2478,7 +2468,7 @@ internal sealed class StatSnapshotTable
 	/// <para>
 	/// <b>为什么需要它</b>：<c>SkillContext.CasterActorId</c> 只有实体号、没有 generation，
 	/// 而 <see cref="_views"/> 以完整句柄为键。用 <c>new Entity(id, 0)</c> 去查永远查不到 →
-	/// <c>StatsOf</c> 返回 null → 冲刺读到 DashDuration=0、CanCast 恒假（按 Shift 永远不冲）。
+	/// <c>StatsOf</c> 返回 null → 冲刺读不到移速（T210 起时长/倍率已冻结为常量，不再依赖数值包）。
 	/// 技能侧的正确口径就是「按实体号取当前那条属性表」。
 	/// </para>
 	/// </summary>

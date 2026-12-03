@@ -316,8 +316,6 @@ public partial class TrainingRoomScene : Node3D
 	private float _skillProbeDashMoved2;
 	private float _skillProbeSlot4Remain2;
 	private bool _skillProbeRSignatureRejected;
-	private float _skillProbeManaAfterDash;
-	private float _skillProbeManaBeforeSecondDash;
 	private float _skillProbeSlot5Remain;
 	private string _skillProbeWeaponBefore = "-";
 	private string _skillProbeWeaponAfter = "-";
@@ -2558,18 +2556,6 @@ public partial class TrainingRoomScene : Node3D
 			_skillProbeSlot4Remain2 = HudRemaining(3);
 		}
 
-		// 法力基线取在两次 R 都结束、且没有新技能消耗之后：f==20 的 R 会扣 25 点，
-		// 若在 f==12 取基线，差值里会混进 R 的消耗（实测 -20.60）。
-		if (f == 60)
-		{
-			_skillProbeManaAfterDash = character.Hud.Mana.Value;
-		}
-
-		if (f == 78)
-		{
-			_skillProbeManaBeforeSecondDash = character.Hud.Mana.Value;
-		}
-
 		if (f == 80)
 		{
 			_skillProbeStartPos2 = character.PlayerPosition();
@@ -2630,7 +2616,6 @@ public partial class TrainingRoomScene : Node3D
 		{
 			bool slot1Has = HudHas(0);
 			bool slot4Has = HudHas(3);
-			float manaRegen = _skillProbeManaBeforeSecondDash - _skillProbeManaAfterDash;
 			// 阈值 0.3 / 0.1 为探针判据（位移下限 / 冷却计时器必须缩短的下限），非玩法数值。
 			bool ok = _skillProbeDashMoved > 0.3f // arch-ok: 探针判定阈值
 				&& _skillProbeDashSeen
@@ -2641,7 +2626,6 @@ public partial class TrainingRoomScene : Node3D
 				&& _skillProbeSlot4Remain2 < _skillProbeSlot4Remain - 0.1f // arch-ok: 探针判定阈值
 				&& _skillProbeSlot3Remain > 0f
 				&& _skillProbeSlot5Remain > 0f
-				&& manaRegen > 0f
 				&& !string.Equals(_skillProbeWeaponBefore, _skillProbeWeaponAfter, StringComparison.Ordinal);
 
 			GD.Print("[SkillProbe] dashMoved=", _skillProbeDashMoved.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
@@ -2654,7 +2638,6 @@ public partial class TrainingRoomScene : Node3D
 				" rRejected=", _skillProbeRSignatureRejected,
 				" rRemain1=", _skillProbeSlot4Remain.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
 				" rRemain2=", _skillProbeSlot4Remain2.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
-				" manaRegen=", manaRegen.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
 				" weaponBefore=", _skillProbeWeaponBefore,
 				" weaponAfter=", _skillProbeWeaponAfter,
 				" frames=", _skillProbeFrames,
@@ -3529,7 +3512,7 @@ public partial class TrainingRoomScene : Node3D
 			+ " playerIdx=" + player.Index
 			+ " pipeline=[" + _character.PipelineDiagnostics + "]"
 			+ " moveSpeed=" + _character.PlayerStat(StatId.MoveSpeed).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
-			+ " accelTime=" + _character.PlayerStat(StatId.MoveAccelTime).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+			+ " accelTime=" + 0.12f.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) // arch-ok: T210 冻结自 first_hero_base
 			+ " skippedKeys=" + (_drive?.SkippedCount ?? 0);
 		GD.Print("[训练房 走查] " + verdict + " " + text);
 		GD.Print("[Feedback] ", _character?.Feedback?.Summary ?? "none");

@@ -15,7 +15,7 @@ namespace Game.Combat;
 /// <para>
 /// <b>为什么只查 <c>DeathState + Lifespan</c></b>：两个组件同时存在 = 有回收倒计时的临时物件（子弹、特效、尸体）。
 /// 角色通常**没有** <see cref="Lifespan"/>；一旦被伤害致死，由 <see cref="DamageResolutionSystem"/>
-/// 按目标数值包的 <see cref="StatId.CorpseDelay"/> 写一个 <see cref="Lifespan"/>（复用 T35 唯一回收链），
+/// 按冻结常量 <c>FrozenCorpseDelay</c>（T210）写一个 <see cref="Lifespan"/>（复用 T35 唯一回收链），
 /// 本系统在延迟走完后统一销毁。没有配 <c>CorpseDelay</c> 的尸体不写 <see cref="Lifespan"/>，留在场上。
 /// </para>
 /// <para>

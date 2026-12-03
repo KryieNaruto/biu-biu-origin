@@ -123,7 +123,7 @@ public sealed class ArtPackFxTests
 		var skill = new FireProjectileSkill(1, 0f, content: source, weaponDefId: "weapon_artpack_priority");
 		var ctx = new SkillContext(
 			caster.Index, caster, TeamId.Player, ActorKind.Player, SkillSlot.PrimaryAttack,
-			Vector3.UnitZ, Vector3.UnitZ, Vector3.Zero, 0f, 1000f,
+			Vector3.UnitZ, Vector3.UnitZ, Vector3.Zero, 0f,
 			new TestSkillContext(world, sink));
 
 		SkillCastResult result = skill.Cast(in ctx);

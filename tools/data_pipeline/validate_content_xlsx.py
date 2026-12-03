@@ -59,7 +59,7 @@ SHEETS_OF_FILE = {
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
     "combat.xlsx": 9,
-    "characters.xlsx": 10,
+    "characters.xlsx": 11,
     "progression.xlsx": 4,
 }
 
@@ -102,7 +102,6 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("Slot", "enum:SkillSlot", "槽位", "Dash/PrimaryAttack/WeaponSwap/Signature/Interact"),
         ("SkillId", "int", "技能id", "0 = 留空"),
         ("CooldownSeconds", "float", "冷却", "秒"),
-        ("ManaCost", "float", "法力消耗", "本行覆盖技能默认消耗"),
         ("Kind", "enum:SkillKind", "实现种类", "fire_projectile / data"),
         ("WeaponId", "string", "武器行id", "哪把枪；非射击技能留空"),
         ("Note", "string", "备注", "说明"),
@@ -141,7 +140,7 @@ ENUMS: "dict[str, list[str]]" = {
     "StatLayer": ["Base", "Growth"],
     # ★ StatId：成员全集**不手抄**，由下面（STAT_IDS 定义之后）回填成
     #   `scripts/core/StatId.cs` 解析出的真清单。
-    #   为什么不在这里写死：手抄清单已经漂移过两次（HitFlashDuration 1057 / KnockbackResist 1061，
+    #   为什么不在这里写死：手抄清单已经漂移过两次（两个追加区成员各自漏登记，
     #   见 `_load_stat_id_values` 的注释）—— 两份手写清单永远会漂移。
     #   为什么仍然要**登记这个名字**：`StatPacks.StatId` 列的类型行写着 `enum:StatId`，
     #   而 `read_sheet` 的结构④要求「enum: 后面的名字必须在 ENUMS 里」，否则整张表读不进来。
@@ -220,9 +219,9 @@ TABLE_GENERATORS: "dict[str, Path]" = {
 
 # ── StatId 全名集 + 数值：**从 StatId.cs 解析，不再手抄** ──────────────────
 # 历史教训（t5）：这张表原是手抄的副本，StatId.cs 每加一个成员就得记得在这里补一行。
-# 事实上漏过两次 —— HitFlashDuration(1057) 先加进 StatId.cs 却没登记，于是它成了
-# 「表里写不了、代码却在读」的死列（红线 13），直到真往表里填才暴露；KnockbackResist(1061)
-# 则是加进代码的同一刻又漏了一次。**两份手写清单永远会漂移**，所以改成从 C# 真源解析。
+# 事实上漏过两次 —— 有成员先加进 StatId.cs 却没登记，于是它成了
+# 「表里写不了、代码却在读」的死列（红线 13），直到真往表里填才暴露；
+# 另一成员则是加进代码的同一刻又漏了一次。**两份手写清单永远会漂移**，所以改成从 C# 真源解析。
 #
 # 为什么解析 C# 而不是让 C# 生成一份 json：校验器的唯一职责是「拒绝不合规的数据」，
 # 它必须能独立运行、不依赖先跑构建；一旦依赖生成物，忘了重新生成就会拿旧清单校验新表，
@@ -1162,49 +1161,31 @@ def validate_statpacks(report: Report, t: Table, packs: "dict[str, dict[str, set
             packs.setdefault(pid, {}).setdefault(layer, set()).add(stat)
 
 
-# ★ T195：数值包固定面由「全集」改为「按域必填集」。
-#
-# 为什么不再要求每个包写满 58 个 StatId：合并出 Actors 后，一个角色行就能说明
-# 「它是什么 Kind、用什么层」，于是可以按用途分域——玩家不需要 Ai* 五项，
-# 怪物的 Base 也不需要冲刺两项。固定面的原意是「没配」与「配成 0」不能同义
-# （红线 15），按域必填同样满足，而且不会逼着策划给用不到的属性填无意义的 0。
-#
-# 域划分是**本文件唯一声明点**：complete_statpacks.py 仍按全集补，它填出来的值
-# 一定满足这里任何域的子集，故无需同步；若将来要按域精简，改这里即可。
+# ★ T210：数值包固定面从 58 个 StatId 收缩到 15 个（玩家/怪物同一套）。
+#   固定面的原意是「没配」与「配成 0」不能同义（红线 15）。域划分仍是本文件唯一
+#   声明点；Base / Growth / 预留的 Equipment 层都要求同一套 15 项，
+#   故用 `"*"` 覆盖所有 Kind，避免新增 Kind 静默落到「全集」回退口径。
+#   15 项 = HpMax / Armor / ArmorK / Damage / DamageMul / DamageBonusMul /
+#          MoveSpeed / MoveSpeedMul / Luck / LuckMul / CritChance / CritMultiplier /
+#          KnockbackResist / KnockbackPower / HurtInvulnTime。
 STAT_DOMAINS: "dict[str, tuple[str, ...]]" = {
-    "Vitals": ("Hp", "HpMax", "Mana", "ManaMax", "ManaRegenPerSec",
-               "Stamina", "StaminaMax", "StaminaRegenPerSec"),
-    "Move": ("MoveSpeed", "MoveSpeedMul", "MoveAccelTime",
-             "TurnResponseTime", "AimRange"),
+    "Vitals": ("HpMax", "HurtInvulnTime"),
+    "Move": ("MoveSpeed", "MoveSpeedMul"),
     "Combat": ("Damage", "DamageMul", "DamageBonusMul",
                "CritChance", "CritMultiplier",
-               "Armor", "ArmorFlat", "ArmorK",
-               "Strength", "StrengthMul",
-               "Dexterity", "DexterityMul",
+               "Armor", "ArmorK",
                "Luck", "LuckMul"),
-    "Weapon": ("WeaponFireRate", "WeaponDamage", "WeaponProjectileSpeed",
-               "WeaponProjectileCount", "WeaponSpread", "WeaponRange",
-               "WeaponPierce", "WeaponKnockback", "WeaponRecoil",
-               "WeaponChargeTime", "WeaponCritChance", "WeaponCritMultiplier"),
-    "Projectile": ("ProjectileLifeTime", "ProjectileRadius", "ProjectileBounce",
-                   "ProjectileHomingSpeed", "ProjectileGravity"),
-    "Ai": ("AiAimHeight", "AiReactionTime", "AiTargetMemory",
-           "PreferredRange", "SeparationRadius"),
-    "Hurt": ("HurtInvulnTime", "HitFlashDuration", "KnockbackResist", "CorpseDelay"),
-    "Resist": ("ResistKinetic", "ResistEnergy", "ResistFire"),
-    "Dash": ("DashSpeedMul", "DashDuration"),
+    "Knockback": ("KnockbackResist", "KnockbackPower"),
 }
 
 # (Kind, Layer) → 必须存在的域。`"*"` 表示所有 Kind 都适用。
-# Player 不要求 Ai，Monster 不要求 Dash；差量层只要求真正会被加成的域。
+# T210：固定面收缩为同一套 15 项，故各域组合一致（保留原 (Kind, Layer) 键形状）；
+# Equipment 层当前不在 StatLayer 枚举内（Base/Growth 两层），保留规则以防将来恢复。
 REQUIRED_DOMAINS: "dict[tuple[str, str], tuple[str, ...]]" = {
-    ("Player", "Base"): ("Vitals", "Move", "Combat", "Weapon",
-                         "Projectile", "Hurt", "Resist", "Dash"),
-    ("Monster", "Base"): ("Vitals", "Move", "Combat", "Weapon",
-                          "Projectile", "Ai", "Hurt", "Resist"),
-    ("*", "Growth"): ("Vitals", "Combat", "Move"),
-    # Equipment 层当前不在 StatLayer 枚举内（Base/Growth 两层）；保留规则以防将来恢复。
-    ("*", "Equipment"): ("Vitals", "Combat"),
+    ("Player", "Base"): ("Vitals", "Move", "Combat", "Knockback"),
+    ("Monster", "Base"): ("Vitals", "Move", "Combat", "Knockback"),
+    ("*", "Growth"): ("Vitals", "Move", "Combat", "Knockback"),
+    ("*", "Equipment"): ("Vitals", "Move", "Combat", "Knockback"),
 }
 
 
@@ -1227,7 +1208,7 @@ def check_statpack_surface(report: Report, t: Table,
     【判据】先用 `Actors` 行建立 `PackId → {(Kind, Layer)}`：BasePackage 属 Base 层、
     GrowthPackage 属 Growth 层。然后对每个 (PackId, Layer)：
       · 被某个 Actor 引用 → 必填集 = 该 Actor 的 Kind 在 REQUIRED_DOMAINS 里的域并集；
-      · 未被任何 Actor 引用（或规则里没有该层）→ 回退旧口径（StatId 全集），
+      · 未被任何 Actor 引用（或规则里没有该层）→ 回退固定面 15 项，
         保证「孤儿包」不会因为没人引用就免检。
     缺项仍只报一条：点名前 5 个 + 总缺数。
 
@@ -1237,9 +1218,11 @@ def check_statpack_surface(report: Report, t: Table,
     【只查 characters.xlsx】combat.xlsx 的 StatPacks 是武器/子弹的数值包，其固定面由
     Weapons/Projectiles 的列表达，不走这条规则。
     """
-    # 回退用的全集（排除 Reserved* 号段占位）。
+    # 排序用的全集（排除 Reserved* 号段占位）；仅决定报错时的属性顺序。
     ordered = [name for name, _ in sorted(STAT_ID_VALUES.items(), key=lambda kv: kv[1])
                if not name.startswith("Reserved")]
+    # 孤儿包的回退口径 = 固定面 15 项（与 STAT_DOMAINS 同源，不再回退整个 StatId 全集）。
+    fixed_surface = {s for names in STAT_DOMAINS.values() for s in names}
 
     # PackId → 引用它的 (Kind, Layer) 集合
     owners: "dict[str, set[tuple[str, str]]]" = {}
@@ -1273,7 +1256,7 @@ def check_statpack_surface(report: Report, t: Table,
             if lay == layer:
                 required |= _required_stats(kind, layer)
         if not required:
-            required = set(ordered)  # 孤儿包 / 无规则层：保持旧的全集口径
+            required = set(fixed_surface)  # 孤儿包 / 无规则层：回退固定面 15 项
 
         missing = [name for name in ordered if name in required and name not in groups[key]]
         if not missing:
@@ -1288,42 +1271,28 @@ def check_statpack_surface(report: Report, t: Table,
                     f"请用 tools/data_pipeline/complete_statpacks.py 补齐")
 
 
-# ★ 2026-11-11（t5 怪物受击构型）：受击反馈「成组三件套」。
+# ★ 2026-11-11（t5 怪物受击构型）：受击反馈「成组两件套」。
+#   T210 收窄固定面后，原「闪白时长」项已从固定面删除，剩下受击无敌与击退抵抗两项。
 #
 # 为什么必须在建表期卡「要么都有、要么都没有」：
-# 运行期 `ActorAssemblySystem` 对这三个字段一律 `stats.Get(...)` 无兜底地读，
-# 而 `IReadOnlyStatView.Get` 对**未配置的属性返回 0**。偏偏 0 在这三个字段上都是**合法取值**：
+# 运行期 `ActorAssemblySystem` 对这两个字段一律 `stats.Get(...)` 无兜底地读，
+# 而 `IReadOnlyStatView.Get` 对**未配置的属性返回 0**。偏偏 0 在这两个字段上都是**合法取值**：
 #   · HurtInvulnTime = 0    → 受击后不无敌（连击型玩法会用到）
-#   · HitFlashDuration = 0  → 这只怪不闪白
 #   · KnockbackResist = 0   → 完整承受击退（一打就飞）
 # 于是「没配」与「配成 0」在运行期**完全同义**（红线 15）。游戏里的表现不是报错，而是
-# 「闪白从来没有出现过」「击退从来没有生效过」——本项目实测就是这么躺了两轮没人发现。
+# 「击退从来没有生效过」——本项目实测就是这么躺了两轮没人发现。
 # 校验器是唯一能在"改了哪行 Excel"还近的时候把这件事说清楚的地方。
-HURT_FEEDBACK_GROUP = ("HurtInvulnTime", "HitFlashDuration", "KnockbackResist")
+HURT_FEEDBACK_GROUP = ("HurtInvulnTime", "KnockbackResist")
 
-# ★ 2026-11-12（t12）：冲刺数值成组存在。
-# 病历：`characters.xlsx/StatPacks` 里这两行**一行都没有**（`player_base` 尤其典型），
-# 而 `SkillLoads` 有 7 行 `Kind=dash`。运行期 `DashSkill.StatOf` 读不到时返回 0f，于是
-# `CanCast` 的 `DurationOf(ctx) <= 0f` 恒成立 —— 按 Shift 永远冲不起来，
-# 不报错、不写日志、HUD 无提示，只进 `SkillCastSystem` 的 `skipped`。
-# 和上面那组是同一个病：**「未配置」与「合法值 0」共用同一个返回值**（红线 15）。
-# 差别在于这里连"有列没人读"都不是 —— 是"表里根本没有这两行"。
-DASH_STAT_GROUP = ("DashSpeedMul", "DashDuration")
-
-# ★ 2026-11-30（T48）：角色 Base 数值包的「三抗 + 尸体延迟」四件套。
-# 病历与上面两组同形：伤害管线按 DamageType 读 Resist*，致死时读 CorpseDelay，
-# 读不到时 `IReadOnlyStatView.Get` 一律回退 0 —— 而 0 在抗性上是合法值（无抗性）、
-# 在 CorpseDelay 上也是合法值（不自动回收），于是「没配」与「配成 0」不可区分（红线 15）。
-RESIST_STATS = ("ResistKinetic", "ResistEnergy", "ResistFire")
-BASE_RESIST_GROUP = RESIST_STATS + ("CorpseDelay",)
+# T210：冲刺数值与三抗+尸体延迟的成组检查依赖的 StatId 已从固定面删除，检查一并移除。
 
 
 
 def validate_hurt_feedback_group(report: Report, t: Table, packs: "dict[str, dict[str, set[str]]]") -> None:
-    """受击反馈三件套成组存在性检查（任意一层出现其一，就必须三件齐全）。
+    """受击反馈两件套成组存在性检查（任意一层出现其一，就必须两件齐全）。
 
-    只看**有 HurtInvulnTime 的包**作为触发器：这三个字段里只有它是搬迁前就有的，
-    历史包天然带上它；另外两个是 t5 新增的。要求"有旧的就必须有新的"，
+    只看**有 HurtInvulnTime 的包**作为触发器：这两个字段里它是搬迁前就有的，
+    历史包天然带上它；KnockbackResist 是 t5 新增的。要求"有旧的就必须有新的"，
     才能保证老包不会因为"忘了补新列"而静默退化成 0。
 
     行号取该包第一次出现 HurtInvulnTime 的那一行，方便直接跳到表里改。
@@ -1342,237 +1311,18 @@ def validate_hurt_feedback_group(report: Report, t: Table, packs: "dict[str, dic
         if missing:
             report.cell(t.file, t.name, row, t.col("StatId"), pid, "StatId",
                         f"数值包「{pid}」配了 HurtInvulnTime，却缺少 {('、'.join(missing))} —— "
-                        f"受击反馈三件套（{'、'.join(HURT_FEEDBACK_GROUP)}）必须成组存在。"
-                        f"缺的那个在运行期会被读成 0，而 0 在这三个字段上都是合法取值，"
+                        f"受击反馈两件套（{'、'.join(HURT_FEEDBACK_GROUP)}）必须成组存在。"
+                        f"缺的那个在运行期会被读成 0，而 0 在这两个字段上都是合法取值，"
                         f"于是「没配」与「配成 0」不可区分（红线 15），表现是"
                         f"「闪白/击退从未生效」且不报任何错")
         else:
             report.ok()
 
 
-def validate_dash_kit_stats(report: Report, sl_t: Table,
-                            char_t: Table, chsp_t: Table,
-                            char_packs: "dict[str, dict[str, set[str]]]") -> None:
-    """★ 冲刺数值成组存在性（t12）：任一 `SkillLoads` 行 `Kind=dash` ⇒
-    该技能包的**所有使用者**的数值包都必须同时具备 DashSpeedMul 与 DashDuration 且 > 0。
-
-    【病历】`characters.xlsx/StatPacks` 里 `DashSpeedMul` / `DashDuration` **一行都没有**，
-    而 `SkillLoads` 有 7 行 `Kind=dash`。运行期 `DashSkill.DurationOf` 读不到 → `StatOf` 返回 0f
-    → `CanCast` 里 `DurationOf(ctx) <= 0f` 恒成立 → **按 Shift 永远冲不起来**，
-    不抛异常、不写日志、HUD 也没提示，只进 `SkillCastSystem` 的 `skipped`。
-    四道门（build / test / guard / validator）当时**全绿**，因为没有任何一道门问过
-    「这个技能包说自己是 dash，它真的冲得起来吗」。
-
-    【为什么判据是「Kind=dash」而不是「备注里写了冲锋」】备注是给人看的，不能当契约：
-    `ogre_kit.Signature` 的备注写着「冲锋（精英独有）」，但它的 Kind 是 `data`（占位、不产出），
-    表和代码在「不做」这件事上是一致的 —— 那属于**有意不实现**，不该被拦。
-    「暂缺」与「永远不做」的分界只能由 Kind 这一列表达，这正是要求 B 的落点。
-
-    【为什么看「所有使用者」而不是只看技能包本身】数值在**角色行**上（`Actors.BasePackage`），
-    技能包本身不带数值。同一个技能包被多个角色引用时，任意一个缺数值都会静默失效，
-    所以按 `SkillLoadout` 反查 `Actors` 里的全部引用者逐个检查。
-
-    【行号指向哪】错误报在**数值包**那一行（不是 SkillLoads 行）：要改的地方是 StatPacks。
-    包一行都没有时（本次病历的形态），退回报在 `characters.xlsx/Actors` 里
-    该角色那一行的 `BasePackage` 列上 —— 那里才是「应填而未填」的位置。
-    """
-    dash_kits = {_s(cells[0]) for row, cells in sl_t.rows
-                 if _s(t_cell(sl_t, cells, "Kind")) == "dash" and _s(cells[0])}
-    if not dash_kits:
-        return
-
-    # ── ① 谁在用这些技能包：`Actors` 是角色定义表（BasePackage + SkillLoadout 同在一行），
-    #    **表侧反查**，不靠"SkillLoads 有这行就算有人在用"这种假设。
-    #    T195 合并后不再有 VariantAssembly，每个可生成角色都在 Actors 里，反查即全集。
-    users: "dict[str, list[tuple[int, str, str]]]" = {}
-    for row, cells in char_t.rows:
-        cid = _s(cells[0])
-        loadout = _s(t_cell(char_t, cells, "SkillLoadout"))
-        if not cid or loadout not in dash_kits:
-            continue
-        users.setdefault(loadout, []).append(
-            (row, cid, _s(t_cell(char_t, cells, "BasePackage"))))
-
-    # ── ② 表侧一个使用者都查不到 ⇒ 这条 Kind=dash 是死的，必须报 ──
-    for kit in sorted(dash_kits):
-        if not users.get(kit):
-            report.cell(sl_t.file, sl_t.name, _row_of_loadout(sl_t, kit),
-                        sl_t.col("Kind"), kit, "Kind",
-                        f"技能包「{kit}」声明了 `dash`，但 `characters.xlsx/Actors` 里"
-                        f"**没有任何角色的 SkillLoadout 指向它** —— 这条技能永远不会被装配，"
-                        f"冲刺数值也就无从校验。要么给某个角色接上它，要么删掉这一行")
-
-    # ── ③ 逐个使用者检查成组性 + 正值（同一个包被多个角色引用时只报一次，不刷屏）──
-    seen_pack: "set[str]" = set()
-    for kit in sorted(users):
-        for row, cid, base in users[kit]:
-            if not base:
-                report.cell(char_t.file, char_t.name, row, char_t.col("BasePackage"),
-                            cid, "BasePackage",
-                            f"角色「{cid}」的技能包「{kit}」有 `Kind=dash` 的行，"
-                            f"但这一行**没有配 BasePackage** —— 冲刺的时长/倍率读的是数值包，"
-                            f"没有数值包 ⇒ 读成 0 ⇒ 永远冲不起来（红线 15）")
-                continue
-            if base in seen_pack:
-                continue
-            seen_pack.add(base)
-
-            present: "set[str]" = set()
-            for stats in char_packs.get(base, {}).values():
-                present |= stats
-
-            missing = [s for s in DASH_STAT_GROUP if s not in present]
-            if missing:
-                # 包一行都没有 ⇒ 报在角色行（应填而未填的位置）；有行但缺一个 ⇒ 报在包的行上。
-                prow = _first_row_of_pack(chsp_t, base)
-                if prow is None:
-                    report.cell(char_t.file, char_t.name, row, char_t.col("BasePackage"),
-                                cid, "BasePackage",
-                                f"角色「{cid}」的技能包「{kit}」有 `Kind=dash` 的行，"
-                                f"但数值包「{base}」里**没有** {('、'.join(missing))} —— "
-                                f"冲刺时长读成 0，`DashSkill.CanCast` 恒返回 false，"
-                                f"按 Shift 永远没反应且不报任何错（红线 15）。"
-                                f"请在 characters.xlsx/StatPacks 给「{base}」补 "
-                                f"{('、'.join(f'{s} > 0' for s in missing))}")
-                else:
-                    report.cell(chsp_t.file, chsp_t.name, prow, chsp_t.col("StatId"),
-                                base, "StatId",
-                                f"数值包「{base}」缺少 {('、'.join(missing))}，"
-                                f"而角色「{cid}」的技能包「{kit}」声明了 `Kind=dash` —— "
-                                f"冲刺时长读成 0 ⇒ `DashSkill.CanCast` 恒 false ⇒ 永远冲不起来"
-                                f"（红线 15）。冲刺数值必须成组存在："
-                                f"{('、'.join(DASH_STAT_GROUP))}")
-                continue
-
-            # 有行还不够：<= 0 同样是「不能冲」，而 0 是这对字段的合法取值区间外、
-            # 又恰是「未配置」的回退值 —— 必须显式拦下（红线 15）。
-            bad = []
-            for stat in DASH_STAT_GROUP:
-                v = _pack_value(chsp_t, base, stat)
-                if v is not None and v <= 0:
-                    bad.append(f"{stat}={v:g}")
-            if bad:
-                report.cell(chsp_t.file, chsp_t.name, _row_of_pack_stat(chsp_t, base, bad[0].split("=")[0]),
-                            chsp_t.col("Value"), base, "Value",
-                            f"数值包「{base}」的冲刺数值必须 > 0，实际 {('、'.join(bad))} —— "
-                            f"0 / 负值会让 `DashSkill.CanCast` 恒 false（永远冲不起来），"
-                            f"而「没配」也回退成 0，两者不可区分（红线 15）")
-            else:
-                report.ok()
-
-
-def _pack_table(pack_id: str, chsp_t: Table) -> "Table | None":
-    """数值包落在 characters.xlsx/StatPacks 时返回该表，否则 None。"""
-    if _first_row_of_pack(chsp_t, pack_id) is not None:
-        return chsp_t
-    return None
-
-
-def validate_character_base_resist_group(report: Report, char_t: Table,
-                                         chsp_t: Table,
-                                         char_packs: "dict[str, dict[str, set[str]]]") -> None:
-    """★ 角色 Base 数值包的「三抗 + 尸体延迟」四件套成组存在（T48）。
-
-    【病历】伤害管线按 `DamageType` 读 `ResistKinetic/ResistEnergy/ResistFire`，
-    致死时读 `CorpseDelay`。`IReadOnlyStatView.Get` 对未配置属性返回 0，而 0 在这四项上
-    都是**合法取值**（无抗性 / 不自动回收）——「没配」与「配成 0」在运行期完全同义（红线 15）。
-    表现是「火抗从来没生效」「尸体永远不回收」且不报任何错。
-
-    【判据】只看 `Actors.BasePackage` 引用到的包（谁真的被当角色装配，谁就必须有）：
-      · 四行必须同时存在，缺哪个就在错误里点名哪个；
-      · `Resist*` ∈ [-1, 1]（负值 = 易伤）；`CorpseDelay >= 0`；
-      · 包一律落在 characters.xlsx 的 StatPacks 里（combat.xlsx 侧已无该表）。
-
-    【行号指向哪】包存在时报在**数值包那一行**（要改的是 StatPacks）；包整个不存在时
-    由 `validate_characters` 报过，这里不重复刷屏。
-    """
-    # 同一个 BasePackage 被多个角色引用时只查一次（T195：角色行在 Actors）
-    users: "dict[str, tuple[int, str]]" = {}
-    for row, cells in char_t.rows:
-        cid = _s(cells[0])
-        base = _s(t_cell(char_t, cells, "BasePackage"))
-        if cid and base and base not in users:
-            users[base] = (row, cid)
-
-    for pid in sorted(users):
-        _row, cid = users[pid]
-        if pid not in char_packs:
-            continue  # 包不存在 → validate_characters 已报「Base 层缺失」
-
-        present: "set[str]" = set()
-        for stats in char_packs.get(pid, {}).values():
-            present |= stats
-
-        table = _pack_table(pid, chsp_t)
-        if table is None:
-            continue  # 集合与表不一致（理论上不会发生），不在这里制造假错
-
-        missing = [s for s in BASE_RESIST_GROUP if s not in present]
-        if missing:
-            report.cell(table.file, table.name, _first_row_of_pack(table, pid) or 1,
-                        table.col("StatId"), pid, "StatId",
-                        f"数值包「{pid}」（角色「{cid}」的 Base 包）缺少 "
-                        f"{'、'.join(missing)} —— 三抗 + 尸体延迟必须成组存在"
-                        f"（{'、'.join(BASE_RESIST_GROUP)}）；缺的项运行期读成 0，"
-                        f"而 0 在这四项上都是合法值，「没配」与「配成 0」不可区分（红线 15）")
-            continue
-
-        bad = False
-        for stat in BASE_RESIST_GROUP:
-            v = _pack_value(table, pid, stat)
-            if v is None:
-                continue  # 非数值已由 validate_statpacks 报过
-            prow = _row_of_pack_stat(table, pid, stat)
-            if stat in RESIST_STATS:
-                if not (-1.0 <= v <= 1.0):
-                    report.cell(table.file, table.name, prow, table.col("Value"), pid, "Value",
-                                f"数值包「{pid}」的 {stat}={v:g} 越界：抗性必须在 -1..1"
-                                f"（0 = 无抗性，1 = 免疫，负值 = 易伤）")
-                    bad = True
-            elif v < 0:
-                report.cell(table.file, table.name, prow, table.col("Value"), pid, "Value",
-                            f"数值包「{pid}」的 {stat}={v:g} 不能为负（0 = 不自动回收）")
-                bad = True
-        if not bad:
-            report.ok()
-
-
-def _row_of_loadout(t: Table, loadout_id: str) -> int:
-    """`SkillLoads` 里某技能包第一行的行号（用于把错误指到 Kind 那一行）。"""
-    for row, cells in t.rows:
-        if _s(cells[0]) == loadout_id:
-            return row
-    return 1
-
-
-def _row_of_pack_stat(t: Table, pack_id: str, stat: str) -> int:
-    """数值包里 `(包, 属性)` 那一行的行号；找不到退回该包第一行。"""
-    for row, cells in t.rows:
-        if _s(cells[0]) == pack_id and _s(t.cell(cells, "StatId")) == stat:
-            return row
-    return _first_row_of_pack(t, pack_id) or 1
-
-
-def _first_row_of_pack(t: Table, pack_id: str) -> "int | None":
-    """数值包里该包第一次出现的行号；整个包不存在返回 None。"""
-    for row, cells in t.rows:
-        if _s(cells[0]) == pack_id:
-            return row
-    return None
-
-
-def _pack_value(t: Table, pack_id: str, stat: str) -> "float | None":
-    """读「某包某属性」的数值原值（含层信息不参与判断：任意一层给了正值即可）。
-
-    为什么取「最后一层的值」：运行期 `Compose` 对 Base 层取绝对值、其余层取差量；
-    这里只想回答「这个字段配了没有 / 是不是 0」，取到第一个非空原值就够。
-    """
-    for row, cells in t.rows:
-        if _s(cells[0]) == pack_id and _s(t.cell(cells, "StatId")) == stat:
-            v = _as_plain_float(t.cell(cells, "Value"))
-            if v is not None:
-                return v
-    return None
+# T210：冲刺数值成组检查（validate_dash_kit_stats）与三抗+尸体延迟检查
+# （validate_character_base_resist_group）依赖的 StatId 已从固定面删除，两个检查及
+# 其私有辅助函数（_pack_table / _row_of_loadout / _row_of_pack_stat /
+# _first_row_of_pack / _pack_value）一并移除。
 
 
 def validate_camera_packs(report: Report, t: Table) -> None:
@@ -1734,7 +1484,7 @@ def validate_skillloads(report: Report, t: Table, loadouts: "dict[str, set[str]]
         kind = as_enum(report, t, row, "Kind", lid, t.cell(cells, "Kind"), "SkillKind")
 
         as_int(report, t, row, "SkillId", lid, t.cell(cells, "SkillId"), required=True)
-        for f in ("CooldownSeconds", "ManaCost"):
+        for f in ("CooldownSeconds",):
             v = as_float(report, t, row, f, lid, t.cell(cells, f))
             if v is not None:
                 if v < 0:
@@ -2145,7 +1895,7 @@ def _identifier_reads(line: str, ident: str) -> bool:
         member = _MEMBER_OF_RE.match(m.group(2).lstrip())
         # 只有「**同名字段** = obj.ident」这种纯转存才算赋值来源；
         # `SpreadDegrees = weapon.SpreadDegrees` → 转存（走形状 C 判下一跳）；
-        # `float spread = muzzle.SpreadDegrees` / `float cost = skill.ManaCost`
+        # `float spread = muzzle.SpreadDegrees` / `float cooldown = skill.CooldownSeconds`
         # → 读出来赋给**别的**变量（局部量/另一个字段），下游会不会用是下一跳的事，
         #   但对「这个字段有没有人读」而言，**这里就是一处读取**。
         if member and member.group("field") == ident and lhs_name == ident:
@@ -3322,17 +3072,11 @@ def main(argv: "list[str]") -> int:
     # ★ T195：角色/怪物数值包按「域必填集」检查（只查 characters.xlsx；
     #   combat.xlsx 的固定面由 Weapons/Projectiles 列表达）。
     check_statpack_surface(report, chsp_t, ct_t)
-    # ★ 受击反馈三件套成组存在性（t5）：角色数值包在 characters.xlsx。
+    # ★ 受击反馈两件套成组存在性（t5）：角色数值包在 characters.xlsx。
     validate_hurt_feedback_group(report, chsp_t, char_packs)
     loadouts: "dict[str, set[str]]" = {}
     validate_skillloads(report, sl_t, loadouts, weapon_ids)
     validate_characters(report, ct_t, char_packs, loadouts)
-    # ★ 冲刺数值成组存在（t12）：任一 SkillLoads 行 Kind=dash ⇒ 其使用者的数值包
-    #   必须有 DashSpeedMul 与 DashDuration 且 > 0。病历见 validate_dash_kit_stats 的 docstring。
-    validate_dash_kit_stats(report, sl_t, ct_t, chsp_t, char_packs)
-    # ★ T48：角色 Base 包的三抗 + 尸体延迟四件套。缺项运行期读成 0，
-    #   而 0 在四项上都是合法值 —— 「没配」与「配成 0」不可区分（红线 15）。
-    validate_character_base_resist_group(report, ct_t, chsp_t, char_packs)
 
     # ── 跨表 ──
     # ★ 2026-11-12：combat.xlsx/Weapons.FireInterval == 引用它的 SkillLoads 行 CooldownSeconds

@@ -26,12 +26,11 @@ public interface ISkillFactory
 {
 	/// <summary>
 	/// 把一条技能描述实例化成技能。实现必须保证：同一描述行产出的 <see cref="ISkill.Id"/> 与
-	/// 数据行的技能 id 一致（HUD 与冷却表按 id 对齐），冷却/法力消耗**逐字段照抄数据**，不得改写。
+	/// 数据行的技能 id 一致（HUD 与冷却表按 id 对齐），冷却**逐字段照抄数据**，不得改写。
 	/// </summary>
 	/// <param name="skillId">技能 id（= 数据行主键）。</param>
 	/// <param name="kind">实现种类（数据行 <c>Kind</c>，如 <c>fire_projectile</c>）。</param>
 	/// <param name="cooldownSeconds">冷却秒数（数据行原值，不许在这里换算）。</param>
-	/// <param name="manaCost">法力消耗（数据行原值）。</param>
 	/// <param name="slot">安装到技能包的哪个槽（与数据行槽位一致）。</param>
 	/// <returns>技能实例；种类未知时返回一个"空技能"（施放成功但不产生任何效果），并保证不抛异常 ——
 	/// 一个配错的技能行不该让整局起不来。</returns>
@@ -39,7 +38,6 @@ public interface ISkillFactory
 		int skillId,
 		string kind,
 		float cooldownSeconds,
-		float manaCost,
 		SkillSlot slot,
 		string weaponId = "");
 }
@@ -58,10 +56,9 @@ public sealed class NullSkillFactory : ISkillFactory
 		int skillId,
 		string kind,
 		float cooldownSeconds,
-		float manaCost,
 		SkillSlot slot,
 		string weaponId = "") =>
-		new NullSkill(skillId, cooldownSeconds, manaCost, slot);
+		new NullSkill(skillId, cooldownSeconds, slot);
 }
 
 /// <summary>
@@ -73,14 +70,12 @@ public sealed class NullSkill : ISkill
 	/// <summary>构造。</summary>
 	/// <param name="id">技能 id。</param>
 /// <param name="cooldownSeconds">冷却秒数。</param>
-/// <param name="manaCost">法力消耗。</param>
 /// <param name="slot">安装槽。</param>
-	public NullSkill(int id, float cooldownSeconds, float manaCost, SkillSlot slot)
+	public NullSkill(int id, float cooldownSeconds, SkillSlot slot)
 	{
 		Id = id;
 		DefId = string.Empty;
 		CooldownSeconds = cooldownSeconds > 0f ? cooldownSeconds : 0f;
-		ManaCost = manaCost > 0f ? manaCost : 0f;
 		DefaultSlot = slot;
 	}
 
@@ -92,9 +87,6 @@ public sealed class NullSkill : ISkill
 
 	/// <inheritdoc />
 	public float CooldownSeconds { get; }
-
-	/// <inheritdoc />
-	public float ManaCost { get; }
 
 	/// <inheritdoc />
 	public SkillSlot DefaultSlot { get; }

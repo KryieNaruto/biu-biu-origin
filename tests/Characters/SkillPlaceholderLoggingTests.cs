@@ -31,7 +31,6 @@ namespace BiuBiuOrigin.Tests.Characters
 				int skillId,
 				string kind,
 				float cooldownSeconds,
-				float manaCost,
 				SkillSlot slot,
 				string weaponId = "")
 			{
@@ -39,9 +38,9 @@ namespace BiuBiuOrigin.Tests.Characters
 					|| string.Equals(kind, CharacterSkillSpec.KindDash, StringComparison.OrdinalIgnoreCase))
 				{
 					// 需要一个"真技能"占位：用技能层现成的 DataSkill（有冷却/法力，非空实现）。
-					return new DataSkill(skillId, "skill_" + skillId.ToString(), slot, cooldownSeconds, manaCost);
+					return new DataSkill(skillId, "skill_" + skillId.ToString(), slot, cooldownSeconds);
 				}
-				return new NullSkill(skillId, cooldownSeconds, manaCost, slot);
+				return new NullSkill(skillId, cooldownSeconds, slot);
 			}
 		}
 
@@ -117,21 +116,21 @@ namespace BiuBiuOrigin.Tests.Characters
 		[TestMethod]
 		public void NullSkill_OnCooldown_IsRejected()
 		{
-			var skill = new NullSkill(1201, 2f, 0f, SkillSlot.WeaponSwap);
+			var skill = new NullSkill(1201, 2f, SkillSlot.WeaponSwap);
 
 			var ready = new SkillContext(1, TeamId.Player, ActorKind.Player, SkillSlot.WeaponSwap,
 				System.Numerics.Vector3.UnitZ, System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero,
-				0f, 100f, null!);
+				0f, null!);
 			Assert.IsTrue(skill.CanCast(in ready), "冷却就绪时占位技能应可施放（用于 HUD 倒计时）");
 
 			var cooling = new SkillContext(1, TeamId.Player, ActorKind.Player, SkillSlot.WeaponSwap,
 				System.Numerics.Vector3.UnitZ, System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero,
-				1.5f, 100f, null!);
+				1.5f, null!);
 			Assert.IsFalse(skill.CanCast(in cooling), "冷却中占位技能必须被拦住（否则 R 会重置倒计时）");
 		}
 
 		private static CharacterSkillSpec Row(int skillId, string kind, int slot) =>
 			new(skillId, kind, WeaponId: string.Empty,
-				CooldownSeconds: 0f, ManaCost: 0f, Slot: slot);
+				CooldownSeconds: 0f, Slot: slot);
 	}
 }

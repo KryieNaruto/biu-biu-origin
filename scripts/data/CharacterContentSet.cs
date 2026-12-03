@@ -167,14 +167,14 @@ public sealed class CharacterContentSet
 	}
 
 	/// <summary>按行注册一个技能包里的一个槽位。</summary>
-	public void RegisterLoadoutRow(string loadoutId, SkillSlot slot, int skillId, float cooldownSeconds, float manaCost)
+	public void RegisterLoadoutRow(string loadoutId, SkillSlot slot, int skillId, float cooldownSeconds)
 	{
 		if (!_loadoutBuilders.TryGetValue(loadoutId, out System.Collections.Generic.List<ISkill>? builder))
 		{
 			builder = new System.Collections.Generic.List<ISkill>();
 			_loadoutBuilders.Add(loadoutId, builder);
 		}
-		builder.Add(new DataSkill(skillId, string.Concat("skill_", skillId.ToString()), slot, cooldownSeconds, manaCost));
+		builder.Add(new DataSkill(skillId, string.Concat("skill_", skillId.ToString()), slot, cooldownSeconds));
 	}
 
 	/// <summary>技能包分批累积：表是按槽位逐行写的，注册到仓库要一次成型。</summary>
@@ -320,7 +320,6 @@ public sealed class CharacterContentSet
 			SkillSlot slot = ParseSkillSlot(RequireText(row, "Slot", where), string.Concat(where, " 的 Slot"));
 			int skillId = row.Int("SkillId", where);
 			float cooldown = row.Float("CooldownSeconds", where);
-			float mana = row.Float("ManaCost", where);
 
 			// ★ 槽位以 `Slot` 列为准（它是 enum:SkillSlot 的**权威列**，校验器也按它交叉检查），
 			//   `SkillId` 只做**一致性校验 + 段内序号**，不参与决定落哪个槽。
@@ -342,11 +341,11 @@ public sealed class CharacterContentSet
 			string weaponId = row.Text("WeaponId");
 
 			// ① 占位技能包（= 逐槽 DataSkill，保证「冷却/资源门控」这条能力在工厂接上之前也成立）。
-			RegisterLoadoutRow(loadoutId, slot, skillId, cooldown, mana);
+			RegisterLoadoutRow(loadoutId, slot, skillId, cooldown);
 
 			// ② 数据行（宿主 ISkillFactory 的输入）：Kind/WeaponId 的**唯一载体**。
 			//    槽位号取 `Slot` 列（上面已与技能号校验一致）。
-			var spec = new CharacterSkillSpec(skillId, kind, weaponId, cooldown, mana,
+			var spec = new CharacterSkillSpec(skillId, kind, weaponId, cooldown,
 				declaredSlotNumber);
 
 			RegisterGlobalSkillRow(spec);
@@ -935,38 +934,29 @@ public sealed class CharacterContentSet
 
 		// T171：最小原型只保留 first_hero 的 Base / Growth 两个数值包。
 		// 缺省项由 RegisterPack 按 StatId 全集补齐（Base 的 *Mul 补 1，其余补 0），
-		// 与 characters.xlsx/StatPacks 的 57 项固定面逐项一致。
+		// 与 characters.xlsx/StatPacks 的固定面逐项一致（T210 起 15 项）。
 		RegisterPack("first_hero_base", StatLayer.Base, new (StatId, float)[]
 		{
-			(StatId.Hp, 120f), (StatId.HpMax, 120f), (StatId.Mana, 80f), (StatId.ManaMax, 80f),
-			(StatId.ManaRegenPerSec, 4f), (StatId.Stamina, 100f), (StatId.StaminaMax, 100f),
-			(StatId.StaminaRegenPerSec, 12f), (StatId.Armor, 6f), (StatId.ArmorK, 100f),
-			(StatId.MoveSpeed, 5.2f), (StatId.MoveAccelTime, 0.12f), (StatId.TurnResponseTime, 0.1f),
-			(StatId.AimRange, 18f), (StatId.Strength, 5f), (StatId.Dexterity, 6f), (StatId.Luck, 3f),
+			(StatId.HpMax, 120f), (StatId.Armor, 6f), (StatId.ArmorK, 100f),
+			(StatId.MoveSpeed, 5.2f), (StatId.Luck, 3f),
 			(StatId.CritChance, 0.05f), (StatId.CritMultiplier, 1.75f), (StatId.HurtInvulnTime, 0.6f),
-			(StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 0.35f),
-			(StatId.DashSpeedMul, 2.2f), (StatId.DashDuration, 0.18f),
-			(StatId.ResistKinetic, 0.10f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.10f),
-			(StatId.CorpseDelay, 1.5f),
+			(StatId.KnockbackResist, 0.35f),
+			(StatId.KnockbackPower, 1f),
 		});
 		RegisterPack("first_hero_growth", StatLayer.Growth, new (StatId, float)[]
 		{
-			(StatId.HpMax, 10f), (StatId.Strength, 1f),
+			(StatId.HpMax, 10f),
 		});
 
-		// ── 训练假人 dummy_base：克隆 first_hero_base，只覆盖 5 项 ──
+		// ── 训练假人 dummy_base：与 first_hero_base 同一套 15 项固定面；
+		//    差异只在 HpMax / MoveSpeed / HurtInvulnTime / KnockbackResist（其余由 RegisterPack 补中性值）──
 		RegisterPack("dummy_base", StatLayer.Base, new (StatId, float)[]
 		{
-			(StatId.Hp, 100000f), (StatId.HpMax, 100000f), (StatId.Mana, 80f), (StatId.ManaMax, 80f),
-			(StatId.ManaRegenPerSec, 4f), (StatId.Stamina, 100f), (StatId.StaminaMax, 100f),
-			(StatId.StaminaRegenPerSec, 12f), (StatId.Armor, 6f), (StatId.ArmorK, 100f),
-			(StatId.MoveSpeed, 0f), (StatId.MoveAccelTime, 0.12f), (StatId.TurnResponseTime, 0.1f),
-			(StatId.AimRange, 18f), (StatId.Strength, 5f), (StatId.Dexterity, 6f), (StatId.Luck, 3f),
+			(StatId.HpMax, 100000f), (StatId.Armor, 6f), (StatId.ArmorK, 100f),
+			(StatId.MoveSpeed, 0f), (StatId.Luck, 3f),
 			(StatId.CritChance, 0.05f), (StatId.CritMultiplier, 1.75f), (StatId.HurtInvulnTime, 0f),
-			(StatId.HitFlashDuration, 0.15f), (StatId.KnockbackResist, 1f),
-			(StatId.DashSpeedMul, 2.2f), (StatId.DashDuration, 0.18f),
-			(StatId.ResistKinetic, 0.10f), (StatId.ResistEnergy, 0.10f), (StatId.ResistFire, 0.10f),
-			(StatId.CorpseDelay, 1.5f),
+			(StatId.KnockbackResist, 1f),
+			(StatId.KnockbackPower, 1f),
 		});
 
 		// ── combat 武器 id（武器唯一真源；内置镜像只用到 rifle_202）──
@@ -976,15 +966,15 @@ public sealed class CharacterContentSet
 		var firstHeroRows = new[]
 		{
 			new CharacterSkillSpec(1002, CharacterSkillSpec.KindDash, string.Empty,
-				1.2f, 8f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),
+				1.2f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),
 			new CharacterSkillSpec(1112, CharacterSkillSpec.KindFireProjectile, "rifle_202",
-				0.14f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
+				0.14f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
 			new CharacterSkillSpec(1202, CharacterSkillSpec.KindWeaponSwap, string.Empty,
-				1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
+				1f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
 			new CharacterSkillSpec(1309, CharacterSkillSpec.KindData, string.Empty,
-				12f, 25f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
+				12f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
 			new CharacterSkillSpec(1402, CharacterSkillSpec.KindData, string.Empty,
-				1f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
+				1f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
 		};
 		var firstHeroSkills = new ISkill[firstHeroRows.Length];
 		for (int i = 0; i < firstHeroRows.Length; i++)
@@ -994,7 +984,7 @@ public sealed class CharacterContentSet
 			RegisterSkillRow("first_hero_kit", row);
 			RecordLoadoutSlot("first_hero_kit", row.Slot, row.SkillId);
 			firstHeroSkills[i] = new DataSkill(row.SkillId, string.Concat("skill_", row.SkillId.ToString()),
-				(SkillSlot)row.Slot, row.CooldownSeconds, row.ManaCost);
+				(SkillSlot)row.Slot, row.CooldownSeconds);
 		}
 		Loadouts.Register(SkillLoadout.FromSkills("first_hero_kit", firstHeroSkills));
 
@@ -1045,15 +1035,15 @@ public sealed class CharacterContentSet
 		var dummyRows = new[]
 		{
 			new CharacterSkillSpec(1009, CharacterSkillSpec.KindData, string.Empty,
-				0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),
+				0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),
 			new CharacterSkillSpec(1119, CharacterSkillSpec.KindData, string.Empty,
-				0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
+				0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.PrimaryAttack)),
 			new CharacterSkillSpec(1219, CharacterSkillSpec.KindData, string.Empty,
-				0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
+				0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.WeaponSwap)),
 			new CharacterSkillSpec(1319, CharacterSkillSpec.KindData, string.Empty,
-				0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
+				0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Signature)),
 			new CharacterSkillSpec(1419, CharacterSkillSpec.KindData, string.Empty,
-				0f, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
+				0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Interact)),
 		};
 		var dummySkills = new ISkill[dummyRows.Length];
 		for (int i = 0; i < dummyRows.Length; i++)
@@ -1063,7 +1053,7 @@ public sealed class CharacterContentSet
 			RegisterSkillRow("dummy_kit", row);
 			RecordLoadoutSlot("dummy_kit", row.Slot, row.SkillId);
 			dummySkills[i] = new DataSkill(row.SkillId, string.Concat("skill_", row.SkillId.ToString()),
-				(SkillSlot)row.Slot, row.CooldownSeconds, row.ManaCost);
+				(SkillSlot)row.Slot, row.CooldownSeconds);
 		}
 		Loadouts.Register(SkillLoadout.FromSkills("dummy_kit", dummySkills));
 
@@ -1111,7 +1101,7 @@ public sealed class CharacterContentSet
 		}
 
 		// T129：BuildBuiltinV1 是**测试用对照尺**（GeneratedContentTests.BuildBuiltinV1_IsOnlyCalledFromTests 钉住），
-		// 而 T129 后 characters.xlsx/StatPacks 的每个包都是「StatId 全集」的固定面（57 项）。
+		// 而 T129 后 characters.xlsx/StatPacks 的每个包都是「StatId 全集」的固定面（T210 起 15 项）。
 		// 在这里补中性值，避免在代码里手抄 495 个数字，同时让 parity 用例继续按「全属性逐值一致」严格比较。
 		// 固定面口径与 complete_statpacks.py / validate_content_xlsx.py 一致：跳过 None 与 Reserved*。
 		// 缺省值按层区分：Base 是绝对值层，倍率属性（*Mul / CritMultiplier）中性值为 1f；
@@ -1570,7 +1560,7 @@ public sealed class CharacterContentSet
 }
 
 /// <summary>
-/// 数据层自有的技能占位实现：只携带 id / 槽位 / 冷却 / 消耗，施放不产出任何东西。
+/// 数据层自有的技能占位实现：只携带 id / 槽位 / 冷却，施放不产出任何东西。
 /// <para>
 /// <b>为什么数据层要自带一个 <see cref="ISkill"/></b>：数据层不许 <c>using Game.Skill</c>（规则5、规则7）。
 /// 但"技能包能被组合、冷却与资源能被门控"这条能力属于数据层自己的验收范围，
@@ -1582,13 +1572,12 @@ public sealed class CharacterContentSet
 public sealed class DataSkill : ISkill
 {
 	/// <summary>构造一行技能占位。</summary>
-	public DataSkill(int id, string defId, SkillSlot slot, float cooldownSeconds, float manaCost)
+	public DataSkill(int id, string defId, SkillSlot slot, float cooldownSeconds)
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
 		DefaultSlot = slot;
 		CooldownSeconds = cooldownSeconds;
-		ManaCost = manaCost;
 	}
 
 	/// <inheritdoc />
@@ -1604,10 +1593,7 @@ public sealed class DataSkill : ISkill
 	public float CooldownSeconds { get; }
 
 	/// <inheritdoc />
-	public float ManaCost { get; }
-
-	/// <inheritdoc />
-	public bool CanCast(in SkillContext ctx) => ctx.IsOffCooldown && ctx.HasMana(ManaCost);
+	public bool CanCast(in SkillContext ctx) => ctx.IsOffCooldown;
 
 	/// <inheritdoc />
 	public SkillCastResult Cast(in SkillContext ctx) => SkillCastResult.Ok();
