@@ -45,7 +45,7 @@ public sealed class PresetRowCompletenessTests
 
 			if (weapon!.Delivery == Game.Core.Content.WeaponDelivery.Projectile)
 			{
-				Assert.IsFalse(string.IsNullOrEmpty(weapon.Projectile.Id),
+				Assert.IsFalse(string.IsNullOrEmpty(weapon.ProjectileRef.Id),
 					where + " 的武器是远程却没配 ProjectileRef");
 			}
 			checkedRows++;

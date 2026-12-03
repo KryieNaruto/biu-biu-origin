@@ -48,7 +48,7 @@ public sealed class ContentPlayLoopTests
 		rig.World.Commands.Flush();
 
 		// T205：旧铸造工厂已下线，直接走内容铸造器（与运行期派生子弹同一条路径）。
-		int projectileSlot = set.Index.ProjectileSlotOf(rifle.Projectile);
+		int projectileSlot = set.Index.ProjectileSlotOf(rifle.ProjectileRef);
 		Assert.IsTrue(projectileSlot >= 0, "rifle_202 的子弹契约必须能在 Projectiles 表里找到槽位。");
 
 		var spawner = new ContentSpawner(rig.World, set.Index);
