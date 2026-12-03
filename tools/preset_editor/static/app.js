@@ -1,4 +1,4 @@
-/* 预设编辑器前端：原生 JS，无框架。读取 /api/model 渲染五页签，改单元格后 POST /api/save。 */
+/* 预设编辑器前端：原生 JS，无框架。渲染页签（人物/怪物/武器/子弹/词条/选项 + 高级模式场景），改单元格后 POST /api/save。 */
 (function () {
   'use strict';
 

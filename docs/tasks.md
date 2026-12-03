@@ -61,7 +61,7 @@
 | T145 | 运行期：词条折叠 + DamageMul 接线 | done | — | preset-affix-fold-t145 | 071645c |
 | T146 | 预设编辑器：词条/遗物/升级/装备四页签 | done | — | preset-editor-tabs-t146 | 123e183 |
 | T147 | 砍规则值：ValueRef → 普通 float | done | — | preset-float-data-t147 | 071645c |
-| T148 | 砍能力位/熔炉：Objects → 类型化表 | todo | — | — | — |
+| T148 | 砍能力位/熔炉：Objects → 类型化表 | todo | — | — | f193a64 |
 | T149 | 文档 + 发布 + 人验：分层内容模型 | todo | — | — | — |
 | T15 | 墙体阻挡：人物不能穿墙/障碍/图外 | done | — | dungeon-wall-collision | 97bda8d |
 | T150 | 装备门控 + 初代勇者数据 | done | — | preset-equip-data-t150 | 071645c |
@@ -100,13 +100,14 @@
 | T194 | 子弹表收缩：删零生产读取列 | done | — | preset-slim-t194 | 44b1434 |
 | T195 | Actors 合表 + 数值面按域必填 | done | — | preset-slim-t195 | 7964f3f |
 | T196 | Options 统一：Relics/LevelUps/Equipments 合并 | done | — | preset-slim-t196 | 2ce0d27 |
-| T197 | 删 Objects/Tags 位矩阵与能力位（承接 T148） | done | — | preset-slim-t197 | — |
+| T197 | 删 Objects/Tags 位矩阵与能力位（承接 T148） | done | — | preset-slim-t197 | 758567f |
 | T198 | ArtPacks 四字段：击中/销毁 + ImpactEffect 迁移 | done | — | preset-slim-t198 | 7de436f |
 | T199 | 子弹出生首帧幽灵扫掠：PreviousPosition 未初始化 + 命中检测先于推进 | done | — |  | c301528 |
 | T2 | `MapTileSpawnSystem` 把 `DungeonMap` 变成 ECS 实体 | done | — | dungeon-ecs-spawn | cb98b71 |
 | T20 | 清掉「武器自己开火」死路 | done | — | weapon-dead-path | 3eda0cb |
-| T200 | 弹道命中策略运行期结算（HitPolicy 8 成员） | review | — | projectile-hit-policies | 0dad8a7 |
-| T201 | 弹道目标锁：阵亡重选与移动目标提前量（Bounce/Homing 共用） | review | — | bounce-target-lock | 0dad8a7 |
+| T200 | 弹道命中策略运行期结算（HitPolicy 8 成员） | review | — | projectile-hit-policies | 4215075 |
+| T201 | 弹道目标锁：阵亡重选与移动目标提前量（Bounce/Homing 共用） | review | — | bounce-target-lock | 4215075 |
+| T202 | 预设编辑器字段同步：对齐 T193–T198 化简后的内容模型 | done | — | preset-editor-sync-t202 | — |
 | T21 | 操作接入 ECS + 三处方向缺陷（W/S 反、屏幕上方取错轴、朝向偏 90°） | done | — | input-debug | 1b8ceb1 |
 | T22 | 预设组合测试组：共享整链测试台 + 全角色矩阵 | done | — | combat-chain-fixture | a9be09b |
 | T23 | 数据陈旧导致整族系统不注册时启动即失败 | done | — | stale-content-guard | 1b8ceb1 |
@@ -191,5 +192,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 14 / doing 0 / review 16 / done 153
+统计：todo 14 / doing 0 / review 16 / done 154
 分类：T todo 14

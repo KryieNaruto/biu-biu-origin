@@ -541,6 +541,41 @@ def selftest():
         if not options.get("first_hero_base", {}).get("label"):
             print("[display selftest] Actors.BasePackage 候选缺少 first_hero_base 的 label")
             return 1
+
+        # ── 显示配置漂移断言（T202）：校验器 ENUMS 的每个成员都要有中文 ──
+        def _enum_label(domain, member):
+            if domain == "StatLayer":
+                return catalog.layer_label(member)
+            if domain == "SkillSlot":
+                return catalog.slot_label(member)
+            if domain == "SkillKind":
+                return catalog.skill_kind_label(member)
+            return catalog.enum_meta(domain).get(member, {}).get("label", "")
+
+        domains = schema_rules.load_enum_domains()
+        for domain, members in domains.items():
+            for member in members:
+                label = _enum_label(domain, member)
+                if not label or label == member:
+                    print("[display selftest] 枚举缺少中文：%s.%s" % (domain, member))
+                    return 1
+        # T202：StatId 域在 load_enum_domains() 里是空列表（运行期回填），单独校验在用属性。
+        statpacks = workbook.sheet("characters", "StatPacks")
+        stat_col = next((c for c in statpacks.columns if c["name"] == "StatId"), None)
+        if stat_col is None:
+            print("[display selftest] StatPacks 缺少 StatId 列")
+            return 1
+        for row in statpacks.rows:
+            stat_id = _text(row["values"][stat_col["index"] - 1])
+            if stat_id and catalog.stat_label(stat_id) == stat_id:
+                print("[display selftest] StatId 缺少中文：%s" % stat_id)
+                return 1
+
+        configured = set((catalog.cfg.get("enums") or {}).keys())
+        stale = configured - set(domains)
+        if stale:
+            print("[display selftest] 失效枚举族：%s" % ",".join(sorted(stale)))
+            return 1
     except Exception as exc:
         print("[display selftest] 异常：%s" % exc)
         return 1

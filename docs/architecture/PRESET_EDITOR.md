@@ -1,6 +1,6 @@
 # 预设编辑器（Preset Editor）设计
 
-> 建立日期: 2026-12-02 ｜ 状态: 设计定稿，按 T111–T117 实施
+> 建立日期: 2026-12-02 ｜ 状态: 已实施（T111–T117）；T202 已与 T193–T198 化简后的 schema 对齐
 > 入口: `tools/preset_editor/` ｜ 关联: [ARCHITECTURE.md](ARCHITECTURE.md) §4（数据驱动）
 
 ## 1. 意图
@@ -17,7 +17,7 @@
 
 **目标**
 
-- 常规页签覆盖 `characters.xlsx`（Actors / StatPacks / SkillLoads / CameraPacks / InputPacks）、`combat.xlsx`（Tags / Objects / Weapons / Effects / Projectiles / ArtPacks）与 `progression.xlsx`（Affixes / Options）的全部行/列。
+- 常规页签覆盖 `characters.xlsx`（Actors / StatPacks / SkillLoads / CameraPacks / InputPacks）、`combat.xlsx`（Tags / Weapons / Effects / Projectiles / ArtPacks）与 `progression.xlsx`（Affixes / Options）的全部行/列。
 - 表头第 2/3/4 行（类型/中文名/备注）直接用于渲染，新增列自动出现在 UI。
 - 保存是**原子的**：校验失败时文件还原，磁盘上不会留下半坏的表。
 - 保存后自动跑 `gen_content_json.py`，运行期读到的就是刚改的值。
@@ -35,7 +35,7 @@
 | 来源 | 内容 | 运行期是否生效 |
 |---|---|---|
 | `data/excel/characters.xlsx` | Actors / StatPacks / SkillLoads / CameraPacks / InputPacks | 是（经 `characters.json`） |
-| `data/excel/combat.xlsx` | Tags / Objects / Weapons / Effects / Projectiles / ArtPacks | **T115 前否**（C# 静态镜像 `CombatContentTableData`）；T115 后是 |
+| `data/excel/combat.xlsx` | Tags / Weapons / Effects / Projectiles / ArtPacks | **T115 前否**（C# 静态镜像 `CombatContentTableData`）；T115 后是 |
 | `config/dungeon_generation.json` | 地牢生成常量与随机区间 | T114 起是（`DungeonGenerationPreset` 唯一来源） |
 | `config/tile_catalog.json` | 地块 / 物件白盒外观（颜色/高度/下沉/权重） | 是（`TileCatalogLoader`） |
 | `config/decor_catalog.json` | 装饰素材目录 | 只读展示 |
@@ -49,11 +49,10 @@ xlsx 布局（`validate_content_xlsx.py:39-41`）：第 1 行字段名、第 2 �
 tools/preset_editor/
 ├─ server.py          # stdlib ThreadingHTTPServer；静态文件 + /api/*
 ├─ model.py           # xlsx 读取/写回（openpyxl）、类型转换、原子保存
-├─ categories.py      # 五页签 → Sheet 分组 + 过滤器（Objects 按能力位分怪物/武器/子弹）
+├─ categories.py      # 七类页签 → Sheet 分组（列/行由表头反射，不手写字段清单）
 ├─ scene.py           # dungeon_generation.json / tile_catalog.json 的 schema 与校验
 ├─ static/            # index.html + app.js + style.css（无框架）
-├─ start.sh           # WSL/Linux 启动
-├─ start.ps1          # Windows 启动
+├─ start.sh           # WSL/Linux 启动（Windows 侧直接调 DSH Python，见 README）
 └─ README.md
 ```
 
@@ -76,14 +75,13 @@ tools/preset_editor/
 
 | 页签 | Sheet（含来源文件） |
 |---|---|
-| 人物 | characters：Actors / SkillLoads / StatPacks / CameraPacks / InputPacks |
-| 怪物 | combat：Objects（Actor 能力位）/ ArtPacks / Tags |
-| 武器 | combat：Weapons / Objects（Weapon 能力位）；characters：Weapons |
-| 子弹 | combat：Projectiles / Objects（Projectile 能力位）/ Effects |
-| 技能 | characters：SkillLoads（按 LoadoutId 聚合） |
+| 人物 | characters：Actors / StatPacks / SkillLoads / CameraPacks / InputPacks |
+| 怪物 | combat：ArtPacks / Tags（高级模式；怪物行在 Actors，按 `Kind` 过滤） |
+| 武器 | combat：Weapons |
+| 子弹 | combat：Projectiles / Effects |
 | 词条 | progression：Affixes（`StatId` 复用中文下拉，`Value` 为增量） |
 | 选项 | progression：Options（`Type` / `Rarity` → combat/Tags.Id；`Affixes` 多值 → AffixId；`GrantWeaponId` → combat/Weapons.Id） |
-| 高级模式 | 场景（`config/dungeon_generation.json`、`config/tile_catalog.json`）+ 以上各常规页签的原始 sheet 视图 |
+| 高级模式 | 场景（`config/dungeon_generation.json`、`config/tile_catalog.json`）+ 以上各页签的原始 sheet 视图 |
 
 `progression.xlsx` 由 T144 生成；**文件缺失时编辑器不崩溃**，对应页签显示
 「表未生成（等待 T144）」，其余页签照常可用。`Options.Affixes` 在 `schema_rules.py`
@@ -97,7 +95,7 @@ tools/preset_editor/
 ### 4.4 控件
 
 - `enum:` 类型 → 下拉；`bool` → 开关；颜色列（`TintHex`/`color`）→ 取色器。
-- 外键列（`ObjectId`/`GrantWeaponId`/`ProjectileRef`/`VisualPack`/`BasePackage` 等）
+- 外键列（`GrantWeaponId`/`ProjectileRef`/`VisualPack`/`BasePackage` 等）
   → 下拉，选项来自目标列现有值 + 空值。
 - 其余 → 文本/数字输入；未知列兜底为文本框。
 
@@ -110,13 +108,13 @@ tools/preset_editor/
 
 ## 6. 验证方式
 
-- `python3 tools/preset_editor/server.py --selftest`：加载 16 张表、七类页签非空、合法/非法保存各一次并断言还原；`progression.xlsx` 存在时追加两表检查（Affixes / Options，打印 `progression=ok`），不存在时打印 `progression=skipped` 且退出码仍为 0。
+- `python3 tools/preset_editor/server.py --selftest`：加载 15 张表、七类页签非空、合法/非法保存各一次并断言还原；`progression.xlsx` 存在时追加两表检查（Affixes / Options，打印 `progression=ok`），不存在时打印 `progression=skipped` 且退出码仍为 0。显示层自检（T202 起）还会断言：校验器 `ENUMS` 的每个成员都有中文 label、`preset_display.json` 里没有已失效的枚举族（如 `AffixOwnerKind`）。
 - `dotnet build` / `dotnet test tests\BiuBiuOrigin.Tests.csproj` / `tools/check_architecture.ps1`。
 - A/B 探针：改一个值 → 重新生成 → headless 场景读数随之变化（见各任务验收）。
 
 ## 7. 人工检验点
 
-安装/启动后由人判断：五个页签都能看到对应预设，任选一项修改并保存，页面提示校验通过，
+安装/启动后由人判断：六个常规页签都能看到对应预设，任选一项修改并保存，页面提示校验通过，
 Excel 中对应单元格确实变化。
 
 ## 8. 启动与工作流
@@ -129,7 +127,7 @@ Excel 中对应单元格确实变化。
 
 - 必须绑 `0.0.0.0`：Windows 浏览器访问 WSL 的 `127.0.0.1` 不通（2026-12-02 实测）。
 - 自检：`python3 tools/preset_editor/server.py --selftest`，输出
-  `sheets=16 categories=7 coverage=ok / valid_edit=ok / invalid_restored=ok / progression=ok|skipped /
+  `sheets=15 categories=7 coverage=ok / valid_edit=ok / invalid_restored=ok / progression=ok|skipped /
   scene=ok / tiles=ok / display=ok / entity=ok`。
 - 保存后数据链路：写 `data/excel/*.xlsx` 或 `config/*.json` → 校验 → 生成 `data/generated/*.json`。
 - 要让 Windows 侧游戏读到新数据：提交并合并回 `main` 后跑 `./tools/publish_and_build.sh`

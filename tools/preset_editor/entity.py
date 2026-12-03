@@ -284,12 +284,6 @@ def _character_appearance(workbook, catalog, enum_domains, owners, entity_id,
     return fields
 
 
-# ── 词条（T196：AffixLinks 已删，仅保留空白分区） ───────────────────────
-def _affix_section():
-    """武器 / 子弹的「词条」分区；无事件词条来源时为空，不报错。"""
-    return {"title": "词条", "fields": []}
-
-
 # ── 武器 / 子弹 ─────────────────────────────────────────────────────────
 def _weapon_sections(workbook, catalog, enum_domains, owners, entity_id, row_record):
     sheet = _get_sheet(workbook, "combat", "Weapons")
@@ -301,8 +295,6 @@ def _weapon_sections(workbook, catalog, enum_domains, owners, entity_id, row_rec
             workbook, sheet, row_record, enum_domains, catalog
         ),
     }]
-
-    sections.append(_affix_section())
     return sections
 
 
@@ -316,8 +308,6 @@ def _projectile_sections(workbook, catalog, enum_domains, owners, entity_id, row
             workbook, sheet, row_record, enum_domains, catalog
         ),
     }]
-
-    sections.append(_affix_section())
     return sections
 
 
