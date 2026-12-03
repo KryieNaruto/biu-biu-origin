@@ -537,7 +537,6 @@ public sealed class ActorAssemblySystem : SystemBase
 				AmmoMax = WeaponState.AmmoUnlimited,
 				CooldownRemaining = 0f,
 				ChargeElapsed = 0f,
-				TeamLayer = team,
 			};
 			// 武器数值快照：装配期中间产物（§26.5）。射击技能当前直接读它，所以必须在这里落地。
 			// Owner 由内核在提交时写入（[Identity] 字段），这里不需要也无法预填。

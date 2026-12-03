@@ -20,9 +20,6 @@ public interface ICommandSink
 	/// <summary>请求生成一个角色（按定义 id；技能用它召唤小怪/分身）。</summary>
 	void SpawnActor(string definitionId, in SpawnPoint at, TeamId team);
 
-	/// <summary>请求生成投射物（按投射物定义 id）。</summary>
-	void SpawnProjectile(string projectileId, in SpawnPoint at, in LaunchVector launch, TeamId team);
-
 	/// <summary>请求生成纯表现特效（不回写任何战斗数值）。</summary>
 	void SpawnEffect(string effectId, in SpawnPoint at);
 

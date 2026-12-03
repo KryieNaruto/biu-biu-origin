@@ -16,13 +16,11 @@ namespace BiuBiuOrigin.Tests.Characters
 	/// </summary>
 	internal sealed class RecordingCommandSink : ICommandSink
 	{
-		public readonly List<string> Projectiles = new List<string>();
 		public readonly List<string> Effects = new List<string>();
 		public readonly List<string> Actors = new List<string>();
 		public readonly List<int> Destroyed = new List<int>();
 
 		public void SpawnActor(string definitionId, in SpawnPoint at, TeamId team) => Actors.Add(definitionId);
-		public void SpawnProjectile(string projectileId, in SpawnPoint at, in LaunchVector launch, TeamId team) => Projectiles.Add(projectileId);
 		public void SpawnEffect(string effectId, in SpawnPoint at) => Effects.Add(effectId);
 		public void Destroy(int actorId, int generation) => Destroyed.Add(actorId);
 	}
@@ -68,7 +66,6 @@ namespace BiuBiuOrigin.Tests.Characters
 		public SkillCastResult Cast(in SkillContext ctx)
 		{
 			Casts++;
-			ctx.World.Commands.SpawnProjectile(string.Concat("probe_projectile_", Id.ToString()), SpawnPoint.At(ctx.Origin), default, ctx.CasterTeam);
 			return SkillCastResult.Ok();
 		}
 
@@ -427,7 +424,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			var fixture = new Fixture(Press(SkillSlot.Dash));
 			Entity hero = fixture.Spawn("player_hero");
 			Assert.AreEqual(1, fixture.Dash.Casts, "按下冲刺槽应当施放冲刺");
-			Assert.AreEqual(1, fixture.Sink.Projectiles.Count, "技能通过命令门面生成内容（不直接改世界）");
 			Assert.IsTrue(fixture.Loadouts.Get(fixture.World.Get<SkillState>(hero).LoadoutSlot)!.CooldownRemaining(SkillSlot.Dash) > 0f);
 		}
 

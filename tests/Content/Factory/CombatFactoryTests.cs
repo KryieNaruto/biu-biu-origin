@@ -33,9 +33,6 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 		// 共享夹具：一套最小的"武器 → 子弹"内容表
 		// ─────────────────────────────────────────────────────────────
 
-		/// <summary>固定随机源（工厂契约里的随机项读它；恒 0.5 让结果可手算）。</summary>
-		private static readonly FakeRandom Random = new FakeRandom(0.5f);
-
 		/// <summary>建一份内容表：手枪 + 手枪子弹（T197 起各自直接注册，不再经过 ObjectArchetype）。</summary>
 		private static ContentIndex BuildIndex()
 		{
@@ -60,15 +57,10 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			return index;
 		}
 
-		/// <summary>建一套世界 + 工厂。</summary>
-		private static (World World, ContentIndex Index, EcsObjectFactory Factory)
-			BuildRig(ContentIndex index)
+		/// <summary>建一套世界 + 内容索引。</summary>
+		private static World BuildRig(ContentIndex index)
 		{
-			var world = new World(chunkCapacity: 64);
-			var spawner = new ContentSpawner(world, index);
-			var factory = new EcsObjectFactory(spawner, index, Random);
-
-			return (world, index, factory);
+			return new World(chunkCapacity: 64);
 		}
 
 		// ─────────────────────────────────────────────────────────────
@@ -104,7 +96,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 		public void ProjectileMotion_IntegratesPosition_AndCountsExpiry()
 		{
 			var index = BuildIndex();
-			var (world, _, _) = BuildRig(index);
+			World world = BuildRig(index);
 
 			int bulletSlot = index.ProjectileSlotOf("bullet_pistol");
 			var projector = new ProjectileMotionSystem(index, new ProjectileExpireBuffer());

@@ -6,7 +6,7 @@ namespace Game.Combat;
 
 /// <summary>
 /// <b>一次铸造请求</b>（值载荷）：把「铸造谁、在哪、朝哪、算什么阵营」打包成一个 unmanaged 结构，
-/// 交给 <see cref="Game.Combat.Factory.EcsObjectFactory.TryCast"/> 同步消费。
+/// 交给旧铸造工厂入口（T205 删除）同步消费。
 /// <para>
 /// <b>为什么保留这个结构</b>：它是铸造工厂 API 的入参（<c>TryCast(in CastRequest, out Entity)</c>），
 /// 是「谁想造物」与「工厂怎么造物」之间唯一的值载荷。T20 删除了 <c>CastSystem</c> / <c>CastQueue</c>
@@ -34,9 +34,6 @@ public readonly struct CastRequest
 	/// <summary>武器寄存器槽位号（&lt; 0 表示不指定，走默认武器）。</summary>
 	public readonly int WeaponSlotId;
 
-	/// <summary>配方 tag 下标（&lt; 0 表示没有配方，直接按武器契约默认产物铸造）。</summary>
-	public readonly int RecipeTagIndex;
-
 	/// <summary>铸造原点（枪口 / 生成点）。</summary>
 	public readonly NVector3 Origin;
 
@@ -63,7 +60,6 @@ public readonly struct CastRequest
 		TeamId team = TeamId.Neutral,
 		SkillSlot slot = SkillSlot.None,
 		int weaponSlotId = NoSlot,
-		int recipeTagIndex = NoSlot,
 		in NVector3 aimPoint = default,
 		Entity sourceWeapon = default,
 		float manaAvailable = 0f,
@@ -73,7 +69,6 @@ public readonly struct CastRequest
 		Team = team;
 		Slot = slot;
 		WeaponSlotId = weaponSlotId;
-		RecipeTagIndex = recipeTagIndex;
 		Origin = origin;
 		AimDirection = aimDirection;
 		AimPoint = aimPoint;
@@ -84,6 +79,6 @@ public readonly struct CastRequest
 
 	/// <inheritdoc />
 	public override string ToString() =>
-		string.Concat("CastRequest(weapon=", WeaponSlotId.ToString(), ", recipe=", RecipeTagIndex.ToString(),
+		string.Concat("CastRequest(weapon=", WeaponSlotId.ToString(),
 			", depth=", ChainDepth.ToString(), ")");
 }

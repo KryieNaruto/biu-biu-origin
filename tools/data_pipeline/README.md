@@ -401,10 +401,7 @@ tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|
 
 ### 6.1 表结构变更脚本
 
-| 脚本 | 用途 | 幂等 |
-|---|---|---|
-| migrate_tags_multiaxis.py | 给已有 combat.xlsx 补 Family 列、追加 23 个轴标签、给 26 个物体补多轴标签 | ✅ |
-| ix_tag_bitmasks.py | 按生成器内存数据把 Tags.BitMask 对齐回历史值（生成器曾被重跑冲掉引线时用） | ✅ |
+原有的一次性迁移脚本（`migrate_tags_multiaxis.py`、`fix_tag_bitmasks.py` 等）已随 T204 删除 `Tags` 表一并移除。
 
 ### 6.2 ⚠️ 不要重跑 gen_combat_xlsx.py
 
@@ -414,7 +411,7 @@ data/excel/combat.xlsx 是**手改真源**，gen_combat_xlsx.py **整体覆盖**
 
 - **要改内容：直接改 xlsx。**
 - 生成器里的 TAGS / OBJECTS 只作为「从零重建」的种子，已同步为当前真值；
-  若确需重建，先 ix_tag_bitmasks.py 校验再比对 diff。
+  若确需重建，先校验再比对 diff。
 ---
 
 ## 7. 标签分层（Tier，2026-11-06）
@@ -470,23 +467,12 @@ bool hit = (lootMatrix.Mask(loot, magnetTag) & mask) != 0;
 
 ---
 
-## 8. 核心内容集填表（`fill_core_roster.py`）与图鉴（`gen_codex.py`）
+## 8. 图鉴（`gen_codex.py`）
 
 ### 8.1 批量填人/怪/武器/子弹的数值
 
-```powershell
-python tools/data_pipeline/fill_core_roster.py    # 幂等：按主键覆盖，可重复跑
-python tools/data_pipeline/validate_content_xlsx.py
-```
-
-它写四类内容：① 人物与怪物的 `StatPacks` 数值包 ② `Actors` 行 ③ 人物武器行
-④ 人物子弹的 `Objects` + `Projectiles` 行，并把 5 个人物的 `SkillLoads` 整体重写（左键槽指向各自武器）。
-
-> ⚠️ **T171/T193 后已过时**：内容收敛为单人物，且 `characters.xlsx/Weapons` 表已删除（T193）。
-> 本脚本仍按旧结构写 characters 侧武器行，**不要在新数据上运行**；它保留仅作历史迁移参考。
-> 当前唯一真源是 `data/excel/*.xlsx` 与 `gen_*.py` 生成器。
-
-> ⚠️ **它只写这几样，不重排、不删别的行。** 两个 xlsx 仍是手工编辑的唯一真源。
+> ⚠️ 一次性脚本 `fill_core_roster.py` 已在 T205 删除；它写的那些行现在直接维护在
+> `data/excel/*.xlsx`（唯一真源）。改完表后跑 `validate_content_xlsx.py` 校验即可。
 
 ### 8.2 生成图鉴（数值快速预览 + 游戏内图鉴原型）
 
@@ -506,10 +492,10 @@ python tools/data_pipeline/gen_codex.py      # → docs/codex/index.html，浏�
 | Key 形态 | 例子 | 谁在用 |
 |---|---|---|
 | `actor.*` / `item.*` / `proj.*` / `fx.*` | `actor.slime_401`、`item.pistol_101` | `Objects.DisplayKey`、`Actors.DisplayKey` |
-| `tag.*` | `tag.kinetic` | `Tags.TagId` |
+| （无 `tag.*`） | — | `Tags` 已在 T204 删除，不再有 tag 中文名 |
 | 裸枚举名 | `Pierce`、`Explosive`、`Semi` | 表里的枚举单元格（图鉴直接显示） |
 
-**加任何新内容（人物/怪物/武器/子弹/标签）时，必须同步加一行中文名。**
+**加任何新内容（人物/怪物/武器/子弹）时，必须同步加一行中文名。**
 忘了不会崩，但会收到两处提醒：
 
 ```powershell
