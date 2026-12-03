@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v170  最后更新: 2026-12-03（**外观选择与表现修复（T218/T219）**：① 预设编辑器的 `ArtPacks.ModelPath` 改为**素材下拉**，候选 = 磁盘上的运行期模型 `assets/models/*.glb`；选项与当前值用浏览器端 three.js 实时渲染缩略图（`static/thumbs.js` + 离线 vendor `static/vendor/`），模型经新增 `GET /assets/...` 回传，越界/非白名单后缀一律 404。② 新增 `ActorBodyShape.None`——**无模型的特效不再回落三角棱柱占位**，`vp_none` 真正隐形（特效注册传 `None`，角色/子弹/敌人仍走箭头回退）。③ `vp_dummy` 补上与 `lit_test_hero` 相同的 `AnimClips` 映射（`CharacterContentSet` 兜底同步），假人的 idle/walk/hurt/dead 动画可解析。validator 936、build 0/0、test 592/592、守卫 errors=0）
+> 状态: v171  最后更新: 2026-12-03（**外观选择与表现修复（T218/T219）**：① 预设编辑器的 `ArtPacks.ModelPath` 改为**素材下拉**，候选 = 磁盘上的运行期模型 `assets/models/*.glb`；选项与当前值用浏览器端 three.js 实时渲染缩略图（`static/thumbs.js` + 离线 vendor `static/vendor/`），模型经新增 `GET /assets/...` 回传，越界/非白名单后缀一律 404。② 新增 `ActorBodyShape.None`——**无模型的特效不再回落三角棱柱占位**，`vp_none` 真正隐形（特效注册传 `None`，角色/子弹/敌人仍走箭头回退）。③ `vp_dummy` 补上与 `lit_test_hero` 相同的 `AnimClips` 映射（`CharacterContentSet` 兜底同步），假人的 idle/walk/hurt/dead 动画可解析。validator 1031、build 0/0、test 593/593、守卫 errors=0）
+> 上一版: v170  最后更新: 2026-12-03（**技能 = 词条 + 视觉（T208）**：`characters.xlsx` 新增 `Skills` 表（`Id/DisplayKey/Affixes/Vfx/Note`，schema 12），`SkillLoads` 收缩为 `LoadoutId/Slot/SkillId/CooldownSeconds`；`Weapons` 新增 `SkillLoadout`/`MagazineSize`；新增 `AffixAction.Reload/WeaponAttack/Dash/SwapWeapon` 与 `AffixTrigger.OnCast`、`AffixOwnerKind.Skill`；运行期只剩 `AffixSkill`（按词条施放 + Vfx），`Kind`/`NullSkill`/`skillKinds` 全部下线；装配期武器技能包按槽覆盖人物技能包，装备变更后重建。validator 1029、build 0/0、test **593/593**、守卫 errors=0）
 > 上一版: v169  最后更新: 2026-12-03（**旧组件/旧状态清除（T212 收尾）**：删除 `MuzzleLaunch` 组件与能力位、`WeaponStats` DTO（武器存在性改最小 `TryGetWeaponContractSlot` 查询）、弹药/蓄力/相位余量、`PierceLeft/PierceSpent`、`HitStop/Shake` 反馈链、`Mana` 组件、`TintHex` 读口；`ActorKind` 删除 Boss/Summon/Destructible，`ControlScheme.None`、`Capability.Forgeable` 下线；validator 934、build 0/0、test 592/592、守卫 errors=0）
 > 上一版: v168  最后更新: 2026-12-03（**T210/T211 死系统收尾（T214）**：① 删除顿帧/震屏整条管线（事件/组件字段、`CombatFeedbackState`、相机 `SetShakeOffset`、冻结插值与灰盒探针），保留闪白与击退；② 删除法力链（`Mana` 组件、`ManaRegenSystem`、`SpawnInit.Mana`、HUD Mana/Stamina 颜色）；③ 删除零引用孤儿 `CastRequest.cs` / `CoreText.cs` / `DamageType.IsElemental`；④ 把 `StatId.MoveSpeedMul` 与 `StatId.Damage` 接进运行期（移速乘法 / 武器平坦攻击力）。build 0/0、test **606/606**、守卫 errors=0）
 > 上一版: v167  最后更新: 2026-12-03（**本轮字段清洗续篇（T213）**：① `WeaponState.Phase` 每帧归 `Idle`——`Active` 是**当帧**标记而非持久态，修掉单发武器只打一发就永久卡 Active、无法再开火；② **击退后半段合并为一条链**：`HitRecord.Knockback` 由攻方写（近战读 `StatId.KnockbackPower`、派生子弹沿用武器击退），`DamageResolutionSystem` 用 `KnockbackFormula.Impulse` 统一换算成 `IncomingDamage.LastKnockbackImpulse`，消费方不再各算一套；③ 删除白模染色 `VisualPackSpec.TintHex`；`ArtPackContract` 去掉 `ModelPath/Scale/AnimClips`（美术资源唯一来源 = `ArtPacks` 表）；④ 删除 `ProjectileMotion.PierceLeft/PierceSpent` 残留穿透状态。build 0/0、test **612/612**、守卫 errors=0）
@@ -564,7 +565,7 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 
 ### 4.1 现状
 
-**已落地**：`data/excel/characters.xlsx`（Actors / StatPacks / SkillLoads / CameraPacks + `_Meta`）、
+**已落地**：`data/excel/characters.xlsx`（Actors / StatPacks / **Skills** / SkillLoads / CameraPacks + `_Meta`）、
 `data/excel/combat.xlsx`（Weapons / Effects / Projectiles / ArtPacks + `_Meta`）与
 `data/excel/progression.xlsx`（Affixes / Options + `_Meta`）；
 `tools/data_pipeline/` 下已有 `validate_content_xlsx.py`（构建期校验器）与三个表生成器。
@@ -691,7 +692,7 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 
 | Excel 文件 | 主题 | 内含 Sheet（表名） | 主要读者 | 谁维护 |
 |---|---|---|---|---|
-| `data/excel/characters.xlsx` | 角色本体 | `Actors`、`StatPacks`、`SkillLoads`、`CameraPacks` | 策划 / 角色任务 | 数值任务 |
+| `data/excel/characters.xlsx` | 角色本体 | `Actors`、`StatPacks`、`Skills`、`SkillLoads`、`CameraPacks` | 策划 / 角色任务 | 数值任务 |
 | `data/excel/combat.xlsx` | 战斗玩法 | `Weapons`、`Projectiles`、`Effects`、`ArtPacks` | 战斗 / 技能任务 | 战斗任务 |
 | `data/excel/progression.xlsx` | 成长与流程 | `Affixes`、`Options` | 肉鸽流程任务 | 数据任务 |
 
@@ -2928,7 +2929,8 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
-| 2026-12-03 | v170 | **外观选择与表现修复（T218/T219）** | ① **编辑器素材下拉**：`combat/ArtPacks.ModelPath` 命中原生 `asset` 控件（`schema_rules.ASSET_COLUMNS`），候选是磁盘上的 `assets/models/*.glb` 而不是列里已有值；下拉项与当前值由浏览器端 three.js 0.160.0 实时渲染缩略图（`static/thumbs.js`，离线 vendored 在 `static/vendor/`，不联网），模型文件经新增 `GET /assets/...` 由同一 Windows 服务回传（仅 `assets/` 内、仅 `.glb/.gltf/.bin/.png`，越界/其它后缀 404）。② **三角占位**：`ActorBodyShape` 新增 `None`——`ApplyTo` 在无模型且形状为 `None` 时不建白模，`BuildPrimitive` 双重防御，特效 `RegisterEffectStyles` 传 `None`，于是 `vp_none` 的命中特效真正隐形；角色/敌人/子弹/武器仍默认 `Arrow` 回退。③ **假人动画**：`vp_dummy` 的 `AnimClips` 补齐为与 `lit_test_hero` 相同映射（`idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death`），`CharacterContentSet` 运行期兜底同步；测试期望值同步。**验证**：validator `OK: 936`、build 0/0、test **592/592**、守卫 errors=0（仅 50 条既有 GS005 warning）。 | `scripts/host/{GameViewOptions.cs,CharacterSession.cs,view/ActorViewDirector.cs}`、`scripts/data/CharacterContentSet.cs`、`data/excel/combat.xlsx`、`tools/data_pipeline/gen_combat_xlsx.py`、`tools/preset_editor/{schema_rules.py,entity.py,server.py,README.md}`、`tools/preset_editor/static/{app.js,index.html,style.css,thumbs.js,vendor/**}`、`tests/Content/Data/VisualPackModelWiringTests.cs`、`docs/architecture/{ARCHITECTURE.md,PRESET_EDITOR.md}`、`AGENTS.md` |
+| 2026-12-03 | v171 | **外观选择与表现修复（T218/T219）** | ① **编辑器素材下拉**：`combat/ArtPacks.ModelPath` 命中原生 `asset` 控件（`schema_rules.ASSET_COLUMNS`），候选是磁盘上的 `assets/models/*.glb` 而不是列里已有值；下拉项与当前值由浏览器端 three.js 0.160.0 实时渲染缩略图（`static/thumbs.js`，离线 vendored 在 `static/vendor/`，不联网），模型文件经新增 `GET /assets/...` 由同一 Windows 服务回传（仅 `assets/` 内、仅 `.glb/.gltf/.bin/.png`，越界/其它后缀 404）。② **三角占位**：`ActorBodyShape` 新增 `None`——`ApplyTo` 在无模型且形状为 `None` 时不建白模，`BuildPrimitive` 双重防御，特效 `RegisterEffectStyles` 传 `None`，于是 `vp_none` 的命中特效真正隐形；角色/敌人/子弹/武器仍默认 `Arrow` 回退。③ **假人动画**：`vp_dummy` 的 `AnimClips` 补齐为与 `lit_test_hero` 相同映射（`idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death`），`CharacterContentSet` 运行期兜底同步；测试期望值同步。**验证**：validator `OK: 1031`、build 0/0、test **593/593**、守卫 errors=0（仅 50 条既有 GS005 warning）。 | `scripts/host/{GameViewOptions.cs,CharacterSession.cs,view/ActorViewDirector.cs}`、`scripts/data/CharacterContentSet.cs`、`data/excel/combat.xlsx`、`tools/data_pipeline/gen_combat_xlsx.py`、`tools/preset_editor/{schema_rules.py,entity.py,server.py,README.md}`、`tools/preset_editor/static/{app.js,index.html,style.css,thumbs.js,vendor/**}`、`tests/Content/Data/VisualPackModelWiringTests.cs`、`docs/architecture/{ARCHITECTURE.md,PRESET_EDITOR.md}`、`AGENTS.md` |
+| 2026-12-03 | v170 | **技能 = 词条 + 视觉；人物/武器可挂载（T208）** | ① **数据**：`characters.xlsx` 新增 `Skills` 表（`Id/DisplayKey/Affixes/Vfx/Note`，11 行），schema 11→12；`SkillLoads` 收缩为 5 列（删 `Kind/WeaponId`）并新增 `rifle_kit`；`combat.xlsx/Weapons` 新增 `SkillLoadout`/`MagazineSize`（rifle_202=rifle_kit/30），schema 11→12；`progression.xlsx/Affixes` 新增 4 条技能动作词条（Trigger=OnCast）。② **契约**：新增 `SkillContract` 与 `ContentIndex` skills 注册；`WeaponContract` 增 `SkillLoadoutId/MagazineSize`；`AffixAction` 增 `Reload/WeaponAttack/Dash/SwapWeapon`，`AffixTrigger.OnCast`，`AffixOwnerKind.Skill`。③ **运行期**：`AffixSkill` 成为唯一技能实现；工厂不再按 `Kind` 分发，`NullSkill/NullSkillFactory` 删除；`Reload` 补满弹匣；`MagazineSize` 决定装配初值；`BuildRuntimeLoadout` 让**武器技能包按槽覆盖人物技能包**，`TryEquip/Unequip` 后重建（冷却表重置为已知代价）。④ **工具/测试**：生成器/校验器（Skills 外键、技能动作白名单、MagazineSize 非死列）、编辑器（Skills 页签 + 新外键 + 枚举中文）、`CombatChainRig` 夹具补 `ContractSlotOf`、新增 `AffixActionReloadTests`、删除 `SkillPlaceholderLoggingTests`。**验证**：validator `OK: 1029`、build 0/0、test **593/593**、守卫 errors=0、编辑器 selftest 全 ok。 | `data/excel/{characters,combat,progression}.xlsx`、`scripts/core/Content/**`、`scripts/data/**`、`scripts/skill/AffixSkill.cs`、`scripts/host/composition/**`、`scripts/host/CharacterSession.cs`、`scripts/actor/ActorAssemblySystem.cs`、`scripts/combat/Affix/AffixActionExecutor.cs`、`tools/data_pipeline/**`、`tools/preset_editor/**`、`config/preset_display.json`、`tests/**`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS}.md`、`AGENTS.md` |
 | 2026-12-03 | v169 | **旧组件/旧状态清除（T212 收尾）** | 删除 `MuzzleLaunch` 组件/能力位、`WeaponStats` DTO（武器存在性改为最小契约槽位查询）、弹药/蓄力/相位余量、`PierceLeft/PierceSpent`、`HitStop/Shake` 反馈链、`Mana` 组件、`TintHex` 读口；`ActorKind` 删 Boss/Summon/Destructible，`ControlScheme.None`、`Capability.Forgeable` 下线；测试/图鉴/README 同步。**验证**：validator `OK: 934`、build 0/0、test **592/592**、守卫 errors=0。 | `scripts/actor/**`、`scripts/combat/**`、`scripts/host/**`、`scripts/core/{Capability,ActorKind}.cs`、`tests/**`、`tools/data_pipeline/**`、`config/preset_display.json`、`docs/architecture/**` |
 | 2026-12-03 | v168 | **死系统收尾：顿帧震屏 / 法力链 / 孤儿文件 / 两条数值接线（T214）** | ① **顿帧/震屏删除**：`DamageProfile`/`HitRecord`/`DamageApplied` 去掉 `HitStopMs`/`ShakeIntensity`，`ArtPackContract.TryResolveHitVisual` 单 out；删 `CombatFeedbackState`（含测试）与 `TopDownCameraRig.SetShakeOffset`；`CharacterSession` 的冻结插值与相机 shake 消费删除，视图插值无条件推进；灰盒探针去掉 `hitStopSeen/shakeSeen`。结论依据：数据列 T211 已删，解析端恒返回 0，整条链只剩 0 在流动。**保留**闪白与击退。② **法力链删除**：`Mana` 组件、`ManaRegenSystem.cs`、`SpawnInit.Mana` 与 `Affiliation` 组件集注册、`ActorAssemblySystem` 初始化、HUD `ManaColor/StaminaColor` 及 `.tres` 覆盖。③ **孤儿删除**：`scripts/combat/CastRequest.cs`、`scripts/core/CoreText.cs`（整类零引用）、`DamageTypeExtensions.IsElemental`。④ **数值接线**：`IMoveStatReader.MoveSpeedMul` 接入 `MoveAimSystem`（在 `StatScale.SpeedMul` 之后相乘）；`StatId.Damage` 作为平坦攻击力加到武器 `BaseDamage` 再乘倍率，三处入口（`FireProjectileSkill` / `MeleeArcSystem` / `ContentSpawner` 派生子弹）一致。**验证**：build 0/0、test **606/606**、守卫 errors=0（删除 `CombatFeedbackStateTests` 6 例）。 | `scripts/core/Events/CoreEvents.cs`、`scripts/core/Content/ArtPackContract.cs`、`scripts/core/DamageType.cs`、`scripts/core/CoreText.cs`（删除）、`scripts/core/Feedback/CombatFeedbackState.cs`（删除）、`scripts/combat/{CombatComponents,MeleeArcSystem,HitDetectionSystem,DamageResolutionSystem}.cs`、`scripts/combat/Components/DamageComponents.cs`、`scripts/combat/Factory/{ContentSpawner,CapabilityAssembler,CapabilitySets}.cs`、`scripts/combat/CastRequest.cs`（删除）、`scripts/actor/{ActorComponents,ActorAssemblySystem,ActorStatReading,MoveAimSystem,ManaRegenSystem}.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/spawn/SpawnDirectorSystem.cs`、`scripts/host/{CharacterSession,AppEvents,debug/TrainingRoomScene,debug/HordeSim2DScene,view/CombatFeedbackDirector,view/TopDownCameraRig}.cs`、`scripts/actor/HostEventSink.cs`、`scripts/ui/CharacterHudSkin.cs`、`scenes/ui/character_hud_skin.tres`、`tests/**`、`docs/architecture/ARCHITECTURE.md`、`AGENTS.md` |
 | 2026-12-03 | v167 | **本轮字段清洗续篇：武器相位复位 / 击退单链 / 删除死字段（T213）** | ① **相位**：`WeaponTriggerSystem` 每帧先把 `WeaponState.Phase == Active` 归 `Idle` 并清 `MeleeHitDone`——`Active` 语义是「本帧刚出手」，旧实现只在部分路径复位，单发武器打一发后永久停在 `Active` 再也进不了 `Ready`。② **击退**：`HitRecord` 新增 `Knockback`（攻方填：近战读 `StatId.KnockbackPower`，派生子弹沿用武器行击退）；`DamageResolutionSystem` 统一用 `KnockbackFormula.Impulse` 算出 `IncomingDamage.LastKnockbackImpulse`（受 `KnockbackResistance` 与最终伤害影响），受击方只读这一个值，不再各自换算。③ **死字段**：删除 `VisualPackSpec.TintHex`（染色请求已由 T211 从数据侧移除）、`ArtPackContract.ModelPath/Scale/AnimClips`（`ArtPacks` 表已是唯一来源）、`ProjectileMotion.PierceLeft/PierceSpent`（穿透配额改由命中计数在 `HitDetectionSystem` 内闭环）。**验证**：build 0/0、test **612/612**、守卫 errors=0（warnings 249→50 为 baseline 口径）。 | `scripts/combat/{Components/LaunchComponents,CombatComponents,DamageResolutionSystem,HitDetectionSystem,IncomingDamageSystem,MeleeArcSystem}.cs`、`scripts/combat/Factory/ContentSpawner.cs`、`scripts/spawn/SpawnDirectorSystem.cs`、`scripts/skill/WeaponTriggerSystem.cs`、`scripts/core/Content/ArtPackContract.cs`、`scripts/data/{CombatVisualPacks,Content/ContentBinder}.cs`、`scripts/host/CharacterSession.cs`、`tests/Combat/{FireSkillReadsContractTests,PlayerArmedFireChainTests}.cs`、`docs/architecture/ARCHITECTURE.md`、`AGENTS.md` |
@@ -4221,110 +4223,30 @@ Final(stat) = Base[stat](绝对值) + Growth[stat] + Equipment[stat] + Buff[stat
 
 **施放门控（`SkillCastSystem`）**：`意图 → 选槽（IntentRules 优先级）→ CanCast → Cast → 起冷却`，**每帧只消费一个槽**（防止一帧内 Shift+R 双触发）。失败原因写进 `SkillState.LastFailure`（NoSkill/Cooldown/TargetInvalid/Forbidden），HUD 与音效据此反馈——**失败也是数据**。T210 起法力系统整体删除（`NoMana` 与扣法力环节随之消失）。
 
-#### 15.4.1 技能行三件套：`Kind` / `WeaponId` / `ProjectileId`（2026-11-09 补齐）
+#### 15.4.1 技能 = 词条 + 视觉（T208 重写；旧 `Kind` / `WeaponId` / `ProjectileId` 三件套已删除）
 
-技能包数据有 **两级**，混淆它们是本工程最贵的一类静默失效：
+技能包数据仍是**两级**，但第二级的语义变了：
 
 | 级 | 载体 | 提供什么 | 漏了会怎样 |
 |---|---|---|---|
-| 骨架 | `RegisterLoadout(id, (槽位, 技能id, 冷却, 法力)[])` | 五槽位置与技能 id | 该槽为空 |
-| **技能行** | `SkillLoads` 表 / `_skillRows[skillId]` | `Kind` + `WeaponId`（子弹外观取 `WeaponContract.Projectile`） | **整包退化成 `NullSkill`** |
+| 骨架 | `SkillLoads` 表（`LoadoutId / Slot / SkillId / CooldownSeconds`） | 哪个包、哪个槽、装哪个技能、冷却多少 | 该槽为空 |
+| **技能本体** | `characters.xlsx/Skills`（`Id / DisplayKey / Affixes / Vfx`） | **技能能做什么 = 它挂的词条**；`Vfx` = 施放特效 | 技能没有行为（空技能），`Vfx` 为空则没有施放特效 |
 
-`Kind` → 实现的绑定**只发生在** `scripts/host/composition/ContentSkillFactory.cs`（`fire_projectile→FireProjectileSkill`、`dash→DashSkill`、其余→`NullSkill`）。数据层刻意不 `using Game.Skill`（规则 1/4），所以它**无法**自己发现"这条行没有 Kind"：
+**没有「技能种类」了**：`ISkillFactory` 只有一个实现 `AffixSkill`，按词条顺序执行 `OnCast` 动作：
 
-> **症状**：冷却正常走完、`SkillState` 显示技能"放出来了"、`CanCast` 全绿 —— 但**一颗子弹都不出**。
-> 不报错、不掉帧、不崩溃，编译与 `check_architecture.ps1` 都发现不了。
+| `AffixAction` | 执行方式 |
+|---|---|
+| `WeaponAttack` | 委托 `FireProjectileSkill` 用实体 `WeaponState.ContractSlot` 的武器契约攻击一次 |
+| `Dash` | 委托 `DashSkill` 挂 `DashState` |
+| `SwapWeapon` | 委托 `WeaponSwapSkill` 写切枪请求 |
+| `Reload` | `AffixActionExecutor.Reload` 把 `AmmoCurrent = AmmoMax`（`MagazineSize=-1` 时返回 false） |
+| 其它 | 抛 `NotSupportedException`（数据校验器同步只允许上表四个） |
 
-**修复形状（2026-11-09）**：`CharacterContentSet.BuildMonsterArsenal()` 对**旧版角色（`player_hero`/`chosen_hero`）与全部怪物**统一改写左键槽为 `Kind=fire_projectile` + 真 `WeaponId` + `ProjectileId`，走的是与 `BuildHeroV1` 那批新变体**同一条** `RegisterMonsterKit → ContentSkillFactory → FireProjectileSkill` 路径（**系统代码 0 行改动**，规则 7）。
+**词条归属**：`AffixOwnerKind.Skill`，技能词条必须是 `Trigger=OnCast`。于是「换弹」这类通用能力写成一条词条（`affix_skill_reload`），任何技能都能引用，不需要为新技能改 C#。
 
-`RegisterMonsterKit` 只**替换左键槽、原样保留其余槽位**，因此同一段代码既能补五槽玩家也能补单槽怪物，不假设"该有几个槽"。
+**人物 + 武器技能包**：`Actors.SkillLoadout` 提供人物五槽；`combat.xlsx/Weapons.SkillLoadout` 提供武器自带技能包（示例 `rifle_kit`：Signature→换弹）。装配期按槽位**武器覆盖人物**；`ReapplyPlayerProgression`（装备/卸下）会重建技能包并原地替换同 id 条目，冷却表随重建重置（已知代价，后续需要时再加冷却迁移）。
 
-| 角色 | 武器行 | 数字主键 | 左键 `ProjectileId` |
-|---|---|---|---|
-| `player_hero` | `pistol_legacy` | 100101 | `proj_pistol_legacy` |
-| `chosen_hero` | `orb_chosen` | 100102 | `proj_orb_chosen` |
-| `goblin_grunt` | `club_goblin` | 100201 | **空 = 近战，不出抛射物** |
-| `goblin_archer` | `bow_goblin` | 100202 | `proj_arrow_goblin` |
-| `ogre_brute` | `maul_ogre` | 100203 | **空 = 近战，不出抛射物** |
-
-**两个必须守住的顺序/形状约定**：
-
-1. **`BuildMonsterArsenal()` 必须在 `BuildHeroV1()` 之前调用**。后者末尾执行 `Assemblies.Resolve()`，把武器行解析成变体视图；之后再 `RegisterWeapon` 会让已解析结果整体作废，症状是**全部**依赖变体查询的用例报「已解析的变体：〈尚未解析〉」（本次实测 73 条用例同时失败）。
-2. **近战武器仍要有武器行**，只是 `ProjectileId` 为空 + `BulletSpeed=0`。这让"武器→子弹**可空**（近战）"与"武器→子弹**漏配**（bug）"能被分别断言，而不是混在一条 `null` 检查里。
-
-**武器行统一入口**：`CharacterContentSet.WeaponOfActor(definitionId)` —— ① 有 `VariantAssembly` 行的角色（`test_hero*` 那批）走装配清单；② 其余（旧角色 + 怪物）查 `_actorWeapons` 显式登记表。宿主 `IWeaponStatsSource` 与测试都只调这一个方法；**不允许**再对怪物调 `Assemblies.Get()`（会直接抛异常）。漏注武器来源时 `ActorAssemblySystem` 会计入 `WeaponSourceMissingCount` 而不是静默给零。
-
-**回归钉**：`tests/Characters/MonsterArsenalTests.cs`（14 条）钉住 ① 每只怪左键是真 `FireProjectileSkill` 而非 `NullSkill` ② 远程怪必有子弹、近战怪必显式为空 ③ 武器 id/数字主键全局唯一 ④ `WeaponOfActor` 对玩家与怪物同一入口 ⑤ **基础场景**：英雄 + 哥布林弓手在同一 `World` 里各自装配出实体、各自带真 `WeaponStats`。
-
-### 15.5 策划怎么改（需求②）
-
-```text
-data/excel/characters.xlsx
-├─ Characters   ← 加一行 = 加一个角色（类型/默认阵营/控制方案/数值包/技能包/受击盒）
-├─ StatPacks    ← 每行 = 某包某层的一项数值（(PackId, Layer, StatId) 唯一）
-└─ SkillLoads   ← 每行 = 某包某槽装哪个技能 + 冷却 + 法力消耗
-```
-
-- 表头是**四行**（字段名 / 类型 / 中文名 / 备注），由 `tools/data_pipeline/gen_characters_xlsx.py` 生成，保证第一次就合规；
-- 生成后 **xlsx 即唯一真源**；改完表跑一次 `& $py -B tools\data_pipeline\gen_content_json.py`
-  产出 `data/generated/*.json`，运行期只读它（见 §4.10，**唯一入口是 `GeneratedContentSet`**）；
-- `CharacterContentSet.BuildBuiltinV1()` 是**测试用兜底副本 + 生成物对照尺**，运行期不再调用它
-  （§4.10.3 裁定）。但它的值仍必须与表逐项一致 —— `CharacterXlsxParityTests` 钉住。
-- 想验证「改了数值游戏真变了」：改 xlsx 里 `player_base.HpMax` → 重跑 `gen_content_json.py`
-  → `GeneratedContentTests.Generated_EveryCellMatchesXlsx` 立刻逐格报出差异。
-
-> ⚠️ **「代码 0 行」的真实前提（2026-11-12 t13 订正）**
->
-> 本工程常说的「加角色/改数值 = **系统代码 0 行**」是**准确的**——不需要改任何 `SystemBase`、不需要加分支。
-> **t13 之后它进一步变成了「改表 + 跑一次生成器」**：运行期不再读 C# 镜像，所以不必再手工同步
-> `BuildBuiltinV1()`……**除非你同时想跑测试**：那份兜底副本仍在，且 `CharacterXlsxParityTests` 是
-> **双向**比对（`EveryCharacter_FromXlsx_MatchesBuiltinFieldByField` 查「表有镜像无」，
-> `EveryBuiltinCharacter_ExistsInXlsx` 查「镜像有表无」），所以改表不同步镜像**测试会红**。
->
-> 正确口径（t13 起）：
-> * **只是让游戏跑起来**：改表 + 跑 `gen_content_json.py` = **1 步**。
-> * **让 525 条测试也绿**：再同步 `BuildBuiltinV1()` 的镜像行（否则 parity 红）。
-> 镜像何时可以删：见 §4.10.3 的退出条件。在此之前，「改了表但测试红」不是 bug，而是那把尺子在工作。
-
-### 15.6 新增一个角色 / 一个技能要动几个文件
-
-| 我想做 | 要改的文件 | 数量 |
-|---|---|---|
-| 加一个怪物（换血换速换技能） | `characters.xlsx`（Characters + StatPacks + SkillLoads 各加行）**+ 给它的左键配武器行**（见 15.4.1） | **1**（系统代码 0 行；只影响游戏） |
-| 同上，且要测试也绿 | 再加 `CharacterContentSet.cs` 镜像同步（见 §15.5 的前提说明） | **2** |
-| 给一只怪换把枪 | `characters.xlsx`（Weapons 加/改一行 + SkillLoads 左键改 `WeaponId`） | **1**（测试绿需镜像同步 = 2） |
-| 加一个玩家角色 | 同上（`chosen_hero` 就是现成例子：数值包 + 技能包不同，系统代码 0 行） | **1**（测试绿需镜像同步 = 2） |
-| 加一个新技能行为 | 1 个 `ISkill` 实现（`scripts/skill/`）+ `ContentSkillFactory` 里加一条 `kind` 分支（+ xlsx 引用它的 `SkillId`，属数据不属代码） | **2** |
-| 让怪物会用技能（接 AI） | 1 个 `IIntentSource` 实现（宿主构造时传入） | **1** |
-| 夺舍怪物 | 0（生成/改造时传 `ControlOverride` + `TeamOverride`） | **0** |
-
-> 「数量」列统计的是**会失败/需要人改的文件数**。t13 之前，加角色一律是 2（镜像必须同步）；
-> t13 之后**运行期与测试分开计**：游戏侧 1 步（改表 + 生成），测试侧仍要镜像同步。
-> 两个数都不是 1 的场合已逐行标注。**系统代码（`SystemBase`）始终 0 行。**
-
-### 15.7 约束与下一步
-
-**约束**：① 角色逻辑**不得**读 `Input`——只能消费 `InputIntent`（J4：只有 `scripts/host/` 碰引擎）；
-② 组件里**不得**存 `ISkill`/`IReadOnlyStatView` 引用，只存槽位号（J2：组件必须是 unmanaged 值类型）；
-③ 技能**不得**在 `Cast` 里 `World.Create/Destroy`，只能走 `ICommandSink`（帧末统一提交，J5）；
-④ 加角色/加技能**不得**改 `ActorAssemblySystem` 或 `SkillCastSystem`——改不动它们才是抽象成功的标志。
-
-**下一步**：① ~~五个技能的真实实现（射击出弹）~~（射击已落地，见 15.4.1；冲刺/切武器/独有/交互仍为 `DataSkill`）；
-② ~~xlsx→`data/generated/` 生成器 + 加载校验~~（**t13 已落地**，见 §4.10）；
-③ **AI 意图源**（`scripts/actor/` 的 `AiIntentSource`）—— 怪物现在**有枪、有子弹、有伤害**，但还没人会扣扳机，这是下一块；
-④ 数值快照查询入口（`StatsOf(actorId)` 目前返回 `null`），供技能计算伤害与 HUD 显示；
-⑤ 升级/装备/增益对 Growth/Equipment/Buff 层的写入路径；
-⑥ `validate_content_xlsx.py` 对齐 `characters.xlsx` 现有 6 张新 Sheet 与 `Kind`/`WeaponId`/`ProjectileId` 三列（当前基线 5 条历史报错，与本次无关）；
-⑦ **把 `Assemblies`/`VariantAssembly`/`VisualPacks`/`CameraPacks`/`InputPacks` 五张表接进运行期** ——
-   t13 的生成器已经把它们原样带进生成物，但加载器**不消费**（词汇对不上，见 §4.10.5 的 OQ-1/2/3）；
-   在 OQ 裁定之前，`CharacterAssemblyRepository` 的变体/外观/镜头/输入包仍由 C# 常量填充。
-
----
-
-### 15.8 相机跟随手感（2026-11-10 落地）
-
-> 本章回答两个需求：**① 相机怎么丝滑跟随人物？② 怎么按鼠标方向（=射击方向）做可调偏移？**
-> 答案：一个**临界阻尼弹簧**（zeta=1）+ 一个**独立的瞄准偏移弹簧**，数学部分全部是零引擎依赖的纯函数。
+> 历史：2026-11-09 的「`Kind` 三件套」曾用一段 `RegisterMonsterKit` 把旧角色/怪物的左键槽改写为 `fire_projectile + WeaponId`；该机制随 T208 删除 —— 左键「会开火」现在由它挂的 `WeaponAttack` 词条表达。
 
 #### 15.8.1 两个需求各自的机制
 

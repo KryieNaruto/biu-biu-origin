@@ -7,7 +7,8 @@
 Sheets:
   Actors           角色定义：每个可生成角色一行（类型 + 阵营 + 控制 + 数值包 + 技能包 + 装配模块 + 外观/镜头）
   StatPacks        数值包：每行 = 某个包在某一层里的一项数值（(PackId, Layer, StatId) 唯一）
-  SkillLoads       技能包：每行 = 某个包在某槽位装哪个技能（含 Kind/WeaponId）
+  Skills           技能：每行 = 一个技能（若干词条 + 视觉表现），被 SkillLoads.SkillId 引用
+  SkillLoads       技能包：每行 = 某个包在某槽位装哪个技能（只存 SkillId，行为由该技能的词条决定）
   CameraPacks      镜头包：跟随参数
   _Meta            schema 版本
 
@@ -43,7 +44,8 @@ OUT = ROOT / "characters.xlsx"
 # v9（T195）：Characters+Assemblies+VariantAssembly 合并为 Actors（每个可生成角色一行）。
 # v10（T209）：删除 InputPacks 表与 Actors.EquipmentPackage/VisualSlot/InputPack、SkillLoads.ProjectileId、CameraPacks.Height/FovDegrees。
 # v11（T210）：StatPacks 固定面 58→15（新增 KnockbackPower），SkillLoads 删除 ManaCost（法力系统整体删除）。
-SCHEMA_VERSION = 11
+# v12（T208）：新增 Skills 表（技能 = 词条 + 视觉表现）；SkillLoads 收缩为 LoadoutId/Slot/SkillId/CooldownSeconds/Note。
+SCHEMA_VERSION = 12
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -186,31 +188,62 @@ def main(out: "Path | None" = None) -> int:
             )
     sheet(wb, "StatPacks", stat_pack_columns, stat_pack_data)
 
+    # ─────────────────────────────── Skills ───────────────────────────────
+    # T208：技能 = 若干词条（progression.xlsx/Affixes 的行为动作）+ 视觉表现（combat.xlsx/Effects）。
+    # SkillId 号段：1000+Dash / 1100+PrimaryAttack / 1200+WeaponSwap / 1300+Signature /
+    #              1400+Interact / 1500+自定义。
+    sheet(
+        wb,
+        "Skills",
+        [
+            ("Id", "int", "技能id", "技能主键，> 0；被 SkillLoads.SkillId 引用（0 = 留空，沿用旧语义）"),
+            ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
+            ("Affixes", "string", "词条列表",
+             "逗号分隔的 progression.xlsx/Affixes.AffixId；每个必须是行为动作（非 ModifyStat）且 Trigger=OnCast；空 = 无动作"),
+            ("Vfx", "string", "视觉表现", "指向 combat.xlsx/Effects.Id；空 = 无特效"),
+            ("Note", "string", "备注", "人读说明"),
+        ],
+        [
+            # Id, DisplayKey, Affixes, Vfx, Note
+            [1002, "skill.dash", "affix_skill_dash", "", "冲刺（Shift）"],
+            [1112, "skill.fire", "affix_skill_weapon_attack", "", "武器攻击（左键）"],
+            [1202, "skill.swap", "affix_skill_swap_weapon", "", "切换武器（Q）"],
+            [1309, "skill.signature", "", "", "角色独有技能（R，当前为空）"],
+            [1402, "skill.interact", "", "", "交互（F，当前为空）"],
+            [1502, "skill.reload", "affix_skill_reload", "", "换弹：补满当前武器备弹"],
+            [1009, "skill.none", "", "", "假人无技能（Dash）"],
+            [1119, "skill.none", "", "", "假人无技能（PrimaryAttack）"],
+            [1219, "skill.none", "", "", "假人无技能（WeaponSwap）"],
+            [1319, "skill.none", "", "", "假人无技能（Signature）"],
+            [1419, "skill.none", "", "", "假人无技能（Interact）"],
+        ],
+    )
+
     # ─────────────────────────────── SkillLoads ───────────────────────────────
     # 槽位号：1=Dash 2=PrimaryAttack 3=WeaponSwap 4=Signature 5=Interact
+    # T208：技能行为由 Skills.Affixes 决定，技能包只声明「哪个槽装哪个技能 + 冷却」。
     sheet(
         wb,
         "SkillLoads",
         [
             ("LoadoutId", "string", "技能包id", "指向 Actors.SkillLoadout"),
             ("Slot", "enum:SkillSlot", "槽位", "Dash/PrimaryAttack/WeaponSwap/Signature/Interact"),
-            ("SkillId", "int", "技能id", "指向 Skills 表主键；0 = 该槽留空"),
-            ("CooldownSeconds", "float", "冷却", "秒；本行覆盖技能默认冷却；射击技能必须 == combat.xlsx/Weapons.FireInterval"),
-            ("Kind", "enum:SkillKind", "实现种类", "fire_projectile=投射物射击 / dash=冲刺 / data=占位（施放不产出）。数据层只声明种类，实例化由宿主 ISkillFactory 做"),
-            ("WeaponId", "string", "武器行id", "哪把枪（指向 combat.xlsx/Weapons.Id）；查伤害/弹速/射程用。非射击技能留空"),
+            ("SkillId", "int", "技能id", "指向 Skills.Id；0 = 该槽留空"),
+            ("CooldownSeconds", "float", "冷却", "秒；本行覆盖技能默认冷却"),
             ("Note", "string", "备注", "说明这个槽为什么这么配"),
         ],
         [
-            ["first_hero_kit", "Dash", 1002, 1.2, "dash", "", "冲刺（Shift）"],
-            ["first_hero_kit", "PrimaryAttack", 1112, 0.14, "fire_projectile", "rifle_202", "瞄准射击（左键）"],
-            ["first_hero_kit", "WeaponSwap", 1202, 1.0, "weapon_swap", "", "切换武器（Q）"],
-            ["first_hero_kit", "Signature", 1309, 12.0, "data", "", "角色独有技能（R）"],
-            ["first_hero_kit", "Interact", 1402, 1.0, "data", "", "交互（F）"],
-            ["dummy_kit", "Dash", 1009, 0, "data", "", "假人无技能"],
-            ["dummy_kit", "PrimaryAttack", 1119, 0, "data", "", "假人无技能"],
-            ["dummy_kit", "WeaponSwap", 1219, 0, "data", "", "假人无技能"],
-            ["dummy_kit", "Signature", 1319, 0, "data", "", "假人无技能"],
-            ["dummy_kit", "Interact", 1419, 0, "data", "", "假人无技能"],
+            ["first_hero_kit", "Dash", 1002, 1.2, "冲刺（Shift）"],
+            ["first_hero_kit", "PrimaryAttack", 1112, 0.14, "瞄准射击（左键）"],
+            ["first_hero_kit", "WeaponSwap", 1202, 1.0, "切换武器（Q）"],
+            ["first_hero_kit", "Signature", 1309, 12.0, "角色独有技能（R）"],
+            ["first_hero_kit", "Interact", 1402, 1.0, "交互（F）"],
+            ["dummy_kit", "Dash", 1009, 0, "假人无技能"],
+            ["dummy_kit", "PrimaryAttack", 1119, 0, "假人无技能"],
+            ["dummy_kit", "WeaponSwap", 1219, 0, "假人无技能"],
+            ["dummy_kit", "Signature", 1319, 0, "假人无技能"],
+            ["dummy_kit", "Interact", 1419, 0, "假人无技能"],
+            ["rifle_kit", "Signature", 1502, 1.5, "武器自带：换弹"],
         ],
     )
 

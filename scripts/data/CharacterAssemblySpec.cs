@@ -10,57 +10,27 @@ namespace Game.Data;
 /// <summary>
 /// 一行技能数据的**纯数据描述**（对应 Excel <c>SkillLoads</c> 表的一行）。
 /// <para>
-/// <b>本类型不含任何实现</b>：它只说"这一格装什么"（id / 种类 / 冷却 / 槽位），
+/// <b>本类型不含任何实现</b>：它只说"这个槽位装哪个技能、冷却多少"（技能身份由
+/// <c>characters.xlsx/Skills</c> 的 <c>SkillContract</c> 承载），
 /// 把行变成 <see cref="ISkill"/> 实例的活儿由宿主组合根通过 <c>ISkillFactory</c> 完成。
 /// 这就是「声明与构造分离」——数据层是被依赖方（AGENTS.md 规则5/规则7），不得反向依赖技能层
 /// 去 new 具体实现，否则架构反转且被 <c>tests/Layering</c> 守卫抓。
 /// </para>
 /// <para>
-/// <b><see cref="Kind"/> 故意用稳定字符串而不是枚举</b>：枚举会出现"数据层枚举 ↔ 业务层具体类"
-/// 的隐式映射表，等于把依赖换了个位置藏起来；字符串让宿主侧自己做 switch，数据层彻底不认识实现。
-/// 已知取值：<see cref="KindFireProjectile"/> = 投射物射击；<see cref="KindDash"/> = 冲刺；
-/// <see cref="KindWeaponSwap"/> = 切换武器；<see cref="KindData"/> = 占位。
-/// </para>
-/// <para>
-/// <b><see cref="WeaponId"/> = "哪把枪"</b>（指向 combat.xlsx/Weapons.Id，武器唯一真源）；
-/// 子弹外观不再由技能行声明，统一取武器契约的 <c>Projectile.Id</c>（契约是唯一真源）。
+/// T208：旧 <c>Kind</c> / <c>WeaponId</c> 两列已从 <c>SkillLoads</c> 删除。技能的种类与武器绑定
+/// 改由 <c>characters.xlsx/Skills</c>（词条 / 特效）与 <c>combat.xlsx/Weapons.SkillLoadout</c> 表达。
 /// </para>
 /// </summary>
 public readonly record struct CharacterSkillSpec(
 	int SkillId,
-	string Kind,
-	string WeaponId,
 	float CooldownSeconds,
 	int Slot)
 {
-	/// <summary>种类：投射物射击（宿主侧实例化为技能层的射击技能）。</summary>
-	public const string KindFireProjectile = "fire_projectile";
-
-	/// <summary>种类：占位（只有 id/冷却，施放不产出任何东西）。</summary>
-	public const string KindData = "data";
-
-	/// <summary>
-	/// 种类：冲刺（Shift）。T210 起倍率/时长按用户裁定冻结为常量（<c>DashSkill</c> 内），
-	/// 不再从角色数值包读取；数据层无需为此新增列（规则7）。
-	/// </summary>
-	public const string KindDash = "dash";
-
-	/// <summary>
-	/// 种类：切换武器（Q）。施放时只把「下一把武器」的请求写进 <c>WeaponState</c>，
-	/// 真正改 <c>ContractSlot</c>、清阶段/冷却/蓄力由 <c>WeaponTriggerSystem</c> 落地
-	/// （它是武器计时字段的唯一写入方，J1）。
-	/// </summary>
-	public const string KindWeaponSwap = "weapon_swap";
-
-	/// <summary>本行是否声明为"真开火"的射击技能。</summary>
-	public bool IsProjectile =>
-		string.Equals(Kind, KindFireProjectile, StringComparison.OrdinalIgnoreCase);
-
 	/// <summary>按槽位号取枚举（Excel 里 Slot 列是 int；越界返回 false）。</summary>
 	public bool TryGetSlot(out SkillSlot slot) => CharacterSkillSpecs.TryToSlot(Slot, out slot);
 }
 
-/// <summary>Excel <c>SkillLoads</c> 表 <c>Kind</c> 列的取值与槽位换算（纯数据层工具）。</summary>
+/// <summary>Excel <c>SkillLoads</c> 表的槽位换算（纯数据层工具）。</summary>
 public static class CharacterSkillSpecs
 {
 	/// <summary>最小槽位号（1 = Dash）。</summary>
@@ -71,15 +41,6 @@ public static class CharacterSkillSpecs
 
 	/// <summary>槽位总数（五固定槽）。</summary>
 	public const int SlotCount = 5;   // arch-ok: 五固定槽是架构约定（SkillSlot 枚举项数），非可调玩法数值
-
-	/// <summary>全部合法 Kind 取值（供校验与生成器共用）。</summary>
-	public static readonly IReadOnlyList<string> KnownKinds = new[]
-	{
-		CharacterSkillSpec.KindFireProjectile,
-		CharacterSkillSpec.KindDash,
-		CharacterSkillSpec.KindWeaponSwap,
-		CharacterSkillSpec.KindData,
-	};
 
 	/// <summary>
 	/// 把 Excel 的槽位号换成 <see cref="SkillSlot"/>。

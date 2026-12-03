@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Game.Core;
 using Game.Core.Actors;
+using Game.Core.Content;
 using Game.Core.Skills;
 using Game.Data;
 using Game.Skill;
@@ -11,19 +12,13 @@ namespace Game.Host.Composition;
 /// <summary>
 /// 把内容集里的**技能行**实例化成真正可施放的技能对象，产出「技能包 id → <see cref="SkillLoadout"/>」。
 /// <para>
-/// <b>为什么需要这一步（这是"左键开不了枪"的根因）</b>：
-/// 数据层在装配技能包时只能放一个 <c>DataSkill</c> 占位（它不允许 <c>using Game.Skill</c>，
-/// 见分层守卫）。占位技能被施放时什么也不做 —— 于是左键按下、冷却照走，
-/// 世界里却一颗子弹都没有。测试 <c>EndToEnd_PressingPrimarySpawnsRealProjectile</c>
-/// 从第一天起就是红的，等的就是这里：**把数据行翻译成真技能**。
+/// <b>T208 起技能的运行期形态是「词条 + 视觉」</b>：这里不再按 <c>Kind</c> 分发，
+/// 而是把每一行交给工厂，由工厂解析它挂的词条并构造 <see cref="AffixSkill"/>。
 /// </para>
 /// <para>
-/// <b>为什么不改数据层</b>：那会让 <c>Game.Data</c> 反向依赖 <c>Game.Skill</c>（layers 由 tests 钉住），
-/// 而且"技能种类 → 实现类"的绑定天然属于组合根：它决定了这一局游戏里 `fire_projectile` 意味着什么。
-/// </para>
-/// <para>
-/// <b>扩展方式（规则7）</b>：新增一种技能种类 = 在 <see cref="ContentSkillFactory.Create"/> 加一个 case。
-/// 新增一个技能包 / 一个变体 = 纯数据行，本类 0 行改动。
+/// <b>失败一律抛</b>：槽位号非法是数据错误（跳过并记录，不阻止整局启动）；
+/// 技能 id 在 <c>characters.xlsx/Skills</c> 里不存在、或引用的词条不存在，都是**装配期就该炸**的数据错误 ——
+/// 旧实现用 <c>NullSkill</c> 把它们变成"占着槽位的空操作"，症状是"按了没反应、日志还干净"。
 /// </para>
 /// </summary>
 public sealed class ContentSkillSet
@@ -38,10 +33,7 @@ public sealed class ContentSkillSet
 
 	/// <summary>构造。</summary>
 	/// <param name="factory">
-	/// 技能工厂（**必需**）。搬迁前这里是 <c>null ⇒ new ContentSkillFactory()</c> 的兜底，
-	/// 但新工厂需要 <see cref="IWeaponContractSource"/>（武器数值的唯一真源），
-	/// 而"没注入就自己 new 一个"等于让调用方以为"没配也能跑" —— 运行期只会打出 0 伤害的子弹。
-	/// 所以这里改成必需依赖：缺了在构造期就炸（captain 裁定 b）。
+	/// 技能工厂（**必需**）。缺了在构造期就炸 —— 没有工厂就造不出任何可施放的技能。
 	/// </param>
 	public ContentSkillSet(ISkillFactory factory)
 	{
@@ -51,24 +43,27 @@ public sealed class ContentSkillSet
 	/// <summary>
 	/// 按「技能包 id + 槽位表」建一个真技能包。
 	/// </summary>
+	/// <param name="content">角色内容集（用于把技能 id 解析成 <see cref="SkillContract"/>）。</param>
 	/// <param name="loadoutId">技能包 id（与 Excel <c>SkillLoads.Loadout</c> 一致）。</param>
-	/// <param name="rows">该技能包的 4 格槽位行（<see cref="CharacterSkillSpecs.SlotCount"/>）。</param>
+	/// <param name="rows">该技能包的槽位行（<see cref="CharacterSkillSpecs.SlotCount"/>）。</param>
 	/// <param name="skipped">
-	/// 被跳过的技能 id，<b>只含"槽位号非法"这一种原因</b>（种类未实现的行不算跳过 —— 它们照样占住槽位，
-	/// 由调用方用 <see cref="IsPlaceholder"/> 单独报，见 <see cref="BuildWithReport"/>）。
+	/// 被跳过的技能 id，<b>只含"槽位号非法"这一种原因</b>（技能/词条不存在会直接抛异常，不再降级成跳过）。
 	/// </param>
 	/// <returns>真技能包；没有任何可用技能时返回 <c>null</c>。</returns>
-	public SkillLoadout? Build(string loadoutId, IReadOnlyList<CharacterSkillSpec> rows, out List<int> skipped)
+	public SkillLoadout? Build(
+		CharacterContentSet content,
+		string loadoutId,
+		IReadOnlyList<CharacterSkillSpec> rows,
+		out List<int> skipped)
 	{
-		return BuildWithReport(loadoutId, rows, out skipped, out _);
+		return BuildWithReport(content, loadoutId, rows, out skipped);
 	}
 
 	/// <summary>
 	/// 把内容集里的**每一个**技能包都实例化成真技能（宿主启动期的唯一入口）。
 	/// <para>
 	/// 为什么不能用 `Build` 只建玩家那一个：灰盒/地牢里的怪物用的是别的技能包 id。
-	/// 只建玩家包时，怪物技能包会以内容集里的 <c>DataSkill</c> 占位参与装配 ——
-	/// 数据里配了 <c>fire_projectile</c>，运行时却一颗子弹都不出，且日志干净（静默失效）。
+	/// 只建玩家包时，怪物技能包会以内容集里的占位参与装配 —— 数据里配了攻击，运行时却什么也不出。
 	/// </para>
 	/// </summary>
 	public void BuildAll(CharacterContentSet content)
@@ -102,26 +97,27 @@ public sealed class ContentSkillSet
 			{
 				continue;
 			}
-			Build(placeholder.Id, rows, out _);
+			Build(content, placeholder.Id, rows, out _);
 		}
 	}
 
 	/// <summary>
-	/// 建技能包，并把<b>两种不同的"跳过"分开报</b>。
-	/// <para>
-	/// 历史上这两件事共用一个 <c>skipped</c> 列表，于是日志写的是「跳过了 3 行（槽位非法）：1201,1304,1401」——
-	/// 而实际上那三行槽位完全合法，只是 <c>kind</c> 还没实现。<b>日志说谎比没有日志更糟</b>：
-	/// 它会把"要不要去实现 WeaponSwap/Signature/Interact 技能"误导成"去查表里的槽位号写错了"。
-	/// </para>
+	/// 建技能包。槽位号非法的行跳过并记录；技能 id / 词条 id 不存在则抛数据错误。
 	/// </summary>
+	/// <param name="content">角色内容集（用于 <see cref="CharacterContentSet.SkillOf"/>）。</param>
+	/// <param name="loadoutId">技能包 id。</param>
+	/// <param name="rows">槽位行。</param>
 	/// <param name="skippedSlots">槽位号非法、真的没能进技能包的技能 id。</param>
-	/// <param name="placeholderSlots">进了技能包、但实例是 <see cref="NullSkill"/> 的槽位号（升序）。</param>
 	public SkillLoadout? BuildWithReport(
+		CharacterContentSet content,
 		string loadoutId,
 		IReadOnlyList<CharacterSkillSpec> rows,
-		out List<int> skippedSlots,
-		out List<int> placeholderSlots)
+		out List<int> skippedSlots)
 	{
+		if (content is null)
+		{
+			throw new ArgumentNullException(nameof(content));
+		}
 		if (string.IsNullOrEmpty(loadoutId))
 		{
 			throw new ArgumentException("技能包 id 不能为空。", nameof(loadoutId));
@@ -132,7 +128,6 @@ public sealed class ContentSkillSet
 		}
 
 		skippedSlots = new List<int>();
-		placeholderSlots = new List<int>();
 		var skills = new List<ISkill>(rows.Count);
 		for (int i = 0; i < rows.Count; i++)
 		{
@@ -144,24 +139,17 @@ public sealed class ContentSkillSet
 				continue;
 			}
 
-			ISkill skill = Factory.Create(
-				row.SkillId,
-				row.Kind,
-				row.CooldownSeconds,
-				slot,
-				// ★ 2026-11-11（captain 裁定 b）：把"哪把枪"一并交给工厂。
-				//   子弹外观由武器契约的 Projectile 决定，技能行不再带 ProjectileId。
-				row.WeaponId);
-			if (IsPlaceholder(skill))
+			SkillContract? contract = content.SkillOf(row.SkillId);
+			if (contract is null)
 			{
-				// 未知种类：照样占住槽位（冷却语义完整），但要被看见 —— 记的是**槽位号**，
-				// 因为内容作者要去改的正是"这个槽的技能还没实现"。
-				placeholderSlots.Add(row.Slot);
+				throw new ContentException(string.Concat(
+					"技能包 '", loadoutId, "' 的槽位 ", row.Slot.ToString(),
+					" 引用了不存在的技能 id ", row.SkillId.ToString(),
+					"（characters.xlsx/Skills 里没有这一行）。"));
 			}
-			skills.Add(skill);
-		}
 
-		placeholderSlots.Sort();
+			skills.Add(Factory.Create(contract, row.CooldownSeconds, slot));
+		}
 
 		if (skills.Count == 0)
 		{
@@ -172,9 +160,6 @@ public sealed class ContentSkillSet
 		_loadouts[loadoutId] = loadout;
 		return loadout;
 	}
-
-	/// <summary>这个技能实例是不是"占住槽位但不干活"的空技能（种类未实现）。</summary>
-	public static bool IsPlaceholder(ISkill skill) => skill is NullSkill;
 
 	/// <summary>已实例化的技能包；不存在返回 <c>null</c>。</summary>
 	public SkillLoadout? Find(string loadoutId) =>
