@@ -488,7 +488,7 @@ def _option_counts(workbook):
     type_col = _col(sheet, "Type") if sheet is not None else None
     if sheet is None or type_col is None:
         return None
-    counts = {"tag.option_relic": 0, "tag.option_levelup": 0, "tag.option_equipment": 0}
+    counts = {"Relic": 0, "LevelUp": 0, "Equipment": 0}
     for row in sheet.rows:
         type_id = _text(_cell(row, type_col))
         if type_id in counts:

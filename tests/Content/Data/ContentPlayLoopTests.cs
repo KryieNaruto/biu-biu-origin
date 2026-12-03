@@ -117,7 +117,6 @@ public sealed class ContentPlayLoopTests
 	{
 		XlsxReader reader = XlsxReader.Open(CombatXlsxPath());
 		return ContentBinder.BuildFrom(
-			ReadTable(reader, "Tags"),
 			ReadTable(reader, "Weapons"),
 			ReadTable(reader, "Projectiles"));
 	}

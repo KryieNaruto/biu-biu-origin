@@ -286,7 +286,6 @@ namespace BiuBiuOrigin.Tests.Content.Data
 						 ("characters", "Actors"),
 						 ("characters", "StatPacks"),
 						 ("characters", "SkillLoads"),
-						 ("combat", "Tags"),
 						 ("combat", "Weapons"),
 						 ("combat", "Projectiles"),
 						 ("combat", "Effects"),
@@ -675,7 +674,7 @@ namespace BiuBiuOrigin.Tests.Content.Data
 					return;
 				}
 				JsonElement sheets = root[GeneratedContentSchema.SheetsProperty];
-				JsonElement tags = sheets.GetProperty("Tags");
+				JsonElement tags = sheets.GetProperty("Weapons");
 				JsonElement firstRow = tags.GetProperty(GeneratedContentSchema.RowsProperty)[0];
 				var mutated = new Dictionary<string, object?>(StringComparer.Ordinal);
 				foreach (JsonProperty property in firstRow.EnumerateObject())
@@ -698,7 +697,7 @@ namespace BiuBiuOrigin.Tests.Content.Data
 						tags.GetProperty(GeneratedContentSchema.ColumnsProperty)),
 					[GeneratedContentSchema.RowsProperty] = rows,
 				};
-				ReplaceSheet(root, "Tags", rebuilt);
+				ReplaceSheet(root, "Weapons", rebuilt);
 			});
 
 			ContentLoadException error = Assert.ThrowsExactly<ContentLoadException>(

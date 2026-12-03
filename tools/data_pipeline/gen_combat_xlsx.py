@@ -8,7 +8,6 @@
 禁止手改 data/generated/。
 
 Sheets（Sheet 名 = 表名，见 docs/architecture/ARCHITECTURE.md §4.3）:
-  Tags        位矩阵的列定义 = 「属性/标签字典」（TagId / TagIndex / Category / Group / BitMask）
   Weapons     武器契约：怎么发射、发射什么、命中干什么（时序/伤害等数值均为 float 列）
   Effects     命中特效契约：存活时长 / 顿帧 / 震屏强度（被 ArtPacks.HitVisual / DeathVisual 按行引用）
   Projectiles 子弹契约：怎么飞、飞多快、伤害/穿透（数值同样为 float 列）
@@ -61,20 +60,6 @@ TYPE_FILL = PatternFill("solid", fgColor="F2F2F2")
 # ★ 这里是字段名的唯一来源：校验器 validate_content_xlsx.py 从本文件 import 这几张表，
 #   保证「生成器写的列」与「校验器要求的列」永远一致，不会两处漂移。
 COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
-    "Tags": [
-        ("TagId", "string", "标签id", "小写下划线，如 tag.pistol；= 运行时 tag 名的唯一来源"),
-        ("TagIndex", "int", "标签下标", "★ 必须从 0 连续递增，= 运行时 tag id（位矩阵的行下标）"),
-        ("Tier", "enum:TagTier", "标签层", "★ Logic=逻辑功能层（决定玩法行为，代码会消费，加之前先想规则）；"
-                                            "Identity=标识层（只做归属/吸引/主题匹配，代码不消费，可以随手加）"),
-        ("Family", "enum:TagFamily", "标签轴", "★ 标签的「轴」（Kind/WeaponKind/Element/Ability/Role/Rarity/Race/Effect）；"
-                                        "强化/图鉴/筛选按轴取范围，同轴只能命中一个的轴是 Group 的延伸"),
-        ("Category", "enum:TagCategory", "类别", "Kind/Stat/Element/Ability/Trigger"),
-        ("Group", "enum:TagGroup", "分组", "ObjectKind/WeaponKind/ProjectileKind/Element/Ability/Chain/Trigger/"
-                                      "Role/Rarity/Race/Effect；运行时按「所有 ObjectKind 组 → Capability 位」落子，"
-                                      "代码里不出现具体 tag 名"),
-        ("BitMask", "int", "配方位", "该 tag 在 64 位配方字里的位，0..63 唯一；-1 = 不进配方字"),
-        ("Note", "string", "备注", "人读说明"),
-    ],
     "ArtPacks": [
         ("Id", "string", "外观包id", "表现层选模型/材质；本表唯一"),
         ("ModelPath", "string", "模型路径", "项目资源路径（如 res://art/...）；★ 空 = 暂用白模，构建期校验磁盘真实存在"),
@@ -125,107 +110,6 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
 }
 
 # ── 数据 ──────────────────────────────────────────────────────────────────────
-
-# 标签是**多轴的**：一个物体在不同轴上可以各挂一个（例如「稀有·精英·火元素·远程·爆炸怪」）。
-# Family（轴）与 Group（组）的区别：
-#   · Group 是「实现分组」——ObjectKind 组决定 Capability 位（代码只认这一组）；
-#   · Family 是「**索引轴**」——强化 / 图鉴 / 筛选按轴取范围（"本周所有火焰类伤害 +20%"）。
-# 同一物体在**唯一性轴**（Kind 与 Group 中标记为互斥的那些）上最多命中一个：
-#   ObjectKind / WeaponKind / ProjectileKind / Element / Rarity / Race / Role；
-#   Ability 轴**刻意不做唯一**（可以同时穿甲 + 弹跳 + 分裂，这正是 ECS 组合的意义）。
-#
-# ★ 只加不改：TagIndex 增量追加；新标签默认 BitMask = -1（不进熔炉配方字），
-#   只有真的要被配方引用时才分配位（0..63 全局唯一）。
-TAGS: list[list] = [
-    # TagId, TagIndex, Family, Category, Group, BitMask, Note
-    # ── 轴 1：Kind / ObjectKind（决定 Capability 位；互斥）────────────────────────
-    ["tag.actor", 0, "Logic", "Kind", "Kind", "ObjectKind", 0, "人物/怪物"],
-    ["tag.weapon", 1, "Logic", "Kind", "Kind", "ObjectKind", 1, "武器"],
-    ["tag.projectile", 2, "Logic", "Kind", "Kind", "ObjectKind", 2, "子弹"],
-    # Category 用表里已有的三个值（Kind/Stat/Element/Ability/Trigger），不私自扩词表：
-    # 「能不能叠加」由下面的 Family 轴决定，与 Category 无关。
-    # ── 轴 2：武器形态 / WeaponKind（互斥）──────────────────────────────────────
-    ["tag.pistol", 3, "Logic", "WeaponKind", "Kind", "WeaponKind", 3, "手枪类"],
-    ["tag.rifle", 4, "Logic", "WeaponKind", "Kind", "WeaponKind", 4, "步枪/冲锋类"],
-    ["tag.bow", 5, "Logic", "WeaponKind", "Kind", "WeaponKind", 5, "弓类（蓄力）"],
-    ["tag.melee", 6, "Logic", "WeaponKind", "Kind", "WeaponKind", 6, "近战类"],
-    # ── 轴 3：弹体行为 / ProjectileKind（互斥）──────────────────────────────────
-    ["tag.homing", 7, "Logic", "ProjectileKind", "Kind", "ProjectileKind", 7, "追踪弹"],
-    # ── 轴 4：元素 / Element（互斥）────────────────────────────────────────────
-    ["tag.energy", 8, "Logic", "Element", "Element", "Element", 8, "能量元素"],
-    ["tag.kinetic", 9, "Logic", "Element", "Element", "Element", 9, "动能元素"],
-    ["tag.explosive", 10, "Logic", "Element", "Element", "Element", 10, "爆炸元素"],
-    # ── 轴 5：能力 / Ability（**可叠加**，非互斥）───────────────────────────────
-    ["tag.pierce", 11, "Logic", "Ability", "Kind", "Ability", 11, "穿透"],
-    ["tag.bounce", 12, "Logic", "Ability", "Kind", "Ability", 12, "弹跳"],
-    ["tag.split", 13, "Logic", "Ability", "Kind", "Ability", 13, "分裂"],
-    ["tag.summon", 14, "Logic", "Ability", "Kind", "Ability", 14, "召唤"],
-    # ── 轴 6：熔炉链 / Chain ────────────────────────────────────────────────────
-    ["tag.chain", 15, "Logic", "Ability", "Kind", "Chain", 15, "熔炉链递推"],
-    # ── 轴 7：行为开关 / Trigger（不进配方字）───────────────────────────────────
-    ["tag.volatile", 16, "Logic", "Trigger", "Trigger", "Trigger", -1, "不稳定：不进配方字，只做规则开关"],
-    # ══════════════════════════════════════════════════════════════════════════
-    # 以下为「多轴标签」扩展（2026-11-06）。全部 BitMask = -1：只做索引，不改熔炉行为。
-    # ── 轴 8：稀有度 / Rarity（互斥；强化词条按稀有度加权、图鉴按稀有度分档）────
-    ["tag.common", 17, "Logic", "Rarity", "Stat", "Rarity", -1, "普通：权重 ≥ 2 的大众货"],
-    ["tag.uncommon", 18, "Logic", "Rarity", "Stat", "Rarity", -1, "精良：权重 1~2"],
-    ["tag.rare", 19, "Logic", "Rarity", "Stat", "Rarity", -1, "稀有：权重 0.5~1，需要构筑才能拿到"],
-    ["tag.legendary", 20, "Logic", "Rarity", "Stat", "Rarity", -1, "传说：权重 < 0.5，或表里唯一的匠人级"],
-    # ── 轴 9：族裔 / Race（互斥；图鉴分组 + 「对某族增伤」类强化）─────────────────
-    ["tag.humanoid", 21, "Logic", "Race", "Stat", "Race", -1, "人形"],
-    ["tag.goblin", 22, "Logic", "Race", "Stat", "Race", -1, "哥布林"],
-    ["tag.slime", 23, "Logic", "Race", "Stat", "Race", -1, "史莱姆"],
-    ["tag.ogre", 24, "Logic", "Race", "Stat", "Race", -1, "食人魔"],
-    # ── 轴 10：战斗角色 / Role（互斥；AI 与强化都按它取范围）─────────────────────
-    ["tag.hero", 25, "Logic", "Role", "Stat", "Role", -1, "可选英雄（图鉴人物页的入口）"],
-    ["tag.grunt", 26, "Logic", "Role", "Stat", "Role", -1, "小怪：近身杂兵"],
-    ["tag.ranged", 27, "Logic", "Role", "Stat", "Role", -1, "远程：会拉距离输出的敌人"],
-    ["tag.caster", 28, "Logic", "Role", "Stat", "Role", -1, "施法者：靠技能/召唤，血量低"],
-    ["tag.elite", 29, "Logic", "Role", "Stat", "Role", -1, "精英：高血高甲，常带独有技能"],
-    ["tag.assassin", 30, "Logic", "Role", "Stat", "Role", -1, "机动型：高速 / 高会心"],
-    # ── 轴 11：攻击形态 / Ability（双轴归属：同属能力轴，便于叠词条）───────────────
-    ["tag.projectile_fired", 31, "Logic", "Ability", "Ability", "Ability", -1, "弹道攻击：靠飞出弹体打人"],
-    ["tag.short_range", 32, "Logic", "Ability", "Ability", "Ability", -1, "近身范围：贴脸才能打"],
-    ["tag.multi_shot", 33, "Logic", "Ability", "Ability", "Ability", -1, "连发：射速高、单发弱"],
-    ["tag.charge", 34, "Logic", "Ability", "Ability", "Ability", -1, "蓄力：按住越久越强"],
-    ["tag.ricochet", 35, "Logic", "Ability", "Ability", "Ability", -1, "弹射：命中后折向新目标"],
-    ["tag.high_damage", 36, "Logic", "Ability", "Ability", "Ability", -1, "重击：单发伤害显著高于同费"],
-    # ── 轴 12：特效表现 / Effect（互斥；表现层按轴挑池，逻辑层不解释）─────────────
-    ["tag.muzzle", 37, "Logic", "Effect", "Stat", "Effect", -1, "枪口：开火瞬间"],
-    ["tag.hit", 38, "Logic", "Effect", "Stat", "Effect", -1, "命中：打在受击盒上"],
-    ["tag.burst", 39, "Logic", "Effect", "Stat", "Effect", -1, "爆散：范围爆开"],
-    # ── 标识层 / Identity：不做玩法判定，只做归属 ↔ 吸引 ↔ 主题匹配 ─────────────
-    #    强约束：BitMask 一律 -1（不进配方字）、Group 一律 None（不产出能力位）。
-    #    加这类标签不需要想规则成本，可以随手加。]
-    ["tag.loot_ammo", 40, "Identity", "Loot", "Stat", "None", -1, "拾取：弹药物"],
-    ["tag.loot_health", 41, "Identity", "Loot", "Stat", "None", -1, "拾取：回血物"],
-    ["tag.loot_mana", 42, "Identity", "Loot", "Stat", "None", -1, "拾取：回蓝物"],
-    ["tag.loot_coin", 43, "Identity", "Loot", "Stat", "None", -1, "拾取：金币（钱袋/掉落钱）"],
-    ["tag.loot_relic", 44, "Identity", "Loot", "Stat", "None", -1, "拾取：遗物（永久加成，肉鸽核心构筑物）"],
-    ["tag.loot_key", 45, "Identity", "Loot", "Stat", "None", -1, "拾取：钥匙（开门用）"],
-    ["tag.attract_magnet", 46, "Identity", "Attract", "Stat", "None", -1, "被磁铁吸引：磁铁道具按这一轴取范围"],
-    ["tag.attract_weapon", 47, "Identity", "Attract", "Stat", "None", -1, "被「武器吸附」吸引：枪/弹类掉落可被特定道具吸过来"],
-    ["tag.attract_exp", 48, "Identity", "Attract", "Stat", "None", -1, "被经验吸附吸引：经验球专用的磁场"],
-    ["tag.own_player", 49, "Identity", "Faction", "Stat", "None", -1, "玩家所属：玩家掉落物 / 玩家召唤物"],
-    ["tag.own_enemy", 50, "Identity", "Faction", "Stat", "None", -1, "敌方所属：怪物掉落物"],
-    ["tag.own_neutral", 51, "Identity", "Faction", "Stat", "None", -1, "中立所属：场景道具 / 可破坏物"],
-    ["tag.theme_forest", 52, "Identity", "Theme", "Stat", "None", -1, "主题：森林章节"],
-    ["tag.theme_dungeon", 53, "Identity", "Theme", "Stat", "None", -1, "主题：地牢章节"],
-    ["tag.theme_forge", 54, "Identity", "Theme", "Stat", "None", -1, "主题：熔炉章节（与 Aura 联动）"],
-    ["tag.aura_fire", 55, "Identity", "Aura", "Stat", "None", -1, "光环：火（与 tag.explosive 共鸣）"],
-    ["tag.aura_ice", 56, "Identity", "Aura", "Stat", "None", -1, "光环：冰（减速/冻结类）"],
-    ["tag.aura_shock", 57, "Identity", "Aura", "Stat", "None", -1, "光环：电（连锁类，与 tag.chain 共鸣）"],
-    ["tag.craft_metal", 58, "Identity", "Craft", "Stat", "None", -1, "原料：金属"],
-    ["tag.craft_wood", 59, "Identity", "Craft", "Stat", "None", -1, "原料：木材"],
-    ["tag.craft_gem", 60, "Identity", "Craft", "Stat", "None", -1, "原料：宝石"],
-    ["tag.craft_essence", 61, "Identity", "Craft", "Stat", "None", -1, "原料：精华/液体"],
-    # ── 轴：词条分类（供流派聚合；Ability 轴可叠加）──────────────────────────
-    ["tag.affix_damage", 62, "Logic", "Ability", "Ability", "Ability", -1, "词条标签：增伤类（提高伤害输出，供流派聚合）"],
-    # ── 轴：可选奖励类型 / OptionType（T196；progression.xlsx/Options.Type 直接引用本轴 TagId）──
-    ["tag.option_relic", 63, "Logic", "OptionType", "Stat", "OptionType", -1, "可选奖励：遗物"],
-    ["tag.option_levelup", 64, "Logic", "OptionType", "Stat", "OptionType", -1, "可选奖励：升级选项"],
-    ["tag.option_equipment", 65, "Logic", "OptionType", "Stat", "OptionType", -1, "可选奖励：装备"],
-]
 
 # 每行：Id, ModelPath, Scale, TintHex, AnimClips, HitVisual, DeathVisual, Note
 # ★ 2026-12-01（T73）已挑选并接入 19 个包的真实模型（14 个 actor/武器 + 5 个投射物，
@@ -308,7 +192,7 @@ def sheet(wb: Workbook, title: str, columns: list[tuple[str, str, str, str]], da
 def main() -> int:
     # 生成前自检「每个引用都闭合」这一条太强，交给 validate_content_xlsx.py；
     # 这里只做最便宜的一致性检查：行宽与列数一致（否则 openpyxl 会静默错位）。
-    for title, rows in (("Tags", TAGS), ("Weapons", WEAPONS),
+    for title, rows in (("Weapons", WEAPONS),
                         ("Effects", EFFECTS), ("Projectiles", PROJECTILES),
                         ("ArtPacks", ART_PACKS)):
         width = len(COLUMNS[title])
@@ -320,7 +204,6 @@ def main() -> int:
     wb = Workbook()
     wb.remove(wb.active)
 
-    sheet(wb, "Tags", COLUMNS["Tags"], TAGS)
     sheet(wb, "Weapons", COLUMNS["Weapons"], WEAPONS)
     sheet(wb, "Effects", COLUMNS["Effects"], EFFECTS)
     sheet(wb, "Projectiles", COLUMNS["Projectiles"], PROJECTILES)
@@ -340,7 +223,7 @@ def main() -> int:
     OUT.parent.mkdir(parents=True, exist_ok=True)
     wb.save(OUT)
     print(f"wrote {OUT}")
-    print(f"  Tags={len(TAGS)} Weapons={len(WEAPONS)} "
+    print(f"  Weapons={len(WEAPONS)} "
           f"Effects={len(EFFECTS)} Projectiles={len(PROJECTILES)} "
           f"ArtPacks={len(ART_PACKS)}")
     return 0

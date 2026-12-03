@@ -274,7 +274,7 @@ public enum StatId : ushort
 	/// 增伤放大倍率（默认 1.0）：放大**其它增伤类属性的词条增量**，0.3 = 增伤类效果 +30%。
 	/// <para>为什么独立成一个属性、而不是让每条增伤词条自己乘一次：策划只想改一个格子，
 	/// 且它必须对「之后获得的任何增伤词条」都生效，而不能只放大授予那一刻的一条。</para>
-	/// <para>作用面由词条数据决定：<c>progression.xlsx/Affixes.Tags</c> 含 <c>tag.affix_damage</c>
+	/// <para>作用面由词条数据决定：<c>progression.xlsx/Affixes.AmplifiesDamage</c> = TRUE
 	/// 的词条增量才会被放大（见 <c>AffixContent.AmplifiesDamage</c>）；默认 1.0 来自
 	/// 数值包固定面（tools/data_pipeline/complete_statpacks.py），0 不是合法倍率。</para>
 	/// </summary>

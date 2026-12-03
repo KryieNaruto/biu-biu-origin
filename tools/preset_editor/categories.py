@@ -47,7 +47,7 @@ CATEGORIES = [
         # 含 _Meta 只为「来源表切换」能覆盖 combat 的全部 Sheet，不参与怪物筛选。
         "sources": [
             {"file": "combat", "sheet": name}
-            for name in ("ArtPacks", "Tags", "_Meta")
+            for name in ("ArtPacks", "_Meta")
         ],
     },
     {

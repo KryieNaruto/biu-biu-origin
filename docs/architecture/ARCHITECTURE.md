@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v159  最后更新: 2026-12-03（**战斗字段收口（T203）**：武器行成为伤害/弹速/穿透/判定半径唯一真源；`Projectiles` 只留 `Id/ArtPack/Motion/Lifetime/Note`；删除 `Weapons.Aim/DisplayKey/TeamLayer/InheritWeaponStats/ChainDepthLimit/ChainShrink`、三表 `DisplayKey`、`Projectiles.Speed/Radius/Damage/Pierce`；`WeaponAimKind` 整枚举、`WeaponTrigger.Burst`、`WeaponDelivery` 五个未实现成员下线；词条派生子弹改从源武器 `WeaponState.ContractSlot` 取同一套数值。validator 2845 项、build 0/0、test **671/671**、守卫 errors=0）
+> 状态: v160  最后更新: 2026-12-03（**成长域收口（T204）**：`combat.xlsx/Tags` 整表删除；`progression.xlsx/Options.Type` 与 `Rarity` 改为 `OptionType`/`Rarity` 枚举；`Affixes.Tags` 收敛为 `AmplifiesDamage` bool（原 `tag.affix_damage` 语义显式化）；删除 `ContentRules/TagFamily` 与 `Affixes/Options.DisplayKey`；校验器 2032 项、build 0/0、test **658/658**、守卫 errors=0）
+> 上一版: v159  最后更新: 2026-12-03（**战斗字段收口（T203）**：武器行成为伤害/弹速/穿透/判定半径唯一真源；`Projectiles` 只留 `Id/ArtPack/Motion/Lifetime/Note`；删除 `Weapons.Aim/DisplayKey/TeamLayer/InheritWeaponStats/ChainDepthLimit/ChainShrink`、三表 `DisplayKey`、`Projectiles.Speed/Radius/Damage/Pierce`；`WeaponAimKind` 整枚举、`WeaponTrigger.Burst`、`WeaponDelivery` 五个未实现成员下线；词条派生子弹改从源武器 `WeaponState.ContractSlot` 取同一套数值。validator 2845 项、build 0/0、test **671/671**、守卫 errors=0）
 > 上一版: v158  最后更新: 2026-12-03（**预设编辑器字段同步（T202）**：`config/preset_display.json` 补齐校验器 `ENUMS` 全部成员中文（`OptionType`/`ModifyStat`/`Passive`/`TagCategory`/`TagTier`）与在用 12 个 `StatId`，删除失效枚举族 `AffixOwnerKind`；`display.selftest` 新增「校验器有、显示配置无」漂移断言（含在用 StatId）；删除武器/子弹页恒空的「词条」分区；README/PRESET_EDITOR 的 Sheet 数与已删表引用同步为 15 张 / 无 Objects。编辑器 selftest 全 ok）
 > 上一版: v157  最后更新: 2026-12-03（**删除 Objects 与能力位推导（T197，承接 T148）**：`combat.xlsx/Objects` 整表删除；`Weapons/Projectiles/Effects` 各自带 `DisplayKey`/`ArtPack`；`Weapons.ProjectileRef` 改指 `Projectiles.Id`；删除 `ObjectArchetype`/`ObjectCapability`/`CapabilityBinder`/`ObjectTagGrid`/`ContentWorld` 与 ContentIndex 的 object 索引；`Capability/CapabilitySets/Assembler` 与 Tags 表保留。validator/build/test/编辑器 selftest/守卫全绿）
 > 上一版: v156  最后更新: 2026-12-03（**可选奖励合并为 Options + 删除 AffixLinks（T196）**：`Relics`+`LevelUps`+`Equipments` → `progression.xlsx/Options`（Type 用新 `OptionType` 标签轴、Rarity 复用 Rarity 轴；Weight/GrantWeaponId/Affixes 条件必填）；`AffixLinks` 表删除，运行期三字典改由 `Options` 按 Type 分派，`TryGet*` API 不变；装备面板显示 Rarity。validator/build/test/编辑器 selftest/守卫全绿）
@@ -554,9 +555,10 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 
 ### 4.1 现状
 
-**已落地**：`data/excel/characters.xlsx`（Characters / StatPacks / SkillLoads + `_Meta`）与
-`data/excel/combat.xlsx`（Tags / Objects / Weapons / Projectiles / StatPacks + `_Meta`）；
-`tools/data_pipeline/` 下已有 `validate_content_xlsx.py`（构建期校验器，2217 项检查）与两个表生成器。
+**已落地**：`data/excel/characters.xlsx`（Actors / StatPacks / SkillLoads / CameraPacks / InputPacks + `_Meta`）、
+`data/excel/combat.xlsx`（Weapons / Effects / Projectiles / ArtPacks + `_Meta`）与
+`data/excel/progression.xlsx`（Affixes / Options + `_Meta`）；
+`tools/data_pipeline/` 下已有 `validate_content_xlsx.py`（构建期校验器）与三个表生成器。
 
 ~~**仍缺**：`data/generated/` 及 xlsx → 生成物的转换器。~~ → **2026-11-12（t13）已补**：
 `tools/data_pipeline/gen_content_json.py` 产出 `data/generated/{characters,combat}.json`，
@@ -680,13 +682,12 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 
 | Excel 文件 | 主题 | 内含 Sheet（表名） | 主要读者 | 谁维护 |
 |---|---|---|---|---|
-| `data/excel/characters.xlsx` | 角色本体 | `Characters`、`Status` | 策划 / 角色任务 | 数值任务 |
-| `data/excel/combat.xlsx` | 战斗玩法 | `Weapons`、`Projectiles`、`Skills` | 战斗 / 技能任务 | 战斗任务 |
-| `data/excel/presentation.xlsx` | 表现与反馈 | `Effects`、`Triggers` | 特效 / 表现任务 | 渲染任务 |
-| `data/excel/progression.xlsx` | 成长与流程 | `Growth`、`Formula`、`Waves`、`Loot` | 肉鸽流程任务 | 数据任务 |
+| `data/excel/characters.xlsx` | 角色本体 | `Actors`、`StatPacks`、`SkillLoads`、`CameraPacks`、`InputPacks` | 策划 / 角色任务 | 数值任务 |
+| `data/excel/combat.xlsx` | 战斗玩法 | `Weapons`、`Projectiles`、`Effects`、`ArtPacks` | 战斗 / 技能任务 | 战斗任务 |
+| `data/excel/progression.xlsx` | 成长与流程 | `Affixes`、`Options` | 肉鸽流程任务 | 数据任务 |
 
 **新增一张表怎么办（唯一合法路径）：**
-1. 先判断它属于哪个主题 → 加进对应 `.xlsx` 的**新 Sheet**（`characters` / `combat` / `presentation` / `progression`）。
+1. 先判断它属于哪个主题 → 加进对应 `.xlsx` 的**新 Sheet**（`characters` / `combat` / `progression`）。
 2. 只有当新表明显不属于以上四个主题时，才允许新建一个主题文件（如将来的 `audio.xlsx`），并在本表追加一行。
 3. 无论哪种，都要同步：pipeline 注册 → `data/generated/index/` → 本表 → 变更日志。
 
@@ -2915,6 +2916,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-03 | v160 | **成长域收口：删 Tags、Options 改枚举、词条增伤显式化（T204）** | ① **数据**：`combat.xlsx/Tags` 整表删除（66 行）；`progression.xlsx/Affixes` 删 `DisplayKey`、`Tags` → `AmplifiesDamage`（bool）；`Options` 删 `DisplayKey`，`Type`/`Rarity` 改 `enum:OptionType`/`enum:Rarity`，数据值 `tag.option_*`/`tag.*` → `Relic/LevelUp/Equipment`、`Common/...`。② **运行期**：删除 `ContentRules`/`TagFamily`/`TagTier`/`TagGroup`/`TagCategory`；`ContentBinder` 去掉 Tags 参数与 `Rules`；`AffixContent.Tags` → `AmplifiesDamage`；`Options` 三字典改枚举分派；`EquipmentPanel` 稀有度改枚举展示。③ **工具**：校验器删 Tags 校验/标签台账，新增 `OptionType`/`Rarity` 枚举；预设编辑器删 Tags 页签、Type/Rarity 候选改枚举；显示配置同步。**验证**：validator `OK: 2032` exit 0、build 0/0、test **658/658**、守卫 errors=0。 | `data/excel/{combat,progression}.xlsx`、`scripts/core/Content/{ProgressionEnums,ContentRules,TagFamily}.cs`、`scripts/data/Content/{ContentBinder,CombatContentTable,ProgressionContentTable}.cs`、`scripts/host/ui/EquipmentPanel.cs`、`scripts/core/{StatId,Actors/AffixStatView}.cs`、`tools/data_pipeline/**`、`tools/preset_editor/**`、`config/preset_display.json`、`tests/**`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS}.md`、`AGENTS.md` |
 | 2026-12-03 | v159 | **战斗字段收口：武器行唯一数值真源 + 删死列（T203）** | ① **数据**：`Weapons` 删除 `DisplayKey/Aim/TeamLayer/InheritWeaponStats/ChainDepthLimit/ChainShrink`（26→20 列），`Projectiles` 只留 `Id/ArtPack/Motion/Lifetime/Note`（10→5 列），`Effects` 删 `DisplayKey`。② **枚举**：`WeaponAimKind` 整枚举删除（11 成员零实现）；`WeaponTrigger.Burst`（无串射状态机）与 `WeaponDelivery.Instant/Beam/Aura/SpawnActor/Throw`（无分支）下线，只剩 `Projectile/Melee`。③ **运行期**：`FireProjectileSkill` 的寿命/运动方式改读 `ProjectileContract.Lifetime/Motion`；`ContentSpawner` 派生子弹从 `SourceWeapon.WeaponState.ContractSlot` 读伤害/弹速/穿透/半径/击退/射程，接不上显式失败（不再生成 0 伤害子弹）；`EcsObjectFactory` 阵营只取请求值。④ **测试/工具**：10 个测试文件与预设编辑器/图鉴同步。**验证**：validator `OK: 2845` exit 0、build 0/0、test **671/671**、守卫 errors=0。详见 §6。 | `data/excel/combat.xlsx`、`scripts/core/Content/{WeaponContract,ProjectileContract,EffectContract}.cs`、`scripts/core/Content/WeaponAimKind.cs`（删除）、`scripts/data/Content/ContentBinder.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/combat/{Factory/ContentSpawner,Factory/EcsObjectFactory,WeaponFireRules}.cs`、`tools/data_pipeline/{gen_combat_xlsx,validate_content_xlsx,gen_codex}.py`、`tools/preset_editor/display.py`、`config/preset_display.json`、`tests/**`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS}.md`、`AGENTS.md` |
 | 2026-12-03 | v158 | **预设编辑器字段同步（T202）** | ① **显示配置**：`preset_display.json` 补 `OptionType`（TagFamily/TagGroup）、`ModifyStat`（AffixAction）、`Passive`（AffixTrigger）、`TagCategory`/`TagTier` 五个枚举族成员中文，补 `DamageMul`/`ArmorFlat` 等 12 个在用 `StatId` 中文；删除 T196 后失效的 `AffixOwnerKind`。② **漂移门禁**：`display.selftest` 遍历校验器 `ENUMS`，任何成员缺中文或 label 等于原 id 即判红；再断言 `preset_display.json` 不含已消失的枚举族；并对 `characters/StatPacks` 在用 `StatId` 逐个校验中文。③ **UI 清理**：删除 `entity.py` 中恒空的武器/子弹「词条」分区（`AffixLinks` 已删）。④ **文档**：README / PRESET_EDITOR 的 Sheet 数 16→15、移除 `Objects`/`characters.Weapons` 等已删表引用。**验证**：`server.py --selftest` 全 ok、build 0/0、test 675/675、守卫 errors=0。 | `config/preset_display.json`、`tools/preset_editor/{display,entity}.py`、`tools/preset_editor/README.md`、`docs/architecture/PRESET_EDITOR.md` |
 | 2026-12-03 | v157 | **删除 Objects 与能力位推导（T197，承接 T148）** | ① **数据**：`Objects` 整表删除（schema 8→9）；`Weapons` 删 `ObjectId/ActorRef`、`ProjectileRef→Projectiles.Id`、加 `DisplayKey`；`Projectiles/Effects` 删 `ObjectId`、加 `DisplayKey/ArtPack`。② **运行期**：删除 `ObjectArchetype/ObjectCapability/CapabilityBinder/ObjectTagGrid/ContentWorld` 与 `ContentIndex` object 索引；契约删 `ObjectDefId/Actor`；造物改走显式 `Capability.Bullet/EffectBurst/Actor`；`ContentSpawner.TrySpawnEffect` 按 effectSlot、`TrySpawnActor` 删除。③ **校验器/工具**：Objects 校验全删，武器/子弹/特效外键与 DisplayKey/ArtPack 校验；Tags 的 Group/BitMask 登记历史豁免；图鉴/探针/预设编辑器同步。**验证**：validator 2883 项、build 0/0、test **675/675**、编辑器 selftest 全 ok、守卫 errors=0。详见 §26.20 | `data/excel/combat.xlsx`、`scripts/core/Content/**`、`scripts/data/Content/{ContentBinder,CombatContentTable}.cs`、`scripts/combat/**`、`scripts/skill/FireProjectileSkill.cs`、`scripts/host/CharacterSession.cs`、`tools/data_pipeline/**`、`tools/preset_editor/**`、`tests/**`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS}.md` |
@@ -9475,26 +9477,22 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | AffixId | string | 主键，小写下划线 |
-| DisplayKey | string | 本地化 key，可空 |
 | ActionKind | enum:AffixAction | `ModifyStat`（被动增量）/ `SpawnActor` / `SpawnProjectile` / `Heal` / `Knockback` |
 | Trigger | enum:AffixTrigger | `ModifyStat` 必须 `Passive`；行为动作必须 `OnHit` / `OnExpire` |
 | StatId | enum:StatId | 仅 `ModifyStat` 必填；行为动作留空 |
 | Value | 规则值 | `ModifyStat` 必须是字面量数值；Heal/Knockback 用字面量 / `stat:` / `wstat:` |
-| Target | string | 仅 Spawn* 必填 → `Objects.Id`；其余留空 |
+| Target | string | 仅 Spawn* 必填 → `Projectiles.Id`；其余留空 |
 | ConditionTags | string | 行为动作的逗号分隔 TagId；`ModifyStat` 留空 |
-| Tags | string | 流派分类标签（逗号分隔 TagId）；`ModifyStat` 至少 1 个，如 `tag.affix_damage` |
+| AmplifiesDamage | bool | TRUE = 该词条增量参与 `DamageBonusMul` 放大（原 `tag.affix_damage` 语义） |
 | CooldownSeconds | float | 行为动作 ≥0；`ModifyStat` 写 0 |
 | MaxTriggers | int | 行为动作 ≥-1；`ModifyStat` 写 -1 |
 | Priority | int | 同一事件按小值先执行；默认 0 |
 | Note | string | 备注（豁免死列检查） |
 
-`progression.xlsx/AffixLinks`（行为宿主 → 行为词条）：`OwnerKind`（`Projectile` / `Weapon`）+ `OwnerId`
-（combat 的 Projectiles.Id / Weapons.Id）+ `Slot`（0..3，同一宿主唯一）+ `AffixId` + `Note`。
-每个宿主**定长 4 槽**——ECS 组件里不允许变长集合，超过 4 条在绑定期报错。
-`AffixLinks` 只能指向**行为词条**；指向 `ModifyStat` 会在绑定期抛中文异常。
+`AffixLinks` 表已在 T196 删除；行为词条当前没有数据侧宿主（T208 以 `Skills = 词条 + 视觉` 重建挂载）。
 
-被动词条**不挂宿主**：它们由 `Relics / LevelUps / Equipments`（及 `VariantAssembly.Affixes`）通过逗号列表引用，
-进入 `Final = Base + Σ词条增量` 的数值折叠。行为词条**不经过**这四个系统。
+被动词条**不挂宿主**：它们由 `Options`（Type=`Relic` / `LevelUp` / `Equipment`，及 `Actors.Affixes`）通过逗号列表引用，
+进入 `Final = Base + Σ词条增量` 的数值折叠。行为词条**不经过**这些系统。
 
 ### 62.2 运行期两条路径（按 ActionKind 过滤）
 
@@ -9526,8 +9524,8 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 ### 62.3 数值求值与边界
 
 - `ModifyStat.Value` 是**增量**且必须是字面量；`DamageMul` 基底 1.0，`0.2` 即 +20%。
-- **增伤放大（标签驱动）**：`StatId.DamageBonusMul`（基底 1.0）只放大**带 `tag.affix_damage` 的词条增量**。
-  判定随词条走：`AffixContent.AmplifiesDamage`（`Tags` 是否含该标签）→ `AffixEntry.AmplifiesDamage` → `AffixStatView.Get`
+- **增伤放大（数据列驱动）**：`StatId.DamageBonusMul`（基底 1.0）只放大**`AmplifiesDamage = TRUE` 的词条增量**。
+  判定随词条走：`AffixContent.AmplifiesDamage`（直接读 `Affixes.AmplifiesDamage`）→ `AffixEntry.AmplifiesDamage` → `AffixStatView.Get`
   按条目分开累加「未打标增量」与「打标增量」；旧的 StatId 白名单 `IsDamageBonusStat` 已删除。
   `affix_damage_amp(+0.3)` 把打标的 `DamageMul` +0.2 变成 +0.26（合计 1.26），未打标的 +0.2 仍是 +0.2；
   放大器自身不放大自己。没有放大词条时走原路径，不读 Base、结果逐字节不变。

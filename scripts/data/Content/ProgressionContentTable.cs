@@ -42,15 +42,6 @@ public sealed class ProgressionContentTable
 	/// <summary>progression.xlsx 的 <c>_Meta.SchemaVersion</c>（表结构版本；T196 起为 4）。</summary>
 	private const int ExpectedSchemaVersion = 4;
 
-	/// <summary>Options.Type 取值域：遗物（TagId = <c>tag.option_relic</c>）。</summary>
-	private const string OptionTypeRelic = "tag.option_relic";
-
-	/// <summary>Options.Type 取值域：升级选项（TagId = <c>tag.option_levelup</c>）。</summary>
-	private const string OptionTypeLevelUp = "tag.option_levelup";
-
-	/// <summary>Options.Type 取值域：装备（TagId = <c>tag.option_equipment</c>）。</summary>
-	private const string OptionTypeEquipment = "tag.option_equipment";
-
 	private readonly Dictionary<string, AffixContent> _affixes;
 	private readonly Dictionary<string, RelicContent> _relics;
 	private readonly Dictionary<string, LevelUpContent> _levelUps;
@@ -247,16 +238,15 @@ public sealed class ProgressionContentTable
 			}
 
 			float value = RequireFloat(row, "Value", context);
-			string[] tags = OptionalCsv(row, "Tags");
-			result.Add(id, new AffixContent(id, statId, value, tags));
+			bool amplifiesDamage = OptionalBool(row, "AmplifiesDamage");
+			result.Add(id, new AffixContent(id, statId, value, amplifiesDamage));
 		}
 		return result;
 	}
 
 	/// <summary>
-	/// 解析 <c>Options</c> 表：一张表按 <c>Type</c>（TagId）分派到三份强类型字典。
-	/// <para>Type 取值域 = Tags 的 <c>tag.option_*</c>（<see cref="Game.Core.Content.TagFamily.OptionType"/>）：
-	/// <c>tag.option_relic</c> / <c>tag.option_levelup</c> / <c>tag.option_equipment</c>。
+	/// 解析 <c>Options</c> 表：一张表按 <c>Type</c> 分派到三份强类型字典。
+	/// <para>Type 取值域 = <see cref="OptionType"/>：<c>Relic</c> / <c>LevelUp</c> / <c>Equipment</c>。
 	/// 未知 Type 一律抛中文异常（带行号与值），绝不静默丢弃。</para>
 	/// </summary>
 	private static void ParseOptions(
@@ -283,30 +273,30 @@ public sealed class ProgressionContentTable
 				throw new ContentLoadException(string.Concat(context, " 的「Id」重复：", id, "。"));
 			}
 
-			string type = RequireText(row, "Type", context).Trim();
-			string? rarity = OptionalText(row, "Rarity");
+			OptionType type = RequireOptionType(row, context);
+			Rarity rarity = OptionalRarity(row, context);
 			string[] affixIds = RequireAffixIds(row, context, affixes, behaviorAffixIds);
 
 			switch (type)
 			{
-				case OptionTypeRelic:
+				case OptionType.Relic:
 					relics.Add(id, new RelicContent(id, affixIds, rarity));
 					break;
 
-				case OptionTypeLevelUp:
+				case OptionType.LevelUp:
 				{
 					float weight = RequireFloat(row, "Weight", context);
 					levelUps.Add(id, new LevelUpContent(id, affixIds, weight, rarity));
 					break;
 				}
 
-				case OptionTypeEquipment:
+				case OptionType.Equipment:
 				{
 					string grantWeaponId = RequireText(row, "GrantWeaponId", context).Trim();
 					if (grantWeaponId.Length == 0)
 					{
 						throw new ContentLoadException(string.Concat(
-							context, " 的「GrantWeaponId」为空：type=", OptionTypeEquipment, " 必须绑定一把真实武器。"));
+							context, " 的「GrantWeaponId」为空：Type=", OptionType.Equipment, " 必须绑定一把真实武器。"));
 					}
 					equipments.Add(id, new EquipmentContent(id, grantWeaponId, affixIds, rarity));
 					break;
@@ -314,8 +304,8 @@ public sealed class ProgressionContentTable
 
 				default:
 					throw new ContentLoadException(string.Concat(
-						context, " 的「Type」取值「", type, "」不是已知的可选奖励类型（合法值：",
-						OptionTypeRelic, " / ", OptionTypeLevelUp, " / ", OptionTypeEquipment, "）。"));
+						context, " 的「Type」不是已知的可选奖励类型（合法值：",
+						string.Join(" / ", Enum.GetNames(typeof(OptionType))), "）。"));
 			}
 		}
 	}
@@ -378,26 +368,88 @@ public sealed class ProgressionContentTable
 	}
 
 	/// <summary>
-	/// 读取可空的逗号分隔字符串列（如 <c>Tags</c>）：缺失 / null / 空白 → 空数组。
-	/// <para>与 <see cref="RequireAffixIds"/> 的区别：这里不做外键闭合（标签存在性由
-	/// tools/data_pipeline/validate_content_xlsx.py 建表期把关），只负责切分。</para>
+	/// 读取 <c>Type</c> 列（必填）：非空且必须是 <see cref="OptionType"/> 的成员，否则抛中文异常。
 	/// </summary>
-	private static string[] OptionalCsv(JsonElement row, string column)
+	private static OptionType RequireOptionType(JsonElement row, string context)
+	{
+		const string column = "Type";
+		string text = RequireText(row, column, context).Trim();
+		if (text.Length == 0)
+		{
+			throw new ContentLoadException(string.Concat(context, " 的「", column, "」为空。"));
+		}
+		if (!Enum.TryParse(text, ignoreCase: false, out OptionType value)
+			|| !string.Equals(Enum.GetName(typeof(OptionType), value), text, StringComparison.Ordinal))
+		{
+			throw new ContentLoadException(string.Concat(
+				context, " 的「Type」取值「", text, "」不是 OptionType 成员（可用：",
+				string.Join(" / ", Enum.GetNames(typeof(OptionType))), "）。"));
+		}
+		return value;
+	}
+
+	/// <summary>读取 <c>Rarity</c> 列（可空）：缺失 / null / 空白 → <see cref="Rarity.None"/>；非法值抛异常。</summary>
+	private static Rarity OptionalRarity(JsonElement row, string context)
+	{
+		const string column = "Rarity";
+		string? text = OptionalText(row, column);
+		if (text is null)
+		{
+			return Rarity.None;
+		}
+		if (!Enum.TryParse(text, ignoreCase: false, out Rarity value)
+			|| !string.Equals(Enum.GetName(typeof(Rarity), value), text, StringComparison.Ordinal))
+		{
+			throw new ContentLoadException(string.Concat(
+				context, " 的「Rarity」取值「", text, "」不是 Rarity 成员（可用：",
+				string.Join(" / ", Enum.GetNames(typeof(Rarity))), "）。"));
+		}
+		return value;
+	}
+
+	/// <summary>
+	/// 读取可空布尔列（如 <c>AmplifiesDamage</c>）：缺失 / null / 空白 → <c>false</c>；
+	/// 接受 TRUE/FALSE/1/0（JSON 布尔值同义）。
+	/// </summary>
+	private static bool OptionalBool(JsonElement row, string column)
 	{
 		if (row.ValueKind != JsonValueKind.Object
 			|| !row.TryGetProperty(column, out JsonElement element)
 			|| element.ValueKind == JsonValueKind.Null)
 		{
-			return Array.Empty<string>();
+			return false;
 		}
+		if (element.ValueKind == JsonValueKind.True)
+		{
+			return true;
+		}
+		if (element.ValueKind == JsonValueKind.False)
+		{
+			return false;
+		}
+
 		string raw = element.ValueKind == JsonValueKind.String
 			? element.GetString() ?? string.Empty
 			: element.GetRawText();
-		if (string.IsNullOrWhiteSpace(raw))
+		string text = raw.Trim();
+		if (text.Length == 0)
 		{
-			return Array.Empty<string>();
+			return false;
 		}
-		return raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+		if (bool.TryParse(text, out bool value))
+		{
+			return value;
+		}
+		if (text == "1")
+		{
+			return true;
+		}
+		if (text == "0")
+		{
+			return false;
+		}
+		throw new ContentLoadException(string.Concat(
+			column, " 列 '", text, "'：无法解析为布尔（TRUE/FALSE/1/0/空）。"));
 	}
 
 	/// <summary>读取可空的单值文本列（如 <c>Rarity</c>）：缺失 / null / 空白 → <c>null</c>。</summary>
@@ -495,20 +547,12 @@ public sealed class ProgressionContentTable
 /// </summary>
 public sealed class AffixContent
 {
-	/// <summary>
-	/// 「增伤类」标签 id —— **唯一的增伤分类入口**（替代旧的 StatId 白名单）。
-	/// <para>标签本身在 combat.xlsx/Tags（TagIndex=62，Logic/Ability 轴）；这里只做一次字符串匹配，
-	/// 不维护第二份属性名单。</para>
-	/// </summary>
-	public const string DamageBonusTag = "tag.affix_damage";
-
-	internal AffixContent(string id, StatId statId, float value, string[] tags)
+	internal AffixContent(string id, StatId statId, float value, bool amplifiesDamage)
 	{
 		Id = id;
 		StatId = statId;
 		Value = value;
-		Tags = tags;
-		AmplifiesDamage = Array.IndexOf(tags, DamageBonusTag) >= 0;
+		AmplifiesDamage = amplifiesDamage;
 	}
 
 	/// <summary>词条 id（= progression.xlsx/Affixes.AffixId）。</summary>
@@ -520,45 +564,42 @@ public sealed class AffixContent
 	/// <summary>数值（倍率型按比例，其余按绝对值）。</summary>
 	public float Value { get; }
 
-	/// <summary>流派分类标签（= progression.xlsx/Affixes.Tags，逗号分隔的 TagId；无标签为空数组）。</summary>
-	public string[] Tags { get; }
-
-	/// <summary>是否「增伤类」：<see cref="Tags"/> 含 <see cref="DamageBonusTag"/>。决定增量是否被 DamageBonusMul 放大。</summary>
+	/// <summary>是否「增伤类」：决定增量是否被 DamageBonusMul 放大（= progression.xlsx/Affixes.AmplifiesDamage）。</summary>
 	public bool AmplifiesDamage { get; }
 }
 
 /// <summary>一个遗物：若干词条的组装。</summary>
 public sealed class RelicContent
 {
-	internal RelicContent(string id, string[] affixIds, string? rarityTag)
+	internal RelicContent(string id, string[] affixIds, Rarity rarity)
 	{
 		Id = id;
 		AffixIds = affixIds;
-		RarityTag = rarityTag;
+		Rarity = rarity;
 	}
 
-	/// <summary>遗物 id（= progression.xlsx/Options.Id，Type = <c>tag.option_relic</c>）。</summary>
+	/// <summary>遗物 id（= progression.xlsx/Options.Id，Type = <see cref="OptionType.Relic"/>）。</summary>
 	public string Id { get; }
 
 	/// <summary>引用的词条 id 列表（已在构造期逐个闭合到 Affixes）。</summary>
 	public IReadOnlyList<string> AffixIds { get; }
 
-	/// <summary>稀有度 TagId（Rarity 轴；可空 = 未配置）。</summary>
-	public string? RarityTag { get; }
+	/// <summary>稀有度（= Options.Rarity；None = 未配置）。</summary>
+	public Rarity Rarity { get; }
 }
 
 /// <summary>一个升级奖励候选：若干词条 + 抽取权重。</summary>
 public sealed class LevelUpContent
 {
-	internal LevelUpContent(string id, string[] affixIds, float weight, string? rarityTag)
+	internal LevelUpContent(string id, string[] affixIds, float weight, Rarity rarity)
 	{
 		Id = id;
 		AffixIds = affixIds;
 		Weight = weight;
-		RarityTag = rarityTag;
+		Rarity = rarity;
 	}
 
-	/// <summary>升级奖励 id（= progression.xlsx/Options.Id，Type = <c>tag.option_levelup</c>）。</summary>
+	/// <summary>升级奖励 id（= progression.xlsx/Options.Id，Type = <see cref="OptionType.LevelUp"/>）。</summary>
 	public string Id { get; }
 
 	/// <summary>引用的词条 id 列表（已在构造期逐个闭合到 Affixes）。</summary>
@@ -567,22 +608,22 @@ public sealed class LevelUpContent
 	/// <summary>抽取权重。</summary>
 	public float Weight { get; }
 
-	/// <summary>稀有度 TagId（Rarity 轴；可空 = 未配置）。</summary>
-	public string? RarityTag { get; }
+	/// <summary>稀有度（= Options.Rarity；None = 未配置）。</summary>
+	public Rarity Rarity { get; }
 }
 
 /// <summary>一件装备：绑定一把武器 + 若干词条。</summary>
 public sealed class EquipmentContent
 {
-	internal EquipmentContent(string id, string weaponId, string[] affixIds, string? rarityTag)
+	internal EquipmentContent(string id, string weaponId, string[] affixIds, Rarity rarity)
 	{
 		Id = id;
 		WeaponId = weaponId;
 		AffixIds = affixIds;
-		RarityTag = rarityTag;
+		Rarity = rarity;
 	}
 
-	/// <summary>装备 id（= progression.xlsx/Options.Id，Type = <c>tag.option_equipment</c>）。</summary>
+	/// <summary>装备 id（= progression.xlsx/Options.Id，Type = <see cref="OptionType.Equipment"/>）。</summary>
 	public string Id { get; }
 
 	/// <summary>绑定的武器行 id（= Options.GrantWeaponId → combat.xlsx/Weapons.Id；建表期由校验器闭合）。</summary>
@@ -591,6 +632,6 @@ public sealed class EquipmentContent
 	/// <summary>引用的词条 id 列表（已在构造期逐个闭合到 Affixes）。</summary>
 	public IReadOnlyList<string> AffixIds { get; }
 
-	/// <summary>稀有度 TagId（Rarity 轴；可空 = 未配置）。</summary>
-	public string? RarityTag { get; }
+	/// <summary>稀有度（= Options.Rarity；None = 未配置）。</summary>
+	public Rarity Rarity { get; }
 }

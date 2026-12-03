@@ -45,7 +45,7 @@ public enum AffixOwnerKind : byte
 /// <summary>
 /// <b>一条词条契约</b>：触发事件 + 条件标签 + 动作 + 参数。
 /// <para>unmanaged、无引用：只存 int 槽位 / 字节枚举 / float / 位集，可直接进 chunk（J2）。</para>
-/// <para>条件标签按 Tags.TagIndex 压成两个 32 位字（当前 62 个 tag &lt; 64）。</para>
+/// <para>条件标签位集占两个 32 位字（T204 删除 Tag 网格后恒为 0，仅保留 <c>HasConditions</c> 标记）。</para>
 /// <para>本契约只承载<b>行为词条</b>；<c>ModifyStat</c> 行在装配期被过滤，不进入本结构。</para>
 /// </summary>
 public readonly struct AffixContract
@@ -53,7 +53,7 @@ public readonly struct AffixContract
 	/// <summary>每个宿主最多 4 条词条（与 ProjectileContract/WeaponContract 的定长槽位一致）。</summary>
 	public const int MaxSlotsPerOwner = 4;
 
-	/// <summary>条件标签位集占 2 个 32 位字（与 <see cref="ObjectTagGrid"/> 的 word 布局一致）。</summary>
+	/// <summary>条件标签位集占 2 个 32 位字（布局保留，T204 起恒为 0）。</summary>
 	public const int ConditionWordCount = 2;
 
 	/// <summary>词条在 ContentIndex 里的槽位号。</summary>

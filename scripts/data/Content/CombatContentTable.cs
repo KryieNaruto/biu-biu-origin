@@ -15,7 +15,7 @@ namespace Game.Data.Content;
 /// </para>
 /// <para>
 /// 例外：词条（<c>Affixes</c>）来自 <c>progression</c> 生成物（<c>progression.xlsx</c>），
-/// 其余表（Tags / Weapons / Projectiles / Effects / ArtPacks）来自 combat。T196 起 <c>AffixLinks</c> 表已删除。
+/// 其余表（Weapons / Projectiles / Effects / ArtPacks）来自 combat。T196 起 <c>AffixLinks</c> 表已删除，T204 起 <c>Tags</c> 表已删除。
 /// </para>
 /// <para>
 /// <b>行号是生成物行序</b>：生成器按整行字典序排序后落盘，因此 <see cref="ContentRow.RowNumber"/>
@@ -119,7 +119,6 @@ public sealed class CombatContentTable
 		}
 
 		ContentSet set = ContentBinder.BuildFrom(
-			Table(generated.RequireSheet(DocumentName, "Tags")),
 			Table(generated.RequireSheet(DocumentName, "Weapons")),
 			Table(generated.RequireSheet(DocumentName, "Projectiles")),
 			effects: Table(generated.RequireSheet(DocumentName, "Effects")),

@@ -7,7 +7,7 @@
 
 当前覆盖 T111–T117 的全部编辑能力，并已对齐 T193–T198 化简后的内容模型：
 `characters.xlsx` 只剩 Actors / StatPacks / SkillLoads / CameraPacks / InputPacks，
-`combat.xlsx` 只剩 Tags / Weapons / Effects / Projectiles / ArtPacks，
+`combat.xlsx` 只剩 Weapons / Effects / Projectiles / ArtPacks，
 `progression.xlsx` 只剩 Affixes / Options。
 
 ## 依赖
@@ -81,10 +81,10 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 python3 tools/preset_editor/server.py --selftest
 ```
 
-检查：三个工作簿共 15 张 Sheet、七类页签全覆盖；在 `progression/Options` 做一次合法编辑
+检查：三个工作簿共 14 张 Sheet、七类页签全覆盖；在 `progression/Options` 做一次合法编辑
 （升级行的 `Weight` 递增）并断言校验器输出 `OK:`；再做一次非法编辑（`Type` 指向不存在的
-`tag.option_selftest_missing`）并断言文件被逐字节还原。随后检查 `progression.xlsx`：存在则断言
-两表（Affixes / Options）都有列与数据行，且 Options 的 `tag.option_relic/levelup/equipment`
+`BogusOption`）并断言文件被逐字节还原。随后检查 `progression.xlsx`：存在则断言
+两表（Affixes / Options）都有列与数据行，且 Options 的 `Relic/LevelUp/Equipment`
 各一行、`Type` 合法、`Weight`（升级）与 `GrantWeaponId`（装备）按 `Type` 条件必填，打印
 `progression=ok`；不存在则打印 `progression=skipped` 且退出码仍为 0。随后跑场景自检：加载 `config/dungeon_generation.json`
 （字段数 ≥ 30），做一次合法改区间上界并读回确认，再做一次 `min > max` 的非法改并断言
@@ -117,8 +117,8 @@ Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒�
 **命中特效列（T198）**：`ArtPacks.HitVisual/DeathVisual` 指向 `combat.xlsx/Effects.Id`（空 = 无），
 编辑器外观包详情展示这两列；`Weapons` 已删除 `EffectRef/ImpactEffect`，命中特效的唯一来源是外观包。
 
-**T202 字段同步**：补 `OptionType`（TagFamily/TagGroup）、`ModifyStat`（AffixAction）、
-`Passive`（AffixTrigger）四个枚举中文；删除失效的 `AffixOwnerKind`；移除武器/子弹页恒空的
+**T202 字段同步**：补 `OptionType`、`ModifyStat`（AffixAction）、
+`Passive`（AffixTrigger）枚举中文；删除失效的 `AffixOwnerKind`；移除武器/子弹页恒空的
 「词条」分区（`AffixLinks` 已删）。显示层自检现在会把「校验器有、显示配置没有」判为失败。
 
 ## 保存语义（原子）

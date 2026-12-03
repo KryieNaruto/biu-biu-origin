@@ -5,7 +5,7 @@
 
 做什么:
   · 把 data/excel/*.xlsx 里所有 Sheet 按「四行表头 + #data 标记行」读进来；
-  · 表结构 / 类型 / 枚举 / 外键 / 能力位一致 / Tags 位阵 / 数值范围 / StatPacks / 引用回环 逐项检查；
+  · 表结构 / 类型 / 枚举 / 外键 / 数值范围 / StatPacks / 引用回环 逐项检查；
   · 任何一条失败：打印**全部**中文错误（源文件 / Sheet / 行列 / 期望 / 实际），exit 1；
   · 全部通过：打印一行 `OK: <n> 项检查通过`，exit 0。
 
@@ -44,8 +44,8 @@ SHEETS_OF_FILE = {
     # v2（2026-11-09）：新增外观包表（模型/材质外观包）
     # T48：新增 Effects（命中特效：存活 / 顿帧 / 震屏）
     # T192：外观包表改名 ArtPacks，成为唯一真源（characters.xlsx 不再有）
-    # T197：Objects 表已删除（能力位推导下线），保留 Tags / Weapons / Effects / Projectiles / ArtPacks。
-    "combat.xlsx": ["Tags", "Weapons", "Effects", "Projectiles",
+    # T204：Tags 整表删除（Options 的 Type / Rarity 改为枚举族）。
+    "combat.xlsx": ["Weapons", "Effects", "Projectiles",
                     "ArtPacks", "_Meta"],
     # v4（hero-1）新增：装配 / 变体 / 镜头 / 手柄 / 英雄武器
     # T193：删除 Weapons（武器唯一真源迁到 combat.xlsx/Weapons）
@@ -88,7 +88,7 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("CameraPack", "string", "镜头包", "指向 CameraPacks.Id"),
         ("InputPack", "string", "手柄包", "指向 InputPacks.Id"),
         ("Affixes", "string", "词条列表", "逗号分隔 AffixId"),
-        ("StartingEquipment", "string", "出生装备", "指向 progression.xlsx/Options.Id（Type=tag.option_equipment）"),
+        ("StartingEquipment", "string", "出生装备", "指向 progression.xlsx/Options.Id（Type=Equipment）"),
         ("HitRadius", "float", "受击半径", "米"),
         ("HitHeight", "float", "受击高度", "米"),
         ("VisualSlot", "int", "视图槽位", "表现层用"),
@@ -142,19 +142,9 @@ L10N_COLUMNS = [
 # ════════════════════════════════════════════════════════════════════════════
 
 ENUMS: "dict[str, list[str]]" = {
-    "TagCategory": ["Kind", "Stat", "Element", "Ability", "Trigger"],
-    # ★ 标签轴：强化 / 图鉴 / 筛选按轴取范围（RuntimeTagAxes 的 TagFamily）
-    "TagTier": ["Logic", "Identity"],
-    "TagFamily": ["Kind", "WeaponKind", "ProjectileKind", "Element", "Ability", "Trigger",
-                  "Rarity", "Race", "Role", "Effect",
-                  # 标识层轴
-                  "Loot", "Attract", "Faction", "Theme", "Aura", "Craft",
-                  # 逻辑层：可选奖励类型轴（T196）
-                  "OptionType"],
-    "TagGroup": ["None", "ObjectKind", "WeaponKind", "ProjectileKind", "Element", "Ability", "Chain",
-                 "Trigger", "Rarity", "Race", "Role", "Effect",
-                 # T196：可选奖励类型（progression.xlsx/Options.Type 引用本组 tag）
-                 "OptionType"],
+    # T204：Tags 整表删除；Options 的 Type / Rarity 改为枚举族。
+    "OptionType": ["Relic", "LevelUp", "Equipment"],
+    "Rarity": ["Common", "Uncommon", "Rare", "Legendary"],
     "WeaponTrigger": ["Auto", "Semi", "Charge", "Hold", "Triggered", "Manual"],
     "WeaponDelivery": ["Projectile", "Melee"],
     "ProjectileMotion": ["Straight", "Wave", "Boomerang", "Orbit", "Spiral", "Anchor"],
@@ -185,13 +175,6 @@ ENUMS: "dict[str, list[str]]" = {
     "AffixAction": ["SpawnActor", "SpawnProjectile", "Heal", "Knockback", "ModifyStat"],
 }
 
-# 标签「组 → 轴」的唯一例外映射（其余情况下 Family 必须等于 Group）。
-# ObjectKind 组在 TagFamily 里登记为 Kind（枚举里没有 ObjectKind，而「对象种类」就是 Kind 轴）；
-# Chain 组属于 Ability 轴（熔炉链递推是一种能力）。
-TAG_GROUP_TO_FAMILY: "dict[str, str]" = {
-    "ObjectKind": "Kind",
-    "Chain": "Ability",
-}
 
 # ── 「枚举族 → 谁在用」的两个台账（t11 引入，见 §0.1 的元检查）────────────────
 #
@@ -207,9 +190,8 @@ TAG_GROUP_TO_FAMILY: "dict[str, str]" = {
 ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
     # "StatPacks" 是 characters.xlsx 专有的表名（combat 侧该表已在 T191 删除）；
     # 只要本次运行真的读到了 characters.xlsx 的 StatPacks，就算这一族接上了线。
-    "TagFamily":         {"Tags"},
-    "TagCategory":       {"Tags"},
-    "TagGroup":          {"Tags"},
+    "OptionType":        {"Options"},
+    "Rarity":            {"Options"},
     "WeaponTrigger":     {"Weapons"},
     "WeaponDelivery":    {"Weapons"},
     "DamageType":        {"Weapons"},
@@ -224,18 +206,13 @@ ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
     # T130 词条系统
     "AffixTrigger":      {"Affixes"},
     "AffixAction":       {"Affixes"},
-    # T196：TagFamily / TagGroup 的 OptionType 成员由 Tags 表承载，随上面两族一起接线。
+    # T204：OptionType / Rarity 由 progression.xlsx/Options 承载。
 }
 
 # ② **不**走 `as_enum`、但确有专门校验路径的枚举族 → 说明为什么，并指明那条路径在哪。
 #    这里登记的族必须**不在** ENUM_FAMILY_WIRED_BY_SHEET 里，且 ENUMS 里也不能有它的登记项
 #    （有登记项却不被 as_enum 用 = 那句白名单没生效，正是 t11 要消灭的形态）。
 ENUM_FAMILY_ALTERNATE_PATH: "dict[str, str]" = {
-    "TagTier": (
-        "Tags.Tier 列：白名单由**运行期绑定器**把关 —— ContentBinder.LoadRules 用 "
-        "TagTiers.Parse 解析，认不出直接抛 ContentException（scripts/data/Content/ContentBinder.cs）；"
-        "工具里由 check_tag_tiers 查「层与轴自洽 + 标识层不得影响玩法」。"
-        "上游校验器不重复做词表比对：合法值只有 Logic/Identity，多抄一份词表就是第二处漂移源。"),
     "StatId": (
         "StatPacks.StatId 列：成员全集从 scripts/core/StatId.cs 解析（STAT_IDS），"
         "由 validate_statpacks 逐行比对（含 `_suggest` 拼写提示）；不经过 as_enum 只是因为"
@@ -252,24 +229,6 @@ TABLE_GENERATORS: "dict[str, Path]" = {
 }
 
 
-# ── 标签分层（Tier）──────────────────────────────────────────────────────────
-# 逻辑功能层：决定玩法行为（能力位 / 配方字 / 元素抗性 / 范围索引），代码会消费
-# 标识层：只做归属 / 吸引 / 主题 / 共鸣匹配，代码不消费，可以随手加
-IDENTITY_FAMILIES = {"Loot", "Attract", "Faction", "Theme", "Aura", "Craft"}
-LOGIC_FAMILIES = {
-    "Kind", "WeaponKind", "ProjectileKind", "Element", "Ability",
-    "Trigger", "Rarity", "Race", "Role", "Effect",
-    # T196：可选奖励类型轴（Options.Type 引用），代码按它分组消费
-    "OptionType",
-}
-
-def family_tier(family: str) -> str:
-    """轴 → 应有的层名。"""
-    if family in IDENTITY_FAMILIES:
-        return "Identity"
-    if family in LOGIC_FAMILIES:
-        return "Logic"
-    return ""
 
 # ── StatId 全名集 + 数值：**从 StatId.cs 解析，不再手抄** ──────────────────
 # 历史教训（t5）：这张表原是手抄的副本，StatId.cs 每加一个成员就得记得在这里补一行。
@@ -354,7 +313,6 @@ RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
 }
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_.]{1,47}$")       # 表内业务 Id（Objects/Weapons/… 允许带点）
-TAG_ID_RE = re.compile(r"^tag\.[a-z][a-z0-9_]*$")      # Tags.TagId 必须带 `tag.` 前缀
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -703,138 +661,6 @@ def as_ref(report: Report, t: Table, row: int, field: str, key: str, v,
 # 4. 逐表校验
 # ════════════════════════════════════════════════════════════════════════════
 
-def validate_tags(report: Report, t: Table) -> "dict[str, int]":
-    """Tags：TagIndex 从 0 连续、BitMask ∈ [0,63]∪{-1} 且非 -1 唯一。返回 {TagId: BitMask}。"""
-    seen: "dict[str, int]" = {}
-    index_owner: "dict[int, str]" = {}
-    mask_owner: "dict[int, str]" = {}
-    for row, cells in t.rows:
-        key = _s(cells[0])
-        as_id(report, t, row, "TagId", key, TAG_ID_RE,
-              "TagId 必须形如 tag.<小写名>，如 tag.pistol（小写字母开头，仅小写字母/数字/下划线）")
-        if key in seen:
-            report.cell(t.file, t.name, row, t.col("TagId"), key, "TagId",
-                        f"TagId 重复（第 {seen[key]} 行已出现）")
-        else:
-            seen[key] = row
-
-        idx = as_int(report, t, row, "TagIndex", key, t.cell(cells, "TagIndex"), required=True)
-        if idx is not None:
-            if idx < 0:
-                report.cell(t.file, t.name, row, t.col("TagIndex"), key, "TagIndex",
-                            f"不能为负（实际 {idx}）")
-            elif idx in index_owner:
-                report.cell(t.file, t.name, row, t.col("TagIndex"), key, "TagIndex",
-                            f"TagIndex {idx} 与「{index_owner[idx]}」重复")
-            else:
-                index_owner[idx] = key
-                report.ok()
-
-        as_enum(report, t, row, "Family", key, t.cell(cells, "Family"), "TagFamily")
-        as_enum(report, t, row, "Category", key, t.cell(cells, "Category"), "TagCategory")
-        as_enum(report, t, row, "Group", key, t.cell(cells, "Group"), "TagGroup")
-
-        mask = as_int(report, t, row, "BitMask", key, t.cell(cells, "BitMask"), required=True)
-        if mask is not None:
-            if mask == -1:
-                report.ok()
-            elif 0 <= mask <= 63:
-                if mask in mask_owner:
-                    report.cell(t.file, t.name, row, t.col("BitMask"), key, "BitMask",
-                                f"位 {mask} 已被「{mask_owner[mask]}」占用（非 -1 的 BitMask 必须唯一）")
-                else:
-                    mask_owner[mask] = key
-                    report.ok()
-            else:
-                report.cell(t.file, t.name, row, t.col("BitMask"), key, "BitMask",
-                            f"取值应为 0..63 或 -1，实际 {mask}")
-
-        as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
-
-    # TagIndex 必须正好是 0..n-1 的一个排列
-    n = len(t.rows)
-    got = set(index_owner)
-    expect = set(range(n))
-    if got != expect:
-        missing = sorted(expect - got)
-        out = sorted(got - expect)
-        detail = []
-        if missing:
-            detail.append(f"缺少 {missing}")
-        if out:
-            detail.append(f"超出范围 {out}")
-        report.err(f"{t.file}/{t.name} 第{FIRST_DATA_ROW}行起",
-                   f"TagIndex 必须从 0 连续递增、不允许空洞或跳跃（共 {n} 个 tag，应为 0..{n - 1}）："
-                   + "，".join(detail))
-    else:
-        report.ok()
-
-    # ★ 按字段名取 BitMask，不按列号：多轴标签扩展在 Family 处插入了新列，
-    #   写死 c[4] 会在列结构变化后静默读成 Category → 全部 tag 变成没有配方位。
-    return {_s(c[0]): _int_or(t.cell(c, "BitMask"), -1) for _, c in t.rows}
-
-
-def check_tag_tiers(report: Report, t: Table) -> None:
-    """标签分层纪律：层与轴自洽 + **标识层不得影响玩法**。
-
-    标识层（Loot / Attract / Faction / Theme / Aura / Craft）只用于归属与吸引匹配。
-    一旦它占了配方位或产生了能力位，它就偷偷变成了逻辑标签 —— 这里把这条路堵死。
-    """
-    for row, cells in t.rows:
-        key = _s(cells[0])
-        tier = _s(t.cell(cells, "Tier"))
-        family = _s(t.cell(cells, "Family"))
-        group = _s(t.cell(cells, "Group"))
-        bitmask = _int_or(t.cell(cells, "BitMask"), -1)
-
-        expected = family_tier(family)
-        if expected and tier != expected:
-            report.cell(t.file, t.name, row, t.col("Tier"), key, "Tier",
-                        f"轴「{family}」属于 {expected} 层，Tier 却写着「{tier}」")
-
-        if tier == "Identity":
-            if group != "None":
-                report.cell(t.file, t.name, row, t.col("Group"), key, "Group",
-                            f"标识层标签的 Group 必须是 None（否则会产出能力位），实际「{group}」")
-            if bitmask != -1:
-                report.cell(t.file, t.name, row, t.col("BitMask"), key, "BitMask",
-                            f"标识层标签的 BitMask 必须是 -1（不得进配方字），实际 {bitmask}")
-        report.ok()
-
-
-def check_tag_families(report: Report, t: Table) -> "dict[str, str]":
-    """标签轴一致性（多轴标签扩展）：返回 {TagId: Family}。
-
-    · **Family 与 Group 的关系**：Group 是「实现分组」——`ObjectKind` 组决定 Capability 位；
-      Family 是「索引轴」——强化 / 图鉴 / 筛选按轴取范围。同一个 tag 两者必须指向同一件事，
-      所以只有**一个**历史遗留例外：`ObjectKind` 组在 TagFamily 里登记为 `Kind`
-      （枚举里没有 `ObjectKind` 这个名字，而"对象种类"就是 Kind 轴）。
-      `Chain` 组是 Ability 轴的分组（熔炉链递推属于能力）。
-    """
-    family_of: "dict[str, str]" = {}
-    for row, cells in t.rows:
-        key = _s(cells[0])
-        family = _s(t.cell(cells, "Family"))
-        group = _s(t.cell(cells, "Group"))
-        family_of[key] = family
-        if not family or not group:
-            continue
-
-        # ★ 标识层标签**不进 Group↔Family 对照**：它们的 Group 恒为 None（不产出能力位），
-        #   而 Family 是标识轴（Loot/Attract/...）。两者本来就是两回事，不该要求相等。
-        #   标识层的强约束改由 check_tag_tiers 把关（Group 必须 None、BitMask 必须 -1）。
-        if family in IDENTITY_FAMILIES:
-            report.ok()
-            continue
-
-        expected = TAG_GROUP_TO_FAMILY.get(group, group)
-        if family != expected:
-            report.cell(t.file, t.name, row, t.col("Family"), key, "Family",
-                        f"Family「{family}」与 Group「{group}」不一致：组「{group}」应属于轴「{expected}」"
-                        f"（Family 是索引轴，Group 是实现分组，对同一个 tag 必须指向同一件事）")
-        else:
-            report.ok()
-    return family_of
 
 
 
@@ -2111,7 +1937,7 @@ def check_actor_refs(report: Report, actors_t: "Table | None",
             ("Weapon", weapon_ids, "combat.xlsx/Weapons.Id"),
             ("CameraPack", camera_ids, "characters.xlsx/CameraPacks.Id"),
             ("InputPack", input_ids, "characters.xlsx/InputPacks.Id"),
-            ("StartingEquipment", equipment_ids, "progression.xlsx/Options.Id（Type=tag.option_equipment）"),
+            ("StartingEquipment", equipment_ids, "progression.xlsx/Options.Id（Type=Equipment）"),
         ):
             as_ref(report, actors_t, row, field, key,
                    t_cell(actors_t, cells, field), target, target_name)
@@ -2257,14 +2083,6 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
     # ── 备注列：全工程的统一约定是「给人看的说明」，运行期永不读取 ──
     # 它们**不是**「忘了接」的债，而是**有意不接**：删掉会丢掉策划写下的解释。
     # 逐表登记（而不是给 `Note` 设一条通配）是为了让「哪个表的 Note 还存在」随时可数。
-    ("combat.xlsx", "Tags", "Note"):
-        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
-    # T197：删除 Objects 能力位推导后，Group / BitMask 不再参与运行期能力位落子；
-    # 仅保留列位用于展示与历史（TagIndex / Tier / Family 仍被消费）。
-    ("combat.xlsx", "Tags", "Group"):
-        ("T197 删除能力位推导后仅保留列位展示/历史，运行期不再读取", "—（若将来需要按组过滤再接线）"),
-    ("combat.xlsx", "Tags", "BitMask"):
-        ("T197 删除能力位推导后仅保留列位展示/历史，运行期不再读取", "—（若将来恢复配方字再接线）"),
     ("combat.xlsx", "Weapons", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("combat.xlsx", "Projectiles", "Note"):
@@ -2277,13 +2095,9 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("characters.xlsx", "Actors", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
-    ("progression.xlsx", "Affixes", "DisplayKey"):
-        ("本地化 key：当前由编辑器/表校验使用，运行期尚未接线（不是漏填）", "图鉴/UI 接 DisplayKey 时移除"),
     ("progression.xlsx", "Affixes", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
-    # T196：Options 的 DisplayKey / Note 同属「有意不接」；Rarity 由运行期读取，不豁免。
-    ("progression.xlsx", "Options", "DisplayKey"):
-        ("本地化 key：当前由编辑器/表校验使用，运行期尚未接线（不是漏填）", "图鉴/UI 接 DisplayKey 时移除"),
+    # T204：Options 的 DisplayKey 已删除；Rarity 由运行期读取，不豁免；Note 仍有意不接。
     ("progression.xlsx", "Options", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
 
@@ -3236,24 +3050,14 @@ def validate_l10n(report: Report, path: Path,
 def collect_l10n_refs(combat: Path, chars: Path) -> "dict[str, str]":
     """扫出「图鉴与 UI 会显示、因此必须有中文名」的全部 key。
 
-    只收**确定会显示**的：DisplayKey 与 Tags.TagId。枚举名与人物武器 id 由图鉴的
+    只收**确定会显示**的：DisplayKey。枚举名与人物武器 id 由图鉴的
     `l10n.missing` 记账兜底（那两者是软引用，加一个新枚举不该让构建失败）。
     """
     refs: "dict[str, str]" = {}
-    wb = load_workbook(combat, data_only=True)
 
     def hdr_of(ws) -> "dict[str, int]":
         return {_s(ws.cell(row=1, column=c).value): c
                 for c in range(1, ws.max_column + 1) if ws.cell(row=1, column=c).value}
-
-    if "Tags" in wb.sheetnames:
-        ws = wb["Tags"]
-        hdr = hdr_of(ws)
-        if "TagId" in hdr:
-            for r in range(6, ws.max_row + 1):
-                tid = _s(ws.cell(row=r, column=hdr["TagId"]).value)
-                if tid:
-                    refs.setdefault(tid, f"Tags.{tid}")
 
     wb2 = load_workbook(chars, data_only=True)
     if "Actors" in wb2.sheetnames:
@@ -3276,7 +3080,6 @@ def _split_affixes(v) -> "list[str]":
 
 
 def validate_progression(report: Report, affix_t: Table, options_t: Table,
-                         tag_ids: "set[str]", tag_family: "dict[str, str]",
                          projectile_ids: "set[str]",
                          weapon_ids: "set[str] | dict[str, object]") -> None:
     """progression.xlsx：一张统一词条表 + 一张可选奖励表（Options）。
@@ -3289,9 +3092,9 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
         CooldownSeconds>=0、MaxTriggers>=-1。
     Options 只能引用 ModifyStat 词条。
 
-    ★ T196：Relics / LevelUps / Equipments 合并为 `Options`，用 `Type` 列（Family=OptionType
-    轴的 TagId）区分遗物 / 升级选项 / 装备；原三表的差异收敛到 Rarity / Weight / GrantWeaponId
-    三列的「按 Type 条件必填」。`AffixLinks` 已删除。
+    ★ T204：Relics / LevelUps / Equipments 合并为 `Options`，用 `Type` 枚举列
+    （OptionType：Relic / LevelUp / Equipment）区分遗物 / 升级选项 / 装备；原三表的差异
+    收敛到 Rarity / Weight / GrantWeaponId 三列的「按 Type 条件必填」。`AffixLinks` 已删除。
 
     外键口径：`Options.GrantWeaponId` 指向 **combat.xlsx/Weapons.Id** —— 武器唯一真源。
     """
@@ -3308,8 +3111,6 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
                         "AffixId", "AffixId 重复")
         affix_kind[key] = ""
 
-        as_string(report, affix_t, row, "DisplayKey", key, affix_t.cell(cells, "DisplayKey"))
-
         action = as_enum(report, affix_t, row, "ActionKind", key,
                          affix_t.cell(cells, "ActionKind"), "AffixAction")
         trigger = as_enum(report, affix_t, row, "Trigger", key,
@@ -3317,25 +3118,12 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
         stat_raw = _s(affix_t.cell(cells, "StatId"))
         target = _s(affix_t.cell(cells, "Target"))
         cond_raw = _s(affix_t.cell(cells, "ConditionTags"))
-        tags_raw = _s(affix_t.cell(cells, "Tags"))
-        tag_list = [p.strip() for p in tags_raw.split(",") if p.strip()]
-        for tag in tag_list:
-            if tag not in tag_ids:
-                hint = _suggest(tag, tag_ids)
-                report.cell(affix_t.file, affix_t.name, row, affix_t.col("Tags"), key, "Tags",
-                            f"标签「{tag}」不存在于 Tags 表"
-                            + (f"（是否想写 {hint}?）" if hint else ""))
-            else:
-                report.ok()
-        if len(set(tag_list)) != len(tag_list):
-            report.cell(affix_t.file, affix_t.name, row, affix_t.col("Tags"), key, "Tags",
-                        f"标签重复：{tag_list}")
+        # AmplifiesDamage：可空（视为 False），非空必须是 TRUE / FALSE。
+        as_bool(report, affix_t, row, "AmplifiesDamage", key,
+                affix_t.cell(cells, "AmplifiesDamage"))
 
         if action == "ModifyStat":
             affix_kind[key] = "ModifyStat"
-            if not tag_list:
-                report.cell(affix_t.file, affix_t.name, row, affix_t.col("Tags"), key, "Tags",
-                            "ActionKind=ModifyStat 的词条必须至少有一个标签（流派聚合的分类依据）")
             if trigger != "Passive":
                 report.cell(affix_t.file, affix_t.name, row, affix_t.col("Trigger"), key,
                             "Trigger", "ActionKind=ModifyStat 的 Trigger 必须是 Passive")
@@ -3377,17 +3165,6 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
             if stat_raw:
                 report.cell(affix_t.file, affix_t.name, row, affix_t.col("StatId"), key,
                             "StatId", "只有 ActionKind=ModifyStat 能填 StatId")
-            if cond_raw:
-                for tag in [p.strip() for p in cond_raw.split(",") if p.strip()]:
-                    if tag not in tag_ids:
-                        hint = _suggest(tag, tag_ids)
-                        report.cell(affix_t.file, affix_t.name, row, affix_t.col("ConditionTags"), key,
-                                    "ConditionTags",
-                                    f"条件标签「{tag}」不存在于 Tags 表"
-                                    + (f"（是否想写 {hint}?）" if hint else ""))
-                    else:
-                        report.ok()
-
             value = affix_t.cell(cells, "Value")
             if action in ("SpawnActor", "SpawnProjectile"):
                 if not target:
@@ -3427,9 +3204,7 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
 
         as_string(report, affix_t, row, "Note", key, affix_t.cell(cells, "Note"))
 
-    # ── Options：遗物 / 升级选项 / 装备（T196 合并；Type 复用 OptionType 轴）──
-    option_types = {tag for tag, fam in tag_family.items() if fam == "OptionType"}
-    rarities = {tag for tag, fam in tag_family.items() if fam == "Rarity"}
+    # ── Options：遗物 / 升级选项 / 装备（T196 合并；T204 起 Type / Rarity 为枚举）──
     seen: "dict[str, int]" = {}
     for row, cells in options_t.rows:
         key = _s(options_t.cell(cells, "Id"))
@@ -3445,39 +3220,19 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
             seen[key] = row
             report.ok()
 
-        as_string(report, options_t, row, "DisplayKey", key, options_t.cell(cells, "DisplayKey"))
-
-        # Type：必填 + 必须是 Tags 表中 Family=OptionType 的 TagId（外键到 Tags.Id + 轴检查）
-        opt_type = _s(options_t.cell(cells, "Type"))
-        if not opt_type:
+        # Type：必填 + 必须是 OptionType 枚举成员（Relic / LevelUp / Equipment）。
+        raw_type = _s(options_t.cell(cells, "Type"))
+        opt_type = None
+        if not raw_type:
             report.cell(options_t.file, options_t.name, row, options_t.col("Type"), key, "Type",
-                        "必填，必须是 Tags 表中 Family=OptionType 的 TagId")
-        elif opt_type not in tag_ids:
-            hint = _suggest(opt_type, option_types or tag_ids)
-            report.cell(options_t.file, options_t.name, row, options_t.col("Type"), key, "Type",
-                        f"「{opt_type}」不存在于 Tags 表"
-                        + (f"（是否想写 {hint}?）" if hint else ""))
-        elif opt_type not in option_types:
-            report.cell(options_t.file, options_t.name, row, options_t.col("Type"), key, "Type",
-                        f"「{opt_type}」不是 Family=OptionType 轴的标签"
-                        f"（允许：{'/'.join(sorted(option_types))}）")
+                        "必填，必须是 OptionType 枚举成员")
         else:
-            report.ok()
+            opt_type = as_enum(report, options_t, row, "Type", key, raw_type, "OptionType")
 
-        # Rarity：可空；非空必须是 Tags 表中 Family=Rarity 的 TagId
+        # Rarity：可空；非空必须是 Rarity 枚举成员。
         rarity = _s(options_t.cell(cells, "Rarity"))
         if rarity:
-            if rarity not in tag_ids:
-                hint = _suggest(rarity, rarities or tag_ids)
-                report.cell(options_t.file, options_t.name, row, options_t.col("Rarity"), key, "Rarity",
-                            f"「{rarity}」不存在于 Tags 表"
-                            + (f"（是否想写 {hint}?）" if hint else ""))
-            elif rarity not in rarities:
-                report.cell(options_t.file, options_t.name, row, options_t.col("Rarity"), key, "Rarity",
-                            f"「{rarity}」不是 Family=Rarity 轴的标签"
-                            f"（允许：{'/'.join(sorted(rarities))}）")
-            else:
-                report.ok()
+            as_enum(report, options_t, row, "Rarity", key, rarity, "Rarity")
 
         # Affixes：至少 1 条；每个都必须存在且只能是 ModifyStat
         affixes = _split_affixes(options_t.cell(cells, "Affixes"))
@@ -3495,8 +3250,8 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
             else:
                 report.ok()
 
-        # Weight：仅 Type=tag.option_levelup 必填且 >=0；其它行空值合法
-        if opt_type == "tag.option_levelup":
+        # Weight：Type=LevelUp 必填且 >=0；Type=Relic 必须留空；其它行空值合法
+        if opt_type == "LevelUp":
             weight = as_float(report, options_t, row, "Weight", key,
                               options_t.cell(cells, "Weight"), required=True)
             if weight is not None and weight < 0:
@@ -3504,14 +3259,28 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
                             f"权重必须 >= 0（实际 {weight:g}）")
             elif weight is not None:
                 report.ok()
+        elif opt_type == "Relic":
+            if _blank(options_t.cell(cells, "Weight")):
+                report.ok()
+            else:
+                report.cell(options_t.file, options_t.name, row, options_t.col("Weight"), key, "Weight",
+                            "Type=Relic 时 Weight 必须留空")
         else:
             as_float(report, options_t, row, "Weight", key, options_t.cell(cells, "Weight"))
 
-        # GrantWeaponId：仅 Type=tag.option_equipment 必填且命中 combat.xlsx/Weapons.Id
-        if opt_type == "tag.option_equipment":
+        # GrantWeaponId：Type=Equipment 必填且命中 combat.xlsx/Weapons.Id；
+        # Type=Relic 必须留空；其它行空值合法。
+        if opt_type == "Equipment":
             as_ref(report, options_t, row, "GrantWeaponId", key,
                    options_t.cell(cells, "GrantWeaponId"), weapon_ids,
                    "combat.xlsx/Weapons.Id", required=True)
+        elif opt_type == "Relic":
+            if _blank(options_t.cell(cells, "GrantWeaponId")):
+                report.ok()
+            else:
+                report.cell(options_t.file, options_t.name, row,
+                            options_t.col("GrantWeaponId"), key, "GrantWeaponId",
+                            "Type=Relic 时 GrantWeaponId 必须留空")
         else:
             as_ref(report, options_t, row, "GrantWeaponId", key,
                    options_t.cell(cells, "GrantWeaponId"), weapon_ids,
@@ -3549,7 +3318,6 @@ def main(argv: "list[str]") -> int:
     l10n_refs = collect_l10n_refs(combat_path, chars_path)
 
     # ── combat.xlsx ──
-    tags_t = read_sheet(report, combat_path, "Tags", gen.COLUMNS["Tags"])
     w_t = read_sheet(report, combat_path, "Weapons", gen.COLUMNS["Weapons"])
     e_t = read_sheet(report, combat_path, "Effects", gen.COLUMNS["Effects"])
     p_t = read_sheet(report, combat_path, "Projectiles", gen.COLUMNS["Projectiles"])
@@ -3585,13 +3353,9 @@ def main(argv: "list[str]") -> int:
     # ── 外观包（唯一真源 combat.xlsx/ArtPacks，含 ★ 模型路径磁盘存在性）──
     combat_vp_ids, combat_no_model = validate_visual_packs(report, cvp_t)
 
-    if any(t is None for t in (tags_t, w_t, e_t, p_t, ct_t, chsp_t, sl_t,
+    if any(t is None for t in (w_t, e_t, p_t, ct_t, chsp_t, sl_t,
                                affix_t, opt_t)):
         return _finish(report)
-
-    tags = validate_tags(report, tags_t)
-    tag_family = check_tag_families(report, tags_t)
-    check_tag_tiers(report, tags_t)
 
     # ★ T48：Effects 表（命中特效）。返回的 Id 集合供 ArtPacks.HitVisual / DeathVisual 做外键闭合。
     effect_ids = validate_effects(report, e_t, combat_vp_ids)
@@ -3601,12 +3365,10 @@ def main(argv: "list[str]") -> int:
     # ★ T198：Weapons.ArtPack 指向 combat.xlsx/ArtPacks.Id。
     weapon_ids = validate_weapons(report, w_t, projectile_ids, combat_vp_ids)
     # ★ T153：一张统一词条表（ModifyStat 被动折叠 + 行为动作）+ 可选奖励 Options。
-    # ★ T196：Options.Type 复用 Tags 的 OptionType 轴，故把 tag_family 一并传进去做轴检查；
+    # ★ T204：Options.Type / Rarity 改为枚举族（OptionType / Rarity）；
     #   Options.GrantWeaponId 指向 combat.xlsx/Weapons.Id（武器唯一真源）。
     # ★ T197：Spawn* 词条 Target 闭合到 Projectiles.Id。
-    validate_progression(report, affix_t, opt_t,
-                         set(tags), tag_family, projectile_ids,
-                         weapon_ids)
+    validate_progression(report, affix_t, opt_t, projectile_ids, weapon_ids)
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
     validate_statpacks(report, chsp_t, char_packs)
@@ -3640,7 +3402,7 @@ def main(argv: "list[str]") -> int:
         {_s(c[0]) for _, c in chars_cam_t.rows} if chars_cam_t is not None else set(),
         {_s(c[0]) for _, c in chars_in_t.rows} if chars_in_t is not None else set(),
         {_s(c[0]) for _, c in opt_t.rows
-         if _s(t_cell(opt_t, c, "Type")) == "tag.option_equipment"},
+         if _s(t_cell(opt_t, c, "Type")) == "Equipment"},
         {_s(c[0]) for _, c in affix_t.rows},
     )
 
@@ -3651,7 +3413,7 @@ def main(argv: "list[str]") -> int:
     # 表清单 = 「本次读成功了的全部业务表」，**不硬编码**：新增一张表只要进了这个列表就自动被查，
     # 新增一列也一样。_Meta / l10n 这类纯元数据表不在其中（它们不是玩法数据）。
     dead_scan_tables: "list[Table]" = [
-        t for t in (tags_t, w_t, e_t, p_t, cvp_t,
+        t for t in (w_t, e_t, p_t, cvp_t,
                     affix_t, opt_t,
                     ct_t, chsp_t, sl_t, chars_cam_t, chars_in_t)
         if t is not None

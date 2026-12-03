@@ -59,7 +59,6 @@ public sealed class CombatContentParityTests
 	// ─────────────────────────────────────────────────────────────
 
 	[TestMethod]
-	[DataRow("Tags")]
 	[DataRow("Weapons")]
 	[DataRow("Projectiles")]
 	[DataRow("Effects")]
@@ -219,7 +218,7 @@ public sealed class CombatContentParityTests
 		using XlsxGrid xlsx = XlsxGrid.Open(CombatXlsxPath());
 
 		ContentSet fromXlsx = ContentBinder.BuildFrom(
-			xlsx.ToTable("Tags"), xlsx.ToTable("Weapons"), xlsx.ToTable("Projectiles"),
+			xlsx.ToTable("Weapons"), xlsx.ToTable("Projectiles"),
 			effects: xlsx.ToTable("Effects"), artPacks: xlsx.ToTable("ArtPacks"));
 		ContentSet fromGenerated = CombatContentTable.Build().Set;
 

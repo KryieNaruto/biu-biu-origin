@@ -11,7 +11,7 @@ namespace BiuBiuOrigin.Tests.Content.Data;
 
 /// <summary>
 /// 「内容数据层」的验收用例：<c>combat.xlsx</c> → 运行期 <see cref="WeaponContract"/> /
-/// <see cref="ProjectileContract"/> / <see cref="ContentRules"/>。
+/// <see cref="ProjectileContract"/> 等。
 /// <para>
 /// <b>T197 起 <c>Objects</c> 表已删除</b>：武器 / 子弹 / 特效各自就是内容表的一行，
 /// 不再有「物件原型」这一层。本文件因此只保留「武器 → 子弹」的引用解析与数值绑定用例；
@@ -40,7 +40,7 @@ public sealed class ContentBinderTests
 	{
 		XlsxReader reader = XlsxReader.Open(CombatPath);
 
-		string[] expected = { "Tags", "Weapons", "Projectiles", "Effects", "ArtPacks" };
+		string[] expected = { "Weapons", "Projectiles", "Effects", "ArtPacks" };
 		for (int i = 0; i < expected.Length; i++)
 		{
 			Assert.IsTrue(reader.HasSheet(expected[i]), "combat.xlsx 缺少 Sheet '" + expected[i] + "'。");
@@ -64,15 +64,13 @@ public sealed class ContentBinderTests
 	public void Binder_BindsRealWorkbookWithoutForeignKeyMisses()
 	{
 		XlsxReader reader = XlsxReader.Open(CombatPath);
-		ContentTable tags = ReadTable(reader, "Tags");
 		ContentTable weapons = ReadTable(reader, "Weapons");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
 
-		ContentSet set = ContentBinder.BuildFrom(tags, weapons, projectiles);
+		ContentSet set = ContentBinder.BuildFrom(weapons, projectiles);
 
 		Assert.AreEqual(weapons.Rows.Count, set.Index.WeaponCount, "武器数应与 Weapons 表数据行数一致。");
 		Assert.AreEqual(projectiles.Rows.Count, set.Index.ProjectileCount, "子弹数应与 Projectiles 表数据行数一致。");
-		Assert.AreEqual(tags.Rows.Count, set.Rules.TagCount, "tag 数应与 Tags 表数据行数一致。");
 
 		// 每个子弹都要能从 id 走回自己的槽位，再取回同一个 Def。
 		for (int i = 0; i < projectiles.Rows.Count; i++)
@@ -156,14 +154,13 @@ public sealed class ContentBinderTests
 	public void DesignerEdit_ChangesBoundWeaponDamage()
 	{
 		XlsxReader reader = XlsxReader.Open(CombatPath);
-		ContentTable tags = ReadTable(reader, "Tags");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
 
 		// 把 rifle_202 的 BaseDamage 从 12 改成 42。
 		ContentTable edited = Mutate(ReadTable(reader, "Weapons"), "rifle_202", "BaseDamage", "42");
 
-		ContentSet before = ContentBinder.BuildFrom(tags, ReadTable(reader, "Weapons"), projectiles);
-		ContentSet after = ContentBinder.BuildFrom(tags, edited, projectiles);
+		ContentSet before = ContentBinder.BuildFrom(ReadTable(reader, "Weapons"), projectiles);
+		ContentSet after = ContentBinder.BuildFrom(edited, projectiles);
 
 		float damageBefore = before.Index.GetWeapon(before.Index.WeaponSlotOf("rifle_202"))!.Damage;
 		float damageAfter = after.Index.GetWeapon(after.Index.WeaponSlotOf("rifle_202"))!.Damage;
@@ -182,14 +179,13 @@ public sealed class ContentBinderTests
 	public void MissingForeignKey_ThrowsExceptionNamingBothTables()
 	{
 		XlsxReader reader = XlsxReader.Open(CombatPath);
-		ContentTable tags = ReadTable(reader, "Tags");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
 
 		// rifle_202 的 ProjectileRef 指向不存在的子弹。
 		ContentTable broken = Mutate(ReadTable(reader, "Weapons"), "rifle_202", "ProjectileRef", "proj_does_not_exist");
 
 		ContentException ex = Assert.ThrowsExactly<ContentException>(
-			() => ContentBinder.BuildFrom(tags, broken, projectiles));
+			() => ContentBinder.BuildFrom(broken, projectiles));
 
 		Assert.IsTrue(ex.Message.Contains("proj_does_not_exist", StringComparison.Ordinal),
 			"报错应点名缺失的目标 id，实际：" + ex.Message);
@@ -206,13 +202,12 @@ public sealed class ContentBinderTests
 	public void MalformedRuleValue_ReportsTableRowColumnAndText()
 	{
 		XlsxReader reader = XlsxReader.Open(CombatPath);
-		ContentTable tags = ReadTable(reader, "Tags");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
 
 		ContentTable broken = Mutate(ReadTable(reader, "Weapons"), "rifle_202", "FireInterval", "abc");
 
 		ContentException ex = Assert.ThrowsExactly<ContentException>(
-			() => ContentBinder.BuildFrom(tags, broken, projectiles));
+			() => ContentBinder.BuildFrom(broken, projectiles));
 
 		Assert.IsTrue(ex.Message.Contains("Weapons", StringComparison.Ordinal), "报错应含表名，实际：" + ex.Message);
 		Assert.IsTrue(ex.Message.Contains("行", StringComparison.Ordinal), "报错应含行号，实际：" + ex.Message);
@@ -267,7 +262,6 @@ public sealed class ContentBinderTests
 	{
 		XlsxReader reader = XlsxReader.Open(CombatPath);
 		return ContentBinder.BuildFrom(
-			ReadTable(reader, "Tags"),
 			ReadTable(reader, "Weapons"),
 			ReadTable(reader, "Projectiles"));
 	}

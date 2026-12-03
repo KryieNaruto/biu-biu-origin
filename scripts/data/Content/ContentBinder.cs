@@ -86,21 +86,17 @@ public sealed class ContentTable
 /// <summary>
 /// 内容装配器的产物：运行期真正被系统族读取的那一组对象。
 /// <para>
-/// T197 起只剩两份：标签坐标系（<see cref="ContentRules"/>）与编址后的内容表（<see cref="ContentIndex"/>）。
+/// 只剩一份：编址后的内容表（<see cref="ContentIndex"/>）。
 /// 系统只拿这一个对象，不需要知道"表"长什么样（规则7：换数据来源不动系统）。
 /// </para>
 /// </summary>
 public sealed class ContentSet
 {
 	/// <summary>构造（只由 <see cref="ContentBinder"/> 调用）。</summary>
-	public ContentSet(ContentRules rules, ContentIndex index)
+	public ContentSet(ContentIndex index)
 	{
-		Rules = rules ?? throw new ArgumentNullException(nameof(rules));
 		Index = index ?? throw new ArgumentNullException(nameof(index));
 	}
-
-	/// <summary>标签坐标系（tag 名 ↔ tag 下标 / 轴 / 层）。</summary>
-	public ContentRules Rules { get; }
 
 	/// <summary>编址后的内容表：热路径查武器 / 子弹 / 特效 / 外观包 / 词条的唯一入口。</summary>
 	public ContentIndex Index { get; }
@@ -110,13 +106,12 @@ public sealed class ContentSet
 		string.Concat("ContentSet(weapons=", Index.WeaponCount.ToString(CultureInfo.InvariantCulture),
 			", projectiles=", Index.ProjectileCount.ToString(CultureInfo.InvariantCulture),
 			", effects=", Index.EffectCount.ToString(CultureInfo.InvariantCulture),
-			", artPacks=", Index.ArtPackCount.ToString(CultureInfo.InvariantCulture),
-			", tags=", Rules.TagCount.ToString(CultureInfo.InvariantCulture), ")");
+			", artPacks=", Index.ArtPackCount.ToString(CultureInfo.InvariantCulture), ")");
 }
 
 /// <summary>
-/// <b>内容装配器</b>：把 <c>combat.xlsx</c> 的 Tags / Objects / Weapons / Projectiles / Effects
-/// 绑定成运行期的 <see cref="ContentRules"/> + <see cref="ContentIndex"/> 一组对象。
+/// <b>内容装配器</b>：把 <c>combat.xlsx</c> 的 Weapons / Projectiles / Effects / ArtPacks
+/// 绑定成运行期的 <see cref="ContentIndex"/> 一份对象。
 /// <para>
 /// <b>两阶段绑定（为什么必须分两步）</b>：
 /// </para>
@@ -140,13 +135,6 @@ public sealed class ContentBinder
 {
 	// ── 列清单：与 combat.xlsx 第 1 行并行维护（结构性标识，不是游戏数值）──────────
 
-	/// <summary>Tags 表必需列。</summary>
-	/// <summary>Tags 表必需列。
-	/// <para>★ <c>Family</c>（标签轴）是 2026-11-06 多轴标签扩展加进来的必需列：强化 / 图鉴 / 筛选按轴取范围。
-	/// 它只做索引，不改变能力位（能力位仍只看 <c>Group</c>），所以对运行时热路径零影响。</para></summary>
-	private static readonly string[] TagColumns =
-		{ "TagId", "TagIndex", "Tier", "Family", "Category", "Group", "BitMask" };
-
 	/// <summary>Weapons 表必需列。</summary>
 	private static readonly string[] WeaponColumns =
 	{
@@ -164,7 +152,7 @@ public sealed class ContentBinder
 	/// <summary>Affixes 表必需列。</summary>
 	private static readonly string[] AffixColumns =
 	{
-		"AffixId", "DisplayKey", "ActionKind", "Trigger", "StatId", "Value", "Target",
+		"AffixId", "ActionKind", "Trigger", "StatId", "Value", "Target",
 		"ConditionTags", "CooldownSeconds", "MaxTriggers", "Priority", "Note",
 	};
 
@@ -191,8 +179,6 @@ public sealed class ContentBinder
 	{
 		"Id", "HitVisual", "DeathVisual",
 	};
-
-	private readonly ContentRules _rules;
 
 	// 槽位号（按表内行序稳定发号）
 	private readonly Dictionary<string, int> _weaponSlotById = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -232,120 +218,19 @@ public sealed class ContentBinder
 	private static readonly int[] NoAffixSlots =
 		{ ContentIndex.NoneSlot, ContentIndex.NoneSlot, ContentIndex.NoneSlot, ContentIndex.NoneSlot };
 
-	private ContentBinder(ContentRules rules)
+	/// <summary>无参构造（绑定器内部状态全部是实例字段，构建时清零）。</summary>
+	public ContentBinder()
 	{
-		_rules = rules ?? throw new ArgumentNullException(nameof(rules));
 	}
 
 	// ─────────────────────────────────────────────────────────────
 	// 工厂入口
 	// ─────────────────────────────────────────────────────────────
 
-	/// <summary>由 <see cref="ContentRules"/> 构造绑定器。</summary>
-	public static ContentBinder Create(ContentRules rules) =>
-		new ContentBinder(rules);
-
 	/// <summary>
-	/// Tags 表 → <see cref="ContentRules"/>：tag 名按 <c>TagIndex</c> 排位。
-	/// <para>
-	/// <b>为什么按 TagIndex 而不是行序</b>：位矩阵的位号就是 tag 下标，表里允许为了可读性调整行序；
-	/// TagIndex 是策划显式声明的稳定编号，按它排位才能保证"插一行 tag 不让所有位错位"。
-	/// </para>
-	/// <para>下标必须从 0 连续：位矩阵按连续下标分配位，空号会让每一位的含义整体漂移。</para>
-	/// </summary>
-	public static ContentRules LoadRules(ContentTable tags)
-	{
-		EnsureColumns(tags, TagColumns);
-
-		var byIndex = new SortedDictionary<int, ContentRow>();
-		var byId = new Dictionary<string, ContentRow>(StringComparer.Ordinal);
-		for (int r = 0; r < tags.Rows.Count; r++)
-		{
-			ContentRow row = tags.Rows[r];
-			string id = Required(row, "TagId");
-			int index = ParseIntCell(row, "TagIndex");
-
-			if (index < 0)
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf("TagIndex"), "：tag 下标必须 >= 0，实际 ",
-					index.ToString(CultureInfo.InvariantCulture), "。"));
-			}
-			if (byIndex.TryGetValue(index, out ContentRow? clash))
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf("TagIndex"), "：tag 下标 ", index.ToString(CultureInfo.InvariantCulture),
-					" 与第 ", clash.RowNumber.ToString(CultureInfo.InvariantCulture), " 行的 '", clash.Get("TagId"),
-					"' 重复（下标是位矩阵的位号，必须唯一）。"));
-			}
-			if (byId.TryGetValue(id, out ContentRow? sameId))
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf("TagId"), "：TagId '", id, "' 与第 ",
-					sameId.RowNumber.ToString(CultureInfo.InvariantCulture), " 行重复。"));
-			}
-			byIndex.Add(index, row);
-			byId.Add(id, row);
-		}
-
-		var names = new string[byIndex.Count];
-		var families = new string[byIndex.Count];
-		var tiers = new string[byIndex.Count];
-		int expected = 0;
-		foreach (KeyValuePair<int, ContentRow> pair in byIndex)
-		{
-			if (pair.Key != expected)
-			{
-				throw new ContentException(string.Concat(
-					tags.Name, " TagIndex：tag 下标必须从 0 连续递增，缺少 ",
-					expected.ToString(CultureInfo.InvariantCulture), "（下一行是 ",
-					pair.Key.ToString(CultureInfo.InvariantCulture), "，tag '", pair.Value.Get("TagId"), "'）。"));
-			}
-			names[expected] = pair.Value.Get("TagId").Trim();
-
-			// 轴（Family）是索引坐标系：认不出的轴名 = 表写错了，必须当场报错。
-			// 若静默落成 None，这个 tag 就从所有「按轴取范围」的强化/图鉴里消失，属于最难查的静默失效。
-			string rawFamily = pair.Value.Get("Family");
-			TagFamily family = TagFamilies.Parse(rawFamily);
-			if (family == TagFamily.None && !string.IsNullOrWhiteSpace(rawFamily))
-			{
-				throw new ContentException(string.Concat(
-					pair.Value.WhereOf("Family"), "：tag '", names[expected], "' 的轴名 '", rawFamily.Trim(),
-					"' 无法识别（合法值：", string.Join(" / ", TagFamilies.Names), "）。"));
-			}
-			families[expected] = TagFamilies.NameOf(family);
-
-			// 层（Tier）：Logic 决定玩法 / Identity 只做标识匹配。同样是认不出就炸，不静默落 None。
-			string rawTier = pair.Value.Get("Tier");
-			TagTier tier = TagTiers.Parse(rawTier);
-			if (tier == TagTier.None)
-			{
-				throw new ContentException(string.Concat(
-					pair.Value.WhereOf("Tier"), "：tag '", names[expected], "' 的层名 '", (rawTier ?? string.Empty).Trim(),
-					"' 无法识别（合法值：", string.Join(" / ", TagTiers.Names), "）。"));
-			}
-
-			// 层与轴必须自洽：轴属于标识层 → 层必须是 Identity，反之亦然。
-			// 否则会出现「挂 Identity 轴的标签却声明成 Logic」这种半截状态，规则侧读得到它、编辑器面板却归类错。
-			TagTier expectedTier = TagFamilies.TierOf(family);
-			if (expectedTier != TagTier.None && expectedTier != tier)
-			{
-				throw new ContentException(string.Concat(
-					pair.Value.WhereOf("Tier"), "：tag '", names[expected], "' 的轴 '", TagFamilies.NameOf(family),
-					"' 属于 ", TagTiers.NameOf(expectedTier), " 层，但 Tier 写的是 '", TagTiers.NameOf(tier), "'。"));
-			}
-			tiers[expected] = TagTiers.NameOf(tier);
-			expected++;
-		}
-		return ContentRules.FromTags(names, families, tiers);
-	}
-
-	/// <summary>
-	/// 一步到位：从内容表构建内容集（T197 起不再有 Objects 表）。
-	/// <para>顺序是"先 Tags → 再内容表"，因为后者依赖 Tag 的校验结果。</para>
+	/// 一步到位：从内容表构建内容集（T197 起不再有 Objects 表，T204 删除 Tags 表）。
 	/// </summary>
 	public static ContentSet BuildFrom(
-		ContentTable tags,
 		ContentTable weapons,
 		ContentTable projectiles,
 		ContentTable? effects = null,
@@ -353,8 +238,7 @@ public sealed class ContentBinder
 		ContentTable? affixLinks = null,
 		ContentTable? artPacks = null)
 	{
-		ContentRules rules = LoadRules(tags);
-		var binder = new ContentBinder(rules);
+		var binder = new ContentBinder();
 		return binder.BindAll(weapons, projectiles, effects, affixes, affixLinks, artPacks);
 	}
 
@@ -933,7 +817,7 @@ public sealed class ContentBinder
 			index.RegisterArtPack(_artPackContracts[i]);
 		}
 
-		return new ContentSet(_rules, index);
+		return new ContentSet(index);
 	}
 
 	// ─────────────────────────────────────────────────────────────

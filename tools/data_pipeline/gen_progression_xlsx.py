@@ -6,7 +6,7 @@ xlsx 由本脚本生成、由策划直接改（改完重跑 gen_content_json.py�
 
 Sheets:
   Affixes     统一词条：ModifyStat 被动属性增量 或 行为动作（触发事件+条件+动作）
-  Options     可选奖励：遗物 / 升级选项 / 装备，用 Type 列（OptionType 轴 TagId）区分
+  Options     可选奖励：遗物 / 升级选项 / 装备，用 Type 列（OptionType 枚举）区分
   _Meta       schema 版本
 
 为什么用脚本生成 Excel：4 行表头（字段名/类型/中文名/备注）是硬约定，手搓易漏；
@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[2] / "data" / "excel"
 OUT = ROOT / "progression.xlsx"
 
 # v3（T193）：Equipments.WeaponId 直接引用 combat.xlsx/Weapons.Id（characters.xlsx/Weapons 删除）。
-# v4（T196）：Relics + LevelUps + Equipments 合并为 Options（Type 复用 Tags 的 OptionType 轴）；删除 AffixLinks。
+# v4（T196）：Relics + LevelUps + Equipments 合并为 Options（Type 用 OptionType 枚举）；删除 AffixLinks。
 SCHEMA_VERSION = 4
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
@@ -41,29 +41,27 @@ TYPE_FILL = PatternFill("solid", fgColor="F2F2F2")
 COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     "Affixes": [
         ("AffixId", "string", "词条id", "小写下划线，全局唯一；被 Options.Affixes 与 Actors.Affixes 引用"),
-        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
         ("ActionKind", "enum:AffixAction", "动作类型", "ModifyStat=被动属性增量（走数值折叠）；SpawnActor/SpawnProjectile/Heal/Knockback=事件行为（走触发系统）。同一行只能属于一类"),
         ("Trigger", "enum:AffixTrigger", "触发事件", "ModifyStat 必须是 Passive；行为动作必须是 OnHit/OnExpire"),
         ("StatId", "enum:StatId", "属性id", "仅 ActionKind=ModifyStat 必填；其余留空"),
         ("Value", "float", "值", "ModifyStat 必须是字面量数值；Heal/Knockback 直接用字面量（规则值层已在 T162 删除）"),
         ("Target", "string", "目标物件", "Spawn* 必填，指向 combat.xlsx/Projectiles.Id（T197：Objects 表已删除）；其余留空"),
         ("ConditionTags", "string", "条件标签", "逗号分隔 TagId，空=无条件；ModifyStat 留空"),
-        ("Tags", "string", "标签列表", "逗号分隔 TagId，用于流派聚合；ModifyStat 词条必须至少 1 个，行为词条可空"),
+        ("AmplifiesDamage", "bool", "增伤词条", "TRUE = 该词条增量参与 DamageBonusMul 放大；原 tag.affix_damage 语义"),
         ("CooldownSeconds", "float", "冷却秒", ">=0；0=每次都触发；ModifyStat 写 0"),
         ("MaxTriggers", "int", "最大触发次数", ">=-1；-1=无限；ModifyStat 写 -1"),
         ("Priority", "int", "优先级", "同一事件按此排序；默认 0"),
         ("Note", "string", "备注", "人读说明"),
     ],
-    # T196：可选奖励唯一表。Type 复用 Tags 的 OptionType 轴（tag.option_*），
+    # T196：可选奖励唯一表。Type 用 OptionType 枚举表达，
     # 原来的 Relics / LevelUps / Equipments 三张表的差异只在这三列上按 Type 表达。
     "Options": [
         ("Id", "string", "奖励id", "小写下划线，全局唯一；装备行同时是 Actors.StartingEquipment 的引用目标"),
-        ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
-        ("Type", "string", "奖励类型", "必填，必须是 Tags 表中 Family=OptionType 的 TagId（tag.option_relic/levelup/equipment）"),
-        ("Rarity", "string", "稀有度", "可空；非空必须是 Tags 表中 Family=Rarity 的 TagId（tag.common/uncommon/rare/legendary）"),
+        ("Type", "enum:OptionType", "奖励类型", "Relic/LevelUp/Equipment"),
+        ("Rarity", "enum:Rarity", "稀有度", "Common/Uncommon/Rare/Legendary；空 = 未配置"),
         ("Affixes", "string", "词条列表", "逗号分隔的 AffixId；至少 1 条，每个都必须存在于 Affixes 且为 ModifyStat"),
-        ("Weight", "float", "抽取权重", "仅 Type=tag.option_levelup 必填，>=0；其余行留空"),
-        ("GrantWeaponId", "string", "授予武器id", "仅 Type=tag.option_equipment 必填，指向 combat.xlsx/Weapons.Id；其余行留空"),
+        ("Weight", "float", "抽取权重", "仅 Type=LevelUp 必填，>=0；其余行留空"),
+        ("GrantWeaponId", "string", "授予武器id", "仅 Type=Equipment 必填，指向 combat.xlsx/Weapons.Id；其余行留空"),
         ("Note", "string", "备注", "人读说明"),
     ],
 }
@@ -103,9 +101,9 @@ def main(out: "Path | None" = None) -> int:
         "Affixes",
         COLUMNS["Affixes"],
         [
-            ["affix_belief", "affix.belief", "ModifyStat", "Passive", "DamageMul", 0.2, "", "", "tag.affix_damage", 0, -1, 0, "信念：伤害 +20%（被动折叠）"],
-            ["affix_belief_ii", "affix.belief_ii", "ModifyStat", "Passive", "DamageMul", 0.5, "", "", "tag.affix_damage", 0, -1, 0, "信念 II：伤害 +50%（被动折叠）"],
-            ["affix_damage_amp", "affix.damage_amp", "ModifyStat", "Passive", "DamageBonusMul", 0.3, "", "", "tag.affix_damage", 0, -1, 0, "增伤强化：其它增伤类词条效果 +30%"],
+            ["affix_belief", "ModifyStat", "Passive", "DamageMul", 0.2, "", "", True, 0, -1, 0, "信念：伤害 +20%（被动折叠）"],
+            ["affix_belief_ii", "ModifyStat", "Passive", "DamageMul", 0.5, "", "", True, 0, -1, 0, "信念 II：伤害 +50%（被动折叠）"],
+            ["affix_damage_amp", "ModifyStat", "Passive", "DamageBonusMul", 0.3, "", "", True, 0, -1, 0, "增伤强化：其它增伤类词条效果 +30%"],
         ],
     )
 
@@ -114,11 +112,11 @@ def main(out: "Path | None" = None) -> int:
         "Options",
         COLUMNS["Options"],
         [
-            # Id, DisplayKey, Type, Rarity, Affixes, Weight, GrantWeaponId, Note
-            ["relic_belief", "relic.belief", "tag.option_relic", "", "affix_belief", "", "", "遗物·信念"],
-            ["levelup_belief_ii", "levelup.belief_ii", "tag.option_levelup", "", "affix_belief_ii", 1.0, "", "升级·信念 II"],
+            # Id, Type, Rarity, Affixes, Weight, GrantWeaponId, Note
+            ["relic_belief", "Relic", "", "affix_belief", "", "", "遗物·信念"],
+            ["levelup_belief_ii", "LevelUp", "", "affix_belief_ii", 1.0, "", "升级·信念 II"],
             # ★ T193：武器唯一真源 = combat.xlsx/Weapons —— 装备行直接授予 rifle_202。
-            ["equip_ak47", "equip.ak47", "tag.option_equipment", "", "affix_belief", "", "rifle_202",
+            ["equip_ak47", "Equipment", "", "affix_belief", "", "rifle_202",
              "AK47：发射普通子弹（combat 武器 rifle_202），词条·信念"],
         ],
     )

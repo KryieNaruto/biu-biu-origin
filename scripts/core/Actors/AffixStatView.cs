@@ -18,8 +18,8 @@ public readonly struct AffixEntry
 	public readonly float Delta;
 
 	/// <summary>
-	/// 是否属于「增伤类」词条：由数据侧 <c>progression.xlsx/Affixes.Tags</c> 是否含
-	/// <c>tag.affix_damage</c> 决定（见 <c>AffixContent.AmplifiesDamage</c>）。
+	/// 是否属于「增伤类」词条：由数据侧 <c>progression.xlsx/Affixes.AmplifiesDamage</c>
+	/// 决定（见 <c>AffixContent.AmplifiesDamage</c>）。
 	/// <para>这是**唯一的增伤分类入口**——不再按 StatId 猜「哪些属性算增伤」。</para>
 	/// </summary>
 	public readonly bool AmplifiesDamage;
@@ -94,7 +94,7 @@ public sealed class AffixStatView : IReadOnlyStatView
 
 	/// <summary>
 	/// 「增伤放大」倍率：本视图里 <see cref="StatId.DamageBonusMul"/> 词条的折叠值。
-	/// <para>本视图内所有带 <c>tag.affix_damage</c> 的条目增量由它放大（<see cref="AffixEntry.AmplifiesDamage"/>）；
+	/// <para>本视图内所有 <see cref="AffixEntry.AmplifiesDamage"/> = true 的条目增量由它放大；
 	/// 未打标的增量保持纯加法。</para>
 	/// <para>没有这条词条时返回 1（不读 inner）：保证「没授予放大词条 ⇒ 行为与以前完全相同」。</para>
 	/// <para>基底从 inner 读（固定面保证 Base=1.0）；手搓的测试视图可能没有这一项，
