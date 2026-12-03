@@ -16,6 +16,8 @@
 
 四个系统是同一层并列的四张表：**局外人物 / 遗物 / 局内升级 / 装备**。它们之间没有继承关系，只有「引用同一批 ModifyStat 词条」这一种关系。行为词条不经过这四个系统，而是由 `AffixLinks` 挂到子弹/武器宿主上。
 
+> **T203 更新（2026-12-03）**：`combat.xlsx` 的武器行是战斗数值唯一真源。`Weapons` 删 `DisplayKey/Aim/TeamLayer/InheritWeaponStats/ChainDepthLimit/ChainShrink`；`Projectiles` 只保留 `Id/ArtPack/Motion/Lifetime/Note`（伤害/弹速/穿透/半径/射程都从武器行取）；`Effects` 删 `DisplayKey`。
+
 > **T197 更新（2026-12-03）**：`combat.xlsx / Objects` 已删除。武器/子弹/特效各自是 typed 行（`Weapons` / `Projectiles` / `Effects`），各带 `DisplayKey` 与 `ArtPack`；`Weapons.ProjectileRef` 直接指向 `Projectiles.Id`。能力位推导（`ObjectCapability` / `ObjectTagGrid` / `CapabilityBinder`）已删除，造物由 `Capability.Bullet/EffectBurst/Actor` 显式决定；Tags 表保留供 `Affixes.Tags` 与展示。
 
 > **T196 更新（2026-12-03）**：`Relics` / `LevelUps` / `Equipments` 已合并为 `progression.xlsx / Options`（列：`Id, DisplayKey, Type, Rarity, Affixes, Weight, GrantWeaponId, Note`；`Type` 取 `tag.option_relic / tag.option_levelup / tag.option_equipment`，`Rarity` 取 Rarity 轴标签）。`AffixLinks` 表已删除（当前数据本就为空；运行期 `ContentBinder` 仍保留手工表入口供测试）。下文 §3.2–§3.4 保留为历史设计说明，字段以 `Options` 为准。

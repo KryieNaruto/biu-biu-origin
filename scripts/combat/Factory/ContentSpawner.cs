@@ -86,10 +86,27 @@ public sealed class ContentSpawner
 			return false;
 		}
 
-		float speed = contract.Speed;
+		// 战斗数值来自**源武器**：派生子弹（拆分 / 到期再射 / 链式）没有自己的武器契约，
+		// 唯一的数值来源是链上那把武器的 WeaponState.ContractSlot。接不上就明确失败，
+		// 宁可不出弹，也不要生成一颗 0 伤害 / 不动的子弹。
+		WeaponContract? weapon = ResolveSourceWeapon(sourceWeapon);
+		if (weapon is null)
+		{
+			return false;
+		}
+
+		float speed = weapon.Speed;
+		if (speed <= 0f)
+		{
+			return false;
+		}
 		float lifetime = contract.Lifetime;
-		float radius = contract.Radius;
-		float damage = contract.Damage * damageScale;
+		if (lifetime <= 0f)
+		{
+			return false;
+		}
+		float radius = weapon.HitRadius;
+		float damage = weapon.Damage * damageScale;
 
 		SpawnInit init = SpawnInit.At(position, team);
 		init.Transform.Rotation = LookRotation(in direction);
@@ -101,13 +118,13 @@ public sealed class ContentSpawner
 		{
 			Mode = contract.Motion,
 			BaseSpeed = speed,
-			RangeMeters = 0f,
+			RangeMeters = weapon.Range,
 			Traveled = 0f,
 			LaunchDirection = direction,
 			Age = 0f,
 			// 出生点即上一帧位置，避免首帧从世界原点拉出一条幽灵扫掠线段。
 			PreviousPosition = position,
-			PierceLeft = (int)contract.Pierce,
+			PierceLeft = System.Math.Max(0, (int)weapon.Pierce),
 			ChainDepth = chainDepth,
 			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
 			//   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
@@ -128,7 +145,7 @@ public sealed class ContentSpawner
 			Type = damageType,
 			SourceWeaponSlot = DamageProfile.NoSourceWeapon,
 			SourceWeapon = sourceWeapon,
-			Knockback = 0f,
+			Knockback = weapon.Knockback,
 			EffectSlot = effectSlot,
 			HitStopMs = hitStopMs,
 			ShakeIntensity = shakeIntensity,
@@ -199,6 +216,25 @@ public sealed class ContentSpawner
 		}
 
 		ArtPackContract.TryResolveHitVisual(_index, weapon.ArtPack, out effectSlot, out hitStopMs, out shakeIntensity);
+	}
+
+	/// <summary>
+	/// 解析派生子弹的数值来源武器：链上武器实体的 <see cref="WeaponState.ContractSlot"/> → 武器契约。
+	/// <para>没有源武器（<see cref="Entity.None"/>）/ 组件读不到 / 槽位查不到行 —— 一律返回 null。</para>
+	/// </summary>
+	private WeaponContract? ResolveSourceWeapon(Entity sourceWeapon)
+	{
+		if (sourceWeapon.IsNone)
+		{
+			return null;
+		}
+
+		if (!_world.TryGet<WeaponState>(sourceWeapon, out WeaponState state))
+		{
+			return null;
+		}
+
+		return _index.GetWeapon(state.ContractSlot);
 	}
 
 	/// <summary>

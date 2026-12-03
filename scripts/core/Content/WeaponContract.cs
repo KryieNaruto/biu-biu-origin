@@ -3,9 +3,8 @@ namespace Game.Core.Content;
 /// <summary>
 /// 武器的**触发方式**：什么时候开火。
 /// <para>
-/// 与瞄准（<see cref="WeaponAimKind"/>）、投送（<see cref="WeaponDelivery"/>）正交：
-/// 三个维度各自独立填表，组合出「自动连射的追踪飞弹」「蓄力后手动引爆的炸弹」等全部形态，
-/// 而不需要为每种组合新增一个武器类（规则7）。
+/// 与投送（<see cref="WeaponDelivery"/>）正交：两个维度各自独立填表，组合出「自动连射的追踪飞弹」
+/// 「蓄力后手动引爆的炸弹」等全部形态，而不需要为每种组合新增一个武器类（规则7）。
 /// </para>
 /// </summary>
 public enum WeaponTrigger : byte
@@ -15,9 +14,6 @@ public enum WeaponTrigger : byte
 
 	/// <summary>点击一次发一次（受 FireDelay 门控）。</summary>
 	Semi = 1,
-
-	/// <summary>点一次打一串（串内间隔与串长也来自表）。</summary>
-	Burst = 2,
 
 	/// <summary>按住蓄力，松开释放（蓄力上限来自 ChargeTime）。</summary>
 	Charge = 3,
@@ -35,33 +31,17 @@ public enum WeaponTrigger : byte
 /// <summary>
 /// 武器的**投送方式**：这一次发射"把什么送到哪个目标"。
 /// <para>
-/// 它描述「开火后生成什么」：<see cref="Projectile"/> 指向 Projectiles.Id。
-///
-/// 例如 <see cref="SpawnActor"/> 让「枪里射出的是怪」成为一条表数据，而不是一个特殊类。
+/// 它描述「开火后生成什么」：<c>Projectile</c> 指向 Projectiles.Id；
+/// <c>Melee</c> 用 HitRadius 与 SpreadDegrees 描述扇形判定。
 /// </para>
 /// </summary>
 public enum WeaponDelivery : byte
 {
-	/// <summary>瞬时命中（射线 / 近战判定当帧结算）。</summary>
-	Instant = 0,
-
 	/// <summary>发射投射物（最常见）。</summary>
 	Projectile = 1,
 
-	/// <summary>光束（持续性，命中路线上的所有目标）。</summary>
-	Beam = 2,
-
 	/// <summary>近战挥击（扇形 / 矩形判定，由 HitRadius 与 SpreadDegrees 描述）。</summary>
 	Melee = 3,
-
-	/// <summary>持续光环（自身周围的区域判定）。</summary>
-	Aura = 4,
-
-	/// <summary>生成一个实体（召唤、枪里射出怪）。</summary>
-	SpawnActor = 5,
-
-	/// <summary>抛掷（轨迹受重力影响，落地后由 OnExpire 规则决定后续）。</summary>
-	Throw = 6,
 }
 
 /// <summary>
@@ -84,16 +64,10 @@ public sealed class WeaponContract
 		string defId,
 		WeaponTrigger trigger = WeaponTrigger.Auto,
 		WeaponDelivery delivery = WeaponDelivery.Projectile,
-		WeaponAimKind aim = WeaponAimKind.AimPoint,
 		int multiProjectile = 0,
 		DamageType damageType = DamageType.None,
-		TeamId teamLayer = TeamId.Neutral,
-		bool inheritWeaponStats = false,
-		int chainDepthLimit = 0,
-		float chainShrink = 0f,
 		in ContentRef projectile = default,
 		string artPack = "",
-		string displayKey = "",
 		float fireDelay = 0f,
 		float damage = 0f,
 		float speed = 0f,
@@ -116,16 +90,10 @@ public sealed class WeaponContract
 		DefId = defId ?? string.Empty;
 		Trigger = trigger;
 		Delivery = delivery;
-		Aim = aim;
 		MultiProjectile = multiProjectile;
 		DamageType = damageType;
-		TeamLayer = teamLayer;
-		InheritWeaponStats = inheritWeaponStats;
-		ChainDepthLimit = chainDepthLimit;
-		ChainShrink = chainShrink;
 		Projectile = projectile;
 		ArtPack = artPack ?? string.Empty;
-		DisplayKey = displayKey ?? string.Empty;
 
 		FireDelay = fireDelay;
 		Damage = damage;
@@ -159,9 +127,6 @@ public sealed class WeaponContract
 	/// <summary>投送方式。</summary>
 	public WeaponDelivery Delivery { get; }
 
-	/// <summary>瞄准方式。</summary>
-	public WeaponAimKind Aim { get; }
-
 	/// <summary>
 	/// 一次发射的弹数：0 = 单发；&gt;0 = 固定枚数（表里直接写死的档位，便于策划做"双管 / 三连发"）。
 	/// </summary>
@@ -170,22 +135,6 @@ public sealed class WeaponContract
 	/// <summary>伤害类型（抗性查表用）。</summary>
 	public DamageType DamageType { get; }
 
-	/// <summary>
-	/// 阵营层：子弹命中时用谁的阵营判定敌我。
-	/// 「子弹打谁」因此是数据：玩家射出的子弹通常是 <see cref="TeamId.Player"/>，
-	/// 而被夺舍的怪射出的子弹可以仍按原阵营结算（规则6 的「可互相赋值」在阵营维度的落点）。
-	/// </summary>
-	public TeamId TeamLayer { get; }
-
-	/// <summary>子弹是否继承发射武器的数值（决定武器的数值包加成是否作用到子弹上）。</summary>
-	public bool InheritWeaponStats { get; }
-
-	/// <summary>派生链深上限（防止"子弹射子弹"无限递归；0 = 不限制，由数据负责）。</summary>
-	public int ChainDepthLimit { get; }
-
-	/// <summary>每层派生衰减比例（0.1 = 每派生一层，数值乘 0.9）。</summary>
-	public float ChainShrink { get; }
-
 	/// <summary>子引用：发射的投射物。</summary>
 	public ContentRef Projectile { get; }
 
@@ -193,9 +142,6 @@ public sealed class WeaponContract
 	/// 指向 ArtPacks.Id；T197 删除 Objects 后成为武器外观唯一来源。
 	/// </summary>
 	public string ArtPack { get; }
-
-	/// <summary>本地化展示键（l10n.xlsx 的键；空 = 用 DefId 兜底）。</summary>
-	public string DisplayKey { get; }
 
 	/// <summary>开火间隔（秒）。这是"射速"的唯一来源，代码里不出现任何射速常量。</summary>
 	public float FireDelay { get; }
@@ -260,5 +206,5 @@ public sealed class WeaponContract
 
 	/// <inheritdoc />
 	public override string ToString() =>
-		string.Concat("Weapon(", DefId.Length > 0 ? DefId : Id.ToString(), ", ", Trigger.ToString(), "/", Delivery.ToString(), "/", Aim.ToString(), ")");
+		string.Concat("Weapon(", DefId.Length > 0 ? DefId : Id.ToString(), ", ", Trigger.ToString(), "/", Delivery.ToString(), ")");
 }

@@ -214,9 +214,8 @@ def build(out_path: Path) -> int:
     hw_cards = []
     for hid, hw in weapon_by_id.items():
         art = str(hw.get("ArtPack") or "")
-        key = hw.get("DisplayKey")
         hw_cards.append(card(
-            l10n(key) if key else l10n(hid), hid, f"外观包 {art or '—'}",
+            l10n(hid), hid, f"外观包 {art or '—'}",
             chip(art) if art else "", [
                 ("伤害", hw.get("BaseDamage")), ("弹速", hw.get("ProjectileSpeed")),
                 ("射程", hw.get("Range")), ("散布°", hw.get("SpreadDeg")),
@@ -230,14 +229,11 @@ def build(out_path: Path) -> int:
         if not pid:
             continue
         art = str(p.get("ArtPack") or "")
-        key = p.get("DisplayKey")
         prop_cards.append(card(
-            l10n(key) if key else l10n(pid), pid,
+            l10n(pid), pid,
             f"{l10n(p.get('Motion'))} · 外观包 {art or '—'}",
             chip(art) if art else "", [
-                ("速度", p.get("Speed")), ("半径", p.get("Radius")),
-                ("伤害", p.get("Damage")), ("存活", p.get("Lifetime")),
-                ("穿透", p.get("Pierce"))], str(p.get("Note") or "")))
+                ("存活", p.get("Lifetime"))], str(p.get("Note") or "")))
     prop_html = "\n".join(prop_cards)
 
     fx_cards = []
@@ -246,9 +242,8 @@ def build(out_path: Path) -> int:
         if not eid:
             continue
         art = str(e.get("ArtPack") or "")
-        key = e.get("DisplayKey")
         fx_cards.append(card(
-            l10n(key) if key else l10n(eid), eid, f"外观包 {art or '—'}",
+            l10n(eid), eid, f"外观包 {art or '—'}",
             chip(art) if art else "", [
                 ("存活", e.get("Lifetime")), ("顿帧ms", e.get("HitStopMs")),
                 ("震屏", e.get("ShakeIntensity"))], str(e.get("Note") or "")))

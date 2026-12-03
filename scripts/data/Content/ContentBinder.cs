@@ -150,16 +150,15 @@ public sealed class ContentBinder
 	/// <summary>Weapons 表必需列。</summary>
 	private static readonly string[] WeaponColumns =
 	{
-		"Id", "Trigger", "Delivery", "Aim", "FireInterval", "BaseDamage", "ProjectileSpeed", "Range",
+		"Id", "Trigger", "Delivery", "FireInterval", "BaseDamage", "ProjectileSpeed", "Range",
 		"SpreadDeg", "Pierce", "Knockback", "HitRadius", "ChargeTime",
-		"ProjectileRef", "DamageType", "TeamLayer", "InheritWeaponStats",
-		"ChainDepthLimit", "ChainShrink",
+		"ProjectileRef", "DamageType",
 	};
 
-	/// <summary>Projectiles 表必需列（T197：Id 即契约主键，外观/展示键随行携带）。</summary>
+	/// <summary>Projectiles 表必需列（T203：Id 即契约主键，外观随行携带）。</summary>
 	private static readonly string[] ProjectileColumns =
 	{
-		"Id", "DisplayKey", "Motion", "Speed", "Radius", "Lifetime", "Damage", "Pierce", "ArtPack",
+		"Id", "Motion", "Lifetime", "ArtPack",
 	};
 
 	/// <summary>Affixes 表必需列。</summary>
@@ -175,10 +174,10 @@ public sealed class ContentBinder
 		"OwnerKind", "OwnerId", "Slot", "AffixId", "Note",
 	};
 
-	/// <summary>Effects 表必需列（命中特效：存活时长 / 顿帧 / 震屏全部来自表）。</summary>
+	/// <summary>Effects 表必需列（命中特效：存活时长 / 顿帧 / 震屏 / 外观全部来自表）。</summary>
 	private static readonly string[] EffectColumns =
 	{
-		"Id", "Lifetime", "HitStopMs", "ShakeIntensity",
+		"Id", "Lifetime", "HitStopMs", "ShakeIntensity", "ArtPack",
 	};
 
 	/// <summary>
@@ -484,12 +483,7 @@ public sealed class ContentBinder
 
 		WeaponTrigger trigger = ParseEnumCell<WeaponTrigger>(row, "Trigger");
 		WeaponDelivery delivery = ParseEnumCell<WeaponDelivery>(row, "Delivery");
-		WeaponAimKind aim = ParseEnumCell<WeaponAimKind>(row, "Aim");
 		DamageType damageType = ParseEnumOrCell(row, "DamageType", DamageType.None);
-		TeamId teamLayer = ParseEnumOrCell(row, "TeamLayer", TeamId.Neutral);
-		bool inherit = ParseBoolCell(row, "InheritWeaponStats");
-		int chainDepthLimit = ParseIntCellOr(row, "ChainDepthLimit", 0);
-		float chainShrink = ParseFloatCellOr(row, "ChainShrink", 0f);
 
 		int[] slots = AffixSlotsOf(AffixOwnerKind.Weapon, Required(row, "Id"));
 
@@ -498,16 +492,10 @@ public sealed class ContentBinder
 			defId: id,
 			trigger: trigger,
 			delivery: delivery,
-			aim: aim,
 			damageType: damageType,
-			teamLayer: teamLayer,
-			inheritWeaponStats: inherit,
 			// 旧表没有 PelletsPerShot 列：缺列 = 0 = 单发（与契约的「0 = 单发」语义一致）。
 			multiProjectile: ParseIntCellOr(row, "PelletsPerShot", 0),
-			chainDepthLimit: chainDepthLimit,
-			chainShrink: chainShrink,
 			projectile: ResolveRef(row, "ProjectileRef", RefDomain.Projectiles),
-			displayKey: OptionalCell(row, "DisplayKey"),
 			fireDelay: ParseFloatCell(row, "FireInterval"),
 			damage: ParseFloatCell(row, "BaseDamage"),
 			speed: ParseFloatCell(row, "ProjectileSpeed"),
@@ -547,18 +535,13 @@ public sealed class ContentBinder
 			id: slot,
 			defId: id,
 			motion: ParseEnumCell<ProjectileMotionKind>(row, "Motion"),
-			speed: ParseFloatCell(row, "Speed"),
-			radius: ParseFloatCell(row, "Radius"),
 			lifetime: ParseFloatCell(row, "Lifetime"),
-			damage: ParseFloatCell(row, "Damage"),
-			pierce: ParseFloatCell(row, "Pierce"),
 			affixSlot0: slots[0],
 			affixSlot1: slots[1],
 			affixSlot2: slots[2],
 			affixSlot3: slots[3],
 			affixCount: CountAffixSlots(slots),
-			artPack: OptionalCell(row, "ArtPack"),
-			displayKey: OptionalCell(row, "DisplayKey"));
+			artPack: OptionalCell(row, "ArtPack"));
 	}
 
 	/// <summary>
@@ -802,7 +785,7 @@ public sealed class ContentBinder
 		return count;
 	}
 
-	/// <summary>绑定 Effects 表的一行（T197：Id 即契约主键；外观/展示键随行携带）。</summary>
+	/// <summary>绑定 Effects 表的一行（T197：Id 即契约主键；外观随行携带）。</summary>
 	public EffectContract BindEffect(ContentRow row)
 	{
 		if (row is null)
@@ -819,8 +802,7 @@ public sealed class ContentBinder
 			lifetimeSeconds: ParseFloatCell(row, "Lifetime"),
 			hitStopMs: ParseFloatCell(row, "HitStopMs"),
 			shakeIntensity: ParseFloatCell(row, "ShakeIntensity"),
-			artPack: OptionalCell(row, "ArtPack"),
-			displayKey: OptionalCell(row, "DisplayKey"));
+			artPack: OptionalCell(row, "ArtPack"));
 	}
 
 	/// <summary>

@@ -90,7 +90,7 @@ public sealed class ContentBinderTests
 
 	/// <summary>
 	/// T147 数据扁平化后真表无规则值表达式：<c>rifle_202</c> 的 FireInterval / BaseDamage / SpreadDeg
-	/// 都是字面量，应直接绑成 float 并保留原值；外观 / 展示键随行携带。
+	/// 都是字面量，应直接绑成 float 并保留原值；外观随行携带。
 	/// </summary>
 	[TestMethod]
 	public void WeaponContract_BindsFlattenedNumbersAsFloats()
@@ -111,10 +111,9 @@ public sealed class ContentBinderTests
 		Assert.AreEqual("proj_bullet_102", rifle.Projectile.Id,
 			"rifle_202 的 ProjectileRef 应解析到 Projectiles.Id = proj_bullet_102。");
 
-		// ArtPack / DisplayKey 逐字来自本行（可选列；缺列 = 空串）。
+		// ArtPack 逐字来自本行（可选列；缺列 = 空串）。
 		ContentRow row = FindRow(weapons, "rifle_202");
 		Assert.AreEqual(OptionalCell(row, "ArtPack"), rifle.ArtPack, "ArtPack 列应原样读进契约。");
-		Assert.AreEqual(OptionalCell(row, "DisplayKey"), rifle.DisplayKey, "DisplayKey 列应原样读进契约。");
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -141,7 +140,6 @@ public sealed class ContentBinderTests
 
 		ContentRow row = FindRow(projectiles, "proj_bullet_102");
 		Assert.AreEqual(OptionalCell(row, "ArtPack"), bullet.ArtPack, "ArtPack 列应原样读进契约。");
-		Assert.AreEqual(OptionalCell(row, "DisplayKey"), bullet.DisplayKey, "DisplayKey 列应原样读进契约。");
 	}
 
 	// ─────────────────────────────────────────────────────────────

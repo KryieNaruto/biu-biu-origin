@@ -28,8 +28,9 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 	public sealed class AppearanceCoverageTests
 	{
 		/// <summary>
-		/// 一份最小内容表：一颗子弹 + 一个特效，各自显式指向一个外观包。
-		/// <para>刻意不带武器：本组用例只关心「造出来有没有视觉」，与开火链路无关。</para>
+		/// 一份最小内容表：一颗子弹 + 一个特效，各自显式指向一个外观包，外加一把源武器。
+		/// <para>源武器只用于满足 <c>ContentSpawner.TrySpawnProjectile</c> 的「必须能从发射者读到 WeaponState」前置，
+		/// 本组用例仍只关心「造出来有没有视觉」。</para>
 		/// </summary>
 		private static ContentIndex BuildIndex()
 		{
@@ -42,10 +43,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				id: 0,
 				defId: "bullet_visual",
 				motion: ProjectileMotionKind.Straight,
-				speed: 20f,
 				lifetime: 1f,
-				damage: 5f,
-				radius: 0.1f,
 				artPack: "pack_bullet"));
 
 			// 特效的外观同样来自契约 ArtPack（T197：不再经过 Objects.VisualPack）。
@@ -56,6 +54,15 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 				hitStopMs: 0f,
 				shakeIntensity: 0f,
 				artPack: "pack_effect"));
+
+			index.RegisterWeapon(new WeaponContract(
+				id: 0,
+				defId: "weapon_appearance_test",
+				damage: 5f,
+				speed: 20f,
+				range: 10f,
+				hitRadius: 0.1f,
+				projectile: ContentRef.To("bullet_visual")));
 
 			return index;
 		}
@@ -83,9 +90,14 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			Assert.AreNotEqual(ContentIndex.NoneSlot, bulletSlot, "子弹契约必须已注册");
 			Assert.AreNotEqual(ContentIndex.NoneSlot, effectSlot, "特效契约必须已注册");
 
+			int weaponSlot = index.WeaponSlotOf("weapon_appearance_test");
+			Assert.AreNotEqual(ContentIndex.NoneSlot, weaponSlot, "源武器必须已注册");
+			Entity shooter = world.Create(new WeaponState { ContractSlot = weaponSlot });
+			world.Commands.Flush();
+
 			Assert.IsTrue(spawner.TrySpawnProjectile(
 				bulletSlot, NVector3.Zero, NVector3.UnitX, TeamId.Player,
-				Entity.None, Entity.None, 0, 1f, DamageType.Kinetic, out Entity bullet), "子弹必须造得出来");
+				Entity.None, shooter, 0, 1f, DamageType.Kinetic, out Entity bullet), "子弹必须造得出来");
 			Assert.IsTrue(spawner.TrySpawnEffect(effectSlot, NVector3.Zero, 1f, out Entity effect),
 				"特效必须造得出来");
 
@@ -133,17 +145,26 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			index.RegisterProjectile(new ProjectileContract(
 				id: 0,
 				defId: "bullet_blank",
-				speed: 10f,
-				lifetime: 1f,
+				lifetime: 1f));
+
+			index.RegisterWeapon(new WeaponContract(
+				id: 0,
+				defId: "weapon_blank_test",
 				damage: 1f,
-				radius: 0.1f));
+				speed: 10f,
+				hitRadius: 0.1f,
+				projectile: ContentRef.To("bullet_blank")));
 
 			var world = new World(chunkCapacity: 64);
 			var spawner = new ContentSpawner(world, index);
 
+			int weaponSlot = index.WeaponSlotOf("weapon_blank_test");
+			Entity shooter = world.Create(new WeaponState { ContractSlot = weaponSlot });
+			world.Commands.Flush();
+
 			Assert.IsTrue(spawner.TrySpawnProjectile(
 				index.ProjectileSlotOf("bullet_blank"), NVector3.Zero, NVector3.UnitX, TeamId.Player,
-				Entity.None, Entity.None, 0, 1f, DamageType.Kinetic, out Entity bullet));
+				Entity.None, shooter, 0, 1f, DamageType.Kinetic, out Entity bullet));
 			world.Commands.Flush();
 
 			Assert.IsTrue(world.Has<ViewAppearance>(bullet),

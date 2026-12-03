@@ -47,13 +47,16 @@ public sealed class ContentPlayLoopTests
 		Assert.AreEqual("proj_bullet_102", rifle.Projectile.Id, "rifle_202 的 ProjectileRef 应指向 proj_bullet_102。");
 
 		var rig = BuildRig(set);
+		Entity shooter = rig.World.Create(new WeaponState { ContractSlot = rifleSlot });
+		rig.World.Commands.Flush();
 		var request = new CastRequest(
 			source: Entity.None,
 			origin: new NVector3(1f, 0f, 2f),
 			aimDirection: NVector3.UnitZ,
 			team: TeamId.Player,
 			weaponSlotId: rifleSlot,
-			manaAvailable: 1f);
+			manaAvailable: 1f,
+			sourceWeapon: shooter);
 
 		Assert.IsTrue(rig.Factory.TryCast(in request, out Entity produced), "铸造应成功产出实体。");
 		rig.World.Commands.Flush();

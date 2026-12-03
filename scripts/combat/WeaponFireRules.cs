@@ -101,15 +101,6 @@ public static class WeaponFireRules
 				}
 				return cooldownRemaining > 0f ? WeaponFireDecision.Cooldown : WeaponFireDecision.Fire;
 
-			case Game.Core.Content.WeaponTrigger.Burst:
-				// 串射的"串内间隔"由系统按 BurstInterval 连续投递，这里只认起手边沿；
-				// 串进行中再次按下不重置（否则会变成"边打边续"的永动机）。
-				if (!pressed)
-				{
-					return WeaponFireDecision.Idle;
-				}
-				return cooldownRemaining > 0f ? WeaponFireDecision.Cooldown : WeaponFireDecision.Fire;
-
 			case Game.Core.Content.WeaponTrigger.Charge:
 			{
 				// 蓄力：按住累积时长，**蓄满即自动释放**（不必松手）；仍按住则自动重新蓄力、再次蓄满再释放。
