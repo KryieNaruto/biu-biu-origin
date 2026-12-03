@@ -36,6 +36,8 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 	private readonly ContentIndex _index;
 	/// <summary>接口视图（自身）：避免每帧 `in this` 把 class 装箱成只读副本。</summary>
 	private readonly ISpanAction<WeaponState, ActorIntent> _action;
+	/// <summary>施放者数值（读 MagazineSizeAdd 词条；null = 不叠加词条加成）。</summary>
+	private readonly IActorStatReader? _stats;
 
 	private Query _query = null!;
 
@@ -46,9 +48,11 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 
 	/// <summary>构造。</summary>
 	/// <param name="index">内容表（读武器契约的 Trigger / FireInterval）。</param>
-	public WeaponTriggerSystem(ContentIndex index)
+	/// <param name="stats">数值读取器（读 <see cref="Game.Core.StatId.MagazineSizeAdd"/>；缺省 = 只按武器行容量）。</param>
+	public WeaponTriggerSystem(ContentIndex index, IActorStatReader? stats = null)
 	{
 		_index = index ?? throw new System.ArgumentNullException(nameof(index));
+		_stats = stats;
 		_action = this;
 	}
 
@@ -115,6 +119,10 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 				continue;
 			}
 
+			// T221：容量是派生值（武器行 + 弹匣词条），不缓存 —— 换枪/换词条后立刻生效。
+			float magazineBonus = _stats?.Read(weapon.Owner, StatId.MagazineSizeAdd, 0f) ?? 0f;
+			int magazineCapacity = WeaponMagazine.Capacity(contract, magazineBonus);
+
 			// 冷却每帧都要推进，无论本帧打不打。
 			if (weapon.CooldownRemaining > 0f)
 			{
@@ -145,8 +153,8 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 				fireInterval,
 				weapon.CooldownRemaining);
 
-			// T208：有限弹匣打空后必须换弹（Reload 词条）；不限弹（AmmoMax <= 0）不受影响。
-			if (decision == WeaponFireDecision.Fire && weapon.AmmoMax > 0 && weapon.AmmoCurrent <= 0)
+			// T221：有限弹匣打空后必须换弹（ReloadSkill）；不限弹（容量 <= 0）不受影响。
+			if (decision == WeaponFireDecision.Fire && magazineCapacity > 0 && weapon.AmmoCurrent <= 0)
 			{
 				_blocked++;
 				continue;
@@ -170,7 +178,7 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 			weapon.Phase = AttackPhase.Active;
 			weapon.MeleeHitDone = false;
 			weapon.FireRequested = true;
-			if (weapon.AmmoMax > 0 && weapon.AmmoCurrent > 0)
+			if (magazineCapacity > 0 && weapon.AmmoCurrent > 0)
 			{
 				weapon.AmmoCurrent--;
 			}

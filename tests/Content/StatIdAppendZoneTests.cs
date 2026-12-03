@@ -6,7 +6,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace BiuBiuOrigin.Tests.Content
 {
 	/// <summary>
-	/// <see cref="StatId"/> 的 T210 契约回归组：枚举只剩 <see cref="StatId.None"/> + 用户清单里的 15 个属性。
+	/// <see cref="StatId"/> 的 T210 契约回归组：枚举只剩 <see cref="StatId.None"/> + 用户清单里的 16 个属性。
 	/// <para>
 	/// <b>为什么改成「精确清单」而不是继续维护号段</b>：T210 起用户裁定「清单外直接删功能」，
 	/// 号段纪律只在<u>新增</u>时仍适用（新成员从 <see cref="StatIdRanges.AppendStart"/> 之上加），
@@ -14,14 +14,14 @@ namespace BiuBiuOrigin.Tests.Content
 	/// 多一个成员，就说明有人又把清单外的东西加了回来。
 	/// </para>
 	/// <para>
-	/// 本组只做「枚举形状」的断言；「每个数值包恰好 15 行」与「法力系统已删」在
+	/// 本组只做「枚举形状」的断言；「每个数值包恰好 16 行」与「法力系统已删」在
 	/// <see cref="StatPackContractTests"/> 里用数据/反射钉住。
 	/// </para>
 	/// </summary>
 	[TestClass]
 	public sealed class StatIdAppendZoneTests
 	{
-		/// <summary>用户清单：15 个可调属性。顺序按号段升序，便于人眼核对。</summary>
+		/// <summary>用户清单：16 个可调属性。顺序按号段升序，便于人眼核对。</summary>
 		private static readonly StatId[] Contract =
 		{
 			StatId.HpMax, StatId.HurtInvulnTime,
@@ -29,6 +29,7 @@ namespace BiuBiuOrigin.Tests.Content
 			StatId.Damage, StatId.DamageMul, StatId.CritChance, StatId.CritMultiplier,
 			StatId.Armor, StatId.ArmorK, StatId.Luck, StatId.LuckMul,
 			StatId.KnockbackResist, StatId.DamageBonusMul, StatId.KnockbackPower,
+			StatId.MagazineSizeAdd,
 		};
 
 		/// <summary>清单外已经删除的成员名（含大小写敏感的原成员名）。</summary>
@@ -49,13 +50,13 @@ namespace BiuBiuOrigin.Tests.Content
 		};
 
 		[TestMethod]
-		public void Contract_HasExactlyFifteenStats_PlusNone()
+		public void Contract_HasExactlySixteenStats_PlusNone()
 		{
-			Assert.AreEqual(15, Contract.Length, "用户清单必须恰好 15 个属性");
+			Assert.AreEqual(16, Contract.Length, "用户清单必须恰好 16 个属性");
 
 			StatId[] all = Enum.GetValues<StatId>();
-			Assert.AreEqual(16, all.Length,
-				"StatId 应只剩 None + 15 个契约属性；多出来的成员说明清单外功能被加了回来");
+			Assert.AreEqual(17, all.Length,
+				"StatId 应只剩 None + 16 个契约属性；多出来的成员说明清单外功能被加了回来");
 
 			var expected = new HashSet<StatId>(Contract);
 			foreach (StatId id in all)
@@ -92,6 +93,7 @@ namespace BiuBiuOrigin.Tests.Content
 				(StatId.KnockbackResist, 1061),
 				(StatId.DamageBonusMul, 1068),
 				(StatId.KnockbackPower, 1069),
+				(StatId.MagazineSizeAdd, 1070),
 			};
 
 			int previous = -1;
@@ -126,6 +128,8 @@ namespace BiuBiuOrigin.Tests.Content
 
 			Assert.IsTrue(StatId.KnockbackPower.IsAppendZone(), "T210 新增的 KnockbackPower 必须落在追加区");
 			Assert.AreEqual(appendStart, StatId.KnockbackPower.RangeOf(), "KnockbackPower 的号段必须判定为追加区");
+			Assert.IsTrue(StatId.MagazineSizeAdd.IsAppendZone(), "T221 新增的 MagazineSizeAdd 必须落在追加区");
+			Assert.AreEqual(appendStart, StatId.MagazineSizeAdd.RangeOf(), "MagazineSizeAdd 的号段必须判定为追加区");
 		}
 	}
 }

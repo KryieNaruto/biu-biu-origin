@@ -832,7 +832,7 @@ public sealed class CharacterSession : IDisposable
 
 				// 武器触发门控：每帧按 Trigger/FireDelay/ChargeTime 算 FireRequested，
 				// 由 SkillCastSystem 在本帧把它翻译成一次左键施放（射速节奏的真源从测试路径转入正式管线）。
-				_weaponTrigger = new WeaponTriggerSystem(_combatContent.Index);
+				_weaponTrigger = new WeaponTriggerSystem(_combatContent.Index, _statReader);
 				pipeline.AddModule(CharacterModules.Fire, _weaponTrigger);
 
 				// 近战扇形判定：消费 WeaponState 的 Active 判定窗口，在伤害结算前把命中入队。

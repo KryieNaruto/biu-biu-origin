@@ -112,6 +112,12 @@ public enum StatId : ushort
 
 	/// <summary>击退强度（命中时施给目标的推力；0 = 不击退）。</summary>
 	KnockbackPower = 1069,
+
+	/// <summary>
+	/// 弹匣容量加成（发）：叠加在武器行 <c>combat.xlsx/Weapons.MagazineSize</c> 之上，
+	/// 由 <c>WeaponMagazine.Capacity</c> 现算；0 = 不改变容量。
+	/// </summary>
+	MagazineSizeAdd = 1070,
 }
 
 /// <summary><see cref="StatId"/> 的号段查询：给数据生成器与单测做构建期校验用。</summary>

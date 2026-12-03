@@ -1,7 +1,6 @@
 namespace Game.Core.Content;
 
-// T208：词条宿主扩展到技能（AffixOwnerKind.Skill），动作词条新增「技能施放时触发」的应用动作
-// （Reload / WeaponAttack / Dash / SwapWeapon），与 characters.xlsx/Skills.Affixes 对应。
+// T221：词条只承载「可设数值」的修正与事件行为；技能动作（换弹/射击/冲刺/切枪）已归 characters.xlsx/Skills.Action。
 
 /// <summary>词条触发事件。每个成员都必须有实现（规则5 §3.4-D）。</summary>
 public enum AffixTrigger : byte
@@ -15,11 +14,11 @@ public enum AffixTrigger : byte
 	/// <summary>被动数值词条：不触发任何事件，由数值折叠消费。</summary>
 	Passive = 2,
 
-	/// <summary>技能施放时触发。</summary>
+	/// <summary>技能施放时触发（用于「施放时回血 X」这类带数值的词条）。</summary>
 	OnCast = 3,
 }
 
-/// <summary>词条动作类型。每个成员都必须有执行分支。</summary>
+/// <summary>词条动作类型。每个成员都必须有执行分支；技能动作不在这里（见 <see cref="SkillAction"/>）。</summary>
 public enum AffixAction : byte
 {
 	/// <summary>在事件位置生成一颗子弹（Target = Objects.Id，其物件必须挂子弹契约）。</summary>
@@ -33,18 +32,6 @@ public enum AffixAction : byte
 
 	/// <summary>被动属性增量（由 <c>AffixFold</c> 消费，不走动作执行器）。</summary>
 	ModifyStat = 3,
-
-	/// <summary>把当前武器备弹补满。</summary>
-	Reload = 4,
-
-	/// <summary>用当前武器攻击一次。</summary>
-	WeaponAttack = 5,
-
-	/// <summary>给施放者挂冲刺状态。</summary>
-	Dash = 6,
-
-	/// <summary>请求切下一把武器。</summary>
-	SwapWeapon = 7,
 }
 
 /// <summary>词条挂在哪种宿主上。</summary>
@@ -56,8 +43,8 @@ public enum AffixOwnerKind : byte
 	/// <summary>挂在 Weapons.Id 上。</summary>
 	Weapon = 1,
 
-	/// <summary>挂在 characters.xlsx/Skills.Id 上。</summary>
-	Skill = 2,
+	// T221：Skill 宿主已删除 —— 技能动作改由 characters.xlsx/Skills.Action 表达，
+	// 技能不再通过 AffixLinks 绑定词条（承载技能施放词条的是 Skills.Affixes，不经本枚举）。
 }
 
 /// <summary>

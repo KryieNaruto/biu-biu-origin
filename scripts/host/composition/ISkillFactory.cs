@@ -14,7 +14,7 @@ namespace Game.Host.Composition;
 /// </para>
 /// <para>
 /// <b>T208 起技能的运行期形态是「词条 + 视觉」</b>：不再有 <c>Kind</c> 字符串分发，
-/// 一个技能 = 一组 <see cref="AffixContract"/>（OnCast 动作）+ 一个 VfxId。
+/// 一个技能 = 一个 <see cref="Game.Core.Content.SkillAction"/> + 一组施放词条 + 一个 VfxId。
 /// 「这个技能是射击还是冲刺」由词条的动作类型决定，而不是由数据里写一个种类名决定。
 /// </para>
 /// <para>

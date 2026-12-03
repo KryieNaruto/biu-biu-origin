@@ -66,13 +66,10 @@ public struct WeaponState
 	/// <summary>待切换到的武器契约槽位（仅 <see cref="HasPendingSwap"/> = true 时有效）。</summary>
 	public int PendingContractSlot;
 
-	// T208：弹药只有「弹匣」一层，换弹 = AffixAction.Reload。
+	// T221：弹药只有「弹匣」一层；换弹是技能动作（ReloadSkill），容量是派生值（WeaponMagazine.Capacity），不缓存。
 
-	/// <summary>当前弹匣剩余发数（仅 <see cref="AmmoMax"/> &gt; 0 时有意义）。</summary>
+	/// <summary>当前弹匣剩余发数（容量 &gt; 0 时才有意义；容量见 <see cref="WeaponMagazine.Capacity"/>）。</summary>
 	public int AmmoCurrent;
-
-	/// <summary>弹匣容量（来自 combat.xlsx/Weapons.MagazineSize；<see cref="AmmoUnlimited"/> = 不限弹）。</summary>
-	public int AmmoMax;
 
 	/// <summary>冷却剩余时长（秒）；&gt; 0 时本帧不能开火（唯一节奏 = FireInterval）。</summary>
 	public float CooldownRemaining;

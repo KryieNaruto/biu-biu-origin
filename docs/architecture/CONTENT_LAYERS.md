@@ -198,7 +198,7 @@ Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ Dam
 
 | 文件 | 表 | 职责 |
 |---|---|---|
-| `data/excel/characters.xlsx` | Actors / StatPacks / **Skills** / SkillLoads / CameraPacks | 人物与怪物（Actor）、**技能（= 词条 + 视觉）**、技能包装配（Loadout）、人物侧数值与表现 |
+| `data/excel/characters.xlsx` | Actors / StatPacks / **Skills** / SkillLoads / CameraPacks | 人物与怪物（Actor）、**技能（= 动作 + 词条 + 视觉）**、技能包装配（Loadout）、人物侧数值与表现 |
 | `data/excel/combat.xlsx` | Weapons / Projectiles / Effects / StatPacks / ArtPacks（T148 后不再有 Objects / Tags / Recipe） | 武器、子弹、特效，外观包唯一来源 |
 | **`data/excel/progression.xlsx`** | **Affixes / Options** | 统一词条（被动 + 行为）与可选奖励（遗物/升级/装备三类，按 `Type` 区分） |
 | `data/excel/l10n.xlsx` | 本地化 | 名字真源 |
@@ -261,7 +261,7 @@ Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ Dam
 ## 9. 明确不做（本轮）
 
 - 行为词条的**动作扩展**（弹射 / 爆炸 / 中毒 / 击飞）与**持续时间类效果**。首批只实现 `SpawnProjectile` / `Heal` / `Knockback` / `ModifyStat`（T130；`SpawnActor` 已随 T197 删除）；新增成员必须同时补执行分支。
-- 行为词条挂在**角色或技能**宿主上：T196 删除 `AffixLinks` 之前只收 `Projectile` / `Weapon`；T208 起 `AffixOwnerKind` 增加 `Skill`，技能词条必须是 `Trigger=OnCast` 且动作属于 `Reload/WeaponAttack/Dash/SwapWeapon`（由 `Skills.Affixes` 引用）。
+- 行为词条挂在**角色或技能**宿主上：T196 删除 `AffixLinks` 之前只收 `Projectile` / `Weapon`；T208 曾给 `AffixOwnerKind` 加 `Skill`，**T221 已删除该成员**：技能动作不再是词条：换弹/射击/冲刺/切枪由 `characters.xlsx/Skills.Action` 表达，技能词条只收 `Trigger=OnCast` 的行为词条（`SpawnProjectile/Heal/Knockback`）。
 - 遗物/升级的**抽取 UI、掉落、背包、存档**。本轮只到「数据 + 运行时折叠 + 探针/单测」。
 - **多装备槽**。先只有 `StartingEquipment` 一个武器槽。
 - 人物/怪物与 `VariantAssembly` 的合表。留到 T148 一并评估。

@@ -37,12 +37,12 @@ public sealed class PresetRowCompletenessTests
 			Assert.IsTrue(row!.Value.SkillId > 0,
 				where + " 的左键技能行必须指向一个真实技能 id（0 = 空槽占位，运行期按了不出子弹）。");
 
-			// T208：技能行为由 Skills 表挂的词条描述；主攻击槽的词条动作必须是 WeaponAttack。
+			// T221：技能动作由 Skills.Action 一列表达；主攻击槽的动作必须是 WeaponAttack。
 			Game.Core.Content.SkillContract? skill = content.SkillOf(row.Value.SkillId);
 			Assert.IsNotNull(skill,
 				where + " 的左键技能 id=" + row.Value.SkillId + " 在 characters.xlsx/Skills 里查不到（外键断链）。");
-			Assert.IsTrue(HasAffixAction(contracts.Index, skill!, Game.Core.Content.AffixAction.WeaponAttack),
-				where + " 的左键技能词条必须包含 WeaponAttack（否则按左键不出子弹）。");
+			Assert.AreEqual(Game.Core.Content.SkillAction.WeaponAttack, skill!.Action,
+				where + " 的左键技能动作必须是 WeaponAttack（否则按左键不出子弹）。");
 
 			// T208：武器唯一来源是变体（技能行不再携带 WeaponId）。
 			CharacterVariantSpec? variant = content.Assemblies.FindVariantSpec(definition.Id);
@@ -65,23 +65,5 @@ public sealed class PresetRowCompletenessTests
 		}
 
 		Assert.IsGreaterThan(0, checkedRows, "生成物里必须至少有一个角色行");
-	}
-
-	/// <summary>该技能挂的词条里是否有一条的动作是 <paramref name="action"/>（数据坏了返回 false）。</summary>
-	private static bool HasAffixAction(
-		Game.Core.Content.ContentIndex index,
-		Game.Core.Content.SkillContract skill,
-		Game.Core.Content.AffixAction action)
-	{
-		for (int i = 0; i < skill.AffixIds.Count; i++)
-		{
-			int slot = index.AffixSlotOf(skill.AffixIds[i]);
-			Game.Core.Content.AffixContract? affix = index.GetAffix(slot);
-			if (affix is not null && affix.Value.ActionKind == action)
-			{
-				return true;
-			}
-		}
-		return false;
 	}
 }

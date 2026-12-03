@@ -327,10 +327,12 @@ public sealed class CharacterContentSet
 					where, "：Skills.Id=", id.ToString(), " 重复（技能主键必须唯一）。"));
 			}
 
+			SkillAction action = ParseSkillAction(row.Text("Action"), where);
 			var skill = new SkillContract(
 				id,
 				id.ToString(CultureInfo.InvariantCulture),
 				row.Text("DisplayKey"),
+				action,
 				SplitIds(row.Text("Affixes")),
 				row.Text("Vfx"));
 
@@ -339,14 +341,27 @@ public sealed class CharacterContentSet
 		}
 	}
 
-	/// <summary>登记一条内置技能契约（T208 内置镜像，与 characters.xlsx/Skills 逐行一致）。</summary>
-	private void RegisterBuiltinSkill(int id, string displayKey, params string[] affixIds)
+	/// <summary>解析 Skills.Action；未知动作是数据错误（不允许静默当成 None）。</summary>
+	private static SkillAction ParseSkillAction(string text, string where)
+	{
+		if (!Enum.TryParse(text, ignoreCase: false, out SkillAction action)
+			|| !Enum.IsDefined(typeof(SkillAction), action))
+		{
+			throw new ContentLoadException(string.Concat(
+				where, "：Skills.Action「", text, "」不是已知技能动作",
+				"（None/WeaponAttack/Dash/SwapWeapon/Reload）。"));
+		}
+		return action;
+	}
+
+	/// <summary>登记一条内置技能契约（T221 内置镜像，与 characters.xlsx/Skills 逐行一致）。</summary>
+	private void RegisterBuiltinSkill(int id, string displayKey, SkillAction action, params string[] affixIds)
 	{
 		if (_skillsById.ContainsKey(id))
 		{
 			throw new ContentLoadException(string.Concat("内置 Skills.Id=", id.ToString(), " 重复。"));
 		}
-		var skill = new SkillContract(id, id.ToString(System.Globalization.CultureInfo.InvariantCulture), displayKey, affixIds);
+		var skill = new SkillContract(id, id.ToString(System.Globalization.CultureInfo.InvariantCulture), displayKey, action, affixIds);
 		_skills.Add(skill);
 		_skillsById.Add(id, skill);
 	}
@@ -875,17 +890,17 @@ public sealed class CharacterContentSet
 		_combatWeaponIds = new HashSet<string>(StringComparer.Ordinal) { "rifle_202" };
 
 		// ── 内置 Skills 镜像（与 characters.xlsx/Skills 逐行一致，T208）──
-		RegisterBuiltinSkill(1002, "skill.dash", "affix_skill_dash");
-		RegisterBuiltinSkill(1112, "skill.fire", "affix_skill_weapon_attack");
-		RegisterBuiltinSkill(1202, "skill.swap", "affix_skill_swap_weapon");
-		RegisterBuiltinSkill(1309, "skill.signature");
-		RegisterBuiltinSkill(1402, "skill.interact");
-		RegisterBuiltinSkill(1502, "skill.reload", "affix_skill_reload");
-		RegisterBuiltinSkill(1009, "skill.none");
-		RegisterBuiltinSkill(1119, "skill.none");
-		RegisterBuiltinSkill(1219, "skill.none");
-		RegisterBuiltinSkill(1319, "skill.none");
-		RegisterBuiltinSkill(1419, "skill.none");
+		RegisterBuiltinSkill(1002, "skill.dash", SkillAction.Dash);
+		RegisterBuiltinSkill(1112, "skill.fire", SkillAction.WeaponAttack);
+		RegisterBuiltinSkill(1202, "skill.swap", SkillAction.SwapWeapon);
+		RegisterBuiltinSkill(1309, "skill.signature", SkillAction.None);
+		RegisterBuiltinSkill(1402, "skill.interact", SkillAction.None);
+		RegisterBuiltinSkill(1502, "skill.reload", SkillAction.Reload);
+		RegisterBuiltinSkill(1009, "skill.none", SkillAction.None);
+		RegisterBuiltinSkill(1119, "skill.none", SkillAction.None);
+		RegisterBuiltinSkill(1219, "skill.none", SkillAction.None);
+		RegisterBuiltinSkill(1319, "skill.none", SkillAction.None);
+		RegisterBuiltinSkill(1419, "skill.none", SkillAction.None);
 
 		// ── 技能包 first_hero_kit（五槽；左键 = rifle_202 + 普通子弹外观）──
 		var firstHeroRows = new[]

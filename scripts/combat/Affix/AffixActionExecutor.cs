@@ -35,25 +35,6 @@ public sealed class AffixActionExecutor
 	/// <summary>Knockback 找不到目标（或目标没有 Velocity）的次数。</summary>
 	public int MissingKnockbackTargetCount { get; private set; }
 
-	/// <summary>T208：Reload 找不到可补充弹夹（无武器 / 无限弹药 / 未配置弹匣）的次数。</summary>
-	public int MissingReloadTargetCount { get; private set; }
-
-	/// <summary>
-	/// T208：执行 <see cref="AffixAction.Reload"/> —— 把当前武器的备弹补满。
-	/// 返回 false 表示没有可补充的弹夹（无 <see cref="WeaponState"/> / <see cref="WeaponState.AmmoUnlimited"/> / 未配置）。
-	/// </summary>
-	public bool Reload(Entity owner)
-	{
-		if (owner.IsNone || !_world.TryGet(owner, out WeaponState weapon) || weapon.AmmoMax <= 0)
-		{
-			MissingReloadTargetCount++;
-			return false;
-		}
-		weapon.AmmoCurrent = weapon.AmmoMax;
-		_world.Set(owner, weapon);
-		return true;
-	}
-
 	public bool Matches(in AffixContract affix, Entity subject)
 	{
 		_ = subject;

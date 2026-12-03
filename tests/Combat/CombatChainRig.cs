@@ -210,10 +210,9 @@ public class CombatChainRig : IDisposable
 		Assert.IsNotNull(loadout, "角色的技能包必须能按 id 找到");
 		ISkill? primary = loadout!.Get(SkillSlot.PrimaryAttack);
 		var affixSkill = primary as AffixSkill;
-		Assert.IsNotNull(affixSkill, "左键槽必须是词条技能（T208：技能 = 词条 + 视觉），而不是 DataSkill 占位。");
-		Assert.IsTrue(
-			System.Linq.Enumerable.Any(affixSkill!.Affixes, a => a.ActionKind == AffixAction.WeaponAttack),
-			"左键技能必须挂 WeaponAttack 词条，否则按左键不会出子弹。");
+		Assert.IsNotNull(affixSkill, "左键槽必须是 AffixSkill（技能 = 动作 + 词条 + 视觉），而不是占位实现。");
+		Assert.AreEqual(SkillAction.WeaponAttack, affixSkill!.Action,
+			"左键技能的动作必须是 WeaponAttack，否则按左键不会出子弹。");
 
 		Vector3 direction = World.TryGet(actor, out AimTarget aim) ? aim.Direction : Vector3.UnitZ;
 		Vector3 origin = World.Get<Transform3>(actor).Position;

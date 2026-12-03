@@ -212,13 +212,12 @@ namespace BiuBiuOrigin.Tests.Characters
 				Assert.IsNotNull(real, $"技能包 '{row.LoadoutId}' 必须能实例化出真技能");
 
 				// 左键槽必须是带 WeaponAttack 词条的 AffixSkill —— 这是本组用例成立的前提。
-				// 其余四槽（冲刺/切武器/独有/交互）在 v1 里还是 KindData 占位（未实现），
-				// 它们会以 NullSkill 占住槽位并进 skipped —— 这是预期行为，不是缺陷。
+				// 其余槽位在 v1 里是纯数据技能（Action=None 且无词条），不再有 NullSkill 占位。
 				var primarySkill = real!.Get(SkillSlot.PrimaryAttack) as AffixSkill;
 				Assert.IsNotNull(primarySkill,
 					$"技能包 '{row.LoadoutId}' 的左键槽必须是词条技能（T208）。");
-				Assert.IsTrue(primarySkill!.Affixes.Any(a => a.ActionKind == AffixAction.WeaponAttack),
-					$"技能包 '{row.LoadoutId}' 的左键技能必须挂 WeaponAttack 词条，否则按左键不会攻击。");
+				Assert.AreEqual(SkillAction.WeaponAttack, primarySkill!.Action,
+					$"技能包 '{row.LoadoutId}' 的左键技能动作必须是 WeaponAttack，否则按左键不会攻击。");
 
 				// 关键：技能槽位号均来自 Content.Loadouts 的注册顺序
 				// （ActorAssemblySystem 按那个仓库处理 loadoutId → slot）。
@@ -972,8 +971,8 @@ namespace BiuBiuOrigin.Tests.Characters
 			var heroPrimary = heroLoadout.Get(SkillSlot.PrimaryAttack) as AffixSkill;
 			Assert.IsNotNull(heroPrimary,
 				$"英雄技能包槽位 {heroSlot} 的左键必须是词条技能（T208）。");
-			Assert.IsTrue(heroPrimary!.Affixes.Any(a => a.ActionKind == AffixAction.WeaponAttack),
-				$"英雄技能包槽位 {heroSlot} 的左键技能必须挂 WeaponAttack 词条");
+			Assert.AreEqual(SkillAction.WeaponAttack, heroPrimary!.Action,
+				$"英雄技能包槽位 {heroSlot} 的左键技能动作必须是 WeaponAttack");
 		}
 	}
 }
