@@ -69,12 +69,6 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 
 	private int _targetCount;
 
-	// ★ 2026-11-11（captain 要求判据收口）：这里曾有一个 `Exhausted = -2` 的耗尽位常量，
-	//   用来在"0 既是合法起点又是已耗尽"之间做区分。判据收敛成单点的 CanStillHit 之后，
-	//   "是否用完"改由 ProjectileMotion.PierceSpent 这个**独立的 bool** 表达
-	//   （红线 15 的正面解法：一个值只承担一种含义），配额永远停在 0、不再递减到任何负数，
-	//   这个哨兵就失去了存在意义 —— 留着一个没人读的常量，正是下一个改错点的入口，故删除。
-
 	/// <summary>本帧检测的子弹数（调试用）。</summary>
 	public int CheckedProjectiles { get; private set; }
 
@@ -239,8 +233,7 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 				World.Commands.FlushCount,
 				damages[i].CriticalMultiplier,
 				damages[i].EffectSlot,
-				damages[i].HitStopMs,
-				damages[i].ShakeIntensity));
+				damages[i].Knockback));
 		}
 	}
 

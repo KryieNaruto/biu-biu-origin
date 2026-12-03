@@ -76,30 +76,29 @@ public sealed class CapabilityAssemblerTests
 		}
 	}
 
-	/// <summary>持枪的角色 = 角色 ∪ 开火 ∪ 枪口（并集，不是第三套列表）。</summary>
+	/// <summary>持枪的角色 = 角色 ∪ 开火（并集，不是第三套列表）。</summary>
 	[TestMethod]
-	public void ArmedActor_IsTheUnionOfActorFirersAndMuzzle()
+	public void ArmedActor_IsTheUnionOfActorAndFirers()
 	{
 		(World world, CapabilityAssembler assembler) = NewRig();
 		using (world)
 		{
-			Capability armed = Capability.Actor | Capability.Firers | Capability.MuzzleLaunch;
+			Capability armed = Capability.Actor | Capability.Firers;
 			HashSet<string> actual = NamesOf(assembler.ComponentTypesOf(armed));
 
-			// 并集性质：Actor 那一套一个不少，且额外带来开火与枪口两件 —— 而不是第三套列表。
+			// 并集性质：Actor 那一套一个不少，且额外带来开火一件 —— 而不是第三套列表。
 			HashSet<string> actorOnly = ExpectedUnion(Capability.Actor);
 			var missing = actorOnly.Except(actual).ToList();
 			Assert.AreEqual(0, missing.Count, "持枪角色不该丢掉角色的任何组件：" + string.Join(", ", missing));
 			Assert.IsTrue(actual.Contains(nameof(WeaponState)), "持枪角色必须有 WeaponState");
-			Assert.IsTrue(actual.Contains(nameof(MuzzleLaunch)), "持枪角色必须有 MuzzleLaunch");
 
-			// 而且要**恰好**多这两件（多做一点就是"组合是并集"这条契约被破坏了）。
+			// 而且要**恰好**多这一件（多做一点就是"组合是并集"这条契约被破坏了）。
 			var extra = actual.Except(actorOnly).ToList();
 			extra.Sort(StringComparer.Ordinal);
 			CollectionAssert.AreEqual(
-				new List<string> { nameof(MuzzleLaunch), nameof(WeaponState) },
+				new List<string> { nameof(WeaponState) },
 				extra,
-				"持枪角色相对角色**只**应多出 WeaponState 与 MuzzleLaunch");
+				"持枪角色相对角色**只**应多出 WeaponState");
 		}
 	}
 
@@ -236,7 +235,7 @@ public sealed class CapabilityAssemblerTests
 		using (world)
 		{
 			SpawnInit init = SpawnInit.At(System.Numerics.Vector3.Zero, TeamId.Player);
-			Capability armed = Capability.Actor | Capability.Firers | Capability.MuzzleLaunch;
+			Capability armed = Capability.Actor | Capability.Firers;
 
 			// 先在 warm-up 里造一个，让"该原型第一次创建"的开销不落进测量区间。
 			Assert.IsTrue(assembler.TrySpawn(armed, in init, SpawnReason.Placed, out _));

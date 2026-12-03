@@ -28,16 +28,7 @@ public enum ActorKind : int
 	/// <summary>精英怪（数值包与技能包不同，系统流程完全一致）。</summary>
 	Elite = 3,
 
-	/// <summary>Boss（多阶段、专属技能包）。</summary>
-	Boss = 4,
-
-	/// <summary>召唤物：归属于某个召唤者的友军单位。</summary>
-	Summon = 5,
-
-	/// <summary>可破坏物：有血量与受击盒，但没有技能与 AI。</summary>
-	Destructible = 6,
-
-	// 预留 7..15：后续扩展（NPC / 陷阱 / 载具 / 分身…）。新成员从 16 起追加。
+	// 4..6 已退役（原 Boss / Summon / Destructible，禁止复用）；预留 7..15，新成员从 16 起追加。
 }
 
 /// <summary>
@@ -48,9 +39,6 @@ public enum ActorKind : int
 /// </summary>
 public enum ControlScheme : byte
 {
-	/// <summary>无控制（可破坏物、待机状态）。</summary>
-	None = 0,
-
 	/// <summary>玩家输入驱动（键鼠手柄）。</summary>
 	PlayerInput = 1,
 

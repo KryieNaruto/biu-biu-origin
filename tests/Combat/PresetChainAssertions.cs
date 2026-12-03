@@ -64,11 +64,8 @@ internal static class PresetChainAssertions
 			$"'{definitionId}' 有抛射物，不该走到近战分支");
 
 		List<Entity> bullets = rig.Projectiles();
-		int pellets = rig.World.Get<MuzzleLaunch>(actor).ProjectileCount;
-		Assert.IsGreaterThan(0, pellets,
-			$"'{definitionId}' 的枪口参数 ProjectileCount 必须 > 0（否则子弹永远打不出来）");
-		Assert.AreEqual(pellets, bullets.Count,
-			$"'{definitionId}' 一次开火产出的子弹数必须等于枪口参数 ProjectileCount");
+		Assert.IsGreaterThan(0, bullets.Count,
+			$"'{definitionId}' 扣扳机后必须产出子弹（否则子弹永远打不出来）");
 
 		float firstBulletDamage = 0f;
 		for (int i = 0; i < bullets.Count; i++)
@@ -96,7 +93,7 @@ internal static class PresetChainAssertions
 		float lost = DummyHp - after.Current;
 		Assert.IsGreaterThanOrEqualTo(0f, lost,
 			$"'{definitionId}' 靶子掉血不得为负（命中计数 > 0 而血量不变 = 结算没接上，这里会表现为 0）");
-		if (pellets == 1)
+		if (bullets.Count == 1)
 		{
 			Assert.AreEqual(firstBulletDamage, lost, 1e-3f,
 				$"'{definitionId}' 单发命中的掉血量必须等于这一发子弹的伤害快照");

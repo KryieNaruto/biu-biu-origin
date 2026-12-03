@@ -52,21 +52,18 @@ public sealed class ArtPackFxTests
 	}
 
 	/// <summary>
-	/// T211：Effects 不再承载 HitStopMs / ShakeIntensity，解析命中表现时这两项必须按 0 返回
-	/// （表现层拿到的仍是三件套，但顿帧 / 震屏为中性值）。
+	/// T212：顿帧 / 震屏已从数据与事件链路删除，解析命中表现时只返回特效槽位。
 	/// </summary>
 	[TestMethod]
-	public void ArtPackHitVisual_WhenEffectHasNoHitStopOrShake_ReturnsZero()
+	public void ArtPackHitVisual_ResolvesEffectSlotOnly()
 	{
 		ContentIndex index = CombatContentTable.Build().Index;
 
 		bool resolved = ArtPackContract.TryResolveHitVisual(
-			index, "vp_weapon_rifle", out int effectSlot, out float hitStopMs, out float shakeIntensity);
+			index, "vp_weapon_rifle", out int effectSlot);
 
 		Assert.IsTrue(resolved, "vp_weapon_rifle 配置了 HitVisual，解析应成功");
 		Assert.AreNotEqual(ContentIndex.NoneSlot, effectSlot, "应解析出命中特效槽位");
-		Assert.AreEqual(0f, hitStopMs, "Effects 已无 HitStopMs 列，应按 0 处理");
-		Assert.AreEqual(0f, shakeIntensity, "Effects 已无 ShakeIntensity 列，应按 0 处理");
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -314,7 +311,7 @@ public sealed class ArtPackFxTests
 	private static HitRecord Hit(int effectSlot) =>
 		new HitRecord(
 			Entity.None, -1, 0, Entity.None, Vector3.Zero, 10f, false, DamageType.Kinetic,
-			DamageProfile.NoSourceWeapon, 0, 1f, effectSlot, 25f, 0.15f);
+			DamageProfile.NoSourceWeapon, 0, 1f, effectSlot, 0f);
 
 	private static void RunImpact(World world, HitBuffer hits, ContentIndex index, RecordingCommandSink sink)
 	{

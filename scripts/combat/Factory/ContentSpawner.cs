@@ -133,6 +133,12 @@ public sealed class ContentSpawner
 		bool critical = _random is not null && critChance > 0f && _random.NextFloat() < critChance;
 		float damage = weapon.BaseDamage * damageScale * statDamageMul;
 
+		// 击退力度来自来源角色的数值包（T212：Weapons.Knockback 列已不存在）。
+		// 派生子弹不再是「0 击退」——它继承开火者当前的 KnockbackPower。
+		float knockback = _stats is not null
+			? _stats.Read(source, Game.Core.StatId.KnockbackPower, 0f)
+			: 0f;
+
 		SpawnInit init = SpawnInit.At(position, team);
 		init.Transform.Rotation = LookRotation(in direction);
 		// 是谁打的（SpawnTrace.Source）；sourceWeapon 是"子弹继承武器属性"要用的武器实体，两者不同。
@@ -149,16 +155,14 @@ public sealed class ContentSpawner
 			Age = 0f,
 			// 出生点即上一帧位置，避免首帧从世界原点拉出一条幽灵扫掠线段。
 			PreviousPosition = position,
-			PierceLeft = 0, // arch-ok: Weapons.Pierce 已删（T211），无穿透
 			ChainDepth = chainDepth,
 			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
 			//   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
 			LastHitTarget = Entity.None,
 		};
 
-		// 命中表现（特效槽位）随伤害一起快照：先取子弹自身外观包的 HitVisual，
-		// 没配再回落武器契约的 ArtPack；都查不到时取中性值（NoneSlot）。
-		// 顿帧 / 震屏列已从 Effects 表删除（T211），DamageProfile 里按中性值 0 传递。
+		// 命中特效（特效槽位）随伤害一起快照：先取子弹自身外观包的 HitVisual，
+		// 没配再回落武器契约的 ArtPack；都查不到时取 NoneSlot。
 		ResolveImpact(contract.ArtPack, sourceWeapon, out int effectSlot);
 
 		// 伤害快照：开火那一刻定死，之后随产物飞（命中结算只读它）。
@@ -171,12 +175,9 @@ public sealed class ContentSpawner
 			Type = damageType,
 			SourceWeaponSlot = DamageProfile.NoSourceWeapon,
 			SourceWeapon = sourceWeapon,
-			// Weapons.Knockback 列已从 combat 表删除（T211）：运行期按中性值 0（不击退）。
-			Knockback = 0f, // arch-ok: 表列已删，中性值 0
+			// T212：击退继承来源角色的 KnockbackPower（不再是固定 0）。
+			Knockback = knockback,
 			EffectSlot = effectSlot,
-			// Effects.HitStopMs / ShakeIntensity 列已删除（T211）：保留字段，按中性值 0 传递。
-			HitStopMs = 0f, // arch-ok: 表列已删，中性值 0
-			ShakeIntensity = 0f, // arch-ok: 表列已删，中性值 0
 		};
 
 		init.Velocity = new Velocity { Linear = direction * speed, Angular = NVector3.Zero };
@@ -227,7 +228,7 @@ public sealed class ContentSpawner
 	/// </summary>
 	private void ResolveImpact(string bulletPack, Entity sourceWeapon, out int effectSlot)
 	{
-		if (ArtPackContract.TryResolveHitVisual(_index, bulletPack, out effectSlot, out _, out _))
+		if (ArtPackContract.TryResolveHitVisual(_index, bulletPack, out effectSlot))
 		{
 			return;
 		}
@@ -243,7 +244,7 @@ public sealed class ContentSpawner
 			return;
 		}
 
-		ArtPackContract.TryResolveHitVisual(_index, weapon.ArtPack, out effectSlot, out _, out _);
+		ArtPackContract.TryResolveHitVisual(_index, weapon.ArtPack, out effectSlot);
 	}
 
 	/// <summary>

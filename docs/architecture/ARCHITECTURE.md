@@ -1213,20 +1213,22 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 
 > 设计全貌见 `docs/superpowers/specs/2026-11-30-combat-framework-design.md`（分层契约与 F1~F7 任务切分）。
 
-#### 6.8.1 命中表现数据：`Effects` 表 + 开火快照（T57 落地）
+#### 6.8.1 命中表现数据：`Effects` 表 + `ArtPacks.HitVisual`（T57 落地，T198/T211 收敛）
 
-`combat.xlsx` 新增 `Effects` 表：`Id | ObjectId | Lifetime | HitStopMs | ShakeIntensity | Note`；
-`Weapons` 新增 `ImpactEffect`（→ `Effects.Id`，空 = 无命中特效）。
+`combat.xlsx` 的 `Effects` 表当前为 `Id | ArtPack | Lifetime | Note`：
+`ArtPack` 指向 `ArtPacks.Id`（纯表现特效可指 `vp_none`），`Lifetime` 是表现层回收时长。
+命中特效的挂点不再是 `Weapons.ImpactEffect`，而是 `ArtPacks.HitVisual` / `DeathVisual`（T198）：
+有弹体看子弹包，近战/即时看武器包；子弹销毁按自身 `DeathVisual`，人物/怪物死亡按自身外观包。
 
 | 纪律 | 落点 |
 |---|---|
-| 命中特效的全部参数来自 `Effects` 行 | 实体（`ObjectId`）、寿命、顿帧毫秒、震屏强度；代码里没有「命中火花」字面量 |
-| 快照随弹飞 | 开火时 `DamageProfile.EffectSlot/HitStopMs/ShakeIntensity` 从武器契约解析，经 `HitRecord` 原样进 `DamageApplied`；命中阶段不查表、不重掷 |
-| 有真实读取方 | `ImpactEventSystem` 按 `EffectSlot` 取 `EffectContract` → `SpawnEffect`；`CombatFeedbackDirector` 累计 `hitStopMax/effects/shakeMax`（T40 表现层消费） |
+| 命中特效的全部参数来自 `Effects` 行与 `ArtPacks` | 外观包、寿命；代码里没有「命中火花」字面量 |
+| 快照随弹飞 | 开火时把发射方的 `HitVisual` 槽位解析进 `DamageProfile`/`HitRecord`，命中阶段不查表、不重掷 |
+| 有真实读取方 | 命中时按槽位取 `EffectContract` → `SpawnEffect` |
 | 哨兵不用 0 | 无特效 = `ContentIndex.NoneSlot`（-1）；0 是合法槽位 |
-| 不建第二真源 | `HitFlashDuration` 继续走 `StatId` 数值包，不进 `Effects` 表 |
+| 不建第二真源 | 受击闪白由表现层负责，不进 `Effects` 表 |
 
-### 6.9 伤害管线：暴击快照 → 类型抗性 → 护甲（T37 落地）
+### 6.9 伤害管线：暴击快照 → 护甲（T37 落地，T210 删除三抗）
 
 `HitRecord` 携带**开火那一刻**的快照：`Damage`（基础伤害）、`Critical`、`CriticalMultiplier`、`DamageType`。
 命中结算（`DamageResolutionSystem`）只消费快照，不重掷随机、不回查武器。
@@ -1235,7 +1237,6 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 HitRecord（基础伤害 + 暴击快照 + 类型）
   → IDamageModifier[]（构造期按 Order 升序）
       100 CritSnapshotModifier   骰子已在开火时掷过，这里只应用倍率（<=1 视为无加成）
-      200 ResistanceModifier     ResistKinetic / ResistEnergy / ResistFire —— 三档都生效（含 Kinetic）
       300 ArmorModifier          ArmorFormula.Apply(armor, ArmorK)，唯一护甲实现
   → Health（唯一写入方）→ DamageApplied / ActorKilled（帧末事件）
 ```
@@ -1243,15 +1244,12 @@ HitRecord（基础伤害 + 暴击快照 + 类型）
 | 项 | 契约 |
 |---|---|
 | 暴击 | 开火时掷一次并快照（`DamageProfile.Critical/CriticalMultiplier`）；结算只应用，**不重掷**，不会双算 |
-| 抗性 | `StatId.ResistKinetic/ResistEnergy/ResistFire`；比例 0..1，0 = 无抗性（未配置同义），>=1 = 免疫，负值 = 易伤 |
 | 护甲 | 仍由 `ArmorFormula` 唯一实现（HUD 与结算共用一个函数） |
 | 伤害类型 | `FireProjectileSkill` 与 `ContentSpawner` 都从武器契约/链上一段子弹继承 `DamageType`；代码里不再有 `Kinetic` 常量 |
-| 尸体回收 | 致死时 `StatId.CorpseDelay > 0` ⇒ 命令写 `Lifespan`；`TransientReclaimSystem` 只回收「已死且（非伤害致死 或 寿命已走完）」的实体 |
 
 **扩展点**：新增修正（易伤/斩杀/吸血）= 一个 `IDamageModifier` 实现 + 一个 `Order`，结算系统不改。
-**数据现状（T57 已补）**：12 个角色 Base 包 + 4 个 combat 怪物包均已配置 `Resist*` / `CorpseDelay`
-（例：食人魔 `ResistKinetic=0.30`、分裂史莱姆 `ResistFire=-0.25`、`CorpseDelay` 1.0~3.0s）。
-校验器新增「角色 Base 包四项成组存在 + 取值范围」检查，防止退化回 0。
+**数据现状（T210）**：`ResistKinetic / ResistEnergy / ResistFire` 与 `CorpseDelay` 已随 StatId 删除，
+伤害链只剩「暴击快照 → 护甲」两步；校验器不再检查四项成组。
 
 ### 6.10 AI 移动：目标落成组件，移动只读（T38 落地）
 
@@ -2720,21 +2718,22 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 ---
 
-### 26.13 击退冲量公式：5 个输入 + 一次命中只推一次（2026-12-02 落地，T97–T98）
+### 26.13 击退冲量公式：5 个输入 + 一次命中只推一次（2026-12-02 落地，T97–T98；T212 改击退来源）
 
 **需求**（用户原话）：「击退距离应该要和武器的击退，怪物的击退抗性，怪物当时的移速，武器的伤害，暴击联动在一起。」
+（T212：击退强度来源已由武器表迁移到数值包 `StatId.KnockbackPower`。）
 
 **唯一公式入口**：`scripts/combat/KnockbackFormula.cs` 的 `KnockbackFormula.Impulse`（零 Godot 纯标量函数；`IncomingDamageSystem.ApplyPendingKnockback` 是唯一调用方）：
 
 ```
-冲量 = 武器击退 × (1 − 击退抵抗) × (本次实际伤害 / 武器基伤) × (暴击 ? max(1, 暴击倍率) : 1)
+冲量 = 击退强度 × (1 − 击退抵抗) × (本次实际伤害 / 基础伤害) × (暴击 ? max(1, 暴击倍率) : 1)
 ```
 
 | 输入 | 运行期来源 | 语义 |
 |---|---|---|
-| 武器击退 | `DamageProfile.Knockback`（`combat.xlsx/Weapons.Knockback`，开火时快照） | 绝对力度；每把武器独立配 |
+| 击退强度 | `DamageProfile.Knockback`（数值包 `StatId.KnockbackPower`，开火时快照） | 绝对力度；由持有者的数值包决定 |
 | 击退抵抗 | `IncomingDamage.KnockbackResistance`（数值包 `StatId.KnockbackResist`） | 抵抗比例，≥1 = 完全免疫 |
-| 武器伤害 | `IncomingDamage.LastDamageAmount / DamageProfile.Amount` | 实际伤害相对武器基伤；类型抗性/护甲/暴击自然进入 |
+| 基础伤害 | `IncomingDamage.LastDamageAmount / DamageProfile.Amount` | 实际伤害相对基础伤害；护甲/暴击自然进入 |
 | 暴击 | `DamageProfile.Critical / CriticalMultiplier` | 暴击在伤害之外**再乘一层**（用户裁定「额外乘算」） |
 | 目标当时移速 | `Velocity.Linear`（系统层 `+=`） | 动量叠加：迎面冲来被抵消/打退，背身逃跑被推得更远；不清零重设 |
 
@@ -2742,7 +2741,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 **一次命中只推一次**：`IncomingDamage` 新增 `KnockbackConsumedStep`。`ApplyPendingKnockback` 读到有效 `DamageProfile` 后立刻把消费步记为当前 `LastHitStep`；穿透弹在目标体内继续存活时不会每帧重复施加（旧实现只能依赖「弹体恰好已销毁」）。
 
-**退化输入**：武器击退 ≤0 / 抵抗 ≥1 / 基伤或实际伤害 ≤0 / NaN / 结果非有限 → 冲量 0（纯函数里统一兜底，不把非有限值塞进运动系统）。
+**退化输入**：击退强度 ≤0 / 抵抗 ≥1 / 基础伤害或实际伤害 ≤0 / NaN / 结果非有限 → 冲量 0（纯函数里统一兜底，不把非有限值塞进运动系统）。
 
 **假人夹具**：`TrainingRoomScene.DummyKnockbackResistance = 0.75`（debug fixture，不是玩法数值），受击可见小幅后退但不会被推飞。
 
@@ -2756,7 +2755,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 `dotnet build` 0/0、`dotnet test` 756/756（新增 18 条公式用例 + 2 条接入用例）、架构守卫 errors=0。
 
-**扩展成本**：改公式只改 `KnockbackFormula.cs` 一处；改单把武器力度只改 `combat.xlsx/Weapons.Knockback`；改某类怪抗性只改数值包 `KnockbackResist`；新增一种「击退缩放来源」= 在公式里加一个输入 + 调用方传参（≤2 个文件）。
+**扩展成本**：改公式只改 `KnockbackFormula.cs` 一处；改某个持有者的力度只改其数值包 `KnockbackPower`；改某类怪抗性只改数值包 `KnockbackResist`；新增一种「击退缩放来源」= 在公式里加一个输入 + 调用方传参（≤2 个文件）。
 
 ---
 
@@ -8529,6 +8528,10 @@ TileCatalog（规则 = 地块类型 × 房型；样式 = color / height / sunken
 
 ## 48. 统一攻击三段时序（前摇 → 判定 → 后摇，远程 + 近战）（2026-12-01 落地，T39）
 
+> **⚠ T211（2026-12-03）已撤销本节的数据形态**：`combat.xlsx/Weapons` 的
+> `WindupTime / ActiveTime / RecoveryTime` 三列已删除。以下保留为历史设计记录，
+> 现行武器契约见 §6.8.1 与 §17。
+
 ### 48.1 一句话
 
 所有武器的「一次攻击」都是同一台状态机：`Idle → Windup → Active → Recovery → Idle`。三段时长全部来自 `combat.xlsx/Weapons` 的 `WindupTime / ActiveTime / RecoveryTime`（秒，规则值）；远程在进入 Active 的当帧出弹，近战在 Active 窗口内做一次扇形判定；代码里没有任何前摇/后摇/射速常量。
@@ -8772,6 +8775,10 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
 
 ## 53. 表现反馈系统：顿帧 / 震屏 / 闪白 / 命中特效实体（2026-12-01 落地，T40）
 
+> **⚠ T211（2026-12-03）更新**：`Effects` 表已删除 `HitStopMs / ShakeIntensity` 两列，
+> `DamageApplied` 不再携带这两个字段。以下顿帧/震屏的数据来源描述为历史记录；
+> 闪白与命中特效实体的链路仍然有效。
+
 > 用户口径：**「两个层级核心是系统，而不是某个表现；某个表现只是作为校验的测试单元。」**
 > 因此本节的交付物不是「白闪长什么样」，而是「反馈状态机 + 它的读取方 + 能读回数值的探针」。
 
@@ -8790,9 +8797,9 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
 
 ```text
 命中 → HitBuffer → DamageResolutionSystem
-     → DamageApplied{ EffectSlot, HitStopMs, ShakeIntensity }（开火时从武器/Effects 快照）
+     → DamageApplied{ EffectSlot }（开火时从武器的 ArtPack 快照）
      → 帧末派发 → CombatFeedbackDirector.OnDamage
-     → CombatFeedbackState.Feed(hitStopMs, shakeIntensity)
+     → CombatFeedbackState.Feed(...)   ← T211：载荷不再携带 hitStopMs / shakeIntensity
      → 下一渲染帧：CharacterSession.Tick(dt) 衰减
      → SyncViews：FreezeVisualAlpha / ShouldAdvanceInterpolation（视图插值停住）
      → 相机：ShakeOffset(metersPerIntensity, frequencyHz) → TopDownCameraRig.SetShakeOffset

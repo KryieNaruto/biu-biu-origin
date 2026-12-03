@@ -67,28 +67,23 @@ public sealed class ArtPackContract
 	public ContentRef DeathVisual { get; }
 
 	/// <summary>
-	/// 按外观包 id 解析命中表现（特效槽位 / 顿帧 / 震屏）。
+	/// 按外观包 id 解析命中特效槽位。
 	/// <para>
 	/// 这是命中特效的<b>唯一解析入口</b>：调用方只提供「哪件产物的外观包 id」，
-	/// 不再自己读武器契约上的旧列。T211 起 <c>Effects</c> 表只剩存活时长，
-	/// 顿帧 / 震屏列已删除，故 <paramref name="hitStopMs"/> / <paramref name="shakeIntensity"/>
-	/// 恒返回中性值 0（保留出参只是为了让既有调用方无需改签名）。
+	/// 不再自己读武器契约上的旧列。T212 起顿帧 / 震屏已从数据与事件链路删除，
+	/// 本方法只返回特效槽位。
 	/// </para>
 	/// <para>
 	/// 包不存在 / 没配 <see cref="HitVisual"/> / 特效行查不到 —— 一律返回 <c>false</c>
-	/// 并给出中性值（<see cref="ContentIndex.NoneSlot"/> + 0 + 0），表示「不播命中表现」，不是错误。
+	/// 并给出 <see cref="ContentIndex.NoneSlot"/>，表示「不播命中特效」，不是错误。
 	/// </para>
 	/// </summary>
 	public static bool TryResolveHitVisual(
 		ContentIndex index,
 		string artPackId,
-		out int effectSlot,
-		out float hitStopMs,
-		out float shakeIntensity)
+		out int effectSlot)
 	{
 		effectSlot = ContentIndex.NoneSlot;
-		hitStopMs = 0f;
-		shakeIntensity = 0f;
 
 		if (index is null || string.IsNullOrEmpty(artPackId))
 		{

@@ -205,10 +205,12 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			float critMultiplier = _stats.Read(weapon.Owner, StatId.CritMultiplier, 1f);
 			bool critical = critChance > 0f && _random.NextFloat() < critChance;
 
+			// 击退力度：来自角色数值包（击退是角色属性，不在武器契约里）。
+			float knockback = _stats.Read(weapon.Owner, StatId.KnockbackPower, 0f);
+
 			// 命中表现快照：与子弹同口径 —— 一次挥击解析一次，命中阶段不再查表。
 			// T198：近战没有弹体，命中特效来源就是武器契约的外观包。
-			ArtPackContract.TryResolveHitVisual(
-				_index, contract.ArtPack, out int effectSlot, out float hitStopMs, out float shakeIntensity);
+			ArtPackContract.TryResolveHitVisual(_index, contract.ArtPack, out int effectSlot);
 
 			// ── 几何：以攻击者为原点的圆形判定（T211：Weapons 不再有 SpreadDeg/HitRadius，近战用 Range 作半径）──
 			Vector3 origin = transforms[i].Position;
@@ -268,8 +270,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 					World.Commands.FlushCount,
 					critMultiplier,
 					effectSlot,
-					hitStopMs,
-					shakeIntensity));
+					knockback));
 				TotalHits++;
 			}
 

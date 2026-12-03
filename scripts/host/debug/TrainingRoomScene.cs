@@ -216,13 +216,10 @@ public partial class TrainingRoomScene : Node3D
 	private const float AimRayProbeGroundBulletMaxY = 2f; // arch-ok: 探针断言阈值（地面弹道不得抬头）
 	private const float AimRayProbeUpwardLaunchY = 0.25f; // arch-ok: 探针断言阈值（区分空中/地面弹道）
 
-	/// <summary>--feedback-probe：命中后顿帧/震屏/特效/闪白四个表现环节同时成立，且特效到期后归零。</summary>
+	/// <summary>--feedback-probe：命中后命中特效/闪白两个表现环节同时成立，且特效到期后归零。</summary>
 	private bool _feedbackProbeRequested;
 	private int _feedbackProbeFrames;
 	private float _feedbackProbeElapsed;
-	private bool _feedbackProbeHitStopSeen;
-	private bool _feedbackProbeShakeSeen;
-	private float _feedbackProbeMinTimeScale = 1f;
 	private int _feedbackProbeMaxLiveEffects;
 	private int _feedbackProbeFlashViews;
 	private bool _feedbackProbeFireStopped;
@@ -1455,10 +1452,9 @@ public partial class TrainingRoomScene : Node3D
 
 	/// <summary>
 	/// 表现反馈探针：首帧取最近的敌方角色，强制瞄准并按住左键，之后逐帧采样
-	/// <see cref="CharacterSession.FeedbackState"/>（顿帧 / 震屏 / 时间缩放）、
 	/// <see cref="CharacterSession.FlashingViewCount"/> 与 <see cref="CharacterSession.CountLiveEffects"/>。
 	/// <para>
-	/// 判据：打出去的每一发都应当同时产生顿帧、震屏、命中特效与闪白；停火后等特效到期，
+	/// 判据：打出去的每一发都应当产生命中特效与闪白；停火后等特效到期，
 	/// 场上存活特效必须回落到 0。任何一环静默失效都会让 <c>ok=False</c>（退出码 1），
 	/// 而不是靠人眼看截图。
 	/// </para>
@@ -1503,20 +1499,6 @@ public partial class TrainingRoomScene : Node3D
 		// 固定 1/60 步长自己累加：headless 下 _Process 帧率不可信，用真实 delta 会算错探针时间轴。
 		_feedbackProbeElapsed += 1f / 60f;
 
-		CombatFeedbackState state = _character.FeedbackState;
-		if (state.HitStopActive)
-		{
-			_feedbackProbeHitStopSeen = true;
-		}
-		if (state.ShakeAmplitude > 0f)
-		{
-			_feedbackProbeShakeSeen = true;
-		}
-		if (state.VisualTimeScale < _feedbackProbeMinTimeScale)
-		{
-			_feedbackProbeMinTimeScale = state.VisualTimeScale;
-		}
-
 		int liveEffects = _character.CountLiveEffects();
 		if (liveEffects > _feedbackProbeMaxLiveEffects)
 		{
@@ -1539,13 +1521,9 @@ public partial class TrainingRoomScene : Node3D
 		if (_feedbackProbeElapsed > 3.0f)
 		{
 			int effectsLive = _character.CountLiveEffects();
-			bool ok = _feedbackProbeHitStopSeen && _feedbackProbeShakeSeen
-				&& _feedbackProbeMinTimeScale < 1f && _feedbackProbeMaxLiveEffects > 0
+			bool ok = _feedbackProbeMaxLiveEffects > 0
 				&& effectsLive == 0 && _feedbackProbeFlashViews > 0;
-			GD.Print("[FeedbackProbe] hitStopSeen=", _feedbackProbeHitStopSeen,
-				" shakeSeen=", _feedbackProbeShakeSeen,
-				" minTimeScale=", _feedbackProbeMinTimeScale.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
-				" effectsMax=", _feedbackProbeMaxLiveEffects,
+			GD.Print("[FeedbackProbe] effectsMax=", _feedbackProbeMaxLiveEffects,
 				" effectsLive=", effectsLive,
 				" flashViews=", _feedbackProbeFlashViews,
 				" ok=", ok);

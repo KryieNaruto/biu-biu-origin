@@ -125,7 +125,6 @@ public class CombatChainRig : IDisposable
 		string definitionId,
 		Vector3 at,
 		TeamId? teamOverride = null,
-		WeaponStats? weaponOverride = null,
 		StatPackageIds? packageOverride = null,
 		bool isHorde = false,
 		float hordePower = 1f)
@@ -136,7 +135,7 @@ public class CombatChainRig : IDisposable
 		int pendingBefore = Queue.Pending;
 		int skippedBefore = Assembly.Skipped;
 		Queue.Enqueue(new ActorSpawnRequest(
-			slot, at, teamOverride, weaponOverride: weaponOverride, isHorde: isHorde, hordePower: hordePower));
+			slot, at, teamOverride, isHorde: isHorde, hordePower: hordePower));
 		Assert.AreEqual(pendingBefore + 1, Queue.Pending, "出生请求必须入队");
 
 		Assembly.Tick(0f);
@@ -146,7 +145,7 @@ public class CombatChainRig : IDisposable
 		Assert.AreEqual(1, Assembly.Assembled,
 			$"'{definitionId}' 必须被装配出一个实体（SkippedDelta={skippedDelta}, "
 			+ $"WeaponSourceMissing={Assembly.WeaponSourceMissingCount}, 队列剩余={Queue.Pending}, "
-			+ $"能力组合已声明={new CapabilityAssembler(World).Supports(Capability.Actor | Capability.Firers | Capability.MuzzleLaunch)}）");
+			+ $"能力组合已声明={new CapabilityAssembler(World).Supports(Capability.Actor | Capability.Firers)}）");
 		Entity actor = Assembly.LastAssembled[Assembly.LastAssembled.Count - 1];
 
 		// 数值视图：与宿主一致（按变体行折叠）。packageOverride 让"同一份数值发给不同角色"可测。
@@ -451,27 +450,25 @@ internal sealed class RigWeaponStatsSource : IWeaponStatsSource
 		_contracts = contracts;
 	}
 
-	public bool TryResolve(int definitionSlot, out WeaponStats stats)
+	public bool TryGetWeaponContractSlot(int definitionSlot, out int contractSlot)
 	{
-		stats = default;
+		contractSlot = ContentIndex.NoneSlot;
 		ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
 		if (definition is null)
 		{
 			return false;
 		}
 		string? weaponId = _content.WeaponOfActor(definition.Id);
-		if (string.IsNullOrEmpty(weaponId)
-			|| !_contracts.TryResolveByDefId(weaponId!, out WeaponContract? contract)
-			|| contract is null)
+		if (string.IsNullOrEmpty(weaponId))
 		{
 			return false;
 		}
-		stats = new WeaponStats
+		int slot = _contracts.Index.WeaponSlotOf(weaponId!);
+		if (slot == ContentIndex.NoneSlot)
 		{
-			// T211：武器契约不再承载散布 / 多发，运行期是零散布、单发。
-			SpreadDegrees = 0f,
-			PelletsPerShot = 1,
-		};
+			return false;
+		}
+		contractSlot = slot;
 		return true;
 	}
 }
@@ -480,7 +477,7 @@ internal sealed class RigWeaponStatsSource : IWeaponStatsSource
 internal sealed class NullEventSink : HostEventSink
 {
 	public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
-		int effectSlot, float hitStopMs, float shakeIntensity)
+		int effectSlot)
 	{
 	}
 
@@ -518,9 +515,8 @@ public sealed class RecordingDamageSink : HostEventSink
 	public readonly DamageLog DamageApplied = new DamageLog(Capacity);
 
 	public void RaiseDamageApplied(ActorHandle source, ActorHandle target, float amount, bool isCrit, DamageType type,
-		int effectSlot, float hitStopMs, float shakeIntensity) =>
-		DamageApplied.Append(new DamageApplied(source, target, amount, isCrit, type, default, 0L,
-			effectSlot, hitStopMs, shakeIntensity));
+		int effectSlot) =>
+		DamageApplied.Append(new DamageApplied(source, target, amount, isCrit, type, default, 0L, effectSlot));
 
 	public void RaiseHit(ActorHandle source, ActorHandle target, float x, float y, float z, DamageType type)
 	{

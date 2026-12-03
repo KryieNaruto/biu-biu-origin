@@ -182,13 +182,9 @@ public sealed class FireProjectileSkill : ISkill
 		// 子弹判定半径来自子弹契约自己（T211：Projectiles.Radius 是唯一来源，不再读武器 HitRadius）。
 		float bulletRadius = bulletContract?.Radius ?? 0f;
 
-		// 枪口偏移来自**实体上的 MuzzleLaunch**（装配期从同一行数据写进来的），
-		// 而不是再查一次契约 —— 这样"这把枪现在装的是什么"只需读组件，且热路径不碰内容表。
-		MuzzleLaunch muzzle = world.TryGet<MuzzleLaunch>(ctx.CasterEntity, out MuzzleLaunch muzzleState)
-			? muzzleState
-			: default;
-
-		Vector3 origin = MuzzleOrigin(ctx, in muzzle);
+		// 枪口位置恒为射手躯干中心，方向恒为瞄准方向（T212：MuzzleLaunch 组件已删除，
+		// 枪口偏移不再来自武器数据；子弹一律从躯干中心沿瞄准方向出膛）。
+		Vector3 origin = MuzzleOrigin(ctx);
 		Vector3 direction = AimDirectionOf(ctx, origin);
 
 		IRandomProvider random = ctx.World.Random;
@@ -208,13 +204,13 @@ public sealed class FireProjectileSkill : ISkill
 		// 运动方式来自子弹契约；缺契约时退回直线。
 		ProjectileMotionKind motion = bulletContract?.Motion ?? ProjectileMotionKind.Straight;
 
-		// 命中表现（特效槽位 / 顿帧 / 震屏）从「子弹外观包的 HitVisual」解析，查不到才回落武器的外观包；
+		// 命中表现（特效槽位）从「子弹外观包的 HitVisual」解析，查不到才回落武器的外观包；
 		// 开火时快照进 DamageProfile —— 命中阶段不再查表（见 DamageProfile 的说明）。
-		ResolveImpact(in contract, out int effectSlot, out float hitStopMs, out float shakeIntensity);
+		ResolveImpact(in contract, out int effectSlot);
 
 		// T211：单发，每次只生成 1 颗子弹，方向 = 瞄准方向（删除弹数与散布随机）。
 		SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, direction, origin, baseDamage, critical, lifetime, speed, range, knockback, critMultiplier, bulletRadius, contract.DamageType,
-			effectSlot, hitStopMs, shakeIntensity, projectileContractSlot, motion);
+			effectSlot, projectileContractSlot, motion);
 
 		LastCastSpawned = true;
 		return SkillCastResult.Ok();
@@ -253,18 +249,18 @@ public sealed class FireProjectileSkill : ISkill
 	}
 
 	/// <summary>
-	/// 从「子弹自身物件的 <c>VisualPack</c>」解析命中表现三件套；没配时回落到武器契约的 <see cref="WeaponContract.ArtPack"/>。
+	/// 从「子弹自身物件的 <c>VisualPack</c>」解析命中特效槽位；没配时回落到武器契约的 <see cref="WeaponContract.ArtPack"/>。
 	/// <para>
 	/// <b>为什么在这里解析、而不是命中时</b>：开火到命中之间有飞行时间，期间换武器/换 Buff 不得
 	/// 改变已经飞出去那一发的表现（与 <see cref="DamageProfile"/> 的伤害快照同一理由）。
 	/// </para>
 	/// <para>
-	/// <b>无外观包 / 查不到行时全部取中性值</b>：<see cref="ContentIndex.NoneSlot"/> + 0 + 0，
-	/// 表示「这发子弹不播命中表现」，而不是数据错误（数据错误由表校验器拦）。
+	/// <b>无外观包 / 查不到行时取 <see cref="ContentIndex.NoneSlot"/></b>：表示「这发子弹不播命中特效」，
+	/// 而不是数据错误（数据错误由表校验器拦）。
 	/// （不能用 0 表示「无特效」：0 是特效表里合法的第一个槽位，红线 15。）
 	/// </para>
 	/// </summary>
-	private void ResolveImpact(in WeaponContract contract, out int effectSlot, out float hitStopMs, out float shakeIntensity)
+	private void ResolveImpact(in WeaponContract contract, out int effectSlot)
 	{
 		ContentIndex index = _content!.Index;
 		int projectileSlot = index.ProjectileSlotOf(contract.ProjectileRef);
@@ -272,12 +268,12 @@ public sealed class FireProjectileSkill : ISkill
 			? string.Empty
 			: index.GetProjectile(projectileSlot)?.ArtPack ?? string.Empty;
 
-		if (ArtPackContract.TryResolveHitVisual(index, bulletPack, out effectSlot, out hitStopMs, out shakeIntensity))
+		if (ArtPackContract.TryResolveHitVisual(index, bulletPack, out effectSlot))
 		{
 			return;
 		}
 
-		ArtPackContract.TryResolveHitVisual(index, contract.ArtPack, out effectSlot, out hitStopMs, out shakeIntensity);
+		ArtPackContract.TryResolveHitVisual(index, contract.ArtPack, out effectSlot);
 	}
 
 	/// <summary>
@@ -331,8 +327,6 @@ public sealed class FireProjectileSkill : ISkill
 		float bulletRadius,
 		DamageType damageType,
 		int effectSlot,
-		float hitStopMs,
-		float shakeIntensity,
 		int projectileContractSlot,
 		ProjectileMotionKind motionKind)
 	{
@@ -353,8 +347,6 @@ public sealed class FireProjectileSkill : ISkill
 			SourceWeapon = ctx.CasterEntity,
 			Knockback = knockback,
 			EffectSlot = effectSlot,
-			HitStopMs = hitStopMs,
-			ShakeIntensity = shakeIntensity,
 		};
 
 		var motion = new ProjectileMotion
@@ -488,48 +480,19 @@ public sealed class FireProjectileSkill : ISkill
 	}
 
 	/// <summary>
-	/// 枪口位置：射手躯干高度 + 沿瞄准方向的枪口偏移。
+	/// 枪口位置 = 射手躯干中心（T212：枪口偏移已随 MuzzleLaunch 组件删除）。
 	/// <para>受击胶囊以脚底为原点，躯干中心 = 脚底 + Height/2。子弹从这里出生，
-	/// 命中判定的竖直胶囊（脚底→头顶）才真正参与几何求交；武器数据的 MuzzleOffset 叠加在躯干基点上。</para>
+	/// 命中判定的竖直胶囊（脚底→头顶）才真正参与几何求交。</para>
 	/// </summary>
-	private static Vector3 MuzzleOrigin(in SkillContext ctx, in MuzzleLaunch muzzle)
+	private static Vector3 MuzzleOrigin(in SkillContext ctx)
 	{
-		// 枪口偏移来自 MuzzleLaunch（装配期由武器行的 MuzzleOffset 列写进来，规则4：数值在表里）。
-		// 零向量 = 枪口就在躯干基点（绝大多数枪如此，只有塔防/双管炮需要偏移）。
-		// 偏移是在实体**朝向坐标系**里的：这里用施放者的 AimTarget.Direction 做基，没有就退回世界基。
 		Vector3 baseOrigin = ctx.Origin;
 		World? world = ctx.World.Ecs;
 		if (world is not null && world.TryGet<Hurtbox>(ctx.CasterEntity, out Hurtbox body) && body.Height > 0f)
 		{
 			baseOrigin += Vector3.UnitY * (body.Height * 0.5f); // arch-ok: 躯干中心 = 受击高度的一半（几何推导，不是玩法数值）
 		}
-
-		Vector3 offset = muzzle.Offset;
-		if (offset.LengthSquared() <= float.Epsilon)
-		{
-			return baseOrigin;
-		}
-
-		Vector3 forward = offset;
-		Vector3 forwardAxis = ctx.AimDirection;
-		if (world is not null && world.TryGet<AimTarget>(ctx.CasterEntity, out AimTarget aim)
-			&& aim.Direction.LengthSquared() > float.Epsilon)
-		{
-			forwardAxis = aim.Direction;
-		}
-		float axisLengthSquared = forwardAxis.LengthSquared();
-		forwardAxis = axisLengthSquared > float.Epsilon
-			? forwardAxis / System.MathF.Sqrt(axisLengthSquared)
-			: Vector3.UnitZ;
-
-		Vector3 up = MathF.Abs(forwardAxis.Y) < 0.5f ? Vector3.UnitY : Vector3.UnitX; // arch-ok: 叉乘退化阈值（数学常量）
-		Vector3 right = Vector3.Normalize(Vector3.Cross(up, forwardAxis));
-		Vector3 correctedUp = Vector3.Cross(forwardAxis, right);
-
-		return baseOrigin
-			+ forwardAxis * forward.Z
-			+ right * forward.X
-			+ correctedUp * forward.Y;
+		return baseOrigin;
 	}
 
 	/// <summary>

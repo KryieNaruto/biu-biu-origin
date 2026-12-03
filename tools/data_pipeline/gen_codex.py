@@ -168,18 +168,12 @@ def build(out_path: Path) -> int:
         if str(c.get("Kind")) != "Player":
             continue
         pack = packs.get(str(c.get("BasePackage")), {})
-        # 冲刺：没配 DashDuration 按代码语义就是「冲不了」，图鉴明确标红而不是显示 —，否则像缺数据
-        dash_mul, dash_dur = pack.get("DashSpeedMul"), pack.get("DashDuration")
-        if dash_dur in (None, ""):
-            dash_txt = "未配置（不能冲刺）"
-        else:
-            dash_txt = f'{num(dash_mul)}× / {num(dash_dur)} 秒'
         stats = [
-            ("生命", pack.get("Hp")), ("法力", pack.get("Mana")),
+            ("生命", pack.get("HpMax")),
             ("护甲", pack.get("Armor")), ("移速", pack.get("MoveSpeed")),
             ("暴击率", pack.get("CritChance")), ("暴击倍率", pack.get("CritMultiplier")),
             ("幸运", pack.get("Luck")),
-            ("冲刺", dash_txt),
+            ("受击无敌", pack.get("HurtInvulnTime")),
         ]
         # 这个人物的左键武器：从 SkillLoads 里找 PrimaryAttack 槽的 WeaponId
         kit_id = str(c.get("SkillLoadout") or "")
@@ -205,8 +199,8 @@ def build(out_path: Path) -> int:
             title, str(c["Id"]),
             f'{kind_zh} · {l10n(c.get("DefaultTeam"))}',
             chip(kind_zh, "#D97A3F"),
-            [("生命", pack.get("Hp")), ("护甲", pack.get("Armor")),
-             ("移速", pack.get("MoveSpeed")), ("力量", pack.get("Strength")),
+            [("生命", pack.get("HpMax")), ("护甲", pack.get("Armor")),
+             ("移速", pack.get("MoveSpeed")),
              ("受击无敌", pack.get("HurtInvulnTime")),
              ("受击半径", c.get("HitRadius"))]))
     monster_html = "\n".join(monster_cards)
@@ -218,8 +212,8 @@ def build(out_path: Path) -> int:
             l10n(hid), hid, f"外观包 {art or '—'}",
             chip(art) if art else "", [
                 ("伤害", hw.get("BaseDamage")), ("弹速", hw.get("ProjectileSpeed")),
-                ("射程", hw.get("Range")), ("散布°", hw.get("SpreadDeg")),
-                ("冷却", hw.get("FireInterval")), ("弹丸数", hw.get("PelletsPerShot")),
+                ("射程", hw.get("Range")),
+                ("冷却", hw.get("FireInterval")),
                 ("子弹", hw.get("ProjectileRef"))], str(hw.get("Note") or "")))
     hw_html = "\n".join(hw_cards)
 
@@ -233,7 +227,7 @@ def build(out_path: Path) -> int:
             l10n(pid), pid,
             f"{l10n(p.get('Motion'))} · 外观包 {art or '—'}",
             chip(art) if art else "", [
-                ("存活", p.get("Lifetime"))], str(p.get("Note") or "")))
+                ("半径", p.get("Radius"))], str(p.get("Note") or "")))
     prop_html = "\n".join(prop_cards)
 
     fx_cards = []
@@ -245,8 +239,7 @@ def build(out_path: Path) -> int:
         fx_cards.append(card(
             l10n(eid), eid, f"外观包 {art or '—'}",
             chip(art) if art else "", [
-                ("存活", e.get("Lifetime")), ("顿帧ms", e.get("HitStopMs")),
-                ("震屏", e.get("ShakeIntensity"))], str(e.get("Note") or "")))
+                ("存活", e.get("Lifetime"))], str(e.get("Note") or "")))
     fx_html = "\n".join(fx_cards)
 
     total = len(chars_rows) + len(weapon_by_id) + len(prop_cards) + len(fx_cards)

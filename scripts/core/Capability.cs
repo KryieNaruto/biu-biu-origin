@@ -56,9 +56,6 @@ public enum Capability : uint
 	/// <summary>能开火：有武器状态与冷却。组件：<c>WeaponState</c>。</summary>
 	Firers = 1u << 3,
 
-	/// <summary>开出的是「枪口发射」：需要枪口偏移 + 发射方向 + 散布。组件：<c>MuzzleLaunch</c>。</summary>
-	MuzzleLaunch = 1u << 4,
-
 	/// <summary>产物会飞：需要弹道运动学参数。组件：<c>ProjectileMotion</c>。</summary>
 	ProjectileMotion = 1u << 5,
 
@@ -102,9 +99,6 @@ public enum Capability : uint
 	/// <summary>会老化消失。组件：<c>Lifespan</c>（唯一递减方 <c>LifespanSystem</c>）。</summary>
 	Lifetime = 1u << 15,
 
-	/// <summary>可作为熔炉产物被选中。**不占实体字段**（只是内容层的一个标记）。</summary>
-	Forgeable = 1u << 16,
-
 	// ─────────────────────────────────────────────────────────────
 	// 组合位（原子位的并集；不新增位，<c>CapabilitySets</c> 无需为它们加行）
 	// ─────────────────────────────────────────────────────────────
@@ -116,13 +110,13 @@ public enum Capability : uint
 		  | Health | IncomingDamage | HitVolume | Feedback,
 
 	/// <summary>「手里有枪」：一件武器物件本身（或一个会开火的怪）。= <see cref="Armament"/> 的同义名。</summary>
-	WeaponHolder = Presence | Firers | MuzzleLaunch,
+	WeaponHolder = Presence | Firers,
 
 	/// <summary>
-	/// 「一件武器」：会开火、带枪口、且能持有技能（切武器槽）。
+	/// 「一件武器」：会开火、且能持有技能（切武器槽）。
 	/// <para>与 <see cref="WeaponHolder"/> 的差别只有 <see cref="SkillCaster"/>：武器物件本身要能被装进技能槽。</para>
 	/// </summary>
-	Armament = Presence | Firers | MuzzleLaunch | SkillCaster,
+	Armament = Presence | Firers | SkillCaster,
 
 	/// <summary>
 	/// <b>子弹</b>：会飞、产出伤害、会被渲染、会老化、带判定体积。
@@ -158,7 +152,7 @@ public static class CapabilityExtensions
 	public const int BitCount = 32;
 
 	/// <summary>已使用的最高位 + 1（新加位时改这里，审计会核对枚举成员数）。</summary>
-	public const int UsedBitCount = 17;
+	public const int UsedBitCount = 16;
 
 	/// <summary>是否同时具备**全部**这些位（<paramref name="set"/> = <see cref="Capability.None"/> 时为 <c>true</c>）。</summary>
 	public static bool Has(this Capability value, Capability set) => (value & set) == set;

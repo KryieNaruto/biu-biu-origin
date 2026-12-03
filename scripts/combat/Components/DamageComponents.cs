@@ -59,7 +59,7 @@ public struct DamageProfile
 	/// <summary>命中时的击退力度（米；0 = 不击退，由受击方按抗性换算，见 <see cref="IncomingDamage"/>）。</summary>
 	public float Knockback;
 
-	// ★ 命中表现三件套（T48）：来源是武器契约的 ImpactEffect 指向的 Effects 行。
+	// ★ 命中表现：来源是外观包的 HitVisual 指向的 Effects 行。
 	//   开火时快照、随弹飞行、命中时结算 —— 命中阶段**不重新查表**。
 	//   这与 Amount/Critical 的快照理由相同：开火到命中之间射手可能换武器/换 Buff，
 	//   已飞出去的子弹必须按开火那一刻的规则播放命中表现（回放与确定性都依赖这一点）。
@@ -71,12 +71,6 @@ public struct DamageProfile
 	/// <para><b>所有写入点必须显式赋值</b>：结构体 <c>default</c> 的 0 是一个合法槽位，不能当「无」用。</para>
 	/// </summary>
 	public int EffectSlot;
-
-	/// <summary>命中顿帧时长（毫秒；0 = 不顿帧）。来自 ImpactEffect 指向的 Effects 行，开火时快照。</summary>
-	public float HitStopMs;
-
-	/// <summary>命中震屏强度（0 = 不震屏）。来自 ImpactEffect 指向的 Effects 行，开火时快照。</summary>
-	public float ShakeIntensity;
 
 	/// <summary>
 	/// 「非武器产出」哨兵。**不能用 0**：0 是武器表里合法的第一个槽位号
@@ -155,6 +149,19 @@ public struct IncomingDamage
 	/// 不再重复施加 —— 穿透弹在目标体内继续飞行时，靠它保证「一次命中只推一次」。
 	/// </summary>
 	public int KnockbackConsumedStep;
+
+	/// <summary>
+	/// 待施加的击退冲量（米/秒；0 = 本次不推）。
+	/// <para>
+	/// <b>由 <c>DamageResolutionSystem</c> 在结算命中时写入</b>（它已拿到 <c>HitRecord.Knockback</c> 快照），
+	/// <b>由 <c>IncomingDamageSystem</c> 消费后清零</b>。这样受击系统不必回查攻击者的
+	/// <see cref="DamageProfile"/> —— 近战/子弹/派生弹在结算后可能已被回收，回查会读到空。
+	/// </para>
+	/// </summary>
+	public float PendingKnockback;
+
+	/// <summary>待施加的击退方向（单位向量；仅在 <see cref="PendingKnockback"/> &gt; 0 时有效，水平分量有效）。</summary>
+	public System.Numerics.Vector3 PendingKnockbackDirection;
 }
 
 /// <summary>
@@ -162,7 +169,7 @@ public struct IncomingDamage
 /// <para>
 /// <b>为什么 <c>IsDead</c> 不在 <see cref="Health"/> 里</b>：死亡是一个**终态事件**，它需要原因与时刻
 /// （击杀统计、死亡动画选型、复活逻辑、回放核对都要）。<see cref="Health"/> 只该回答"我还有多少血"。
-/// 而且 <c>Health.IsDead</c> 会被"寿命到期/出界/主动回收"这些**非伤害**路径误用 ——
+/// 而且 <c>Health.IsDead</c> 会被"寿命到期/主动回收"这些**非伤害**路径误用 ——
 /// 把 `IsDead` 与 `Cause/DiedStep` 放在一起，任何一条致死路径都必须写明原因（枚举成员闭合，§3.4-D）。
 /// </para>
 /// <para>
@@ -171,7 +178,7 @@ public struct IncomingDamage
 /// ④ 只写一次（终态，不允许原地复活：复活 = 新建实体）。
 /// </para>
 /// <para>
-/// <b>唯一写入方</b>：<c>DeathResolution.Kill / KillDeferred</c>（致命伤害、寿命到期、出界三处都调它）。
+/// <b>唯一写入方</b>：<c>DeathResolution.Kill / KillDeferred</c>（致命伤害、寿命到期、主动回收三处都调它）。
 /// </para>
 /// </summary>
 public struct DeathState
@@ -207,15 +214,9 @@ public enum DeathCause : byte
 	/// <summary>血量被打到 0。</summary>
 	Damaged = 1,
 
-	/// <summary>出界（关卡边界 / 掉入深渊）。</summary>
-	OutOfBounds = 2,
-
 	/// <summary>寿命到期（<c>LifespanSystem</c> 写）。</summary>
-	Expired = 3,
+	Expired = 2,
 
 	/// <summary>主动销毁（换关 / 回收 / 生成失败回滚）。</summary>
-	Despawned = 4,
-
-	/// <summary>剧情或调试强制（控制台 / 过场 / 用例）。</summary>
-	Scripted = 5,
+	Despawned = 3,
 }

@@ -20,7 +20,7 @@ namespace Game.Skill;
 /// （<see cref="WeaponState"/> vs <c>SkillState</c>），互不争抢。
 /// </para>
 /// <para>
-/// <b>J1 单一写入者</b>：<see cref="WeaponState"/> 的冷却 / 弹药 / 开火请求的唯一运行期写入方是本系统；
+/// <b>J1 单一写入者</b>：<see cref="WeaponState"/> 的冷却 / 开火请求的唯一运行期写入方是本系统；
 /// 其它系统只读 <see cref="WeaponState.FireRequested"/>。
 /// </para>
 /// <para>
@@ -58,7 +58,7 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 	/// <summary>上一次执行里授权开火的武器数。</summary>
 	public int FiredLastFrame { get; private set; }
 
-	/// <summary>上一次执行里被门控挡住（冷却 / 空弹）的武器数。</summary>
+	/// <summary>上一次执行里被门控挡住（冷却中）的武器数。</summary>
 	public int BlockedLastFrame { get; private set; }
 
 	/// <inheritdoc />
@@ -126,20 +126,14 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 			bool held = (intent.HeldMask & fireBit) != 0;
 
 			float fireInterval = contract.FireInterval;
-			int ammo = weapon.AmmoMax == WeaponState.AmmoUnlimited ? -1 : weapon.AmmoCurrent;
 
-			// T211：蓄力 / 三段时序已删，传给规则的蓄力参数一律取中性值（0 = 瞬发）。
-			// 由此只剩「Trigger 语义 + FireInterval 冷却」两层门控。
+			// T212：弹药 / 蓄力 / 三段时序已从数据与组件删除，只剩「Trigger 语义 + FireInterval 冷却」两层门控。
 			WeaponFireDecision decision = WeaponFireRules.Evaluate(
 				contract.Trigger,
 				pressed,
 				held,
 				fireInterval,
-				weapon.CooldownRemaining,
-				ammo,
-				0f,
-				0f,
-				false);
+				weapon.CooldownRemaining);
 
 			if (decision != WeaponFireDecision.Fire)
 			{
@@ -152,10 +146,6 @@ public sealed class WeaponTriggerSystem : SystemBase, ISpanAction<WeaponState, A
 
 			// 起手：冷却从起手帧开始计。
 			weapon.CooldownRemaining = fireInterval > 0f ? fireInterval : 0f;
-			if (weapon.AmmoMax >= 0 && weapon.AmmoCurrent > 0)
-			{
-				weapon.AmmoCurrent--;
-			}
 
 			weapon.ActiveDirection = NormalizeAim(in intent);
 			// 判定窗：MeleeArcSystem 靠 Phase == Active && !MeleeHitDone 结算一次近战挥击。

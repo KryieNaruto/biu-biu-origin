@@ -46,22 +46,6 @@ public struct ActorIdentity
 }
 
 /// <summary>
-/// 法力：当前值 / 上限（与官方 <c>Health</c> 同构；为什么不用一个通用 <c>Resource{ Hp, Mp }</c>：
-/// 生命已被官方 <c>Health</c> 占用并被伤害系统唯一写入，再合并会让两套写入点互相打架）。
-/// </summary>
-public struct Mana
-{
-	/// <summary>实体自引用。</summary>
-	[Identity] public Game.Core.Ecs.Entity Owner;
-
-	/// <summary>当前法力。</summary>
-	public float Current;
-
-	/// <summary>法力上限（来自数值包 Hp 对应的 ManaMax）。</summary>
-	public float Max;
-}
-
-/// <summary>
 /// 角色的技能冷热数据：技能包槽位号 + 当前控制来源。
 /// <para>
 /// 技能包本体（<see cref="SkillLoadout"/>）是托管对象，不能放进组件；
@@ -169,22 +153,6 @@ public struct ActorTag
 
 	/// <summary>同一装配清单内的第 N 个变体（0 起；-1 = 未指定）。</summary>
 	public int VariantIndex;
-}
-
-/// <summary>
-/// 装配期枪口参数 DTO（不是 ECS 组件）：运行期伤害/射速的唯一真源是 <c>WeaponContract</c>（combat 契约）。
-/// <para>
-/// 射击技能在装配时从这里拿"需要预计算进实体的枪口参数"（散布角、每发弹丸数），
-/// 其余数值一律现查契约，不再往实体上复制一份 —— 复制就会产生「改表后角色不跟手」的静默漂移。
-/// </para>
-/// </summary>
-public struct WeaponStats
-{
-	/// <summary>扩散角度（度，全角）；0 = 完全精准。开火时在 ±一半 内随机。</summary>
-	public float SpreadDegrees;
-
-	/// <summary>弹药一次消耗几发（散弹枪 &gt; 1；契约未配 = 1）。</summary>
-	public int PelletsPerShot;
 }
 
 /// <summary>

@@ -60,8 +60,7 @@ public sealed class AttackTimelineTests
 
 	private static Rig BuildRig(
 		WeaponTrigger trigger,
-		float fireInterval = 0.2f,
-		int ammoMax = WeaponState.AmmoUnlimited)
+		float fireInterval = 0.2f)
 	{
 		var index = new ContentIndex { Name = "attack-timeline-test" };
 
@@ -81,8 +80,6 @@ public sealed class AttackTimelineTests
 			new WeaponState
 			{
 				ContractSlot = weaponSlot,
-				AmmoCurrent = ammoMax,
-				AmmoMax = ammoMax,
 				CooldownRemaining = 0f,
 			},
 			new Transform3 { Position = NVector3.Zero, Rotation = System.Numerics.Quaternion.Identity, Scale = NVector3.One },

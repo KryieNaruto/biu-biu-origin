@@ -138,7 +138,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.IsNotNull(weaponId, "first_hero 必须先解析出 rifle_202。");
 
 			var world = new World();
-			ActorAssemblySystem assembly = Spawn(content, world, slot, StatsOf(weaponId!), weaponSource: null);
+			ActorAssemblySystem assembly = Spawn(content, world, slot, weaponSource: new ContentWeaponSource(content));
 
 			Assert.AreEqual(1, assembly.Assembled, "first_hero 应当装配出实体。");
 			Assert.IsTrue(world.TryGet(assembly.LastAssembled[0], out WeaponState _),
@@ -178,7 +178,7 @@ namespace BiuBiuOrigin.Tests.Characters
 
 			var world = new World();
 			ActorAssemblySystem assembly = Spawn(
-				content, world, slot, weaponOverride: null, weaponSource: new ContentWeaponSource(content));
+				content, world, slot, weaponSource: new ContentWeaponSource(content));
 
 			Assert.AreEqual(1, assembly.Assembled, "空手玩家仍应正常装配出实体（只是没有攻击手段）。");
 			Entity entity = assembly.LastAssembled[0];
@@ -250,7 +250,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			CharacterContentSet content,
 			World world,
 			int definitionSlot,
-			WeaponStats? weaponOverride,
 			IWeaponStatsSource? weaponSource)
 		{
 			var pipeline = new SystemPipeline(world);
@@ -265,7 +264,7 @@ namespace BiuBiuOrigin.Tests.Characters
 				weapons: weaponSource), 0);
 
 			queue.Enqueue(new ActorSpawnRequest(
-				definitionSlot, System.Numerics.Vector3.Zero, weaponOverride: weaponOverride));
+				definitionSlot, System.Numerics.Vector3.Zero));
 			pipeline.Execute(0f);
 			// CapabilityAssembler.TrySpawn 用 CreateDeferred 排队创建：不 Flush 实体不会落地，
 			// 下面所有 TryGet<WeaponState> 都会失败（空手用例还会假通过）。
@@ -273,25 +272,8 @@ namespace BiuBiuOrigin.Tests.Characters
 			return (ActorAssemblySystem)pipeline.SystemAt(0);
 		}
 
-		/// <summary>武器 id → 装配期武器快照（T193 起数值全部来自 combat 契约）。</summary>
-		private static WeaponStats StatsOf(string weaponId)
-		{
-			ContentIndex index = CombatContentTable.Build().Index;
-			int weaponSlot = index.WeaponSlotOf(weaponId);
-			Assert.AreNotEqual(ContentIndex.NoneSlot, weaponSlot,
-				$"武器 id '{weaponId}' 必须在 combat.xlsx/Weapons 里存在。");
-			WeaponContract? contract = index.GetWeapon(weaponSlot);
-			Assert.IsNotNull(contract, $"武器 id '{weaponId}' 必须能取到契约。");
-			return new WeaponStats
-			{
-				// T211：武器契约不再承载散布 / 多发，运行期是零散布、单发。
-				SpreadDegrees = 0f,
-				PelletsPerShot = 1,
-			};
-		}
-
 		/// <summary>
-		/// 与宿主 <c>ContentWeaponStatsSource</c> 同口径的武器源：定义 → <c>WeaponOfActor</c> → 快照。
+		/// 与宿主 <c>ContentWeaponStatsSource</c> 同口径的武器源：定义 → <c>WeaponOfActor</c> → 契约槽位。
 		/// 玩家的门控就发生在这里（空手返回 false），装配系统本身不认识 ActorKind。
 		/// </summary>
 		private sealed class ContentWeaponSource : IWeaponStatsSource
@@ -300,19 +282,20 @@ namespace BiuBiuOrigin.Tests.Characters
 
 			public ContentWeaponSource(CharacterContentSet content) => _content = content;
 
-			public bool TryResolve(int definitionSlot, out WeaponStats stats)
+			public bool TryGetWeaponContractSlot(int definitionSlot, out int contractSlot)
 			{
+				contractSlot = ContentIndex.NoneSlot;
 				ActorDefinition? definition = _content.Definitions.Get(definitionSlot);
 				string? weaponId = definition is null
 					? null
 					: _content.WeaponOfActor(definition.Id);
 				if (string.IsNullOrEmpty(weaponId))
 				{
-					stats = default;
 					return false;
 				}
-				stats = StatsOf(weaponId!);
-				return true;
+				ContentIndex index = CombatContentTable.Build().Index;
+				contractSlot = index.WeaponSlotOf(weaponId!);
+				return contractSlot != ContentIndex.NoneSlot;
 			}
 		}
 

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Game.Data;
 
-/// <summary>一个外观包的运行期纯值描述（只读 Id / ModelPath / Scale / TintHex / 动画 / 命中 / 销毁特效）。</summary>
+/// <summary>一个外观包的运行期纯值描述（只读 Id / ModelPath / Scale / 动画 / 命中 / 销毁特效）。</summary>
 public readonly struct VisualPackSpec
 {
 	/// <summary>构造一条外观包描述。</summary>
@@ -13,8 +13,7 @@ public readonly struct VisualPackSpec
 		float scale,
 		string animClips,
 		string hitVisual = "",
-		string deathVisual = "",
-		string tintHex = "")
+		string deathVisual = "")
 	{
 		Id = id;
 		ModelPath = modelPath ?? string.Empty;
@@ -22,7 +21,6 @@ public readonly struct VisualPackSpec
 		AnimClips = animClips ?? string.Empty;
 		HitVisual = hitVisual ?? string.Empty;
 		DeathVisual = deathVisual ?? string.Empty;
-		TintHex = tintHex ?? string.Empty;
 	}
 
 	/// <summary>外观包 id（= <c>combat.xlsx / ArtPacks.Id</c>）。</summary>
@@ -42,9 +40,6 @@ public readonly struct VisualPackSpec
 
 	/// <summary>销毁特效 id（= Effects.Id；空 = 不配）。</summary>
 	public string DeathVisual { get; }
-
-	/// <summary>染色（<c>#RRGGBB</c>；空 = 不染色；只作用于白模）。</summary>
-	public string TintHex { get; }
 }
 
 /// <summary>
@@ -133,12 +128,10 @@ public sealed class CombatVisualPackCatalog
 			// T198：命中/销毁特效是可选新列；缺列 = 不配，不是数据错误。
 			string hitVisual = sheet.HasColumn("HitVisual") ? row.Text("HitVisual") : string.Empty;
 			string deathVisual = sheet.HasColumn("DeathVisual") ? row.Text("DeathVisual") : string.Empty;
-			// TintHex 同为可选新列：缺列 = 不染色，不是数据错误。
-			string tintHex = sheet.HasColumn("TintHex") ? row.Text("TintHex") : string.Empty;
 
 			packs.Add(id, new VisualPackSpec(
 				id: id, modelPath: modelPath, scale: scale, animClips: animClips,
-				hitVisual: hitVisual, deathVisual: deathVisual, tintHex: tintHex));
+				hitVisual: hitVisual, deathVisual: deathVisual));
 		}
 
 		return new CombatVisualPackCatalog(packs);

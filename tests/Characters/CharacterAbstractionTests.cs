@@ -164,7 +164,7 @@ namespace BiuBiuOrigin.Tests.Characters
 					new StatPackageIds("goblin_base"), "goblin_loadout", hitRadius: 0.4f, hitHeight: 1.2f));
 
 				Definitions.Register(new ActorDefinition(
-					"chosen", "actor.chosen", ActorKind.Boss, TeamId.Enemy, ControlScheme.Ai,
+					"chosen", "actor.chosen", ActorKind.Elite, TeamId.Enemy, ControlScheme.Ai,
 					new StatPackageIds("chosen_base"), "player_loadout", hitRadius: 1.2f, hitHeight: 3f));
 
 				var slots = new RepositoryPackageSlotResolver(Packages);
@@ -331,7 +331,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			// 一旦有人给 Player 单独加一个类/组件，这里立刻失败。
 			Type[] baseline =
 			{
-				typeof(Transform3), typeof(Team), typeof(Health), typeof(Mana),
+				typeof(Transform3), typeof(Team), typeof(Health),
 				typeof(Hurtbox), typeof(ActorIdentity), typeof(SkillState), typeof(ActorIntent),
 			};
 

@@ -58,8 +58,6 @@ public sealed class PierceExhaustionTests
 			CriticalMultiplier = 1f,
 			SourceWeaponSlot = DamageProfile.NoSourceWeapon,
 			EffectSlot = Game.Core.Content.ContentIndex.NoneSlot,
-			HitStopMs = 0f,
-			ShakeIntensity = 0f,
 		});
 		world.Set(bullet, new Lifespan { RemainingSeconds = 10f, TotalSeconds = 10f, ExpireCause = DeathCause.Expired });
 		world.Set(bullet, DeathResolution.Alive(bullet));

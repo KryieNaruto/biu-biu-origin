@@ -1,55 +1,12 @@
 using Game.Core.Content;
 using Game.Core.Ecs;
 using NVector3 = System.Numerics.Vector3;
-using NQuaternion = System.Numerics.Quaternion;
 
 namespace Game.Combat;
 
-// 战斗域「发射两件套」组件（ARCHITECTURE §26.2.4 (d)(e)）。
-//
-// 为什么这两个是一对而不是一个「WeaponRuntime」：
-//   MuzzleLaunch 活在**发射者**身上（枪口在哪、散布多大、一次几发），装配期写一次、运行期只读；
-//   ProjectileMotion 活在**产物**身上（飞多快、飞多远、怎么转弯），由推进系统每步写。
-//   同一个字段永远只属于其中一个实体 —— 这就是「单一写入方」在数据布局上的落点。
-
-/// <summary>
-/// <b>枪口发射参数</b>：开火时的出生点、方向、散布。
-/// <para>
-/// <b>为什么枪口偏移与散布要进组件、而不是在开火系统里现算</b>：现算意味着每把枪的这些数都散落在
-/// 开火系统的局部变量里，于是"表里的 <c>SpreadDeg</c> 到底有没有被读"这个问题没有机器可查的答案 ——
-/// 这正是一条**死数据列**的成因（规则5 §3.4-C）。收进组件后：装配期写、开火系统只读，
-/// 「谁写了它」与「谁读了它」两侧都只有一处。
-/// </para>
-/// <para>
-/// <b>为什么 <see cref="SpreadSeed"/> 要存下来</b>：散布是随机的，而回放 / 确定性要求
-/// 「同一个种子跑出同一串子弹」。开火瞬间从 <c>IRandomProvider</c> 取一次种子存进组件，
-/// 重放时不依赖"随机源此刻推进到哪一步"。
-/// </para>
-/// <para>唯一写入方：<c>CapabilityAssembler</c>（装配）。运行期零写入。</para>
-/// </summary>
-public struct MuzzleLaunch
-{
-	/// <summary>实体自引用。</summary>
-	[Identity] public Entity Owner;
-
-	/// <summary>枪口在**朝向坐标系**里的偏移（米）：+Z 前 / +X 右 / +Y 上。零向量 = 枪口就是实体原点。</summary>
-	public NVector3 Offset;
-
-	/// <summary>枪口朝向偏移（四元数；<see cref="NQuaternion.Identity"/> = 与实体朝向一致，斜置枪管用）。</summary>
-	public NQuaternion RotationOffset;
-
-	/// <summary>散布**全角**（度；0 = 完全精准；开火时在 ±一半 内均匀取样）。</summary>
-	public float SpreadDegrees;
-
-	/// <summary>单次发射的弹数（1 = 单发，&gt;1 = 霰弹）。**不允许用 0 表示"不发射"**：不发射 = 没有 <c>Firers</c> 能力位。</summary>
-	public int ProjectileCount;
-
-	/// <summary>后坐力（米；施给发射者，具体位移由移动系统按质量换算；0 = 无）。</summary>
-	public float Recoil;
-
-	/// <summary>本次发射的随机种子（开火瞬间取一次；回放靠它复现散布）。</summary>
-	public uint SpreadSeed;
-}
+// 战斗域「弹道运动」组件（ARCHITECTURE §26.2.4 (e)）。
+// MuzzleLaunch 已删除：Weapons/Projectiles 表没有枪口列，也没有任何运行期读取方；
+// 枪口不再是实体状态，「有枪」由 Capability.Firers 单独表达。
 
 /// <summary>
 /// <b>弹道运动学</b>：速度 / 射程 / 已飞距离。**运动的唯一真源**。
@@ -107,9 +64,6 @@ public struct ProjectileMotion
 	/// </summary>
 	public NVector3 PreviousPosition;
 
-	/// <summary>剩余穿透次数（命中系统消费后递减；<see cref="Infinite"/> = 无限）。</summary>
-	public int PierceLeft;
-
 	/// <summary>
 	/// 最近一次命中的目标（槽位号 + 世代号）。
 	/// <para>
@@ -131,27 +85,6 @@ public struct ProjectileMotion
 	/// </summary>
 	public Entity LastHitTarget;
 
-	/// <summary>
-	/// 穿透配额是否已经用完。
-	/// <para>
-	/// <b>为什么单独用一个 bool，而不是让 <see cref="PierceLeft"/> 取负数表示"用完了"</b>：
-	/// 这是红线 15 的正面解法。<c>PierceLeft == 0</c> 有**两种完全不同的含义**——
-	/// ① 配了 0 穿透（"命中即消耗"，这是合法且最常见的值，必须允许打一次）；
-	/// ② 配了 N&gt;0、已命中 N 次后减到 0（真正用完了，必须禁止再打）。
-	/// 让同一个整数同时承担两义，就是本轮判据连错三次的根源。
-	/// 现在"用完了"这件事由这个 bool 诚实、单独地表达，<see cref="PierceLeft"/> 只管计数。
-	/// </para>
-	/// </summary>
-	public bool PierceSpent;
-
 	/// <summary>熔炉链深度（顶层 0；子弹再射子弹 +1，防无限递归）。</summary>
 	public int ChainDepth;
-
-	/// <summary>
-	/// 「无限」哨兵（穿透；弹跳已删除）。**不能用 0**：0 是合法且最常见的取值（命中即消耗）。
-	/// </summary>
-	public const int Infinite = -1;
-
-	/// <summary>「本算子的形态」是否已经到了必须销毁的程度（用于数据自检；运行期以推进系统的判据为准）。</summary>
-	public bool IsExhausted => RangeMeters > 0f && Traveled >= RangeMeters;
 }
