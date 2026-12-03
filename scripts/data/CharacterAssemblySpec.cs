@@ -269,6 +269,12 @@ public sealed class CharacterVisualPack
 	/// <summary>动画片段映射（Excel VisualPacks.AnimClips 原样文本；空 = 按状态同名匹配）。</summary>
 	public string AnimClips { get; }
 
+	/// <summary>命中特效 id（= Effects.Id；空 = 不配）。T198 起命中特效的唯一来源。</summary>
+	public string HitVisual { get; }
+
+	/// <summary>销毁特效 id（= Effects.Id；空 = 不配）。</summary>
+	public string DeathVisual { get; }
+
 	/// <summary>外观包的稳定哈希：写进 <c>ViewSlot.VisualKey</c>（0 预留给"无外观"，这里保证非 0）。</summary>
 	public int VisualKey { get; }
 
@@ -280,7 +286,18 @@ public sealed class CharacterVisualPack
 	/// <param name="palette">配色档位号。</param>
 	/// <param name="colorHex">染色色值。</param>
 	/// <param name="animClips">动画片段映射文本（空 = 按状态同名匹配）。</param>
-	public CharacterVisualPack(string id, string modelPath, float modelScale, int visualSlot, int palette, string colorHex, string animClips)
+	/// <param name="hitVisual">命中特效 id（空 = 不配）。</param>
+	/// <param name="deathVisual">销毁特效 id（空 = 不配）。</param>
+	public CharacterVisualPack(
+		string id,
+		string modelPath,
+		float modelScale,
+		int visualSlot,
+		int palette,
+		string colorHex,
+		string animClips,
+		string hitVisual = "",
+		string deathVisual = "")
 	{
 		if (string.IsNullOrEmpty(id))
 		{
@@ -293,6 +310,8 @@ public sealed class CharacterVisualPack
 		Palette = palette;
 		ColorHex = colorHex ?? string.Empty;
 		AnimClips = animClips ?? string.Empty;
+		HitVisual = hitVisual ?? string.Empty;
+		DeathVisual = deathVisual ?? string.Empty;
 		VisualKey = StableKeyOf(id);
 	}
 

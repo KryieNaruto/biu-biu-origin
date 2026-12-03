@@ -17,14 +17,14 @@ namespace BiuBiuOrigin.Tests.Content.Data;
 [TestClass]
 public sealed class CombatVisualPackCatalogTests
 {
-	private static readonly string[] VisualPackColumns = { "Id", "ModelPath", "Scale", "TintHex", "AnimClips", "Note" };
+	private static readonly string[] VisualPackColumns = { "Id", "ModelPath", "Scale", "TintHex", "AnimClips", "HitVisual", "DeathVisual", "Note" };
 
 	[TestMethod]
 	public void FromSheet_ParsesModelAndScale()
 	{
 		GeneratedContentSheet sheet = Sheet(
-			Row(VisualPackColumns, "vp_a", "res://assets/models/a.glb", 1.0f, "", "idle=Idle,run=Run", ""),
-			Row(VisualPackColumns, "vp_none", "", 1.0f, "", "", ""));
+			Row(VisualPackColumns, "vp_a", "res://assets/models/a.glb", 1.0f, "", "idle=Idle,run=Run", "", "", ""),
+			Row(VisualPackColumns, "vp_none", "", 1.0f, "", "", "", "", ""));
 
 		CombatVisualPackCatalog catalog = CombatVisualPackCatalog.FromSheet(sheet);
 
@@ -48,12 +48,25 @@ public sealed class CombatVisualPackCatalogTests
 	public void FromSheet_ParsesAnimClipsColumn()
 	{
 		GeneratedContentSheet sheet = Sheet(
-			Row(VisualPackColumns, "vp_anim", "", 1.0f, "", "idle=Idle,attack=Idle_Atta", ""));
+			Row(VisualPackColumns, "vp_anim", "", 1.0f, "", "idle=Idle,attack=Idle_Atta", "", "", ""));
 
 		CombatVisualPackCatalog catalog = CombatVisualPackCatalog.FromSheet(sheet);
 
 		Assert.IsTrue(catalog.TryGet("vp_anim", out VisualPackSpec spec));
 		Assert.AreEqual("idle=Idle,attack=Idle_Atta", spec.AnimClips);
+	}
+
+	[TestMethod]
+	public void FromSheet_ParsesHitAndDeathVisualColumns()
+	{
+		GeneratedContentSheet sheet = Sheet(
+			Row(VisualPackColumns, "vp_fx", "", 1.0f, "", "", "fx_impact_light", "fx_death", ""));
+
+		CombatVisualPackCatalog catalog = CombatVisualPackCatalog.FromSheet(sheet);
+
+		Assert.IsTrue(catalog.TryGet("vp_fx", out VisualPackSpec spec));
+		Assert.AreEqual("fx_impact_light", spec.HitVisual, "HitVisual 列必须被解析到 VisualPackSpec");
+		Assert.AreEqual("fx_death", spec.DeathVisual, "DeathVisual 列必须被解析到 VisualPackSpec");
 	}
 
 	[TestMethod]
@@ -78,8 +91,8 @@ public sealed class CombatVisualPackCatalogTests
 	public void FromSheet_DuplicateId_Throws()
 	{
 		GeneratedContentSheet sheet = Sheet(
-			Row(VisualPackColumns, "vp_dup", "", 1.0f, "", "", ""),
-			Row(VisualPackColumns, "vp_dup", "", 1.0f, "", "", ""));
+			Row(VisualPackColumns, "vp_dup", "", 1.0f, "", "", "", "", ""),
+			Row(VisualPackColumns, "vp_dup", "", 1.0f, "", "", "", "", ""));
 
 		ContentLoadException error = Assert.ThrowsExactly<ContentLoadException>(
 			() => CombatVisualPackCatalog.FromSheet(sheet));
@@ -92,7 +105,7 @@ public sealed class CombatVisualPackCatalogTests
 	public void FromSheet_NonPositiveScale_Throws()
 	{
 		GeneratedContentSheet sheet = Sheet(
-			Row(VisualPackColumns, "vp_zero", "", 0f, "", "", ""));
+			Row(VisualPackColumns, "vp_zero", "", 0f, "", "", "", "", ""));
 
 		ContentLoadException error = Assert.ThrowsExactly<ContentLoadException>(
 			() => CombatVisualPackCatalog.FromSheet(sheet));

@@ -193,7 +193,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 | `ChargeTime` | 规则值 | 蓄力时长（秒），0 = 不蓄力 |
 | `ProjectileRef` | string | → `Objects.Id`，那个物体必须带 `tag.projectile`；`Delivery=Projectile` 时必填 |
 | `ActorRef` / `EffectRef` | string | → `Objects.Id`；空 = 无 |
-| `ArtPack` | string | → `ArtPacks.Id`；武器外观（T193 新增字段，T197 删除 Objects 后成为唯一来源） |
+| `ArtPack` | string | → `ArtPacks.Id`；武器外观（T198 起武器的命中特效也从这里取 `ArtPacks.HitVisual`） |
 | `DamageType` | enum `DamageType` | `None`/`Kinetic`/`Energy`/`Fire` |
 | `TeamLayer` | enum `TeamId` | `Neutral`/`Player`/`Enemy` |
 | `InheritWeaponStats` | bool | `TRUE`/`FALSE`：发射出去的子弹是否继承武器数值 |
@@ -577,7 +577,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ```json
 {
-  "schemaVersion": 8,                       ← 来自 xlsx 的 _Meta.SchemaVersion（characters=8 / combat=6）
+  "schemaVersion": 8,                       ← 来自 xlsx 的 _Meta.SchemaVersion（characters=8 / combat=7）
   "formatVersion": 1,                       ← 生成器自己的 JSON 形状版本
   "sourceFile": "data/excel/characters.xlsx",
   "generator": "tools/data_pipeline/gen_content_json.py",

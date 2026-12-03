@@ -67,6 +67,12 @@ public sealed class ViewRegistry : IDisposable
 		/// </summary>
 		public bool IsProjectile;
 
+		/// <summary>
+		/// 回收时要播的销毁特效槽位（<c>ContentIndex</c> 的 Effects 槽位；-1 = 不播）。
+		/// <para>租出时从实体外观包解析，回收时实体已销毁、组件已删，只能靠这里记下来。</para>
+		/// </summary>
+		public int DeathVisualSlot;
+
 		/// <summary>刚租出的第一帧是否直接采用权威位置（跳过插值，防止从世界原点"飞过来"）。</summary>
 		public bool NeedsSnap;
 	}
@@ -144,7 +150,8 @@ public sealed class ViewRegistry : IDisposable
 	/// <param name="scale">视图缩放（视觉尺寸，不影响逻辑）。</param>
 	/// <param name="owner">租用该视图的实体（回收时用 World.IsAlive 复核）。</param>
 	/// <param name="isProjectile">该视图是不是子弹（回收时据此决定是否回调销毁特效）。</param>
-	public int Rent(Vector3 position, Quaternion rotation, float scale, Entity owner, bool isProjectile = false)
+/// <param name="deathVisualSlot">回收时要播的销毁特效槽位（-1 = 不播；0 是合法槽位）。</param>
+	public int Rent(Vector3 position, Quaternion rotation, float scale, Entity owner, bool isProjectile = false, int deathVisualSlot = -1)
 	{
 		int id;
 		if (_freeCount > 0)
@@ -170,6 +177,7 @@ public sealed class ViewRegistry : IDisposable
 		slot.ToRotation = rotation;
 		slot.Owner = owner;
 		slot.IsProjectile = isProjectile;
+		slot.DeathVisualSlot = deathVisualSlot;
 		slot.NeedsSnap = true;
 		_slots[id] = slot;
 
@@ -351,11 +359,11 @@ public sealed class ViewRegistry : IDisposable
 	/// </summary>
 	/// <param name="world">实体世界（只读复核）。</param>
 	/// <param name="onProjectileDespawn">
-	/// 子弹视图被回收时的**表现层挂点**（销毁特效）。池本身不知道特效长什么样，只把最后一步的
-	/// 权威位置与朝向传出去；<c>null</c> 表示不演。
+	/// 视图被回收时的**表现层挂点**（销毁特效）。池本身不知道特效长什么样，只把最后一步的
+	/// 权威位置 / 朝向 / 销毁特效槽位 / 是否子弹传出去；<c>null</c> 表示不演。
 	/// </param>
 	/// <returns>本帧归还的槽位数。</returns>
-	public int ReapDead(World world, Action<Vector3, Quaternion>? onProjectileDespawn = null)
+	public int ReapDead(World world, Action<Vector3, Quaternion, int, bool>? onProjectileDespawn = null)
 	{
 		int reaped = 0;
 		for (int i = 0; i < _slotCount; i++)
@@ -364,11 +372,18 @@ public sealed class ViewRegistry : IDisposable
 			{
 				continue;
 			}
-			// ★ 在归还之前把「子弹死在哪」告诉表现层：用最后一步权威位置（ToPosition），
+			// ★ 在归还之前把「死在哪」告诉表现层：用最后一步权威位置（ToPosition），
 			//   不是 Node 的插值位置 —— 插值位置可能比真实销毁点落后一帧，特效会拖在弹道后面。
+			// 只回调子弹：人物/怪物的死亡特效由 ActorFxDirector 在击杀事件当场播，
+			// 视图回收（尸体延迟之后）再播一次就是重复。DeathVisualSlot 仍原样传出，
+			// 供子弹按自己的外观包播销毁特效。
 			if (_slots[i].IsProjectile && onProjectileDespawn is not null)
 			{
-				onProjectileDespawn(_slots[i].ToPosition, _slots[i].ToRotation);
+				onProjectileDespawn(
+					_slots[i].ToPosition,
+					_slots[i].ToRotation,
+					_slots[i].DeathVisualSlot,
+					_slots[i].IsProjectile);
 			}
 			_slots[i].InUse = false;
 			_slots[i].Wanted = false;

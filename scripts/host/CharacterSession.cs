@@ -157,6 +157,8 @@ public sealed class CharacterSession : IDisposable
 	private VisualBridge? _visualBridge;
 	/// <summary>子弹销毁特效池（子弹视图被回收时播放；挂在 <c>Views</c> 根节点下）。</summary>
 	private ProjectileDespawnFx? _despawnFx;
+	/// <summary>角色 / 怪物受击与死亡特效导演（订阅事件，读外观包；T198）。</summary>
+	private ActorFxDirector? _actorFx;
 	private Query _viewQuery = null!;
 	/// <summary>
 	/// 「<c>View</c> + <c>ViewAppearance</c>」的自有查询（与 <see cref="_viewQuery"/> 分开）。
@@ -732,7 +734,7 @@ public sealed class CharacterSession : IDisposable
 			_spawnQueue,
 			_intentSystem,
 			_weaponStatsSource,
-			new ContentActorDecorSource(_content));
+			new ContentActorDecorSource(_content, _combatContent.Index));
 		pipeline.Add(_assemblySystem, CharacterSessionRail.Assembly);
 
 		// ③ 技能施放：门控 → 施放 → 扣法力。技能实例已由工厂造好并注册进运行时技能包仓库。
@@ -741,6 +743,10 @@ public sealed class CharacterSession : IDisposable
 		//   用 new Entity(id, 0) 去查完整句柄的字典永远 miss（冲刺因此读不到 DashDuration）。
 		_skillContext = new SessionSkillContext(_owner, world, _eventSink, id => _stats.ViewOfActorId(id),
 			_combatContent.Index, () => _spawner);
+		// T198：角色/怪物自身外观包里的命中/死亡特效。订阅事件而不是在结算系统里写表现。
+		_actorFx = _appEvents is not null
+			? new ActorFxDirector(_appEvents.Bus, world, _combatContent.Index, _skillContext.Commands)
+			: null;
 		_skillCast = new SkillCastSystem(_runtimeLoadouts, _skillContext, _eventSink);
 		pipeline.Add(_skillCast, CharacterSessionRail.Skill);
 
@@ -908,7 +914,8 @@ public sealed class CharacterSession : IDisposable
 		// 挂点在这一层（而不是战斗层），战斗层对「子弹消失要演什么」零知晓。
 		_despawnFx = new ProjectileDespawnFx(_viewOptions);
 		viewsRoot.AddChild(_despawnFx);
-		_visualBridge = new VisualBridge(views, worldOptions.ProjectileScale, world, _despawnFx.Play);
+		_visualBridge = new VisualBridge(
+			views, worldOptions.ProjectileScale, world, OnProjectileDespawn, _combatContent.Index);
 		_transformBridge = new TransformBridge(
 			world,
 			views,
@@ -946,6 +953,34 @@ public sealed class CharacterSession : IDisposable
 			SyncViews,
 			worldOptions.FixedHz,
 			worldOptions.MaxFixedStepsPerFrame);
+	}
+
+	/// <summary>
+/// 视图回收回调：优先播实体外观包配的 <c>DeathVisual</c>，没配时子弹退回旧的缩小球特效。
+/// <para>位置 / 朝向用视图池最后一步的权威值（Godot 侧表示），特效本身由命令门面生成。</para>
+/// </summary>
+private void OnProjectileDespawn(
+		Godot.Vector3 position, Godot.Quaternion rotation, int deathVisualSlot, bool isProjectile)
+	{
+		if (deathVisualSlot >= 0)
+		{
+			EffectContract? effect = _combatContent.Index.GetEffect(deathVisualSlot);
+			if (effect is not null && _skillContext is not null)
+			{
+				_skillContext.Commands.SpawnEffect(
+					effect.DefId,
+					new SpawnPoint(
+						ToNumerics(position),
+						new System.Numerics.Quaternion(rotation.X, rotation.Y, rotation.Z, rotation.W)));
+				return;
+			}
+		}
+
+		// 没有配销毁特效：子弹仍保留原来的缩小球表现，其它实体静默回收。
+		if (isProjectile)
+		{
+			_despawnFx?.Play(position, rotation);
+		}
 	}
 
 	private Node3D EnsureViewsRoot()
@@ -1495,6 +1530,8 @@ public sealed class CharacterSession : IDisposable
 			_cursorAim.WorldPointChanged -= OnWorldPointChanged;
 		}
 		Feedback?.Dispose();
+		_actorFx?.Dispose();
+		_actorFx = null;
 		_viewDirector?.ClearStyles();
 		_viewDirector = null;
 		_animationDirector = null;
@@ -2411,8 +2448,13 @@ public sealed class CharacterSession : IDisposable
 	private sealed class ContentActorDecorSource : IActorDecorSource
 	{
 		private readonly CharacterContentSet _content;
+		private readonly ContentIndex _combatIndex;
 
-		public ContentActorDecorSource(CharacterContentSet content) => _content = content;
+		public ContentActorDecorSource(CharacterContentSet content, ContentIndex combatIndex)
+		{
+			_content = content;
+			_combatIndex = combatIndex;
+		}
 
 		public bool TryResolve(int definitionSlot, out ViewAppearance appearance, out ActorTag tag)
 		{
@@ -2430,6 +2472,8 @@ public sealed class CharacterSession : IDisposable
 				VisualKey = visual.VisualKey,
 				VisualSlotIndex = visual.VisualSlot,
 				PaletteSlot = visual.Palette,
+				// T198：命中/死亡特效从外观包 id 解析到运行期槽位；解析不到写 -1。
+				ArtPackSlot = _combatIndex.ArtPackSlotOf(visual.Id),
 				Scale = visual.ModelScale,
 			};
 			tag = new ActorTag

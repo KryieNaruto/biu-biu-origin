@@ -127,6 +127,7 @@ public struct SpawnInit
 			VisualKey = 0,
 			VisualSlotIndex = ObjectVisualSentinel.Unresolved,
 			PaletteSlot = ObjectVisualSentinel.Unresolved,
+			ArtPackSlot = ObjectVisualSentinel.Unresolved,
 			Scale = 1f, // arch-ok: "原始尺寸"的中性填充值（真实缩放来自外观包）
 		};
 		// 数值缩放默认中性：调用方不填 = 行为与"没有这套倍率"完全一致。

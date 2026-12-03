@@ -82,6 +82,14 @@ public sealed class CombatContentTable
 				Index.RegisterEffect(effect);
 			}
 		}
+		for (int i = 0; i < set.Index.ArtPackCount; i++)
+		{
+			ArtPackContract? artPack = set.Index.GetArtPack(i);
+			if (artPack is not null && Index.ArtPackSlotOf(artPack.DefId) == ContentIndex.NoneSlot)
+			{
+				Index.RegisterArtPack(artPack);
+			}
+		}
 
 		// 词条也必须复制进运行期索引：CombatContentTable.Index 是新对象，不是 set.Index 的别名。
 		for (int i = 0; i < set.Index.AffixCount; i++)
@@ -127,7 +135,8 @@ public sealed class CombatContentTable
 			Table(generated.RequireSheet(DocumentName, "Projectiles")),
 			effects: Table(generated.RequireSheet(DocumentName, "Effects")),
 			affixes: Table(generated.RequireSheet(ProgressionDocumentName, "Affixes")),
-			affixLinks: Table(generated.RequireSheet(ProgressionDocumentName, "AffixLinks")));
+			affixLinks: Table(generated.RequireSheet(ProgressionDocumentName, "AffixLinks")),
+			artPacks: Table(generated.RequireSheet(DocumentName, "ArtPacks")));
 		return new CombatContentTable(set);
 	}
 

@@ -1,5 +1,6 @@
 using System;
 using Game.Combat;
+using Game.Core.Content;
 using Game.Core.Ecs;
 using Godot;
 
@@ -40,8 +41,11 @@ public sealed class VisualBridge : ISpanAction<View>
 	/// </summary>
 	private readonly World? _world;
 
-	/// <summary>子弹视图回收时的表现层回调（销毁特效）；<c>null</c> = 不演。</summary>
-	private readonly Action<Godot.Vector3, Godot.Quaternion>? _onProjectileDespawn;
+	/// <summary>视图回收时的表现层回调（销毁特效）；<c>null</c> = 不演。</summary>
+	private readonly Action<Godot.Vector3, Godot.Quaternion, int, bool>? _onProjectileDespawn;
+
+	/// <summary>内容索引（可选）：用于把实体的 <c>ViewAppearance.ArtPackSlot</c> 解析成销毁特效槽位。</summary>
+	private readonly ContentIndex? _index;
 
 	/// <summary>本帧新租出的视图数。</summary>
 	public int LastRentedCount { get; private set; }
@@ -61,17 +65,20 @@ public sealed class VisualBridge : ISpanAction<View>
 	/// 实体世界。传了它才能在租出视图时按「实体有没有 <c>ProjectileMotion</c>」区分子弹；
 	/// 不传则退化为旧行为（永不开「子弹」标记）。
 	/// </param>
-	/// <param name="onProjectileDespawn">子弹视图被回收时的表现钩子（销毁特效）。</param>
+	/// <param name="onProjectileDespawn">视图被回收时的表现钩子（销毁特效）。</param>
+/// <param name="index">内容索引（可选）：传了才能从外观包解析出实体的销毁特效。</param>
 	public VisualBridge(
 		ViewRegistry registry,
 		float scale,
 		World? world = null,
-		Action<Godot.Vector3, Godot.Quaternion>? onProjectileDespawn = null)
+		Action<Godot.Vector3, Godot.Quaternion, int, bool>? onProjectileDespawn = null,
+		ContentIndex? index = null)
 	{
 		_registry = registry ?? throw new ArgumentNullException(nameof(registry));
 		_scale = scale;
 		_world = world;
 		_onProjectileDespawn = onProjectileDespawn;
+		_index = index;
 		_action = this;
 	}
 
@@ -106,7 +113,24 @@ public sealed class VisualBridge : ISpanAction<View>
 			// ★ 租出时实体还活着，所以能按「有没有 ProjectileMotion 组件」区分子弹 vs 特效/角色；
 			//   回收时实体已销毁、组件行被删，就无法再查了 —— 身份必须此刻记进槽位。
 			bool isProjectile = _world is not null && _world.TryGet(view.Owner, out ProjectileMotion _);
-			int id = _registry.Rent(Vector3.Zero, Quaternion.Identity, _scale, view.Owner, isProjectile);
+			// T198：销毁特效来自实体外观包的 DeathVisual。必须在实体还活着时解析好并记进槽位
+			// （回收时组件行已删，查不到了）。
+			int deathVisualSlot = -1;
+			if (_index is not null && _world is not null
+				&& _world.TryGet(view.Owner, out ViewAppearance appearance))
+			{
+				ArtPackContract? artPack = _index.GetArtPack(appearance.ArtPackSlot);
+				if (artPack is not null)
+				{
+					int slot = _index.EffectSlotOf(artPack.DeathVisual);
+					if (slot != ContentIndex.NoneSlot)
+					{
+						deathVisualSlot = slot;
+					}
+				}
+			}
+			int id = _registry.Rent(
+				Vector3.Zero, Quaternion.Identity, _scale, view.Owner, isProjectile, deathVisualSlot);
 			view.Slot = id;
 			views[i] = view;
 			LastRentedCount++;

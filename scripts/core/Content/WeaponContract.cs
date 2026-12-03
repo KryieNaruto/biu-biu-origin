@@ -95,8 +95,6 @@ public sealed class WeaponContract
 		float chainShrink = 0f,
 		in ContentRef projectile = default,
 		in ContentRef actor = default,
-		in ContentRef effect = default,
-		in ContentRef impactEffect = default,
 		string artPack = "",
 		float fireDelay = 0f,
 		float damage = 0f,
@@ -130,8 +128,6 @@ public sealed class WeaponContract
 		ChainShrink = chainShrink;
 		Projectile = projectile;
 		Actor = actor;
-		Effect = effect;
-		ImpactEffect = impactEffect;
 		ArtPack = artPack ?? string.Empty;
 
 		FireDelay = fireDelay;
@@ -201,12 +197,6 @@ public sealed class WeaponContract
 
 	/// <summary>子引用：生成的实体（Delivery = SpawnActor 时用）。</summary>
 	public ContentRef Actor { get; }
-
-	/// <summary>子引用：开火特效。</summary>
-	public ContentRef Effect { get; }
-
-	/// <summary>命中特效（指向 <c>Effects</c> 表；空引用 = 该武器不产生命中特效）。开火时解析并快照，命中阶段不查表。</summary>
-	public ContentRef ImpactEffect { get; }
 
 	/// <summary>
 	/// 指向 ArtPacks.Id；T197 删除 Objects 后成为武器外观唯一来源。

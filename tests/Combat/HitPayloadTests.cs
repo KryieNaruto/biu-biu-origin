@@ -16,7 +16,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace BiuBiuOrigin.Tests.Combat;
 
 /// <summary>
-/// <b>T48 命中载荷链路</b>：武器契约的 <c>ImpactEffect</c> → 开火快照 → 命中记录 → <c>DamageApplied</c> → 表现订阅者。
+/// <b>T48 命中载荷链路</b>：发射方产物外观包的 <c>HitVisual</c>（T198）→ 开火快照 → 命中记录 → <c>DamageApplied</c> → 表现订阅者。
 /// <para>
 /// 这一组用例钉的是「数据三列（EffectSlot / HitStopMs / ShakeIntensity）真的被读到」——
 /// 只生成组件、只写事件、却没有任何运行期读取方的列，是本项目明令的红线 13。
@@ -26,7 +26,7 @@ namespace BiuBiuOrigin.Tests.Combat;
 public sealed class HitPayloadTests
 {
 	/// <summary>
-	/// 候选角色定义（按内容集里现成的子集）；实际使用哪一个由「它的武器契约是否配了 ImpactEffect」决定，
+	/// 候选角色定义（按内容集里现成的子集）；实际使用哪一个由「它的子弹外观包是否配了 HitVisual」决定，
 	/// 不在这里写死数值，也不假设是哪一把枪。
 	/// </summary>
 	private static readonly string[] CandidateDefinitions =
@@ -35,8 +35,8 @@ public sealed class HitPayloadTests
 	};
 
 	/// <summary>
-	/// <b>开火 → 命中 → 事件</b>：结算事件里的 <c>EffectSlot</c> 必须等于武器契约
-	/// <c>ImpactEffect</c> 指向的槽位，且 <c>HitStopMs &gt; 0</c>（这两个值来自真实内容镜像，不手写）。
+	/// <b>开火 → 命中 → 事件</b>：结算事件里的 <c>EffectSlot</c> 必须等于子弹外观包
+	/// <c>HitVisual</c> 指向的槽位，且 <c>HitStopMs &gt; 0</c>（这两个值来自真实内容镜像，不手写）。
 	/// </summary>
 	[TestMethod]
 	public void FireHit_DamageAppliedCarriesImpactPayloadFromWeaponContract()
@@ -44,7 +44,8 @@ public sealed class HitPayloadTests
 		using var rig = new CombatChainRig();
 		ContentIndex index = rig.Contracts.Index;
 
-		// ① 在真实内容里找一个「武器配了 ImpactEffect 且特效行有顿帧」的角色。
+		// ① 在真实内容里找一个「武器射出的子弹外观包配了 HitVisual 且特效行有顿帧」的角色。
+		//    T198：命中特效来源是**发射方产物的外观包**（有弹体看子弹包），不再是 Weapons.ImpactEffect。
 		string? definitionId = null;
 		int expectedSlot = ContentIndex.NoneSlot;
 		EffectContract? expectedEffect = null;
@@ -59,13 +60,16 @@ public sealed class HitPayloadTests
 			{
 				continue;
 			}
-			if (contract.ImpactEffect.IsEmpty)
+			int bulletObjectSlot = index.ObjectSlotOf(contract.Projectile);
+			string bulletPackId = bulletObjectSlot == ContentIndex.NoneSlot
+				? string.Empty
+				: index.GetObject(bulletObjectSlot)?.VisualPackId ?? string.Empty;
+			if (!ArtPackContract.TryResolveHitVisual(index, bulletPackId, out int slot, out float hitStopMs, out _))
 			{
 				continue;
 			}
-			int slot = index.EffectSlotOf(contract.ImpactEffect);
 			EffectContract? effect = index.GetEffect(slot);
-			if (effect is null || effect.HitStopMs <= 0f)
+			if (effect is null || effect.HitStopMs <= 0f || hitStopMs <= 0f)
 			{
 				continue;
 			}
@@ -76,8 +80,8 @@ public sealed class HitPayloadTests
 		}
 
 		Assert.IsNotNull(definitionId,
-			"内容集里必须至少有一个候选角色的武器配了 ImpactEffect，且其特效行 HitStopMs > 0；"
-			+ "否则这条链路没有可断言的数据（T48 的 Effects 表/ImpactEffect 列没生效）");
+			"内容集里必须至少有一个候选角色，其子弹外观包配了 HitVisual 且特效行 HitStopMs > 0；"
+			+ "否则这条链路没有可断言的数据（T198 的 ArtPacks.HitVisual 没生效）");
 		Assert.IsNotNull(expectedEffect);
 
 		// ② 用真实装配路径造角色，朝一个靶子开火并跑到第一次命中。
@@ -99,7 +103,7 @@ public sealed class HitPayloadTests
 		DamageApplied payload = events[0];
 
 		Assert.AreEqual(expectedSlot, payload.EffectSlot,
-			"事件里的 EffectSlot 必须等于武器契约 ImpactEffect 指向的槽位");
+			"事件里的 EffectSlot 必须等于子弹外观包 HitVisual 指向的槽位");
 		Assert.IsGreaterThan(0f, payload.HitStopMs,
 			"事件里的 HitStopMs 必须 > 0（来自 Effects 行，不是默认 0）");
 		Assert.AreEqual(expectedEffect!.HitStopMs, payload.HitStopMs, 1e-4f,

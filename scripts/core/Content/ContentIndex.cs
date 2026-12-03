@@ -43,6 +43,7 @@ public sealed class ContentIndex
 	private readonly List<WeaponContract> _weapons = new List<WeaponContract>();
 	private readonly List<ProjectileContract> _projectiles = new List<ProjectileContract>();
 	private readonly List<EffectContract> _effects = new List<EffectContract>();
+	private readonly List<ArtPackContract> _artPacks = new List<ArtPackContract>();
 	private readonly List<AffixContract> _affixes = new List<AffixContract>();
 	private readonly List<string> _affixIds = new List<string>();
 	private readonly Dictionary<string, int> _affixBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -53,12 +54,14 @@ public sealed class ContentIndex
 	private readonly Dictionary<string, int> _weaponBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
 	private readonly Dictionary<string, int> _projectileBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
 	private readonly Dictionary<string, int> _effectBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
+	private readonly Dictionary<string, int> _artPackBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
 
 	// ContentRef.DefId（FNV 哈希）→ 槽位号：表里的交叉引用在装配期就被翻译成下标。
 	private readonly Dictionary<int, int> _objectByDefId = new Dictionary<int, int>();
 	private readonly Dictionary<int, int> _weaponByDefId = new Dictionary<int, int>();
 	private readonly Dictionary<int, int> _projectileByDefId = new Dictionary<int, int>();
 	private readonly Dictionary<int, int> _effectByDefId = new Dictionary<int, int>();
+	private readonly Dictionary<int, int> _artPackByDefId = new Dictionary<int, int>();
 
 	/// <summary>已注册物件数。</summary>
 	public int ObjectCount => _objects.Count;
@@ -71,6 +74,9 @@ public sealed class ContentIndex
 
 	/// <summary>已注册命中特效数。</summary>
 	public int EffectCount => _effects.Count;
+
+	/// <summary>已注册外观包数。</summary>
+	public int ArtPackCount => _artPacks.Count;
 
 	/// <summary>已注册词条数。</summary>
 	public int AffixCount => _affixes.Count;
@@ -166,6 +172,22 @@ public sealed class ContentIndex
 		return slot;
 	}
 
+	/// <summary>注册一个外观包，返回槽位号。同 id 重复抛中文异常。</summary>
+	public int RegisterArtPack(ArtPackContract artPack)
+	{
+		if (artPack is null)
+		{
+			throw new ArgumentNullException(nameof(artPack));
+		}
+		if (_artPackBySlot.TryGetValue(artPack.DefId, out int existing))
+		{
+			throw new ContentException(string.Concat(
+				"外观包 id 重复注册：'", artPack.DefId, "'（已存在于槽位 ", existing.ToString(),
+				"）。Excel 表的 id 列必须唯一。"));
+		}
+		return RegisterArtPackCore(artPack);
+	}
+
 	/// <summary>注册一条词条，返回槽位号。同 id 重复抛中文异常。</summary>
 	public int RegisterAffix(string defId, in AffixContract affix)
 	{
@@ -196,6 +218,19 @@ public sealed class ContentIndex
 		_weapons.Add(weapon);
 		_weaponBySlot.Add(weapon.DefId, slot);
 		_weaponByDefId[ContentHash.Fnv1a32(weapon.DefId)] = slot;
+		return slot;
+	}
+
+	private int RegisterArtPackCore(ArtPackContract artPack)
+	{
+		if (_artPackBySlot.TryGetValue(artPack.DefId, out int existing))
+		{
+			return existing;
+		}
+		int slot = _artPacks.Count;
+		_artPacks.Add(artPack);
+		_artPackBySlot.Add(artPack.DefId, slot);
+		_artPackByDefId[ContentHash.Fnv1a32(artPack.DefId)] = slot;
 		return slot;
 	}
 
@@ -231,6 +266,10 @@ public sealed class ContentIndex
 	public EffectContract? GetEffect(int effectSlot) =>
 		effectSlot >= 0 && effectSlot < _effects.Count ? _effects[effectSlot] : null;
 
+	/// <summary>按槽位号取外观包；越界返回 <c>null</c>。</summary>
+	public ArtPackContract? GetArtPack(int artPackSlot) =>
+		artPackSlot >= 0 && artPackSlot < _artPacks.Count ? _artPacks[artPackSlot] : null;
+
 	/// <summary>按槽位号取词条；越界返回 null。</summary>
 	public AffixContract? GetAffix(int affixSlot) =>
 		affixSlot >= 0 && affixSlot < _affixes.Count ? _affixes[affixSlot] : (AffixContract?)null;
@@ -251,6 +290,9 @@ public sealed class ContentIndex
 	/// <summary>命中特效槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
 	public int EffectSlotOf(string id) => Lookup(_effectBySlot, id);
 
+	/// <summary>外观包槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
+	public int ArtPackSlotOf(string id) => Lookup(_artPackBySlot, id);
+
 	/// <summary>词条槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
 	public int AffixSlotOf(string id) => Lookup(_affixBySlot, id);
 
@@ -267,6 +309,13 @@ public sealed class ContentIndex
 	/// <summary>取命中特效槽位。</summary>
 	public int EffectSlot(EffectContract effect) =>
 		effect is null ? NoneSlot : EffectSlotOf(effect.DefId);
+
+	/// <summary>把引用解析成外观包槽位号（按字符串主键或 FNV 哈希，都查不到返回 <see cref="NoneSlot"/>）。</summary>
+	public int ArtPackSlotOf(in ContentRef reference) => ResolveRef(reference, _artPackBySlot, _artPackByDefId);
+
+	/// <summary>取外观包槽位。</summary>
+	public int ArtPackSlot(ArtPackContract artPack) =>
+		artPack is null ? NoneSlot : ArtPackSlotOf(artPack.DefId);
 
 	private static int Lookup(Dictionary<string, int> map, string id) =>
 		!string.IsNullOrEmpty(id) && map.TryGetValue(id, out int slot) ? slot : NoneSlot;

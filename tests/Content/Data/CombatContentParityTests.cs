@@ -293,8 +293,8 @@ public sealed class CombatContentParityTests
 	}
 
 	/// <summary>
-	/// <b>Effects 表 → 契约 → 武器引用</b>的整条编号链：Effects 行绑成契约、ObjectDefId 能用稳定哈希
-	/// 解析回 Objects（<c>fx_hit_spark</c>）、<c>Weapons.ImpactEffect</c> 能按 ContentRef 命中特效槽位。
+	/// <b>Effects 表 → 契约 → 外观包引用</b>的整条编号链：Effects 行绑成契约、ObjectDefId 能用稳定哈希
+	/// 解析回 Objects（<c>fx_hit_spark</c>）、<c>ArtPacks.HitVisual/DeathVisual</c> 能按 ContentRef 命中特效槽位。
 	/// <para>光有字符串一致不算数 —— 这条用例才证明「命中时真能查到手感参数」。</para>
 	/// </summary>
 	[TestMethod]
@@ -310,13 +310,20 @@ public sealed class CombatContentParityTests
 		Assert.AreEqual("fx_hit_spark", index.ObjectIdOf(index.ObjectSlotOfHash(light!.ObjectDefId)),
 			"Effect.ObjectDefId 必须能用稳定哈希解析回 Objects.Id = fx_hit_spark");
 
-		// Weapons.ImpactEffect 必须真的绑进契约（不是只在字符串里出现）。
+		// T198：Weapons 只剩 ArtPack 引用；命中特效的唯一来源是发射方产物的外观包。
 		WeaponContract rifle = index.GetWeapon(index.WeaponSlotOf("rifle_202"))!;
-		Assert.IsFalse(rifle.ImpactEffect.IsEmpty, "rifle_202 的 ImpactEffect 不能为空");
-		int rifleEffectSlot = index.EffectSlotOf(rifle.ImpactEffect);
-		Assert.AreNotEqual(ContentIndex.NoneSlot, rifleEffectSlot,
-			"rifle_202 的 ImpactEffect 必须能在 Effects 索引里命中");
-		Assert.AreEqual("fx_impact_light", index.GetEffect(rifleEffectSlot)!.DefId);
+		Assert.AreEqual("vp_weapon_rifle", rifle.ArtPack,
+			"rifle_202 的 ArtPack 必须指向 vp_weapon_rifle");
+
+		ArtPackContract? bulletPack = index.GetArtPack(index.ArtPackSlotOf("vp_proj_bullet_small"));
+		Assert.IsNotNull(bulletPack, "vp_proj_bullet_small 必须能按 id 查到");
+		Assert.AreEqual("fx_impact_light", bulletPack!.HitVisual.Id,
+			"子弹外观包的 HitVisual 必须指向 fx_impact_light");
+
+		ArtPackContract? heroPack = index.GetArtPack(index.ArtPackSlotOf("lit_test_hero"));
+		Assert.IsNotNull(heroPack, "lit_test_hero 必须能按 id 查到");
+		Assert.AreEqual("fx_impact_light", heroPack!.DeathVisual.Id,
+			"人物外观包的 DeathVisual 必须指向 fx_impact_light");
 	}
 
 	private static string[] ToArray(IReadOnlyList<string> values)

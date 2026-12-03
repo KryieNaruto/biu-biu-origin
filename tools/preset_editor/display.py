@@ -359,7 +359,6 @@ class DisplayCatalog:
             add("穿透", record_value(records, "Pierce"))
             add("弹数", record_value(records, "PelletsPerShot"))
             add("子弹", record_value(records, "ProjectileRef"))
-            add("特效", record_value(records, "ImpactEffect"))
         elif sheet == "Projectiles":
             add("运动", self._enum_label("ProjectileMotion", _text(records[0].get("Motion"))))
             add("速度", record_value(records, "Speed"))
@@ -377,6 +376,8 @@ class DisplayCatalog:
             add("模型", record_value(records, "ModelPath"))
             add("缩放", record_value(records, "Scale"))
             add("动画", record_value(records, "AnimClips"))
+            add("击中特效", record_value(records, "HitVisual"))
+            add("死亡特效", record_value(records, "DeathVisual"))
             add("备注", record_value(records, "Note"))
         elif sheet == "Tags":
             add("家族", self._enum_label("TagFamily", _text(records[0].get("Family"))))
