@@ -183,8 +183,7 @@ namespace BiuBiuOrigin.Tests.Characters
 					packages,
 					Cell(line, col, "SkillLoadout").Trim(),
 					ParseFloat(Cell(line, col, "HitRadius"), "Actors", excelRow, "HitRadius"),
-					ParseFloat(Cell(line, col, "HitHeight"), "Actors", excelRow, "HitHeight"),
-					ParseInt(Cell(line, col, "VisualSlot"), "Actors", excelRow, "VisualSlot"));
+					ParseFloat(Cell(line, col, "HitHeight"), "Actors", excelRow, "HitHeight"));
 			}
 		}
 

@@ -157,7 +157,7 @@ class DisplayCatalog:
             record = records[0]
             owner = (_text(record.get("DisplayName"))
                      or self.l10n.get(_text(record.get("DisplayKey"))) or rid)
-            for column in ("BasePackage", "GrowthPackage", "EquipmentPackage"):
+            for column in ("BasePackage", "GrowthPackage"):
                 pack_id = _text(record.get(column))
                 if pack_id:
                     add(packs, pack_id, owner)
@@ -328,8 +328,6 @@ class DisplayCatalog:
                 "combat", "ArtPacks", _text(record.get("VisualPack"))))
             add("相机包", self._ref_label(
                 "characters", "CameraPacks", _text(record.get("CameraPack"))))
-            add("输入包", self._ref_label(
-                "characters", "InputPacks", _text(record.get("InputPack"))))
             add("受击半径", record.get("HitRadius"))
             add("受击高度", record.get("HitHeight"))
             out.extend(self._ref_details("characters", "StatPacks", base))

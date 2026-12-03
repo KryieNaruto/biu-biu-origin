@@ -22,21 +22,14 @@ namespace Game.Data;
 /// <see cref="KindWeaponSwap"/> = 切换武器；<see cref="KindData"/> = 占位。
 /// </para>
 /// <para>
-/// <b><see cref="WeaponId"/> 与 <see cref="ProjectileId"/> 是两个不同的概念，不要混用</b>：
-/// <list type="bullet">
-/// <item><see cref="WeaponId"/> = "哪把枪"（指向 combat.xlsx/Weapons.Id，武器唯一真源）；</item>
-/// <item><see cref="ProjectileId"/> = "子弹长什么样"（抛射物/外观 id，只给射击技能与命令门面用）。</item>
-/// </list>
-/// 曾经 v1 用武器 id 兼作子弹外观 id，两者都是 string 所以编译期毫无报错、运行期表现为
-/// "日志把 pistol_basic 当子弹 id、外观按不存在的抛射物查表"。拆开是为了让抛射物表将来
-/// 独立时不必再动技能行形状（规则7）。
+/// <b><see cref="WeaponId"/> = "哪把枪"</b>（指向 combat.xlsx/Weapons.Id，武器唯一真源）；
+/// 子弹外观不再由技能行声明，统一取武器契约的 <c>Projectile.Id</c>（契约是唯一真源）。
 /// </para>
 /// </summary>
 public readonly record struct CharacterSkillSpec(
 	int SkillId,
 	string Kind,
 	string WeaponId,
-	string ProjectileId,
 	float CooldownSeconds,
 	float ManaCost,
 	int Slot)
@@ -67,15 +60,6 @@ public readonly record struct CharacterSkillSpec(
 
 	/// <summary>按槽位号取枚举（Excel 里 Slot 列是 int；越界返回 false）。</summary>
 	public bool TryGetSlot(out SkillSlot slot) => CharacterSkillSpecs.TryToSlot(Slot, out slot);
-
-	/// <summary>
-	/// 射击类技能是否踩了"武器 id 兼作子弹外观 id"的坑（两者填成一样）。
-	/// 解析期据此打中文警告（不抛异常：v1 允许内容作者这么写，但必须让它在日志里可见）。
-	/// </summary>
-	public bool SuspectsWeaponProjectileConflated =>
-		IsProjectile
-		&& !string.IsNullOrEmpty(WeaponId)
-		&& string.Equals(WeaponId, ProjectileId, StringComparison.Ordinal);
 }
 
 /// <summary>Excel <c>SkillLoads</c> 表 <c>Kind</c> 列的取值与槽位换算（纯数据层工具）。</summary>
@@ -379,18 +363,6 @@ public sealed class CharacterCameraPack
 	/// <summary>准星偏移上限（米，0 = 不封顶）：防止大视野下偏移把角色推出屏幕。</summary>
 	public float LookAheadMaxMeters { get; }
 
-	/// <summary>
-	/// 相机离地高度（米，Excel <c>Height</c> 列）。
-	/// <para>
-	/// 与 <see cref="Distance"/>（可视高度）是**两个量纲**：前者是"镜头挂多高"，后者是"画面里装多高"。
-	/// 只有俯视角跟随相机（<c>TopDownCameraRig</c>）才把它折成俯角，正交取景（<c>BoardFraming</c>）用不上。
-	/// </para>
-	/// </summary>
-	public float HeightMeters { get; init; }
-
-	/// <summary>视野角（度，Excel <c>FovDegrees</c> 列；0 = 未配置，由表现层用它的默认值）。</summary>
-	public float FovDegrees { get; init; }
-
 	/// <summary>光标在屏幕高度上的比例：0.5 = 屏幕中心，越大视野越小（更"狙击镜"）。</summary>
 	public float CursorScreenHeightRatio { get; }
 
@@ -445,68 +417,6 @@ public sealed class CharacterCameraPack
 }
 
 /// <summary>
-/// 手柄包 / 输入包（Excel <c>InputPacks</c> 的一行）：把"物理输入"翻译成意图的那套键位。
-/// <para>
-/// 字段全是 <b>InputMap action 名</b>而不是具体按键（"左键"是绑定表里 <c>actor_primary_attack</c> 的内容）：
-/// 这样换手柄/换键位 = 改 InputMap 或换一个手柄包，系统代码 0 行（规则4 + 规则7）。
-/// </para>
-/// </summary>
-public sealed class CharacterInputPack
-{
-	/// <summary>包 id。</summary>
-	public string Id { get; }
-
-	/// <summary>移动轴动作名（WASD 二维轴；空 = 用默认）。</summary>
-	public string MoveAction { get; }
-
-	/// <summary>瞄准轴动作名（鼠标/右摇杆；空 = 用光标位置）。</summary>
-	public string AimAxisAction { get; }
-
-	/// <summary>主攻击动作名（对应 PrimaryAttack 槽）。</summary>
-	public string PrimaryAction { get; }
-
-	/// <summary>冲刺动作名（对应 Dash 槽；空 = 不改默认绑定）。</summary>
-	public string DashAction { get; }
-
-	/// <summary>交互动作名（对应 Interact 槽；空 = 不改默认绑定）。</summary>
-	public string InteractAction { get; }
-
-	/// <summary>视角灵敏度（Excel <c>LookSensitivity</c>；1 = 原始灵敏度）。</summary>
-	public float LookSensitivity { get; init; } = 1f; // arch-ok: 1 是"原始灵敏度"这一单位语义，不是平衡数值
-
-	/// <summary>摇杆死区（0..1，0 = 没有死区）。</summary>
-	public float StickDeadZone { get; init; }
-
-	/// <summary>瞄准辅助强度（0..1，0 = 不辅助）。</summary>
-	public float AimAssistStrength { get; init; }
-
-	/// <summary>构造（全部字段来自数据表一行）。</summary>
-	public CharacterInputPack(
-		string id,
-		string moveAction,
-		string aimAxisAction,
-		string primaryAction,
-		string dashAction,
-		string interactAction)
-	{
-		if (string.IsNullOrEmpty(id))
-		{
-			throw new ArgumentException("手柄包 Id 不能为空：它是 Excel InputPacks 的主键。", nameof(id));
-		}
-		Id = id;
-		MoveAction = moveAction ?? string.Empty;
-		AimAxisAction = aimAxisAction ?? string.Empty;
-		PrimaryAction = primaryAction ?? string.Empty;
-		DashAction = dashAction ?? string.Empty;
-		InteractAction = interactAction ?? string.Empty;
-	}
-
-	/// <inheritdoc />
-	public override string ToString() => string.Concat("InputPack(", Id, ')');
-}
-
-
-/// <summary>
 /// 一个**变体**（Excel <c>VariantAssembly</c> 的一行）：把各包拼成"一个可以生成的角色"。
 /// <para>
 /// <b>这就是"拼接即可批量出变体"的落点</b>：4 个测试人物变体 = 4 行数据，系统代码 0 行。
@@ -533,9 +443,6 @@ public sealed class CharacterVariantSpec
 	/// <summary>成长层数值包 id（可空）。</summary>
 	public string GrowthPackageId { get; }
 
-	/// <summary>装备层数值包 id（可空）。</summary>
-	public string EquipmentPackageId { get; }
-
 	/// <summary>技能包 id（必填）。</summary>
 	public string LoadoutId { get; }
 
@@ -547,9 +454,6 @@ public sealed class CharacterVariantSpec
 
 	/// <summary>镜头包 id（可空 = 用默认镜头）。</summary>
 	public string CameraPackId { get; }
-
-	/// <summary>手柄包 id（可空 = 用默认手柄）。</summary>
-	public string InputPackId { get; }
 
 	/// <summary>该变体额外需要的模块（与所属装配的模块取并集）。</summary>
 	public CharacterModuleSet Modules { get; }
@@ -580,12 +484,10 @@ public sealed class CharacterVariantSpec
 		string definitionId,
 		string basePackageId,
 		string growthPackageId,
-		string equipmentPackageId,
 		string loadoutId,
 		string weaponRowId,
 		string visualPackId,
 		string cameraPackId,
-		string inputPackId,
 		CharacterModuleSet? modules,
 		string? startingEquipmentId = null,
 		string? startingWeaponId = null,
@@ -601,12 +503,10 @@ public sealed class CharacterVariantSpec
 		DefinitionId = string.IsNullOrEmpty(definitionId) ? id : definitionId;
 		BasePackageId = basePackageId ?? string.Empty;
 		GrowthPackageId = growthPackageId ?? string.Empty;
-		EquipmentPackageId = equipmentPackageId ?? string.Empty;
 		LoadoutId = loadoutId ?? string.Empty;
 		WeaponRowId = weaponRowId ?? string.Empty;
 		VisualPackId = visualPackId ?? string.Empty;
 		CameraPackId = cameraPackId ?? string.Empty;
-		InputPackId = inputPackId ?? string.Empty;
 		Modules = modules ?? CharacterModuleSet.Empty;
 		StartingEquipmentId = startingEquipmentId ?? string.Empty;
 		StartingWeaponId = startingWeaponId ?? string.Empty;
@@ -670,7 +570,7 @@ public sealed class CharacterAssemblySpec
 /// <para>
 /// 这是宿主唯一需要的东西：<see cref="DefinitionSlot"/> 去投 <c>ActorSpawnRequest</c>，
 /// <see cref="Modules"/> 去 <c>SystemPipeline.AddModule</c>，<see cref="Visual"/> → <c>ViewSlot</c> 组件，
-/// <see cref="Weapon"/> → <c>WeaponStats</c> 组件，<see cref="Camera"/> / <see cref="Input"/> 交给表现层。
+/// <see cref="WeaponDefId"/> → <c>WeaponStats</c> 组件，<see cref="Camera"/> 交给表现层。
 /// </para>
 /// <para>
 /// 泛型参数是这个结构的**扩展点**：以后再出现"技能组包 / 成长包 / 表现包"这类新的一层，
@@ -707,9 +607,6 @@ public sealed class CharacterAssemblyOf<TSkill> where TSkill : class
 	/// <summary>已解析的镜头包（变体未配时为默认镜头包）。</summary>
 	public CharacterCameraPack Camera { get; }
 
-	/// <summary>已解析的手柄包（变体未配时为默认手柄包）。</summary>
-	public CharacterInputPack Input { get; }
-
 	/// <summary>该变体实际需要注册的模块（装配模块 ∪ 变体模块）。</summary>
 	public CharacterModuleSet Modules { get; }
 
@@ -724,7 +621,6 @@ public sealed class CharacterAssemblyOf<TSkill> where TSkill : class
 		string weaponDefId,
 		CharacterVisualPack visual,
 		CharacterCameraPack camera,
-		CharacterInputPack input,
 		CharacterModuleSet modules)
 	{
 		Spec = spec ?? throw new ArgumentNullException(nameof(spec));
@@ -736,7 +632,6 @@ public sealed class CharacterAssemblyOf<TSkill> where TSkill : class
 		WeaponDefId = weaponDefId ?? string.Empty;
 		Visual = visual ?? CharacterVisualPack.None;
 		Camera = camera ?? throw new ArgumentNullException(nameof(camera));
-		Input = input ?? throw new ArgumentNullException(nameof(input));
 		Modules = modules ?? CharacterModuleSet.Empty;
 	}
 
@@ -752,7 +647,7 @@ public sealed class CharacterAssemblyOf<TSkill> where TSkill : class
 }
 
 /// <summary>
-/// 装配清单仓库：把若干张表（装配 / 变体 / 外观 / 镜头 / 手柄）解析成一批
+/// 装配清单仓库：把若干张表（装配 / 变体 / 外观 / 镜头）解析成一批
 /// <see cref="CharacterAssemblyOf{TSkill}"/>，并在解析期做**全部外键校验**。
 /// <para>
 /// <b>为什么校验必须在这里、必须是异常</b>：装配清单是"六张表用 id 互相指"的图，一个拼错的 id
@@ -774,14 +669,10 @@ public sealed class CharacterAssemblyRepository
 	private readonly Dictionary<string, CharacterCameraPack> _cameras =
 		new Dictionary<string, CharacterCameraPack>(StringComparer.Ordinal);
 
-	private readonly Dictionary<string, CharacterInputPack> _inputs =
-		new Dictionary<string, CharacterInputPack>(StringComparer.Ordinal);
-
 	private IReadOnlyList<CharacterAssemblyOf<SkillLoadout>> _views =
 		Array.Empty<CharacterAssemblyOf<SkillLoadout>>();
 
 	private CharacterCameraPack? _defaultCamera;
-	private CharacterInputPack? _defaultInput;
 
 	/// <summary>已登记的装配数。</summary>
 	public int AssemblyCount => _specs.Count;
@@ -792,14 +683,8 @@ public sealed class CharacterAssemblyRepository
 	/// <summary>已登记的镜头包数。</summary>
 	public int CameraPackCount => _cameras.Count;
 
-	/// <summary>已登记的手柄包数。</summary>
-	public int InputPackCount => _inputs.Count;
-
 	/// <summary>默认镜头包（变体未指定时使用）。</summary>
 	public CharacterCameraPack? DefaultCamera => _defaultCamera;
-
-	/// <summary>默认手柄包（变体未指定时使用）。</summary>
-	public CharacterInputPack? DefaultInput => _defaultInput;
 
 	// ── 登记（装配期调用一次；重复 id 当场抛） ───────────────────────────
 
@@ -861,15 +746,10 @@ public sealed class CharacterAssemblyRepository
 	public void RegisterCameraPack(CharacterCameraPack pack) =>
 		AddUnique(_cameras, pack?.Id, pack, "镜头包", "CameraPacks");
 
-	/// <summary>登记手柄包（同 id 重复抛异常）。</summary>
-	public void RegisterInputPack(CharacterInputPack pack) =>
-		AddUnique(_inputs, pack?.Id, pack, "手柄包", "InputPacks");
-
-	/// <summary>设置默认镜头包 / 默认手柄包（变体列留空时兜底）。</summary>
-	public void SetDefaults(CharacterCameraPack camera, CharacterInputPack input)
+	/// <summary>设置默认镜头包（变体列留空时兜底）。</summary>
+	public void SetDefaults(CharacterCameraPack camera)
 	{
 		_defaultCamera = camera ?? throw new ArgumentNullException(nameof(camera));
-		_defaultInput = input ?? throw new ArgumentNullException(nameof(input));
 		InvalidateResolved();
 	}
 
@@ -880,9 +760,6 @@ public sealed class CharacterAssemblyRepository
 
 	/// <summary>按 id 取镜头包；不存在返回 <c>null</c>。</summary>
 	public CharacterCameraPack? FindCameraPack(string id) => FindIn(_cameras, id);
-
-	/// <summary>按 id 取手柄包；不存在返回 <c>null</c>。</summary>
-	public CharacterInputPack? FindInputPack(string id) => FindIn(_inputs, id);
 
 	/// <summary>按 id 取装配清单；不存在返回 <c>null</c>。</summary>
 	public CharacterAssemblySpec? FindAssembly(string id) => FindIn(_specs, id);
@@ -955,7 +832,6 @@ public sealed class CharacterAssemblyRepository
 				// ② 数值包（Base 必填；其余层可空，但有引用就必须存在）
 				CheckPack(owner, "BasePackage", variant.BasePackageId, true, set, errors);
 				CheckPack(owner, "GrowthPackage", variant.GrowthPackageId, false, set, errors);
-				CheckPack(owner, "EquipmentPackage", variant.EquipmentPackageId, false, set, errors);
 
 				// ③ 技能包
 				SkillLoadout? loadout = set.Loadouts.Find(variant.LoadoutId);
@@ -974,7 +850,7 @@ public sealed class CharacterAssemblyRepository
 						"'（combat.xlsx/ArtPacks 缺这个 Id）。"));
 				}
 
-				// ⑤ 镜头包 / 手柄包（空 = 用默认；默认未设置 = 数据错误）
+				// ⑤ 镜头包（空 = 用默认；默认未设置 = 数据错误）
 				CharacterCameraPack? camera = string.IsNullOrEmpty(variant.CameraPackId)
 					? _defaultCamera
 					: FindIn(_cameras, variant.CameraPackId);
@@ -984,21 +860,12 @@ public sealed class CharacterAssemblyRepository
 						? string.Concat(owner, ": CameraPackId 为空且没有设置默认镜头包（SetDefaults）。")
 						: string.Concat(owner, ": 找不到镜头包 '", variant.CameraPackId, "'（CameraPacks 表缺这个 Id）。"));
 				}
-				CharacterInputPack? input = string.IsNullOrEmpty(variant.InputPackId)
-					? _defaultInput
-					: FindIn(_inputs, variant.InputPackId);
-				if (input is null)
-				{
-					errors.Add(string.IsNullOrEmpty(variant.InputPackId)
-						? string.Concat(owner, ": InputPackId 为空且没有设置默认手柄包（SetDefaults）。")
-						: string.Concat(owner, ": 找不到手柄包 '", variant.InputPackId, "'（InputPacks 表缺这个 Id）。"));
-				}
 
 				// ⑥ 武器（可空：没有武器的角色也合法）。变体的 WeaponRowId 直接就是
 				//    combat.xlsx/Weapons.Id（武器唯一真源），运行期按 id 查 WeaponContract。
 				string weaponDefId = variant.WeaponRowId ?? string.Empty;
 
-				if (visual is null || camera is null || input is null)
+				if (visual is null || camera is null)
 				{
 					continue;
 				}
@@ -1018,7 +885,7 @@ public sealed class CharacterAssemblyRepository
 				}
 
 				views.Add(new CharacterAssemblyOf<SkillLoadout>(
-					spec, variant, v, assemblySlot, defSlot, loadout, weaponDefId, visual, camera, input,
+					spec, variant, v, assemblySlot, defSlot, loadout, weaponDefId, visual, camera,
 					spec.Modules.Union(variant.Modules)));
 			}
 			assemblySlot++;

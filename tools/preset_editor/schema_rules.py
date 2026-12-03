@@ -23,18 +23,15 @@ FOREIGN_KEYS = {
     # ── characters（T195：Characters + Assemblies + VariantAssembly → Actors）──
     ("characters", "Actors", "BasePackage"): [("characters", "StatPacks", "PackId")],
     ("characters", "Actors", "GrowthPackage"): [("characters", "StatPacks", "PackId")],
-    ("characters", "Actors", "EquipmentPackage"): [("characters", "StatPacks", "PackId")],
     ("characters", "Actors", "SkillLoadout"): [("characters", "SkillLoads", "LoadoutId")],
     ("characters", "Actors", "Weapon"): [("combat", "Weapons", "Id")],
     ("characters", "Actors", "VisualPack"): [("combat", "ArtPacks", "Id")],
     ("characters", "Actors", "CameraPack"): [("characters", "CameraPacks", "Id")],
-    ("characters", "Actors", "InputPack"): [("characters", "InputPacks", "Id")],
     # T150：局外人物两列。Affixes 是多值列表（同时登记在 LIST_REFS），
     # StartingEquipment 是单值外键。
     ("characters", "Actors", "Affixes"): [("progression", "Affixes", "AffixId")],
     ("characters", "Actors", "StartingEquipment"): [("progression", "Options", "Id")],
     ("characters", "SkillLoads", "WeaponId"): [("combat", "Weapons", "Id")],
-    ("characters", "SkillLoads", "ProjectileId"): [("combat", "Projectiles", "Id")],
     # ── combat（T197：Objects 表已删除）───────────────────────────
     ("combat", "Weapons", "ProjectileRef"): [("combat", "Projectiles", "Id")],
     ("combat", "ArtPacks", "HitVisual"): [("combat", "Effects", "Id")],

@@ -24,8 +24,8 @@ namespace BiuBiuOrigin.Tests.Characters
 	/// <item>本仓历史上真正炸的是一条组合：「生成物加载成功」+「内容集构建成功」+「变体查询为空」。
 	/// 2026-11-11 的线上报错 <c>找不到变体 'test_hero'。已解析的变体：&lt;尚未解析&gt;</c> 就是它 ——
 	/// <c>BuildFromGenerated</c> 只读了 Characters/StatPacks/SkillLoads/Weapons 四张表，
-	/// <c>Assemblies</c>/<c>VariantAssembly</c>/<c>VisualPacks</c>/<c>CameraPacks</c>/<c>InputPacks</c>
-	/// 五张表一行没读，<c>Resolve()</c> 也一次没调。</item>
+	/// <c>Assemblies</c>/<c>VariantAssembly</c>/<c>VisualPacks</c>/<c>CameraPacks</c>
+	/// 四张表一行没读，<c>Resolve()</c> 也一次没调。</item>
 	/// </list>
 	/// <para>
 	/// 所以本组用例**只经由运行期入口**构建内容集，断言的是宿主要用的那几样东西：
@@ -66,7 +66,6 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.IsNotNull(hero.Loadout, "变体没有解析出技能包。");
 			Assert.IsNotNull(hero.Visual, "变体没有解析出外观包。");
 			Assert.IsNotNull(hero.Camera, "变体没有解析出镜头包。");
-			Assert.IsNotNull(hero.Input, "变体没有解析出手柄/输入包。");
 		}
 
 		[TestMethod]

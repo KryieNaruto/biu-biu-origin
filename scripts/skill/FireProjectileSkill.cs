@@ -38,9 +38,6 @@ public sealed class FireProjectileSkill : ISkill
 	/// <summary>技能 id（Excel <c>Skills</c> 主键；由数据侧给，不在代码里发明）。</summary>
 	private readonly int _id;
 
-	/// <summary>抛射物定义 id（数据侧用来选外观/行为；空 = 用默认子弹）。</summary>
-	private readonly string _projectileId;
-
 	/// <summary>冷却时长（秒）= 两发之间的最小间隔。0 = 每帧都能打（调试用）。</summary>
 	private readonly float _cooldownSeconds;
 
@@ -57,13 +54,11 @@ public sealed class FireProjectileSkill : ISkill
 	/// 构造。
 	/// </summary>
 	/// <param name="id">技能 id（&gt; 0）。</param>
-	/// <param name="projectileId">抛射物定义 id（数据侧 id；命令门面据此选外观）。</param>
 	/// <param name="cooldownSeconds">两发之间的最小间隔（来自武器数据的 <see cref="WeaponStats.ShotIntervalSeconds"/>）。</param>
 	/// <param name="manaCost">每次开火消耗的法力（0 = 免费，绝大多数枪械）。</param>
 	/// <param name="slot">装在哪个槽（默认 <see cref="SkillSlot.PrimaryAttack"/>）。</param>
 	public FireProjectileSkill(
 		int id,
-		string projectileId,
 		float cooldownSeconds,
 		float manaCost = 0f,
 		SkillSlot slot = SkillSlot.PrimaryAttack,
@@ -86,7 +81,6 @@ public sealed class FireProjectileSkill : ISkill
 				nameof(content));
 		_weaponDefId = weaponDefId ?? string.Empty;
 		_id = id;
-		_projectileId = projectileId ?? string.Empty;
 		_cooldownSeconds = cooldownSeconds > 0f ? cooldownSeconds : 0f;
 		_manaCost = manaCost > 0f ? manaCost : 0f;
 		DefaultSlot = slot;
@@ -96,7 +90,7 @@ public sealed class FireProjectileSkill : ISkill
 	public int Id => _id;
 
 	/// <inheritdoc />
-	public string DefId => _projectileId;
+	public string DefId => _weaponDefId;
 
 	/// <inheritdoc />
 	public SkillSlot DefaultSlot { get; }
@@ -153,13 +147,13 @@ public sealed class FireProjectileSkill : ISkill
 		}
 
 		// 这颗子弹在内容表里的真实契约：写在 ContentSlot 上，词条/到期派生才能找到它。
-		// 注意不能用技能行的 ProjectileId 字符串（那是表现层旧 id），契约的唯一真源是 WeaponContract.Projectile。
+		// 契约是唯一真源：子弹外观/行为一律取 WeaponContract.Projectile，技能行不再声明。
 		int projectileContractSlot = _content!.Index.ProjectileSlotOf(contract.Projectile);
 
 		// 子弹契约只承载「寿命 / 运动方式 / 外观包」；战斗数值仍来自武器契约。
 		ProjectileContract? bulletContract = _content!.Index.GetProjectile(projectileContractSlot);
 
-		// ★ T64（Q 切武器）：近战判定改看**契约的 Delivery**，不再看技能行的 ProjectileId 是否为空。
+		// ★ T64（Q 切武器）：近战判定看**契约的 Delivery**。
 		//   切到大锤这类近战武器时，技能行仍是同一份数据，靠字符串猜"是不是近战"会猜错。
 		if (contract.Delivery == WeaponDelivery.Melee)
 		{
@@ -168,8 +162,8 @@ public sealed class FireProjectileSkill : ISkill
 			return SkillCastResult.Melee();
 		}
 
-		// 技能行的 ProjectileId 为空时退回契约自己指向的抛射物行，而不是判失败。
-		string projectileId = !string.IsNullOrEmpty(_projectileId) ? _projectileId : contract.Projectile.Id;
+		// 子弹外观/行为统一取契约自己指向的抛射物行（契约是唯一真源）。
+		string projectileId = contract.Projectile.Id;
 
 		// 外观槽位：按武器契约的 ProjectileRef → Objects 槽位选真实外观包，
 		// 解析不到才回退占位箭头（与宿主 RegisterProjectileStyles 的算法同源）。

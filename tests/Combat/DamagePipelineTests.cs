@@ -236,7 +236,6 @@ public sealed class DamagePipelineTests
 		var source = new SingleContractSource(index, contract);
 		var skill = new FireProjectileSkill(
 			id: 1,
-			projectileId: "energy_test",
 			cooldownSeconds: 0f,
 			content: source,
 			weaponDefId: contract.DefId);

@@ -624,14 +624,10 @@ namespace BiuBiuOrigin.Tests.Characters
 		public void HeroSkillRows_DeclareRealProjectileSkillsPointingAtExistingWeapons(string variantId)
 		{
 			// 纯数据层断言（不依赖宿主的 ISkillFactory）：
-			// 数据层的技能行里，4 个 hero 的左键行必须声明成"真开火"，
-			// 且它的 ProjectileId 必须指向**真实存在的武器行** —— 否则宿主工厂拿到一个
-			// 指向空气的 id，会在开火时找不到武器数值（静默不出子弹，不报错）。
+			// 数据层的技能行里，左键行必须声明成"真开火"，且它的 WeaponId 必须指向**真实存在的武器行**
+			// —— 否则宿主工厂拿到一个指向空气的 id，会在开火时找不到武器数值（静默不出子弹，不报错）。
 			//
-			// ⚠️ 字段已拆分（2026-11-11）：
-			//    `CharacterSkillSpec.WeaponId` 直接是 combat.xlsx/Weapons.Id，一次直查拿伤害/弹速/射程；
-			//    `ProjectileId` 是"子弹外观 id"，给 `FireProjectileSkill` 选外观。
-			//    两者都是 string，混用不会有编译错误，运行期表现为"日志把外观 id 当武器 id"。
+			// 子弹外观的唯一来源是武器契约的 Projectile（WeaponContract.Projectile），技能行不再声明。
 			var content = new CharacterContentSet().BuildBuiltinV1();
 			CharacterVariantSpec variant = content.Assemblies.Get(variantId).Variant;
 
@@ -650,30 +646,12 @@ namespace BiuBiuOrigin.Tests.Characters
 			Assert.IsTrue(row.TryGetSlot(out SkillSlot slot) && slot == SkillSlot.PrimaryAttack,
 				$"'{variantId}' 该行的 Slot 必须能翻成 SkillSlot.PrimaryAttack");
 
-			// v1 语义债已由数据层拆开（WeaponId / ProjectileId 两个字段）：
-			//   WeaponId     = "哪把枪"     → 查武器行拿伤害/弹速/射程/射速
-			//   ProjectileId = "子弹长什么样" → 给技能与命令门面选外观
-			// 两者都是 string，混用**不会有编译错误**，运行期表现为"日志把 pistol_basic 当子弹 id"。
-			// 所以这里两条都钉死。
+			// 左键技能行只声明「哪把枪」（WeaponId）；子弹外观唯一来源 = WeaponContract.Projectile。
 			Assert.IsFalse(string.IsNullOrEmpty(row.WeaponId),
 				$"'{variantId}' 射击技能的 WeaponId 不能为空（靠它查武器数值）");
 			var contracts = BiuBiuOrigin.Tests.Combat.StubWeaponContracts.WithRealContent();
 			Assert.IsTrue(contracts.TryResolveByDefId(row.WeaponId, out Game.Core.Content.WeaponContract? contract),
 				$"'{variantId}' 的 WeaponId='{row.WeaponId}' 必须指向 combat 表里存在的武器");
-
-			Assert.IsFalse(string.IsNullOrEmpty(row.ProjectileId),
-				$"'{variantId}' 射击技能的 ProjectileId 不能为空（表现层拿它选子弹外观）");
-
-			// 两值一旦相等，就是"武器 id 兼职子弹外观 id"——v1 曾经的坑，数据层自己也标了可疑。
-			Assert.IsFalse(row.SuspectsWeaponProjectileConflated,
-				$"'{variantId}' 的 WeaponId 与 ProjectileId 都是 '{row.WeaponId}'：" +
-				"武器 id 不得兼作子弹外观 id（语义不同的两件事）");
-
-			// 数据行的 ProjectileId 是"外观 id"，得能被表现层当真——v1 约定外观 id 带 proj_ 前缀。
-			// 这条同时是"宿主工厂没把两值传反"的第一道网（工厂传错时传进去的是 pistol_basic）。
-			Assert.IsTrue(row.ProjectileId.StartsWith(ProjectileIdPrefix, StringComparison.Ordinal),
-				$"'{variantId}' 的 ProjectileId='{row.ProjectileId}' 必须以外观前缀 '{ProjectileIdPrefix}' 开头。" +
-				"若它是武器 id（如 pistol_basic），说明 SkillLoads 表把 WeaponId/ProjectileId 两列填混了。");
 
 			Assert.IsGreaterThan(0f, row.CooldownSeconds,
 				$"'{variantId}' 射击技能行冷却必须 > 0（0 = 可以无限连发）");
@@ -819,9 +797,6 @@ namespace BiuBiuOrigin.Tests.Characters
 		/// <summary>Excel <c>SkillLoads.Slot</c> 列里 PrimaryAttack 的槽位号（1..5 制）。</summary>
 		private const int PrimaryAttackSlotNumber = 2;
 
-		/// <summary>抛射物外观 id 前缀（v1 约定：<c>proj_</c> + 武器 id）。</summary>
-		private const string ProjectileIdPrefix = "proj_";
-
 		[TestMethod]
 				public void EndToEnd_PressingPrimarySpawnsRealProjectileFlyingDownAimDirection()
 		{
@@ -898,7 +873,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			//   改为 combat 契约（WeaponId 直接是 combat.xlsx/Weapons.Id，一次直查）。所以这里钉的不再是
 			//   "子弹数值 == characters 那一行"，而是 **"子弹数值 == 它查到的那份契约"**。
 			//
-			//   这仍然是那条最重要的守卫：如果宿主把 WeaponId / ProjectileId 传反，
+			//   这仍然是那条最重要的守卫：如果宿主把技能行的 WeaponId 接错，
 			//   技能会查到另一把枪的契约，下面的比值/伤害就会对不上。
 			Game.Core.Content.WeaponContract contract = heroContract!;
 

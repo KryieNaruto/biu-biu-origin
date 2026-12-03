@@ -147,13 +147,11 @@ public sealed class ContentSkillSet
 			ISkill skill = Factory.Create(
 				row.SkillId,
 				row.Kind,
-				row.ProjectileId,
 				row.CooldownSeconds,
 				row.ManaCost,
 				slot,
 				// ★ 2026-11-11（captain 裁定 b）：把"哪把枪"一并交给工厂。
-				//   ProjectileId 是**子弹外观 id**，不是武器行 id —— 两者都是 string，
-				//   传反了编译期毫无报错（本仓历史上真正出过这个手误）。
+				//   子弹外观由武器契约的 Projectile 决定，技能行不再带 ProjectileId。
 				row.WeaponId);
 			if (IsPlaceholder(skill))
 			{

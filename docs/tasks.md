@@ -109,12 +109,12 @@
 | T201 | 弹道目标锁：阵亡重选与移动目标提前量（Bounce/Homing 共用） | done | — | bounce-target-lock | 4215075 |
 | T202 | 预设编辑器字段同步：对齐 T193–T198 化简后的内容模型 | done | — | preset-editor-sync-t202 | 4d332d9 |
 | T203 | 战斗字段收口：武器行唯一数值真源 + 删死列 | done | — | field-combat-t203 | d56ea84 |
-| T204 | 成长域收口：删 Tags、Options 改枚举、词条增伤显式化 | done | — | field-growth-t204 | — |
+| T204 | 成长域收口：删 Tags、Options 改枚举、词条增伤显式化 | done | — | field-growth-t204 | 37f5ccf |
 | T205 | 已删概念死代码清除 | todo | — |  | — |
 | T206 | 伤害结算正确性：按步游标 + 派生子弹统一入口 | todo | — |  | — |
 | T207 | 美术接入闭环：怪物/特效样式、染色、命中特效单源 | todo | — |  | — |
 | T208 | 技能 = 词条 + 视觉；人物/武器可挂载 | todo | — |  | — |
-| T209 | 角色域收口：删 InputPacks 与 Actors 死列 | todo | — |  | — |
+| T209 | 角色域收口：删 InputPacks 与 Actors 死列 | done | — | field-character-t209 | — |
 | T21 | 操作接入 ECS + 三处方向缺陷（W/S 反、屏幕上方取错轴、朝向偏 90°） | done | — | input-debug | 1b8ceb1 |
 | T22 | 预设组合测试组：共享整链测试台 + 全角色矩阵 | done | — | combat-chain-fixture | a9be09b |
 | T23 | 数据陈旧导致整族系统不注册时启动即失败 | done | — | stale-content-guard | 1b8ceb1 |
@@ -199,5 +199,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 19 / doing 0 / review 14 / done 158
-分类：T todo 19
+统计：todo 18 / doing 0 / review 14 / done 159
+分类：T todo 18

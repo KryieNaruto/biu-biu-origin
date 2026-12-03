@@ -225,7 +225,7 @@ namespace BiuBiuOrigin.Tests.Characters
 				Assert.IsNotNull(fromTable, string.Concat(where, " 真表解析出的技能包里 Dash 槽为空 —— binder 漏了这行"));
 
 				// 表里写 dash + 工厂认 dash ⇒ 装配出来的必须是真 DashSkill，不能是 NullSkill 占位。
-				ISkill built = factory.Create(fromTable!.Id, kind, fromTable.DefId,
+				ISkill built = factory.Create(fromTable!.Id, kind,
 					fromTable.CooldownSeconds, fromTable.ManaCost, SkillSlot.Dash);
 				Assert.IsInstanceOfType(built, typeof(DashSkill), string.Concat(where,
 					" 表里 Kind=dash，工厂却造出了 ", built.GetType().Name, " —— 说明工厂的 dash 分支断了"));

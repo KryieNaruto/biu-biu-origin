@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v160  最后更新: 2026-12-03（**成长域收口（T204）**：`combat.xlsx/Tags` 整表删除；`progression.xlsx/Options.Type` 与 `Rarity` 改为 `OptionType`/`Rarity` 枚举；`Affixes.Tags` 收敛为 `AmplifiesDamage` bool（原 `tag.affix_damage` 语义显式化）；删除 `ContentRules/TagFamily` 与 `Affixes/Options.DisplayKey`；校验器 2032 项、build 0/0、test **658/658**、守卫 errors=0）
+> 状态: v161  最后更新: 2026-12-03（**角色域收口（T209）**：`characters.xlsx` 删除 `InputPacks` 整表与 `CharacterInputPack`；删除 `Actors.EquipmentPackage/VisualSlot/InputPack`、`SkillLoads.ProjectileId`、`CameraPacks.Height/FovDegrees`；`characters` schema 9→10；校验器 2015 项、build 0/0、test **658/658**、守卫 errors=0）
+> 上一版: v160  最后更新: 2026-12-03（**成长域收口（T204）**：`combat.xlsx/Tags` 整表删除；`progression.xlsx/Options.Type` 与 `Rarity` 改为 `OptionType`/`Rarity` 枚举；`Affixes.Tags` 收敛为 `AmplifiesDamage` bool（原 `tag.affix_damage` 语义显式化）；删除 `ContentRules/TagFamily` 与 `Affixes/Options.DisplayKey`；校验器 2032 项、build 0/0、test **658/658**、守卫 errors=0）
 > 上一版: v159  最后更新: 2026-12-03（**战斗字段收口（T203）**：武器行成为伤害/弹速/穿透/判定半径唯一真源；`Projectiles` 只留 `Id/ArtPack/Motion/Lifetime/Note`；删除 `Weapons.Aim/DisplayKey/TeamLayer/InheritWeaponStats/ChainDepthLimit/ChainShrink`、三表 `DisplayKey`、`Projectiles.Speed/Radius/Damage/Pierce`；`WeaponAimKind` 整枚举、`WeaponTrigger.Burst`、`WeaponDelivery` 五个未实现成员下线；词条派生子弹改从源武器 `WeaponState.ContractSlot` 取同一套数值。validator 2845 项、build 0/0、test **671/671**、守卫 errors=0）
 > 上一版: v158  最后更新: 2026-12-03（**预设编辑器字段同步（T202）**：`config/preset_display.json` 补齐校验器 `ENUMS` 全部成员中文（`OptionType`/`ModifyStat`/`Passive`/`TagCategory`/`TagTier`）与在用 12 个 `StatId`，删除失效枚举族 `AffixOwnerKind`；`display.selftest` 新增「校验器有、显示配置无」漂移断言（含在用 StatId）；删除武器/子弹页恒空的「词条」分区；README/PRESET_EDITOR 的 Sheet 数与已删表引用同步为 15 张 / 无 Objects。编辑器 selftest 全 ok）
 > 上一版: v157  最后更新: 2026-12-03（**删除 Objects 与能力位推导（T197，承接 T148）**：`combat.xlsx/Objects` 整表删除；`Weapons/Projectiles/Effects` 各自带 `DisplayKey`/`ArtPack`；`Weapons.ProjectileRef` 改指 `Projectiles.Id`；删除 `ObjectArchetype`/`ObjectCapability`/`CapabilityBinder`/`ObjectTagGrid`/`ContentWorld` 与 ContentIndex 的 object 索引；`Capability/CapabilitySets/Assembler` 与 Tags 表保留。validator/build/test/编辑器 selftest/守卫全绿）
@@ -555,7 +556,7 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 
 ### 4.1 现状
 
-**已落地**：`data/excel/characters.xlsx`（Actors / StatPacks / SkillLoads / CameraPacks / InputPacks + `_Meta`）、
+**已落地**：`data/excel/characters.xlsx`（Actors / StatPacks / SkillLoads / CameraPacks + `_Meta`）、
 `data/excel/combat.xlsx`（Weapons / Effects / Projectiles / ArtPacks + `_Meta`）与
 `data/excel/progression.xlsx`（Affixes / Options + `_Meta`）；
 `tools/data_pipeline/` 下已有 `validate_content_xlsx.py`（构建期校验器）与三个表生成器。
@@ -682,7 +683,7 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 
 | Excel 文件 | 主题 | 内含 Sheet（表名） | 主要读者 | 谁维护 |
 |---|---|---|---|---|
-| `data/excel/characters.xlsx` | 角色本体 | `Actors`、`StatPacks`、`SkillLoads`、`CameraPacks`、`InputPacks` | 策划 / 角色任务 | 数值任务 |
+| `data/excel/characters.xlsx` | 角色本体 | `Actors`、`StatPacks`、`SkillLoads`、`CameraPacks` | 策划 / 角色任务 | 数值任务 |
 | `data/excel/combat.xlsx` | 战斗玩法 | `Weapons`、`Projectiles`、`Effects`、`ArtPacks` | 战斗 / 技能任务 | 战斗任务 |
 | `data/excel/progression.xlsx` | 成长与流程 | `Affixes`、`Options` | 肉鸽流程任务 | 数据任务 |
 
@@ -961,9 +962,9 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 **做**：格式定死、加载器落在 `scripts/data/`、缺文件与版本不符的报错语义、稳定排序与幂等、
 `BuildBuiltinV1()` 的身份裁定、以及三类回归用例（生成物能加载 / 生成物与 xlsx 语义一致 / 失败要响）。
 
-**不做（如实说明）**：`Assemblies` / `VariantAssembly` / `VisualPacks` / `CameraPacks` / `InputPacks`
-这 5 张表**仍然建不起 parity**（§4.1.1 与 `CharacterXlsxParityTests` 里那条用例的前提没变，
-它们与运行期结构是**不同词汇**，见 §26.9）。生成物会把它们的原始行**照原样**带过去，
+**不做（如实说明）**：`CameraPacks`
+**仍然建不起 parity**（§4.1.1 与 `CharacterXlsxParityTests` 里那条用例的前提没变，
+它与运行期结构是**不同词汇**，见 §26.9）。生成物会把原始行**照原样**带过去，
 并且**要求运行期有读取方**（否则加载器报错），但「表里的 `Stat,Skill,Weapon,…` 与运行期
 `CharacterModuleSet` 的 6 个模块词怎么对应」仍然是未决问题（OQ，见 §4.10.5）。
 
@@ -972,7 +973,7 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 | # | 问题 | 现状 | 谁裁 |
 |---|---|---|---|
 | OQ-1 | `Assemblies.Modules`（7 个能力位词）↔ `CharacterModuleSet`（6 个模块词）无对应 | 生成物保留原始字符串；运行期**不做映射**，只在 `CharacterAssemblyRepository` 里按变体行落模块 | captain |
-| OQ-2 | `InputPacks`（摇杆手感参数）与 `CharacterInputPack`（InputMap 动作名）零交集 | 生成物保留；加载器**不消费**，但会断言「这几张表非空」，缺表即报错 | captain |
+| OQ-2 | ~~`InputPacks`（摇杆手感参数）与 `CharacterInputPack`（InputMap 动作名）零交集~~ | **T209 已删除该表与 `CharacterInputPack`，问题关闭** | — |
 | OQ-3 | `VisualPacks.ModelPath` 全空（白模决定，§17.10.1）后，`CharacterVisualPack` 的 `ModelPath` 是唯一真源还是 combat 侧 `VisualPack`？ | 两处都留；生成物不合并 | captain |
 
 ---
@@ -2853,10 +2854,10 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 ### 26.18 角色表合并 `Actors` + 数值包按域必填（2026-12-03 落地，T195）
 
-**一行 = 一个可生成角色**：`characters.xlsx/Actors` 取代 `Characters` + `Assemblies` + `VariantAssembly` 三张表。列：`Id, DisplayKey, DisplayName, VariantTag, Group, Kind, DefaultTeam, Control, Modules, BasePackage, GrowthPackage, EquipmentPackage, SkillLoadout, Weapon, VisualPack, CameraPack, InputPack, Affixes, StartingEquipment, HitRadius, HitHeight, VisualSlot, Note`。
+**一行 = 一个可生成角色**：`characters.xlsx/Actors` 取代 `Characters` + `Assemblies` + `VariantAssembly` 三张表。T209 后列：`Id, DisplayKey, DisplayName, VariantTag, Group, Kind, DefaultTeam, Control, Modules, BasePackage, GrowthPackage, SkillLoadout, Weapon, VisualPack, CameraPack, Affixes, StartingEquipment, HitRadius, HitHeight, Note`（删除了 `EquipmentPackage/InputPack/VisualSlot`）。
 
 - `Group` 是**隐式装配**（原 `Assemblies.Id`）；`Modules` = 原装配模块 ∪ 变体追加模块（数据侧合并好）。运行期 `FillActors` 首次见到某 Group 时注册装配，随后每行注册定义 + 变体；`CharacterAssemblyRepository` 的公开 API（`Get/Find/Assemblies/ViewsOf/Count`）不变。
-- 三表同名列（`BasePackage/GrowthPackage/EquipmentPackage/SkillLoadout`）只保留一份；不再需要跨表一致性校验。
+- 三表同名列（`BasePackage/GrowthPackage/SkillLoadout`）只保留一份；不再需要跨表一致性校验。
 - `DisplayName` 是 HUD 中文覆写，空则回退 `DisplayKey` 的 l10n。
 
 **数值包按域必填**（T195）：`check_statpack_surface` 不再要求每个包覆盖全部 58 个 StatId，而是按 `Actors` 行的 `(Kind, Layer)` 查校验器内唯一声明的 `STAT_DOMAINS` / `REQUIRED_DOMAINS`，取域并集作为必填集（Player Base 含 Weapon/Projectile/Dash，Monster Base 含 Ai 等）。未引用包回退全量。受击三件套 / 冲刺二件套 / 三抗四件套三条叠加检查原样保留；运行期折叠路径未改。
@@ -2916,6 +2917,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-03 | v161 | **角色域收口：删 InputPacks 与 Actors 死列（T209）** | ① **数据**：`characters.xlsx` 删除 `InputPacks` 整表（schema 9→10）、`Actors.EquipmentPackage/VisualSlot/InputPack`、`SkillLoads.ProjectileId`、`CameraPacks.Height/FovDegrees`。② **运行期**：删除 `CharacterInputPack` 与输入包仓库；`CharacterSkillSpec.ProjectileId` 下线，子弹外观唯一来源改为 `WeaponContract.Projectile`；`ActorDefinition.VisualSlot`、`CharacterCameraPack.HeightMeters/FovDegrees` 删除。③ **工具**：校验器/生成器/预设编辑器同步。**验证**：validator `OK: 2015` exit 0、build 0/0、test **658/658**、守卫 errors=0。 | `data/excel/characters.xlsx`、`scripts/data/{CharacterContentSet,CharacterAssemblySpec,GeneratedContentSet}.cs`、`scripts/core/Actors/IReadOnlyStatView.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/host/composition/{ContentSkillFactory,ContentSkillSet,ISkillFactory}.cs`、`tools/data_pipeline/**`、`tools/preset_editor/**`、`tests/**`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS}.md`、`AGENTS.md` |
 | 2026-12-03 | v160 | **成长域收口：删 Tags、Options 改枚举、词条增伤显式化（T204）** | ① **数据**：`combat.xlsx/Tags` 整表删除（66 行）；`progression.xlsx/Affixes` 删 `DisplayKey`、`Tags` → `AmplifiesDamage`（bool）；`Options` 删 `DisplayKey`，`Type`/`Rarity` 改 `enum:OptionType`/`enum:Rarity`，数据值 `tag.option_*`/`tag.*` → `Relic/LevelUp/Equipment`、`Common/...`。② **运行期**：删除 `ContentRules`/`TagFamily`/`TagTier`/`TagGroup`/`TagCategory`；`ContentBinder` 去掉 Tags 参数与 `Rules`；`AffixContent.Tags` → `AmplifiesDamage`；`Options` 三字典改枚举分派；`EquipmentPanel` 稀有度改枚举展示。③ **工具**：校验器删 Tags 校验/标签台账，新增 `OptionType`/`Rarity` 枚举；预设编辑器删 Tags 页签、Type/Rarity 候选改枚举；显示配置同步。**验证**：validator `OK: 2032` exit 0、build 0/0、test **658/658**、守卫 errors=0。 | `data/excel/{combat,progression}.xlsx`、`scripts/core/Content/{ProgressionEnums,ContentRules,TagFamily}.cs`、`scripts/data/Content/{ContentBinder,CombatContentTable,ProgressionContentTable}.cs`、`scripts/host/ui/EquipmentPanel.cs`、`scripts/core/{StatId,Actors/AffixStatView}.cs`、`tools/data_pipeline/**`、`tools/preset_editor/**`、`config/preset_display.json`、`tests/**`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS}.md`、`AGENTS.md` |
 | 2026-12-03 | v159 | **战斗字段收口：武器行唯一数值真源 + 删死列（T203）** | ① **数据**：`Weapons` 删除 `DisplayKey/Aim/TeamLayer/InheritWeaponStats/ChainDepthLimit/ChainShrink`（26→20 列），`Projectiles` 只留 `Id/ArtPack/Motion/Lifetime/Note`（10→5 列），`Effects` 删 `DisplayKey`。② **枚举**：`WeaponAimKind` 整枚举删除（11 成员零实现）；`WeaponTrigger.Burst`（无串射状态机）与 `WeaponDelivery.Instant/Beam/Aura/SpawnActor/Throw`（无分支）下线，只剩 `Projectile/Melee`。③ **运行期**：`FireProjectileSkill` 的寿命/运动方式改读 `ProjectileContract.Lifetime/Motion`；`ContentSpawner` 派生子弹从 `SourceWeapon.WeaponState.ContractSlot` 读伤害/弹速/穿透/半径/击退/射程，接不上显式失败（不再生成 0 伤害子弹）；`EcsObjectFactory` 阵营只取请求值。④ **测试/工具**：10 个测试文件与预设编辑器/图鉴同步。**验证**：validator `OK: 2845` exit 0、build 0/0、test **671/671**、守卫 errors=0。详见 §6。 | `data/excel/combat.xlsx`、`scripts/core/Content/{WeaponContract,ProjectileContract,EffectContract}.cs`、`scripts/core/Content/WeaponAimKind.cs`（删除）、`scripts/data/Content/ContentBinder.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/combat/{Factory/ContentSpawner,Factory/EcsObjectFactory,WeaponFireRules}.cs`、`tools/data_pipeline/{gen_combat_xlsx,validate_content_xlsx,gen_codex}.py`、`tools/preset_editor/display.py`、`config/preset_display.json`、`tests/**`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS}.md`、`AGENTS.md` |
 | 2026-12-03 | v158 | **预设编辑器字段同步（T202）** | ① **显示配置**：`preset_display.json` 补 `OptionType`（TagFamily/TagGroup）、`ModifyStat`（AffixAction）、`Passive`（AffixTrigger）、`TagCategory`/`TagTier` 五个枚举族成员中文，补 `DamageMul`/`ArmorFlat` 等 12 个在用 `StatId` 中文；删除 T196 后失效的 `AffixOwnerKind`。② **漂移门禁**：`display.selftest` 遍历校验器 `ENUMS`，任何成员缺中文或 label 等于原 id 即判红；再断言 `preset_display.json` 不含已消失的枚举族；并对 `characters/StatPacks` 在用 `StatId` 逐个校验中文。③ **UI 清理**：删除 `entity.py` 中恒空的武器/子弹「词条」分区（`AffixLinks` 已删）。④ **文档**：README / PRESET_EDITOR 的 Sheet 数 16→15、移除 `Objects`/`characters.Weapons` 等已删表引用。**验证**：`server.py --selftest` 全 ok、build 0/0、test 675/675、守卫 errors=0。 | `config/preset_display.json`、`tools/preset_editor/{display,entity}.py`、`tools/preset_editor/README.md`、`docs/architecture/PRESET_EDITOR.md` |
@@ -4206,7 +4208,7 @@ Final(stat) = Base[stat](绝对值) + Growth[stat] + Equipment[stat] + Buff[stat
 | 级 | 载体 | 提供什么 | 漏了会怎样 |
 |---|---|---|---|
 | 骨架 | `RegisterLoadout(id, (槽位, 技能id, 冷却, 法力)[])` | 五槽位置与技能 id | 该槽为空 |
-| **技能行** | `SkillLoads` 表 / `_skillRows[skillId]` | `Kind` + `WeaponId` + `ProjectileId` | **整包退化成 `NullSkill`** |
+| **技能行** | `SkillLoads` 表 / `_skillRows[skillId]` | `Kind` + `WeaponId`（子弹外观取 `WeaponContract.Projectile`） | **整包退化成 `NullSkill`** |
 
 `Kind` → 实现的绑定**只发生在** `scripts/host/composition/ContentSkillFactory.cs`（`fire_projectile→FireProjectileSkill`、`dash→DashSkill`、其余→`NullSkill`）。数据层刻意不 `using Game.Skill`（规则 1/4），所以它**无法**自己发现"这条行没有 Kind"：
 
@@ -5024,7 +5026,7 @@ public const int UnresolvedVisualSlot = -1;
 
 | 层 | 落地物 | 位置 | 职责边界 |
 |---|---|---|---|
-| 数据（真源） | `Characters` / `StatPacks` / `SkillLoads` / `Assemblies` / `VariantAssembly` / **`CameraPacks`** / `InputPacks` 七张表（武器在 `combat.xlsx / Weapons`，外观包在 `combat.xlsx / ArtPacks`） | `data/excel/characters.xlsx` | 策划唯一编辑区 | 策划唯一编辑区；`CameraPacks` 的镜头手感（跟随收敛速率 / 瞄准偏移幅度与上限）也在这里
+| 数据（真源） | `Actors` / `StatPacks` / `SkillLoads` / **`CameraPacks`** 四张表（武器在 `combat.xlsx / Weapons`，外观包在 `combat.xlsx / ArtPacks`） | `data/excel/characters.xlsx` | 策划唯一编辑区 | 策划唯一编辑区；`CameraPacks` 的镜头手感（跟随收敛速率 / 瞄准偏移幅度与上限）也在这里
 | 数据（运行时镜像） | `CharacterContentSet`、`CharacterAssemblyRepository`、`CharacterVariantSpec`、`CharacterSkillSpec`、`CharacterModuleSet` | `scripts/data/` | 只做**读取与校验**，不认识技能实现类 |
 | 组件 | `Transform3` `Team` `Health` `Mana` `Hurtbox` `ActorIdentity` `SkillState` `ActorIntent` `MoveIntent` `AimTarget` `ViewAppearance` `ActorTag` | `scripts/actor/`、`scripts/combat/` | 全是 `unmanaged` 值类型，只存**槽位号/数值**，不存对象引用（J2）；`WeaponStats` 自 T193 起只是装配期 DTO，不是组件 |
 | 系统 | `ActorIntentSystem`(PreUpdate) → `ActorAssemblySystem` → `SkillCastSystem` → `MoveAimSystem` / `AimAtCursorSystem` → `ProjectileSystem` / `HitDetectionSystem` / `ImpactEventSystem`(FixedUpdate) | `scripts/actor|skill|combat/` | 每帧纯函数式推进，不碰引擎 |
@@ -8955,7 +8957,7 @@ characters.xlsx/SkillLoads.WeaponId（= combat.xlsx/Weapons.Id）
   → combat.xlsx/VisualPacks.ModelPath（res://assets/models/proj_bullet_small.glb）
 ```
 
-`SkillLoads.ProjectileId`（如 `proj_pistol_basic`）是历史遗留的「子弹外观 id」，在 combat 表里查无此 id、运行期不参与外观选择；外观权威链是武器契约的 `ProjectileRef`。**不要**在它上面另建一套真源。
+`SkillLoads.ProjectileId` 已在 T209 删除；子弹外观的唯一权威链是武器契约的 `ProjectileRef`（`WeaponContract.Projectile`）。**不要**在技能行上另建一套外观真源。
 
 **运行期槽位**：
 

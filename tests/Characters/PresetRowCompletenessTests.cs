@@ -9,7 +9,7 @@ namespace BiuBiuOrigin.Tests.Characters;
 /// <summary>
 /// <b>预设行完整性</b>：<c>characters.xlsx</c> 的每一行角色都必须自带完整组合
 /// 「角色 → 武器 → 子弹」—— 左键槽是 <c>fire_projectile</c>、有 WeaponId、且武器能查到；
-/// 远程武器必须给 ProjectileId，近战武器必须留空（空 = 近战，是显式取值不是缺失）。
+/// 远程武器必须能解析到 ProjectileRef。
 /// </summary>
 [TestClass]
 public sealed class PresetRowCompletenessTests
@@ -45,13 +45,8 @@ public sealed class PresetRowCompletenessTests
 
 			if (weapon!.Delivery == Game.Core.Content.WeaponDelivery.Projectile)
 			{
-				Assert.IsFalse(string.IsNullOrEmpty(row.Value.ProjectileId),
-					where + " 是远程武器（Delivery=Projectile）却缺 ProjectileId —— 运行期会把这一枪判成近战，一颗子弹都不出。");
-			}
-			else
-			{
-				Assert.IsTrue(string.IsNullOrEmpty(row.Value.ProjectileId),
-					where + " 是近战武器（Delivery≠Projectile），ProjectileId 必须留空（空 = 近战是显式取值）。");
+				Assert.IsFalse(string.IsNullOrEmpty(weapon.Projectile.Id),
+					where + " 的武器是远程却没配 ProjectileRef");
 			}
 			checkedRows++;
 		}

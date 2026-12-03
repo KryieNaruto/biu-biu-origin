@@ -120,7 +120,7 @@ public sealed class ArtPackFxTests
 
 		var sink = new RecordingCommandSink();
 		var source = new StubContractSource(index);
-		var skill = new FireProjectileSkill(1, "bullet_artpack_priority", 0f, content: source);
+		var skill = new FireProjectileSkill(1, 0f, content: source, weaponDefId: "weapon_artpack_priority");
 		var ctx = new SkillContext(
 			caster.Index, caster, TeamId.Player, ActorKind.Player, SkillSlot.PrimaryAttack,
 			Vector3.UnitZ, Vector3.UnitZ, Vector3.Zero, 0f, 1000f,

@@ -163,15 +163,15 @@ namespace BiuBiuOrigin.Tests.Characters
 
 				Definitions.Register(new ActorDefinition(
 					"player_hero", "actor.player_hero", ActorKind.Player, TeamId.Player, ControlScheme.PlayerInput,
-					new StatPackageIds("player_base"), "player_loadout", hitRadius: 0.5f, hitHeight: 1.8f, visualSlot: 1));
+					new StatPackageIds("player_base"), "player_loadout", hitRadius: 0.5f, hitHeight: 1.8f));
 
 				Definitions.Register(new ActorDefinition(
 					"goblin", "actor.goblin", ActorKind.Monster, TeamId.Enemy, ControlScheme.Ai,
-					new StatPackageIds("goblin_base"), "goblin_loadout", hitRadius: 0.4f, hitHeight: 1.2f, visualSlot: 2));
+					new StatPackageIds("goblin_base"), "goblin_loadout", hitRadius: 0.4f, hitHeight: 1.2f));
 
 				Definitions.Register(new ActorDefinition(
 					"chosen", "actor.chosen", ActorKind.Boss, TeamId.Enemy, ControlScheme.Ai,
-					new StatPackageIds("chosen_base"), "player_loadout", hitRadius: 1.2f, hitHeight: 3f, visualSlot: 3));
+					new StatPackageIds("chosen_base"), "player_loadout", hitRadius: 1.2f, hitHeight: 3f));
 
 				var slots = new RepositoryPackageSlotResolver(Packages);
 				IntentSystem = new ActorIntentSystem(new FixedIntentSource(playerIntent), new FixedIntentSource(playerIntent), NullIntentSource.Instance);
@@ -405,7 +405,7 @@ namespace BiuBiuOrigin.Tests.Characters
 			var definitions = new ActorDefinitionRegistry();
 			definitions.Register(new ActorDefinition(
 				"broken", "actor.broken", ActorKind.Monster, TeamId.Enemy, ControlScheme.Ai,
-				new StatPackageIds("does_not_exist"), string.Empty, 0.3f, 1f, 0));
+				new StatPackageIds("does_not_exist"), string.Empty, 0.3f, 1f));
 			var queue = new ActorSpawnQueue();
 			var world = new World();
 			var system = new ActorAssemblySystem(definitions, new SkillLoadoutRegistry(), repo, new RepositoryPackageSlotResolver(repo), queue);
@@ -512,7 +512,7 @@ namespace BiuBiuOrigin.Tests.Characters
 		{
 			var definitions = new ActorDefinitionRegistry();
 			var def = new ActorDefinition("dup", "k", ActorKind.Monster, TeamId.Enemy, ControlScheme.Ai,
-				new StatPackageIds("b"), string.Empty, 1f, 1f, 0);
+				new StatPackageIds("b"), string.Empty, 1f, 1f);
 			definitions.Register(def);
 			AssertDuplicateRejected(() => definitions.Register(def), "重复主键必须当场报错");
 
