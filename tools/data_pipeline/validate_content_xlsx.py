@@ -60,7 +60,8 @@ SHEETS_OF_FILE = {
 SCHEMA_VERSIONS = {
     # T211：Weapons 收缩 + Rarity/Affixes；Projectiles 加 Radius、删 Lifetime；
     #       Effects 删 HitStopMs/ShakeIntensity；ArtPacks 删 TintHex。
-    "combat.xlsx": 10,
+    # T212：Weapons 加 DisplayKey/FireRateMul；Projectiles 加 DisplayKey。
+    "combat.xlsx": 11,
     "characters.xlsx": 11,
     "progression.xlsx": 4,
 }
@@ -288,6 +289,8 @@ ENUMS["StatId"] = sorted(STAT_IDS)
 # 交由 check_float_range 对已解析成 float 的列做工程口径检查。
 RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
     "FireInterval": (0.0, 60.0, False, True, " 秒"),
+    # T212：攻速倍率，有效射击间隔 = FireInterval / FireRateMul，1.0 = 原速。
+    "FireRateMul": (0.01, 100.0, True, True, " 倍"),
     "BaseDamage": (-1000.0, 100000.0, True, True, " 点"),
     "ProjectileSpeed": (0.0, 1000.0, True, True, " 米/秒"),
     "Range": (0.0, 500.0, True, True, " 米"),
@@ -1003,13 +1006,17 @@ def validate_weapons(report: Report, t: Table, projectile_ids: "set[str] | None"
             seen[key] = row
         ids.add(key)
 
+        # T212：显示名 key（本地化键，不写中文）。
+        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"),
+                  required=True)
+
         as_enum(report, t, row, "Trigger", key, t.cell(cells, "Trigger"), "WeaponTrigger")
         delivery = as_enum(report, t, row, "Delivery", key, t.cell(cells, "Delivery"), "WeaponDelivery")
         as_enum(report, t, row, "DamageType", key, t.cell(cells, "DamageType"), "DamageType")
         # T211：稀有度枚举（None/Common/Uncommon/Rare/Legendary，见 ProgressionEnums.cs）。
         as_enum(report, t, row, "Rarity", key, t.cell(cells, "Rarity"), "Rarity")
 
-        for f in ("BaseDamage", "FireInterval", "ProjectileSpeed", "Range"):
+        for f in ("BaseDamage", "FireInterval", "FireRateMul", "ProjectileSpeed", "Range"):
             value = as_float(report, t, row, f, key, t.cell(cells, f), required=True)
             check_float_range(report, t, row, f, key, value)
 
@@ -1055,6 +1062,10 @@ def validate_projectiles(report: Report, t: Table,
         else:
             seen[key] = row
         ids.add(key)
+
+        # T212：显示名 key（本地化键，不写中文）。
+        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"),
+                  required=True)
 
         as_ref(report, t, row, "ArtPack", key, t.cell(cells, "ArtPack"), art_pack_ids,
                "combat.xlsx/ArtPacks.Id", required=True)

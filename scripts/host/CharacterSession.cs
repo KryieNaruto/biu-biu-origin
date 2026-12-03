@@ -378,7 +378,12 @@ public sealed class CharacterSession : IDisposable
 				return "-";
 			}
 			Game.Core.Content.WeaponContract? contract = _combatContent.Index.GetWeapon(ws.ContractSlot);
-			return contract is null ? "-" : string.Concat(contract.DefId, " (", contract.Delivery.ToString(), ")");
+			if (contract is null)
+			{
+				return "-";
+			}
+			string name = string.IsNullOrEmpty(contract.DisplayKey) ? contract.DefId : contract.DisplayKey;
+			return string.Concat(name, " [", contract.Rarity.ToString(), "] (", contract.Delivery.ToString(), ")");
 		}
 	}
 
@@ -1118,9 +1123,36 @@ private void OnProjectileDespawn(
 		}
 
 		IReadOnlyList<string> affixIds = _runState.CollectAffixIds(_content.VariantAffixIdsOf(definitionSlot));
+		affixIds = AppendCurrentWeaponAffixes(affixIds);
 		List<AffixEntry> entries = ResolveAffixEntries(affixIds);
 		_stats.ReplaceAffixes(owner, entries.ToArray());
 		ApplyRuntimeWeapon();
+	}
+
+	/// <summary>把当前武器行的 Affixes 追加进词条列表（去重保序）。武器可能正在换枪，取 PendingContractSlot 优先。</summary>
+	private IReadOnlyList<string> AppendCurrentWeaponAffixes(IReadOnlyList<string> baseIds)
+	{
+		if (_combatContent is null || _player.IsNone || !_world.TryGet<Game.Combat.WeaponState>(_player, out Game.Combat.WeaponState ws))
+		{
+			return baseIds;
+		}
+		int slot = ws.HasPendingSwap ? ws.PendingContractSlot : ws.ContractSlot;
+		Game.Core.Content.WeaponContract? weapon = slot >= 0 ? _combatContent.Index.GetWeapon(slot) : null;
+		if (weapon is null || weapon.AffixIds.Count == 0)
+		{
+			return baseIds;
+		}
+		var result = new List<string>(baseIds);
+		var seen = new HashSet<string>(baseIds, StringComparer.Ordinal);
+		for (int i = 0; i < weapon.AffixIds.Count; i++)
+		{
+			string id = weapon.AffixIds[i];
+			if (!string.IsNullOrEmpty(id) && seen.Add(id))
+			{
+				result.Add(id);
+			}
+		}
+		return result;
 	}
 
 	/// <summary>

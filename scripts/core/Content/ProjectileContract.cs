@@ -60,6 +60,7 @@ public sealed class ProjectileContract
 	public ProjectileContract(
 		int id,
 		string defId,
+		string displayKey = "",
 		ProjectileMotionKind motion = ProjectileMotionKind.Straight,
 		float radius = 0f,
 		int affixSlot0 = ContentIndex.NoneSlot,
@@ -71,6 +72,7 @@ public sealed class ProjectileContract
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
+		DisplayKey = displayKey ?? string.Empty;
 		Motion = motion;
 		ArtPack = artPack ?? string.Empty;
 
@@ -88,6 +90,9 @@ public sealed class ProjectileContract
 
 	/// <summary>投射物定义 id（Excel 主键字符串）。</summary>
 	public string DefId { get; }
+
+	/// <summary>显示名 key（combat.xlsx/Projectiles.DisplayKey；空 = 回退 DefId）。</summary>
+	public string DisplayKey { get; }
 
 	/// <summary>指向 ArtPacks.Id（T197 起子弹外观唯一来源）。</summary>
 	public string ArtPack { get; }

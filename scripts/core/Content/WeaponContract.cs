@@ -65,12 +65,14 @@ public sealed class WeaponContract
 	public WeaponContract(
 		int id,
 		string defId,
+		string displayKey = "",
 		WeaponTrigger trigger = WeaponTrigger.Auto,
 		WeaponDelivery delivery = WeaponDelivery.Projectile,
 		DamageType damageType = DamageType.None,
 		in ContentRef projectileRef = default,
 		string artPack = "",
 		float fireInterval = 0f,
+		float fireRateMul = 1f,
 		float baseDamage = 0f,
 		float projectileSpeed = 0f,
 		float range = 0f,
@@ -84,6 +86,7 @@ public sealed class WeaponContract
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
+		DisplayKey = displayKey ?? string.Empty;
 		Trigger = trigger;
 		Delivery = delivery;
 		DamageType = damageType;
@@ -91,6 +94,7 @@ public sealed class WeaponContract
 		ArtPack = artPack ?? string.Empty;
 
 		FireInterval = fireInterval;
+		FireRateMul = fireRateMul;
 		BaseDamage = baseDamage;
 		ProjectileSpeed = projectileSpeed;
 		Range = range;
@@ -109,6 +113,9 @@ public sealed class WeaponContract
 
 	/// <summary>武器定义 id（Excel 主键字符串）。</summary>
 	public string DefId { get; }
+
+	/// <summary>显示名 key（combat.xlsx/Weapons.DisplayKey；空 = 回退 DefId）。</summary>
+	public string DisplayKey { get; }
 
 	/// <summary>触发方式。</summary>
 	public WeaponTrigger Trigger { get; }
@@ -129,6 +136,9 @@ public sealed class WeaponContract
 
 	/// <summary>开火间隔（秒）。这是"射速"的唯一来源，代码里不出现任何射速常量。</summary>
 	public float FireInterval { get; }
+
+	/// <summary>攻速倍率（combat.xlsx/Weapons.FireRateMul）。有效间隔 = <see cref="FireInterval"/> / 本值；&lt;=0 按 1 处理。</summary>
+	public float FireRateMul { get; }
 
 	/// <summary>单发伤害。</summary>
 	public float BaseDamage { get; }

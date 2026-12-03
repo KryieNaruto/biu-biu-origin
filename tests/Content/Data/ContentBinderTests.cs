@@ -103,7 +103,9 @@ public sealed class ContentBinderTests
 		Assert.AreEqual("rifle_202", rifle.DefId, "武器 DefId 应与表里 Id 一致。");
 		Assert.AreEqual(12f, rifle.BaseDamage, "BaseDamage 字面量 12 应保留原值。");
 		Assert.AreEqual(0.14f, rifle.FireInterval, "FireInterval 字面量 0.14 应保留原值。");
-		Assert.AreEqual(Rarity.None, rifle.Rarity, "Rarity 列应绑成枚举（真表 rifle_202 为 None）。");
+		Assert.AreEqual(Rarity.Common, rifle.Rarity, "Rarity 列应绑成枚举（真表 rifle_202 为 Common）。");
+		Assert.AreEqual("item.rifle_202", rifle.DisplayKey, "DisplayKey 列应原样读进契约。");
+		Assert.AreEqual(1f, rifle.FireRateMul, "FireRateMul 字面量 1.0 应保留原值。");
 
 		// ProjectileRef 现在指向 Projectiles.Id（T197：不再经过 Objects 这层）。
 		Assert.AreEqual("proj_bullet_102", rifle.ProjectileRef.Id,
@@ -136,6 +138,7 @@ public sealed class ContentBinderTests
 		Assert.AreEqual("proj_bullet_102", bullet.DefId, "子弹 DefId 应等于 Projectiles.Id。");
 		Assert.AreEqual(ProjectileMotionKind.Straight, bullet.Motion, "Motion 列应绑成枚举。");
 		Assert.AreEqual(0.05f, bullet.Radius, "Radius 列应绑成 float（真表 proj_bullet_102 为 0.05）。");
+		Assert.AreEqual("proj.bullet_102", bullet.DisplayKey, "DisplayKey 列应原样读进契约。");
 
 		ContentRow row = FindRow(projectiles, "proj_bullet_102");
 		Assert.AreEqual(OptionalCell(row, "ArtPack"), bullet.ArtPack, "ArtPack 列应原样读进契约。");

@@ -215,7 +215,7 @@ public sealed partial class CharacterSelectPanel : CanvasLayer
 			? entry.Id
 				+ "   HP " + entry.HpMax.ToString("0.#", ci)
 				+ "   移速 " + entry.MoveSpeed.ToString("0.#", ci)
-				+ "   武器 " + entry.WeaponId
+				+ "   武器 " + entry.WeaponDisplayName + " [" + entry.WeaponRarity + "]"
 				+ "（伤害 " + entry.WeaponDamage.ToString("0.#", ci)
 				+ " / 冷却 " + entry.WeaponCooldown.ToString("0.##", ci) + "s）"
 			: entry.Id + "   （" + entry.DisabledReason + "）";

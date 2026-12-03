@@ -69,6 +69,8 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ### 3.1 `Tags` —— 标签字典（位矩阵的列定义）
 
+> ⚠️ **已删除（T204）**：`combat.xlsx` 已无 `Tags` 表，`TagId` / `TagIndex` / `BitMask` 等随之移除。以下内容仅作历史参考。
+
 | 列 | 类型 | 含义 |
 |---|---|---|
 | `TagId` | string | 标签 id，**必须** `tag.` 开头，如 `tag.pistol` |
@@ -118,7 +120,10 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 > 现有 40 个 tag 里只有 16 个占 `BitMask`（bit 0~15，进配方字）；其余 24 个 `BitMask = -1`，
 > 它们只走轴索引、不占位矩阵的 32 位预算。**轴标签数不受 `BitMask` 上限约束。**
 
-### 3.2 `Objects` —— 唯一的「物体原型」表（人物 / 怪物 / 武器 / 子弹 / 特效全在这）
+### 3.2 `Objects` —— 已删除（T197）
+
+> ⚠️ `Objects` 表已于 T197 删除：武器 / 子弹 / 特效各自是 typed 表（`Weapons` / `Projectiles` / `Effects`），
+> 显示名走各自的 `DisplayKey`，外观走 `ArtPack`。以下内容仅作历史参考。
 
 这是「人物怪物同源 + 高自由度拼装」的核心：**所有东西都是同一个 `Objects` 行**，区别只在标签和引用。
 
@@ -174,6 +179,9 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ### 3.3 `Weapons` —— 武器契约
 
+> ⚠️ **T212 已删旧列**：`ObjectId`（改用自身 `Id`）、`Aim`、`SpreadDeg`、`PelletsPerShot`、`EffectRef`、`ImpactEffect` 均已移除；
+> 显示名走新增的 `DisplayKey`，外观走 `ArtPack`。下表旧列仅作历史参考。
+
 | 列 | 类型 | 含义 |
 |---|---|---|
 | `Id` / `ObjectId` | string | 武器 id / 必填，指向 `Objects.Id`，那个物体必须带 `tag.weapon` |
@@ -204,11 +212,15 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ### 3.4 `Projectiles` —— 子弹契约
 
+> ⚠️ **T212 已删旧列**：`ObjectId`（改用自身 `Id`）与 `Lifetime` 已移除；显示名走新增的 `DisplayKey`。下表旧列仅作历史参考。
+
 | 列 | 类型 | 含义 |
 |---|---|---|
-| `Id` / `ObjectId` | string | 子弹 id / 必填，指向 `Objects.Id`，那个物体必须带 `tag.projectile` |
-| `Motion` | enum `ProjectileMotion` | `Straight`/`Wave`/`Boomerang`/`Orbit`/`Spiral`/`Anchor`（T194 删除了需要参数列的 `Homing`/`Falling`） |
-| `Speed`/`Radius`/`Lifetime`/`Damage`/`Pierce` | 规则值 | 弹体数值；命中行为只有「打中一次 → 按 `Pierce` 配额继续或结束」 |
+| `Id` | string | 子弹 id |
+| `DisplayKey` | string | 本地化 key |
+| `ArtPack` | string | → `ArtPacks.Id` |
+| `Motion` | enum `ProjectileMotion` | `Straight`/`Wave`/`Boomerang`/`Orbit`/`Spiral`/`Anchor` |
+| `Speed`/`Radius`/`Damage`/`Pierce` | 规则值 | 弹体数值；命中行为只有「打中一次 → 按 `Pierce` 配额继续或结束」 |
 | `Note` | string | 备注 |
 
 > T194：`HitPolicy/OnExpire/Bounce/Gravity/HomingTurn/OnHit*/OnExpire*/MaxChainDepth` 等 13 列已删除；派生行为只能走词条（`Affixes` + `AffixTrigger`）。
@@ -288,23 +300,13 @@ tag.pistol|tag.pistol|tag.kinetic|tag.pierce|tag.kinetic|tag.pistol|tag.kinetic|
 
 ---
 
-## 6. StatId 号段（`StatPacks.StatId` 可填的值）
+## 6. StatId（`StatPacks.StatId` 可填的值）
 
-**只加不改**。新增属性要**同时**改 `scripts/core/StatId.cs` 与 `validate_content_xlsx.py` 的 `STAT_ID_VALUES`。
+> ⚠️ **T210 起 58 项号段表已删除，收敛为 15 项**。`scripts/core/StatId.cs` 是唯一真源，
+> 新增属性须同时改 `StatId.cs` 与 `validate_content_xlsx.py` 的 `STAT_ID_VALUES`；不要照抄历史号段。
 
-| 号段 | 属性 | 值 |
-|---|---|---|
-| 生存 | `Hp` `HpMax` `ArmorFlat` `HurtInvulnTime` | 1 2 4 8 |
-| 移动 | `MoveSpeed` `MoveSpeedMul` | 100 101 |
-| 攻击 | `Damage` `DamageMul` `CritChance` `CritMultiplier` | 200 201 202 203 |
-| 预留 | `Reserved900` | 900 |
-| 角色（1000+） | `Mana` `ManaMax` `ManaRegenPerSec` `Armor` `ArmorK` | 1000–1004 |
-| | `Strength` `Dexterity` `Luck` `StrengthMul` `DexterityMul` `LuckMul` | 1010–1015 |
-| | `Stamina` `StaminaMax` `StaminaRegenPerSec` | 1020–1022 |
-| **武器（1030+）** | `WeaponFireRate` `WeaponDamage` `WeaponProjectileSpeed` `WeaponProjectileCount` | 1030–1033 |
-| | `WeaponSpread` `WeaponRange` `WeaponPierce` `WeaponKnockback` `WeaponRecoil` | 1034–1038 |
-| | `WeaponChargeTime` `WeaponCritChance` `WeaponCritMultiplier` | 1039–1041 |
-| **弹体（1050+）** | `ProjectileLifeTime` `ProjectileRadius` `ProjectileBounce` `ProjectileHomingSpeed` `ProjectileGravity` | 1050–1054 |
+`HpMax` `HurtInvulnTime` `MoveSpeed` `MoveSpeedMul` `Damage` `DamageMul` `CritChance`
+`CritMultiplier` `Armor` `ArmorK` `Luck` `LuckMul` `KnockbackResist` `DamageBonusMul` `KnockbackPower`
 
 > 倍率型（名字以 `Mul` 结尾、以及 `CritMultiplier`）默认 `1.0`，**写成 0 会让结果恒为 0**，校验器会提醒。
 
