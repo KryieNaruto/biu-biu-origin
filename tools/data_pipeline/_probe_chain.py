@@ -34,18 +34,14 @@ def main() -> int:
     cw = load_workbook(CHARS)
     bw = load_workbook(COMBAT)
 
-    chars = rows(cw, "Characters")
+    chars = rows(cw, "Actors")
     loads = rows(cw, "SkillLoads")
-    hweps = rows(cw, "Weapons")
-    objs = rows(bw, "Objects")
-    projs = rows(bw, "Projectiles")
     cweapons = rows(bw, "Weapons")
+    projs = rows(bw, "Projectiles")
 
     # 索引
-    hw_by_id = {str(w.get("Id")): w for w in hweps if w.get("Id")}
-    obj_by_id = {str(o.get("Id")): o for o in objs if o.get("Id")}
-    cw_by_obj = {str(w.get("ObjectId")): w for w in cweapons if w.get("ObjectId")}
-    pj_by_obj = {str(p.get("ObjectId")): p for p in projs if p.get("ObjectId")}
+    weapon_by_id = {str(w.get("Id")): w for w in cweapons if w.get("Id")}
+    proj_by_id = {str(p.get("Id")): p for p in projs if p.get("Id")}
 
     kit = {}
     for d in loads:
@@ -62,16 +58,13 @@ def main() -> int:
         primary = slots.get("PrimaryAttack", {})
         wid = primary.get("WeaponId")
         has_skill = primary.get("SkillId")
-        w = hw_by_id.get(str(wid)) if wid else None
-        # 人物武器表 → 有没有指向子弹物件
-        bullet = ""
-        if w:
-            cand = str(w.get("BulletObjectId") or w.get("ProjectileObjectId") or w.get("BulletId") or "")
-            bullet = cand if cand else "（未指定子弹列）"
+        w = weapon_by_id.get(str(wid)) if wid else None
         print(f"\n{cid:<22} [{kind}]  kit={kit_id or '(空)'}")
         print(f"   槽位数={len(slots):<2}  PrimaryAttack: skill={has_skill or '无'}  weapon={wid or '无'}")
         if w:
-            print(f"   武器数值行: {wid}  ObjectId={w.get('ObjectId')}")
+            pref = str(w.get("ProjectileRef") or "")
+            exists = "✓" if pref in proj_by_id else ("✗ 不存在" if pref else "（空）")
+            print(f"   武器: {wid}  ProjectileRef={pref or '无'}  {exists}")
         elif kind == "Player":
             print("   ⚠ 人物没有左键武器！")
         else:
@@ -79,13 +72,13 @@ def main() -> int:
 
     print()
     print("=" * 78)
-    print("combat.xlsx 的武器 → 子弹 链")
+    print("combat.xlsx 的武器 → 子弹 链（Weapons.ProjectileRef → Projectiles.Id）")
     print("=" * 78)
     for w in cweapons:
-        oid = str(w.get("ObjectId"))
-        bullets = [str(i) for i, o in obj_by_id.items() if str(o.get("Emitter") or "") == oid
-                   or str(o.get("Id")) == str(w.get("ProjectileObjectId") or "")]
-        print(f"  {oid:<18} 发射物候选={bullets or '（无 Emitter 指向）'}")
+        wid = str(w.get("Id"))
+        pref = str(w.get("ProjectileRef") or "")
+        mark = "✓" if pref in proj_by_id else ("✗ 不存在" if pref else "（空）")
+        print(f"  {wid:<18} ProjectileRef={pref or '无':<20} {mark}")
     return 0
 
 

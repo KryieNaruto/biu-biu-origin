@@ -44,7 +44,7 @@ public sealed class ContentPlayLoopTests
 
 		WeaponContract rifle = set.Index.GetWeapon(rifleSlot)!;
 		Assert.AreEqual(WeaponDelivery.Projectile, rifle.Delivery, "rifle_202 的 Delivery 应为 Projectile。");
-		Assert.AreEqual("bullet_102", rifle.Projectile.Id, "rifle_202 的 ProjectileRef 应指向 bullet_102。");
+		Assert.AreEqual("proj_bullet_102", rifle.Projectile.Id, "rifle_202 的 ProjectileRef 应指向 proj_bullet_102。");
 
 		var rig = BuildRig(set);
 		var request = new CastRequest(
@@ -61,15 +61,14 @@ public sealed class ContentPlayLoopTests
 		Assert.IsTrue(rig.World.IsAlive(produced), "产物必须真的落地到世界里。");
 		Assert.IsTrue(rig.World.Has<ProjectileMotion>(produced), "武器射出的子弹必须带弹道运动学（否则永远不会飞/到期）。");
 
-		// 产物挂的契约必须与引用口径一致（按物件 id 登记，否则运行期查不到槽位）。
+		// 产物挂的契约必须与引用口径一致（Projectiles.Id 即契约主键，否则运行期查不到槽位）。
 		ContentSlot slot = rig.World.Get<ContentSlot>(produced);
-		Assert.AreEqual("bullet_102", set.Index.ProjectileIdOf(slot.ContractSlot),
-			"产物契约应是 bullet_102（引用列按物件 id 指子弹，契约主键与引用口径一致）。");
+		Assert.AreEqual("proj_bullet_102", set.Index.ProjectileIdOf(slot.ContractSlot),
+			"产物契约应是 proj_bullet_102（T197：引用列直接指向 Projectiles.Id）。");
 	}
 
 	/// <summary>
-	/// <b>数据可达性</b>：<c>rifle_202</c> 的 <c>Weapons.ProjectileRef</c> 指向的物件与
-	/// <c>Objects.Projectile</c> 完全对得上，且索引里能取到子弹契约 ——
+	/// <b>数据可达性</b>：<c>Weapons.ProjectileRef</c> 指向的子弹在索引里能取到契约 ——
 	/// 也就是"枪里有子弹、子弹能被打出去"这条路没有被外键体系挡死。
 	/// </summary>
 	[TestMethod]
@@ -86,16 +85,13 @@ public sealed class ContentPlayLoopTests
 				continue;
 			}
 
-			int objectSlot = set.Index.ObjectSlotOf(set.Index.WeaponIdOf(weaponSlot));
-			Assert.IsTrue(objectSlot >= 0, "武器 '" + weapon.DefId + "' 的物件行必须能在索引里找到。");
+			int projectileSlot = set.Index.ProjectileSlotOf(weapon.Projectile);
+			Assert.IsTrue(projectileSlot >= 0,
+				"武器 '" + weapon.DefId + "' 的 ProjectileRef 必须能在 Projectiles 表里找到。");
 
-			ObjectArchetype archetype = set.Index.GetObject(objectSlot)!;
-			Assert.IsFalse(archetype.Projectile.IsEmpty,
-				"武器 '" + weapon.DefId + "' 填了 ProjectileRef，它的物件行也应填 Projectile 列（两表口径必须一致）。");
-			Assert.IsNotNull(archetype.ProjectileContract,
-				"物件 '" + archetype.Id + "' 应挂上已绑定的子弹契约，而不是空引用。");
-			Assert.AreEqual(archetype.Projectile.Id, weapon.Projectile.Id,
-				"武器与物件的子弹引用必须指向同一颗（否则打出去的东西和物件上挂的不是一回事）。");
+			ProjectileContract projectile = set.Index.GetProjectile(projectileSlot)!;
+			Assert.AreEqual(weapon.Projectile.Id, projectile.DefId,
+				"武器与子弹契约必须指向同一颗（引用列的 Id 就是 Projectiles.Id）。");
 			checkedCount++;
 		}
 
@@ -113,13 +109,12 @@ public sealed class ContentPlayLoopTests
 		public EcsObjectFactory Factory = null!;
 	}
 
-	/// <summary>用真表构造内容集：读 combat.xlsx 四张表 → 绑定器 → 运行时内容集。</summary>
+	/// <summary>用真表构造内容集：读 combat.xlsx 三张表 → 绑定器 → 运行时内容集。</summary>
 	private static ContentSet RealContent()
 	{
 		XlsxReader reader = XlsxReader.Open(CombatXlsxPath());
 		return ContentBinder.BuildFrom(
 			ReadTable(reader, "Tags"),
-			ReadTable(reader, "Objects"),
 			ReadTable(reader, "Weapons"),
 			ReadTable(reader, "Projectiles"));
 	}

@@ -812,10 +812,9 @@ public sealed class CharacterSession : IDisposable
 				pipeline.AddModule(CharacterModules.Fire, _projectileMotion);
 
 				// 词条触发：消费命中缓冲（OnHit）与寿终缓冲（OnExpire）。
-				// 条件标签匹配需要物件 × 标签位矩阵，来自已绑定好的内容集。
+				// T197 删除 Objects 标签网格后，带条件的词条没有可判定数据（见 AffixActionExecutor.Matches）。
 				_affixTrigger = new AffixTriggerSystem(
 					_combatContent.Index,
-					_combatContent.ObjectTags,
 					hits,
 					_projectileExpires,
 					spawner);
@@ -2133,12 +2132,8 @@ private void OnProjectileDespawn(
 	}
 
 	/// <summary>
-	/// 给「怪物 / 精英」注册外观：怪物优先用 combat 外观包，没有模型才回退箭头白模。
-	/// <para>
-	/// 注册键 = <see cref="ActorDefinitionRegistry"/> 的槽位号，与装配系统写入
-	/// <c>ViewAppearance.VisualSlotIndex</c> 的值同源；没有外观包或包里没 <c>ModelPath</c> 时
-	/// 回退箭头白模，使灰盒里所有怪物一眼可辨朝向。
-	/// </para>
+	/// 给「怪物 / 精英」注册外观：T197 删除 Objects 表后，怪物没有 combat 侧外观来源，
+	/// 统一回退箭头白模（灰盒里仍能一眼可辨朝向）。
 	/// </summary>
 	private void RegisterEnemyPlaceholderStyles()
 	{
@@ -2155,32 +2150,16 @@ private void OnProjectileDespawn(
 			}
 			if (definition.Kind == ActorKind.Monster || definition.Kind == ActorKind.Elite)
 			{
-				_viewDirector.Register(slot, BuildCombatViewStyle(slot, definition.Id));
+				_viewDirector.Register(slot, ArrowFallbackStyle(slot));
 			}
 		}
 	}
 
-	/// <summary>
-	/// 按「定义 id → combat Objects 行 → VisualPack → ModelPath/Scale」造怪物外观；
-	/// 没有外观包或包里没模型时回退箭头白模（朝向一眼可辨）。
-	/// </summary>
-	private ActorViewStyle BuildCombatViewStyle(int visualSlot, string definitionId)
+	/// <summary>按外观包造样式：包里有 ModelPath 就用模型，否则箭头回退。</summary>
+	private ActorViewStyle BuildArtPackViewStyle(int visualSlot, string artPackId)
 	{
-		int objectSlot = _combatContent.Index.ObjectSlotOf(definitionId);
-		if (objectSlot == ContentIndex.NoneSlot)
-		{
-			return ArrowFallbackStyle(visualSlot);
-		}
-		return BuildCombatObjectViewStyle(visualSlot, objectSlot);
-	}
-
-	/// <summary>按 Objects 槽位造外观：外观包有 ModelPath 就用模型，否则箭头回退。</summary>
-	private ActorViewStyle BuildCombatObjectViewStyle(int visualSlot, int objectSlot)
-	{
-		ObjectArchetype? archetype = _combatContent.Index.GetObject(objectSlot);
-		string packId = archetype?.VisualPackId ?? string.Empty;
-		if (!string.IsNullOrEmpty(packId)
-			&& _content.CombatVisualPacks.TryGet(packId, out VisualPackSpec spec)
+		if (!string.IsNullOrEmpty(artPackId)
+			&& _content.CombatVisualPacks.TryGet(artPackId, out VisualPackSpec spec)
 			&& !string.IsNullOrEmpty(spec.ModelPath))
 		{
 			return new ActorViewStyle(
@@ -2194,8 +2173,8 @@ private void OnProjectileDespawn(
 		new(visualSlot, null, 1f, ActorBodyShape.Arrow, 0f, 0f, default, false, 1f, AnimationClipMap.Empty);
 
 	/// <summary>
-	/// 给每个投射物注册外观：键 = VisualSlotIds.ProjectileBase + 该投射物的 Objects 槽位，
-	/// 与 FireProjectileSkill 写入 ViewAppearance.VisualSlotIndex 的算法同源。
+	/// 给每个投射物注册外观：键 = VisualSlotIds.ProjectileBase + 投射物契约槽位，
+	/// 与 FireProjectileSkill / ContentSpawner 写入 ViewAppearance.VisualSlotIndex 的算法同源。
 	/// 外观包没有模型时仍注册箭头回退，避免子弹落到默认胶囊。
 	/// </summary>
 	private void RegisterProjectileStyles()
@@ -2206,14 +2185,8 @@ private void OnProjectileDespawn(
 		{
 			ProjectileContract? projectile = index.GetProjectile(slot);
 			if (projectile is null) continue;
-			// ★ ProjectileContract.ObjectDefId 在当前绑定器里给的是 **Objects 槽位号**（不是哈希；
-			//   与 EffectContract 的 ObjectDefId=哈希 口径不同，别照抄 effect 的写法）。
-			//   这里按 DefId（= Projectiles.ObjectId 字符串）解析，与 FireProjectileSkill
-			//   用 contract.Projectile 解析的是同一条链，避免依赖该字段的歧义语义。
-			int objectSlot = index.ObjectSlotOf(projectile.DefId);
-			if (objectSlot == ContentIndex.NoneSlot) continue;
-			int visualSlot = VisualSlotIds.ProjectileBase + objectSlot;
-			_viewDirector.Register(visualSlot, BuildCombatObjectViewStyle(visualSlot, objectSlot));
+			int visualSlot = VisualSlotIds.ProjectileBase + slot;
+			_viewDirector.Register(visualSlot, BuildArtPackViewStyle(visualSlot, projectile.ArtPack));
 		}
 	}
 
@@ -2232,13 +2205,7 @@ private void OnProjectileDespawn(
 			{
 				continue;
 			}
-			int objectSlot = index.ObjectSlotOf(weapon.DefId);
-			if (objectSlot == ContentIndex.NoneSlot)
-			{
-				continue;
-			}
-			ObjectArchetype? archetype = index.GetObject(objectSlot);
-			string packId = archetype?.VisualPackId ?? string.Empty;
+			string packId = weapon.ArtPack;
 			if (string.IsNullOrEmpty(packId)
 				|| !_content.CombatVisualPacks.TryGet(packId, out VisualPackSpec spec)
 				|| string.IsNullOrEmpty(spec.ModelPath))
@@ -2680,7 +2647,7 @@ internal sealed class SessionCommandSink : ICommandSink
 
 	public void SpawnEffect(string effectId, in SpawnPoint at)
 	{
-		// 命中特效走内容铸造器：按 Effects.Id 找到契约，再用它的物件定义哈希 + 寿命生成实体。
+		// 命中特效走内容铸造器：按 Effects.Id 找到契约，再用契约槽位 + 寿命生成实体。
 		// 找不到契约 / 铸造器还没建好时**静默不生成**（特效是表现，不该让一帧炸掉）。
 		ContentSpawner? spawner = _spawner();
 		if (spawner is null || string.IsNullOrEmpty(effectId))
@@ -2695,8 +2662,7 @@ internal sealed class SessionCommandSink : ICommandSink
 			return;
 		}
 
-		spawner.TrySpawnEffect(_index.ObjectSlotOfHash(contract.ObjectDefId), at.Position,
-			contract.LifetimeSeconds, out _);
+		spawner.TrySpawnEffect(slot, at.Position, contract.LifetimeSeconds, out _);
 	}
 
 	public void Destroy(int actorId, int generation)

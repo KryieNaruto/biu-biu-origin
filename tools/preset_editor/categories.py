@@ -47,7 +47,7 @@ CATEGORIES = [
         # 含 _Meta 只为「来源表切换」能覆盖 combat 的全部 Sheet，不参与怪物筛选。
         "sources": [
             {"file": "combat", "sheet": name}
-            for name in ("Objects", "ArtPacks", "Tags", "_Meta")
+            for name in ("ArtPacks", "Tags", "_Meta")
         ],
     },
     {
@@ -56,7 +56,6 @@ CATEGORIES = [
         "advanced": True,
         "sources": [
             {"file": "combat", "sheet": "Weapons"},
-            {"file": "combat", "sheet": "Objects"},
         ],
     },
     {
@@ -66,7 +65,6 @@ CATEGORIES = [
         "sources": [
             {"file": "combat", "sheet": "Projectiles"},
             {"file": "combat", "sheet": "Effects"},
-            {"file": "combat", "sheet": "Objects"},
         ],
     },
     {

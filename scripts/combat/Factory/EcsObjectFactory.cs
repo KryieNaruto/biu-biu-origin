@@ -10,22 +10,18 @@ namespace Game.Combat.Factory;
 /// <b>★ 本轮最重要的等价关系（用户要的"高自由度拼装"）★</b>
 /// </para>
 /// <para>
-/// 下面四种玩法，在代码里是<b>同一处分发、同一套建实体的代码</b>（实际落地在 <see cref="ContentSpawner"/>），
-/// 区别只有「契约里哪个引用是非空的」：
+/// 武器射子弹、子弹到期再射一颗——在代码里是<b>同一处分发、同一套建实体的代码</b>
+/// （实际落地在 <see cref="ContentSpawner"/>），区别只有子弹契约上填了哪些列。
+/// T197 删除 <c>Objects</c> 表后，「武器射怪物 / 子弹变成怪物」不再有数据来源，
+/// 所有投递方式本轮都产出子弹。
 /// </para>
-/// <list type="table">
-/// <item><term>武器射子弹</term><description><c>WeaponContract.Delivery = Projectile</c> + <c>Projectile</c> 非空 → <see cref="ProjectileState"/> 实体</description></item>
-/// <item><term>武器射怪物</term><description><c>WeaponContract.Delivery = SpawnActor</c> + <c>Actor</c> 非空 → 带 <see cref="Hurtbox"/> 的角色实体</description></item>
-/// <item><term>子弹爆炸再射子弹</term><description>到期词条 <see cref="AffixAction.SpawnProjectile"/> → 同一个 Spawner 再来一次</description></item>
-/// <item><term>子弹变成怪物</term><description>到期词条 <see cref="AffixAction.SpawnActor"/> → 同一个 Spawner，走"造人"分支</description></item>
-/// </list>
 /// <para>
 /// 这就是"基础物件抽象"的目的：<b>物件不是四个类，而是同一张表里"填了哪几列"的差别</b>。
 /// 新增一种玩法 = 加一行 Excel（规则4/7），本文件 0 行改动。
 /// </para>
 /// <para>
 /// <b>为什么所有创建都走 <c>World.Commands</c> 而不是 <c>World.Create</c></b>：
-/// 铸造可能在 <see cref="ProjectileAdvanceSystem"/> 的 chunk 遍历里被触发（子弹到期分裂）。
+/// 铸造可能在 <c>ProjectileMotionSystem</c> 的 chunk 遍历里被触发（子弹到期分裂）。
 /// 遍历中途改世界结构会让正在持有的 Span 失效（J5），所以一律排队到帧末。
 /// </para>
 /// </summary>
@@ -71,9 +67,9 @@ public sealed class EcsObjectFactory : IObjectFactory
 			return false;
 		}
 
-		bool ok = weapon.Delivery == WeaponDelivery.SpawnActor
-			? SpawnActorOf(in request, weapon, out produced)
-			: SpawnProjectileOf(in request, weapon, out produced);
+		// T197：WeaponContract.Actor 已删除，「武器射怪物」不再有数据来源；
+		// SpawnActor 投递方式落到子弹路径，Projectile 为空时会被内容层明确拒绝。
+		bool ok = SpawnProjectileOf(in request, weapon, out produced);
 
 		if (ok)
 		{
@@ -87,7 +83,7 @@ public sealed class EcsObjectFactory : IObjectFactory
 	}
 
 	/// <summary>
-	/// 投递方式的唯一分叉点：<see cref="WeaponDelivery.SpawnActor"/> 之外的投递方式本轮都产出子弹。
+	/// 投递方式的唯一分叉点：所有投递方式本轮都产出子弹。
 	/// <para>为什么 <c>Instant / Beam / Melee / Aura</c> 也走子弹：它们的"命中结算"属于游戏逻辑（本轮明确不做），
 	/// 但表现上仍需要一个能被推进的物件；等命中系统落地后，这几种改走射线/扇形判定即可，本方法多一个分支。</para>
 	/// </summary>
@@ -106,13 +102,6 @@ public sealed class EcsObjectFactory : IObjectFactory
 			DamageScaleOf(weapon),
 			weapon.DamageType,
 			out produced);
-	}
-
-	private bool SpawnActorOf(in CastRequest request, WeaponContract weapon, out Entity produced)
-	{
-		int actorSlot = _index.ObjectSlotOf(weapon.Actor);
-		TeamId team = weapon.TeamLayer != TeamId.Neutral ? weapon.TeamLayer : request.Team;
-		return _spawner.TrySpawnActor(actorSlot, in request.Origin, team, out produced);
 	}
 
 	/// <summary>

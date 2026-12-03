@@ -18,10 +18,10 @@
 
 | Key 前缀 | 例子 | 谁在用 |
 |---|---|---|
-| `actor.*` | `actor.slime_401` | `Objects.DisplayKey` / `Characters.DisplayKey` |
-| `item.*` | `item.pistol_101` | `Objects.DisplayKey`（武器） |
-| `proj.*` | `proj.bullet_101` | `Objects.DisplayKey`（子弹） |
-| `fx.*` | `fx.muzzle_small` | `Objects.DisplayKey`（特效） |
+| `actor.*` | `actor.slime_401` | `Actors.DisplayKey` |
+| `item.*` | `item.pistol_101` | `combat.xlsx/Weapons.DisplayKey` |
+| `proj.*` | `proj.bullet_101` | `combat.xlsx/Projectiles.DisplayKey` |
+| `fx.*` | `fx.muzzle_small` | `combat.xlsx/Effects.DisplayKey` |
 | `tag.*` | `tag.pistol` | `Tags.TagId` |
 | 枚举名 | `Kinetic` / `Pierce` / `Semi` | 表里的枚举单元格（`Motion` / `HitPolicy` / `Trigger` …） |
 

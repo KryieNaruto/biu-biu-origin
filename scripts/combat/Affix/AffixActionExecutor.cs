@@ -16,25 +16,17 @@ namespace Game.Combat;
 public sealed class AffixActionExecutor
 {
 	private readonly World _world;
-	private readonly ContentIndex _index;
 	private readonly ContentSpawner _spawner;
-	private readonly ObjectTagGrid? _objectTags;
 
-	public AffixActionExecutor(
-		World world,
-		ContentIndex index,
-		ContentSpawner spawner,
-		ObjectTagGrid? objectTags)
+	public AffixActionExecutor(World world, ContentSpawner spawner)
 	{
 		_world = world ?? throw new ArgumentNullException(nameof(world));
-		_index = index ?? throw new ArgumentNullException(nameof(index));
 		_spawner = spawner ?? throw new ArgumentNullException(nameof(spawner));
-		_objectTags = objectTags;
 	}
 
 	/// <summary>
-	/// 条件匹配：无 ConditionTags = 永远匹配；有则要求 subject 的物件标签里**任意一个**命中条件位集。
-	/// <paramref name="_objectTags"/> 为 null（纯工厂兼容路径）时，带条件的词条一律不匹配。
+	/// 条件匹配：T197 删除 Objects 标签网格后，带 ConditionTags 的词条没有可判定的标签位集，
+	/// 一律视为不匹配（而不是静默当成「无条件」）。
 	/// </summary>
 	/// <summary>Heal 找不到开火者（或开火者没有 Health）的次数：数据配了回血但链上没人可回。</summary>
 	public int MissingHealTargetCount { get; private set; }
@@ -44,21 +36,8 @@ public sealed class AffixActionExecutor
 
 	public bool Matches(in AffixContract affix, Entity subject)
 	{
-		if (!affix.HasConditions)
-		{
-			return true;
-		}
-		if (_objectTags is null || subject.IsNone)
-		{
-			return false;
-		}
-		if (!_world.TryGet(subject, out ContentSlot slot) || slot.ObjectSlot < 0)
-		{
-			return false;
-		}
-		int word0 = _objectTags.Mask(slot.ObjectSlot, 0);
-		int word1 = _objectTags.Mask(slot.ObjectSlot, 32);
-		return ((word0 & affix.ConditionMask0) != 0) || ((word1 & affix.ConditionMask1) != 0);
+		_ = subject;
+		return !affix.HasConditions;
 	}
 
 	/// <summary>执行一条词条动作。返回 true = 动作真的产生了效果。</summary>
@@ -81,36 +60,14 @@ public sealed class AffixActionExecutor
 
 		switch (affix.ActionKind)
 		{
-			case AffixAction.SpawnActor:
-			{
-				if (chainDepth >= chainDepthLimit)
-				{
-					return false;
-				}
-				if (affix.TargetObjectSlot < 0)
-				{
-					return false;
-				}
-				return _spawner.TrySpawnActor(affix.TargetObjectSlot, in position, team, out produced);
-			}
-
 			case AffixAction.SpawnProjectile:
 			{
 				if (chainDepth >= chainDepthLimit)
 				{
 					return false;
 				}
-				if (affix.TargetObjectSlot < 0)
-				{
-					return false;
-				}
-				ObjectArchetype? archetype = _index.GetObject(affix.TargetObjectSlot);
-				ProjectileContract? projectile = archetype?.ProjectileContract;
-				if (projectile is null)
-				{
-					return false;
-				}
-				int projectileSlot = _index.ProjectileSlotOf(projectile.DefId);
+				// BindAffix 已把 Target 解析成 Projectiles 槽位。
+				int projectileSlot = affix.TargetObjectSlot;
 				if (projectileSlot < 0)
 				{
 					return false;

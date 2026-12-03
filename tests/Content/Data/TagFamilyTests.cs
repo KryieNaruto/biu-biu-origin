@@ -122,36 +122,6 @@ public sealed class TagFamilyTests
 		Assert.IsTrue(rules.HasFamily(TagFamily.Element));
 	}
 
-	/// <summary>
-	/// 「命中该轴任一标签」可以被压成一次按位与：FamilyMask 覆盖轴上所有位，不认识具体标签名。
-	/// <para>这是「新增一种元素标签时，筛选/强化代码 0 行改动」的机制保证。</para>
-	/// </summary>
-	[TestMethod]
-	public void FamilyMask_MatchesAnyTagOnThatAxisInOneAnd()
-	{
-		ContentRules rules = ContentRules.FromTags(SampleTags, SampleFamilies);
-
-		// 行 A：手枪 + 动能；行 B：随便挂了 Ability 的；行 C：什么都没挂。
-		var matrix = new ObjectTagGrid(3, rules.TagCount);
-		matrix.Set(0, rules.TagOf("tag.pistol"));
-		matrix.Set(0, rules.TagOf("tag.kinetic"));
-		matrix.Set(1, rules.TagOf("tag.pierce"));
-
-		int elementMask = rules.FamilyMask(TagFamily.Element);
-		int rarityMask = rules.FamilyMask(TagFamily.Rarity);
-
-		Assert.AreNotEqual(0, matrix.Mask(0, 0) & elementMask, "A 挂了动能，应命中 Element 轴。");
-		Assert.AreEqual(0, matrix.Mask(1, 0) & elementMask, "B 没挂元素，不应命中 Element 轴。");
-		Assert.AreEqual(0, matrix.Mask(2, 0) & elementMask, "C 什么都没挂。");
-
-		Assert.AreEqual(0, matrix.Mask(0, 0) & rarityMask, "A 没挂稀有度，不应命中 Rarity 轴。");
-
-		// Ability 轴能同时命中多个（不互斥）。
-		int abilityMask = rules.FamilyMask(TagFamily.Ability);
-		matrix.Set(1, rules.TagOf("tag.common"));
-		Assert.AreNotEqual(0, matrix.Mask(1, 0) & abilityMask);
-	}
-
 	/// <summary>PackMask 把「这几个标签之一」的条件一次压好，且只压落在指定 word 的位。</summary>
 	[TestMethod]
 	public void PackMask_PacksSelectedTagsOnly()
@@ -268,49 +238,6 @@ public sealed class TagFamilyTests
 		Assert.IsTrue(kind.Contains(rules.TagOf("tag.projectile")));
 	}
 
-	/// <summary>
-	/// 用真实内容做一次「按轴筛选」端到端演示：Element=kinetic 的子弹不止一颗，
-	/// 而 Ability=pierce 的子弹是它们的真子集关系之外的独立集合。
-	/// <para>这条用例同时验证 <see cref="ContentRules.FamilyMask"/> 在真实 tag 宽度（40 位 = 2 word）下正确。</para>
-	/// </summary>
-	[TestMethod]
-	public void RealWorkbook_FamilyMaskFiltersObjectsEndToEnd()
-	{
-		ContentSet set = BuildRealSet();
-		ContentRules rules = set.Rules;
-		ObjectTagGrid matrix = set.ObjectTags;
-
-		int kineticMask = rules.FamilyMask(TagFamily.Element);
-		int pierceMask = rules.FamilyMask(TagFamily.Ability);
-
-		int kineticCount = 0;
-		int pierceCount = 0;
-		int pierceButNotKinetic = 0;
-		for (int row = 0; row < matrix.RowCount; row++)
-		{
-			bool kinetic = (matrix.Mask(row, 0) & kineticMask) != 0;
-			bool pierce = (matrix.Mask(row, 0) & pierceMask) != 0;
-			if (kinetic)
-			{
-				kineticCount++;
-			}
-			if (pierce)
-			{
-				pierceCount++;
-			}
-			if (pierce && !kinetic)
-			{
-				pierceButNotKinetic++;
-			}
-		}
-
-		Assert.IsTrue(kineticCount > 0, "真实表里没有挂动能元素的物件 —— Element 轴索引失效。");
-		Assert.IsTrue(pierceCount > 0, "真实表里没有挂穿透的物件 —— Ability 轴索引失效。");
-		Assert.IsTrue(kineticCount > pierceCount,
-			"动能物件数（" + kineticCount + "）应多于穿透物件数（" + pierceCount + "）：穿透是少数稀有变体。");
-		Assert.IsTrue(pierceButNotKinetic >= 0);
-	}
-
 	// ─────────────────────────────────────────────────────────────
 	// 4. 绑定器：认不出的轴名必须当场报错（不得静默落 None）
 	// ─────────────────────────────────────────────────────────────
@@ -324,7 +251,6 @@ public sealed class TagFamilyTests
 	{
 		XlsxReader reader = XlsxReader.Open(CombatPath);
 		ContentTable tags = ReadTable(reader, "Tags");
-		ContentTable objects = ReadTable(reader, "Objects");
 		ContentTable weapons = ReadTable(reader, "Weapons");
 		ContentTable projectiles = ReadTable(reader, "Projectiles");
 
@@ -332,7 +258,7 @@ public sealed class TagFamilyTests
 		ContentTable brokenTags = Mutate(tags, "Tags", brokenTagId, "Family", "Elementtt");
 
 		ContentException ex = Assert.ThrowsExactly<ContentException>(
-			() => ContentBinder.BuildFrom(brokenTags, objects, weapons, projectiles));
+			() => ContentBinder.BuildFrom(brokenTags, weapons, projectiles));
 		StringAssert.Contains(ex.Message, brokenTagId, "报错应点出是哪个 tag 的轴写错了。");
 		StringAssert.Contains(ex.Message, "Elementtt", "报错应回显写错的轴名。");
 	}
@@ -418,49 +344,6 @@ public sealed class TagFamilyTests
 		Assert.IsTrue(checkedCount >= 20, "标识层标签太少（" + checkedCount + "），迁移可能只做了一部分。");
 	}
 
-	/// <summary>
-	/// 「道具互相吸引」的机制：被吸物的 <see cref="TagFamily.Attract"/> 掩码 与
-	/// 吸引源的同一掩码 **有交集** 即被吸引。
-	/// <para>
-	/// 这是标识层最典型的用法：代码不认识「磁铁」「弹药」这些具体名字，
-	/// 只做一次 AND。新增一种磁铁或一种可吸物，这里的代码 0 行改动。
-	/// </para>
-	/// </summary>
-	[TestMethod]
-	public void AttractMask_IsTheMagnetMatchingMechanism()
-	{
-		ContentRules rules = BuildRealSet().Rules;
-
-		int magnetTag = rules.TagOf("tag.attract_magnet");
-		Assert.IsTrue(magnetTag >= 0, "真实表里没有 tag.attract_magnet —— 磁铁机制没有索引可用。");
-
-		// 吸引源（磁铁）只勾 magnet；可吸物（金币）也只勾 magnet → 交集非空 → 被吸引。
-		var magnetSource = new ObjectTagGrid(3, rules.TagCount);
-		magnetSource.Set(0, magnetTag);
-
-		// 只被经验吸附吸引的东西不该被磁铁吸走。
-		int expTag = rules.TagOf("tag.attract_exp");
-		magnetSource.Set(1, expTag);
-		int attractMaskTag = expTag;
-
-		// ★ 标识标签的 tag id 是 40+，全部落在 **word 1**（word 0 只装得下 0..31）。
-		//   这正是 BitMask 32 位上限与轴索引无关的地方：轴索引走 TagIndex，可以超过 31。
-		int word = magnetTag >> 5;
-		Assert.AreEqual(1, word, "Attract 轴标签应落在 word 1（tag id >= 32）。");
-
-		// Matrix.Mask(row, tag) 的第二个参数是 **tag 下标**，它内部再换算成 word；
-		// 所以这里取任意一个该轴上的 tag 来定位 word。
-		int attractMask = rules.FamilyMask(TagFamily.Attract, word);
-		Assert.AreNotEqual(0, magnetSource.Mask(0, magnetTag) & attractMask, "磁铁应命中 Attract 轴。");
-		Assert.AreNotEqual(0, magnetSource.Mask(1, attractMaskTag) & attractMask, "经验球应命中 Attract 轴。");
-
-		// 按具体磁铁类型做交集：只有 magnet 能被 magnet 吸引。
-		int magnetTypeMask = ContentRules.PackMask(new[] { magnetTag }, word);
-		Assert.AreNotEqual(0, magnetSource.Mask(0, magnetTag) & magnetTypeMask, "被磁铁吸引的来源应命中 magnet 位。");
-		Assert.AreEqual(0, magnetSource.Mask(1, attractMaskTag) & magnetTypeMask, "只被经验吸附吸引的东西不该被磁铁吸引。");
-		Assert.AreEqual(0, magnetSource.Mask(2, magnetTag) & magnetTypeMask, "没挂吸引标记的东西不被任何磁场吸引。");
-	}
-
 	/// <summary>层的解析与 <see cref="TagFamilies.TierOf"/> 的映射表一致（双向钉住）。</summary>
 	[TestMethod]
 	public void TagTiers_ParseAndMapConsistently()
@@ -483,7 +366,6 @@ public sealed class TagFamilyTests
 		XlsxReader reader = XlsxReader.Open(CombatPath);
 		return ContentBinder.BuildFrom(
 			ReadTable(reader, "Tags"),
-			ReadTable(reader, "Objects"),
 			ReadTable(reader, "Weapons"),
 			ReadTable(reader, "Projectiles"));
 	}

@@ -21,7 +21,7 @@ namespace BiuBiuOrigin.Tests.Combat;
 /// </list>
 /// <para>
 /// T171 最小原型只剩一个战斗武器 <c>rifle_202</c>：Pierce=0、HitRadius=0.05、
-/// 投射物 <c>bullet_102</c>、命中特效 <c>fx_impact_light</c>。断言仍逐项读真表，
+/// 投射物 <c>proj_bullet_102</c>、命中特效 <c>fx_impact_light</c>。断言仍逐项读真表，
 /// 不拿 C# 常量去比 C# 常量。
 /// </para>
 /// </summary>
@@ -49,8 +49,8 @@ public sealed class FireSkillReadsContractTests
 		Assert.AreEqual(0.05f, contract.HitRadius, 1e-6f,
 			"rifle_202 的 HitRadius 必须逐值来自 combat.xlsx（0.05）");
 
-		Assert.AreEqual("bullet_102", contract.Projectile.Id,
-			"rifle_202 的 ProjectileRef 必须指向 bullet_102");
+		Assert.AreEqual("proj_bullet_102", contract.Projectile.Id,
+			"rifle_202 的 ProjectileRef 必须指向 Projectiles.Id = proj_bullet_102");
 
 		// T198：命中特效不再挂在 Weapons 表上，唯一来源 = 发射方产物的外观包（有弹体看子弹包）。
 		int bulletPackSlot = table.Index.ArtPackSlotOf("vp_proj_bullet_small");

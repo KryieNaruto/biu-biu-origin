@@ -84,32 +84,25 @@ public sealed class ArtPackFxTests
 	public void Fire_WhenWeaponAndBulletPacksDiffer_UsesBulletPack()
 	{
 		var index = new ContentIndex { Name = "artpack-priority" };
-		index.RegisterEffect(new EffectContract(0, "fx_weapon_only", 0, 0.1f, 10f, 0.1f));
-		index.RegisterEffect(new EffectContract(1, "fx_bullet_only", 0, 0.1f, 20f, 0.2f));
+		index.RegisterEffect(new EffectContract(0, "fx_weapon_only", 0f, 0.1f, 10f));
+		index.RegisterEffect(new EffectContract(1, "fx_bullet_only", 0f, 0.1f, 20f));
 		index.RegisterArtPack(new ArtPackContract(0, "pack_weapon", hitVisual: ContentRef.To("fx_weapon_only")));
 		index.RegisterArtPack(new ArtPackContract(1, "pack_bullet", hitVisual: ContentRef.To("fx_bullet_only")));
 
 		var projectile = new ProjectileContract(
 			id: 0,
 			defId: "bullet_artpack_priority",
-			objectDefId: ContentHash.Fnv1a32("bullet_artpack_priority"),
 			motion: Game.Core.Content.ProjectileMotionKind.Straight,
 			speed: 10f,
 			radius: 0.05f,
 			lifetime: 1f,
-			damage: 5f);
-		int bulletObjectSlot = index.RegisterObject(new ObjectArchetype(
-			"bullet_artpack_priority",
-			ObjectCapability.Projectile,
-			projectile: ContentRef.To("bullet_artpack_priority"),
-			projectileContract: projectile,
-			visualPackId: "pack_bullet"));
-		Assert.AreNotEqual(ContentIndex.NoneSlot, bulletObjectSlot, "子弹物件必须注册成功");
+			damage: 5f,
+			artPack: "pack_bullet");
+		Assert.AreNotEqual(ContentIndex.NoneSlot, index.RegisterProjectile(projectile), "子弹契约必须注册成功");
 
 		var weapon = new WeaponContract(
 			id: 0,
 			defId: "weapon_artpack_priority",
-			objectDefId: ContentHash.Fnv1a32("weapon_artpack_priority"),
 			delivery: WeaponDelivery.Projectile,
 			damageType: DamageType.Kinetic,
 			projectile: ContentRef.To("bullet_artpack_priority"),
@@ -165,13 +158,12 @@ public sealed class ArtPackFxTests
 	public void MeleeHit_EffectSlotComesFromWeaponArtPack()
 	{
 		var index = new ContentIndex { Name = "melee-artpack" };
-		index.RegisterEffect(new EffectContract(0, "fx_melee_only", 0, 0.1f, 30f, 0.3f));
+		index.RegisterEffect(new EffectContract(0, "fx_melee_only", 0f, 0.1f, 30f));
 		index.RegisterArtPack(new ArtPackContract(0, "pack_melee", hitVisual: ContentRef.To("fx_melee_only")));
 
 		var weapon = new WeaponContract(
 			id: 0,
 			defId: "weapon_melee_fx",
-			objectDefId: ContentHash.Fnv1a32("weapon_melee_fx"),
 			delivery: WeaponDelivery.Melee,
 			damageType: DamageType.Kinetic,
 			artPack: "pack_melee",
@@ -179,9 +171,7 @@ public sealed class ArtPackFxTests
 			range: 2.4f,
 			spreadDegrees: 10f,
 			hitRadius: 1.2f);
-		index.RegisterObject(new ObjectArchetype(
-			"weapon_melee_fx", ObjectCapability.Weapon, weaponContract: weapon));
-		int weaponSlot = index.WeaponSlotOf("weapon_melee_fx");
+		int weaponSlot = index.RegisterWeapon(weapon);
 		Assert.AreNotEqual(ContentIndex.NoneSlot, weaponSlot);
 
 		using var world = new World(chunkCapacity: 64);

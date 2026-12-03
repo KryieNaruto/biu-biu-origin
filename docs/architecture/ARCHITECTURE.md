@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v156  最后更新: 2026-12-03（**可选奖励合并为 Options + 删除 AffixLinks（T196）**：`Relics`+`LevelUps`+`Equipments` → `progression.xlsx/Options`（Type 用新 `OptionType` 标签轴、Rarity 复用 Rarity 轴；Weight/GrantWeaponId/Affixes 条件必填）；`AffixLinks` 表删除，运行期三字典改由 `Options` 按 Type 分派，`TryGet*` API 不变；装备面板显示 Rarity。validator/build/test/编辑器 selftest/守卫全绿）
+> 状态: v157  最后更新: 2026-12-03（**删除 Objects 与能力位推导（T197，承接 T148）**：`combat.xlsx/Objects` 整表删除；`Weapons/Projectiles/Effects` 各自带 `DisplayKey`/`ArtPack`；`Weapons.ProjectileRef` 改指 `Projectiles.Id`；删除 `ObjectArchetype`/`ObjectCapability`/`CapabilityBinder`/`ObjectTagGrid`/`ContentWorld` 与 ContentIndex 的 object 索引；`Capability/CapabilitySets/Assembler` 与 Tags 表保留。validator/build/test/编辑器 selftest/守卫全绿）
+> 上一版: v156  最后更新: 2026-12-03（**可选奖励合并为 Options + 删除 AffixLinks（T196）**：`Relics`+`LevelUps`+`Equipments` → `progression.xlsx/Options`（Type 用新 `OptionType` 标签轴、Rarity 复用 Rarity 轴；Weight/GrantWeaponId/Affixes 条件必填）；`AffixLinks` 表删除，运行期三字典改由 `Options` 按 Type 分派，`TryGet*` API 不变；装备面板显示 Rarity。validator/build/test/编辑器 selftest/守卫全绿）
 > 上一版: v155  最后更新: 2026-12-03（**角色表合并为 Actors + 数值包按域必填（T195）**：`Characters`+`Assemblies`+`VariantAssembly` 合并为 `characters.xlsx/Actors`（每个可生成角色一行，`Group` 隐式装配、`Modules` 为装配∪变体并集）；运行期 `FillActors` 一行同时注册定义/装配/变体，`Assemblies` API 不变；StatPacks 固定面由「58 项全集」改为校验器内 `(Layer, Kind)` 的域必填集。validator/build/test/守卫全绿）
 > 上一版: v154  最后更新: 2026-12-03（**ArtPacks 四字段与特效唯一来源（T198）**：`ArtPacks` 新增 `HitVisual`/`DeathVisual`（→ `Effects.Id`）；删除 `Weapons.EffectRef/ImpactEffect`，命中特效唯一来源 = 发射方 ArtPack（有弹体看子弹包、近战/即时看武器包）；子弹销毁走自身 DeathVisual；人物/怪物受击/死亡由 `ActorFxDirector` 订阅事件按自身 ArtPack 播放。`ArtPackContract` 进入 `ContentIndex`，`ViewAppearance` 增加 `ArtPackSlot`。validator/build/test/守卫全绿）
 > 上一版: v153  最后更新: 2026-12-03（**子弹表收缩（T194）**：`Projectiles` 只保留 `Id/ObjectId/Motion/Speed/Radius/Lifetime/Damage/Pierce/Note`；删除 HitPolicy/OnExpire/Bounce/Gravity/HomingTurn/OnHit*/OnExpire*/MaxChainDepth 及 T200 新增的 BounceRadius/AreaRadius/AreaDamageScale 共 13 列；T200/T201 的命中策略、范围伤害、弹射目标锁整体回退；`Weapons.Bounce` 死列一并删除。validator/build/test/守卫全绿）
@@ -2817,6 +2818,24 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 ---
 
+### 26.20 删除 Objects 与能力位推导（2026-12-03 落地，T197，承接 T148）
+
+**数据**：`combat.xlsx/Objects` 整表删除。原 `Objects` 行的归宿：
+
+| 原列 | 归宿 |
+|---|---|
+| `Id` | 各 typed 表自己的 `Id`（`Weapons.Id` / `Projectiles.Id` / `Effects.Id`） |
+| `DisplayKey` | `Weapons/Projectiles/Effects.DisplayKey`（新增） |
+| `VisualPack` | `Weapons.ArtPack`（T193 已有）/ `Projectiles.ArtPack`（新增）/ `Effects.ArtPack`（新增） |
+| `Projectile`（武器→子弹） | `Weapons.ProjectileRef` 改指 `Projectiles.Id` |
+| `Tags` / `Radius` / `Height` / `Weapon/Actor/Effect` | 删除（运行期无对应消费；角色走 `Actors`，命中特效走 `ArtPacks.HitVisual/DeathVisual`） |
+
+**运行期**：删除 `ObjectArchetype` / `ObjectCapability` / `CapabilityBinder` / `ObjectTagGrid` / `ContentWorld`；`ContentIndex` 不再有 object 索引；契约去掉 `ObjectDefId/Actor`。造物走显式 `Capability`：子弹 = `Capability.Bullet`、特效 = `Capability.EffectBurst`、角色 = `ActorAssemblySystem` 的 `Actor`/`Actor|Firers|MuzzleLaunch`。`WeaponContract.Projectile` 现在是 `ContentRef` 指向 `Projectiles.DefId`，用 `ProjectileSlotOf` 解析。
+
+**保留**：`Capability` / `CapabilitySets` / `CapabilityAssembler`（组件集合的唯一声明点）、Tags 表（`Affixes.Tags` 与展示；`Group`/`BitMask` 登记为历史列）。
+
+**验证**：validator `OK: 2883` exit 0；build 0/0；test **675/675**（删除两个 Objects 专用测试文件）；编辑器 selftest 全 ok；守卫 errors=0。
+
 ### 26.19 可选奖励合并 `Options` + 删除 AffixLinks（2026-12-03 落地，T196）
 
 `progression.xlsx` 只剩两张业务表：`Affixes`（唯一词条表）与 `Options`（可选奖励）。`Options` 列：`Id, DisplayKey, Type, Rarity, Affixes, Weight, GrantWeaponId, Note`。
@@ -2894,6 +2913,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-03 | v157 | **删除 Objects 与能力位推导（T197，承接 T148）** | ① **数据**：`Objects` 整表删除（schema 8→9）；`Weapons` 删 `ObjectId/ActorRef`、`ProjectileRef→Projectiles.Id`、加 `DisplayKey`；`Projectiles/Effects` 删 `ObjectId`、加 `DisplayKey/ArtPack`。② **运行期**：删除 `ObjectArchetype/ObjectCapability/CapabilityBinder/ObjectTagGrid/ContentWorld` 与 `ContentIndex` object 索引；契约删 `ObjectDefId/Actor`；造物改走显式 `Capability.Bullet/EffectBurst/Actor`；`ContentSpawner.TrySpawnEffect` 按 effectSlot、`TrySpawnActor` 删除。③ **校验器/工具**：Objects 校验全删，武器/子弹/特效外键与 DisplayKey/ArtPack 校验；Tags 的 Group/BitMask 登记历史豁免；图鉴/探针/预设编辑器同步。**验证**：validator 2883 项、build 0/0、test **675/675**、编辑器 selftest 全 ok、守卫 errors=0。详见 §26.20 | `data/excel/combat.xlsx`、`scripts/core/Content/**`、`scripts/data/Content/{ContentBinder,CombatContentTable}.cs`、`scripts/combat/**`、`scripts/skill/FireProjectileSkill.cs`、`scripts/host/CharacterSession.cs`、`tools/data_pipeline/**`、`tools/preset_editor/**`、`tests/**`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS}.md` |
 | 2026-12-03 | v156 | **可选奖励合并为 Options + 删除 AffixLinks（T196）** | ① **数据**：`Relics`+`LevelUps`+`Equipments` → `Options`（8 列，schema 3→4）；`AffixLinks` 删除；Tags 新增 `OptionType` 轴与 3 个标签（combat schema 7→8）。② **运行期**：`ProgressionContentTable.ParseOptions` 按 Type 分派回三本字典，`TryGet*` API 不变；`CombatContentTable` 不再要求 AffixLinks；`TagFamily` 加 `OptionType`；`EquipmentPanel` 显示 Rarity。③ **工具**：生成器/校验器（Type/Rarity/Weight/GrantWeaponId 条件规则、StartingEquipment 只认装备类型）/图鉴/预设编辑器（三页并一页、自检 7 页签）。**验证**：validator 2969 项、build 0/0、test **700/700**、编辑器 selftest 全 ok、守卫 errors=0。详见 §26.19 | `data/excel/{progression,combat,l10n}.xlsx`、`scripts/data/Content/{ProgressionContentTable,CombatContentTable}.cs`、`scripts/data/GeneratedContentSet.cs`、`scripts/core/Content/TagFamily.cs`、`scripts/host/ui/EquipmentPanel.cs`、`tools/data_pipeline/**`、`tools/preset_editor/**`、`tests/**`、`docs/architecture/{ARCHITECTURE,CONTENT_LAYERS,PRESET_EDITOR}.md` |
 | 2026-12-03 | v155 | **角色表合并为 Actors + 数值包按域必填（T195）** | ① **数据**：`Characters`+`Assemblies`+`VariantAssembly` 合并为 `Actors`（23 列，schema 8→9）；`Group` 隐式装配、`Modules` = 装配∪变体并集；两行 actor 数据无损迁移。② **运行期**：`CharacterContentSet.BuildFromGenerated` 三次读表改一次 `FillActors`，一行注册定义/装配/变体；`CharacterAssemblyRepository` 公开 API 不变；`GeneratedContentSet` characters 期望 9。③ **校验器**：`CHARACTERS_COLUMNS`/枚举台账/外键/死列扫描全部改 `Actors`；StatPacks 固定面由全集改为 `STAT_DOMAINS`+`REQUIRED_DOMAINS`（按 `(Kind, Layer)`），受击/冲刺/三抗叠加检查保留。④ **工具**：生成器、图鉴、预设编辑器（页签/外键/实体/展示/自检）同步；`fill_core_roster`/`migrate_variant_progression` 标记历史勿运行。**验证**：validator 2915 项、build 0/0、test **700/700**、编辑器 selftest 全 ok、守卫 errors=0。详见 §26.18 | `data/excel/characters.xlsx`、`scripts/data/{CharacterContentSet,CharacterAssemblySpec,GeneratedContentSet,CharacterSelectCatalog}.cs`、`tools/data_pipeline/**`、`tools/preset_editor/**`、`tests/**`、`docs/architecture/{ARCHITECTURE,PRESET_EDITOR}.md` |
 | 2026-12-03 | v154 | **ArtPacks 四字段与特效唯一来源（T198）** | ① **数据**：`ArtPacks` 新增 `HitVisual`/`DeathVisual`（→ `Effects.Id`，schema 6→7）；删除 `Weapons.EffectRef/ImpactEffect`；`Weapons.ArtPack` 增加外键校验。② **契约/索引**：新增 `ArtPackContract` 并注册进 `ContentIndex`；`ViewAppearance` 增加 `ArtPackSlot`（-1 哨兵）；`VisualPackSpec`/`CharacterVisualPack` 同步两字段。③ **命中**：`FireProjectileSkill`/`ContentSpawner` 按「子弹包 HitVisual → 武器包 HitVisual」解析；`MeleeArcSystem` 用武器包；`ImpactEventSystem` 仍每命中记录生成一次。④ **销毁/受击/死亡**：子弹销毁走视图回收时的 DeathVisual（没配退回旧球）；新增 `ActorFxDirector` 订阅 `DamageApplied/ActorKilled` 播放受害者 HitVisual/DeathVisual。**验证**：validator 2921 项、build 0/0、test **700/700**、守卫 errors=0。详见 §26.17 | `data/excel/combat.xlsx`、`scripts/core/Content/{ArtPackContract,ContentIndex,WeaponContract}.cs`、`scripts/data/{CombatVisualPacks,CharacterAssemblySpec,CharacterContentSet}.cs`、`scripts/data/Content/{ContentBinder,CombatContentTable}.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/combat/{MeleeArcSystem,ImpactEventSystem,Factory/ContentSpawner}.cs`、`scripts/host/{CharacterSession,ViewRegistry,bridge/VisualBridge,view/ActorFxDirector}.cs`、`scripts/core/ecs/components/OfficialComponents.cs`、`tools/data_pipeline/**`、`tools/preset_editor/**`、`tests/**`、`docs/architecture/ARCHITECTURE.md` |

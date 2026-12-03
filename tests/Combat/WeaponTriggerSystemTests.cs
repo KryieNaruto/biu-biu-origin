@@ -65,7 +65,6 @@ public sealed class WeaponTriggerSystemTests
 		var weapon = new WeaponContract(
 			id: 101,
 			defId: "weapon_under_test",
-			objectDefId: ContentHash.Fnv1a32("weapon_under_test"),
 			trigger: trigger,
 			delivery: WeaponDelivery.Projectile,
 			aim: WeaponAimKind.AimPoint,
@@ -74,8 +73,7 @@ public sealed class WeaponTriggerSystemTests
 			chargeTime: chargeTime);
 
 		// 本系统只查武器表（ContractSlot → WeaponContract），不需要子弹契约。
-		index.RegisterObject(new ObjectArchetype(
-			"weapon_under_test", ObjectCapability.Weapon, weaponContract: weapon));
+		index.RegisterWeapon(weapon);
 		int weaponSlot = index.WeaponSlotOf("weapon_under_test");
 
 		var world = new World(chunkCapacity: 64);

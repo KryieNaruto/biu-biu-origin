@@ -71,7 +71,6 @@ public sealed class AttackTimelineTests
 		var weapon = new WeaponContract(
 			id: 101,
 			defId: "weapon_under_test",
-			objectDefId: ContentHash.Fnv1a32("weapon_under_test"),
 			trigger: trigger,
 			delivery: WeaponDelivery.Projectile,
 			aim: WeaponAimKind.AimPoint,
@@ -82,8 +81,7 @@ public sealed class AttackTimelineTests
 			activeTime: active,
 			recoveryTime: recovery);
 
-		index.RegisterObject(new ObjectArchetype(
-			"weapon_under_test", ObjectCapability.Weapon, weaponContract: weapon));
+		index.RegisterWeapon(weapon);
 		int weaponSlot = index.WeaponSlotOf("weapon_under_test");
 
 		var world = new World(chunkCapacity: 64);

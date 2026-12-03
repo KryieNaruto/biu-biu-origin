@@ -86,53 +86,31 @@ public sealed class ContentTable
 /// <summary>
 /// 内容装配器的产物：运行期真正被系统族读取的那一组对象。
 /// <para>
-/// 它把三张表编址后的 <see cref="ContentIndex"/>（热路径唯一入口）与几份"装配期算好、运行期只读"的
-/// 辅助结构（标签网格、子弹物件索引）打成一包 —— 系统只拿这一个对象，
-/// 不需要知道"表"长什么样（规则7：换数据来源不动系统）。
-/// </para>
-/// <para>
-/// <b>为什么这里既放 <see cref="Index"/> 又放 <see cref="ObjectTags"/></b>：<see cref="ContentIndex"/>
-/// 负责"槽位 → 契约"，标签网格负责"这一行勾了哪些 tag"。两者都以物件槽位号为行号，
-/// 于是"第 7 个物件的武器伤害加成"= <c>Index.GetObject(7)</c> + <c>ObjectTags.Mask(7, tag)</c>，
-/// 全程数组下标、零字典、零字符串。
+/// T197 起只剩两份：标签坐标系（<see cref="ContentRules"/>）与编址后的内容表（<see cref="ContentIndex"/>）。
+/// 系统只拿这一个对象，不需要知道"表"长什么样（规则7：换数据来源不动系统）。
 /// </para>
 /// </summary>
 public sealed class ContentSet
 {
-	/// <summary>构造（只由 <see cref="ContentBinder"/> 调用；外部自己拼容易漏掉某份辅助表）。</summary>
-	public ContentSet(
-		ContentRules rules,
-		ContentIndex index,
-		ObjectTagGrid objectTags,
-		ContentIndex? projectileObjects)
+	/// <summary>构造（只由 <see cref="ContentBinder"/> 调用）。</summary>
+	public ContentSet(ContentRules rules, ContentIndex index)
 	{
 		Rules = rules ?? throw new ArgumentNullException(nameof(rules));
 		Index = index ?? throw new ArgumentNullException(nameof(index));
-		ObjectTags = objectTags ?? throw new ArgumentNullException(nameof(objectTags));
-		ProjectileObjects = projectileObjects;
 	}
 
-	/// <summary>标签网格的列头（tag 名 ↔ tag 下标）。</summary>
+	/// <summary>标签坐标系（tag 名 ↔ tag 下标 / 轴 / 层）。</summary>
 	public ContentRules Rules { get; }
 
-	/// <summary>编址后的内容表：热路径查物件 / 武器 / 子弹的唯一入口。</summary>
+	/// <summary>编址后的内容表：热路径查武器 / 子弹 / 特效 / 外观包 / 词条的唯一入口。</summary>
 	public ContentIndex Index { get; }
-
-	/// <summary>物件 × 标签位网格（行号 = <see cref="ContentIndex"/> 里的物件槽位号）。</summary>
-	public ObjectTagGrid ObjectTags { get; }
-
-	/// <summary>子弹物件 id → 物件槽位号（按 <see cref="ContentRef"/> 找子弹那一行时用）。</summary>
-	/// <remarks>
-	/// 子弹表的 <c>ObjectId</c> 指向的是「Objects 里的子弹物件」，而不是子弹契约本身；
-	/// 于是"这颗子弹那行的标签网格"必须先经过这层翻译。翻译在装配期做完，运行期只查数组。
-	/// </remarks>
-	public ContentIndex? ProjectileObjects { get; }
 
 	/// <inheritdoc />
 	public override string ToString() =>
-		string.Concat("ContentSet(objects=", Index.ObjectCount.ToString(CultureInfo.InvariantCulture),
-			", weapons=", Index.WeaponCount.ToString(CultureInfo.InvariantCulture),
+		string.Concat("ContentSet(weapons=", Index.WeaponCount.ToString(CultureInfo.InvariantCulture),
 			", projectiles=", Index.ProjectileCount.ToString(CultureInfo.InvariantCulture),
+			", effects=", Index.EffectCount.ToString(CultureInfo.InvariantCulture),
+			", artPacks=", Index.ArtPackCount.ToString(CultureInfo.InvariantCulture),
 			", tags=", Rules.TagCount.ToString(CultureInfo.InvariantCulture), ")");
 }
 
@@ -169,36 +147,19 @@ public sealed class ContentBinder
 	private static readonly string[] TagColumns =
 		{ "TagId", "TagIndex", "Tier", "Family", "Category", "Group", "BitMask" };
 
-	/// <summary>Objects 表必需列。</summary>
-	private static readonly string[] ObjectColumns =
-	{
-		"Id", "DisplayKey", "Tags", "Weapon", "Projectile", "Actor", "Effect",
-		"Radius", "Height",
-	};
-
-	/// <summary>
-	/// Objects 表的<b>可选</b>列 <c>VisualPack</c>：外观包 id（指向 <c>combat.xlsx/ArtPacks.Id</c>）。
-	/// <para>缺列 = 没有外观包（白模），不是装配失败。</para>
-	/// <para>
-	/// <b>模型只有这一条路</b>：2026-11-09 删除了并存的 <c>AssetPath</c> / <c>AssetAnim</c> 旁路列。
-	/// 一个物件的外观 = 一个包，「包里有模型 / 包里没模型（特效）/ 没有包」三态清晰可分。
-	/// </para>
-	/// </summary>
-	private const string VisualPackColumn = "VisualPack";
-
 	/// <summary>Weapons 表必需列。</summary>
 	private static readonly string[] WeaponColumns =
 	{
-		"Id", "ObjectId", "Trigger", "Delivery", "Aim", "FireInterval", "BaseDamage", "ProjectileSpeed", "Range",
+		"Id", "Trigger", "Delivery", "Aim", "FireInterval", "BaseDamage", "ProjectileSpeed", "Range",
 		"SpreadDeg", "Pierce", "Knockback", "HitRadius", "ChargeTime",
-		"ProjectileRef", "ActorRef", "DamageType", "TeamLayer", "InheritWeaponStats",
+		"ProjectileRef", "DamageType", "TeamLayer", "InheritWeaponStats",
 		"ChainDepthLimit", "ChainShrink",
 	};
 
-	/// <summary>Projectiles 表必需列。</summary>
+	/// <summary>Projectiles 表必需列（T197：Id 即契约主键，外观/展示键随行携带）。</summary>
 	private static readonly string[] ProjectileColumns =
 	{
-		"Id", "ObjectId", "Motion", "Speed", "Radius", "Lifetime", "Damage", "Pierce",
+		"Id", "DisplayKey", "Motion", "Speed", "Radius", "Lifetime", "Damage", "Pierce", "ArtPack",
 	};
 
 	/// <summary>Affixes 表必需列。</summary>
@@ -217,7 +178,7 @@ public sealed class ContentBinder
 	/// <summary>Effects 表必需列（命中特效：存活时长 / 顿帧 / 震屏全部来自表）。</summary>
 	private static readonly string[] EffectColumns =
 	{
-		"Id", "ObjectId", "Lifetime", "HitStopMs", "ShakeIntensity",
+		"Id", "Lifetime", "HitStopMs", "ShakeIntensity",
 	};
 
 	/// <summary>
@@ -232,20 +193,14 @@ public sealed class ContentBinder
 		"Id", "HitVisual", "DeathVisual",
 	};
 
-	/// <summary>Tags / 引用列表列的分隔符。</summary>
-	private const char ListSeparator = ',';
-
 	private readonly ContentRules _rules;
-	private readonly Dictionary<string, int> _tagIndexById;
 
 	// 槽位号（按表内行序稳定发号）
-	private readonly Dictionary<string, int> _objectSlotById = new Dictionary<string, int>(StringComparer.Ordinal);
 	private readonly Dictionary<string, int> _weaponSlotById = new Dictionary<string, int>(StringComparer.Ordinal);
 	private readonly Dictionary<string, int> _projectileSlotById = new Dictionary<string, int>(StringComparer.Ordinal);
 	private readonly Dictionary<string, int> _effectSlotById = new Dictionary<string, int>(StringComparer.Ordinal);
 
 	// 槽位号 → 表内行（第一阶段结果；第二阶段按下标遍历，不再查字典）
-	private readonly List<ContentRow> _objectRows = new List<ContentRow>();
 	private readonly List<ContentRow> _weaponRows = new List<ContentRow>();
 	private readonly List<ContentRow> _projectileRows = new List<ContentRow>();
 	private readonly List<ContentRow> _effectRows = new List<ContentRow>();
@@ -259,12 +214,8 @@ public sealed class ContentBinder
 	private readonly Dictionary<string, ProjectileContract> _projectilesByDefId = new Dictionary<string, ProjectileContract>(StringComparer.Ordinal);
 	private readonly Dictionary<string, EffectContract> _effectsByDefId = new Dictionary<string, EffectContract>(StringComparer.Ordinal);
 
-	// 本次绑定是否提供了 Effects 表。与「不传可选表」同类：只关心物件/武器规则的测试不消费该表，
-	// 此时 Weapons.ImpactEffect 一律取 default（跳过外键解析）；生产路径必须传表。
+	// 本次绑定是否提供了 Effects 表：ArtPacks.HitVisual / DeathVisual 的外键只在有表时解析。
 	private bool _hasEffectsTable;
-
-	// 物件 id → 它的子弹契约（由 Projectiles.ObjectId 反向索引而来；物件行上的 Projectile 列指向 Objects.Id）
-	private readonly Dictionary<string, ProjectileContract> _projectileContractByObjectId = new Dictionary<string, ProjectileContract>(StringComparer.Ordinal);
 
 	// 词条表（槽位号按 Affixes 行序稳定发号）
 	private readonly List<AffixContract> _affixContracts = new List<AffixContract>();
@@ -285,15 +236,6 @@ public sealed class ContentBinder
 	private ContentBinder(ContentRules rules)
 	{
 		_rules = rules ?? throw new ArgumentNullException(nameof(rules));
-		_tagIndexById = new Dictionary<string, int>(_rules.TagCount, StringComparer.Ordinal);
-		for (int i = 0; i < _rules.TagCount; i++)
-		{
-			string name = _rules.NameOf(i);
-			if (name.Length > 0 && !_tagIndexById.ContainsKey(name))
-			{
-				_tagIndexById.Add(name, i);
-			}
-		}
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -400,12 +342,11 @@ public sealed class ContentBinder
 	}
 
 	/// <summary>
-	/// 一步到位：从四张表构建内容集。
+	/// 一步到位：从内容表构建内容集（T197 起不再有 Objects 表）。
 	/// <para>顺序是"先 Tags → 再内容表"，因为后者依赖 Tag 的校验结果。</para>
 	/// </summary>
 	public static ContentSet BuildFrom(
 		ContentTable tags,
-		ContentTable objects,
 		ContentTable weapons,
 		ContentTable projectiles,
 		ContentTable? effects = null,
@@ -415,35 +356,12 @@ public sealed class ContentBinder
 	{
 		ContentRules rules = LoadRules(tags);
 		var binder = new ContentBinder(rules);
-		binder.LoadTagGroups(tags);
-		return binder.BindAll(objects, weapons, projectiles, effects, affixes, affixLinks, artPacks);
+		return binder.BindAll(weapons, projectiles, effects, affixes, affixLinks, artPacks);
 	}
 
 	// ─────────────────────────────────────────────────────────────
 	// 阶段一：建索引（Id → 槽位号）
 	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>建立 Objects 表的 id 索引；重复 id 抛中文异常。</summary>
-	public IReadOnlyDictionary<string, int> IndexObjects(ContentTable objects)
-	{
-		EnsureColumns(objects, ObjectColumns);
-		_objectRows.Clear();
-		_objectSlotById.Clear();
-		for (int i = 0; i < objects.Rows.Count; i++)
-		{
-			ContentRow row = objects.Rows[i];
-			string id = Required(row, "Id");
-			if (_objectSlotById.TryGetValue(id, out int existing))
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf("Id"), "：Objects 表 id '", id, "' 重复（第 ",
-					_objectRows[existing].RowNumber.ToString(CultureInfo.InvariantCulture), " 行已有同名物件）。"));
-			}
-			_objectSlotById.Add(id, i);
-			_objectRows.Add(row);
-		}
-		return _objectSlotById;
-	}
 
 	/// <summary>建立 Weapons 表的 id 索引；重复 id 抛中文异常。</summary>
 	public IReadOnlyDictionary<string, int> IndexWeapons(ContentTable weapons)
@@ -540,98 +458,6 @@ public sealed class ContentBinder
 	// ─────────────────────────────────────────────────────────────
 
 	/// <summary>
-	/// 绑定 Objects 表的一行。需要先建好三张表的索引（物件要挂已绑定的武器 / 子弹契约）。
-	/// </summary>
-	public ObjectArchetype BindObject(ContentRow row)
-	{
-		if (row is null)
-		{
-			throw new ArgumentNullException(nameof(row));
-		}
-		EnsureIndexed(_objectSlotById, "Objects");
-		EnsureIndexed(_weaponSlotById, "Weapons");
-		EnsureIndexed(_projectileSlotById, "Projectiles");
-
-		string id = Required(row, "Id");
-		string displayKey = row.Get("DisplayKey").Trim();
-
-		// 能力位 = 「挂了哪几类契约」+ 「ObjectKind 标签」。具体 tag 名不出现（规则7）。
-		ObjectCapability capability = ObjectCapability.None;
-		ContentRef weaponRef = ResolveRef(row, "Weapon", RefDomain.Weapons);
-		// ★ Projectile 列指向 **Objects.Id** 而不是 Projectiles.Id（见下方 ResolveRef 的注释与校验器
-		//   check_object_refs 的权威口径）：物体原型是唯一真源，Projectiles 只是叠加在某个物体上的契约。
-		ContentRef projectileRef = ResolveRef(row, "Projectile", RefDomain.Objects);
-		ContentRef actorRef = ResolveRef(row, "Actor", RefDomain.Objects);
-		ContentRef effectRef = ResolveRef(row, "Effect", RefDomain.Objects);
-
-		WeaponContract? weapon = null;
-		if (!weaponRef.IsEmpty)
-		{
-			weapon = _weaponsByDefId[weaponRef.Id];
-			capability |= ObjectCapability.Weapon;
-		}
-
-		// 子弹契约不在物件行上直接给出，而是问"哪一行 Projectiles 的 ObjectId 指向我"。
-		// 一个物件最多被一行 Projectiles 引用（否则同一个弹体有两套契约，飞出去该按谁的算？），
-		// 所以这里预留一张 物件槽位 → 子弹契约 的旁表，在 BindAll 里先绑子弹再绑物件。
-		//
-		// ★ 两条来源都要认：
-		//   ① Objects.Projectile 列显式填了引用 —— 要验它指向的物件真有契约（否则是策划填错）；
-		//   ② 该物件本身**被某行 Projectiles 引用**（projectiles 的真正归属方向）。
-		// 只认 ①会让"物件自己有 Projectiles 行、但 Objects.Projectile 列留空"的情况
-		//  silently 丢掉契约 —— 正是带 tag.projectile 的物件却查不到 ProjectileContract 的成因。
-		ProjectileContract? projectile = null;
-		if (_projectileContractByObjectId.TryGetValue(id, out ProjectileContract? ownContract))
-		{
-			projectile = ownContract;
-		}
-
-		if (!projectileRef.IsEmpty)
-		{
-			if (_projectileContractByObjectId.TryGetValue(projectileRef.Id, out ProjectileContract? bound))
-			{
-				projectile = bound;
-			}
-			else
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf("Projectile"), "：引用的物件 '", projectileRef.Id,
-					"' 没有被任何 Projectiles 行引用（Objects.", "Projectile → Objects.Id 存在，但它没有子弹契约）。"));
-			}
-		}
-
-		if (projectile is not null)
-		{
-			capability |= ObjectCapability.Projectile;
-		}
-		if (!actorRef.IsEmpty)
-		{
-			capability |= ObjectCapability.Actor;
-		}
-
-		// ObjectKind 组 → 能力位：组名是 Tags 表的列定义（ObjectKind/WeaponKind/ProjectileKind），
-		// 由 TableRules 记录；本文件只认"组"这个结构，不认具体 tag。
-		capability |= CapabilitiesOf(row, "Tags");
-
-		return new ObjectArchetype(
-			id: id,
-			capabilities: capability,
-			radius: ParseFloatCellOr(row, "Radius", 0f),
-			height: ParseFloatCellOr(row, "Height", 0f),
-			weapon: weaponRef,
-			projectile: projectileRef,
-			actor: actorRef,
-			effect: effectRef,
-			displayKey: displayKey,
-			weaponContract: weapon,
-			projectileContract: projectile,
-			// 模型属性：VisualPackId 是唯一入口（见 ARCHITECTURE §17.10 / 规则5）。
-			// 「有意没有模型」= 指向 vp_none（包里 ModelPath 留空），不是靠这一列空着表达；
-			// 因而缺列（老表）与空值都退化为白模，都不报错。
-			visualPackId: OptionalCell(row, VisualPackColumn));
-	}
-
-	/// <summary>
 	/// 读一个<b>可选列</b>的字符串值（缺列 / 空单元格 → 空串）。
 	/// <para>
 	/// <b>为什么不抛异常</b>：可选列的存在与否属于表格式版本差异，不是数据错误。
@@ -645,18 +471,16 @@ public sealed class ContentBinder
 		return row.Has(column) ? row.Get(column).Trim() : string.Empty;
 	}
 
-	/// <summary>绑定 Weapons 表的一行。外键指向 Objects 时必须已建索引。</summary>
+	/// <summary>绑定 Weapons 表的一行。外键指向 Projectiles / ArtPacks 时必须已建索引。</summary>
 	public WeaponContract BindWeapon(ContentRow row)
 	{
 		if (row is null)
 		{
 			throw new ArgumentNullException(nameof(row));
 		}
-		EnsureIndexed(_objectSlotById, "Objects");
 
 		string id = Required(row, "Id");
 		int slot = SlotIn(_weaponRows, row, "Weapons");
-		int objectSlot = ObjectSlotOf(row, "ObjectId");
 
 		WeaponTrigger trigger = ParseEnumCell<WeaponTrigger>(row, "Trigger");
 		WeaponDelivery delivery = ParseEnumCell<WeaponDelivery>(row, "Delivery");
@@ -672,7 +496,6 @@ public sealed class ContentBinder
 		return new WeaponContract(
 			id: slot,
 			defId: id,
-			objectDefId: objectSlot,
 			trigger: trigger,
 			delivery: delivery,
 			aim: aim,
@@ -683,8 +506,8 @@ public sealed class ContentBinder
 			multiProjectile: ParseIntCellOr(row, "PelletsPerShot", 0),
 			chainDepthLimit: chainDepthLimit,
 			chainShrink: chainShrink,
-			projectile: ResolveRef(row, "ProjectileRef", RefDomain.Objects),
-			actor: ResolveRef(row, "ActorRef", RefDomain.Objects),
+			projectile: ResolveRef(row, "ProjectileRef", RefDomain.Projectiles),
+			displayKey: OptionalCell(row, "DisplayKey"),
 			fireDelay: ParseFloatCell(row, "FireInterval"),
 			damage: ParseFloatCell(row, "BaseDamage"),
 			speed: ParseFloatCell(row, "ProjectileSpeed"),
@@ -707,29 +530,22 @@ public sealed class ContentBinder
 			affixCount: CountAffixSlots(slots));
 	}
 
-	/// <summary>绑定 Projectiles 表的一行。</summary>
+	/// <summary>绑定 Projectiles 表的一行（T197：Id 即契约主键）。</summary>
 	public ProjectileContract BindProjectile(ContentRow row)
 	{
 		if (row is null)
 		{
 			throw new ArgumentNullException(nameof(row));
 		}
-		EnsureIndexed(_objectSlotById, "Objects");
 
 		string id = Required(row, "Id");
 		int slot = SlotIn(_projectileRows, row, "Projectiles");
-		int objectSlot = ObjectSlotOf(row, "ObjectId");
 
-		// DefId 用 ObjectId 而不是行 Id：所有引用列按物件 id 指向子弹，
-		// 契约主键必须跟引用口径一致，否则 ContentIndex 查不到（详见 BindAll 里的说明）。
-		string referencedId = Required(row, "ObjectId");
-
-		int[] slots = AffixSlotsOf(AffixOwnerKind.Projectile, Required(row, "Id"));
+		int[] slots = AffixSlotsOf(AffixOwnerKind.Projectile, id);
 
 		return new ProjectileContract(
 			id: slot,
-			defId: referencedId,
-			objectDefId: objectSlot,
+			defId: id,
 			motion: ParseEnumCell<ProjectileMotionKind>(row, "Motion"),
 			speed: ParseFloatCell(row, "Speed"),
 			radius: ParseFloatCell(row, "Radius"),
@@ -740,7 +556,9 @@ public sealed class ContentBinder
 			affixSlot1: slots[1],
 			affixSlot2: slots[2],
 			affixSlot3: slots[3],
-			affixCount: CountAffixSlots(slots));
+			affixCount: CountAffixSlots(slots),
+			artPack: OptionalCell(row, "ArtPack"),
+			displayKey: OptionalCell(row, "DisplayKey"));
 	}
 
 	/// <summary>
@@ -843,20 +661,24 @@ public sealed class ContentBinder
 
 		int targetSlot = ContentIndex.NoneSlot;
 		string target = row.Get("Target").Trim();
-		bool needsTarget = action == AffixAction.SpawnActor || action == AffixAction.SpawnProjectile;
-		if (needsTarget)
+		if (action == AffixAction.SpawnProjectile)
 		{
 			if (target.Length == 0)
 			{
 				throw new ContentException(string.Concat(
-					row.WhereOf("Target"), "：ActionKind=", action.ToString(), " 时 Target 必填（必须指向 Objects.Id）。"));
+					row.WhereOf("Target"), "：ActionKind=SpawnProjectile 时 Target 必填（必须指向 Projectiles.Id）。"));
 			}
-			targetSlot = ObjectSlotOf(row, "Target");
+			if (!_projectileSlotById.TryGetValue(target, out targetSlot))
+			{
+				throw MissingForeignKey(row, "Target", target, "Projectiles", "Id");
+			}
 		}
 		else if (target.Length > 0)
 		{
-			// 非 Spawn 动作也允许填 Target（为将来扩展留位），但填了就必须是真实 Objects.Id。
-			targetSlot = ObjectSlotOf(row, "Target");
+			// T197 删除了 Objects 目标域：Target 只对 SpawnProjectile 有意义，其他动作填了就是表没跟上。
+			throw new ContentException(string.Concat(
+				row.WhereOf("Target"), "：Target 只用于 ActionKind=SpawnProjectile，ActionKind=", action.ToString(),
+				" 不再有可指向的物件目标域（T197 已删除 Objects 表）。"));
 		}
 
 		// 规则值层已在 T162 删除：Value 直接是 float。空单元格容忍为 0，非法文本报中文错误（与 ParseFloatCellOr 一致）。
@@ -878,28 +700,9 @@ public sealed class ContentBinder
 
 		int priority = ParseIntCellOr(row, "Priority", 0);
 
-		int mask0 = 0;
-		int mask1 = 0;
-		bool hasConditions = false;
-		foreach (string tagId in SplitList(row.Get("ConditionTags")))
-		{
-			int tagIndex = TagIndexOf(tagId, row, "ConditionTags");
-			if (tagIndex >= AffixContract.ConditionWordCount * 32)
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf("ConditionTags"), "：tag '", tagId, "' 的下标 ", tagIndex.ToString(CultureInfo.InvariantCulture),
-					" 超出词条条件位集（", (AffixContract.ConditionWordCount * 32).ToString(CultureInfo.InvariantCulture), " 位）。"));
-			}
-			if (tagIndex < 32)
-			{
-				mask0 |= 1 << tagIndex;
-			}
-			else
-			{
-				mask1 |= 1 << (tagIndex - 32);
-			}
-			hasConditions = true;
-		}
+		// T197：Objects 标签网格已删除，条件位集无从建立。表里若仍配了 ConditionTags，
+		// 显式保留「有条件」标记，由执行器判定为不匹配——不能静默降级成「无条件」。
+		bool hasConditions = !string.IsNullOrWhiteSpace(row.Get("ConditionTags"));
 
 		return new AffixContract(
 			id: slot,
@@ -911,8 +714,8 @@ public sealed class ContentBinder
 			cooldownSeconds: cooldown,
 			maxTriggers: maxTriggers,
 			priority: priority,
-			conditionMask0: mask0,
-			conditionMask1: mask1,
+			conditionMask0: 0,
+			conditionMask1: 0,
 			hasConditions: hasConditions);
 	}
 
@@ -999,30 +802,25 @@ public sealed class ContentBinder
 		return count;
 	}
 
-	/// <summary>绑定 Effects 表的一行（ObjectId → Objects.Id；三个表现数值直接来自表）。</summary>
+	/// <summary>绑定 Effects 表的一行（T197：Id 即契约主键；外观/展示键随行携带）。</summary>
 	public EffectContract BindEffect(ContentRow row)
 	{
 		if (row is null)
 		{
 			throw new ArgumentNullException(nameof(row));
 		}
-		EnsureIndexed(_objectSlotById, "Objects");
 
 		string id = Required(row, "Id");
 		int slot = SlotIn(_effectRows, row, "Effects");
 
-		// 外键：ObjectId 必须存在于 Objects.Id（校验器以外再查一次，避免静态丢掉一条特效）。
-		string objectId = Required(row, "ObjectId");
-		ObjectSlotOf(row, "ObjectId");
-
 		return new EffectContract(
 			id: slot,
 			defId: id,
-			// 与 ContentRef / ObjectArchetype.IdHash 同一个稳定哈希：运行期用 ObjectSlotOfHash 翻回物件槽位。
-			objectDefId: ContentHash.Fnv1a32(objectId),
 			lifetimeSeconds: ParseFloatCell(row, "Lifetime"),
 			hitStopMs: ParseFloatCell(row, "HitStopMs"),
-			shakeIntensity: ParseFloatCell(row, "ShakeIntensity"));
+			shakeIntensity: ParseFloatCell(row, "ShakeIntensity"),
+			artPack: OptionalCell(row, "ArtPack"),
+			displayKey: OptionalCell(row, "DisplayKey"));
 	}
 
 	/// <summary>
@@ -1057,9 +855,8 @@ public sealed class ContentBinder
 	// 全量装配
 	// ─────────────────────────────────────────────────────────────
 
-	/// <summary>两阶段绑定全部三张表，返回内容集。</summary>
+	/// <summary>两阶段绑定全部内容表，返回内容集（T197 起没有 Objects 表）。</summary>
 	public ContentSet BindAll(
-		ContentTable objects,
 		ContentTable weapons,
 		ContentTable projectiles,
 		ContentTable? effects = null,
@@ -1068,7 +865,6 @@ public sealed class ContentBinder
 		ContentTable? artPacks = null)
 	{
 		// 阶段一：建索引（后面所有外键都靠它）
-		IndexObjects(objects);
 		IndexWeapons(weapons);
 		IndexProjectiles(projectiles);
 		_hasEffectsTable = effects is not null;
@@ -1131,222 +927,36 @@ public sealed class ContentBinder
 			_artPackContracts.Add(BindArtPack(_artPackRows[i]));
 		}
 
-		// 子弹契约的**主键口径**必须与所有引用列一致，否则运行时按引用查不到槽位：
-		//   · Projectiles 表的 Id 列是 `proj_bullet_201`（行主键）；
-		//   · 但 Weapons.ProjectileRef / Objects.Projectile / OnExpireProjectile / OnHitProjectile
-		//     填的都是**物件 id** `bullet_201`（见 validate_content_xlsx.py 的 check_object_refs）。
-		// 若 DefId 用行主键，ContentIndex.ProjectileSlotOf("bullet_201") 恒返回 NoneSlot，
-		// 于是每一把射击武器在运行时都"射不出东西"——而且不报错，只是静默拒绝（本循环抓到的真实缺陷）。
-		// 故这里以**物件 id** 作为契约的 DefId，行主键 `proj_bullet_201` 只留在表校验与调试信息里。
-
-		// 索引里的子弹**别名**：Projectiles 表的 Id 列是 `proj_bullet_201`，而所有引用列
-		// （Weapons.ProjectileRef / Objects.Projectile / OnExpireProjectile / OnHitProjectile）
-		// 填的都是**物件 id** `bullet_201`。不登记别名的话，ContentIndex.ProjectileSlotOf("bullet_201")
-		// 会返回 NoneSlot，于是每一把射击武器在运行时都"射不出东西"——而且不报错，只是静默拒绝。
-		//
-		// 两套 id 都登记，指向同一份契约对象（同一个槽位号）：
-		//   · `proj_bullet_201` —— Projectiles 表自己的主键（熔炉 / 编辑期按行引用时用）；
-		//   · `bullet_201`      —— 物件 id（运行时所有内容引用走这条）。
-		// 注意：别名只加在**索引**里，不改契约的 DefId —— DefId 仍是行主键，
-		// 表校验的错误信息要按行主键报，才和策划看到的那一行对得上。
-
-		// 反查表：物件 id → 它的子弹契约（一个物件最多一个，重复 = 契约来源不唯一，装配期就报）。
-		_projectileContractByObjectId.Clear();
-		for (int i = 0; i < _projectileRows.Count; i++)
-		{
-			ContentRow row = _projectileRows[i];
-			string objectId = Required(row, "ObjectId");
-			ProjectileContract contract = _projectilesByDefId[Required(row, "ObjectId")];
-			if (!_projectileContractByObjectId.TryAdd(objectId, contract))
-			{
-				throw new ContentException(string.Concat(
-					row.WhereOf("ObjectId"), "：物件 '", objectId, "' 已被另一行 Projectiles 引用（一个物件只能有一套子弹契约）。"));
-			}
-		}
-
-		// 阶段二 B：物件按行号顺序绑定；行号 = 槽位号，标签网格逐行填。
-		var archetypes = new List<ObjectArchetype>(_objectRows.Count);
-		var tagBuilder = new ObjectTagGrid(_objectRows.Count, _rules.TagCount);
-		for (int i = 0; i < _objectRows.Count; i++)
-		{
-			ContentRow row = _objectRows[i];
-			ObjectArchetype archetype = BindObject(row);
-			archetypes.Add(archetype);
-
-			foreach (string tagId in SplitList(row.Get("Tags")))
-			{
-				tagBuilder.Set(i, TagIndexOf(tagId, row, "Tags"));
-			}
-		}
-		ObjectTagGrid objectTags = tagBuilder.Build();
-
-		var index = new ContentIndex { Name = objects.Name };
+		// 阶段二 B：按表内行序把所有契约登记进运行期索引。
+		var index = new ContentIndex { Name = weapons.Name };
 		for (int i = 0; i < _affixContracts.Count; i++)
 		{
 			AffixContract affix = _affixContracts[i];
 			index.RegisterAffix(_affixIds[i], in affix);
 		}
-		var projectileObjects = new ContentIndex { Name = string.Concat(objects.Name, ".projectiles") };
-		for (int i = 0; i < archetypes.Count; i++)
-		{
-			ObjectArchetype archetype = archetypes[i];
-			index.RegisterObject(archetype);
-			if (archetype.HasCapability(ObjectCapability.Projectile))
-			{
-				projectileObjects.RegisterObject(archetype);
-			}
-		}
-
-		// 契约必须单独登记一遍：ContentIndex.RegisterObject 只登记「物件身上挂的那份」，
-		// 而 Weapons / Projectiles 表里存在**没有被任何物件引用**的契约行（例如近战大棒不发射子弹，
-		// 但它仍是一把可被配装 / 熔炉使用的武器）。只靠物件登记会让这类契约从索引里消失，
-		// 于是「表里 5 把枪，游戏里只认得 3 把」—— 这正是本循环要防的静默丢数据。
-		// 已被物件登记的契约跳过（RegisterWeapon 对重复 id 会抛异常，那是给真正的表重名用的）。
 		for (int i = 0; i < _weaponRows.Count; i++)
 		{
-			WeaponContract weapon = _weaponsByDefId[Required(_weaponRows[i], "Id")];
-			if (index.WeaponSlotOf(weapon.DefId) == ContentIndex.NoneSlot)
-			{
-				index.RegisterWeapon(weapon);
-			}
+			index.RegisterWeapon(_weaponsByDefId[Required(_weaponRows[i], "Id")]);
 		}
 		for (int i = 0; i < _projectileRows.Count; i++)
 		{
-			ProjectileContract projectile = _projectilesByDefId[Required(_projectileRows[i], "ObjectId")];
-			if (index.ProjectileSlotOf(projectile.DefId) == ContentIndex.NoneSlot)
-			{
-				index.RegisterProjectile(projectile);
-			}
+			index.RegisterProjectile(_projectilesByDefId[Required(_projectileRows[i], "Id")]);
 		}
-		// 命中特效没有「挂在物件上」的自动注册路径，按表内行序全部登记一次即可。
 		for (int i = 0; i < _effectRows.Count; i++)
 		{
-			EffectContract effect = _effectsByDefId[Required(_effectRows[i], "Id")];
-			index.RegisterEffect(effect);
+			index.RegisterEffect(_effectsByDefId[Required(_effectRows[i], "Id")]);
 		}
-		// 外观包同样按表内行序全部登记（Objects.VisualPack 的运行期解析靠它）。
 		for (int i = 0; i < _artPackContracts.Count; i++)
 		{
 			index.RegisterArtPack(_artPackContracts[i]);
 		}
 
-		return new ContentSet(_rules, index, objectTags, projectileObjects);
-	}
-
-	// ─────────────────────────────────────────────────────────────
-	// 能力位：标签组 → ObjectCapability
-	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>
-	/// tag 下标 → 能力位（由 Tags 表的 <c>Group</c> 列推出；<see cref="ObjectCapability.None"/> = 该 tag 不贡献能力）。
-	/// <para>
-	/// <b>为什么映射从表里来、而不是在代码里 switch tag 名</b>：规则7 —— 新增一种物件族（比如"陷阱"）应当只在
-	/// Excel 加一行 <c>tag.trap / ObjectKind</c>，不要在 C# 里再加一个 <c>case "tag.trap"</c>。
-	/// 代码只认 <c>Group</c> 这个**列**（结构），不认具体 tag（数据）。
-	/// </para>
-	/// <para>
-	/// <b>为什么 ObjectKind 之外还有 WeaponKind / ProjectileKind</b>：物件可能带 <c>tag.pistol</c> 这类细分标签，
-	/// 它们只描述"哪一类"，不该额外贡献能力位 —— 能力只由 <c>tag.weapon</c> 这一个 ObjectKind 标签决定。
-	/// 于是"一把枪"= Weapon 位，"一支箭"= Projectile 位，与细分标签正交。
-	/// </para>
-	/// </summary>
-	private ObjectCapability[] _tagCapability = Array.Empty<ObjectCapability>();
-
-	/// <summary>Tags 表的 <c>Group</c> 列名（结构约定，docs/rules/04 §5.2）。</summary>
-	private const string GroupColumn = "Group";
-
-	/// <summary>
-	/// <c>ObjectKind</c> 组名：只有这一组里的 tag 贡献 <see cref="ObjectCapability"/> 位。
-	/// 组名本身是 Tags 表的枚举值（表头部约定），不是游戏数值。
-	/// </summary>
-	private const string ObjectKindGroup = "ObjectKind";
-
-	/// <summary>
-	/// 读 Tags 表的 <c>Group</c> 列，建立"tag 下标 → 能力位"映射。
-	/// 必需在任何 <see cref="BindObject"/> 之前调用（<see cref="LoadRules"/> 只管 tag 名与位序）。
-	/// </summary>
-	public void LoadTagGroups(ContentTable tags)
-	{
-		EnsureColumns(tags, TagColumns);
-		_tagCapability = new ObjectCapability[_rules.TagCount];
-
-		for (int r = 0; r < tags.Rows.Count; r++)
-		{
-			ContentRow row = tags.Rows[r];
-			int index = TagIndexOf(Required(row, "TagId"), row, "TagId");
-			string group = row.Get(GroupColumn).Trim();
-
-			// 组名 → 能力位：组名必须是 ObjectCapability 的成员名（Weapon/Projectile/Actor/Equippable/Possessable），
-			// 或者是不贡献能力的普通分组（Element / Ability / ObjectKind 之外的 WeaponKind ...）。
-			if (string.Equals(group, ObjectKindGroup, StringComparison.Ordinal))
-			{
-				// ObjectKind 组的 tag 贡献能力：tag 名去掉 "tag." 前缀后与能力位同名，靠 Enum.TryParse 翻译。
-				// 这也是为什么代码里不出现 "tag.weapon" 这种字面量 —— 前缀是表的命名规约，不是协议。
-				_tagCapability[index] = CapabilityFromTagId(row, Required(row, "TagId"));
-			}
-			else
-			{
-				_tagCapability[index] = CapabilityFromGroupName(group);
-			}
-		}
-	}
-
-	/// <summary>把 <c>tag.weapon</c> 这类 id 翻成能力位：取最后一段与 <see cref="ObjectCapability"/> 成员名比对。</summary>
-	private static ObjectCapability CapabilityFromTagId(ContentRow row, string tagId)
-	{
-		int dot = tagId.LastIndexOf('.');
-		string leaf = dot >= 0 && dot + 1 < tagId.Length ? tagId.Substring(dot + 1) : tagId;
-		if (Enum.TryParse(leaf, ignoreCase: true, out ObjectCapability capability) && capability != ObjectCapability.None)
-		{
-			return capability;
-		}
-		throw new ContentException(string.Concat(
-			row.WhereOf("TagId"), "：tag '", tagId, "' 属于 ", ObjectKindGroup, " 组，但去掉前缀后 '", leaf,
-			"' 不是 ObjectCapability 的成员（可用：", string.Join("/", Enum.GetNames(typeof(ObjectCapability))),
-			"）。", ObjectKindGroup, " 组的 tag 决定物件能力位，命名必须与能力位同名。"));
-	}
-
-	/// <summary>非 ObjectKind 组：组名若恰好是能力位名则也认（允许策划把装备/可持有单独成组），否则不贡献能力。</summary>
-	private static ObjectCapability CapabilityFromGroupName(string group)
-	{
-		if (group.Length > 0 && Enum.TryParse(group, ignoreCase: true, out ObjectCapability capability)
-			&& Enum.IsDefined(typeof(ObjectCapability), capability))
-		{
-			return capability;
-		}
-		return ObjectCapability.None;
-	}
-
-	/// <summary>把一行 <c>Tags</c> 列里"属于 ObjectKind 组"的 tag 翻成能力位（不贡献能力的 tag 直接跳过）。</summary>
-	private ObjectCapability CapabilitiesOf(ContentRow row, string column)
-	{
-		if (_tagCapability.Length == 0)
-		{
-			throw new InvalidOperationException(string.Concat(
-				"ContentBinder.LoadTagGroups 尚未调用：物件能力位需要 Tags 表的 ", GroupColumn,
-				" 列（必须先 LoadRules 再 LoadTagGroups 再 BindAll）。"));
-		}
-
-		ObjectCapability result = ObjectCapability.None;
-		foreach (string tagId in SplitList(row.Get(column)))
-		{
-			result |= _tagCapability[TagIndexOf(tagId, row, column)];
-		}
-		return result;
+		return new ContentSet(_rules, index);
 	}
 
 	// ─────────────────────────────────────────────────────────────
 	// 单元格解释
 	// ─────────────────────────────────────────────────────────────
-
-	private static void EnsureIndexed(Dictionary<string, int> index, string table)
-	{
-		if (index.Count == 0)
-		{
-			throw new InvalidOperationException(string.Concat(
-				"ContentBinder 还没建立 ", table, " 表的索引：必须先调用 IndexObjects / IndexWeapons / IndexProjectiles 再逐行绑定。"));
-		}
-	}
 
 	private static void EnsureColumns(ContentTable table, string[] required)
 	{
@@ -1492,39 +1102,13 @@ public sealed class ContentBinder
 
 	private enum RefDomain
 	{
-		Objects,
 		Weapons,
 		Projectiles,
 		Effects,
 	}
 
-	private int ObjectSlotOf(ContentRow row, string column)
-	{
-		string text = Required(row, column);
-		if (!_objectSlotById.TryGetValue(text, out int slot))
-		{
-			throw MissingForeignKey(row, column, text, "Objects", "Id");
-		}
-		return slot;
-	}
-
 	/// <summary>
 	/// 解析引用列：目标必须是对应表里真实存在的 id，否则抛"两表两 id"都点名的中文异常。
-	/// <para>
-	/// <b>Objects 表的四个引用列指向哪里（以校验器 <c>check_object_refs</c> 为权威口径）</b>：
-	/// </para>
-	/// <list type="bullet">
-	/// <item><c>Weapon</c> → <c>Weapons.Id</c>（武器是一条独立的契约行）；</item>
-	/// <item><c>Projectile</c> / <c>Actor</c> / <c>Effect</c> → <b><c>Objects.Id</c></b>，<u>不是</u> <c>Projectiles.Id</c>。
-	/// 理由：物体原型是唯一真源，Projectiles 只是叠加在某个物体上的一层契约；填 <c>bullet_201</c>
-	/// 指的是"那个子弹物体"，它真正的那套契约由 Projectiles 表里 <c>ObjectId = bullet_201</c> 的那一行提供。</item>
-	/// </list>
-	/// <para>
-	/// <b>一处要留意的表内矛盾</b>：Objects 表第 4 行（备注区）把 <c>Projectile</c> 写成"指向 Projectiles.Id"，
-	/// 与校验器 <c>check_object_refs</c> 的说明（以及真实数据里填的 <c>bullet_201</c> 这类物件 id）不一致。
-	/// 以校验器 + 真实数据为准；同时在本类里补上备注漏掉的第二半条件 ——
-	/// 被指向的物件若没有任何 Projectiles 行引用它，就等于"填了也拿不到契约"，属表写错，装配期直接报。
-	/// </para>
 	/// </summary>
 	private ContentRef ResolveRef(ContentRow row, string column, RefDomain domain)
 	{
@@ -1537,9 +1121,6 @@ public sealed class ContentBinder
 		bool found;
 		switch (domain)
 		{
-			case RefDomain.Objects:
-				found = _objectSlotById.ContainsKey(text);
-				break;
 			case RefDomain.Weapons:
 				found = _weaponSlotById.ContainsKey(text);
 				break;
@@ -1564,7 +1145,6 @@ public sealed class ContentBinder
 
 	private static string TableNameOf(RefDomain domain) => domain switch
 	{
-		RefDomain.Objects => "Objects",
 		RefDomain.Weapons => "Weapons",
 		RefDomain.Projectiles => "Projectiles",
 		RefDomain.Effects => "Effects",
@@ -1575,16 +1155,6 @@ public sealed class ContentBinder
 		new ContentException(string.Concat(
 			row.WhereOf(column), "：引用的 id '", target, "' 在 ", targetTable, " 表的 ", targetColumn,
 			" 列里不存在（", row.Table, '.', column, " → ", targetTable, '.', targetColumn, " 外键缺失）。"));
-
-	private int TagIndexOf(string tagId, ContentRow row, string column)
-	{
-		if (_tagIndexById.TryGetValue(tagId, out int index))
-		{
-			return index;
-		}
-		throw new ContentException(string.Concat(
-			row.WhereOf(column), "：tag '", tagId, "' 不存在于 Tags 表（该列必须写 Tags 表的 TagId）。"));
-	}
 
 	private static int SlotIn(List<ContentRow> rows, ContentRow row, string table)
 	{
@@ -1598,22 +1168,5 @@ public sealed class ContentBinder
 		throw new ContentException(string.Concat(
 			table, "：这一行（第 ", row.RowNumber.ToString(CultureInfo.InvariantCulture),
 			" 行）不在本绑定器的索引里 —— 单行绑定必须先 Index", table, "。"));
-	}
-
-	private static IEnumerable<string> SplitList(string? text)
-	{
-		if (string.IsNullOrWhiteSpace(text))
-		{
-			yield break;
-		}
-		string[] parts = text.Split(ListSeparator);
-		for (int i = 0; i < parts.Length; i++)
-		{
-			string part = parts[i].Trim();
-			if (part.Length > 0)
-			{
-				yield return part;
-			}
-		}
 	}
 }

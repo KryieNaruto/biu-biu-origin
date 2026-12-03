@@ -182,9 +182,7 @@ class DisplayCatalog:
         if sheet in _DERIVED_SHEETS:
             return self._derived_label(sheet, rid, records)
 
-        # 人物 / 物件：显示名 key 是显式约定的唯一名字来源。
-        if sheet == "Objects":
-            return self.l10n.get(display_key) or note or rid
+        # 人物：显示名 key 是显式约定的唯一名字来源。
         if sheet == "Actors":
             # T195 合并行：DisplayName 是 HUD 中文覆写，优先于 l10n(DisplayKey)。
             return display_name or self.l10n.get(display_key) or note or rid
@@ -237,17 +235,14 @@ class DisplayCatalog:
                 self._enum_label("TeamId", _text(record.get("DefaultTeam"))),
             ]
             return " · ".join(part for part in parts if part)
-        if sheet == "Objects":
+        if file == "combat" and sheet in ("Weapons", "Projectiles", "Effects"):
             parts = []
-            for label, column in (
-                ("标签", "Tags"),
-                ("外观包", "VisualPack"),
-                ("武器", "Weapon"),
-                ("子弹", "Projectile"),
-            ):
-                value = _text(record.get(column))
-                if value:
-                    parts.append("%s：%s" % (label, value))
+            key = _text(record.get("DisplayKey"))
+            art = _text(record.get("ArtPack"))
+            if key:
+                parts.append("显示名：" + (self.l10n.get(key) or key))
+            if art:
+                parts.append("外观包：" + art)
             return " · ".join(parts)
         if sheet == schema_rules.AFFIX_DEFS_SHEET:
             parts = []
@@ -339,6 +334,8 @@ class DisplayCatalog:
             add("受击高度", record.get("HitHeight"))
             out.extend(self._ref_details("characters", "StatPacks", base))
         elif file == "combat" and sheet == "Weapons":
+            add("显示名", record_value(records, "DisplayKey"))
+            add("外观包", record_value(records, "ArtPack"))
             add("伤害", record_value(records, "BaseDamage"))
             add("触发", self._enum_label("WeaponTrigger", _text(records[0].get("Trigger"))))
             add("投递", self._enum_label("WeaponDelivery", _text(records[0].get("Delivery"))))
@@ -349,18 +346,14 @@ class DisplayCatalog:
             add("弹数", record_value(records, "PelletsPerShot"))
             add("子弹", record_value(records, "ProjectileRef"))
         elif sheet == "Projectiles":
+            add("显示名", record_value(records, "DisplayKey"))
+            add("外观包", record_value(records, "ArtPack"))
             add("运动", self._enum_label("ProjectileMotion", _text(records[0].get("Motion"))))
             add("速度", record_value(records, "Speed"))
             add("半径", record_value(records, "Radius"))
             add("伤害", record_value(records, "Damage"))
             add("寿命", record_value(records, "Lifetime"))
             add("穿透", record_value(records, "Pierce"))
-        elif sheet == "Objects":
-            add("标签", record_value(records, "Tags"))
-            add("武器", record_value(records, "Weapon"))
-            add("子弹", record_value(records, "Projectile"))
-            add("外观包", record_value(records, "VisualPack"))
-            add("备注", record_value(records, "Note"))
         elif sheet == "ArtPacks":
             add("模型", record_value(records, "ModelPath"))
             add("缩放", record_value(records, "Scale"))
@@ -374,6 +367,8 @@ class DisplayCatalog:
             add("分类", record_value(records, "Category"))
             add("说明", record_value(records, "Note"))
         elif sheet == "Effects":
+            add("显示名", record_value(records, "DisplayKey"))
+            add("外观包", record_value(records, "ArtPack"))
             add("寿命", record_value(records, "Lifetime"))
             add("顿帧", record_value(records, "HitStopMs"))
             add("震屏", record_value(records, "ShakeIntensity"))

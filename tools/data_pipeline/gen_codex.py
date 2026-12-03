@@ -6,13 +6,8 @@
 2. **真正图鉴的原型** —— 未来的游戏内图鉴要显示哪些字段、按什么分组，
    先在这里把信息层级定下来，再搬进 UI。
 
-为什么是"按标签轴分栏"而不是按类型分栏
---------------------------------------
-这个工程的物件全部是 `Objects` 表里的一行 + 一串标签（§17）。
-所以图鉴最自然的组织方式就是**沿标签轴切分**：
-   · 先按 Kind 轴（武器/子弹/怪物/人物）分大类
-   · 再按 Element / Rarity / Role 轴做筛选与配色
-这样加一个新轴就能加一种新视图，而不用改渲染逻辑。
+T197 起 `Objects` 表已删除：武器 / 子弹 / 特效各自是 typed 表，
+显示名走各自的 `DisplayKey`，外观走 `ArtPack`（指向 combat.xlsx/ArtPacks.Id）。
 
 用法
 ----
@@ -33,18 +28,6 @@ DEFAULT_OUT = ROOT / "docs" / "codex" / "index.html"
 
 FIRST_DATA_ROW = 6
 
-# 轴 → 配色（只影响观感，不参与任何玩法判定）
-ELEMENT_COLOR = {
-    "kinetic": "#8C8C99",
-    "energy": "#5B9BD5",
-    "explosive": "#D97A3F",
-}
-RARITY_COLOR = {
-    "common": "#9AA0A6",
-    "uncommon": "#5DD97A",
-    "rare": "#5B9BD5",
-    "legendary": "#D9A93F",
-}
 
 
 # ─────────────────────────────────────────────────────────────── 本地化
@@ -104,39 +87,6 @@ def read_rows(ws) -> "tuple[dict[str, int], list[dict[str, object]]]":
     return hdr, rows
 
 
-def tags_of(row: dict[str, object]) -> "list[str]":
-    """把 'tag.a,tag.b' 拆成 ['a','b']（去掉 tag. 前缀，图鉴里不用看前缀）。"""
-    raw = str(row.get("Tags") or "")
-    return [t.strip()[4:] if t.strip().startswith("tag.") else t.strip()
-            for t in raw.split(",") if t.strip()]
-
-
-def tag_axes(tags: "list[str]") -> "dict[str, list[str]]":
-    """沿已知的轴给标签分桶。未识别的标签落到 'other'，保证不漏显示。"""
-    axes: "dict[str, list[str]]" = {
-        "kind": [], "element": [], "rarity": [], "role": [], "ability": [], "other": []}
-    for t in tags:
-        if t in ("actor", "weapon", "projectile"):
-            axes["kind"].append(t)
-        elif t in ("pistol", "rifle", "bow", "melee"):
-            axes["kind"].append(t)
-        elif t in ("kinetic", "energy", "explosive"):
-            axes["element"].append(t)
-        elif t in ("common", "uncommon", "rare", "legendary"):
-            axes["rarity"].append(t)
-        elif t in ("hero", "grunt", "ranged", "caster", "elite", "assassin"):
-            axes["role"].append(t)
-        elif t in ("pierce", "bounce", "split", "summon", "chain", "ricochet",
-                   "multi_shot", "charge", "high_damage", "homing",
-                   "projectile_fired", "short_range", "volatile"):
-            axes["ability"].append(t)
-        elif t in ("humanoid", "goblin", "slime", "ogre"):
-            axes["other"].append(t)
-        else:
-            axes["other"].append(t)
-    return axes
-
-
 def num(v) -> str:
     """数值单元格 → 展示串；None/空 → '—'。"""
     if v is None or v == "":
@@ -161,18 +111,6 @@ def chip(text: str, color: str | None = None, tag: str | None = None) -> str:
     style = f' style="--c:{color}"' if color else ""
     extra = f' data-tag="{html.escape(tag)}"' if tag else ""
     return f'<span class="chip"{style}{extra}>{html.escape(text)}</span>'
-
-
-def tag_chips(axes: "dict[str, list[str]]", l10n: "L10n") -> str:
-    """标签芯片。显示中文名，但 `data-tag` 保留英文标识 —— 搜索两种都能命中。"""
-    out = []
-    for t in axes["element"]:
-        out.append(chip(l10n.tag(t), ELEMENT_COLOR.get(t), tag=t))
-    for t in axes["rarity"]:
-        out.append(chip(l10n.tag(t), RARITY_COLOR.get(t), tag=t))
-    for t in axes["role"] + axes["ability"] + axes["other"]:
-        out.append(chip(l10n.tag(t), tag=t))
-    return "".join(out)
 
 
 def stat(label: str, value) -> str:
@@ -200,17 +138,6 @@ def card(title: str, title_en: str, subtitle: str, chips: str,
 </article>'''
 
 
-def accent_of(axes: "dict[str, list[str]]") -> str | None:
-    """卡片左侧色条：稀有度优先，其次元素。"""
-    for t in axes["rarity"]:
-        if t in RARITY_COLOR:
-            return RARITY_COLOR[t]
-    for t in axes["element"]:
-        if t in ELEMENT_COLOR:
-            return ELEMENT_COLOR[t]
-    return None
-
-
 # ─────────────────────────────────────────────────────────────── 主流程
 
 def build(out_path: Path) -> int:
@@ -218,16 +145,13 @@ def build(out_path: Path) -> int:
     chars = load_workbook(EXCEL / "characters.xlsx")
     l10n = L10n(EXCEL / "l10n.xlsx")
 
-    _, objects = read_rows(combat["Objects"])
     _, weapons = read_rows(combat["Weapons"])
     _, projectiles = read_rows(combat["Projectiles"])
+    _, effects = read_rows(combat["Effects"])
     _, chars_rows = read_rows(chars["Actors"])
     _, sp_rows = read_rows(chars["StatPacks"])
     _, skill_rows = read_rows(chars["SkillLoads"])
 
-    obj_by_id = {str(o["Id"]): o for o in objects if o.get("Id")}
-    weapon_by_obj = {str(w["ObjectId"]): w for w in weapons if w.get("ObjectId")}
-    proj_by_obj = {str(p["ObjectId"]): p for p in projectiles if p.get("ObjectId")}
     # T193：武器唯一真源 = combat.xlsx/Weapons（characters.xlsx/Weapons 已删除）。
     weapon_by_id = {str(w["Id"]): w for w in weapons if w.get("Id")}
     loadouts = build_loadouts(skill_rows)
@@ -237,31 +161,6 @@ def build(out_path: Path) -> int:
         p = str(r.get("PackId") or "")
         if p and str(r.get("Layer")) == "Base":
             packs.setdefault(p, {})[str(r.get("StatId"))] = r.get("Value")
-
-    def obj_cards(kinds: "tuple[str, ...]") -> str:
-        out = []
-        for obj_id, o in obj_by_id.items():
-            tg = tags_of(o)
-            if not any(k in tg for k in kinds):
-                continue
-            axes = tag_axes(tg)
-            display = l10n(o.get("DisplayKey"))
-            stats: "list[tuple[str, object]]" = [("半径", o.get("Radius"))]
-            w = weapon_by_obj.get(obj_id)
-            if w:
-                stats += [("伤害", w.get("BaseDamage")), ("射速间隔", w.get("FireInterval")),
-                          ("弹速", w.get("ProjectileSpeed")),
-                          ("触发", l10n(w.get("Trigger"))),
-                          ("投送", l10n(w.get("Delivery"))), ("射程", w.get("Range"))]
-            p = proj_by_obj.get(obj_id)
-            if p:
-                stats += [("伤害", p.get("Damage")), ("速度", p.get("Speed")),
-                          ("存活", p.get("Lifetime")), ("穿透", p.get("Pierce")),
-                          ("运动", l10n(p.get("Motion")))]
-            out.append(card(display, obj_id, str(o.get("DisplayKey") or ""),
-                            tag_chips(axes, l10n), stats, str(o.get("Note") or ""),
-                            accent_of(axes)))
-        return "\n".join(out)
 
     # 人物：Kind=Player
     hero_cards = []
@@ -314,37 +213,59 @@ def build(out_path: Path) -> int:
 
     hw_cards = []
     for hid, hw in weapon_by_id.items():
-        hw_cards.append(card(l10n(hid), hid, f"物体原型 {hw.get('ObjectId')}",
-                             chip(l10n.tag("weapon"), "#5B9BD5"), [
-            ("伤害", hw.get("BaseDamage")), ("弹速", hw.get("ProjectileSpeed")),
-            ("射程", hw.get("Range")), ("散布°", hw.get("SpreadDeg")),
-            ("冷却", hw.get("FireInterval")), ("弹丸数", hw.get("PelletsPerShot"))]))
+        art = str(hw.get("ArtPack") or "")
+        key = hw.get("DisplayKey")
+        hw_cards.append(card(
+            l10n(key) if key else l10n(hid), hid, f"外观包 {art or '—'}",
+            chip(art) if art else "", [
+                ("伤害", hw.get("BaseDamage")), ("弹速", hw.get("ProjectileSpeed")),
+                ("射程", hw.get("Range")), ("散布°", hw.get("SpreadDeg")),
+                ("冷却", hw.get("FireInterval")), ("弹丸数", hw.get("PelletsPerShot")),
+                ("子弹", hw.get("ProjectileRef"))], str(hw.get("Note") or "")))
     hw_html = "\n".join(hw_cards)
 
     prop_cards = []
-    for pid, p in proj_by_obj.items():
-        o = obj_by_id.get(pid, {})
+    for p in projectiles:
+        pid = str(p.get("Id") or "")
+        if not pid:
+            continue
+        art = str(p.get("ArtPack") or "")
+        key = p.get("DisplayKey")
         prop_cards.append(card(
-            l10n(o.get("DisplayKey")), pid, l10n(p.get("Motion")),
-            tag_chips(tag_axes(tags_of(o)), l10n), [
+            l10n(key) if key else l10n(pid), pid,
+            f"{l10n(p.get('Motion'))} · 外观包 {art or '—'}",
+            chip(art) if art else "", [
                 ("速度", p.get("Speed")), ("半径", p.get("Radius")),
                 ("伤害", p.get("Damage")), ("存活", p.get("Lifetime")),
-                ("穿透", p.get("Pierce"))],
-            accent=accent_of(tag_axes(tags_of(o)))))
+                ("穿透", p.get("Pierce"))], str(p.get("Note") or "")))
     prop_html = "\n".join(prop_cards)
 
-    total = len(obj_by_id) + len(chars_rows) + len(weapon_by_id) + len(prop_cards)
+    fx_cards = []
+    for e in effects:
+        eid = str(e.get("Id") or "")
+        if not eid:
+            continue
+        art = str(e.get("ArtPack") or "")
+        key = e.get("DisplayKey")
+        fx_cards.append(card(
+            l10n(key) if key else l10n(eid), eid, f"外观包 {art or '—'}",
+            chip(art) if art else "", [
+                ("存活", e.get("Lifetime")), ("顿帧ms", e.get("HitStopMs")),
+                ("震屏", e.get("ShakeIntensity"))], str(e.get("Note") or "")))
+    fx_html = "\n".join(fx_cards)
+
+    total = len(chars_rows) + len(weapon_by_id) + len(prop_cards) + len(fx_cards)
     page = TEMPLATE.format(
         heroes=hero_html, monsters=monster_html,
-        hero_weapons=hw_html, projcards=prop_html,
+        hero_weapons=hw_html, projcards=prop_html, fxcards=fx_html,
         count=total, n_hero=len(hero_cards), n_mon=len(monster_cards),
-        n_hw=len(weapon_by_id), n_prop=len(prop_cards))
+        n_hw=len(weapon_by_id), n_prop=len(prop_cards), n_fx=len(fx_cards))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(page, encoding="utf-8")
     print(f"[ok] 图鉴已生成：{out_path}")
     print(f"     人物 {len(hero_cards)} · 怪物 {len(monster_cards)} · "
-          f"武器数值 {len(weapon_by_id)} · 子弹 {len(prop_cards)}")
+          f"武器数值 {len(weapon_by_id)} · 子弹 {len(prop_cards)} · 特效 {len(fx_cards)}")
     print(f"     本地化条目 {len(l10n.map)} 条")
     if l10n.missing:
         miss = sorted(l10n.missing)
@@ -442,6 +363,10 @@ TEMPLATE = """<!DOCTYPE html>
 
   <section id="sec-proj"><h2>子弹 <span class="cnt">{n_prop}</span></h2><div class="grid">
   {projcards}
+  </div></section>
+
+  <section id="sec-fx"><h2>特效 <span class="cnt">{n_fx}</span></h2><div class="grid">
+  {fxcards}
   </div></section>
 
   <footer>由 tools/data_pipeline/gen_codex.py 生成 · 名字改 data/excel/l10n.xlsx · 数值改 combat.xlsx / characters.xlsx</footer>

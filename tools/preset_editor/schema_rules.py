@@ -35,19 +35,13 @@ FOREIGN_KEYS = {
     ("characters", "Actors", "StartingEquipment"): [("progression", "Options", "Id")],
     ("characters", "SkillLoads", "WeaponId"): [("combat", "Weapons", "Id")],
     ("characters", "SkillLoads", "ProjectileId"): [("combat", "Projectiles", "Id")],
-    # ── combat ────────────────────────────────────────────────────
-    ("combat", "Objects", "Weapon"): [("combat", "Weapons", "Id")],
-    ("combat", "Objects", "Projectile"): [("combat", "Projectiles", "Id")],
-    ("combat", "Objects", "Actor"): [("combat", "Objects", "Id")],
-    ("combat", "Objects", "Effect"): [("combat", "Effects", "Id")],
-    ("combat", "Objects", "VisualPack"): [("combat", "ArtPacks", "Id")],
-    ("combat", "Weapons", "ObjectId"): [("combat", "Objects", "Id")],
+    # ── combat（T197：Objects 表已删除）───────────────────────────
     ("combat", "Weapons", "ProjectileRef"): [("combat", "Projectiles", "Id")],
-    ("combat", "Weapons", "ActorRef"): [("combat", "Objects", "Id")],
     ("combat", "ArtPacks", "HitVisual"): [("combat", "Effects", "Id")],
     ("combat", "ArtPacks", "DeathVisual"): [("combat", "Effects", "Id")],
-    ("combat", "Projectiles", "ObjectId"): [("combat", "Objects", "Id")],
-    ("combat", "Effects", "ObjectId"): [("combat", "Objects", "Id")],
+    ("combat", "Weapons", "ArtPack"): [("combat", "ArtPacks", "Id")],
+    ("combat", "Projectiles", "ArtPack"): [("combat", "ArtPacks", "Id")],
+    ("combat", "Effects", "ArtPack"): [("combat", "ArtPacks", "Id")],
     # ── progression（T144 生成；缺失时列富集自动回退空候选） ──────────
     # T196：Relics / LevelUps / Equipments 合并为 Options，按 Type 区分。
     # ★ 武器唯一真源 = combat.xlsx/Weapons（characters.xlsx/Weapons 已删除）。
@@ -55,14 +49,14 @@ FOREIGN_KEYS = {
     # Type / Rarity 都是 TagId（tag.option_* / Rarity 轴），候选取 Tags.Id。
     ("progression", "Options", "Type"): [("combat", "Tags", "Id")],
     ("progression", "Options", "Rarity"): [("combat", "Tags", "Id")],
-    (AFFIX_FILE, AFFIX_DEFS_SHEET, "Target"): [("combat", "Objects", "Id")],
+    # T197：Objects 删除后 Spawn* 词条的 Target 闭合到 Projectiles.Id。
+    (AFFIX_FILE, AFFIX_DEFS_SHEET, "Target"): [("combat", "Projectiles", "Id")],
 }
 
 #: 英文逗号分隔的多值列（不做单值下拉）。
 #: 同时在 FOREIGN_KEYS 登记目标的列，候选值取自目标列（如 Affixes → AffixId）。
 LIST_REFS = {
     ("characters", "Actors", "Affixes"),
-    ("combat", "Objects", "Tags"),
     ("progression", "Options", "Affixes"),
 }
 

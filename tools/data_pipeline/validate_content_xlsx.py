@@ -44,7 +44,8 @@ SHEETS_OF_FILE = {
     # v2（2026-11-09）：新增外观包表（模型/材质外观包）
     # T48：新增 Effects（命中特效：存活 / 顿帧 / 震屏）
     # T192：外观包表改名 ArtPacks，成为唯一真源（characters.xlsx 不再有）
-    "combat.xlsx": ["Tags", "Objects", "Weapons", "Effects", "Projectiles",
+    # T197：Objects 表已删除（能力位推导下线），保留 Tags / Weapons / Effects / Projectiles / ArtPacks。
+    "combat.xlsx": ["Tags", "Weapons", "Effects", "Projectiles",
                     "ArtPacks", "_Meta"],
     # v4（hero-1）新增：装配 / 变体 / 镜头 / 手柄 / 英雄武器
     # T193：删除 Weapons（武器唯一真源迁到 combat.xlsx/Weapons）
@@ -57,7 +58,7 @@ SHEETS_OF_FILE = {
 
 # 各主题文件当前的 SchemaVersion（改表结构必须同时改这里 + gen_*.py 的 SCHEMA_VERSION + C# 读取）
 SCHEMA_VERSIONS = {
-    "combat.xlsx": 8,
+    "combat.xlsx": 9,
     "characters.xlsx": 9,
     "progression.xlsx": 4,
 }
@@ -815,7 +816,6 @@ def check_tag_families(report: Report, t: Table) -> "dict[str, str]":
       所以只有**一个**历史遗留例外：`ObjectKind` 组在 TagFamily 里登记为 `Kind`
       （枚举里没有 `ObjectKind` 这个名字，而"对象种类"就是 Kind 轴）。
       `Chain` 组是 Ability 轴的分组（熔炉链递推属于能力）。
-    · **同轴互斥**的轴见 <see cref="check_tag_axes_per_object"/>。
     """
     family_of: "dict[str, str]" = {}
     for row, cells in t.rows:
@@ -843,32 +843,6 @@ def check_tag_families(report: Report, t: Table) -> "dict[str, str]":
     return family_of
 
 
-def check_tag_axes_per_object(report: Report, obj_t: Table, tag_family: "dict[str, str]") -> None:
-    """每个物体的「同轴互斥」检查。
-
-    唯一性轴（Kind / WeaponKind / ProjectileKind / Element / Rarity / Race / Role / Effect）
-    每个物体最多命中一个标签：稀有度不可能既是普通又是稀有，族裔不可能既是哥布林又是史莱姆。
-    **Ability 轴刻意不互斥**（穿透 + 弹跳 + 分裂可以叠在同一个弹上），这正是 ECS 组合的意义。
-    """
-    # Race 是**分层轴**（祖先 tag.humanoid + 具体 tag.goblin 可以同时命中），不在这里；
-    # 这样「对人形增伤」能命中哥布林，「对哥布林增伤」只命中哥布林。
-    exclusive = {"Kind", "WeaponKind", "ProjectileKind", "Element", "Rarity", "Role", "Effect"}
-    for row, cells in obj_t.rows:
-        key = _s(cells[0])
-        by_family: "dict[str, list[str]]" = {}
-        for name in _tag_list(t_cell(obj_t, cells, "Tags")):
-            family = tag_family.get(name)
-            if family:
-                by_family.setdefault(family, []).append(name)
-        bad = False
-        for family, names in by_family.items():
-            if family in exclusive and len(names) > 1:
-                report.cell(obj_t.file, obj_t.name, row, obj_t.col("Tags"), key, "Tags",
-                            f"同轴「{family}」命中了 {len(names)} 个标签 {names}：该轴是互斥轴，"
-                            f"一个物体只能有一个（想表达叠加效果的请用 Ability 轴的标签）")
-                bad = True
-        if not bad:
-            report.ok()
 
 
 def validate_structure_only(report: Report, t: Table) -> None:
@@ -1149,81 +1123,14 @@ def _int_or(v, default: int) -> int:
         return default
 
 
-def validate_objects(report: Report, t: Table, tags: "dict[str, int]") -> None:
-    """Objects 逐行类型 / Tags 存在 / 尺寸。外键与能力位在后面专门校验。"""
-    seen: "dict[str, int]" = {}
-    for row, cells in t.rows:
-        key = _s(cells[0])
-        as_id(report, t, row, "Id", key)
-        if key in seen:
-            report.cell(t.file, t.name, row, t.col("Id"), key, "Id",
-                        f"Id 重复（第 {seen[key]} 行已出现）")
-        else:
-            seen[key] = row
-
-        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"), required=True)
-
-        names = _tag_list(t.cell(cells, "Tags"))
-        bad = False
-        for name in names:
-            if name not in tags:
-                hint = _suggest(name, tags)
-                report.cell(t.file, t.name, row, t.col("Tags"), key, "Tags",
-                            f"未知 TagId「{name}」" + (f"（是否想写 {hint}?）" if hint else ""))
-                bad = True
-            else:
-                report.ok()
-        if len(set(names)) != len(names):
-            report.cell(t.file, t.name, row, t.col("Tags"), key, "Tags", f"标签重复：{names}")
-            bad = True
-        if not names:
-            # 允许：纯表现物体（特效）不带任何标签 —— 运行时 Capability 落子为 None。
-            report.ok()
-        if not bad:
-            report.ok()
-
-        for f in ("Radius", "Height"):
-            v = as_float(report, t, row, f, key, t.cell(cells, f))
-            if v is not None and v < 0:
-                report.cell(t.file, t.name, row, t.col(f), key, f, f"不能为负（实际 {v}）")
-            elif v is not None:
-                report.ok()
-        as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
-
-
-def _object_capabilities(tag_names: "list[str]", tag_group: "dict[str, str]") -> "set[str]":
-    """把 `Objects.Tags` 翻成能力位名集合（小写比较）。
-
-    口径与 `scripts/data/Content/ContentBinder.cs` 的 `LoadTagGroups` 完全一致：
-      · `Group == ObjectKind` → tag 名最后一段就是能力位名（`tag.weapon` → `Weapon`）；
-      · 其它组 → 组名就是能力位名（`Effect` 组 → `EffectBurst`，由 C# 侧该位承载）。
-    唯一新增的是把 `Effect` 组显式映射到 `EffectBurst` —— 它就是这个组的能力位名字，
-    不维护第二份 tag 名单。
-    """
-    caps: "set[str]" = set()
-    for name in tag_names:
-        group = tag_group.get(name, "")
-        if not group:
-            continue   # 未知标签已由 validate_objects 报过
-        if group == "ObjectKind":
-            caps.add(name.rsplit(".", 1)[-1].lower())
-        elif group == _EFFECT_TAG_GROUP:
-            caps.add(EFFECT_CAPABILITY.lower())
-        else:
-            caps.add(group.lower())
-    return caps
-
-
-def validate_effects(report: Report, t: Table, obj_t: Table,
-                     obj_tag_map: "dict[str, list[str]]",
-                     tag_group: "dict[str, str]") -> "set[str]":
+def validate_effects(report: Report, t: Table,
+                     art_pack_ids: "set[str] | None" = None) -> "set[str]":
     """Effects（T48 命中特效表）逐行校验，返回本表 Id 集合供 ArtPacks.HitVisual / DeathVisual 外键用。
 
+    T197：删除 ObjectId（Objects 表已下线）；新增 DisplayKey（必填）与 ArtPack（必填，→ ArtPacks.Id）。
     规则：
-      · Id 必填、本表唯一；
-      · ObjectId 必填、指向 `Objects.Id`，且该物件必须解析出 `EffectBurst` 能力位
-        （即身上挂了 Group=Effect 的标签）—— 否则「命中特效」会指向一个不是特效的物件，
-        运行期表现层拿它去播特效只会静默什么也不发生；
+      · Id 必填、本表唯一；DisplayKey 必填；
+      · ArtPack 必填、外键闭合到 `combat.xlsx/ArtPacks.Id`（纯表现特效可指向 vp_none）；
       · Lifetime > 0（0 秒特效永远看不见）；
       · HitStopMs >= 0（0 = 不顿帧，合法）；
       · ShakeIntensity ∈ [0, 1]（0 = 不震屏）。
@@ -1238,17 +1145,9 @@ def validate_effects(report: Report, t: Table, obj_t: Table,
         else:
             seen[key] = row
 
-        obj = as_ref(report, t, row, "ObjectId", key, t.cell(cells, "ObjectId"),
-                     obj_t.by_id, "Objects", required=True)
-        if obj and obj in obj_tag_map:
-            caps = _object_capabilities(obj_tag_map[obj], tag_group)
-            if EFFECT_CAPABILITY.lower() not in caps:
-                report.cell(t.file, t.name, row, t.col("ObjectId"), key, "ObjectId",
-                            f"Objects「{obj}」没有 {EFFECT_CAPABILITY} 能力位"
-                            f"（它的 Tags 里没有 Group=Effect 的标签，实际 {obj_tag_map[obj]}）"
-                            f"—— Effects 行必须指向一个特效物件，否则表现层没有可播的东西")
-            else:
-                report.ok()
+        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"), required=True)
+        as_ref(report, t, row, "ArtPack", key, t.cell(cells, "ArtPack"), art_pack_ids,
+               "combat.xlsx/ArtPacks.Id", required=True)
 
         lifetime = as_float(report, t, row, "Lifetime", key, t.cell(cells, "Lifetime"),
                             required=True)
@@ -1300,7 +1199,7 @@ def check_artpack_visuals(report: Report, artpack_t: "Table | None",
                    effect_ids, "combat.xlsx/Effects.Id")
 
 
-def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
+def validate_weapons(report: Report, t: Table, projectile_ids: "set[str] | None" = None,
                      art_pack_ids: "set[str] | None" = None) -> "set[str]":
     seen: "dict[str, int]" = {}
     ids: "set[str]" = set()
@@ -1314,12 +1213,7 @@ def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
             seen[key] = row
         ids.add(key)
 
-        obj = as_ref(report, t, row, "ObjectId", key, t.cell(cells, "ObjectId"),
-                     obj_tags, "Objects", required=True)
-        if obj and obj in obj_tags and "tag.weapon" not in obj_tags[obj]:
-            report.cell(t.file, t.name, row, t.col("ObjectId"), key, "ObjectId",
-                        f"Objects「{obj}」的 Tags 不含 tag.weapon（实际 {obj_tags[obj]}）")
-
+        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"), required=True)
         as_enum(report, t, row, "Trigger", key, t.cell(cells, "Trigger"), "WeaponTrigger")
         delivery = as_enum(report, t, row, "Delivery", key, t.cell(cells, "Delivery"), "WeaponDelivery")
         weapon_floats = {}
@@ -1337,19 +1231,16 @@ def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
             report.cell(t.file, t.name, row, t.col("ActiveTime"), key, "ActiveTime",
                         "Delivery=Melee 时判定窗口必须 > 0（前摇结束后要有判定窗口产出命中）")
 
-        pref = as_ref(report, t, row, "ProjectileRef", key, t.cell(cells, "ProjectileRef"), obj_tags,
-                      "Objects")
+        # T197：ProjectileRef 直接指向 combat.xlsx/Projectiles.Id（Objects 表已删除）。
+        pref = as_ref(report, t, row, "ProjectileRef", key, t.cell(cells, "ProjectileRef"),
+                      projectile_ids, "combat.xlsx/Projectiles.Id")
         if delivery == "Projectile" and not pref:
             report.cell(t.file, t.name, row, t.col("ProjectileRef"), key, "ProjectileRef",
                         "Delivery=Projectile 时必须填 ProjectileRef（否则打出去的是空子弹）")
-        if pref and pref in obj_tags and "tag.projectile" not in obj_tags[pref]:
-            report.cell(t.file, t.name, row, t.col("ProjectileRef"), key, "ProjectileRef",
-                        f"Objects「{pref}」的 Tags 不含 tag.projectile（实际 {obj_tags[pref]}）")
 
-        as_ref(report, t, row, "ActorRef", key, t.cell(cells, "ActorRef"), obj_tags, "Objects")
-        # ★ T198：武器外观包外键（空 = 没有外观包；非空必须命中 ArtPacks.Id）。
+        # T198/T197：武器外观包外键，必填且必须命中 ArtPacks.Id。
         as_ref(report, t, row, "ArtPack", key, t.cell(cells, "ArtPack"), art_pack_ids,
-               "combat.xlsx/ArtPacks.Id")
+               "combat.xlsx/ArtPacks.Id", required=True)
 
         as_enum(report, t, row, "DamageType", key, t.cell(cells, "DamageType"), "DamageType")
         as_enum(report, t, row, "TeamLayer", key, t.cell(cells, "TeamLayer"), "TeamId")
@@ -1375,7 +1266,8 @@ def validate_weapons(report: Report, t: Table, obj_tags: "dict[str, list[str]]",
     return ids
 
 
-def validate_projectiles(report: Report, t: Table, obj_tags: "dict[str, list[str]]") -> "set[str]":
+def validate_projectiles(report: Report, t: Table,
+                         art_pack_ids: "set[str] | None" = None) -> "set[str]":
     seen: "dict[str, int]" = {}
     ids: "set[str]" = set()
     for row, cells in t.rows:
@@ -1388,11 +1280,9 @@ def validate_projectiles(report: Report, t: Table, obj_tags: "dict[str, list[str
             seen[key] = row
         ids.add(key)
 
-        obj = as_ref(report, t, row, "ObjectId", key, t.cell(cells, "ObjectId"),
-                     obj_tags, "Objects", required=True)
-        if obj and obj in obj_tags and "tag.projectile" not in obj_tags[obj]:
-            report.cell(t.file, t.name, row, t.col("ObjectId"), key, "ObjectId",
-                        f"Objects「{obj}」的 Tags 不含 tag.projectile（实际 {obj_tags[obj]}）")
+        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"), required=True)
+        as_ref(report, t, row, "ArtPack", key, t.cell(cells, "ArtPack"), art_pack_ids,
+               "combat.xlsx/ArtPacks.Id", required=True)
 
         as_enum(report, t, row, "Motion", key, t.cell(cells, "Motion"), "ProjectileMotion")
 
@@ -1642,11 +1532,6 @@ DASH_STAT_GROUP = ("DashSpeedMul", "DashDuration")
 RESIST_STATS = ("ResistKinetic", "ResistEnergy", "ResistFire")
 BASE_RESIST_GROUP = RESIST_STATS + ("CorpseDelay",)
 
-# Effects 行指向的物体必须具备的能力位。C# 侧 `ObjectCapability.EffectBurst` 由
-# Tags 里 Group=Effect 的标签落子；这里用与 `ContentBinder.CapabilityFromGroupName`
-# 相同的「组 → 能力位」口径解析，不另外维护一份 tag 名单（那是第二处漂移源）。
-EFFECT_CAPABILITY = "EffectBurst"
-_EFFECT_TAG_GROUP = "Effect"
 
 
 def validate_hurt_feedback_group(report: Report, t: Table, packs: "dict[str, dict[str, set[str]]]") -> None:
@@ -2201,135 +2086,8 @@ def check_weapon_cooldown_matches_skillload(report: Report, w_t: Table,
             f"原地替换槽位，实际射速会静默变成 {weapon_cd}，改了本表也不生效。")
 
 
-def check_object_refs(report: Report, obj_t: Table, weapon_ids: "set[str]",
-                      projectile_obj_ids: "set[str]") -> None:
-    """Objects 四个引用列的外键校验。
-
-    · Weapon → Weapons.Id
-    · Projectile → **Objects.Id**（不是 Projectiles.Id）：物体原型是唯一真源，
-      Projectiles 只是叠加在某个 Objects 上的契约；因此这里既查 Objects 存在性，
-      也要求该物体确实被某个 Projectiles 行引用（否则填了也拿不到子弹契约）。
-    · Actor / Effect → Objects.Id
-    """
-    for row, cells in obj_t.rows:
-        key = _s(cells[0])
-        as_ref(report, obj_t, row, "Weapon", key, t_cell(obj_t, cells, "Weapon"),
-               weapon_ids, "Weapons")
-        proj = as_ref(report, obj_t, row, "Projectile", key, t_cell(obj_t, cells, "Projectile"),
-                      obj_t.by_id, "Objects")
-        if proj and proj in obj_t.by_id and proj not in projectile_obj_ids:
-            report.cell(obj_t.file, obj_t.name, row, obj_t.col("Projectile"), key, "Projectile",
-                        f"Objects「{proj}」没有被任何 Projectiles 行引用（没有子弹契约）")
-        as_ref(report, obj_t, row, "Actor", key, t_cell(obj_t, cells, "Actor"),
-               obj_t.by_id, "Objects")
-        as_ref(report, obj_t, row, "Effect", key, t_cell(obj_t, cells, "Effect"),
-               obj_t.by_id, "Objects")
-
-
 def t_cell(t: Table, cells: "list", field: str):
     return t.cell(cells, field)
-
-
-def check_capabilities(report: Report, obj_t: Table, weapon_obj: "dict[str, int]",
-                       projectile_obj: "dict[str, int]") -> None:
-    """能力位一致：Objects.Tags 含 tag.weapon ⇔ 被某 Weapons 行引用；tag.projectile 同理。"""
-    for row, cells in obj_t.rows:
-        key = _s(cells[0])
-        names = _tag_list(t_cell(obj_t, cells, "Tags"))
-        col = obj_t.col("Tags")
-        has_w = "tag.weapon" in names
-        has_p = "tag.projectile" in names
-
-        kinds = [n for n in ("tag.actor", "tag.weapon", "tag.projectile") if n in names]
-        if len(kinds) > 1:
-            report.cell(obj_t.file, obj_t.name, row, col, key, "Tags",
-                        f"一个物体不能同时命中多个 ObjectKind 标签：{kinds}"
-                        f"（运行时按「命中的 ObjectKind → Capability 位」落子，必须唯一）")
-        else:
-            report.ok()
-
-        if has_w != (key in weapon_obj):
-            if has_w:
-                report.cell(obj_t.file, obj_t.name, row, col, key, "Tags",
-                            f"带 tag.weapon，但 Weapons 表里没有任何一行的 ObjectId = {key}"
-                            f"（这个物体拿不到武器契约）")
-            else:
-                report.cell(obj_t.file, obj_t.name, row, col, key, "Tags",
-                            f"Weapons 表第 {weapon_obj[key]} 行把「{key}」当武器用，"
-                            f"但它的 Tags 里没有 tag.weapon")
-        else:
-            report.ok()
-
-        if has_p != (key in projectile_obj):
-            if has_p:
-                report.cell(obj_t.file, obj_t.name, row, col, key, "Tags",
-                            f"带 tag.projectile，但 Projectiles 表里没有任何一行的 ObjectId = {key}")
-            else:
-                report.cell(obj_t.file, obj_t.name, row, col, key, "Tags",
-                            f"Projectiles 表第 {projectile_obj[key]} 行把「{key}」当子弹用，"
-                            f"但它的 Tags 里没有 tag.projectile")
-        else:
-            report.ok()
-
-
-def check_object_visuals(report: Report, obj_t: Table, art_packs: "set[str]",
-                         packs_with_model: "set[str] | None" = None) -> None:
-    """Objects 的外观列：**每个物件必须恰好有一个外观包**，且外键闭合。
-
-    `VisualPack` 指向 `combat.xlsx / ArtPacks`（T192 起外观包的唯一真源）的唯一 Id 集合。
-
-    设计口径（2026-11-09 收敛）：外观只走「外观包」这一条路。
-    曾经并存过 `AssetPath`（直连模型路径）与 `AssetAnim`（默认动画名）两个旁路列，
-    结果同一概念出现三种写法、`Objects` 表里必然长出「有的有、有的没有」——
-    已删除这两列，模型路径/缩放/色调/动画全部收进外观包。
-
-    「这个物件没有模型」不再用留空表达，而是引用 `vp_none`（包里 ModelPath 留空）：
-    **有意为空** 与 **忘了填** 因此在数据上永远可区分，下面这条必填检查才有意义。
-    """
-    if obj_t.at("VisualPack") < 0:
-        return
-    no_model_packs = packs_with_model if packs_with_model is not None else set()
-
-    for row, cells in obj_t.rows:
-        key = _s(cells[0])
-
-        # ── VisualPack → ArtPacks.Id（必填）──
-        pack = as_string(report, obj_t, row, "VisualPack", key, t_cell(obj_t, cells, "VisualPack"))
-        if not pack:
-            report.cell(obj_t.file, obj_t.name, row, obj_t.col("VisualPack"), key, "VisualPack",
-                        "没有配外观包。每个物件都必须恰好指向一个外观包："
-                        "有模型的指向真包，特效/纯逻辑物件指向 vp_none")
-            continue
-        if pack not in art_packs:
-            hint = ""
-            lowered = pack.lower()
-            near = sorted(p for p in art_packs if lowered in p.lower() or p.lower() in lowered)[:3]
-            if near:
-                hint = f"（是否想写：{' / '.join(near)}）"
-            report.cell(obj_t.file, obj_t.name, row, obj_t.col("VisualPack"), key, "VisualPack",
-                        f"引用的外观包「{pack}」在 combat.xlsx 的 ArtPacks 里不存在{hint}")
-            continue
-
-        report.ok()
-
-        # ── 指到「没有模型」的包时，这个物件能不能真的没模型 ──
-        #
-        # 反向兜底：没有模型的人物/武器/子弹，玩家将永远看不见它 ——
-        # 而这类错配**不会**在任何别的地方报错，是纯静默失效。
-        # 判据用能力位：有 Actor/Weapon/Projectile 位的物件最终必须在 3D 里出现。
-        #
-        # ★ 2026-11-09 口径调整：这条从 `err` 降为 `warn`。
-        #   原因：用户决定「先全部用白模，占位不要用 res://素材/ 路径，后续挑好资产再填」。
-        #   若仍报错，26 个物件会全红、整个校验直接失败，等于谁也干不了活；
-        #   而彻底删掉这条又会丢掉「谁还在等资产」的追踪——正是这次踩过的坑。
-        #   降级后：白模能跑，同时每个待配模型的物件留一条 [提醒]，回填 ModelPath 后自动消失。
-        if pack in no_model_packs and _object_needs_visible_body(obj_t, cells):
-            report.warn(f"{obj_t.file}/{obj_t.name} 第{row}行（{key}.VisualPack）",
-                        f"这个物件有能力位（Actor/Weapon/Projectile 之一），需要在 3D 中可见，"
-                        f"但外观包「{pack}」没有 ModelPath —— 当前回退白模。"
-                        f"挑好资产后把路径填进该包的 ModelPath 列即可")
-        else:
-            report.ok()
 
 
 def check_variant_visuals(report: Report, actors_t: "Table | None",
@@ -2388,77 +2146,6 @@ def check_actor_refs(report: Report, actors_t: "Table | None",
         for affix_id in _split_affixes(t_cell(actors_t, cells, "Affixes")):
             as_ref(report, actors_t, row, "Affixes", key, affix_id,
                    affix_ids, "progression.xlsx/Affixes.AffixId")
-
-
-def _object_needs_visible_body(obj_t: Table, cells) -> bool:
-    """这个物件是否**必须在 3D 里出现**（人物 / 武器 / 子弹）。
-
-    只用能力位判断，不看 Id 命名——命名是给人看的，能力位才是运行期真相。
-    能力列缺失（老表）时保守返回 False，不制造假错。
-    """
-    for column in ("Actor", "Weapon", "Projectile"):
-        if obj_t.at(column) < 0:
-            continue
-        if _s(t_cell(obj_t, cells, column)):
-            return True
-    return False
-
-
-def check_reference_cycles(report: Report, obj_t: Table) -> None:
-    """Objects 的 Weapon/Projectile/Actor/Effect 四列构成的有向图不能有环。
-
-    「高自由度拼装」允许任意组合（子弹带武器、子弹里出怪、怪拿起子弹…），但环会让加载期
-    构造器无限递归、熔炉无限递推，属于构建期必须挡住的结构错误。
-    """
-    edges: "dict[str, list[tuple[str, int, str]]]" = {}
-    for row, cells in obj_t.rows:
-        key = _s(cells[0])
-        for f in ("Weapon", "Projectile", "Actor", "Effect"):
-            v = _s(t_cell(obj_t, cells, f))
-            if v:
-                edges.setdefault(key, []).append((v, row, f))
-
-    WHITE, GREY, BLACK = 0, 1, 2
-    color: "dict[str, int]" = {}
-    stack: "list[str]" = []
-
-    def dfs(node: str):
-        """返回 (环, 触发行, 触发字段) 或 None。"""
-        color[node] = GREY
-        stack.append(node)
-        for nxt, row, field in edges.get(node, []):
-            if nxt not in edges:
-                continue
-            c = color.get(nxt, WHITE)
-            if c == GREY:
-                i = stack.index(nxt) if nxt in stack else 0
-                return stack[i:] + [nxt], row, field
-            if c == WHITE:
-                got = dfs(nxt)
-                if got:
-                    return got
-        stack.pop()
-        color[node] = BLACK
-        return None
-
-    for node in list(edges):
-        if color.get(node, WHITE) == WHITE:
-            got = dfs(node)
-            if got:
-                chain, row, field = got
-                key = _s(_row_cells(obj_t, row)[0]) if row else ""
-                report.cell(obj_t.file, obj_t.name, row, obj_t.col(field), key, field,
-                            f"引用成环：{' → '.join(chain)}"
-                            f"（加载期构造器会无限递归；把环上某一条引用清空即可）")
-                return
-    report.ok()
-
-
-def _row_cells(obj_t: Table, row: int) -> "list":
-    for r, cells in obj_t.rows:
-        if r == row:
-            return cells
-    return [""]
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -2600,8 +2287,12 @@ DEAD_COLUMN_EXEMPTIONS: "dict[tuple[str, str, str], tuple[str, str]]" = {
     # 逐表登记（而不是给 `Note` 设一条通配）是为了让「哪个表的 Note 还存在」随时可数。
     ("combat.xlsx", "Tags", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
-    ("combat.xlsx", "Objects", "Note"):
-        ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
+    # T197：删除 Objects 能力位推导后，Group / BitMask 不再参与运行期能力位落子；
+    # 仅保留列位用于展示与历史（TagIndex / Tier / Family 仍被消费）。
+    ("combat.xlsx", "Tags", "Group"):
+        ("T197 删除能力位推导后仅保留列位展示/历史，运行期不再读取", "—（若将来需要按组过滤再接线）"),
+    ("combat.xlsx", "Tags", "BitMask"):
+        ("T197 删除能力位推导后仅保留列位展示/历史，运行期不再读取", "—（若将来恢复配方字再接线）"),
     ("combat.xlsx", "Weapons", "Note"):
         ("备注列：给人看的说明，运行期不读（有意不接，不是漏接）", "—（长期保留）"),
     ("combat.xlsx", "Projectiles", "Note"):
@@ -3583,14 +3274,19 @@ def collect_l10n_refs(combat: Path, chars: Path) -> "dict[str, str]":
         return {_s(ws.cell(row=1, column=c).value): c
                 for c in range(1, ws.max_column + 1) if ws.cell(row=1, column=c).value}
 
-    if "Objects" in wb.sheetnames:
-        ws = wb["Objects"]
+    # T197：Objects 表已删除，显示名分散到 Weapons / Projectiles / Effects 三张 typed 表。
+    for sheet_name in ("Weapons", "Projectiles", "Effects"):
+        if sheet_name not in wb.sheetnames:
+            continue
+        ws = wb[sheet_name]
         hdr = hdr_of(ws)
-        if "DisplayKey" in hdr:
-            for r in range(6, ws.max_row + 1):
-                dk = _s(ws.cell(row=r, column=hdr["DisplayKey"]).value)
-                if dk:
-                    refs.setdefault(dk, f"Objects.{_s(ws.cell(row=r, column=hdr.get('Id', 1)).value)}")
+        if "DisplayKey" not in hdr:
+            continue
+        for r in range(6, ws.max_row + 1):
+            dk = _s(ws.cell(row=r, column=hdr["DisplayKey"]).value)
+            if dk:
+                refs.setdefault(
+                    dk, f"{sheet_name}.{_s(ws.cell(row=r, column=hdr.get('Id', 1)).value)}")
 
     if "Tags" in wb.sheetnames:
         ws = wb["Tags"]
@@ -3623,7 +3319,7 @@ def _split_affixes(v) -> "list[str]":
 
 def validate_progression(report: Report, affix_t: Table, options_t: Table,
                          tag_ids: "set[str]", tag_family: "dict[str, str]",
-                         object_ids: "set[str]",
+                         projectile_ids: "set[str]",
                          weapon_ids: "set[str] | dict[str, object]") -> None:
     """progression.xlsx：一张统一词条表 + 一张可选奖励表（Options）。
 
@@ -3631,7 +3327,7 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
       · ModifyStat + Trigger=Passive：被动属性增量。StatId 必填、Value 必须是字面量数值、
         Target/ConditionTags 必须为空、CooldownSeconds=0、MaxTriggers=-1。
       · SpawnActor/SpawnProjectile/Heal/Knockback + Trigger=OnHit/OnExpire：行为词条。
-        StatId 必须为空；Spawn* 的 Target 必须闭合到 Objects；Value 用规则值；
+        StatId 必须为空；Spawn* 的 Target 必须闭合到 Projectiles.Id（T197）；Value 用规则值；
         CooldownSeconds>=0、MaxTriggers>=-1。
     Options 只能引用 ModifyStat 词条。
 
@@ -3738,11 +3434,11 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
             if action in ("SpawnActor", "SpawnProjectile"):
                 if not target:
                     report.cell(affix_t.file, affix_t.name, row, affix_t.col("Target"), key,
-                                "Target", f"ActionKind={action} 时 Target 必填，必须指向 Objects.Id")
-                elif target not in object_ids:
-                    hint = _suggest(target, object_ids)
+                                "Target", f"ActionKind={action} 时 Target 必填，必须指向 Projectiles.Id")
+                elif target not in projectile_ids:
+                    hint = _suggest(target, projectile_ids)
                     report.cell(affix_t.file, affix_t.name, row, affix_t.col("Target"), key,
-                                "Target", f"Target「{target}」不存在于 Objects.Id"
+                                "Target", f"Target「{target}」不存在于 Projectiles.Id"
                                 + (f"（是否想写 {hint}?）" if hint else ""))
                 else:
                     report.ok()
@@ -3896,7 +3592,6 @@ def main(argv: "list[str]") -> int:
 
     # ── combat.xlsx ──
     tags_t = read_sheet(report, combat_path, "Tags", gen.COLUMNS["Tags"])
-    obj_t = read_sheet(report, combat_path, "Objects", gen.COLUMNS["Objects"])
     w_t = read_sheet(report, combat_path, "Weapons", gen.COLUMNS["Weapons"])
     e_t = read_sheet(report, combat_path, "Effects", gen.COLUMNS["Effects"])
     p_t = read_sheet(report, combat_path, "Projectiles", gen.COLUMNS["Projectiles"])
@@ -3932,28 +3627,27 @@ def main(argv: "list[str]") -> int:
     # ── 外观包（唯一真源 combat.xlsx/ArtPacks，含 ★ 模型路径磁盘存在性）──
     combat_vp_ids, combat_no_model = validate_visual_packs(report, cvp_t)
 
-    if any(t is None for t in (tags_t, obj_t, w_t, e_t, p_t, ct_t, chsp_t, sl_t,
+    if any(t is None for t in (tags_t, w_t, e_t, p_t, ct_t, chsp_t, sl_t,
                                affix_t, opt_t)):
         return _finish(report)
 
     tags = validate_tags(report, tags_t)
     tag_family = check_tag_families(report, tags_t)
     check_tag_tiers(report, tags_t)
-    tag_group = {_s(c[0]): _s(t_cell(tags_t, c, "Group")) for _, c in tags_t.rows}
-    obj_tag_map = {_s(c[0]): _tag_list(t_cell(obj_t, c, "Tags")) for _, c in obj_t.rows}
 
-    validate_objects(report, obj_t, tags)
     # ★ T48：Effects 表（命中特效）。返回的 Id 集合供 ArtPacks.HitVisual / DeathVisual 做外键闭合。
-    effect_ids = validate_effects(report, e_t, obj_t, obj_tag_map, tag_group)
+    effect_ids = validate_effects(report, e_t, combat_vp_ids)
     check_artpack_visuals(report, cvp_t, effect_ids)
-    # ★ T198：Weapons.ArtPack 指向 combat.xlsx/ArtPacks.Id（空 = 无外观包）。
-    weapon_ids = validate_weapons(report, w_t, obj_tag_map, combat_vp_ids)
-    validate_projectiles(report, p_t, obj_tag_map)
+    # T197：Projectiles 先校验出 Id 集合，Weapons.ProjectileRef 直接闭合到 Projectiles.Id。
+    projectile_ids = validate_projectiles(report, p_t, combat_vp_ids)
+    # ★ T198：Weapons.ArtPack 指向 combat.xlsx/ArtPacks.Id。
+    weapon_ids = validate_weapons(report, w_t, projectile_ids, combat_vp_ids)
     # ★ T153：一张统一词条表（ModifyStat 被动折叠 + 行为动作）+ 可选奖励 Options。
     # ★ T196：Options.Type 复用 Tags 的 OptionType 轴，故把 tag_family 一并传进去做轴检查；
     #   Options.GrantWeaponId 指向 combat.xlsx/Weapons.Id（武器唯一真源）。
+    # ★ T197：Spawn* 词条 Target 闭合到 Projectiles.Id。
     validate_progression(report, affix_t, opt_t,
-                         set(tags), tag_family, set(obj_tag_map),
+                         set(tags), tag_family, projectile_ids,
                          weapon_ids)
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
@@ -3976,18 +3670,10 @@ def main(argv: "list[str]") -> int:
     validate_character_base_resist_group(report, ct_t, chsp_t, char_packs)
 
     # ── 跨表 ──
-    weapon_obj = {_s(t_cell(w_t, c, "ObjectId")): r for r, c in w_t.rows
-                  if _s(t_cell(w_t, c, "ObjectId"))}
-    projectile_obj = {_s(t_cell(p_t, c, "ObjectId")): r for r, c in p_t.rows
-                      if _s(t_cell(p_t, c, "ObjectId"))}
-    check_object_refs(report, obj_t, weapon_ids, set(projectile_obj))
     # ★ 2026-11-12：combat.xlsx/Weapons.FireInterval == 引用它的 SkillLoads 行 CooldownSeconds
     #   （两张表各自的表头都写了这句，此前一条都没查 —— 见 check_weapon_cooldown_matches_skillload 注释）
     if w_t is not None and sl_t is not None:
         check_weapon_cooldown_matches_skillload(report, w_t, sl_t)
-    check_capabilities(report, obj_t, weapon_obj, projectile_obj)
-    check_tag_axes_per_object(report, obj_t, tag_family)
-    check_object_visuals(report, obj_t, combat_vp_ids, combat_no_model)
     # ★ T192/T195：外观包唯一真源迁到 combat.xlsx/ArtPacks 后，补上跨工作簿外键闭合。
     check_variant_visuals(report, ct_t, combat_vp_ids)
     # ★ T195：Actors 其余外键（武器 / 镜头 / 手柄 / 出生装备 / 词条）也必须闭合。
@@ -3999,7 +3685,6 @@ def main(argv: "list[str]") -> int:
          if _s(t_cell(opt_t, c, "Type")) == "tag.option_equipment"},
         {_s(c[0]) for _, c in affix_t.rows},
     )
-    check_reference_cycles(report, obj_t)
 
     # ── l10n.xlsx：中文名（放最后，此时引用清单才完整）──
     validate_l10n(report, l10n_path, l10n_refs)
@@ -4008,7 +3693,7 @@ def main(argv: "list[str]") -> int:
     # 表清单 = 「本次读成功了的全部业务表」，**不硬编码**：新增一张表只要进了这个列表就自动被查，
     # 新增一列也一样。_Meta / l10n 这类纯元数据表不在其中（它们不是玩法数据）。
     dead_scan_tables: "list[Table]" = [
-        t for t in (tags_t, obj_t, w_t, e_t, p_t, cvp_t,
+        t for t in (tags_t, w_t, e_t, p_t, cvp_t,
                     affix_t, opt_t,
                     ct_t, chsp_t, sl_t, chars_cam_t, chars_in_t)
         if t is not None

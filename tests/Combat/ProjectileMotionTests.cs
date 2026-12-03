@@ -53,14 +53,13 @@ public sealed class ProjectileMotionKindTests
 		var contract = new ProjectileContract(
 			id: 901,
 			defId: "proj_under_test",
-			objectDefId: ContentHash.Fnv1a32("proj_under_test"),
 			motion: motion,
 			speed: speed,
 			lifetime: lifetime,
 			damage: 1f,
 			radius: 0.1f);
 
-		index.RegisterObject(new ObjectArchetype("proj_under_test", ObjectCapability.Projectile, projectileContract: contract));
+		index.RegisterProjectile(contract);
 
 		var world = new World(chunkCapacity: 64);
 		var advance = new ProjectileMotionSystem(index, new ProjectileExpireBuffer());
@@ -112,7 +111,7 @@ public sealed class ProjectileMotionKindTests
 		});
 		rig.World.Set(bullet, new ContentSlot
 		{
-			ObjectSlot = rig.Index.ObjectSlotOf("proj_under_test"),
+			ObjectSlot = ContentSlot.NoSlot,
 			ContractSlot = slot,
 			ContractKind = Capability.ProjectileMotion,
 		});

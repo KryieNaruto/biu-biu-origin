@@ -60,10 +60,10 @@ public sealed class HitPayloadTests
 			{
 				continue;
 			}
-			int bulletObjectSlot = index.ObjectSlotOf(contract.Projectile);
-			string bulletPackId = bulletObjectSlot == ContentIndex.NoneSlot
+			int projectileSlot = index.ProjectileSlotOf(contract.Projectile);
+			string bulletPackId = projectileSlot == ContentIndex.NoneSlot
 				? string.Empty
-				: index.GetObject(bulletObjectSlot)?.VisualPackId ?? string.Empty;
+				: index.GetProjectile(projectileSlot)?.ArtPack ?? string.Empty;
 			if (!ArtPackContract.TryResolveHitVisual(index, bulletPackId, out int slot, out float hitStopMs, out _))
 			{
 				continue;

@@ -46,7 +46,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("Trigger", "enum:AffixTrigger", "触发事件", "ModifyStat 必须是 Passive；行为动作必须是 OnHit/OnExpire"),
         ("StatId", "enum:StatId", "属性id", "仅 ActionKind=ModifyStat 必填；其余留空"),
         ("Value", "float", "值", "ModifyStat 必须是字面量数值；Heal/Knockback 直接用字面量（规则值层已在 T162 删除）"),
-        ("Target", "string", "目标物件", "Spawn* 必填，指向 combat.xlsx/Objects.Id；其余留空"),
+        ("Target", "string", "目标物件", "Spawn* 必填，指向 combat.xlsx/Projectiles.Id（T197：Objects 表已删除）；其余留空"),
         ("ConditionTags", "string", "条件标签", "逗号分隔 TagId，空=无条件；ModifyStat 留空"),
         ("Tags", "string", "标签列表", "逗号分隔 TagId，用于流派聚合；ModifyStat 词条必须至少 1 个，行为词条可空"),
         ("CooldownSeconds", "float", "冷却秒", ">=0；0=每次都触发；ModifyStat 写 0"),

@@ -42,9 +42,8 @@ public sealed class WeaponSwapTests
 		var weapon = new WeaponContract(
 			id: index.WeaponCount + 1,
 			defId: defId,
-			objectDefId: ContentHash.Fnv1a32(defId),
 			delivery: delivery);
-		index.RegisterObject(new ObjectArchetype(defId, ObjectCapability.Weapon, weaponContract: weapon));
+		index.RegisterWeapon(weapon);
 	}
 
 	private sealed class FakeSource : IWeaponContractSource

@@ -185,18 +185,15 @@ public sealed class ProjectileMotionSystem : SystemBase
 	}
 
 	/// <summary>
-	/// 按内容槽位取回子弹契约：优先用 <see cref="ContentSlot"/>（装配期写好的权威槽位），
-	/// 槽位缺失时退回按 archetype 哈希反查（手搓实体 / 老内容）。
+	/// 按内容槽位取回子弹契约：T197 起只认 <see cref="ContentSlot"/> 上的子弹契约槽位。
+	/// <para>
+	/// 没有 ContentSlot 时仍按"纯运动学"推进（运动参数已全部落在 <see cref="ProjectileMotion"/> 里），
+	/// 契约只在"到期后要派生出什么"这一步才需要；没有契约 = 到期后什么都不派生。
+	/// </para>
 	/// </summary>
 	private ProjectileContract? TryContractOf(in ProjectileMotion motion, out int contractSlot)
 	{
 		contractSlot = ContentIndex.NoneSlot;
-		// 没有内容槽位记录时，仍按"纯运动学"推进：运动参数已经全部落在 ProjectileMotion 里
-		// （速度/射程都是发射瞬间定死的），推进只需要它。
-		// 契约**只**在"到期后要派生出什么"这一步才需要；没有契约 = 到期后什么都不派生。
-		//
-		// ★ 这条兜底是必须的：手搓实体（调试/用例）、以及内容表缺失的对象都会没有 ContentSlot，
-		//   若在这里直接返回 null，它们会"存在但永远不动且不报错" —— 正是最贵的那种静默失效。
 		if (!World.TryGet(motion.Owner, out ContentSlot slot))
 		{
 			return null;
@@ -205,17 +202,6 @@ public sealed class ProjectileMotionSystem : SystemBase
 		{
 			contractSlot = slot.ContractSlot;
 			return _index.GetProjectile(slot.ContractSlot);
-		}
-		if (slot.ObjectSlot >= 0)
-		{
-			ProjectileContract? byObject = _index.GetObject(slot.ObjectSlot)?.ProjectileContract;
-			if (byObject is not null)
-			{
-				// 按契约对象取槽位（不要用 ProjectileSlotOf(byObject.DefId) 的字符串键路径：
-				// 兜底分支手上只有 Objects 行，槽位必须从契约的注册表反查）。
-				contractSlot = _index.ProjectileSlot(byObject);
-			}
-			return byObject;
 		}
 		return null;
 	}
