@@ -4,14 +4,14 @@ using Game.Core;
 namespace Game.Core.Feedback;
 
 /// <summary>
-/// <b>一条伤害飘字的最终表现参数</b>：字号倍率、颜色、是否带暴击图标。
+/// <b>一条伤害飘字的最终表现参数</b>：字号倍率、颜色、是否带暴击图标、是否幸运一击。
 /// <para>
 /// <b>为什么颜色是 <c>uint</c> 而不是 <c>Godot.Color</c></b>：本类属于 <c>Game.Core</c>，必须零 Godot 依赖，
 /// 否则同一份映射就没法在没有引擎的测试进程里断言（J4）。颜色按 <c>0xRRGGBBAA</c> 打包，
 /// 视图层取用时再拆成引擎颜色 —— 打包顺序是唯一约定，放在这里而不是散落在视图里。
 /// </para>
 /// </summary>
-public readonly record struct DamageNumberStyle(float Scale, uint ColorRgba, bool ShowCritIcon);
+public readonly record struct DamageNumberStyle(float Scale, uint ColorRgba, bool ShowCritIcon, bool IsLucky);
 
 /// <summary>
 /// <b>伤害飘字的全部表现参数</b>：由宿主从 <c>GameViewOptions</c> 注入，core 自己不定任何默认值。
@@ -32,7 +32,9 @@ public readonly record struct DamageNumberTuning(
 	float CritScaleMultiplier,
 	uint CritColorRgba,
 	uint FallbackColorRgba,
-	uint[] TypeColorsByDamageType);
+	uint[] TypeColorsByDamageType,
+	float LuckyScaleMultiplier,
+	uint LuckyColorRgba);
 
 /// <summary>
 /// <b>伤害数值 → 飘字样式的纯函数映射</b>：本类是伤害飘字的唯一规则入口。
@@ -50,15 +52,30 @@ public static class DamageNumberStyles
 {
 	/// <summary>
 	/// 解析一条伤害数值的飘字样式。
+	/// <para>
+	/// <b>叠乘顺序</b>：先由伤害定档位（开平方 + 夹取），再乘暴击系数，最后乘幸运系数。
+	/// 暴击与幸运<b>可以同时发生</b>，两者都在档位基础上叠乘，<b>不二次夹取</b> ——
+	/// 满档暴击 + 幸运就应该明显大于其中任何一个单独出现。
+	/// </para>
+	/// <para>
+	/// <b>颜色优先级</b>：幸运色 &gt; 暴击色 &gt; 伤害类型色；幸运只改颜色与字号，<b>不新增图标</b>，
+	/// 暴击图标仍只由暴击决定。
+	/// </para>
+	/// <para>
+	/// <b>幸运倍率容错</b>：仅在「有限且 &gt; 0」时才参与叠乘。配成 NaN / 0 / 负数时只是不加成，
+	/// 绝不让字号变成 NaN、0 或负数 —— 那会让数字直接看不见，且不报任何错。
+	/// </para>
 	/// </summary>
 	/// <param name="amount">伤害值；非有限、非正数时退回最小字号（无有效数值可缩放）。</param>
 	/// <param name="isCrit">是否暴击；决定叠乘与图标。</param>
-	/// <param name="type">伤害类型；决定非暴击时取哪一种颜色。</param>
+	/// <param name="isLucky">是否幸运一击；决定额外叠乘与颜色优先级。</param>
+	/// <param name="type">伤害类型；决定非暴击、非幸运时取哪一种颜色。</param>
 	/// <param name="tuning">表现参数（全部由数据侧注入）。</param>
-	/// <returns>字号、打包颜色、是否显示暴击图标。</returns>
+	/// <returns>字号、打包颜色、是否显示暴击图标、是否幸运。</returns>
 	public static DamageNumberStyle Resolve(
 		float amount,
 		bool isCrit,
+		bool isLucky,
 		DamageType type,
 		in DamageNumberTuning tuning)
 	{
@@ -80,24 +97,39 @@ public static class DamageNumberStyles
 		float hi = MathF.Max(tuning.MinScale, tuning.MaxScale);
 		baseScale = Math.Clamp(baseScale, lo, hi);
 
-		// ③ 暴击：在档位基础上叠乘，不再二次夹取（产品口径：档位是伤害，暴击是叠上去的强调）。
+		// ③ 暴击与幸运是叠在档位上的两层强调，都不再二次夹取（产品口径：档位是伤害，其余是强调）。
+		//    幸运倍率非法时只是不加成，绝不把字号乘成 NaN / 0 / 负数。
+		float scale = baseScale;
 		if (isCrit)
 		{
-			return new DamageNumberStyle(
-				baseScale * tuning.CritScaleMultiplier,
-				tuning.CritColorRgba,
-				ShowCritIcon: true);
+			scale *= tuning.CritScaleMultiplier;
 		}
-
-		// ④ 非暴击按伤害类型取色；数组为空 / 下标越界 / 缺项一律走留桩色。
-		uint color = tuning.FallbackColorRgba;
-		uint[]? colors = tuning.TypeColorsByDamageType;
-		int index = (int)type;
-		if (colors is not null && index >= 0 && index < colors.Length)
+		if (isLucky && float.IsFinite(tuning.LuckyScaleMultiplier) && tuning.LuckyScaleMultiplier > 0f)
 		{
-			color = colors[index];
+			scale *= tuning.LuckyScaleMultiplier;
 		}
 
-		return new DamageNumberStyle(baseScale, color, ShowCritIcon: false);
+		// ④ 颜色优先级：幸运 > 暴击 > 伤害类型（类型数组为空 / 下标越界 / 缺项一律走留桩色）。
+		uint color;
+		if (isLucky)
+		{
+			color = tuning.LuckyColorRgba;
+		}
+		else if (isCrit)
+		{
+			color = tuning.CritColorRgba;
+		}
+		else
+		{
+			color = tuning.FallbackColorRgba;
+			uint[]? colors = tuning.TypeColorsByDamageType;
+			int index = (int)type;
+			if (colors is not null && index >= 0 && index < colors.Length)
+			{
+				color = colors[index];
+			}
+		}
+
+		return new DamageNumberStyle(scale, color, ShowCritIcon: isCrit, IsLucky: isLucky);
 	}
 }

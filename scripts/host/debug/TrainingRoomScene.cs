@@ -3,6 +3,9 @@ using Godot;
 using Game.Actor;
 using Game.Combat;
 using Game.Core;
+using Game.Core.Content;
+using Game.Core.Events;
+using Game.Core.Handles;
 using Game.Core.Actors;
 using Game.Core.Animation;
 using Game.Core.Feedback;
@@ -357,6 +360,7 @@ public partial class TrainingRoomScene : Node3D
 	private float _damageNumberProbeElapsed;
 	private bool _damageNumberProbeFireStopped;
 	private bool _damageNumberProbeCritOk;
+	private bool _damageNumberProbeLuckyOk;
 	private bool _damageNumberProbeSecondWave;
 	private Vector3 _damageNumberProbeAnchor;
 
@@ -1582,6 +1586,19 @@ public partial class TrainingRoomScene : Node3D
 				targetTransform.Position.Z);
 			_damageNumberProbeAnchor = anchor;
 
+			// 真实幸运伤害事件：走 EventBus 唯一派发路径，同时验证「幸运飘字 + 全屏闪屏」在真实链路上生效。
+			// 80 是测试参数，不是产品数值。
+			_events?.Bus.Publish(new DamageApplied(
+				new ActorHandle(player),
+				new ActorHandle(target),
+				80f,
+				false,
+				DamageType.Kinetic,
+				default,
+				0L,
+				ContentIndex.NoneSlot,
+				true));
+
 			// 确定性四条：覆盖三种普通伤害色 + 一条暴击，保证 icons/crits/colors 有下限。
 			_damageNumbers.SpawnPreview(10f, false, DamageType.Kinetic, anchor + new Vector3(-0.9f, 0f, 0f));
 			_damageNumbers.SpawnPreview(20f, false, DamageType.Energy, anchor + new Vector3(-0.3f, 0f, 0f));
@@ -1595,6 +1612,13 @@ public partial class TrainingRoomScene : Node3D
 				&& !normalStyle.ShowCritIcon
 				&& critStyle.Scale >= normalStyle.Scale * 1.49f
 				&& critStyle.ColorRgba != normalStyle.ColorRgba;
+
+			// 幸运样式：字号大于同伤害普通飘字、颜色不同、并把 IsLucky 透传出去。
+			DamageNumberStyle luckyStyle = _damageNumbers.ResolveStyle(80f, false, DamageType.Kinetic, true);
+			DamageNumberStyle luckyBaseline = _damageNumbers.ResolveStyle(80f, false, DamageType.Kinetic);
+			_damageNumberProbeLuckyOk = luckyStyle.IsLucky
+				&& luckyStyle.Scale > luckyBaseline.Scale
+				&& luckyStyle.ColorRgba != luckyBaseline.ColorRgba;
 
 			GD.Print("[DamageNumberProbe] target=", target.Index, " anchor=", anchor);
 		}
@@ -1639,6 +1663,10 @@ public partial class TrainingRoomScene : Node3D
 			&& _damageNumbers.MaxRiseMeters > 0f
 			&& _damageNumbers.ShrinkSeen
 			&& _damageNumberProbeCritOk
+			&& _damageNumberProbeLuckyOk
+			&& _damageNumbers.LuckyCount > 0
+			&& _character.LuckyFlashCount > 0
+			&& _character.LuckyFlashPeakAlpha > 0f
 			&& _damageNumbers.DistinctColorCount >= 4
 			&& _damageNumbers.LiveCount == 0
 			&& _damageNumbers.PoolSize > 0
@@ -1665,6 +1693,10 @@ public partial class TrainingRoomScene : Node3D
 			" riseMax=", _damageNumbers.MaxRiseMeters.ToString("F2", ci),
 			" shrank=", _damageNumbers.ShrinkSeen,
 			" critStyle=", _damageNumberProbeCritOk,
+			" luckyStyle=", _damageNumberProbeLuckyOk,
+			" luckyFloaters=", _damageNumbers.LuckyCount,
+			" luckyFlashes=", _character.LuckyFlashCount,
+			" flashPeak=", _character.LuckyFlashPeakAlpha.ToString("F3", ci),
 			" colors=", _damageNumbers.DistinctColorCount,
 			" live=", _damageNumbers.LiveCount,
 			" pool=", _damageNumbers.PoolSize,

@@ -2944,6 +2944,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-03 | v175 | **幸运一击表现：闪屏 + 幸运飘字（T224）** | 把 `DamageApplied.IsLucky` 接到表现层：① **幸运飘字**——`DamageNumberStyle` 新增 `IsLucky`，`DamageNumberTuning` 新增 `LuckyScaleMultiplier/LuckyColorRgba`，`Resolve` 改为「档位 → 暴击叠乘 → 幸运叠乘」，颜色优先级 **幸运 > 暴击红 > 类型色**，幸运不新增图标；倍率 NaN/0/负数只是不加成，绝不把字号乘成不可见。② **全屏闪屏**——新增 `Game.Host.ScreenFlashLayer`（`CanvasLayer`，层号 11，高于 HUD 低于调试面板；`MouseFilter=Ignore`），玩家幸运一击时铺满屏淡金 `ColorRect` 并按 `ScreenFlashDurationSeconds` 线性淡出；同帧多次触发只保留一个峰值，`PeakAlpha` 记录历史最大值供探针读回。③ **接线**——`CharacterSession` 把既有 `OnDamageForScreenShake` 扩为 `OnPlayerDamageFeedback`，**复用同一条 `DamageApplied` 订阅**分发震屏与闪屏（不新开第二条订阅）；`BuildPresentation` 在 HUD 早退之前无条件创建闪屏。④ **探针/测试**——`--damage-number-probe` 第 0 帧发布一条真实幸运伤害事件，读回 `luckyStyle/luckyFloaters/luckyFlashes/flashPeak`；`DamageNumberStyleTests` 由 7 例扩到 11 例（幸运放大/配色、暴击+幸运叠乘、`IsLucky` 透传、非法倍率降级）。**验证：待跑。** | `scripts/core/Feedback/DamageNumberStyle.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/view/DamageNumberLayer.cs`、`scripts/host/view/ScreenFlashLayer.cs`、`scripts/host/CharacterSession.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Feedback/DamageNumberStyleTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-03 | v174 | **通用震屏（T223）** | 玩家造成的伤害触发通用震屏（敌人打玩家不震）：幅度 = `sqrt(伤害/参考伤害)` 夹档位 → 暴击叠乘 → 再按 `MaxAmplitudeMeters` 绝对封顶（后期上亿伤害也不会震飞屏幕），多次命中取最大值不累加、每次触发刷新时长，相位用黄金角常量（不新增随机源）。规则在零 Godot 的 `Game.Core.Feedback.ScreenShakeStyles`，运行期状态 `Game.Host.ScreenShakeState`，相机偏移 `TopDownCameraRig.SetShakeOffset` 纯平移不进弹簧；参数全部走 `GameViewOptions` 新增「屏幕震动」组（8 项，`.tres` 可覆盖）。探针 `[DamageNumberProbe]` 增 `shakeTriggers/shakePeak/shakeCap` 并纳入 ok 判据。 | `scripts/core/Feedback/ScreenShakeStyles.cs`、`scripts/host/view/{ScreenShakeState,TopDownCameraRig}.cs`、`scripts/host/{GameViewOptions,CharacterSession}.cs`、`scripts/host/debug/TrainingRoomScene.cs`、`tests/Feedback/ScreenShakeStyleTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-03 | v173 | **幸运一击（T222）** | `DamageApplied` 载荷新增 `bool IsLucky`（默认 false），`HostEventSink.RaiseDamageApplied` 同步多一个 `isLucky` 参数；新增零 Godot `LuckyStrikeRules`：`ChanceOf(luck) = clamp(luck × 0.01, 0, 1)`（Luck 百分数）、`TryRoll(luck, luckMultiplier, random, out damageMultiplier)`（`StatId.LuckMul` 基底 1.0，≤1 按 1）；开火/挥击时与暴击共用随机源掷一次并直接乘进伤害快照，幸运标志随 `DamageProfile.Lucky → HitRecord.Lucky → DamageApplied.IsLucky` 传播，命中结算不重掷；与暴击独立可叠加。**验证**：build 0/0、test 599/599、守卫 errors=0。 | `scripts/combat/LuckyStrikeRules.cs`、`scripts/core/Events/CoreEvents.cs`、`scripts/actor/HostEventSink.cs`、`scripts/host/AppEvents.cs`、`scripts/host/CharacterSession.cs`、`scripts/combat/{DamageResolutionSystem,MeleeArcSystem,HitDetectionSystem,CombatComponents,Components/DamageComponents,Factory/ContentSpawner}.cs`、`scripts/skill/FireProjectileSkill.cs`、`tests/Combat/{LuckyStrikeTests,CombatChainRig}.cs` |
 | 2026-12-03 | v172 | **实体页外观字段统一（T220）** | ① **统一展开**：新增 `entity._art_pack_fields`，人物/怪物（`Actors.VisualPack`）、武器（`Weapons.ArtPack`）、子弹（`Projectiles.ArtPack`）的实体页都把目标 `ArtPacks` 行展开为 `外观 · 模型路径/缩放/动画片段映射/击中特效/销毁·死亡特效/备注`，不再只给一个外键；`_character_appearance` 复用它，`_weapon_sections` / `_projectile_sections` 各追加「外观」分区。② **漂移门禁**：`Field` 增加 `columnName`；`entity_selftest` 断言「引用非空外观包就必须出现 `外观 · ` 字段」。③ **徽章可读化**：共享行徽章从「被 N 个实体引用」改为具名「同源：初代勇者、训练假人」，tooltip 说明改动会同时生效。**验证**：编辑器 selftest 全 ok、validator `OK: 1031`；C#/数据未改，沿用合并态 build 0/0、test 593/593、守卫 errors=0。 | `tools/preset_editor/entity.py`、`tools/preset_editor/static/app.js`、`tools/preset_editor/README.md`、`docs/architecture/PRESET_EDITOR.md`、`docs/architecture/ARCHITECTURE.md`、`AGENTS.md` |
@@ -9035,9 +9036,10 @@ C# 0 行改动。怪物/武器当前资产没有骨骼动画，所以它们的 `
 
 | 层 | 东西 | 纪律 |
 |---|---|---|
-| `Game.Core.Feedback.DamageNumberStyles` | 纯函数：`(amount, isCrit, type, tuning)` → `(Scale, ColorRgba, ShowCritIcon)` | **零 Godot**；颜色用 `0xRRGGBBAA` 打包，可在无引擎测试进程里断言 |
-| `GameViewOptions`「伤害飘字」组 | 参考伤害、字号上下限、暴击倍率/颜色、各类型颜色、描边、时长、上飘、随机量、图标尺寸 | 全部 `.tres` / Inspector 可覆盖；代码里只有 `…Default` 常量 |
+| `Game.Core.Feedback.DamageNumberStyles` | 纯函数：`(amount, isCrit, isLucky, type, tuning)` → `(Scale, ColorRgba, ShowCritIcon, IsLucky)` | **零 Godot**；颜色用 `0xRRGGBBAA` 打包，可在无引擎测试进程里断言 |
+| `GameViewOptions`「伤害飘字」组 | 参考伤害、字号上下限、暴击倍率/颜色、幸运倍率/颜色、各类型颜色、描边、时长、上飘、随机量、图标尺寸 | 全部 `.tres` / Inspector 可覆盖；代码里只有 `…Default` 常量 |
 | `Game.Host.Presentation.DamageNumberLayer` | 订阅 `DamageApplied`、取锚点、建节点、推进动画、统计 | 只读事件与世界快照，**不写玩法状态**（J4 单向） |
+| `Game.Host.ScreenFlashLayer` | 订阅方（`CharacterSession`）在玩家幸运一击时 `TriggerLuckyFlash`；整屏 `ColorRect` 线性淡出 | 屏幕空间表现，层号 11（盖住 HUD、不盖调试面板）；不参与任何结算 |
 | `--damage-number-probe` | 真实开火 + 4 条确定性预览，3s 读回统计 | 判据全是数值，不靠截图 |
 
 ### 56.3 样式映射（唯一规则入口）
@@ -9047,6 +9049,7 @@ C# 0 行改动。怪物/武器当前资产没有骨骼动画，所以它们的 `
 | 字号 | `clamp(sqrt(amount / ReferenceDamage), MinScale, MaxScale)`（**开平方压缩**：4 倍伤害只放大 2 倍，线性会让 6 倍伤害变成 6 倍字号、屏幕装不下）；默认参考伤害 20、50%~1000% |
 | 颜色（非暴击） | `TypeColorsByDamageType[(int)type]`；数组为空 / 下标越界 / `None` 未配 → `FallbackColor`（**留桩**） |
 | 暴击 | 字号 = 档位 × `CritScaleMultiplier`（默认 1.5，**不再二次夹**）；颜色 = 暴击红；`ShowCritIcon = true` |
+| 幸运 | 字号 = 档位 × `LuckyScaleMultiplier`（默认 1.35，**不再二次夹**）；与暴击**可同时发生、两层叠乘**；颜色 = 幸运金（**优先于暴击红与类型色**）；`IsLucky = true`，**不新增图标**；倍率配成 NaN / 0 / 负数时只是不加成 |
 | 数值显示 | 四舍五入取整，最小 1（`Label3D.Text`） |
 
 `MinScale > MaxScale` 这类配反的数据会先归一化区间再夹，不抛异常；参考伤害 ≤ 0 时退回最小字号。
@@ -9084,13 +9087,15 @@ Node3D 根        位置 = 锚点 + 随机初偏移 + 上飘 + 漂移；每帧 B
 
 ### 56.5 参数在哪改
 
-`GameViewOptions` →「伤害飘字」组（22 项）：`DamageNumberReferenceDamage`、`DamageNumberMinScale`、
-`DamageNumberMaxScale`、`DamageNumberCritScale`、`DamageNumberCritColor`、`DamageNumberFallbackColor`、
+`GameViewOptions` →「伤害飘字」组（24 项）：`DamageNumberReferenceDamage`、`DamageNumberMinScale`、
+`DamageNumberMaxScale`、`DamageNumberCritScale`、`DamageNumberCritColor`、`DamageNumberLuckyScale`、
+`DamageNumberLuckyColor`、`DamageNumberFallbackColor`、
 `DamageTypeColors[]`、`DamageNumberFontSize`、`DamageNumberPixelSize`、`DamageNumberOutlineSize`、
 `DamageNumberOutlineColor`、`DamageNumberLifetime`、`DamageNumberRiseMeters`、
 `DamageNumberRandomRollDegrees`、`DamageNumberRandomOffsetMeters`、`DamageNumberStaggerMeters`、
 `DamageNumberHeadOffsetMeters`、`DamageNumberPoolSize`、`DamageNumberDriftMeters`、
 `DamageNumberCritIconHeightRatio`、`DamageNumberCritIconGapRatio`、`DamageNumberCritIconColor`。
+幸运闪屏另在「幸运闪屏」组：`ScreenFlashColor`、`ScreenFlashMaxAlpha`、`ScreenFlashDurationSeconds`、`ScreenFlashCanvasLayer`。
 
 ### 56.6 扩展成本（规则 7）
 
@@ -9143,6 +9148,23 @@ Node3D 根        位置 = 锚点 + 随机初偏移 + 上飘 + 漂移；每帧 B
   闪白不写（保留基值）。
 - **验据**：`--hit-flash-probe` 90 帧窗口 `hits=9`（修复前 3）、`drift=0.000`、假人存活；
   `--damage-number-probe` 的 `fromDamage=10` 同时证明真实命中数上来了。
+
+### 56.10 幸运一击表现：闪屏 + 幸运飘字（2026-12-03，T224）
+
+`DamageApplied.IsLucky`（T222）现在有两条表现消费方，**共用 `CharacterSession` 那一条 `DamageApplied` 订阅**（`OnPlayerDamageFeedback`），
+不新开第二条订阅 —— 否则「只表现玩家出手」的过滤条件会有两份，改一处必然漏一处。
+
+| 表现 | 规则 | 参数 |
+|---|---|---|
+| 幸运飘字 | 字号在档位/暴击之后叠乘幸运系数；颜色取幸运金；暴击图标保留；`DamageNumberLayer.LuckyCount` 计数 | `DamageNumberLuckyScale`（1.35）、`DamageNumberLuckyColor`（`#ffd60a`） |
+| 全屏闪屏 | `ScreenFlashLayer`（`CanvasLayer`）铺满屏 `ColorRect`，从 `ScreenFlashMaxAlpha` **线性**衰减到 0，结束隐藏；同帧多次触发只保留一个峰值；`PeakAlpha` 记录历史最大值（闪屏结束后仍可读） | `ScreenFlashColor`（`#fff3b0`）、`ScreenFlashMaxAlpha`（0.35）、`ScreenFlashDurationSeconds`（0.16） |
+
+- **只对玩家造成的伤害触发**：与震屏同一条过滤（`payload.Source == _player`），敌人打玩家不闪。
+- **层号 11**：高于 HUD（10），低于调试面板；`MouseFilter = Ignore`，不拦截输入。
+- **闪屏与 HUD 开关无关**：`BuildPresentation` 在 `enableHud` 早退之前创建，headless 探针也能验证。
+- **探针**：`--damage-number-probe` 在第 0 帧发布一条真实幸运伤害事件（80 是测试参数），
+  读回 `luckyStyle / luckyFloaters / luckyFlashes / flashPeak` 并纳入 `ok` 判据；
+  峰值必须持久，否则「闪屏已经结束」会被误判成「没闪过」。
 
 ## 57. 命中体积调试可视化（2026-12-02，T101）
 

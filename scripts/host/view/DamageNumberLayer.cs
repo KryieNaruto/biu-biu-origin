@@ -113,6 +113,9 @@ public sealed partial class DamageNumberLayer : Node3D
 	/// <summary>暴击飘字数。</summary>
 	public int CritCount { get; private set; }
 
+	/// <summary>幸运一击飘字数。</summary>
+	public int LuckyCount { get; private set; }
+
 	/// <summary>带暴击图标的飘字数。</summary>
 	public int IconCount { get; private set; }
 
@@ -205,17 +208,17 @@ public sealed partial class DamageNumberLayer : Node3D
 	public override void _ExitTree() => Dispose();
 
 	/// <summary>
-	/// 解析一条伤害数值的飘字样式（探针验暴击样式用；真实生成也走同一条规则）。
+	/// 解析一条伤害数值的飘字样式（探针验暴击/幸运样式用；真实生成也走同一条规则）。
 	/// </summary>
-	public DamageNumberStyle ResolveStyle(float amount, bool isCrit, DamageType type)
-		=> DamageNumberStyles.Resolve(amount, isCrit, type, _tuning);
+	public DamageNumberStyle ResolveStyle(float amount, bool isCrit, DamageType type, bool isLucky = false)
+		=> DamageNumberStyles.Resolve(amount, isCrit, isLucky, type, _tuning);
 
 	/// <summary>
 	/// 在指定世界锚点生成一条预览飘字（探针用）。与真实伤害走同一个 <see cref="Spawn"/>。
 	/// </summary>
 	/// <returns>飘字的递增 id；未装配时返回 -1。</returns>
-	public int SpawnPreview(float amount, bool isCrit, DamageType type, Vector3 anchor)
-		=> Spawn(amount, isCrit, type, anchor, fromDamage: false);
+	public int SpawnPreview(float amount, bool isCrit, DamageType type, Vector3 anchor, bool isLucky = false)
+		=> Spawn(amount, isCrit, isLucky, type, anchor, fromDamage: false);
 
 	/// <summary>
 	/// 推进所有飘字的时间轴（由宿主每帧调用，步长与会话 Tick 保持一致）。
@@ -346,18 +349,18 @@ public sealed partial class DamageNumberLayer : Node3D
 			transform.Position.Y + height + _options.DamageNumberHeadOffsetMeters,
 			transform.Position.Z);
 
-		Spawn(payload.Amount, payload.IsCrit, payload.Type, anchor, fromDamage: true);
+		Spawn(payload.Amount, payload.IsCrit, payload.IsLucky, payload.Type, anchor, fromDamage: true);
 	}
 
 	/// <summary>生成一条飘字的唯一实现（真实伤害与预览都走这里）：只对池中已有节点做赋值，绝不 new/QueueFree。</summary>
-	private int Spawn(float amount, bool isCrit, DamageType type, Vector3 anchor, bool fromDamage)
+	private int Spawn(float amount, bool isCrit, bool isLucky, DamageType type, Vector3 anchor, bool fromDamage)
 	{
 		if (_options is null)
 		{
 			return -1;
 		}
 
-		DamageNumberStyle style = ResolveStyle(amount, isCrit, type);
+		DamageNumberStyle style = ResolveStyle(amount, isCrit, type, isLucky);
 		Color color = ToColor(style.ColorRgba);
 
 		// 取一条：优先空闲池；池空说明全在播，回收最旧的一条并重启它。
@@ -446,6 +449,10 @@ public sealed partial class DamageNumberLayer : Node3D
 		if (isCrit)
 		{
 			CritCount++;
+		}
+		if (isLucky)
+		{
+			LuckyCount++;
 		}
 		if (showIcon)
 		{
@@ -562,7 +569,9 @@ public sealed partial class DamageNumberLayer : Node3D
 			options.DamageNumberCritScale,
 			ToRgba(options.DamageNumberCritColor),
 			ToRgba(options.DamageNumberFallbackColor),
-			packed);
+			packed,
+			options.DamageNumberLuckyScale,
+			ToRgba(options.DamageNumberLuckyColor));
 	}
 
 	/// <summary>飘字字体：静态缓存一份系统黑体/冲击体，取不到时由 Godot 自带回退兜底。</summary>
