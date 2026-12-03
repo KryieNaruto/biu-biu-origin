@@ -407,4 +407,10 @@ public static class VisualSlotIds
 	/// <para>内容表槽位只有几十个，4096 起不会与角色定义槽位/武器契约槽位/占位槽 4095 撞号。</para>
 	/// </summary>
 	public const int ProjectileBase = 4096;
+
+	/// <summary>
+	/// 特效外观槽位段起点：真实槽位 = <c>EffectBase + effect 契约槽位</c>。
+	/// <para>与投射物段 4096 起不重叠，且远离内容表槽位号。</para>
+	/// </summary>
+	public const int EffectBase = 8192;
 }

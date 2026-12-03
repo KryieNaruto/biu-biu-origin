@@ -7,11 +7,15 @@ using Game.Core.Skills;
 namespace Game.Host.Presentation;
 
 /// <summary>
-/// 角色 / 怪物受击与死亡特效导演：把「伤害已结算 / 实体被击杀」事件翻成一次纯表现特效生成。
+/// 角色 / 怪物死亡特效导演：把「实体被击杀」事件翻成一次纯表现特效生成。
 /// <para>
-/// <b>T198 起命中特效的唯一来源是外观包</b>：本类只读受害者的
-/// <see cref="ViewAppearance.ArtPackSlot"/> → <see cref="ArtPackContract.HitVisual"/> /
-/// <see cref="ArtPackContract.DeathVisual"/>，不再关心是哪把武器打的。
+/// <b>命中特效的唯一播放点是攻方的 ImpactEventSystem</b>（按命中记录里的特效槽位单发）；
+/// 本导演只负责死亡特效，避免同一帧两处各播一次命中特效。
+/// </para>
+/// <para>
+/// <b>T198 起特效来源是外观包</b>：本类只读受害者的
+/// <see cref="ViewAppearance.ArtPackSlot"/> → <see cref="ArtPackContract.DeathVisual"/>，
+/// 不再关心是哪把武器打的。
 /// </para>
 /// <para>
 /// <b>为什么在宿主层而不是战斗系统里</b>：战斗系统只负责结算与发事件；「播什么、放哪」属于表现，
@@ -28,17 +32,13 @@ public sealed class ActorFxDirector : IDisposable
 	private readonly ContentIndex _index;
 	private readonly ICommandSink _commands;
 
-	private readonly EventBus.SubscriptionToken _damageSubscription;
 	private readonly EventBus.SubscriptionToken _killedSubscription;
 	private bool _disposed;
-
-	/// <summary>成功播放的受击特效次数（诊断 / 自检用）。</summary>
-	public int HitVisuals { get; private set; }
 
 	/// <summary>成功播放的死亡特效次数（诊断 / 自检用）。</summary>
 	public int DeathVisuals { get; private set; }
 
-	/// <summary>构造并订阅伤害 / 击杀事件。</summary>
+	/// <summary>构造并订阅击杀事件。</summary>
 	/// <param name="bus">事件总线（宿主 <c>AppEvents.Bus</c>）。</param>
 	/// <param name="world">实体世界（只读）。</param>
 	/// <param name="index">combat 内容索引（外观包 → 特效槽位的唯一解析入口）。</param>
@@ -50,16 +50,7 @@ public sealed class ActorFxDirector : IDisposable
 		_index = index ?? throw new ArgumentNullException(nameof(index));
 		_commands = commands ?? throw new ArgumentNullException(nameof(commands));
 
-		_damageSubscription = _bus.Subscribe<DamageApplied>(OnDamageApplied);
 		_killedSubscription = _bus.Subscribe<ActorKilled>(OnKilled);
-	}
-
-	private void OnDamageApplied(DamageApplied applied)
-	{
-		if (TrySpawnVisual(applied.Target.Id, isDeath: false))
-		{
-			HitVisuals++;
-		}
 	}
 
 	private void OnKilled(ActorKilled killed)
@@ -70,7 +61,7 @@ public sealed class ActorFxDirector : IDisposable
 		}
 	}
 
-	/// <summary>按目标实体的外观包生成命中或死亡特效；条件不满足返回 <c>false</c>（静默跳过）。</summary>
+	/// <summary>按目标实体的外观包生成死亡特效；条件不满足返回 <c>false</c>（静默跳过）。</summary>
 	private bool TrySpawnVisual(Entity target, bool isDeath)
 	{
 		if (target.IsNone || !_world.TryGet(target, out ViewAppearance appearance))
@@ -104,7 +95,6 @@ public sealed class ActorFxDirector : IDisposable
 			return;
 		}
 		_disposed = true;
-		_bus.Unsubscribe(in _damageSubscription);
 		_bus.Unsubscribe(in _killedSubscription);
 	}
 }

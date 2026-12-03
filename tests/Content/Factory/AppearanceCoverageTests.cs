@@ -107,9 +107,9 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			// 子弹的视觉槽位 = ProjectileBase + 子弹槽位号（ContentSpawner.FillAppearance 的唯一约定）。
 			AssertMirrored(world, bullet, "子弹",
 				VisualSlotIds.ProjectileBase + bulletSlot, index.ArtPackSlotOf("pack_bullet"));
-			// 特效没有模型，视觉槽位取未解析，但组件必须存在。
+			// 特效键 = EffectBase + 特效契约槽位，样式由 CharacterSession.RegisterEffectStyles 注册。
 			AssertMirrored(world, effect, "特效",
-				ContentIndex.NoneSlot, index.ArtPackSlotOf("pack_effect"));
+				VisualSlotIds.EffectBase + effectSlot, index.ArtPackSlotOf("pack_effect"));
 		}
 
 		/// <summary>断言实体同时具备 View 与 ViewAppearance，且两个槽位等于期望值。</summary>

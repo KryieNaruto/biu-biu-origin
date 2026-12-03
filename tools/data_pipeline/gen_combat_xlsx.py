@@ -64,7 +64,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("Id", "string", "外观包id", "表现层选模型/材质；本表唯一"),
         ("ModelPath", "string", "模型路径", "项目资源路径（如 res://art/...）；★ 空 = 暂用白模，构建期校验磁盘真实存在"),
         ("Scale", "float", "缩放", "1.0 = 原始大小，必须 > 0"),
-        ("TintHex", "string", "染色", "#RRGGBB；空 = 不染色"),
+        ("TintHex", "string", "染色", "#RRGGBB；空 = 不染色；目前只作用于白模（glb 材质暂不染色）"),
         ("AnimClips", "string", "动画片段映射", "state=clip 逗号分隔（idle/walk/run/attack/hurt/dead）；空 = 按状态同名匹配；片段名可只写骨骼前缀后的尾巴（如 Idle、Idle_Atta）"),
         ("HitVisual", "string", "击中特效", "指向 Effects.Id；空 = 无。命中时播放（有弹体看子弹包，近战/即时看武器包）"),
         ("DeathVisual", "string", "销毁/死亡特效", "指向 Effects.Id；空 = 无。子弹销毁 / 人物死亡时播放"),

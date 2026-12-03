@@ -278,7 +278,7 @@ public sealed class ContentSpawner
 			TotalSeconds = lifetime,
 			ExpireCause = DeathCause.Expired,
 		};
-		FillAppearance(ref init, effect.ArtPack, ContentIndex.NoneSlot);
+		FillAppearance(ref init, effect.ArtPack, VisualSlotIds.EffectBase + effectSlot);
 
 		if (!_assembler.TrySpawn(Capability.EffectBurst, in init, SpawnReason.Placed, out produced))
 		{
