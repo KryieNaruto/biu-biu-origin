@@ -192,6 +192,7 @@ public sealed class MeleeArcSystem : SystemBase, ISpanAction<IncomingDamage, Hur
 			// 角色数值（暴击）走下面的 IActorStatReader，两条来源不混用。
 			float range = contract.Range;
 			float damage = contract.BaseDamage;
+			damage += _stats.Read(weapon.Owner, StatId.Damage, 0f);
 			// 生成期伤害倍率（群潮强度）：攻击者 = 武器持有者；缺组件视为 1。
 			if (World.TryGet<StatScale>(weapon.Owner, out StatScale attackerScale))
 			{

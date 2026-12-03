@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v167  最后更新: 2026-12-03（**本轮字段清洗续篇（T213）**：① `WeaponState.Phase` 每帧归 `Idle`——`Active` 是**当帧**标记而非持久态，修掉单发武器只打一发就永久卡 Active、无法再开火；② **击退后半段合并为一条链**：`HitRecord.Knockback` 由攻方写（近战读 `StatId.KnockbackPower`、派生子弹沿用武器击退），`DamageResolutionSystem` 用 `KnockbackFormula.Impulse` 统一换算成 `IncomingDamage.LastKnockbackImpulse`，消费方不再各算一套；③ 删除白模染色 `VisualPackSpec.TintHex`；`ArtPackContract` 去掉 `ModelPath/Scale/AnimClips`（美术资源唯一来源 = `ArtPacks` 表）；④ 删除 `ProjectileMotion.PierceLeft/PierceSpent` 残留穿透状态。build 0/0、test **612/612**、守卫 errors=0）
+> 状态: v168  最后更新: 2026-12-03（**T210/T211 死系统收尾（T214）**：① 删除顿帧/震屏整条管线（事件/组件字段、`CombatFeedbackState`、相机 `SetShakeOffset`、冻结插值与灰盒探针），保留闪白与击退；② 删除法力链（`Mana` 组件、`ManaRegenSystem`、`SpawnInit.Mana`、HUD Mana/Stamina 颜色）；③ 删除零引用孤儿 `CastRequest.cs` / `CoreText.cs` / `DamageType.IsElemental`；④ 把 `StatId.MoveSpeedMul` 与 `StatId.Damage` 接进运行期（移速乘法 / 武器平坦攻击力）。build 0/0、test **606/606**、守卫 errors=0）
+> 上一版: v167  最后更新: 2026-12-03（**本轮字段清洗续篇（T213）**：① `WeaponState.Phase` 每帧归 `Idle`——`Active` 是**当帧**标记而非持久态，修掉单发武器只打一发就永久卡 Active、无法再开火；② **击退后半段合并为一条链**：`HitRecord.Knockback` 由攻方写（近战读 `StatId.KnockbackPower`、派生子弹沿用武器击退），`DamageResolutionSystem` 用 `KnockbackFormula.Impulse` 统一换算成 `IncomingDamage.LastKnockbackImpulse`，消费方不再各算一套；③ 删除白模染色 `VisualPackSpec.TintHex`；`ArtPackContract` 去掉 `ModelPath/Scale/AnimClips`（美术资源唯一来源 = `ArtPacks` 表）；④ 删除 `ProjectileMotion.PierceLeft/PierceSpent` 残留穿透状态。build 0/0、test **612/612**、守卫 errors=0）
 > 上一版: v166  最后更新: 2026-12-03（**本轮字段清洗收尾（T212）**：`Weapons` 补回 `DisplayKey`（名字）与 `FireRateMul`（攻速倍率），`Projectiles` 补 `DisplayKey`；`Weapons.Rarity` 接入武器摘要，`Weapons.Affixes` 折进玩家属性表；清理 44 个已删 StatId、编辑器/图鉴旧字段；validator 934、build 0/0、test **613/613**、守卫 errors=0）
 > 上一版: v165  最后更新: 2026-12-03（**人物数值面收口（T210）**：`StatId` 58→15（`HpMax/Armor/ArmorK/Damage/DamageMul/DamageBonusMul/MoveSpeed/MoveSpeedMul/Luck/LuckMul/CritChance/CritMultiplier/KnockbackResist/KnockbackPower/HurtInvulnTime`）；**清单外一律删功能**而不是置零——法力/耐力/力量·敏捷/`ArmorFlat`/`Weapon*`/`Projectile*`/AI 参数/移动手感/冲刺参数/三抗/`CorpseDelay`/`HitFlashDuration` 全部下线；`SkillLoads.ManaCost` 删除；剩余时序按常量冻结（尸体回收 1.5s）；默认伤害修正链只剩 暴击快照(100) → 护甲(300)。测试侧清单/数值包/伤害链/冲刺用例同步，并新增「每包恰好 15 行」「法力不再存在」「三抗不参与伤害」三类可失败断言）
 > 上一版: v164  最后更新: 2026-12-03（**美术接入闭环（T207）**：怪物/精英按自身 `ArtPack` 注册模型/缩放/染色/动画；特效键 = `EffectBase + 契约槽位` 并按 `Effects.ArtPack` 注册样式；`TintHex` 进入 `VisualPackSpec`（仅白模）；命中特效统一由攻方 `ImpactEventSystem` 播放；空模型武器注册箭头回退；build 0/0、test **659/659**、守卫 errors=0）
@@ -494,8 +495,7 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 
 | 候选 | 可能职责 | 备注 |
 |---|---|---|
-| `IEffectSpawner` | 特效请求入口（HitStop/白闪/粒子统一入口） | 见 6.5、7.4 |
-| `IHitStopDriver` | 顿帧控制 | 手感核心 |
+| `IEffectSpawner` | 特效请求入口（白闪/粒子统一入口） | 见 6.5、7.4 |
 | `ISaveable` | 存档参与方 | 见 4.7 存档契约 |
 
 ### 3.2.0 ECS 侧已落地类型（`Game.Core.Ecs` / `Game.Host`，2026-11-03）
@@ -1138,8 +1138,8 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
  │   订阅方：飘字、伤害统计、成就、吸血、连锁反应                         │
  ├──────────────────────────────────────────────────────────────────────┤
  │ 步骤 7  反馈（表现层，只读事件，不回写逻辑）                           │
- │   HitStop 顿帧 → 白闪/受击闪 → 击退位移 → 粒子/震屏 → 飘字 → 音效     │
- │   扩展点：IEffectSpawner、IHitStopDriver                              │
+ │   白闪/受击闪 → 击退位移 → 粒子 → 飘字 → 音效                        │
+ │   扩展点：IEffectSpawner（T214：顿帧/震屏管线已删）                   │
  ├──────────────────────────────────────────────────────────────────────┤
  │ 步骤 8  清理                                                          │
  │   对象池回收 IProjectile / 粒子；死亡实体延迟到帧末销毁（防遍历失效）  │
@@ -1158,16 +1158,15 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 | 事件 | 新事件类型 + 新订阅者 | 不触碰 Combat | 1 文件 |
 | 反馈 | `IEffectSpawner` / 表现配置 | 新特效资源 + `EffectDef` | 0 代码文件 |
 
-### 6.4 HitStop / 打击感约定（手感优先）
+### 6.4 打击感约定（手感优先）
+
+> **T214**：顿帧（HitStop）与震屏（Shake）整条管线已删除 —— 数据列 `Effects.HitStopMs/ShakeIntensity` 在 T211 删除后，运行期只剩恒 0 在流动，`CombatFeedbackState` 与相机 shake 偏移没有任何非零输入。当前保留的打击感反馈是**白闪**与**击退**。
 
 | 项 | 约定 |
 |---|---|
-| HitStop 时长 | 走 `EffectDef.hitStopMs`（数据），**禁止**代码写死 |
-| 时间缩放实现 | 全局 `Engine.TimeScale` 与局部（目标节点）两档；优先局部，避免整局停顿 |
 | 白闪 | 材质参数（`shader_parameter/flash_amount`），由 `IEffectSpawner` 驱动，秒表在表现层 |
-| 击退 | 表现为 `IMovementDriver` 的一层叠加（不直接改位置，防穿模/防跳过碰撞） |
-| 震屏 | 单独一个 `CameraShakeDriver`，强度/时长/衰减来自数据 |
-| 顿帧时的逻辑 | 逻辑层照常 Tick，只有表现层时间缩放（避免逻辑与表现耦合） |
+| 击退 | 力度 = `StatId.KnockbackPower`，由攻方随命中记录传入，`DamageResolutionSystem` 按 `KnockbackFormula.Impulse` 算成 `IncomingDamage.LastKnockbackImpulse`；`IncomingDamageSystem` 只施加、不回查攻击者 |
+| 逻辑与表现 | 逻辑层永远照常 Tick；没有时间缩放，也就不存在「逻辑被表现冻结」的耦合 |
 
 ### 6.5 事件分工
 
@@ -1190,7 +1189,7 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 
 1. 落「秒杀测试场景」：一个胶囊靶子 + 一发子弹，跑通步骤 1→8 的最小闭环。
 2. 落 `DamageContext` / `DamageResult` / `IDamageModifier` / `IDamageable`。
-3. 落 HitStop + 白闪 + 击退 三个反馈，参数全部走 `EffectDef`。
+3. 落白闪 + 击退两个反馈，参数全部走数据表。
 4. 把「夺舍」作为第一个**复合技能**验证扩展性（见 `docs/rules/06-extensibility.md`）。
 
 ### 6.8 事件契约：状态与事件两条通道（T36 落地）
@@ -1201,7 +1200,7 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 |---|---|---|---|
 | `ActorAttacked` | `SkillCastSystem` 成功施放（含近战） | `Source` / `Slot` | 攻击动作、挥击音效 |
 | `HitEvent` | `ImpactEventSystem`（几何命中） | `Source` / `Target` / 位置 / `DamageType` | 命中特效 |
-| `DamageApplied` | `DamageResolutionSystem`（结算后） | `Amount` / `IsCrit` / `Type` / `EffectSlot` / `HitStopMs` / `ShakeIntensity` | 飘字、震屏、顿帧、命中特效 |
+| `DamageApplied` | `DamageResolutionSystem`（结算后） | `Amount` / `IsCrit` / `Type` / `EffectSlot` | 飘字、命中特效、统计 |
 | `ActorKilled` | `DamageResolutionSystem`（置死） | `Victim` / `Killer` | 死亡演出、掉落 |
 
 时序由宿主保证：系统通过 `HostEventSink` 只入队，`FixedFramePipeline` 在 `CommandFlush` 之后调用 `Dispatch` 一次。
@@ -1215,22 +1214,20 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 
 > 设计全貌见 `docs/superpowers/specs/2026-11-30-combat-framework-design.md`（分层契约与 F1~F7 任务切分）。
 
-#### 6.8.1 命中表现数据：`Effects` 表 + `ArtPacks.HitVisual`（T57 落地，T198/T211 收敛）
+#### 6.8.1 命中表现数据：`Effects` 表 + 开火快照（T57 落地）
 
-`combat.xlsx` 的 `Effects` 表当前为 `Id | ArtPack | Lifetime | Note`：
-`ArtPack` 指向 `ArtPacks.Id`（纯表现特效可指 `vp_none`），`Lifetime` 是表现层回收时长。
-命中特效的挂点不再是 `Weapons.ImpactEffect`，而是 `ArtPacks.HitVisual` / `DeathVisual`（T198）：
-有弹体看子弹包，近战/即时看武器包；子弹销毁按自身 `DeathVisual`，人物/怪物死亡按自身外观包。
+`combat.xlsx` 新增 `Effects` 表：`Id | ObjectId | Lifetime | HitStopMs | ShakeIntensity | Note`；
+`Weapons` 新增 `ImpactEffect`（→ `Effects.Id`，空 = 无命中特效）。
 
 | 纪律 | 落点 |
 |---|---|
-| 命中特效的全部参数来自 `Effects` 行与 `ArtPacks` | 外观包、寿命；代码里没有「命中火花」字面量 |
-| 快照随弹飞 | 开火时把发射方的 `HitVisual` 槽位解析进 `DamageProfile`/`HitRecord`，命中阶段不查表、不重掷 |
-| 有真实读取方 | 命中时按槽位取 `EffectContract` → `SpawnEffect` |
+| 命中特效的全部参数来自 `Effects` 行 | 实体（`ObjectId`）、寿命、顿帧毫秒、震屏强度；代码里没有「命中火花」字面量 |
+| 快照随弹飞 | 开火时 `DamageProfile.EffectSlot/HitStopMs/ShakeIntensity` 从武器契约解析，经 `HitRecord` 原样进 `DamageApplied`；命中阶段不查表、不重掷 |
+| 有真实读取方 | `ImpactEventSystem` 按 `EffectSlot` 取 `EffectContract` → `SpawnEffect`；`CombatFeedbackDirector` 累计 `hitStopMax/effects/shakeMax`（T40 表现层消费） |
 | 哨兵不用 0 | 无特效 = `ContentIndex.NoneSlot`（-1）；0 是合法槽位 |
-| 不建第二真源 | 受击闪白由表现层负责，不进 `Effects` 表 |
+| 不建第二真源 | `HitFlashDuration` 继续走 `StatId` 数值包，不进 `Effects` 表 |
 
-### 6.9 伤害管线：暴击快照 → 护甲（T37 落地，T210 删除三抗）
+### 6.9 伤害管线：暴击快照 → 类型抗性 → 护甲（T37 落地）
 
 `HitRecord` 携带**开火那一刻**的快照：`Damage`（基础伤害）、`Critical`、`CriticalMultiplier`、`DamageType`。
 命中结算（`DamageResolutionSystem`）只消费快照，不重掷随机、不回查武器。
@@ -1239,6 +1236,7 @@ data/generated/characters.json  ⟶ GeneratedContentSet.Load("data/generated")  
 HitRecord（基础伤害 + 暴击快照 + 类型）
   → IDamageModifier[]（构造期按 Order 升序）
       100 CritSnapshotModifier   骰子已在开火时掷过，这里只应用倍率（<=1 视为无加成）
+      200 ResistanceModifier     ResistKinetic / ResistEnergy / ResistFire —— 三档都生效（含 Kinetic）
       300 ArmorModifier          ArmorFormula.Apply(armor, ArmorK)，唯一护甲实现
   → Health（唯一写入方）→ DamageApplied / ActorKilled（帧末事件）
 ```
@@ -1246,12 +1244,15 @@ HitRecord（基础伤害 + 暴击快照 + 类型）
 | 项 | 契约 |
 |---|---|
 | 暴击 | 开火时掷一次并快照（`DamageProfile.Critical/CriticalMultiplier`）；结算只应用，**不重掷**，不会双算 |
+| 抗性 | `StatId.ResistKinetic/ResistEnergy/ResistFire`；比例 0..1，0 = 无抗性（未配置同义），>=1 = 免疫，负值 = 易伤 |
 | 护甲 | 仍由 `ArmorFormula` 唯一实现（HUD 与结算共用一个函数） |
 | 伤害类型 | `FireProjectileSkill` 与 `ContentSpawner` 都从武器契约/链上一段子弹继承 `DamageType`；代码里不再有 `Kinetic` 常量 |
+| 尸体回收 | 致死时 `StatId.CorpseDelay > 0` ⇒ 命令写 `Lifespan`；`TransientReclaimSystem` 只回收「已死且（非伤害致死 或 寿命已走完）」的实体 |
 
 **扩展点**：新增修正（易伤/斩杀/吸血）= 一个 `IDamageModifier` 实现 + 一个 `Order`，结算系统不改。
-**数据现状（T210）**：`ResistKinetic / ResistEnergy / ResistFire` 与 `CorpseDelay` 已随 StatId 删除，
-伤害链只剩「暴击快照 → 护甲」两步；校验器不再检查四项成组。
+**数据现状（T57 已补）**：12 个角色 Base 包 + 4 个 combat 怪物包均已配置 `Resist*` / `CorpseDelay`
+（例：食人魔 `ResistKinetic=0.30`、分裂史莱姆 `ResistFire=-0.25`、`CorpseDelay` 1.0~3.0s）。
+校验器新增「角色 Base 包四项成组存在 + 取值范围」检查，防止退化回 0。
 
 ### 6.10 AI 移动：目标落成组件，移动只读（T38 落地）
 
@@ -1855,7 +1856,7 @@ public static class CapabilitySets
 | `IncomingDamage` | `Hurtbox`（瘦身为纯形状）、`IncomingDamage`（新组件，§26.2.4） | 缺 → 无敌帧/闪白/击退抗性无处可写；今天它们挤在 `Hurtbox` 里与形状字段共用一个组件的写入权 |
 | `Health` | `Health`（官方）、`DeathState`（新组件，§26.2.4） | `Health` 已有 `IsDead`，但**死亡原因/死亡帧**无处记（击杀统计、死亡动画、复活都需要）；把 `IsDead` 迁到 `DeathState` 后 `Health` 只留「当前/上限」 |
 | `Hurtbox` | `Hurtbox` | 有形状 ≠ 能挨打：场景物、子弹今天都挂了 `Hurtbox`，于是命中检测把它们也当目标 |
-| `Affiliation` | `Team`、`StatLayerSlots`、`Mana` | 阵营与数值包槽位是「我属于谁、我的数值从哪来」，缺 → 数值读取退化成硬编码。**`Mana` 跟着它走**：法力是「角色这条数据行的资源」，技能门控要读它 |
+| `Affiliation` | `Team`、`StatLayerSlots` | 阵营与数值包槽位是「我属于谁、我的数值从哪来」，缺 → 数值读取退化成硬编码（T214：`Mana` 组件随法力系统一并删除） |
 | `IntentDriven` | `ActorIntent` | 缺 → 输入/AI 的意图写不进去，`WeaponTriggerSystem` 的 `Query<WeaponState, ActorIntent>` 直接把它排除 |
 | `SkillCaster` | `SkillState`、`ActorIdentity`、`ActorTag` | 缺 → `SkillCastSystem` 不可见，五槽冷却不成立。`ActorIdentity` 回答「我是哪一行角色」，`ActorTag` 回答「我是哪个变体」（HUD 小字 / 批量回收 / 夺舍归组） |
 | `Feedback` | `View`、`ViewAppearance`（与 `Presence` 同一对，幂等并集） | 表现层只租不解释；成对缺失 = 隐身 |
@@ -2720,22 +2721,21 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 ---
 
-### 26.13 击退冲量公式：5 个输入 + 一次命中只推一次（2026-12-02 落地，T97–T98；T212 改击退来源）
+### 26.13 击退冲量公式：5 个输入 + 一次命中只推一次（2026-12-02 落地，T97–T98）
 
 **需求**（用户原话）：「击退距离应该要和武器的击退，怪物的击退抗性，怪物当时的移速，武器的伤害，暴击联动在一起。」
-（T212：击退强度来源已由武器表迁移到数值包 `StatId.KnockbackPower`。）
 
 **唯一公式入口**：`scripts/combat/KnockbackFormula.cs` 的 `KnockbackFormula.Impulse`（零 Godot 纯标量函数；`IncomingDamageSystem.ApplyPendingKnockback` 是唯一调用方）：
 
 ```
-冲量 = 击退强度 × (1 − 击退抵抗) × (本次实际伤害 / 基础伤害) × (暴击 ? max(1, 暴击倍率) : 1)
+冲量 = 武器击退 × (1 − 击退抵抗) × (本次实际伤害 / 武器基伤) × (暴击 ? max(1, 暴击倍率) : 1)
 ```
 
 | 输入 | 运行期来源 | 语义 |
 |---|---|---|
-| 击退强度 | `DamageProfile.Knockback`（数值包 `StatId.KnockbackPower`，开火时快照） | 绝对力度；由持有者的数值包决定 |
+| 武器击退 | `DamageProfile.Knockback`（`combat.xlsx/Weapons.Knockback`，开火时快照） | 绝对力度；每把武器独立配 |
 | 击退抵抗 | `IncomingDamage.KnockbackResistance`（数值包 `StatId.KnockbackResist`） | 抵抗比例，≥1 = 完全免疫 |
-| 基础伤害 | `IncomingDamage.LastDamageAmount / DamageProfile.Amount` | 实际伤害相对基础伤害；护甲/暴击自然进入 |
+| 武器伤害 | `IncomingDamage.LastDamageAmount / DamageProfile.Amount` | 实际伤害相对武器基伤；类型抗性/护甲/暴击自然进入 |
 | 暴击 | `DamageProfile.Critical / CriticalMultiplier` | 暴击在伤害之外**再乘一层**（用户裁定「额外乘算」） |
 | 目标当时移速 | `Velocity.Linear`（系统层 `+=`） | 动量叠加：迎面冲来被抵消/打退，背身逃跑被推得更远；不清零重设 |
 
@@ -2743,7 +2743,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 **一次命中只推一次**：`IncomingDamage` 新增 `KnockbackConsumedStep`。`ApplyPendingKnockback` 读到有效 `DamageProfile` 后立刻把消费步记为当前 `LastHitStep`；穿透弹在目标体内继续存活时不会每帧重复施加（旧实现只能依赖「弹体恰好已销毁」）。
 
-**退化输入**：击退强度 ≤0 / 抵抗 ≥1 / 基础伤害或实际伤害 ≤0 / NaN / 结果非有限 → 冲量 0（纯函数里统一兜底，不把非有限值塞进运动系统）。
+**退化输入**：武器击退 ≤0 / 抵抗 ≥1 / 基伤或实际伤害 ≤0 / NaN / 结果非有限 → 冲量 0（纯函数里统一兜底，不把非有限值塞进运动系统）。
 
 **假人夹具**：`TrainingRoomScene.DummyKnockbackResistance = 0.75`（debug fixture，不是玩法数值），受击可见小幅后退但不会被推飞。
 
@@ -2757,7 +2757,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 `dotnet build` 0/0、`dotnet test` 756/756（新增 18 条公式用例 + 2 条接入用例）、架构守卫 errors=0。
 
-**扩展成本**：改公式只改 `KnockbackFormula.cs` 一处；改某个持有者的力度只改其数值包 `KnockbackPower`；改某类怪抗性只改数值包 `KnockbackResist`；新增一种「击退缩放来源」= 在公式里加一个输入 + 调用方传参（≤2 个文件）。
+**扩展成本**：改公式只改 `KnockbackFormula.cs` 一处；改单把武器力度只改 `combat.xlsx/Weapons.Knockback`；改某类怪抗性只改数值包 `KnockbackResist`；新增一种「击退缩放来源」= 在公式里加一个输入 + 调用方传参（≤2 个文件）。
 
 ---
 
@@ -2926,6 +2926,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-03 | v168 | **死系统收尾：顿帧震屏 / 法力链 / 孤儿文件 / 两条数值接线（T214）** | ① **顿帧/震屏删除**：`DamageProfile`/`HitRecord`/`DamageApplied` 去掉 `HitStopMs`/`ShakeIntensity`，`ArtPackContract.TryResolveHitVisual` 单 out；删 `CombatFeedbackState`（含测试）与 `TopDownCameraRig.SetShakeOffset`；`CharacterSession` 的冻结插值与相机 shake 消费删除，视图插值无条件推进；灰盒探针去掉 `hitStopSeen/shakeSeen`。结论依据：数据列 T211 已删，解析端恒返回 0，整条链只剩 0 在流动。**保留**闪白与击退。② **法力链删除**：`Mana` 组件、`ManaRegenSystem.cs`、`SpawnInit.Mana` 与 `Affiliation` 组件集注册、`ActorAssemblySystem` 初始化、HUD `ManaColor/StaminaColor` 及 `.tres` 覆盖。③ **孤儿删除**：`scripts/combat/CastRequest.cs`、`scripts/core/CoreText.cs`（整类零引用）、`DamageTypeExtensions.IsElemental`。④ **数值接线**：`IMoveStatReader.MoveSpeedMul` 接入 `MoveAimSystem`（在 `StatScale.SpeedMul` 之后相乘）；`StatId.Damage` 作为平坦攻击力加到武器 `BaseDamage` 再乘倍率，三处入口（`FireProjectileSkill` / `MeleeArcSystem` / `ContentSpawner` 派生子弹）一致。**验证**：build 0/0、test **606/606**、守卫 errors=0（删除 `CombatFeedbackStateTests` 6 例）。 | `scripts/core/Events/CoreEvents.cs`、`scripts/core/Content/ArtPackContract.cs`、`scripts/core/DamageType.cs`、`scripts/core/CoreText.cs`（删除）、`scripts/core/Feedback/CombatFeedbackState.cs`（删除）、`scripts/combat/{CombatComponents,MeleeArcSystem,HitDetectionSystem,DamageResolutionSystem}.cs`、`scripts/combat/Components/DamageComponents.cs`、`scripts/combat/Factory/{ContentSpawner,CapabilityAssembler,CapabilitySets}.cs`、`scripts/combat/CastRequest.cs`（删除）、`scripts/actor/{ActorComponents,ActorAssemblySystem,ActorStatReading,MoveAimSystem,ManaRegenSystem}.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/spawn/SpawnDirectorSystem.cs`、`scripts/host/{CharacterSession,AppEvents,debug/TrainingRoomScene,debug/HordeSim2DScene,view/CombatFeedbackDirector,view/TopDownCameraRig}.cs`、`scripts/actor/HostEventSink.cs`、`scripts/ui/CharacterHudSkin.cs`、`scenes/ui/character_hud_skin.tres`、`tests/**`、`docs/architecture/ARCHITECTURE.md`、`AGENTS.md` |
 | 2026-12-03 | v167 | **本轮字段清洗续篇：武器相位复位 / 击退单链 / 删除死字段（T213）** | ① **相位**：`WeaponTriggerSystem` 每帧先把 `WeaponState.Phase == Active` 归 `Idle` 并清 `MeleeHitDone`——`Active` 语义是「本帧刚出手」，旧实现只在部分路径复位，单发武器打一发后永久停在 `Active` 再也进不了 `Ready`。② **击退**：`HitRecord` 新增 `Knockback`（攻方填：近战读 `StatId.KnockbackPower`，派生子弹沿用武器行击退）；`DamageResolutionSystem` 统一用 `KnockbackFormula.Impulse` 算出 `IncomingDamage.LastKnockbackImpulse`（受 `KnockbackResistance` 与最终伤害影响），受击方只读这一个值，不再各自换算。③ **死字段**：删除 `VisualPackSpec.TintHex`（染色请求已由 T211 从数据侧移除）、`ArtPackContract.ModelPath/Scale/AnimClips`（`ArtPacks` 表已是唯一来源）、`ProjectileMotion.PierceLeft/PierceSpent`（穿透配额改由命中计数在 `HitDetectionSystem` 内闭环）。**验证**：build 0/0、test **612/612**、守卫 errors=0（warnings 249→50 为 baseline 口径）。 | `scripts/combat/{Components/LaunchComponents,CombatComponents,DamageResolutionSystem,HitDetectionSystem,IncomingDamageSystem,MeleeArcSystem}.cs`、`scripts/combat/Factory/ContentSpawner.cs`、`scripts/spawn/SpawnDirectorSystem.cs`、`scripts/skill/WeaponTriggerSystem.cs`、`scripts/core/Content/ArtPackContract.cs`、`scripts/data/{CombatVisualPacks,Content/ContentBinder}.cs`、`scripts/host/CharacterSession.cs`、`tests/Combat/{FireSkillReadsContractTests,PlayerArmedFireChainTests}.cs`、`docs/architecture/ARCHITECTURE.md`、`AGENTS.md` |
 | 2026-12-03 | v166 | **本轮字段清洗收尾：名字/攻速倍率/稀有度/武器词条接线（T212）** | ① **数据**：`Weapons` 补 `DisplayKey`（名字，`item.rifle_202`）与 `FireRateMul`（攻速倍率，1.0 = 原速），15 列；`Projectiles` 补 `DisplayKey`（`proj.bullet_102`），6 列；combat schema 10→11。② **运行期**：`WeaponContract`/`ProjectileContract` 增加对应字段；`WeaponTriggerSystem` 有效间隔 = `FireInterval / FireRateMul`；`CharacterSession.CurrentWeaponSummary` 显示名字 + `[Rarity]`；`ReapplyPlayerProgression` 把当前武器 `Affixes` 折进玩家属性表（`PendingContractSlot` 优先、去重保序）；`CharacterSelectCatalog/Panel` 显示武器名与稀有度。③ **工具链**：`preset_display.json` 删除 44 个已删 StatId 与 `AffixAction.SpawnActor`；编辑器删除 `ManaCost/EquipmentPackage/InputPack` 死引用与 `Hp` 自检；图鉴删除已删字段读取；删除 `add_resist_stats.py`；README 同步。**验证**：validator `OK: 934` exit 0、build 0/0、test **613/613**、守卫 errors=0。 | `data/excel/combat.xlsx`、`scripts/core/Content/{WeaponContract,ProjectileContract}.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/data/GeneratedContentSet.cs`、`scripts/skill/WeaponTriggerSystem.cs`、`scripts/host/CharacterSession.cs`、`scripts/data/CharacterSelectCatalog.cs`、`scripts/host/debug/CharacterSelectPanel.cs`、`tools/data_pipeline/{gen_combat_xlsx,validate_content_xlsx,gen_codex}.py`、`tools/preset_editor/{display,entity}.py`、`config/preset_display.json`、`tools/**/README.md`、`tests/**`、`docs/architecture/ARCHITECTURE.md`、`AGENTS.md` |
 | 2026-12-03 | v165 | **人物数值面收口：StatId 58→15（T210）** | 用户裁定「严格按清单删」「清单外但在运行期被读取的直接删功能」。① **枚举**：`StatId` 由 58 项收缩为 15 项 —— `HpMax / Armor / ArmorK / Damage / DamageMul / DamageBonusMul / MoveSpeed / MoveSpeedMul / Luck / LuckMul / CritChance / CritMultiplier / KnockbackResist / KnockbackPower / HurtInvulnTime`；**清单外直接删功能**，不保留「置 0 的死列」——法力（`Mana/ManaMax/ManaRegenPerSec` 与法力回复/`NoMana` 门控）、耐力、力量/敏捷、`ArmorFlat`、`Weapon*`/`Projectile*`、AI 参数（`Ai*`/`AimRange`/`PreferredRange`/`SeparationRadius`）、移动手感（`MoveAccelTime`/`TurnResponseTime`）、冲刺参数（`DashDuration`/`DashSpeedMul`）、`CorpseDelay`/`HitFlashDuration`、三抗（`ResistKinetic/Energy/Fire`）全部下线。② **数据**：`SkillLoads.ManaCost` 删除，技能行只剩 `(slot, skillId, cooldown)`。③ **常量冻结值**：`CorpseDelay` 由 `DamageResolutionSystem.FrozenCorpseDelay = 1.5f` 承担；冲刺时长/倍率与受击闪白同理按各系统常量收口，不再可配。④ **伤害链**：默认修正只剩 `CritSnapshotModifier(100) → ArmorModifier(300)`，`ResistanceModifier` 删除，伤害类型不再带来减免。⑤ **测试**：`StatIdAppendZoneTests` 清单改 15 项并新增 `KnockbackPower`（含 `DeletedMembers_AreNotResurrected` 逐个反查）；新增 `StatPackContractTests` 三类可失败断言（每个数值包恰好 15 行且 StatId 全在清单内 / 法力成员在 `ISkill`/`SkillContext`/`StatId` 中都不再存在 / 三抗不参与伤害且默认链无抗性修正）；人物 parity 的逐值比对、`ManaCost` 断言、伤害管线护甲期望值（5000→4000）、1.5s 冻结常量、冲刺用例全部改到新契约。**如实说明**：本会话只落 `tests/**` 与文档，生产侧删改（`StatId`/`DamageModifiers`/`DamageResolutionSystem` 已就位，`DashSkill`/`SkillContracts`/`CharacterContentSet` 由并行任务落地）完成后方可复跑 build/test。 | `tests/Content/{StatIdAppendZoneTests,StatPackContractTests}.cs`、`tests/Characters/{HeroAssemblyTests,CharacterXlsxBinder,CharacterXlsxParityTests,DashSkillTests,DashLoadoutRegressionTests}.cs`、`tests/Combat/DamagePipelineTests.cs`、`docs/architecture/ARCHITECTURE.md` |
@@ -4169,7 +4170,7 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 | 值词汇 | `ActorKind`（Player/Monster/Elite/Boss/Summon/Destructible）、`ControlScheme`（PlayerInput/Ai/Script）、`SkillSlot`（5 槽）、`StatId` 追加号段 | `scripts/core/` |
 | 数据契约 | `ActorDefinition`、`StatPackageIds`、`IReadOnlyStatView`、`IStatPackageRepository` | `scripts/core/Actors/` |
 | 技能契约 | `ISkill` / `SkillContext` / `ISkillContext` / `SkillLoadout` / `InputIntent` / `IIntentSource` / `ICommandSink` | `scripts/core/Skills/` |
-| 组件 | `ActorIdentity`、`Mana`、`SkillState`、`ActorIntent`（+ 既有 `Transform3`/`Team`/`Health`/`Hurtbox`） | `scripts/actor/ActorComponents.cs` |
+| 组件 | `ActorIdentity`、`SkillState`、`ActorIntent`（+ 既有 `Transform3`/`Team`/`Health`/`Hurtbox`） | `scripts/actor/ActorComponents.cs` |
 | 系统 | `ActorIntentSystem`(PreUpdate) → `ActorAssemblySystem` → `SkillCastSystem`(Update) | `scripts/actor/`、`scripts/skill/` |
 | 数据 | `characters.xlsx`（Characters / StatPacks / SkillLoads）+ `CharacterContentSet` 运行时副本 | `data/excel/`、`scripts/data/` |
 | 引擎边界 | `PlayerInputIntentSource`、`HostSkillContext` | `scripts/host/control/` |
@@ -4178,8 +4179,8 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 ### 15.2 角色 = 8 个组件的组合
 
 ```text
-[Transform3][Team][Health][Mana][Hurtbox][ActorIdentity][SkillState][ActorIntent]
-     ↑ 位置      ↑ 阵营   ↑ 血量  ↑ 法力  ↑ 受击盒  ↑ 定义槽+控制  ↑ 技能槽状态  ↑ 本帧意图
+[Transform3][Team][Health][Hurtbox][ActorIdentity][SkillState][ActorIntent]
+     ↑ 位置      ↑ 阵营   ↑ 血量  ↑ 受击盒  ↑ 定义槽+控制  ↑ 技能槽状态  ↑ 本帧意图
 ```
 
 **玩家与怪物的这一行完全相同**。差异只有两处，且都在数据里：
@@ -4214,7 +4215,7 @@ Final(stat) = Base[stat](绝对值) + Growth[stat] + Equipment[stat] + Buff[stat
 
 **为什么是定长表而不是 `List<ISkill>`**：槽位是数组下标 → 冷却也是同长度数组 → 每帧只遍历 5 个 int 做减法，无分配、无字典查找；且「哪个键对应哪个技能」由数据固定，玩家改键改的是 InputMap 不是技能表。
 
-**施放门控（`SkillCastSystem`）**：`意图 → 选槽（IntentRules 优先级）→ CanCast → Cast → 扣法力 → 起冷却`，**每帧只消费一个槽**（防止一帧内 Shift+R 双触发）。失败原因写进 `SkillState.LastFailure`（NoSkill/Cooldown/NoMana/TargetInvalid/Forbidden），HUD 与音效据此反馈——**失败也是数据**。
+**施放门控（`SkillCastSystem`）**：`意图 → 选槽（IntentRules 优先级）→ CanCast → Cast → 起冷却`，**每帧只消费一个槽**（防止一帧内 Shift+R 双触发）。失败原因写进 `SkillState.LastFailure`（NoSkill/Cooldown/TargetInvalid/Forbidden），HUD 与音效据此反馈——**失败也是数据**。T210 起法力系统整体删除（`NoMana` 与扣法力环节随之消失）。
 
 #### 15.4.1 技能行三件套：`Kind` / `WeaponId` / `ProjectileId`（2026-11-09 补齐）
 
@@ -5043,7 +5044,7 @@ public const int UnresolvedVisualSlot = -1;
 |---|---|---|---|
 | 数据（真源） | `Actors` / `StatPacks` / `SkillLoads` / **`CameraPacks`** 四张表（武器在 `combat.xlsx / Weapons`，外观包在 `combat.xlsx / ArtPacks`） | `data/excel/characters.xlsx` | 策划唯一编辑区 | 策划唯一编辑区；`CameraPacks` 的镜头手感（跟随收敛速率 / 瞄准偏移幅度与上限）也在这里
 | 数据（运行时镜像） | `CharacterContentSet`、`CharacterAssemblyRepository`、`CharacterVariantSpec`、`CharacterSkillSpec`、`CharacterModuleSet` | `scripts/data/` | 只做**读取与校验**，不认识技能实现类 |
-| 组件 | `Transform3` `Team` `Health` `Mana` `Hurtbox` `ActorIdentity` `SkillState` `ActorIntent` `MoveIntent` `AimTarget` `ViewAppearance` `ActorTag` | `scripts/actor/`、`scripts/combat/` | 全是 `unmanaged` 值类型，只存**槽位号/数值**，不存对象引用（J2）；`WeaponStats` 自 T193 起只是装配期 DTO，不是组件 |
+| 组件 | `Transform3` `Team` `Health` `Hurtbox` `ActorIdentity` `SkillState` `ActorIntent` `MoveIntent` `AimTarget` `ViewAppearance` `ActorTag` | `scripts/actor/`、`scripts/combat/` | 全是 `unmanaged` 值类型，只存**槽位号/数值**，不存对象引用（J2）；`WeaponStats` 自 T193 起只是装配期 DTO，不是组件 |
 | 系统 | `ActorIntentSystem`(PreUpdate) → `ActorAssemblySystem` → `SkillCastSystem` → `MoveAimSystem` / `AimAtCursorSystem` → `ProjectileSystem` / `HitDetectionSystem` / `ImpactEventSystem`(FixedUpdate) | `scripts/actor|skill|combat/` | 每帧纯函数式推进，不碰引擎 |
 | 组合根 | `ContentSkillSet`（数据行 → 真技能对象）、`ContentSkillFactory`（`kind` → `ISkill`）、`ISkillFactory`/`NullSkill` | `scripts/host/composition/` | **唯一**知道「`fire_projectile` 意味着哪个类」的地方；刻意不 `using Godot`，所以测试工程能直接编译它 |
 | 宿主 | `CharacterSession`（一个会话 = 一条管线 + 一个玩家 + 一套视图/HUD）、`DungeonDebugScene`（场景入口） | `scripts/host/` | 唯一允许 `using Godot` 的边界（J4） |
@@ -8532,10 +8533,6 @@ TileCatalog（规则 = 地块类型 × 房型；样式 = color / height / sunken
 
 ## 48. 统一攻击三段时序（前摇 → 判定 → 后摇，远程 + 近战）（2026-12-01 落地，T39）
 
-> **⚠ T211（2026-12-03）已撤销本节的数据形态**：`combat.xlsx/Weapons` 的
-> `WindupTime / ActiveTime / RecoveryTime` 三列已删除。以下保留为历史设计记录，
-> 现行武器契约见 §6.8.1 与 §17。
-
 ### 48.1 一句话
 
 所有武器的「一次攻击」都是同一台状态机：`Idle → Windup → Active → Recovery → Idle`。三段时长全部来自 `combat.xlsx/Weapons` 的 `WindupTime / ActiveTime / RecoveryTime`（秒，规则值）；远程在进入 Active 的当帧出弹，近战在 Active 窗口内做一次扇形判定；代码里没有任何前摇/后摇/射速常量。
@@ -8777,44 +8774,22 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
 - `SwingCount` 在探针里报 20（多只近战 actor / 重复出现的计数），只用于「出现过」判定，不当作挥击次数。
 - 灰盒 `actors=6/5` 告警在基线 `c337db6` 同样存在（T60 子弹销毁特效视图被计入角色视图），与本轮无关。
 
-## 53. 表现反馈系统：顿帧 / 震屏 / 闪白 / 命中特效实体（2026-12-01 落地，T40）
+## 53. 表现反馈系统：闪白 / 命中特效（T40 落地；顿帧 / 震屏于 T214 删除）
 
-> **⚠ T211（2026-12-03）更新**：`Effects` 表已删除 `HitStopMs / ShakeIntensity` 两列，
-> `DamageApplied` 不再携带这两个字段。以下顿帧/震屏的数据来源描述为历史记录；
-> 闪白与命中特效实体的链路仍然有效。
+> **T214 删除**：`CombatFeedbackState`、`CombatFeedbackDirector` 的顿帧/震屏统计、`TopDownCameraRig.SetShakeOffset`、
+> `DamageApplied.HitStopMs/ShakeIntensity`、`DamageProfile/HitRecord` 的同名字段，以及灰盒探针里的 `hitStopSeen/shakeSeen`。
+> 原因：数据列 `Effects.HitStopMs/ShakeIntensity` 在 T211 删除后，`ArtPackContract.TryResolveHitVisual` 恒返回 0，
+> 整条链路只有 0 在流动 —— 留一条「看起来能调手感」的空管线比没有更容易骗人。
+> 需要顿帧/震屏时按五处一起加：数据列 → 契约 → 事件载荷 → 状态机 → 读取方。
 
-> 用户口径：**「两个层级核心是系统，而不是某个表现；某个表现只是作为校验的测试单元。」**
-> 因此本节的交付物不是「白闪长什么样」，而是「反馈状态机 + 它的读取方 + 能读回数值的探针」。
-
-### 53.1 分层：状态机在 core，表现在 host
+### 53.1 现状分层
 
 | 层 | 东西 | 纪律 |
 |---|---|---|
-| `Game.Core.Feedback.CombatFeedbackState` | 顿帧剩余 / 震屏幅度 / 插值冻结 | 零 Godot；纯状态 + 纯衰减，可裸测 |
-| `Game.Host.Presentation.CombatFeedbackDirector` | 订阅 `DamageApplied`，把载荷喂进状态机 | 只收不发，不写世界 |
-| `CharacterSession` / `TopDownCameraRig` / `TransformBridge` | 读状态：冻结插值 alpha、给相机加偏移 | 只读；逻辑 Tick 不读状态机 |
+| `Game.Host.Presentation.CombatFeedbackDirector` | 订阅 `DamageApplied` / `HitEvent` / `ActorKilled`，只做计数与诊断摘要（hit/damage/killed/attacked/effects/afterFlush） | 只收不发，不写世界 |
+| `CharacterSession` / `TransformBridge` | 视图插值按固定步无条件推进 | 逻辑 Tick 永远按真实 delta 推进，没有时间缩放 |
 
-**逻辑 Tick 绝不读它**：顿帧只停「画面时间」，玩法管线照常按真实 `deltaSeconds` 推进。
-用 `Engine.TimeScale` 会连带改冷却/输入/AI —— 那是另一条红线。
-
-### 53.2 数据流（一条命中）
-
-```text
-命中 → HitBuffer → DamageResolutionSystem
-     → DamageApplied{ EffectSlot }（开火时从武器的 ArtPack 快照）
-     → 帧末派发 → CombatFeedbackDirector.OnDamage
-     → CombatFeedbackState.Feed(...)   ← T211：载荷不再携带 hitStopMs / shakeIntensity
-     → 下一渲染帧：CharacterSession.Tick(dt) 衰减
-     → SyncViews：FreezeVisualAlpha / ShouldAdvanceInterpolation（视图插值停住）
-     → 相机：ShakeOffset(metersPerIntensity, frequencyHz) → TopDownCameraRig.SetShakeOffset
-```
-
-- **多段命中取最大**：同一目标同一帧多条伤害只保留最强顿帧，不叠加成卡顿。
-- **震屏窗口复用 `HitStopMs`**：Effects 表没有独立的震屏时长列，也不为它新增列 —— 震屏本来就是同一次冲击。
-- **换算在表现层**：Effects 只给无量纲强度；`GameViewOptions.CameraShakeMetersPerIntensity` 与
-  `CameraShakeFrequencyHz` 负责换成米与画圆频率，调手感改 `.tres`，不改表。
-
-### 53.3 闪白与命中特效（已有链路，本轮不重造）
+### 53.2 闪白与命中特效（唯一链路）
 
 - 闪白：逻辑层唯一真源 `IncomingDamage.FlashRemaining`（`IncomingDamageSystem` 递减）；
   `ActorViewDirector.ApplyHitFlash` 每帧读它换材质（§50/T67）。
@@ -8822,25 +8797,12 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
   生成 `View + Lifespan + ViewAppearance` 实体，`TransientReclaimSystem` 按 `Lifespan` 回收。
   **不新增第二条特效回收路径**。
 
-### 53.4 `--feedback-probe`
+### 53.3 已知边界（如实登记）
 
-灰盒场景（`GreyboxArena.tscn`）下强制瞄准最近敌人连续开火，逐帧采样状态机并读回：
-
-```text
-[FeedbackProbe] target=1 distance=5.00
-[FeedbackProbe] hitStopSeen=True shakeSeen=True minTimeScale=0.00
-                effectsMax=1 effectsLive=0 flashViews=1 ok=True
-```
-
-- 1.5s 停火，3.0s 时断言：顿帧出现过、震屏出现过、时间缩放到过 0、特效存活过且已回落到 0、闪白视图出现过。
-- 任何一个环节静默失效 → `ok=False`，进程退出码 1 —— 不靠人眼看截图。
-
-### 53.5 已知边界（如实登记）
-
-- 震屏只有「强度」一列数据，窗口复用 `HitStopMs`；需要独立震屏时长时再开表列（生成器/校验器/读取方三处同步）。
+- `DamageApplied` 载荷只有 `Amount / IsCrit / Type / EffectSlot`；表现需要更多信息时，先加契约列再加载荷，不允许旁路读组件。
 - `CountLiveEffects` 按 `<SpawnTrace, Lifespan>` + `Capability.Effect` 计数（`TrySpawnEffect` 不写 `ContentSlot`），
   只是探针用的诊断入口，不在热路径调用。
-- 命中闪白是纯色材质替换，不是着色器脉冲；要做渐变亮度属于表现打磨，不改变本节的状态机契约。
+- 命中闪白是纯色材质替换，不是着色器脉冲；要做渐变亮度属于表现打磨，不改变本节契约。
 
 ## 54. 预设 → 数据 → 模型：美术资产归一化与外观包接线（2026-12-01，T72/T73）
 

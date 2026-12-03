@@ -45,7 +45,6 @@ public sealed class TopDownCameraRig
 	private Vector3 _focusVelocity;     // 聚焦点速度（米/秒）—— 弹簧的第二个状态
 	private Vector3 _lookAhead;         // 平滑后的前瞻位移（水平面内）
 	private Vector3 _lookAheadVelocity; // 前瞻位移速度（米/秒）
-	private Vector3 _shakeOffset;       // 震屏位移（世界空间，米；只平移不改朝向）
 
 	/// <summary>构造并立即把相机配置成俯视正交（第一帧就位，避免开局从原点飞过去）。</summary>
 	/// <param name="camera">要被驱动的相机（必须是已在场景树上的节点）。</param>
@@ -68,14 +67,6 @@ public sealed class TopDownCameraRig
 
 	/// <summary>当前平滑后的瞄准偏移（水平面内，米）。诊断用。刻意不叫 LookAheadOffset：那名字被静态纯函数占用了。</summary>
 	public Vector3 CurrentLookAhead => _lookAhead;
-
-	/// <summary>
-	/// 设置震屏位移（世界空间，米）。表现层每帧从反馈状态机算出偏移后写入；
-	/// 传 <see cref="Vector3.Zero"/> 即关闭震屏。
-	/// <para>震屏只平移相机位置、不改变 <c>LookAt</c> 的朝向 —— 否则画面会绕着焦点旋转，观感是「晕」而不是「震」。</para>
-	/// </summary>
-	/// <param name="offset">相机世界位移。</param>
-	public void SetShakeOffset(Vector3 offset) => _shakeOffset = offset;
 
 	/// <summary>最近一次计算的相机世界位置。</summary>
 	public Vector3 CameraPosition => _camera.GlobalPosition;
@@ -423,7 +414,7 @@ public sealed class TopDownCameraRig
 	{
 		Vector3 focus = _focus + new Vector3(_lookAhead.X, 0f, _lookAhead.Z);
 		Vector3 position = PositionFor(focus, _settings.Distance, _settings.PitchDegrees, _settings.YawDegrees);
-		_camera.GlobalPosition = position + _shakeOffset;
+		_camera.GlobalPosition = position;
 		// 朝向聚焦点：正交下这决定了画面里一切物的朝向（见类文档「为什么永远 LookAt 玩家」）。
 		// 传入的 up 必须与视线不平行，否则 LookAt 会退化；俯仰 90° 时用 -Z（画面「上方」= 世界 +Z 方向）。
 		// 注意：用|相减| < eps 而不是 == 90f —— 32 位浮点下 90° 会有残差。

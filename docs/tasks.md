@@ -120,7 +120,8 @@
 | T211 | 战斗表按原始清单收口：武器/子弹/特效只留清单内字段 | done | — | field-combat-t211 | bb39774 |
 | T212 | 本轮字段清洗收尾：新列接线、旧反馈不回退、死字段清零 | done | — | field-cleanup-t212 | 8343360 |
 | T213 | T211 行为退化与死字段收尾 | done | — | field-deadcode-t213 | 3865674 |
-| T214 | T210/T211 死系统收尾：顿帧震屏、Mana 链、孤儿 CastRequest | todo | — |  | 23b5b35 |
+| T214 | T210/T211 死系统收尾：顿帧震屏、Mana 链、孤儿 CastRequest | done | — | field-deadcode-t214 | 23b5b35 |
+| T215 | 武器相位与充能死字段清理：PhaseRemaining / PhaseDuration / ChargeElapsed / Recoil / SpreadSeed | todo | — |  | — |
 | T22 | 预设组合测试组：共享整链测试台 + 全角色矩阵 | done | — | combat-chain-fixture | a9be09b |
 | T23 | 数据陈旧导致整族系统不注册时启动即失败 | done | — | stale-content-guard | 1b8ceb1 |
 | T24 | 准星旁的朝向箭头方向错误 | done | — | t24-crosshair-aim | 1b8ceb1 |
@@ -204,5 +205,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 16 / doing 0 / review 14 / done 166
+统计：todo 16 / doing 0 / review 14 / done 167
 分类：T todo 16

@@ -166,9 +166,11 @@ public sealed class FireProjectileSkill : ISkill
 			return SkillCastResult.Fail(SkillCastFailure.TargetInvalid);
 		}
 		float range = contract.Range;
-		float damage = contract.BaseDamage;
 		// 角色数值包（词条折叠后的最终值）：本技能内只取一次，伤害/暴击共用。
 		var casterStats = ctx.World.StatsOf(ctx.CasterActorId);
+		float damage = contract.BaseDamage;
+		// 数值包平坦攻击力，基底 0。
+		damage += casterStats?.Get(StatId.Damage) ?? 0f;
 		// 生成期伤害倍率（群潮强度）：缺组件视为 1，不改变现有实体。
 		if (world.TryGet<StatScale>(ctx.CasterEntity, out StatScale casterScale))
 		{

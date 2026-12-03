@@ -42,7 +42,7 @@ public class CombatChainRig : IDisposable
 	public readonly SystemPipeline Pipeline;
 	public readonly NullCommandSink Commands = new NullCommandSink();
 
-	/// <summary>结算事件记账（命中载荷断言用：EffectSlot / HitStopMs / ShakeIntensity）。</summary>
+	/// <summary>结算事件记账（命中载荷断言用：EffectSlot）。</summary>
 	public readonly RecordingDamageSink DamageEvents = new RecordingDamageSink();
 	public readonly SkillLoadoutRegistry Registry;
 	public readonly IWeaponContractSource Contracts;
@@ -504,7 +504,7 @@ internal sealed class NullEventSink : HostEventSink
 
 /// <summary>
 /// 记录型事件出口：把每条「伤害已结算」的命中载荷原样存下来，供 T48 断言
-/// <c>EffectSlot / HitStopMs / ShakeIntensity</c> 是否真的从武器契约快照传到了事件层。
+/// <c>EffectSlot</c> 是否真的从武器契约快照传到了事件层。
 /// </summary>
 public sealed class RecordingDamageSink : HostEventSink
 {

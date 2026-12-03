@@ -131,7 +131,8 @@ public sealed class ContentSpawner
 		float critChance = _stats is not null ? _stats.Read(source, Game.Core.StatId.CritChance, 0f) : 0f;
 		float critMultiplier = _stats is not null ? _stats.Read(source, Game.Core.StatId.CritMultiplier, 1f) : 1f;
 		bool critical = _random is not null && critChance > 0f && _random.NextFloat() < critChance;
-		float damage = weapon.BaseDamage * damageScale * statDamageMul;
+		float statDamage = _stats is not null ? _stats.Read(source, Game.Core.StatId.Damage, 0f) : 0f;
+		float damage = (weapon.BaseDamage + statDamage) * damageScale * statDamageMul;
 
 		// 击退力度来自来源角色的数值包（T212：Weapons.Knockback 列已不存在）。
 		// 派生子弹不再是「0 击退」——它继承开火者当前的 KnockbackPower。

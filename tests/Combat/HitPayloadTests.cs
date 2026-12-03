@@ -44,7 +44,7 @@ public sealed class HitPayloadTests
 		using var rig = new CombatChainRig();
 		ContentIndex index = rig.Contracts.Index;
 
-		// ① 在真实内容里找一个「武器射出的子弹外观包配了 HitVisual 且特效行有顿帧」的角色。
+		// ① 在真实内容里找一个「武器射出的子弹外观包配了 HitVisual」的角色。
 		//    T198：命中特效来源是**发射方产物的外观包**（有弹体看子弹包），不再是 Weapons.ImpactEffect。
 		string? definitionId = null;
 		int expectedSlot = ContentIndex.NoneSlot;
