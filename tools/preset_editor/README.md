@@ -84,7 +84,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 - **地块/物件外观可编辑**（`config/tile_catalog.json`）：按 JSON 结构递归渲染——对象→字段、
   数组→卡片，路径形如 `rules[0].models[0].color`；颜色字段按 `#RRGGBB`/`#RRGGBBAA` 校验，
   `_` 开头的说明字段与 `schemaVersion` 只读。保存直接写回该 JSON。
-- **系统预设可编辑**（`config/system_presets.json`）：屏幕震动的 8 个参数按「屏幕震动」分组
+- **系统预设可编辑**（`config/system_presets.json`）：屏幕震动的 10 个参数按「屏幕震动」分组
   渲染，只接受有限数字，`referenceDamage` / `critScale` / `durationSeconds` / `frequencyHz`
   必须 > 0，其余 ≥ 0 且 `maxScale >= minScale`；保存直接写回该 JSON。
 
@@ -107,7 +107,7 @@ Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒�
 随后跑显示层自检（见下节）：断言 `player_base` 的中文名含「数值包」、details ≥ 5 条、
 `HpMax → 最大生命`、`ActorKind.Player → 玩家`，并断言校验器 `ENUMS` 的每个成员都有中文 label、
 `preset_display.json` 里没有已失效的枚举族，最后打印 `display=ok`。
-最后跑系统预设自检：断言字段数为 8，做一次合法修改（`amplitudeMeters = 0.07`）并读回确认，
+最后跑系统预设自检：断言字段数为 10，做一次合法修改（`traumaPerHit = 0.5`）并读回确认，
 再做一次非法值（`-1`）与未知路径并断言被拒、文件字节不变，逐字节还原后打印 `system=ok`。
 
 ## 显示层（id → 中文 + 悬浮数值）

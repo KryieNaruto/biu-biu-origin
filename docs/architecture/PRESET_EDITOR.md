@@ -38,7 +38,7 @@
 | `data/excel/combat.xlsx` | Weapons / Effects / Projectiles / ArtPacks | **T115 前否**（C# 静态镜像 `CombatContentTableData`）；T115 后是 |
 | `config/dungeon_generation.json` | 地牢生成常量与随机区间 | T114 起是（`DungeonGenerationPreset` 唯一来源） |
 | `config/tile_catalog.json` | 地块 / 物件白盒外观（颜色/高度/下沉/权重） | 是（`TileCatalogLoader`） |
-| `config/system_presets.json` | 系统预设（目前只有屏幕震动 8 项） | 是（`SystemPresetLoader`；保存后重开场景生效） |
+| `config/system_presets.json` | 系统预设（目前只有屏幕震动 10 项） | 是（`SystemPresetLoader`；保存后重开场景生效） |
 | `config/decor_catalog.json` | 装饰素材目录 | 只读展示 |
 
 xlsx 布局（`validate_content_xlsx.py:39-41`）：第 1 行字段名、第 2 行类型、第 3 行中文名、
@@ -52,7 +52,7 @@ tools/preset_editor/
 ├─ model.py           # xlsx 读取/写回（openpyxl）、类型转换、原子保存
 ├─ categories.py      # 八类页签 → Sheet 分组（列/行由表头反射，不手写字段清单）
 ├─ scene.py           # dungeon_generation.json / tile_catalog.json 的 schema 与校验
-├─ system.py          # system_presets.json 的 schema 与校验（屏幕震动 8 项）
+├─ system.py          # system_presets.json 的 schema 与校验（屏幕震动 10 项）
 ├─ static/            # index.html + app.js + style.css（无框架）
 ├─ start.sh           # WSL/Linux 启动（Windows 侧直接调 DSH Python，见 README）
 └─ README.md
