@@ -108,7 +108,7 @@ tools/preset_editor/
   `assets/` 被 `.gitignore` 忽略：候选为空时下拉只剩「（空）」，先跑 `tools/art/normalize_models.py`
   把模型产出到 `assets/models/`。
 - 其余 → 文本/数字输入；未知列兜底为文本框。
-- **实体页按组件拼装（T232）**：外观 / 相机是**组件**，字段结构只有一份定义
+- **实体页按组件拼装（T236）**：外观 / 相机是**组件**，字段结构只有一份定义
   （`tools/preset_editor/components.py` 的 `COMPONENTS`：外观 = `ArtPacks` 六列，相机 = `CameraPacks` 四列）；
   人物 / 怪物（`Actors.VisualPack`/`CameraPack`）、武器（`Weapons.ArtPack`）、子弹（`Projectiles.ArtPack`）
   都调用同一个 `entity._component_section`，因此字段名、顺序、中文标签、控件类型完全一致。
