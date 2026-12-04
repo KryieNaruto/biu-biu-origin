@@ -1,0 +1,14 @@
+{
+  "_comment": "系统预设：通用表现参数；改这里后重启场景生效。缺失或非法字段回退代码兜底常量。",
+  "schemaVersion": 1,
+  "screenShake": {
+    "referenceDamage": 20,
+    "minScale": 0.3,
+    "maxScale": 3.0,
+    "critScale": 1.4,
+    "amplitudeMeters": 0.05,
+    "maxAmplitudeMeters": 0.15,
+    "durationSeconds": 0.14,
+    "frequencyHz": 16
+  }
+}

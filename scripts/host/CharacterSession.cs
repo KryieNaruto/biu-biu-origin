@@ -291,6 +291,9 @@ public sealed class CharacterSession : IDisposable
 		_content = content ?? throw new ArgumentNullException(nameof(content));
 		_viewOptions = viewOptions ?? new GameViewOptions();
 
+		// 系统预设（config/system_presets.json）覆盖表现参数；必须在下面快照 BuildScreenShakeTuning 之前。
+		_viewOptions.ApplySystemPresets(SystemPresetLoader.Load().ScreenShake);
+
 		// 震屏：参数在构造期取一次快照（运行期改资源不回溯，避免同一发伤害前后两套口径）；
 		// 只在注入事件总线时订阅 —— 纯逻辑测试没有总线，震屏不参与也没有意义。
 		_shakeTuning = _viewOptions.BuildScreenShakeTuning();
