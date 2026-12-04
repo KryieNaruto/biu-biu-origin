@@ -137,8 +137,8 @@
 | T230 | 预设编辑器新增「系统预设」页（编辑 system_presets.json） | review | — | system-editor-t230 | — |
 | T231 | 文档 + 发布 + 人验：系统预设与震感调优 | review | — | docs-release-t231 | — |
 | T236 | 编辑器组件化：同一组件一份定义、一套界面 | doing | — |  | — |
-| T237 | 实体数据自持：共享外观/数值包按实体拆分 | todo | — |  | — |
-| T238 | 引擎数值两源叠加修复 | doing | — | numeric-stack-t234 | — |
+| T237 | 外观包归属：一个外观包只能属于一个实体 | doing | — | pack-owner-t237 | — |
+| T238 | 引擎数值两源叠加修复 | doing | — | numeric-stack-t234 | 49a8fb4 |
 | T239 | 同源组件化：文档 + 发布 + 人验 | todo | — |  | — |
 | T24 | 准星旁的朝向箭头方向错误 | done | — | t24-crosshair-aim | 1b8ceb1 |
 | T25 | debug 常驻面板：FPS + 摄像机角度 | done | — |  | 1b8ceb1 |
@@ -221,5 +221,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 14 / doing 2 / review 25 / done 172
-分类：T todo 14 / doing 2
+统计：todo 13 / doing 3 / review 25 / done 172
+分类：T todo 13 / doing 3
