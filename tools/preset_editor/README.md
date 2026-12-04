@@ -68,7 +68,8 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 - **实体页按组件拼装**：外观 / 相机是**组件**，字段定义只有一份
   （`tools/preset_editor/components.py`），人物 / 怪物 / 武器 / 子弹页用同一个渲染函数，
   因此界面字段名、顺序、中文标签、控件类型完全一致。数据是每个实体自己的外观包/相机包行，
-  **改一个实体不影响另一个**；不再有「同源：…」共享行徽章。
+  **改一个实体不影响另一个**；不再有「同源：…」共享行徽章。**一个外观包只属于一个实体**；
+  已被其他实体占用的包不会出现在外观包下拉里，要复用请先复制一行 `combat/ArtPacks`。
 - 资源路径列（当前 `combat/ArtPacks.ModelPath`）换成**素材下拉**：候选是磁盘上的
   `assets/models/*.glb`，选项与当前值用浏览器端 three.js 实时渲染缩略图（`static/thumbs.js`，
   three.js 离线 vendor 在 `static/vendor/`，不联网）。`assets/` 被 `.gitignore` 忽略，

@@ -354,6 +354,22 @@ def _add_entity(family, entity_id, sections, meta):
     }
 
 
+# ── 外观包归属（T237）────────────────────────────────────────────────────
+def _appearance_owners(families):
+    """外观包 → 引用它的实体 id 集合。一个包应只被一个实体引用。"""
+    owners = {}
+    for key in ("characters", "monsters", "weapons", "projectiles"):
+        for entity_id, form in families[key]["forms"].items():
+            for section in form["sections"]:
+                for field in section["fields"]:
+                    if field.get("columnName") not in ("VisualPack", "ArtPack"):
+                        continue
+                    pack = _text(field.get("value"))
+                    if pack:
+                        owners.setdefault(pack, set()).add((key, entity_id))
+    return owners
+
+
 def build_entities(workbook, catalog, enum_domains):
     """返回五族实体视图。"""
     families = {key: {"title": title, "list": [], "forms": {}}
@@ -438,6 +454,22 @@ def build_entities(workbook, catalog, enum_domains):
                 _skill_sections(workbook, catalog, enum_domains, rows),
                 loads_meta,
             )
+
+    # T237：一个外观包只能属于一个实体——先统计归属，再把「别人的包」从外键下拉里藏掉。
+    appearance_owner = _appearance_owners(families)
+    for key in ("characters", "monsters", "weapons", "projectiles"):
+        for entity_id, form in families[key]["forms"].items():
+            for section in form["sections"]:
+                for field in section["fields"]:
+                    if field.get("columnName") not in ("VisualPack", "ArtPack"):
+                        continue
+                    current = _text(field.get("value"))
+                    field["options"] = [
+                        option for option in field.get("options") or []
+                        if option["value"] == current
+                        or not appearance_owner.get(option["value"])
+                        or (key, entity_id) in appearance_owner[option["value"]]
+                    ]
 
     return families
 
@@ -562,6 +594,23 @@ def entity_selftest():
         if len(ids) > 1:
             print("[entity selftest] 外观数据行被多个实体共享：%s" % (row_key,))
             return 1
+
+    # T237：外键下拉里不得出现「已被其他实体占用」的外观包。
+    appearance_owner = _appearance_owners(entities)
+    for key in ("characters", "monsters", "weapons", "projectiles"):
+        for entity_id, form in entities[key]["forms"].items():
+            for section in form["sections"]:
+                for field in section["fields"]:
+                    if field.get("columnName") not in ("VisualPack", "ArtPack"):
+                        continue
+                    for option in field.get("options") or []:
+                        option_owners = appearance_owner.get(option["value"])
+                        if option_owners and (key, entity_id) not in option_owners:
+                            print(
+                                "[entity selftest] %s/%s 的外键下拉包含其他实体"
+                                "占用的外观包 %s" % (key, entity_id, option["value"])
+                            )
+                            return 1
 
     counts = _option_counts(workbook)
     if counts is not None:

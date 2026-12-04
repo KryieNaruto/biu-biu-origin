@@ -1741,6 +1741,36 @@ def check_variant_visuals(report: Report, actors_t: "Table | None",
                     + (f"（是否想写 {hint}?）" if hint else ""))
 
 
+#: 允许多个实体共享的外观包：`vp_none` 是显式「永远不要模型」的哨兵，没有实体数据可言。
+SHARED_ART_PACKS = {"vp_none"}
+
+
+def check_artpack_ownership(report: Report, owners) -> None:
+    """一个外观包只能属于一个实体（T237）。
+
+    `owners` 是 `[(Table, 列名), ...]`；同一 `ArtPacks.Id` 被第二行引用即报错。
+    否则实体页编辑外观会静默改到另一个实体——这正是「同源」被误解成的行为。
+    """
+    first_owner = {}
+    for t, field in owners:
+        if t is None or t.at(field) < 0:
+            continue
+        for row, cells in t.rows:
+            key = _s(cells[0])
+            pack = _s(t.cell(cells, field))
+            if not pack or pack in SHARED_ART_PACKS:
+                continue
+            if pack in first_owner:
+                first_key = first_owner[pack]
+                report.cell(t.file, t.name, row, t.col(field), key, field,
+                            f"{t.name}.{field}「{pack}」已被 {first_key} 引用："
+                            "一个外观包只能属于一个实体（改它的外观不应影响别人）；"
+                            "请复制一行 combat.xlsx/ArtPacks 再改引用")
+            else:
+                first_owner[pack] = f"{t.name}.{key}"
+                report.ok()
+
+
 def check_actor_refs(report: Report, actors_t: "Table | None",
                      weapon_ids: "set[str]", camera_ids: "set[str]",
                      equipment_ids: "set[str]",
@@ -3186,6 +3216,13 @@ def main(argv: "list[str]") -> int:
     #   「武器 FireInterval == 左键技能冷却」这条跨表约束不再成立，check_weapon_cooldown_matches_skillload 停用。
     # ★ T192/T195：外观包唯一真源迁到 combat.xlsx/ArtPacks 后，补上跨工作簿外键闭合。
     check_variant_visuals(report, ct_t, combat_vp_ids)
+    # ★ T237：一个外观包只能属于一个实体（vp_none 白名单）。
+    check_artpack_ownership(report, [
+        (ct_t, "VisualPack"),
+        (w_t, "ArtPack"),
+        (p_t, "ArtPack"),
+        (e_t, "ArtPack"),
+    ])
     # ★ T195：Actors 其余外键（武器 / 镜头 / 出生装备 / 词条）也必须闭合。
     check_actor_refs(
         report, ct_t, weapon_ids,
