@@ -950,6 +950,11 @@ public sealed class CharacterContentSet
 			followRatePerSecond: 10f, cursorScreenHeightRatio: DefaultCursorScreenHeightRatio,
 			lookAheadRatio: 0.18f, lookAheadMaxMeters: 1.6f);
 		Assemblies.RegisterCameraPack(camera);
+		var dummyCamera = new CharacterCameraPack(
+			"follow_dummy", 12f, DefaultCameraPitchDegrees, DefaultCameraYawDegrees,
+			followRatePerSecond: 10f, cursorScreenHeightRatio: DefaultCursorScreenHeightRatio,
+			lookAheadRatio: 0.18f, lookAheadMaxMeters: 1.6f);
+		Assemblies.RegisterCameraPack(dummyCamera);
 		Assemblies.SetDefaults(camera);
 
 		// ── 装配 hero + 角色定义 first_hero + 变体 first_hero ──
@@ -1026,7 +1031,7 @@ public sealed class CharacterContentSet
 			loadoutId: "dummy_kit",
 			weaponRowId: string.Empty,
 			visualPackId: "vp_dummy",
-			cameraPackId: camera.Id,
+			cameraPackId: dummyCamera.Id,
 			modules: CharacterModuleSet.Empty,
 			startingEquipmentId: string.Empty,
 			startingWeaponId: string.Empty,

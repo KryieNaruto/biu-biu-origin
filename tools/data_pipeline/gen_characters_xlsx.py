@@ -126,7 +126,7 @@ def main(out: "Path | None" = None) -> int:
             ["test_dummy", "char.training_dummy", "训练假人", "测试对象", "dummy", "Monster", "Enemy",
              "Script",
              "move_standard,aim_cursor",
-             "dummy_base", "", "dummy_kit", "", "vp_dummy", "follow_std", "", "",
+             "dummy_base", "", "dummy_kit", "", "vp_dummy", "follow_dummy", "", "",
              0.45, 1.8, "训练假人"],
         ],
     )
@@ -269,6 +269,7 @@ def main(out: "Path | None" = None) -> int:
         ],
         [
             ["follow_std", 12.0, 10.0, 0.18, 1.6],
+            ["follow_dummy", 12.0, 10.0, 0.18, 1.6],
         ],
     )
 

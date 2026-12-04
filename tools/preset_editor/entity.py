@@ -354,15 +354,15 @@ def _add_entity(family, entity_id, sections, meta):
     }
 
 
-# ── 外观包归属（T237）────────────────────────────────────────────────────
-def _appearance_owners(families):
-    """外观包 → 引用它的实体 id 集合。一个包应只被一个实体引用。"""
+# ── 组件包归属（T237/T240）────────────────────────────────────────────────
+def _component_owners(families):
+    """组件包 → 引用它的实体 id 集合（外观包 / 相机包）。一个包应只被一个实体引用。"""
     owners = {}
     for key in ("characters", "monsters", "weapons", "projectiles"):
         for entity_id, form in families[key]["forms"].items():
             for section in form["sections"]:
                 for field in section["fields"]:
-                    if field.get("columnName") not in ("VisualPack", "ArtPack"):
+                    if field.get("columnName") not in ("VisualPack", "ArtPack", "CameraPack"):
                         continue
                     pack = _text(field.get("value"))
                     if pack:
@@ -455,20 +455,20 @@ def build_entities(workbook, catalog, enum_domains):
                 loads_meta,
             )
 
-    # T237：一个外观包只能属于一个实体——先统计归属，再把「别人的包」从外键下拉里藏掉。
-    appearance_owner = _appearance_owners(families)
+    # T237/T240：一个外观包/相机包只能属于一个实体——先统计归属，再把「别人的包」从外键下拉里藏掉。
+    component_owner = _component_owners(families)
     for key in ("characters", "monsters", "weapons", "projectiles"):
         for entity_id, form in families[key]["forms"].items():
             for section in form["sections"]:
                 for field in section["fields"]:
-                    if field.get("columnName") not in ("VisualPack", "ArtPack"):
+                    if field.get("columnName") not in ("VisualPack", "ArtPack", "CameraPack"):
                         continue
                     current = _text(field.get("value"))
                     field["options"] = [
                         option for option in field.get("options") or []
                         if option["value"] == current
-                        or not appearance_owner.get(option["value"])
-                        or (key, entity_id) in appearance_owner[option["value"]]
+                        or not component_owner.get(option["value"])
+                        or (key, entity_id) in component_owner[option["value"]]
                     ]
 
     return families
@@ -580,35 +580,35 @@ def entity_selftest():
                     print("[entity selftest] 外观组件在 %s 与基准不一致" % key)
                     return 1
 
-    # 断言二：外观数据行不允许被多个实体共享（每个实体只编辑自己的行）。
+    # 断言二：外观/相机数据行不允许被多个实体共享（每个实体只编辑自己的行）。
     owners = {}
     for key in ("characters", "monsters", "weapons", "projectiles"):
         for entity_id, form in entities[key]["forms"].items():
             for section in form["sections"]:
                 for field in section["fields"]:
-                    if field.get("component") != "appearance":
+                    if field.get("component") not in ("appearance", "camera"):
                         continue
                     row_key = (field["file"], field["sheet"], field["row"])
-                    owners.setdefault(row_key, set()).add(entity_id)
+                    owners.setdefault(row_key, set()).add((key, entity_id))
     for row_key, ids in owners.items():
         if len(ids) > 1:
-            print("[entity selftest] 外观数据行被多个实体共享：%s" % (row_key,))
+            print("[entity selftest] 外观/相机数据行被多个实体共享：%s" % (row_key,))
             return 1
 
-    # T237：外键下拉里不得出现「已被其他实体占用」的外观包。
-    appearance_owner = _appearance_owners(entities)
+    # T237/T240：外键下拉里不得出现「已被其他实体占用」的外观包/相机包。
+    component_owner = _component_owners(entities)
     for key in ("characters", "monsters", "weapons", "projectiles"):
         for entity_id, form in entities[key]["forms"].items():
             for section in form["sections"]:
                 for field in section["fields"]:
-                    if field.get("columnName") not in ("VisualPack", "ArtPack"):
+                    if field.get("columnName") not in ("VisualPack", "ArtPack", "CameraPack"):
                         continue
                     for option in field.get("options") or []:
-                        option_owners = appearance_owner.get(option["value"])
+                        option_owners = component_owner.get(option["value"])
                         if option_owners and (key, entity_id) not in option_owners:
                             print(
                                 "[entity selftest] %s/%s 的外键下拉包含其他实体"
-                                "占用的外观包 %s" % (key, entity_id, option["value"])
+                                "占用的外观包/相机包 %s" % (key, entity_id, option["value"])
                             )
                             return 1
 

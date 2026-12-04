@@ -1745,14 +1745,14 @@ def check_variant_visuals(report: Report, actors_t: "Table | None",
 SHARED_ART_PACKS = {"vp_none"}
 
 
-def check_artpack_ownership(report: Report, owners) -> None:
-    """一个外观包只能属于一个实体（T237）。
+def check_component_ownership(report: Report, owners) -> None:
+    """一个组件数据包只能属于一个实体（T237/T240）。
 
-    `owners` 是 `[(Table, 列名), ...]`；同一 `ArtPacks.Id` 被第二行引用即报错。
-    否则实体页编辑外观会静默改到另一个实体——这正是「同源」被误解成的行为。
+    `owners` 是 `[(Table, 列名, 中文种类), ...]`；同一包 Id 被第二行引用即报错。
+    否则实体页编辑外观/相机会静默改到另一个实体——这正是「同源」被误解成的行为。
     """
     first_owner = {}
-    for t, field in owners:
+    for t, field, label in owners:
         if t is None or t.at(field) < 0:
             continue
         for row, cells in t.rows:
@@ -1764,8 +1764,8 @@ def check_artpack_ownership(report: Report, owners) -> None:
                 first_key = first_owner[pack]
                 report.cell(t.file, t.name, row, t.col(field), key, field,
                             f"{t.name}.{field}「{pack}」已被 {first_key} 引用："
-                            "一个外观包只能属于一个实体（改它的外观不应影响别人）；"
-                            "请复制一行 combat.xlsx/ArtPacks 再改引用")
+                            f"一个{label}只能属于一个实体（改它不应影响别人）；"
+                            "请复制一行再改引用")
             else:
                 first_owner[pack] = f"{t.name}.{key}"
                 report.ok()
@@ -3216,12 +3216,13 @@ def main(argv: "list[str]") -> int:
     #   「武器 FireInterval == 左键技能冷却」这条跨表约束不再成立，check_weapon_cooldown_matches_skillload 停用。
     # ★ T192/T195：外观包唯一真源迁到 combat.xlsx/ArtPacks 后，补上跨工作簿外键闭合。
     check_variant_visuals(report, ct_t, combat_vp_ids)
-    # ★ T237：一个外观包只能属于一个实体（vp_none 白名单）。
-    check_artpack_ownership(report, [
-        (ct_t, "VisualPack"),
-        (w_t, "ArtPack"),
-        (p_t, "ArtPack"),
-        (e_t, "ArtPack"),
+    # ★ T237/T240：一个组件数据包只能属于一个实体（vp_none 白名单）。
+    check_component_ownership(report, [
+        (ct_t, "VisualPack", "外观包"),
+        (ct_t, "CameraPack", "相机包"),
+        (w_t, "ArtPack", "外观包"),
+        (p_t, "ArtPack", "外观包"),
+        (e_t, "ArtPack", "外观包"),
     ])
     # ★ T195：Actors 其余外键（武器 / 镜头 / 出生装备 / 词条）也必须闭合。
     check_actor_refs(
