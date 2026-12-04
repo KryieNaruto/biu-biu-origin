@@ -3,7 +3,7 @@
 > 本文件是**项目唯一的启动入口**。任何人（包括 AI agent）在动手写代码前必须先读完本文件。
 > 版本: v7 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-11-09（GDExtension Debug 产物 + Godot 扫描目录豁免） ｜ 状态: ECS 骨架已落地（内核 + 宿主 + 首批系统）；**角色抽象已落地**（数值包组合 + 五槽技能包 + 玩家怪物同源）；**基础物件抽象已落地**（武器/子弹/怪物同源 `ObjectArchetype` + 熔炉组合 + `combat.xlsx` + 零分配铸造工厂）；**第一个可玩人物已落地**（`test_hero` + 三个纯数据变体：WASD 移动 / 左键瞄准射击 / 真子弹 / HUD 全量数值）；仓库已入 git 并推送 GitHub；多会话并行工作流（规则8）已建立
 > 版本: v7 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-11-09（2D 自绘图随窗口缩放 + 窗口视口修复 + 数值包跨层校验） ｜ 状态: ECS 骨架已落地（内核 + 宿主 + 首批系统）；**角色抽象已落地**（数值包组合 + 五槽技能包 + 玩家怪物同源）；**基础物件抽象已落地**（武器/子弹/怪物同源 `ObjectArchetype` + 熔炉组合 + `combat.xlsx` + 零分配铸造工厂）；**第一个可玩人物已落地**（`test_hero` + 三个纯数据变体：WASD 移动 / 左键瞄准射击 / 真子弹 / HUD 全量数值）；仓库已入 git 并推送 GitHub；多会话并行工作流（规则8）已建立
-> 版本: v8 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-12-02（预设编辑器 T111–T117：`tools/preset_editor/` 本地网页，五页签 人物/场景/怪物/武器/子弹；xlsx 4 行表头反射 + 原子保存（校验失败逐字节还原）+ 场景 JSON 表单；T115 删除 combat 静态镜像，两侧统一读 `data/generated/`）｜ 状态: 编辑器可编辑全部预设参数
+> 版本: v8 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-12-02（预设编辑器 T111–T117：`tools/preset_editor/` 本地网页，页签含 人物/场景/怪物/武器/子弹/词条/选项/系统预设；xlsx 4 行表头反射 + 原子保存（校验失败逐字节还原）+ 场景 JSON 表单；T115 删除 combat 静态镜像，两侧统一读 `data/generated/`）｜ 状态: 编辑器可编辑全部预设参数
 
 ---
 
@@ -144,7 +144,7 @@ biu-biu-origin/
 │   ├─ session.ps1           ★多会话工作空间管理（规则8：start/commit/finish/stop）
 │   ├─ publish_and_build.sh  ★一键交付（push main → Windows 检出拉取 → Windows 侧编译）
 │   ├─ fix_godot_scan_dirs.ps1 ★补齐构建目录的 .gdignore（防 Godot 误导入 .obj）
-│   ├─ preset_editor/        ★预设编辑器（本地网页；人物/场景/怪物/武器/子弹）
+│   ├─ preset_editor/        ★预设编辑器（本地网页；人物/场景/怪物/武器/子弹/系统预设）
 │   └─ probes/               只读探针
 ├─ tests/                     C# 测试工程（引用主工程，dotnet test / dotnet run 一键跑）
 └─ docs/
@@ -244,7 +244,7 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj   # 测试全绿才允许合并（�
 | [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) | ★架构大纲（每任务必更，唯一入口） |
 | [docs/architecture/ECS.md](docs/architecture/ECS.md) | ★ECS 数据导向实现的全部形状（七条判定 / 组件规范 / 内核 API / 一帧顺序 / 引擎边界 / 性能路线） |
 | [docs/architecture/CONTENT_LAYERS.md](docs/architecture/CONTENT_LAYERS.md) | ★分层内容模型：词条（StatId,+Value）→ 局外人物 / 遗物 / 升级 / 装备四系统 → 运行时折叠 |
-| [docs/architecture/PRESET_EDITOR.md](docs/architecture/PRESET_EDITOR.md) | ★预设编辑器设计与用法（五页签、原子保存、数据生效链路） |
+| [docs/architecture/PRESET_EDITOR.md](docs/architecture/PRESET_EDITOR.md) | ★预设编辑器设计与用法（多页签、原子保存、数据生效链路） |
 | [tools/preset_editor/README.md](tools/preset_editor/README.md) | 预设编辑器启动/自检/API 说明 |
 | [docs/prompts/task-prompt-template.md](docs/prompts/task-prompt-template.md) | 任务提示词模板 |
 | [config/architecture-rules.json](config/architecture-rules.json) | 架构守卫配置（放行白名单） |
@@ -308,3 +308,4 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj   # 测试全绿才允许合并（�
 | 2026-12-03 | v49 | **外观选择与表现修复（T218/T219）** | ① **编辑器素材下拉**：`ArtPacks.ModelPath` 改为下拉，候选 = 磁盘上的 `assets/models/*.glb`；选项与当前值由浏览器端 three.js 实时渲染缩略图（`static/thumbs.js`，three.js 0.160.0 离线 vendored 到 `static/vendor/`），模型经新增 `GET /assets/...` 回传（仅 `assets/` 内、仅 `.glb/.gltf/.bin/.png`，越界 404）。② **三角占位**：新增 `ActorBodyShape.None`，特效注册传 `None`——无模型特效不再回落三角棱柱，`vp_none` 真正隐形；角色/子弹/敌人仍走箭头回退。③ **假人动画**：`vp_dummy` 的 `AnimClips` 补齐为与 `lit_test_hero` 相同映射，`CharacterContentSet` 兜底同步，idle/walk/hurt/dead 可解析。validator 1031、build 0/0、test 593/593、守卫 errors=0 | `scripts/host/{GameViewOptions.cs,CharacterSession.cs,view/ActorViewDirector.cs}`、`scripts/data/CharacterContentSet.cs`、`data/excel/combat.xlsx`、`tools/data_pipeline/gen_combat_xlsx.py`、`tools/preset_editor/**`、`tests/Content/Data/VisualPackModelWiringTests.cs`、`docs/architecture/{ARCHITECTURE.md,PRESET_EDITOR.md}` |
 | 2026-12-03 | v50 | **实体页外观字段统一（T220）** | 人物/怪物/武器/子弹的实体页共用 `entity._art_pack_fields`，把引用的 `combat/ArtPacks` 行展开成完整外观字段（模型路径/缩放/动画片段映射/击中特效/销毁·死亡特效/备注），外键保留用于切换外观包；`entity_selftest` 新增「引用非空外观包却没展开外观字段」漂移断言；共享行徽章改为具名「同源：…」。编辑器 selftest 全 ok、validator 1031；C# 未改（沿用 build 0/0 / test 593/593 / 守卫 errors=0） | `tools/preset_editor/entity.py`、`tools/preset_editor/static/app.js`、`tools/preset_editor/README.md`、`docs/architecture/{ARCHITECTURE.md,PRESET_EDITOR.md}` |
 | 2026-12-03 | v51 | **动作归技能、词条只收可设数值（T221）** | 用户裁定「换弹/射击/冲刺/切枪是技能动作，不是词条；词条只收能设数值的东西」。① `characters.xlsx/Skills` 新增 `Action` 枚举列（`None/WeaponAttack/Dash/SwapWeapon/Reload`，schema 12→13），`progression.xlsx/Affixes` 删掉 `affix_skill_*` 四条动作词条、新增 `affix_magazine_plus`（`MagazineSizeAdd +10`）。② `AffixAction` 收缩回 `SpawnProjectile/Heal/Knockback/ModifyStat`；`AffixSkill` 改为「动作 → 词条 → 视觉」，新增 `ReloadSkill`。③ 新增 `StatId.MagazineSizeAdd`（数值包固定面 15→16）与 `WeaponMagazine.Capacity`，**删除缓存的 `WeaponState.AmmoMax`**（容量现算）。validator **1040**、build 0/0、test **594/594**、守卫 errors=0 | `data/excel/*.xlsx`、`scripts/**`、`tools/data_pipeline/**`、`tests/**`、`docs/architecture/**` |
+| 2026-12-04 | v52 | **系统预设：震屏参数数据化 + 编辑器新页（T229/T230）** | `config/system_presets.json` 成为屏幕震动参数真源（软失败 + 逐字段回退 + 警告），运行期在 `CharacterSession` 构造时覆盖 `GameViewOptions`（优先级 系统预设 > .tres > 代码默认）；默认震感下调（幅度 0.05m / 上限 0.15m / 0.14s / 16Hz）；预设编辑器新增「系统预设」页（第八类页签），原子保存 + 范围校验 + 失败逐字节还原；build 0/0、test 621/621、守卫 errors=0、编辑器 selftest `system=ok` | `config/system_presets.json`、`scripts/core/Feedback/SystemPresetConfig.cs`、`scripts/host/{SystemPresetLoader,GameViewOptions,CharacterSession}.cs`、`tests/Config/SystemPresetTests.cs`、`tools/preset_editor/{system,categories,server,model}.py`、`tools/preset_editor/static/app.js`、`docs/architecture/{ARCHITECTURE,PRESET_EDITOR}.md`、`AGENTS.md` |
