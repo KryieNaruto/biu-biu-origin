@@ -709,16 +709,6 @@
     label.title = field.label || field.key;
     wrap.appendChild(label);
 
-    if (field.sharedBy && field.sharedBy.length) {
-      var map = entityLabelMap();
-      var names = field.sharedBy.map(function (id) { return map[id] || id; });
-      var badge = document.createElement('span');
-      badge.className = 'shared-badge';
-      badge.textContent = '同源：' + names.slice(0, 3).join('、') + (names.length > 3 ? ' 等' : '');
-      badge.title = '该行同时被' + names.map(function (n) { return '「' + n + '」'; }).join('') + '使用，改动会同时生效';
-      wrap.appendChild(badge);
-    }
-
     var value = dirtyMap.has(field.key) ? dirtyMap.get(field.key).value : field.value;
 
     if (field.readonly || field.editor === 'readonly') {
@@ -805,18 +795,6 @@
       }
     }
     return text;
-  }
-
-  function entityLabelMap() {
-    var map = {};
-    familyIds().forEach(function (fid) {
-      var fam = state.entities[fid];
-      if (!fam || !fam.list) return;
-      fam.list.forEach(function (entity) {
-        map[entity.id] = entity.label || entity.id;
-      });
-    });
-    return map;
   }
 
   function entityBool(value) {

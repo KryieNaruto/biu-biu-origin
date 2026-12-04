@@ -1,18 +1,20 @@
 """实体视图后端：把分散在多个 Sheet 的行聚合成「人物 / 怪物 / 武器 / 子弹 / 技能」。
 
 只读，不写盘。每个 Field 直接指回它的源单元格
-``(file, sheet, Excel 物理行, 1-based 数字列)``，前端可据此就地编辑；
-被多个实体共用的行通过 ``sharedBy`` 暴露其它实体 id。
+``(file, sheet, Excel 物理行, 1-based 数字列)``，前端可据此就地编辑。
+组件定义见 ``components.py``；每个实体只编辑自己的数据行。
 
 列富集与 server 共用 ``schema_rules.enrich_column``，不另写一套。
 """
 from __future__ import annotations
 
 try:
+    import components
     import model as model_mod
     import schema_rules
     from display import DisplayCatalog
 except ImportError:  # 以包方式导入时（测试）
+    from . import components
     from . import model as model_mod
     from . import schema_rules
     from .display import DisplayCatalog
@@ -68,12 +70,6 @@ def _sheet_row(sheet_model, rid):
     return rows[0] if rows else None
 
 
-# ── owners 索引（sharedBy） ──────────────────────────────────────────────
-def _register(owners, file_key, sheet_name, row_record, entity_id):
-    key = (file_key, sheet_name, row_record["row"])
-    owners.setdefault(key, set()).add(entity_id)
-
-
 # ── Field 构造 ──────────────────────────────────────────────────────────
 def _field_options(enriched):
     editor = enriched.get("editor")
@@ -121,7 +117,6 @@ def _field(workbook, sheet_model, row_record, column, enum_domains, catalog,
         "type": column.get("type", ""),
         "columnName": column.get("name"),
         "options": options,
-        "sharedBy": [],
         "readonly": readonly,
         "key": "%s|%s|%d|%d" % (
             sheet_model.file, sheet_model.sheet, row_record["row"], column["index"]
@@ -155,7 +150,7 @@ def _all_column_fields(workbook, sheet_model, row_record, enum_domains, catalog)
 
 
 # ── 数值包展开 ──────────────────────────────────────────────────────────
-def _expand_pack(workbook, catalog, enum_domains, owners, entity_id, pack_id):
+def _expand_pack(workbook, catalog, enum_domains, pack_id):
     """PackId → StatPacks 每个 StatId 一个 Field（T183 起数值包只存在于 characters.xlsx）。"""
     if not pack_id:
         return []
@@ -169,7 +164,6 @@ def _expand_pack(workbook, catalog, enum_domains, owners, entity_id, pack_id):
         return []
     fields = []
     for row in rows:
-        _register(owners, "characters", "StatPacks", row, entity_id)
         stat_id = _text(_cell(row, stat_column)) if stat_column else ""
         label = catalog.stat_label(stat_id) if stat_id else (
             value_column.get("label") or "属性"
@@ -188,14 +182,13 @@ _CHARACTER_IDENTITY = (
 )
 
 
-def _character_sections(workbook, catalog, enum_domains, owners, entity_id, row_record):
+def _character_sections(workbook, catalog, enum_domains, row_record):
     sheet = _get_sheet(workbook, "characters", "Actors")
     if sheet is None:
         return [{"title": "身份", "fields": []}, {"title": "基础数值", "fields": []},
                 {"title": "技能", "fields": []}, {"title": "外观", "fields": []},
                 {"title": "词条", "fields": []}]
 
-    _register(owners, "characters", "Actors", row_record, entity_id)
     sections = [{
         "title": "身份",
         "fields": _named_fields(
@@ -207,32 +200,24 @@ def _character_sections(workbook, catalog, enum_domains, owners, entity_id, row_
     base_id = _text(_cell(row_record, _col(sheet, "BasePackage")))
     sections.append({
         "title": "基础数值",
-        "fields": _expand_pack(workbook, catalog, enum_domains, owners, entity_id, base_id),
+        "fields": _expand_pack(workbook, catalog, enum_domains, base_id),
     })
 
     growth_id = _text(_cell(row_record, _col(sheet, "GrowthPackage")))
     if growth_id:
         sections.append({
             "title": "成长数值",
-            "fields": _expand_pack(workbook, catalog, enum_domains, owners, entity_id, growth_id),
+            "fields": _expand_pack(workbook, catalog, enum_domains, growth_id),
         })
 
     skill_fields = _named_fields(
         workbook, sheet, row_record, ("SkillLoadout",), enum_domains, catalog
     )
-    loadout_id = _text(_cell(row_record, _col(sheet, "SkillLoadout")))
-    if loadout_id:
-        loads = _get_sheet(workbook, "characters", "SkillLoads")
-        for load_row in _sheet_rows(loads, loadout_id):
-            _register(owners, "characters", "SkillLoads", load_row, entity_id)
     sections.append({"title": "技能", "fields": skill_fields})
 
-    sections.append({
-        "title": "外观",
-        "fields": _character_appearance(
-            workbook, catalog, enum_domains, owners, entity_id, sheet, row_record
-        ),
-    })
+    sections.extend(_character_appearance_sections(
+        workbook, catalog, enum_domains, sheet, row_record
+    ))
     sections.append({
         "title": "词条",
         "fields": _named_fields(
@@ -243,120 +228,103 @@ def _character_sections(workbook, catalog, enum_domains, owners, entity_id, row_
     return sections
 
 
-def _art_pack_fields(workbook, catalog, enum_domains, owners, entity_id,
-                     sheet, row_record, column_name="ArtPack"):
-    """把某行引用的 ArtPacks 行展开成完整外观字段。
+def _component_section(workbook, catalog, enum_domains, component_key, row_id):
+    """按组件注册表渲染一段表单；row_id 为空或目标行不存在时返回 None。
 
-    与人物页「外观 · …」同一套字段/标签前缀：实体页不该只看到一个外键。
-    引用为空或目标行不存在时返回 []（不抛）。
+    字段落点 = 该实体自己的组件数据行（外观包 / 相机包），不指向别的实体。
     """
-    column = _col(sheet, column_name)
-    pack_id = _text(_cell(row_record, column)) if column else ""
-    if not pack_id:
-        return []
-    pack_sheet = _get_sheet(workbook, "combat", "ArtPacks")
-    pack_row = _sheet_row(pack_sheet, pack_id)
-    if pack_row is None:
-        return []
-    _register(owners, "combat", "ArtPacks", pack_row, entity_id)
+    spec = components.COMPONENTS.get(component_key)
+    if spec is None or not row_id:
+        return None
+    sheet = _get_sheet(workbook, spec["file"], spec["sheet"])
+    if sheet is None:
+        return None
+    row = _sheet_row(sheet, row_id)
+    if row is None:
+        return None
     fields = []
-    for pack_column in pack_sheet.columns:
-        if pack_column["index"] == 1:  # 跳过 Id
+    for name in spec["fields"]:
+        column = _col(sheet, name)
+        if column is None:
             continue
-        fields.append(_field(
-            workbook, pack_sheet, pack_row, pack_column, enum_domains, catalog,
-            label="外观 · " + (pack_column.get("label") or pack_column["name"]),
-        ))
-    return fields
+        field = _field(
+            workbook, sheet, row, column, enum_domains, catalog,
+            label=spec["title"] + " · " + (column.get("label") or name),
+        )
+        field["component"] = component_key
+        fields.append(field)
+    return {"title": spec["title"], "fields": fields, "component": component_key}
 
 
-def _character_appearance(workbook, catalog, enum_domains, owners, entity_id,
-                          char_sheet, char_row):
-    """外观：T195 后 VisualPack/CameraPack/Weapon 都在 Actors 同一行。"""
-    fields = _named_fields(
+def _character_appearance_sections(workbook, catalog, enum_domains,
+                                   char_sheet, char_row):
+    """外观段：VisualPack / CameraPack 外键 + 各自的组件数据行。"""
+    fk_fields = _named_fields(
         workbook, char_sheet, char_row, ("VisualPack", "CameraPack"),
         enum_domains, catalog,
     )
 
-    fields.extend(_art_pack_fields(
-        workbook, catalog, enum_domains, owners, entity_id,
-        char_sheet, char_row, "VisualPack",
-    ))
+    visual_id = _text(_cell(char_row, _col(char_sheet, "VisualPack")))
+    app = _component_section(
+        workbook, catalog, enum_domains, "appearance", visual_id,
+    )
+    sections = [{
+        "title": "外观",
+        "fields": fk_fields + (app["fields"] if app else []),
+    }]
 
-    camera_column = _col(char_sheet, "CameraPack")
-    camera_id = _text(_cell(char_row, camera_column)) if camera_column else ""
-    if camera_id:
-        camera_sheet = _get_sheet(workbook, "characters", "CameraPacks")
-        camera_row = _sheet_row(camera_sheet, camera_id)
-        if camera_row is not None:
-            _register(owners, "characters", "CameraPacks", camera_row, entity_id)
-            for pack_column in camera_sheet.columns:
-                if pack_column["index"] == 1:  # 跳过 Id
-                    continue
-                fields.append(_field(
-                    workbook, camera_sheet, camera_row, pack_column,
-                    enum_domains, catalog,
-                    label="相机 · "
-                    + (pack_column.get("label") or pack_column["name"]),
-                ))
-
-    weapon_column = _col(char_sheet, "Weapon")
-    weapon_id = _text(_cell(char_row, weapon_column)) if weapon_column else ""
-    if weapon_id:
-        weapon_sheet = _get_sheet(workbook, "combat", "Weapons")
-        weapon_row = _sheet_row(weapon_sheet, weapon_id)
-        if weapon_row is not None:
-            _register(owners, "combat", "Weapons", weapon_row, entity_id)
-    return fields
+    camera_id = _text(_cell(char_row, _col(char_sheet, "CameraPack")))
+    cam = _component_section(
+        workbook, catalog, enum_domains, "camera", camera_id,
+    )
+    if cam:
+        sections.append(cam)
+    return sections
 
 
 # ── 武器 / 子弹 ─────────────────────────────────────────────────────────
-def _weapon_sections(workbook, catalog, enum_domains, owners, entity_id, row_record):
+def _weapon_sections(workbook, catalog, enum_domains, row_record):
     sheet = _get_sheet(workbook, "combat", "Weapons")
 
-    _register(owners, "combat", "Weapons", row_record, entity_id)
     sections = [{
         "title": "武器",
         "fields": _all_column_fields(
             workbook, sheet, row_record, enum_domains, catalog
         ),
     }]
-    sections.append({
-        "title": "外观",
-        "fields": _art_pack_fields(
-            workbook, catalog, enum_domains, owners, entity_id, sheet, row_record),
-    })
+    pack_id = _text(_cell(row_record, _col(sheet, "ArtPack")))
+    app = _component_section(
+        workbook, catalog, enum_domains, "appearance", pack_id,
+    )
+    sections.append(app or {"title": "外观", "fields": []})
     return sections
 
 
-def _projectile_sections(workbook, catalog, enum_domains, owners, entity_id, row_record):
+def _projectile_sections(workbook, catalog, enum_domains, row_record):
     sheet = _get_sheet(workbook, "combat", "Projectiles")
 
-    _register(owners, "combat", "Projectiles", row_record, entity_id)
     sections = [{
         "title": "子弹",
         "fields": _all_column_fields(
             workbook, sheet, row_record, enum_domains, catalog
         ),
     }]
-    sections.append({
-        "title": "外观",
-        "fields": _art_pack_fields(
-            workbook, catalog, enum_domains, owners, entity_id, sheet, row_record,
-            "ArtPack"),
-    })
+    pack_id = _text(_cell(row_record, _col(sheet, "ArtPack")))
+    app = _component_section(
+        workbook, catalog, enum_domains, "appearance", pack_id,
+    )
+    sections.append(app or {"title": "外观", "fields": []})
     return sections
 
 
 # ── 技能包 ──────────────────────────────────────────────────────────────
-def _skill_sections(workbook, catalog, enum_domains, owners, entity_id, rows):
+def _skill_sections(workbook, catalog, enum_domains, rows):
     sheet = _get_sheet(workbook, "characters", "SkillLoads")
     fields = []
     if sheet is not None:
         slot_column = _col(sheet, "Slot")
         skip = ("LoadoutId", "Slot")
         for row in rows:
-            _register(owners, "characters", "SkillLoads", row, entity_id)
             slot = _text(_cell(row, slot_column)) if slot_column else ""
             slot_label = catalog.slot_label(slot)
             for column in sheet.columns:
@@ -387,8 +355,7 @@ def _add_entity(family, entity_id, sections, meta):
 
 
 def build_entities(workbook, catalog, enum_domains):
-    """返回五族实体视图。``sharedBy`` 在全部实体构建完后统一回填。"""
-    owners = {}
+    """返回五族实体视图。"""
     families = {key: {"title": title, "list": [], "forms": {}}
                 for key, title in _FAMILY_TITLES}
 
@@ -410,14 +377,14 @@ def build_entities(workbook, catalog, enum_domains):
         if kind == "Player":
             _add_entity(
                 families["characters"], rid,
-                _character_sections(workbook, catalog, enum_domains, owners, rid, row),
+                _character_sections(workbook, catalog, enum_domains, row),
                 char_meta,
             )
     for rid, kind, row in char_rows:
         if kind != "Player":
             _add_entity(
                 families["monsters"], rid,
-                _character_sections(workbook, catalog, enum_domains, owners, rid, row),
+                _character_sections(workbook, catalog, enum_domains, row),
                 char_meta,
             )
 
@@ -432,7 +399,7 @@ def build_entities(workbook, catalog, enum_domains):
                 continue
             _add_entity(
                 families["weapons"], rid,
-                _weapon_sections(workbook, catalog, enum_domains, owners, rid, row),
+                _weapon_sections(workbook, catalog, enum_domains, row),
                 weapon_meta,
             )
 
@@ -448,7 +415,7 @@ def build_entities(workbook, catalog, enum_domains):
             _add_entity(
                 families["projectiles"], rid,
                 _projectile_sections(
-                    workbook, catalog, enum_domains, owners, rid, row
+                    workbook, catalog, enum_domains, row
                 ),
                 projectile_meta,
             )
@@ -468,19 +435,9 @@ def build_entities(workbook, catalog, enum_domains):
         for rid, rows in groups.items():
             _add_entity(
                 families["skills"], rid,
-                _skill_sections(workbook, catalog, enum_domains, owners, rid, rows),
+                _skill_sections(workbook, catalog, enum_domains, rows),
                 loads_meta,
             )
-
-    # sharedBy 回填：该源行还出现在哪些实体里。
-    for family in families.values():
-        for entity_id, form in family["forms"].items():
-            for section in form["sections"]:
-                for field in section["fields"]:
-                    key = (field["file"], field["sheet"], field["row"])
-                    field["sharedBy"] = sorted(
-                        owners.get(key, set()) - {entity_id}
-                    )
 
     return families
 
@@ -569,21 +526,42 @@ def entity_selftest():
                               % (key, entity_id, reason))
                         return 1
 
-    # 漂移断言：实体只要引用了非空外观包（ArtPack/VisualPack），
-    # 表单里就必须出现展开后的「外观 · 」字段；否则等于只给用户一个外键。
-    for key, _ in _FAMILY_TITLES:
+    # 断言一：同一组件（appearance）在四族里渲染出的字段签名必须完全一致。
+    # 人物页把外观组件与外键合并在同一段，故按字段上的 component 标记取签名。
+    baseline = None
+    for key in ("characters", "monsters", "weapons", "projectiles"):
+        for form in entities[key]["forms"].values():
+            for section in form["sections"]:
+                component_fields = [
+                    f for f in section["fields"]
+                    if f.get("component") == "appearance"
+                ]
+                if not component_fields:
+                    continue
+                signature = tuple(
+                    (f["columnName"], f["label"], f["editor"], f["type"])
+                    for f in component_fields
+                )
+                if baseline is None:
+                    baseline = signature
+                elif signature != baseline:
+                    print("[entity selftest] 外观组件在 %s 与基准不一致" % key)
+                    return 1
+
+    # 断言二：外观数据行不允许被多个实体共享（每个实体只编辑自己的行）。
+    owners = {}
+    for key in ("characters", "monsters", "weapons", "projectiles"):
         for entity_id, form in entities[key]["forms"].items():
-            fields = [f for s in form["sections"] for f in s["fields"]]
-            has_pack = any(
-                f.get("columnName") in ("ArtPack", "VisualPack")
-                and _text(f.get("value"))
-                for f in fields
-            )
-            expanded = any(f["label"].startswith("外观 · ") for f in fields)
-            if has_pack and not expanded:
-                print("[entity selftest] %s/%s 引用了外观包但没有展开外观字段"
-                      % (key, entity_id))
-                return 1
+            for section in form["sections"]:
+                for field in section["fields"]:
+                    if field.get("component") != "appearance":
+                        continue
+                    row_key = (field["file"], field["sheet"], field["row"])
+                    owners.setdefault(row_key, set()).add(entity_id)
+    for row_key, ids in owners.items():
+        if len(ids) > 1:
+            print("[entity selftest] 外观数据行被多个实体共享：%s" % (row_key,))
+            return 1
 
     counts = _option_counts(workbook)
     if counts is not None:
