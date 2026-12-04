@@ -20,6 +20,7 @@ import entity as entity_mod  # noqa: E402
 import model as model_mod  # noqa: E402
 import scene as scene_mod  # noqa: E402
 import schema_rules  # noqa: E402
+import system as system_mod  # noqa: E402
 
 ROOT = model_mod.ROOT
 STATIC_DIR = _HERE / "static"
@@ -52,7 +53,7 @@ def _read_tile_catalog():
 
 
 def _json_source(file_key, sheet_name):
-    """scene 页签的 JSON 来源；读取失败只标记该 source 的 error，不 500。"""
+    """JSON 来源页签；读取失败只标记该 source 的 error，不 500。"""
     source = {"file": file_key, "sheet": sheet_name}
     if file_key == "json:dungeon_generation":
         try:
@@ -65,6 +66,12 @@ def _json_source(file_key, sheet_name):
             source["scene"] = scene_mod.load_tile_form()
         except Exception as exc:
             source["error"] = "读取地块外观失败：%s" % exc
+        return source
+    if file_key == "json:system_presets":
+        try:
+            source["system"] = system_mod.load_system_form()
+        except Exception as exc:
+            source["error"] = "读取系统预设失败：%s" % exc
         return source
     catalog = _read_tile_catalog()
     source["json"] = catalog
@@ -242,18 +249,23 @@ class EditorHandler(SimpleHTTPRequestHandler):
             edits = body.get("edits")
             scene_edits = body.get("sceneEdits")
             tile_edits = body.get("tileEdits")
+            system_edits = body.get("systemEdits")
             if edits is None:
                 edits = []
             if scene_edits is None:
                 scene_edits = []
             if tile_edits is None:
                 tile_edits = []
+            if system_edits is None:
+                system_edits = []
             if not isinstance(edits, list):
                 return self._send_json({"ok": False, "error": "edits 必须是数组"})
             if not isinstance(scene_edits, list):
                 return self._send_json({"ok": False, "error": "sceneEdits 必须是数组"})
             if not isinstance(tile_edits, list):
                 return self._send_json({"ok": False, "error": "tileEdits 必须是数组"})
+            if not isinstance(system_edits, list):
+                return self._send_json({"ok": False, "error": "systemEdits 必须是数组"})
 
             raw_appends = body.get("appends")
             if raw_appends is None:
@@ -262,17 +274,18 @@ class EditorHandler(SimpleHTTPRequestHandler):
                 return self._send_json({"ok": False, "error": "appends 必须是数组"})
             appends = list(raw_appends)
 
-            if not edits and not scene_edits and not tile_edits and not appends:
+            if not edits and not scene_edits and not tile_edits and not system_edits and not appends:
                 return self._send_json({"ok": False, "error": "没有要保存的修改"})
             generate = bool(body.get("generate", True))
             with _SAVE_LOCK:
                 backups = {}
                 results = []
 
-                # 顺序固定：场景 → 地块 → xlsx；后者失败时还原前面已写的文件。
+                # 顺序固定：场景 → 地块 → 系统预设 → xlsx；后者失败时还原前面已写的文件。
                 json_jobs = (
                     (scene_edits, scene_mod.DUNGEON_FILE, scene_mod.apply_dungeon_edits),
                     (tile_edits, scene_mod.TILE_FILE, scene_mod.apply_tile_edits),
+                    (system_edits, system_mod.SYSTEM_FILE, system_mod.apply_system_edits),
                 )
                 for job_edits, rel_path, apply_fn in json_jobs:
                     if not job_edits:
@@ -349,7 +362,12 @@ def main(argv=None):
         code = display_mod.selftest()
         if code != 0:
             return code
-        return entity_mod.entity_selftest()
+        code = entity_mod.entity_selftest()
+        if code != 0:
+            return code
+        code = system_mod.system_selftest()
+        print("system=%s" % ("ok" if code == 0 else "FAIL"))
+        return code
 
     handler = functools.partial(EditorHandler, directory=str(STATIC_DIR))
     server = ThreadingHTTPServer((args.host, args.port), handler)

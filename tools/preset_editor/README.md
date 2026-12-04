@@ -48,14 +48,15 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ## UI
 
-页面按常规页签组织：**人物 / 怪物 / 武器 / 子弹 / 词条 / 选项**；
+页面按常规页签组织：**人物 / 怪物 / 武器 / 子弹 / 词条 / 选项 / 系统预设**；
 「高级模式」勾选后追加**场景**页签与各页签的**原始 sheet 视图**（保留全部列）。页签与来源表由
 `/api/model` 动态生成，不硬编码字段清单。
 
 覆盖范围：人物页（`characters.xlsx` 的 Actors / StatPacks / SkillLoads 等；T195 起三表合并为 Actors）、场景页
 （地牢生成参数 + 地块/物件外观两份 config JSON，高级模式）、怪物/武器/子弹页（`combat.xlsx`
 对应 Sheet）、词条/选项页（`progression.xlsx` 的 `Affixes` / `Options`；T196 起
-`Relics / LevelUps / Equipments` 合并为 `Options`，按 `Type` 区分，`AffixLinks` 已删除）。
+`Relics / LevelUps / Equipments` 合并为 `Options`，按 `Type` 区分，`AffixLinks` 已删除）、
+系统预设页（`config/system_presets.json` 的屏幕震动参数，与场景页同一条 JSON 表单链路）。
 **`l10n.xlsx` 暂不在编辑器内编辑**。
 
 - 左侧列出当前页签的全部来源表（Sheet 名 + 行数），点击切换；右侧为全列网格，
@@ -81,6 +82,9 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 - **地块/物件外观可编辑**（`config/tile_catalog.json`）：按 JSON 结构递归渲染——对象→字段、
   数组→卡片，路径形如 `rules[0].models[0].color`；颜色字段按 `#RRGGBB`/`#RRGGBBAA` 校验，
   `_` 开头的说明字段与 `schemaVersion` 只读。保存直接写回该 JSON。
+- **系统预设可编辑**（`config/system_presets.json`）：屏幕震动的 8 个参数按「屏幕震动」分组
+  渲染，只接受有限数字，`referenceDamage` / `critScale` / `durationSeconds` / `frequencyHz`
+  必须 > 0，其余 ≥ 0 且 `maxScale >= minScale`；保存直接写回该 JSON。
 
 ## 自检
 
@@ -88,7 +92,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 python3 tools/preset_editor/server.py --selftest
 ```
 
-检查：三个工作簿共 13 张 Sheet、七类页签全覆盖；在 `progression/Options` 做一次合法编辑
+检查：三个工作簿共 13 张 Sheet、八类页签全覆盖；在 `progression/Options` 做一次合法编辑
 （升级行的 `Weight` 递增）并断言校验器输出 `OK:`；再做一次非法编辑（`Type` 指向不存在的
 `BogusOption`）并断言文件被逐字节还原。随后检查 `progression.xlsx`：存在则断言
 两表（Affixes / Options）都有列与数据行，且 Options 的 `Relic/LevelUp/Equipment`
@@ -101,6 +105,8 @@ Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒�
 随后跑显示层自检（见下节）：断言 `player_base` 的中文名含「数值包」、details ≥ 5 条、
 `HpMax → 最大生命`、`ActorKind.Player → 玩家`，并断言校验器 `ENUMS` 的每个成员都有中文 label、
 `preset_display.json` 里没有已失效的枚举族，最后打印 `display=ok`。
+最后跑系统预设自检：断言字段数为 8，做一次合法修改（`amplitudeMeters = 0.07`）并读回确认，
+再做一次非法值（`-1`）与未知路径并断言被拒、文件字节不变，逐字节还原后打印 `system=ok`。
 
 ## 显示层（id → 中文 + 悬浮数值）
 
@@ -145,7 +151,7 @@ Floor 的 `color` 改为 `#00FF00` 并读回，断言非法颜色 `red` 被拒�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | `{ok:true}` |
-| GET | `/api/model` | 七个页签及其来源；scene 页签返回地牢生成与地块外观两份可编辑表单 |
-| POST | `/api/save` | 原子保存 xlsx（`edits`）与/或地牢生成（`sceneEdits`）、地块外观（`tileEdits`），见上 |
+| GET | `/api/model` | 八个页签及其来源；scene 页签返回地牢生成与地块外观两份可编辑表单，system 页签返回系统预设表单 |
+| POST | `/api/save` | 原子保存 xlsx（`edits`）与/或地牢生成（`sceneEdits`）、地块外观（`tileEdits`）、系统预设（`systemEdits`），见上 |
 | GET | `/assets/...` | 运行期模型/贴图（仅 `assets/` 内、仅 `.glb/.gltf/.bin/.png`），给缩略图渲染与素材下拉用 |
 | GET | 其它 | `static/` 下的静态文件，`/` 返回 `index.html` |

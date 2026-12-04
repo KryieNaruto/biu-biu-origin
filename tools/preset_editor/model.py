@@ -482,8 +482,8 @@ class WorkbookModel:
             print("[selftest] 已加载 Sheet 总数异常偏小：%d（应至少 %d）" % (total, expected))
             return False
 
-        if len(CATEGORIES) != 7:
-            print("[selftest] 页签数不是 7，实际 %d" % len(CATEGORIES))
+        if len(CATEGORIES) != 8:
+            print("[selftest] 页签数不是 8，实际 %d" % len(CATEGORIES))
             return False
 
         covered = coverage()
