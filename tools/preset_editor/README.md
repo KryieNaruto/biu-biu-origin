@@ -71,6 +71,8 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
   **改一个实体不影响另一个**；不再有「同源：…」共享行徽章。**一个外观包/相机包只属于一个实体**；
   已被其他实体占用的包不会出现在外观包/相机包下拉里，要复用请先复制一行目标包表
   （`combat/ArtPacks` 或 `characters/CameraPacks`）。
+- **武器自带人物属性（T241）**：武器页的「基础数值」段与人物页是同一套 StatId 组件
+  （`characters/StatPacks` 行，层 = Growth 增量）；`Weapons.BasePackage` 选包，属性增量叠加到持有者。
 - 资源路径列（当前 `combat/ArtPacks.ModelPath`）换成**素材下拉**：候选是磁盘上的
   `assets/models/*.glb`，选项与当前值用浏览器端 three.js 实时渲染缩略图（`static/thumbs.js`，
   three.js 离线 vendor 在 `static/vendor/`，不联网）。`assets/` 被 `.gitignore` 忽略，

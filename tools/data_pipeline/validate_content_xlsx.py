@@ -1771,6 +1771,28 @@ def check_component_ownership(report: Report, owners) -> None:
                 report.ok()
 
 
+def check_weapon_stat_packs(report: Report, w_t: "Table | None",
+                            chsp_t: "Table | None") -> None:
+    """T241：Weapons.BasePackage 必须指向 characters.xlsx/StatPacks.PackId（武器自带的人物属性）。"""
+    if w_t is None or w_t.at("BasePackage") < 0:
+        return
+    packs = {_s(c[0]) for _, c in (chsp_t.rows if chsp_t is not None else [])}
+    for row, cells in w_t.rows:
+        key = _s(cells[0])
+        pack = _s(w_t.cell(cells, "BasePackage"))
+        if not pack:
+            report.cell(w_t.file, w_t.name, row, w_t.col("BasePackage"), key, "BasePackage",
+                        "必填：Weapons.BasePackage 必须指向 characters.xlsx/StatPacks.PackId")
+            continue
+        if pack in packs:
+            report.ok()
+        else:
+            hint = _suggest(pack, packs)
+            report.cell(w_t.file, w_t.name, row, w_t.col("BasePackage"), key, "BasePackage",
+                        f"Weapons.BasePackage「{pack}」在 characters.xlsx/StatPacks 不存在"
+                        + (f"（是否想写 {hint}?）" if hint else ""))
+
+
 def check_actor_refs(report: Report, actors_t: "Table | None",
                      weapon_ids: "set[str]", camera_ids: "set[str]",
                      equipment_ids: "set[str]",
@@ -3200,6 +3222,8 @@ def main(argv: "list[str]") -> int:
 
     char_packs: "dict[str, dict[str, set[str]]]" = {}
     validate_statpacks(report, chsp_t, char_packs)
+    # ★ T241：Weapons.BasePackage 闭合到 characters.xlsx/StatPacks.PackId（武器自带人物属性）。
+    check_weapon_stat_packs(report, w_t, chsp_t)
     # ★ T195：角色/怪物数值包按「域必填集」检查（只查 characters.xlsx；
     #   combat.xlsx 的固定面由 Weapons/Projectiles 列表达）。
     check_statpack_surface(report, chsp_t, ct_t)
@@ -3223,6 +3247,7 @@ def main(argv: "list[str]") -> int:
         (w_t, "ArtPack", "外观包"),
         (p_t, "ArtPack", "外观包"),
         (e_t, "ArtPack", "外观包"),
+        (w_t, "BasePackage", "属性包"),
     ])
     # ★ T195：Actors 其余外键（武器 / 镜头 / 出生装备 / 词条）也必须闭合。
     check_actor_refs(

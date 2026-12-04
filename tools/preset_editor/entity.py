@@ -286,12 +286,22 @@ def _character_appearance_sections(workbook, catalog, enum_domains,
 def _weapon_sections(workbook, catalog, enum_domains, row_record):
     sheet = _get_sheet(workbook, "combat", "Weapons")
 
-    sections = [{
-        "title": "武器",
-        "fields": _all_column_fields(
+    weapon_fields = [
+        field for field in _all_column_fields(
             workbook, sheet, row_record, enum_domains, catalog
-        ),
-    }]
+        )
+        if field.get("columnName") != "BasePackage"
+    ]
+    sections = [{"title": "武器", "fields": weapon_fields}]
+
+    # T241：武器包含「人物包含的属性」——与人物页同一套数值组件（StatPacks 行）。
+    stat_fields = _named_fields(
+        workbook, sheet, row_record, ("BasePackage",), enum_domains, catalog
+    )
+    base_id = _text(_cell(row_record, _col(sheet, "BasePackage")))
+    stat_fields.extend(_expand_pack(workbook, catalog, enum_domains, base_id))
+    sections.append({"title": "基础数值", "fields": stat_fields})
+
     pack_id = _text(_cell(row_record, _col(sheet, "ArtPack")))
     app = _component_section(
         workbook, catalog, enum_domains, "appearance", pack_id,
@@ -579,6 +589,23 @@ def entity_selftest():
                 elif signature != baseline:
                     print("[entity selftest] 外观组件在 %s 与基准不一致" % key)
                     return 1
+
+    # T241：武器与人物共用「基础数值」组件——同一组 StatId 标签，顺序一致。
+    def _stat_labels(family_key):
+        for form in entities[family_key]["forms"].values():
+            for section in form["sections"]:
+                if section.get("title") == "基础数值":
+                    labels = [f["label"] for f in section["fields"]
+                              if f.get("columnName") == "Value"]
+                    if labels:
+                        return labels
+        return None
+
+    character_stats = _stat_labels("characters")
+    weapon_stats = _stat_labels("weapons")
+    if character_stats and weapon_stats and character_stats != weapon_stats:
+        print("[entity selftest] 武器与人物「基础数值」组件标签不一致")
+        return 1
 
     # 断言二：外观/相机数据行不允许被多个实体共享（每个实体只编辑自己的行）。
     owners = {}
