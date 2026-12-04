@@ -144,9 +144,9 @@
 | T239 | 同源组件化：文档 + 发布 + 人验 | review | — | docs-release-t239 | 660b144 |
 | T24 | 准星旁的朝向箭头方向错误 | done | — | t24-crosshair-aim | 1b8ceb1 |
 | T240 | 相机包归属：一个相机包只能属于一个实体 | review | — | pack-owner-t240 | 3cb08e5 |
-| T241 | 武器包含人物属性：数据 + 编辑器同一套数值组件 | doing | — | weapon-stats-t241 | c247bf4 |
-| T242 | 运行时：武器属性叠加进持有者 | doing | — | weapon-stack-t242 | — |
-| T243 | 武器属性组件：文档 + 发布 + 人验 | todo | — |  | — |
+| T241 | 武器包含人物属性：数据 + 编辑器同一套数值组件 | review | — | weapon-stats-t241 | c247bf4 |
+| T242 | 运行时：武器属性叠加进持有者 | review | — | weapon-stack-t242 | 2d6bd2f |
+| T243 | 武器属性组件：文档 + 发布 + 人验 | review | — | weapon-docs-t243 | — |
 | T25 | debug 常驻面板：FPS + 摄像机角度 | done | — |  | 1b8ceb1 |
 | T26 | 左键开火：真实鼠标事件能射出子弹 | done | — |  | 1b8ceb1 |
 | T27 | 预设行：一行数据 = 人物 + 武器 + 子弹（怪物同样按行生成） | done | — | preset-row | 5ffafd5 |
@@ -227,5 +227,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 13 / doing 2 / review 29 / done 175
-分类：T todo 13 / doing 2
+统计：todo 12 / doing 0 / review 32 / done 175
+分类：T todo 12
