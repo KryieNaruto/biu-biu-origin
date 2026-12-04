@@ -143,6 +143,7 @@
 | T238 | 引擎数值两源叠加修复 | done | — | numeric-stack-t234 | 49a8fb4 |
 | T239 | 同源组件化：文档 + 发布 + 人验 | review | — | docs-release-t239 | 660b144 |
 | T24 | 准星旁的朝向箭头方向错误 | done | — | t24-crosshair-aim | 1b8ceb1 |
+| T240 | 相机包归属：一个相机包只能属于一个实体 | doing | — | pack-owner-t240 | — |
 | T25 | debug 常驻面板：FPS + 摄像机角度 | done | — |  | 1b8ceb1 |
 | T26 | 左键开火：真实鼠标事件能射出子弹 | done | — |  | 1b8ceb1 |
 | T27 | 预设行：一行数据 = 人物 + 武器 + 子弹（怪物同样按行生成） | done | — | preset-row | 5ffafd5 |
@@ -223,5 +224,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 12 / doing 0 / review 28 / done 175
-分类：T todo 12
+统计：todo 12 / doing 1 / review 28 / done 175
+分类：T todo 12 / doing 1
