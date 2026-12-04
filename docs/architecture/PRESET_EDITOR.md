@@ -6,7 +6,7 @@
 ## 1. 意图
 
 策划/开发需要在浏览器里集中调整**全部预设参数**，而不是在 Excel 里逐表翻找。编辑器按
-**人物 / 怪物 / 武器 / 子弹 / 词条 / 选项** 六个常规页签组织，覆盖真表的
+**人物 / 怪物 / 武器 / 子弹 / 词条 / 选项 / 系统预设** 七个常规页签组织，覆盖真表的
 **每一列**（不手写字段清单）；**场景**与**原始 sheet 视图**收进可切换的「高级模式」，功能保留。
 （T196 起 `Relics / LevelUps / Equipments` 合并为 `Options`，按 `Type` 区分；`AffixLinks` 已删除。）
 
@@ -126,13 +126,13 @@ tools/preset_editor/
 
 ## 6. 验证方式
 
-- `python3 tools/preset_editor/server.py --selftest`：加载 15 张表、七类页签非空、合法/非法保存各一次并断言还原；`progression.xlsx` 存在时追加两表检查（Affixes / Options，打印 `progression=ok`），不存在时打印 `progression=skipped` 且退出码仍为 0。显示层自检（T202 起）还会断言：校验器 `ENUMS` 的每个成员都有中文 label、`preset_display.json` 里没有已失效的枚举族（如 `AffixOwnerKind`）。
+- `python3 tools/preset_editor/server.py --selftest`：加载 14 张表、八类页签非空、合法/非法保存各一次并断言还原；`progression.xlsx` 存在时追加两表检查（Affixes / Options，打印 `progression=ok`），不存在时打印 `progression=skipped` 且退出码仍为 0。显示层自检（T202 起）还会断言：校验器 `ENUMS` 的每个成员都有中文 label、`preset_display.json` 里没有已失效的枚举族（如 `AffixOwnerKind`）。
 - `dotnet build` / `dotnet test tests\BiuBiuOrigin.Tests.csproj` / `tools/check_architecture.ps1`。
 - A/B 探针：改一个值 → 重新生成 → headless 场景读数随之变化（见各任务验收）。
 
 ## 7. 人工检验点
 
-安装/启动后由人判断：六个常规页签都能看到对应预设，任选一项修改并保存，页面提示校验通过，
+安装/启动后由人判断：七个常规页签都能看到对应预设，任选一项修改并保存，页面提示校验通过，
 Excel 中对应单元格确实变化。
 
 ## 8. 启动与工作流
