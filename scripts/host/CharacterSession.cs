@@ -1715,6 +1715,9 @@ private void OnProjectileDespawn(
 		}
 		_player = owner;
 		BindStats(owner);
+		// ★ T226：出生前构建的技能包用的是「内容层出生武器」的回退；实体身上此时才有真正的
+		//   WeaponState.ContractSlot。出生后重建一次，保证武器技能包按槽覆盖人物包真的生效。
+		RebuildPlayerLoadout();
 		System.Numerics.Vector3 pos = PlayerPosition();
 		// 出生时玩家有没有 View 组件 + 视图池租了几次 —— 「人物隐形」的唯一机器证据就在这两项（应为 True / > 0）。
 		GD.Print("[Hero] 出生 entity=", owner.Index, ":", owner.Generation,
@@ -1994,8 +1997,13 @@ private void OnProjectileDespawn(
 	}
 
 	/// <summary>
-	/// 当前武器技能包 id：优先读玩家实体身上生效/待切换的武器，否则回退到装配期的出生武器。
+	/// 当前武器技能包 id：优先读玩家实体身上生效/待切换的武器，否则回退到**内容层的出生武器入口**。
 	/// <para>空串 = 该武器没有配技能包（不覆盖人物自己的技能行）。</para>
+	/// <para>
+	/// ★ T226：回退**不能**读 <c>_assembly.Variant.StartingWeaponId</c> —— 它只在「构建期已注入 progression」
+	/// 时才有值；真实游戏里武器来自 <c>StartingEquipment</c>，该字段恒为空，读它会让武器技能包永远不生效
+	/// （症状：R 键仍是大招空壳、换弹技能从不出现）。统一走 <see cref="CharacterContentSet.WeaponOfActor"/>。
+	/// </para>
 	/// </summary>
 	private string ResolveWeaponLoadoutId()
 	{
@@ -2004,20 +2012,13 @@ private void OnProjectileDespawn(
 		{
 			contractSlot = weapon.HasPendingSwap ? weapon.PendingContractSlot : weapon.ContractSlot;
 		}
-		if (contractSlot < 0)
-		{
-			// 实体还没出生（构造期）或身上没有 WeaponState：回落到装配行的出生武器。
-			string startingWeaponId = _assembly.Variant.StartingWeaponId;
-			if (!string.IsNullOrEmpty(startingWeaponId))
-			{
-				contractSlot = _combatContent.Index.WeaponSlotOf(startingWeaponId);
-			}
-		}
-		if (contractSlot < 0)
-		{
-			return string.Empty;
-		}
-		return _combatContent.Index.GetWeapon(contractSlot)?.SkillLoadoutId ?? string.Empty;
+
+		string fallbackWeaponId = contractSlot < 0
+			? _content.WeaponOfActor(_assembly.Id) ?? string.Empty
+			: string.Empty;
+
+		return SkillLoadoutResolution.WeaponLoadoutIdOf(
+			contractSlot, fallbackWeaponId, _combatContent.Index);
 	}
 
 	/// <summary>运行期换武器后重建玩家技能包（装备/卸下时调用；只在玩家已出生时生效）。</summary>
