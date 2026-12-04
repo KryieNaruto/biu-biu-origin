@@ -160,6 +160,23 @@ public sealed class ProjectileMotionSystem : SystemBase
 			// 积分前记录上一帧位置：命中判定用它做扫掠（CCD），防止高速子弹一帧跨过目标造成穿隧。
 			motion.PreviousPosition = transform.Position;
 
+			// ⓪ 消费「命中系统 → 推进系统」的改向请求（T244 弹射）。
+			//    命中检测只置位，不改速度/朝向；这里才是 Velocity / LaunchDirection / Transform3.Rotation
+			//    的唯一落地处（J1 单一写入者）。Straight 分支不重算速度，所以必须在这里写 velocity.Linear。
+			if (motion.HasRedirect)
+			{
+				NVector3 redirect = motion.RedirectDirection;
+				float redirectLengthSquared = redirect.LengthSquared();
+				if (redirectLengthSquared > 0f)
+				{
+					redirect /= System.MathF.Sqrt(redirectLengthSquared);
+					motion.LaunchDirection = redirect;
+					velocity.Linear = redirect * motion.BaseSpeed;
+					transform.Rotation = LookRotation(in redirect);
+				}
+				motion.HasRedirect = false;
+			}
+
 			// ① 位置积分：位置真值只有 Transform3 一处（ECS.md §4.2）。
 			AdvanceMotion(ref motion, ref velocity, ref transform, _deltaTime);
 			_advanced++;

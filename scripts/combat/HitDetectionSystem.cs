@@ -31,7 +31,8 @@ namespace Game.Combat;
 /// 都相同而不是只比槽位号：槽位会被复用，只比槽位号会把"新生成的另一只怪"误判成"我自己"。
 /// </para>
 /// <para>
-/// <b>命中结果不在这里产生副作用</b>：只往 <see cref="HitBuffer"/> 追加记录，并在命中后把子弹置死（T211 无穿透）；
+/// <b>命中结果不在这里产生副作用</b>：只往 <see cref="HitBuffer"/> 追加记录，并推进穿透/弹射配额
+/// （T244/T246 起「命中即死」恢复为「按配额继续」，配额用尽才置死）；
 /// 伤害由 <see cref="DamageResolutionSystem"/> 结算，特效由 <see cref="ImpactEventSystem"/> 处理。
 /// 这样"遍历中不允许结构变更"（J5）永远不会被违反。
 /// </para>
@@ -169,6 +170,9 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 			TeamId team = World.TryGet(projectile, out Team bulletTeam) ? bulletTeam.Value : TeamId.Neutral;
 			Entity shooter = GetShooter(projectile);
 
+			// 去重快照：只在非 None 时才参与比较 —— default(Entity) 是 (0,0)，与「真实实体 0 号槽」无法区分。
+			Entity lastHitTarget = motions[i].LastHitTarget;
+
 			int best = -1;
 			float bestFraction = float.PositiveInfinity;
 
@@ -178,6 +182,15 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 
 				// 自己不打自己：槽位号 + 世代号都要一致才算"同一个实体"。
 				if (!shooter.IsNone && target.Entity.Index == shooter.Index && target.Entity.Generation == shooter.Generation)
+				{
+					continue;
+				}
+
+				// 去重：同一目标只命中一次。穿透弹会与目标重叠若干帧，没有这一步会反复打同一个目标。
+				// 只在 LastHitTarget 非 None 时比较（default(Entity) 的 Index == 0 与真实 0 号槽撞车）。
+				if (!lastHitTarget.IsNone
+					&& target.Entity.Index == lastHitTarget.Index
+					&& target.Entity.Generation == lastHitTarget.Generation)
 				{
 					continue;
 				}
@@ -217,10 +230,16 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 			TargetSnapshot hit = _targets[best];
 			HitCount++;
 
-			// T211：命中一次即结束（无穿透）。子弹命中后立即置死，不再递减配额、
-			// 也不再判断"还能不能再打"。走命令缓冲（J5：chunk 遍历中不得结构变更）；
-			// 死因 Despawned = 主动回收，TransientReclaimSystem 对「非 Damaged 死因 + 带 Lifespan」的实体当帧回收。
-			DeathResolution.KillDeferred(World.Commands, projectile, DeathCause.Despawned, Entity.None);
+			// ★ T244/T246：命中后先尝试弹射，再按穿透配额继续；两者都用尽才置死。
+			//   T211 的「命中一次即结束」已被恢复为「按配额继续」。
+			//   注意：这里只写**请求字段**（LastHitTarget / BounceLeft / PierceLeft / RedirectDirection），
+			//   绝不碰 Velocity / LaunchDirection / Transform3 —— 运动的唯一写入方是
+			//   ProjectileMotionSystem（J1）。
+			ref ProjectileMotion motion = ref motions[i];
+			motion.LastHitTarget = hit.Entity;
+
+			// 真实接触点（路径上最早命中处），HitRecord 与弹射选点共用同一个值。
+			Vector3 contact = Vector3.Lerp(previous, position, bestFraction);
 
 			_hits.Add(new HitRecord(
 				projectile,
@@ -229,7 +248,7 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 				hit.Entity,
 				// 接触点（路径上最早命中处），保留高度信息供后续爆头判定；
 				// 不要用帧末 position —— 它可能已经飞过目标。
-				Vector3.Lerp(previous, position, bestFraction),
+				contact,
 				damages[i].Amount,
 				damages[i].Critical,
 				damages[i].Type,
@@ -239,7 +258,92 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 				damages[i].EffectSlot,
 				damages[i].Knockback,
 				lucky: damages[i].Lucky));
+
+			if (motion.BounceLeft > 0 && TryFindBounceTarget(in hit, contact, team, motion.RangeMeters, out Vector3 bounceDirection))
+			{
+				// 弹射：命中后折向射程内最近的、未打过的其他敌对目标（不是墙面反射）。
+				motion.BounceLeft--;
+				motion.RedirectDirection = bounceDirection;
+				motion.HasRedirect = true;
+			}
+			else if (motion.PierceLeft > 0)
+			{
+				// 穿透：还能额外穿过的目标数减一，子弹继续飞。
+				motion.PierceLeft--;
+			}
+			else
+			{
+				// 配额用尽：置死。走命令缓冲（J5：chunk 遍历中不得结构变更）；
+				// 死因 Despawned = 主动回收，TransientReclaimSystem 对「非 Damaged 死因 + 带 Lifespan」的实体当帧回收。
+				DeathResolution.KillDeferred(World.Commands, projectile, DeathCause.Despawned, Entity.None);
+			}
 		}
+	}
+
+	/// <summary>
+	/// 弹射目标选择：从<b>真实接触点</b> <paramref name="contact"/> 出发，在当前目标快照里找最近的、
+	/// 非本次命中目标、敌对、未死亡且不超过 <paramref name="maxDistance"/> 的目标
+	/// （<paramref name="maxDistance"/> &lt;= 0 = 不限距离）。
+	/// <para>
+	/// 只返回方向，<b>不改任何运动字段</b>：改向写入 <see cref="ProjectileMotion.RedirectDirection"/> /
+	/// <see cref="ProjectileMotion.HasRedirect"/> 请求，由 <see cref="ProjectileMotionSystem"/> 消费
+	/// （J1：速度唯一写入方是推进系统）。
+	/// </para>
+	/// </summary>
+	private bool TryFindBounceTarget(in TargetSnapshot hit, Vector3 contact, TeamId team, float maxDistance, out Vector3 direction)
+	{
+		direction = Vector3.Zero;
+
+		int best = -1;
+		float bestDistanceSquared = maxDistance > 0f ? maxDistance * maxDistance : float.PositiveInfinity;
+
+		for (int t = 0; t < _targetCount; t++)
+		{
+			TargetSnapshot candidate = _targets[t];
+
+			// 不折回刚打中的目标（槽位号 + 世代号都相同才是同一实体）。
+			if (candidate.Entity.Index == hit.Entity.Index && candidate.Entity.Generation == hit.Entity.Generation)
+			{
+				continue;
+			}
+
+			// 跳过已死但尚未被回收的尸体 —— 弹过去也打不出伤害，只会把子弹浪费在尸体上。
+			if (World.TryGet(candidate.Entity, out DeathState death) && death.IsDead)
+			{
+				continue;
+			}
+
+			if (!team.IsHostileTo(candidate.Team))
+			{
+				continue;
+			}
+
+			Vector3 center = candidate.Position + new Vector3(0f, candidate.Height * 0.5f, 0f);
+			float distanceSquared = (center - contact).LengthSquared();
+			if (distanceSquared <= 0f || distanceSquared > bestDistanceSquared)
+			{
+				continue;
+			}
+
+			bestDistanceSquared = distanceSquared;
+			best = t;
+		}
+
+		if (best < 0)
+		{
+			return false;
+		}
+
+		Vector3 targetCenter = _targets[best].Position + new Vector3(0f, _targets[best].Height * 0.5f, 0f);
+		Vector3 toTarget = targetCenter - contact;
+		float length = toTarget.Length();
+		if (length <= 0f)
+		{
+			return false;
+		}
+
+		direction = toTarget / length;
+		return true;
 	}
 
 	/// <summary>发射者实体（从 <see cref="SpawnTrace.Source"/> 读；没有记录时视为无射手）。</summary>

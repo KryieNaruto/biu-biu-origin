@@ -5,6 +5,7 @@ using Game.Combat;
 using Game.Core;
 using Game.Core.Content;
 using Game.Core.Ecs;
+using Game.Core.Randomness;
 using Game.Core.Skills;
 
 namespace Game.Skill;
@@ -219,9 +220,18 @@ public sealed class FireProjectileSkill : ISkill
 		// 开火时快照进 DamageProfile —— 命中阶段不再查表（见 DamageProfile 的说明）。
 		ResolveImpact(in contract, out int effectSlot);
 
-		// T211：单发，每次只生成 1 颗子弹，方向 = 瞄准方向（删除弹数与散布随机）。
-		SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, direction, origin, baseDamage, critical, lucky, lifetime, speed, range, knockback, critMultiplier, bulletRadius, contract.DamageType,
-			effectSlot, projectileContractSlot, motion);
+		// T244：投送参数决定这次打几颗、怎么散射。暴击 / 幸运已在上面每枪只掷一次，
+		// 下面这 N 颗共享同一份伤害快照（伤害不会因为颗数变多而被重复求值）。
+		ProjectileDeliveryParams delivery = contract.ProjectileParams;
+		int pellets = BulletSpread.PelletCount(in delivery);
+		// 散布必须用独立子流，不能消费根流（否则会推移暴击/幸运序列，破坏回放）。
+		IRandomProvider? spreadRandom = random is null ? null : RandomStreams.For(random, RandomStreams.RandomSalt.Spread);
+		for (int pellet = 0; pellet < pellets; pellet++)
+		{
+			Vector3 pelletDirection = BulletSpread.Direction(direction, pellet, in delivery, spreadRandom);
+			SpawnProjectile(world, ctx, projectileId, bulletVisualSlot, pelletDirection, origin, baseDamage, critical, lucky, lifetime, speed, range, knockback, critMultiplier, bulletRadius, contract.DamageType,
+				effectSlot, projectileContractSlot, motion, delivery.PierceCount, delivery.BounceCount);
+		}
 
 		LastCastSpawned = true;
 		return SkillCastResult.Ok();
@@ -340,7 +350,9 @@ public sealed class FireProjectileSkill : ISkill
 		DamageType damageType,
 		int effectSlot,
 		int projectileContractSlot,
-		ProjectileMotionKind motionKind)
+		ProjectileMotionKind motionKind,
+		int pierceCount,
+		int bounceCount)
 	{
 		Quaternion rotation = MoveAimSystem.LookTowards(direction);
 
@@ -374,6 +386,9 @@ public sealed class FireProjectileSkill : ISkill
 			//   不能用组件默认的 (0,0,0)（那是一条从世界原点射向枪口的幽灵线段）。
 			PreviousPosition = origin,
 			ChainDepth = 0,
+			// T244：穿透 / 弹跳配额在出生瞬间快照；命中逻辑（下一任务）负责递减。
+			PierceLeft = pierceCount,
+			BounceLeft = bounceCount,
 			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
 			//   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
 			LastHitTarget = Entity.None,

@@ -55,7 +55,8 @@ OUT = ROOT / "combat.xlsx"
 #              Effects 删 HitStopMs/ShakeIntensity；ArtPacks 删 TintHex。
 # v11（T212）：Weapons 加 DisplayKey/FireRateMul；Projectiles 加 DisplayKey。
 # v12（T208）：Weapons 加 SkillLoadout/MagazineSize（武器可挂技能包 + 弹匣容量）。
-SCHEMA_VERSION = 12
+# v13（T241/T244）：Weapons 新增 BasePackage（武器自带人物属性包）；再新增 PelletsPerShot/SpreadDegrees/ScatteredPellets/PierceCount/BounceCount（子弹投送专用参数）。
+SCHEMA_VERSION = 13
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -91,6 +92,11 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("Affixes", "string", "词条列表", "逗号分隔 AffixId；只允许 ModifyStat 词条，空 = 无"),
         ("SkillLoadout", "string", "武器技能包", "指向 characters.xlsx/SkillLoads.LoadoutId；空 = 该武器不带技能"),
         ("MagazineSize", "int", "弹匣容量", "-1 = 无限；> 0 = 每匣发数"),
+        ("PelletsPerShot", "int", "弹道数量", "每次开火生成的子弹数；>=1；默认 1"),
+        ("SpreadDegrees", "float", "散射角度", "扇面总角度（度）；0 = 不散射；范围 0..360"),
+        ("ScatteredPellets", "int", "散射颗数", "其中随机偏移的颗数；0..PelletsPerShot"),
+        ("PierceCount", "int", "穿透次数", "命中后可继续穿透的目标数；0 = 命中即消失；0..100"),
+        ("BounceCount", "int", "弹射次数", "命中后折向附近其他敌人的次数；0 = 不弹射；0..100"),
         ("Note", "string", "备注", "人读说明"),
         ("BasePackage", "string", "属性包", "指向 characters.xlsx/StatPacks.PackId；武器自带的「人物属性」（HpMax/Armor/.../HurtInvulnTime），增量叠加到持有者"),
     ],
@@ -142,10 +148,12 @@ ART_PACKS: list[list] = [
 ]
 
 # 每行：Id, DisplayKey, Trigger, Delivery, DamageType, Rarity, BaseDamage, FireInterval,
-#       FireRateMul, ProjectileSpeed, Range, ProjectileRef, ArtPack, Affixes, SkillLoadout, MagazineSize, Note, BasePackage
+#       FireRateMul, ProjectileSpeed, Range, ProjectileRef, ArtPack, Affixes, SkillLoadout, MagazineSize,
+#       PelletsPerShot, SpreadDegrees, ScatteredPellets, PierceCount, BounceCount, Note, BasePackage
 WEAPONS: list[list] = [
     ["rifle_202", "item.rifle_202", "Auto", "Projectile", "Kinetic", "Common", "12", "0.14",
      "1.0", "28", "24", "proj_bullet_102", "vp_weapon_rifle", None, "rifle_kit", 30,
+     1, 0, 0, 0, 0,
      "突击步枪：常见长枪", "rifle_202_stats"],
 ]
 

@@ -170,6 +170,9 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 | 想做的效果 | 怎么写 |
 |---|---|
+| 霰弹枪：一次 5 颗、20° 扇面 | `PelletsPerShot=5`、`SpreadDegrees=20`、`ScatteredPellets=5` |
+| 穿透枪：一枪穿 3 个敌人 | `PierceCount=2`（额外穿透 2 个，总计 3 个目标） |
+| 弹射枪：命中后弹向附近敌人 2 次 | `BounceCount=2`（弹射范围复用武器 `Range`） |
 | 子弹里喷出怪物 | `bullet_301`（tags 带 `tag.projectile`）再让 `Projectiles.proj_bomb_301.OnExpireActor = slime_401` |
 | 子弹拥有武器属性、落地后再射一发 | `arrow_202` 的 `Weapon = bow_201`；`proj_arrow_202.OnExpireProjectile = bullet_201` |
 | 怪物拿武器但不用子弹（近战） | `ogre_brute` 的 `Weapon = club_401`，`club_401` 的 `Delivery = Melee`、`ProjectileRef` 空 |
@@ -179,7 +182,16 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ### 3.3 `Weapons` —— 武器契约
 
-> ⚠️ **T212 已删旧列**：`ObjectId`（改用自身 `Id`）、`Aim`、`SpreadDeg`、`PelletsPerShot`、`EffectRef`、`ImpactEffect` 均已移除；
+> ✅ **T244 当前列（schema 13）**：`Id, DisplayKey, Trigger, Delivery, DamageType, Rarity, BaseDamage,
+> FireInterval, FireRateMul, ProjectileSpeed, Range, ProjectileRef, ArtPack, Affixes, SkillLoadout,
+> MagazineSize, PelletsPerShot, SpreadDegrees, ScatteredPellets, PierceCount, BounceCount, Note`。
+> 后五列是**子弹投送专属参数**，只有 `Delivery=Projectile` 才能填：
+> `PelletsPerShot`（一次几颗，≥1）/ `SpreadDegrees`（扇面总角度，0..360）/ `ScatteredPellets`
+> （其中随机偏移的颗数，0..PelletsPerShot）/ `PierceCount`（额外穿透次数，0..100）/
+> `BounceCount`（弹射次数，0..100）。编辑器在武器页把它们渲染成「子弹参数」段
+> （`tools/preset_editor/components.py` 的 `DELIVERY_MODULES`）。
+
+> ⚠️ **T212 已删旧列**：`ObjectId`（改用自身 `Id`）、`Aim`、`SpreadDeg`、`PelletsPerShot`（T244 以新语义恢复）、`EffectRef`、`ImpactEffect` 均已移除；
 > 显示名走新增的 `DisplayKey`，外观走 `ArtPack`。下表旧列仅作历史参考。
 
 | 列 | 类型 | 含义 |
@@ -224,6 +236,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 | `Note` | string | 备注 |
 
 > T194：`HitPolicy/OnExpire/Bounce/Gravity/HomingTurn/OnHit*/OnExpire*/MaxChainDepth` 等 13 列已删除；派生行为只能走词条（`Affixes` + `AffixTrigger`）。
+> T244：穿透与弹射次数**不在这张表**——它们是武器侧的 `Weapons.PierceCount/BounceCount`（同一颗子弹的配额在发射瞬间快照到 `ProjectileMotion.PierceLeft/BounceLeft`）。
 
 ### 3.5 `StatPacks` —— 武器 / 子弹的数值包
 

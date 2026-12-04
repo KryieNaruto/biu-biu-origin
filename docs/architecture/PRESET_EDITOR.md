@@ -121,6 +121,28 @@ tools/preset_editor/
   数据落在武器自己的 `BasePackage`（`characters.xlsx/StatPacks` 的 Growth 包）。
   运行期按增量叠加到持有者（人物 + 词条 + 武器）；`entity_selftest` 断言人物与武器的标签序列完全一致。
 
+### 4.5 投送方式专属参数段（T244）
+
+武器页的字段按「投送方式」分组成模块。唯一声明点是 `components.py` 的 `DELIVERY_MODULES`：
+
+```python
+DELIVERY_MODULES = {
+    "Projectile": {"title": "子弹参数",
+                   "fields": ("PelletsPerShot", "SpreadDegrees", "ScatteredPellets",
+                              "PierceCount", "BounceCount")},
+    "Melee":      {"title": "近战参数", "fields": ()},
+}
+```
+
+- `entity._weapon_sections` 先渲染「武器」段（所有**不属于任何模块**的列），再按当前行的
+  `Weapons.Delivery` 追加对应模块段；未登记的投送方式不会崩，只显示「武器」段。
+- 字段顺序按注册表，不按表列顺序；中文标签/控件类型仍来自 xlsx 表头，不抄第二份。
+- **新增投送方式 = 注册表加一条 + `combat.xlsx/Weapons` 加列**，`entity.py` 不用改分支。
+- `entity_selftest` 钉住三条漂移：注册表 key 必须是 `WeaponDelivery` 的合法成员；模块字段必须是
+  `Weapons` 的真实列；每把武器的模块字段只在标题匹配的段里出现一次，未选中的模块字段 0 次。
+- 数据侧校验器同时要求：只有 `Delivery=Projectile` 的行才能填这五列，且
+  `ScatteredPellets <= PelletsPerShot`、`SpreadDegrees ∈ [0,360]`、两个 Count ∈ [0,100]。
+
 ## 5. 场景参数数据化（T114）
 
 新增 `config/dungeon_generation.json`，承载 `DungeonGenerationPreset` 现有常量与

@@ -87,4 +87,30 @@ public struct ProjectileMotion
 
 	/// <summary>熔炉链深度（顶层 0；子弹再射子弹 +1，防无限递归）。</summary>
 	public int ChainDepth;
+
+	/// <summary>
+	/// 发射瞬间的穿透配额（还能穿几个目标）；由 <see cref="HitDetectionSystem"/> 命中时递减。
+	/// 默认 0 = 无穿透（打中即止）。这是**快照**，不随武器切换改变。
+	/// </summary>
+	public int PierceLeft;
+
+	/// <summary>
+	/// 发射瞬间的弹跳配额（还能弹几次）；由 <see cref="HitDetectionSystem"/> 命中时递减。
+	/// 默认 0 = 不弹跳。
+	/// </summary>
+	public int BounceLeft;
+
+	/// <summary>
+	/// 命中系统请求的改向目标（世界空间方向）。
+	/// <para>
+	/// <b>为什么是请求字段而不是直接改速度</b>：命中发生在 <see cref="HitDetectionSystem"/> 的遍历里，
+	/// 速度的唯一写入方是 <c>ProjectileMotionSystem</c>。把"要改向"写成请求，命中系统只置位，
+	/// 推进系统在下一步消费并把 <see cref="Velocity"/> 与 <see cref="LaunchDirection"/> 同步改掉 ——
+	/// 两个系统不会抢写同一份速度（J1 单一写入者）。
+	/// </para>
+	/// </summary>
+	public NVector3 RedirectDirection;
+
+	/// <summary>是否有待消费的改向请求（<see cref="RedirectDirection"/> 仅在此为 true 时有效）。</summary>
+	public bool HasRedirect;
 }

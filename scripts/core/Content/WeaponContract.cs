@@ -48,6 +48,51 @@ public enum WeaponDelivery : byte
 }
 
 /// <summary>
+/// <b>投送方式 = <see cref="WeaponDelivery.Projectile"/> 的专属参数模块</b>：与投送方式绑定，
+/// 描述「一次开火把怎样一组子弹送出去」。
+/// <para>
+/// 刻意做成独立的只读值类型，而不是把五个字段平铺进 <see cref="WeaponContract"/>：
+/// 后续每一种投送方式（近战扇形、光束……）各自新增自己的 Params 结构，
+/// 互不携带对方的字段，也不让武器契约长成一个什么都有的杂货柜。
+/// </para>
+/// </summary>
+public readonly struct ProjectileDeliveryParams
+{
+	/// <summary>一次开火生成的子弹数（&lt;= 0 按 1 处理）。</summary>
+	public readonly int PelletsPerShot;
+
+	/// <summary>散布扇面的<b>总</b>角度（度）；0 = 不散射。</summary>
+	public readonly float SpreadDegrees;
+
+	/// <summary>其中随机偏移的颗数（0..<see cref="PelletsPerShot"/>），其余颗沿瞄准方向精确飞行。</summary>
+	public readonly int ScatteredPellets;
+
+	/// <summary>发射瞬间的穿透配额（命中逻辑由后续任务消费）。</summary>
+	public readonly int PierceCount;
+
+	/// <summary>发射瞬间的弹跳配额（命中逻辑由后续任务消费）。</summary>
+	public readonly int BounceCount;
+
+	/// <summary>构造（缺省 = 单发、无散布、无穿透/弹跳）。</summary>
+	public ProjectileDeliveryParams(
+		int pelletsPerShot = 1,
+		float spreadDegrees = 0f,
+		int scatteredPellets = 0,
+		int pierceCount = 0,
+		int bounceCount = 0)
+	{
+		PelletsPerShot = pelletsPerShot;
+		SpreadDegrees = spreadDegrees;
+		ScatteredPellets = scatteredPellets;
+		PierceCount = pierceCount;
+		BounceCount = bounceCount;
+	}
+
+	/// <summary>默认投送参数：1 颗、不散射、无穿透/弹跳。</summary>
+	public static ProjectileDeliveryParams Default => new ProjectileDeliveryParams();
+}
+
+/// <summary>
 /// <b>武器契约</b>：一把武器的一切「可配置行为」。
 /// <para>
 /// <b>数值一律是 float</b>：T147 已把 <c>combat.xlsx</c> 的数值列扁平化成字面量，
@@ -85,7 +130,8 @@ public sealed class WeaponContract
 		int affixCount = 0,
 		string skillLoadoutId = "",
 		int magazineSize = -1,
-		string statPackageId = "")
+		string statPackageId = "",
+		ProjectileDeliveryParams? projectileParams = null)
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
@@ -113,6 +159,7 @@ public sealed class WeaponContract
 		SkillLoadoutId = skillLoadoutId ?? string.Empty;
 		MagazineSize = magazineSize;
 		StatPackageId = statPackageId ?? string.Empty;
+		ProjectileParams = projectileParams ?? ProjectileDeliveryParams.Default;
 	}
 
 	/// <summary>武器数字 id（仓库槽位 / 存档用；0 = 空武器）。</summary>
@@ -155,6 +202,9 @@ public sealed class WeaponContract
 
 	/// <summary>有效射程（超过后由 Expire 规则处理）。</summary>
 	public float Range { get; }
+
+	/// <summary>投射物投送参数（弹数 / 散布 / 穿透 / 弹跳）；非 Projectile 投送方式时取 <see cref="ProjectileDeliveryParams.Default"/>。</summary>
+	public ProjectileDeliveryParams ProjectileParams { get; }
 
 	/// <summary>稀有度（来自 combat.xlsx/Weapons.Rarity；缺省 <see cref="Rarity.None"/>）。</summary>
 	public Rarity Rarity { get; }

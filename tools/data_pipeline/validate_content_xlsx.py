@@ -63,7 +63,8 @@ SCHEMA_VERSIONS = {
     #       Effects 删 HitStopMs/ShakeIntensity；ArtPacks 删 TintHex。
     # T212：Weapons 加 DisplayKey/FireRateMul；Projectiles 加 DisplayKey。
     # T208：Weapons 加 SkillLoadout/MagazineSize；characters.xlsx 加 Skills、SkillLoads 收缩为 5 列。
-    "combat.xlsx": 12,
+    # T241/T244：Weapons 加 BasePackage（武器人物属性包）与 PelletsPerShot/SpreadDegrees/ScatteredPellets/PierceCount/BounceCount（子弹投送专用参数）。
+    "combat.xlsx": 13,
     "characters.xlsx": 13,
     "progression.xlsx": 4,
 }
@@ -308,8 +309,10 @@ RULE_RANGES: "dict[str, tuple[float, float, bool, bool, str]]" = {
     "BaseDamage": (-1000.0, 100000.0, True, True, " 点"),
     "ProjectileSpeed": (0.0, 1000.0, True, True, " 米/秒"),
     "Range": (0.0, 500.0, True, True, " 米"),
-    # T211：Weapons 已删除 SpreadDeg/Pierce/Knockback/HitRadius/ChargeTime/WindupTime/
-    #       ActiveTime/RecoveryTime，对应范围项一并移除。
+    # T244：Weapons 重新引入子弹投送参数（PelletsPerShot/SpreadDegrees/ScatteredPellets/
+    #       PierceCount/BounceCount）。这里只登记 SpreadDegrees 的连续范围；计数列的
+    #       0..PelletsPerShot / 0..100 约束是「列间关系」，在 validate_weapons 里逐行查。
+    "SpreadDegrees": (0.0, 360.0, True, True, " 度"),
     "Lifetime": (0.0, 120.0, False, True, " 秒"),
 }
 
@@ -1071,6 +1074,57 @@ def validate_weapons(report: Report, t: Table, projectile_ids: "set[str] | None"
                         f"必须 >= -1（-1 = 无限），实际 {mag}")
         elif mag is not None:
             report.ok()
+
+        # T244：子弹投送专用参数 —— 只有 Delivery=Projectile 才能填；
+        #   非 Projectile 行五列必须为空（合法的「空」不做范围检查）。
+        bullet_fields = ("PelletsPerShot", "SpreadDegrees", "ScatteredPellets",
+                         "PierceCount", "BounceCount")
+        if delivery == "Projectile":
+            pellets = as_int(report, t, row, "PelletsPerShot", key,
+                             t.cell(cells, "PelletsPerShot"), required=True)
+            if pellets is not None:
+                if pellets < 1:
+                    report.cell(t.file, t.name, row, t.col("PelletsPerShot"), key,
+                                "PelletsPerShot",
+                                f"必须 >= 1（每次开火至少一颗），实际 {pellets}")
+                else:
+                    report.ok()
+
+            spread = as_float(report, t, row, "SpreadDegrees", key,
+                              t.cell(cells, "SpreadDegrees"), required=True)
+            check_float_range(report, t, row, "SpreadDegrees", key, spread)
+
+            scattered = as_int(report, t, row, "ScatteredPellets", key,
+                               t.cell(cells, "ScatteredPellets"), required=True)
+            if scattered is not None:
+                if scattered < 0:
+                    report.cell(t.file, t.name, row, t.col("ScatteredPellets"), key,
+                                "ScatteredPellets", f"不能为负，实际 {scattered}")
+                elif pellets is not None and scattered > pellets:
+                    report.cell(t.file, t.name, row, t.col("ScatteredPellets"), key,
+                                "ScatteredPellets",
+                                f"不能超过 PelletsPerShot（ScatteredPellets={scattered}，"
+                                f"PelletsPerShot={pellets}）")
+                else:
+                    report.ok()
+
+            for f in ("PierceCount", "BounceCount"):
+                value = as_int(report, t, row, f, key, t.cell(cells, f), required=True)
+                if value is not None:
+                    if value < 0 or value > 100:
+                        report.cell(t.file, t.name, row, t.col(f), key, f,
+                                    f"必须在 0..100 之间，实际 {value}")
+                    else:
+                        report.ok()
+        else:
+            filled = [f for f in bullet_fields if not _blank(t.cell(cells, f))]
+            if filled:
+                for f in filled:
+                    report.cell(t.file, t.name, row, t.col(f), key, f,
+                                "只有 Delivery=Projectile 才能填子弹参数"
+                                f"（当前 Delivery={delivery or '空'}）")
+            else:
+                report.ok()
 
         as_string(report, t, row, "Note", key, t.cell(cells, "Note"))
     return ids

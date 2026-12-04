@@ -228,7 +228,7 @@ Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ Dam
 | 文件 | 表 | 职责 |
 |---|---|---|
 | `data/excel/characters.xlsx` | Actors / StatPacks / **Skills** / SkillLoads / CameraPacks | 人物与怪物（Actor）、**技能（= 动作 + 词条 + 视觉）**、技能包装配（Loadout）、人物侧数值与表现 |
-| `data/excel/combat.xlsx` | Weapons / Projectiles / Effects / StatPacks / ArtPacks（T148 后不再有 Objects / Tags / Recipe） | 武器、子弹、特效，外观包唯一来源 |
+| `data/excel/combat.xlsx` | Weapons / Projectiles / Effects / StatPacks / ArtPacks（T148 后不再有 Objects / Tags / Recipe） | 武器、子弹、特效，外观包唯一来源。**T244 起武器行带投送专属参数**（`PelletsPerShot/SpreadDegrees/ScatteredPellets/PierceCount/BounceCount`，只有 `Delivery=Projectile` 才填） |
 | **`data/excel/progression.xlsx`** | **Affixes / Options** | 统一词条（被动 + 行为）与可选奖励（遗物/升级/装备三类，按 `Type` 区分） |
 | `data/excel/l10n.xlsx` | 本地化 | 名字真源 |
 
