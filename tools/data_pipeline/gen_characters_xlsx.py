@@ -177,6 +177,24 @@ def main(out: "Path | None" = None) -> int:
             ["first_hero_growth", "Growth", "MagazineSizeAdd", 0],
             ["first_hero_growth", "Growth", "MoveSpeed", 0],
             ["first_hero_growth", "Growth", "MoveSpeedMul", 0],
+            # ── rifle_202_stats（T241：武器自带的「人物属性」包；Growth = 增量，0 = 不改变持有者）──
+            #   顺序必须与 first_hero_base 的 StatId 顺序一致，编辑器自检据此断言「武器与人物基础数值组件标签一致」。
+            ["rifle_202_stats", "Growth", "Armor", 0],
+            ["rifle_202_stats", "Growth", "ArmorK", 0],
+            ["rifle_202_stats", "Growth", "CritChance", 0],
+            ["rifle_202_stats", "Growth", "CritMultiplier", 0],
+            ["rifle_202_stats", "Growth", "Damage", 0],
+            ["rifle_202_stats", "Growth", "DamageBonusMul", 0],
+            ["rifle_202_stats", "Growth", "DamageMul", 0],
+            ["rifle_202_stats", "Growth", "HpMax", 0],
+            ["rifle_202_stats", "Growth", "HurtInvulnTime", 0],
+            ["rifle_202_stats", "Growth", "KnockbackPower", 0],
+            ["rifle_202_stats", "Growth", "KnockbackResist", 0],
+            ["rifle_202_stats", "Growth", "Luck", 0],
+            ["rifle_202_stats", "Growth", "LuckMul", 0],
+            ["rifle_202_stats", "Growth", "MagazineSizeAdd", 0],
+            ["rifle_202_stats", "Growth", "MoveSpeed", 0],
+            ["rifle_202_stats", "Growth", "MoveSpeedMul", 0],
     ]
     # dummy_base = first_hero_base 的克隆：只覆盖假人需要的 4 项，其余与 first_hero_base 一致。
     _dummy_overrides = {

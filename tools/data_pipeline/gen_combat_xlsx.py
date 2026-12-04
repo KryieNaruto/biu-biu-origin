@@ -92,6 +92,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("SkillLoadout", "string", "武器技能包", "指向 characters.xlsx/SkillLoads.LoadoutId；空 = 该武器不带技能"),
         ("MagazineSize", "int", "弹匣容量", "-1 = 无限；> 0 = 每匣发数"),
         ("Note", "string", "备注", "人读说明"),
+        ("BasePackage", "string", "属性包", "指向 characters.xlsx/StatPacks.PackId；武器自带的「人物属性」（HpMax/Armor/.../HurtInvulnTime），增量叠加到持有者"),
     ],
     "Effects": [
         ("Id", "string", "特效id", "小写字母开头；本表唯一，被 ArtPacks.HitVisual / DeathVisual 引用"),
@@ -141,11 +142,11 @@ ART_PACKS: list[list] = [
 ]
 
 # 每行：Id, DisplayKey, Trigger, Delivery, DamageType, Rarity, BaseDamage, FireInterval,
-#       FireRateMul, ProjectileSpeed, Range, ProjectileRef, ArtPack, Affixes, SkillLoadout, MagazineSize, Note
+#       FireRateMul, ProjectileSpeed, Range, ProjectileRef, ArtPack, Affixes, SkillLoadout, MagazineSize, Note, BasePackage
 WEAPONS: list[list] = [
     ["rifle_202", "item.rifle_202", "Auto", "Projectile", "Kinetic", "Common", "12", "0.14",
      "1.0", "28", "24", "proj_bullet_102", "vp_weapon_rifle", None, "rifle_kit", 30,
-     "突击步枪：常见长枪"],
+     "突击步枪：常见长枪", "rifle_202_stats"],
 ]
 
 # 每行：Id, ArtPack, Lifetime, Note
