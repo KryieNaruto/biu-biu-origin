@@ -38,6 +38,7 @@
 | `data/excel/combat.xlsx` | Weapons / Effects / Projectiles / ArtPacks | **T115 前否**（C# 静态镜像 `CombatContentTableData`）；T115 后是 |
 | `config/dungeon_generation.json` | 地牢生成常量与随机区间 | T114 起是（`DungeonGenerationPreset` 唯一来源） |
 | `config/tile_catalog.json` | 地块 / 物件白盒外观（颜色/高度/下沉/权重） | 是（`TileCatalogLoader`） |
+| `config/system_presets.json` | 系统预设（目前只有屏幕震动 8 项） | 是（`SystemPresetLoader`；保存后重开场景生效） |
 | `config/decor_catalog.json` | 装饰素材目录 | 只读展示 |
 
 xlsx 布局（`validate_content_xlsx.py:39-41`）：第 1 行字段名、第 2 行类型、第 3 行中文名、
@@ -49,8 +50,9 @@ xlsx 布局（`validate_content_xlsx.py:39-41`）：第 1 行字段名、第 2 �
 tools/preset_editor/
 ├─ server.py          # stdlib ThreadingHTTPServer；静态文件 + /api/* + /assets/*（模型文件）
 ├─ model.py           # xlsx 读取/写回（openpyxl）、类型转换、原子保存
-├─ categories.py      # 七类页签 → Sheet 分组（列/行由表头反射，不手写字段清单）
+├─ categories.py      # 八类页签 → Sheet 分组（列/行由表头反射，不手写字段清单）
 ├─ scene.py           # dungeon_generation.json / tile_catalog.json 的 schema 与校验
+├─ system.py          # system_presets.json 的 schema 与校验（屏幕震动 8 项）
 ├─ static/            # index.html + app.js + style.css（无框架）
 ├─ start.sh           # WSL/Linux 启动（Windows 侧直接调 DSH Python，见 README）
 └─ README.md
@@ -81,6 +83,7 @@ tools/preset_editor/
 | 子弹 | combat：Projectiles / Effects |
 | 词条 | progression：Affixes（`StatId` 复用中文下拉，`Value` 为增量） |
 | 选项 | progression：Options（`Type` / `Rarity` → 枚举下拉；`Affixes` 多值 → AffixId；`GrantWeaponId` → combat/Weapons.Id） |
+| 系统预设 | `config/system_presets.json`（屏幕震动：基准伤害 / 档位上下限 / 暴击叠乘 / 幅度 / 上限 / 时长 / 频率） |
 | 高级模式 | 场景（`config/dungeon_generation.json`、`config/tile_catalog.json`）+ 以上各页签的原始 sheet 视图 |
 
 `progression.xlsx` 由 T144 生成；**文件缺失时编辑器不崩溃**，对应页签显示
@@ -138,8 +141,8 @@ Excel 中对应单元格确实变化。
 
 - 必须绑 `0.0.0.0`：Windows 浏览器访问 WSL 的 `127.0.0.1` 不通（2026-12-02 实测）。
 - 自检：`python3 tools/preset_editor/server.py --selftest`，输出
-  `sheets=15 categories=7 coverage=ok / valid_edit=ok / invalid_restored=ok / progression=ok|skipped /
-  scene=ok / tiles=ok / display=ok / entity=ok`。
+  `sheets=15 categories=8 coverage=ok / valid_edit=ok / invalid_restored=ok / progression=ok|skipped /
+  scene=ok / tiles=ok / display=ok / entity=ok / system=ok`。
 - 保存后数据链路：写 `data/excel/*.xlsx` 或 `config/*.json` → 校验 → 生成 `data/generated/*.json`。
 - 要让 Windows 侧游戏读到新数据：提交并合并回 `main` 后跑 `./tools/publish_and_build.sh`
   （脚本会重新校验/生成，并把 `data/generated/*.json` 同步到 Windows 检出再编译）。

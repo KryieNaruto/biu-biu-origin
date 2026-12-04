@@ -1,4 +1,4 @@
-/* 预设编辑器前端：原生 JS，无框架。渲染页签（人物/怪物/武器/子弹/词条/选项 + 高级模式场景），改单元格后 POST /api/save。 */
+/* 预设编辑器前端：原生 JS，无框架。渲染页签（人物/怪物/武器/子弹/词条/选项/系统预设 + 高级模式场景），改单元格后 POST /api/save。 */
 (function () {
   'use strict';
 
@@ -17,6 +17,7 @@
     dirty: new Map(),   // key -> {file, sheet, row, column(列名), value}
     sceneDirty: new Map(), // path -> value（地牢生成配置）
     tileDirty: new Map(),  // path -> value（地块/物件外观）
+    systemDirty: new Map(), // path -> value（系统预设）
     metaByKey: new Map(),  // 单元格 key -> {label, description, details}，悬浮窗查询用
     selectedRow: null,     // {key: <source 唯一键>, row: <行号>}，用于整行高亮
     saving: false
@@ -298,6 +299,10 @@
       var tileCount = source.scene ? countFields(source.scene) : 0;
       return '地块外观（' + tileCount + ' 项）';
     }
+    if (source.file === 'json:system_presets') {
+      var systemCount = source.system ? countFields(source.system) : 0;
+      return '系统预设（' + systemCount + ' 项）';
+    }
     var name = source.sheet || '';
     if (source.missing) return name + '（未生成）';
     if (source.rows) return name + ' (' + source.rows.length + ')';
@@ -343,6 +348,10 @@
       renderTileForm(source);
       return;
     }
+    if (source.file === 'json:system_presets') {
+      renderSystemForm(source);
+      return;
+    }
     if (source.scene !== undefined) {
       // 未知 JSON 来源兜底：按地牢生成表单渲染。
       renderSceneForm(source);
@@ -355,12 +364,13 @@
   }
 
   // ── 场景：可编辑分组表单（dungeon_generation） ─────────
-  function renderSceneForm(source) {
+  function renderSceneForm(source, dirtyMap) {
     beginFormPanel();
     if (source.error || !source.scene) {
       appendFormError(source.error || '无场景数据');
       return;
     }
+    var dirty = dirtyMap || state.sceneDirty;
     var scene = source.scene;
     (scene.sections || []).forEach(function (section) {
       var block = document.createElement('section');
@@ -369,7 +379,29 @@
       var grid = document.createElement('div');
       grid.className = 'scene-grid';
       (section.fields || []).forEach(function (field) {
-        grid.appendChild(buildField(field, state.sceneDirty));
+        grid.appendChild(buildField(field, dirty));
+      });
+      block.appendChild(grid);
+      els.sceneForm.appendChild(block);
+    });
+  }
+
+  // ── 系统预设：可编辑分组表单（system_presets） ─────────
+  function renderSystemForm(source) {
+    beginFormPanel();
+    var system = source.system;
+    if (source.error || !system || system.error) {
+      appendFormError(source.error || (system && system.error) || '无系统预设数据');
+      return;
+    }
+    (system.sections || []).forEach(function (section) {
+      var block = document.createElement('section');
+      block.className = 'scene-section';
+      block.appendChild(sectionTitle(section.title || section.id));
+      var grid = document.createElement('div');
+      grid.className = 'scene-grid';
+      (section.fields || []).forEach(function (field) {
+        grid.appendChild(buildField(field, state.systemDirty));
       });
       block.appendChild(grid);
       els.sceneForm.appendChild(block);
@@ -1503,7 +1535,8 @@
 
   // ── 保存 ───────────────────────────────────────────────
   function updateDirtyUi() {
-    var n = state.dirty.size + state.sceneDirty.size + state.tileDirty.size;
+    var n = state.dirty.size + state.sceneDirty.size + state.tileDirty.size
+      + state.systemDirty.size;
     els.dirtyCount.textContent = '未保存 ' + n + ' 处';
     els.saveBtn.disabled = n === 0 || state.saving;
   }
@@ -1512,7 +1545,8 @@
     var hasEdits = state.dirty.size > 0;
     var hasScene = state.sceneDirty.size > 0;
     var hasTiles = state.tileDirty.size > 0;
-    if (state.saving || (!hasEdits && !hasScene && !hasTiles)) return;
+    var hasSystem = state.systemDirty.size > 0;
+    if (state.saving || (!hasEdits && !hasScene && !hasTiles && !hasSystem)) return;
 
     var payload = {};
     if (hasEdits) {
@@ -1543,6 +1577,14 @@
       });
       payload.tileEdits = tileEdits;
     }
+    if (hasSystem) {
+      var systemEdits = [];
+      state.systemDirty.forEach(function (value, path) {
+        // 数字输入框给的是字符串；空串保持原样交给服务端报错，其余转成数字。
+        systemEdits.push({ path: path, value: value === '' ? value : Number(value) });
+      });
+      payload.systemEdits = systemEdits;
+    }
 
     state.saving = true;
     els.saveBtn.disabled = true;
@@ -1568,6 +1610,7 @@
       state.dirty.clear();
       state.sceneDirty.clear();
       state.tileDirty.clear();
+      state.systemDirty.clear();
       var snapshot = {
         mode: state.mode,
         familyId: state.activeFamilyId,
@@ -1790,7 +1833,8 @@
     });
 
     window.addEventListener('beforeunload', function (ev) {
-      if (state.dirty.size > 0 || state.sceneDirty.size > 0 || state.tileDirty.size > 0) {
+      if (state.dirty.size > 0 || state.sceneDirty.size > 0 || state.tileDirty.size > 0
+          || state.systemDirty.size > 0) {
         ev.preventDefault();
         ev.returnValue = '';
       }
