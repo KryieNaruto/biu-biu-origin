@@ -405,7 +405,8 @@ public sealed class ContentBinder
 			affixSlot3: slots[3],
 			affixCount: CountAffixSlots(slots),
 			skillLoadoutId: OptionalCell(row, "SkillLoadout"),
-			magazineSize: magazineSize);
+			magazineSize: magazineSize,
+			statPackageId: OptionalCell(row, "BasePackage"));
 	}
 
 	/// <summary>绑定 Projectiles 表的一行（T197：Id 即契约主键）。</summary>

@@ -219,7 +219,7 @@ public sealed class CombatContentParityTests
 				{
 					"Id", "DisplayKey", "Trigger", "Delivery", "DamageType", "Rarity", "BaseDamage", "FireInterval",
 					"FireRateMul", "ProjectileSpeed", "Range", "ProjectileRef", "ArtPack", "Affixes",
-					"SkillLoadout", "MagazineSize", "Note",
+					"SkillLoadout", "MagazineSize", "Note", "BasePackage",
 				};
 				break;
 			case "Projectiles":

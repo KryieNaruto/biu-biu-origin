@@ -106,6 +106,8 @@ public sealed class ContentBinderTests
 		Assert.AreEqual(Rarity.Common, rifle.Rarity, "Rarity 列应绑成枚举（真表 rifle_202 为 Common）。");
 		Assert.AreEqual("item.rifle_202", rifle.DisplayKey, "DisplayKey 列应原样读进契约。");
 		Assert.AreEqual(1f, rifle.FireRateMul, "FireRateMul 字面量 1.0 应保留原值。");
+		Assert.AreEqual("rifle_202_stats", rifle.StatPackageId,
+			"T242：Weapons.BasePackage 应绑进契约（真表 rifle_202 = rifle_202_stats）。");
 
 		// ProjectileRef 现在指向 Projectiles.Id（T197：不再经过 Objects 这层）。
 		Assert.AreEqual("proj_bullet_102", rifle.ProjectileRef.Id,

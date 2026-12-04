@@ -100,6 +100,7 @@
       一旦它出现 `using Godot`，本工程立刻编译失败 —— 与上面几组是同一道硬守卫。
     -->
     <CharacterSourceGlob6>..\scripts\data\CharacterSelectCatalog.cs</CharacterSourceGlob6>
+    <CharacterSourceGlob7>..\scripts\data\WeaponStatEntries.cs</CharacterSourceGlob7>
     <CompositionSourceGlob>..\scripts\host\composition\**\*.cs</CompositionSourceGlob>
 
     <!--
@@ -151,6 +152,7 @@
     <Compile Include="$(CombatSourceGlob)" Link="Game.Combat\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="$(CharacterSourceGlob5)" Link="Game.Data\%(Filename)%(Extension)" />
     <Compile Include="$(CharacterSourceGlob6)" Link="Game.Data\%(Filename)%(Extension)" />
+    <Compile Include="$(CharacterSourceGlob7)" Link="Game.Data\%(Filename)%(Extension)" />
     <Compile Include="$(GeneratedSourceGlob)" Link="Game.Data\%(Filename)%(Extension)" />
     <!--
       ★ 2026-12-01 T74：combat 外观包目录（Id → ModelPath/Scale）。零 Godot 依赖，
