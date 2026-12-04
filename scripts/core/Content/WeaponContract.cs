@@ -84,7 +84,8 @@ public sealed class WeaponContract
 		int affixSlot3 = ContentIndex.NoneSlot,
 		int affixCount = 0,
 		string skillLoadoutId = "",
-		int magazineSize = -1)
+		int magazineSize = -1,
+		string statPackageId = "")
 	{
 		Id = id;
 		DefId = defId ?? string.Empty;
@@ -111,6 +112,7 @@ public sealed class WeaponContract
 
 		SkillLoadoutId = skillLoadoutId ?? string.Empty;
 		MagazineSize = magazineSize;
+		StatPackageId = statPackageId ?? string.Empty;
 	}
 
 	/// <summary>武器数字 id（仓库槽位 / 存档用；0 = 空武器）。</summary>
@@ -171,6 +173,9 @@ public sealed class WeaponContract
 
 	/// <summary>弹匣容量（combat.xlsx/Weapons.MagazineSize；-1 = 无限）。</summary>
 	public int MagazineSize { get; }
+
+	/// <summary>武器自带的人物属性包（characters.xlsx/StatPacks.PackId；空 = 无）。</summary>
+	public string StatPackageId { get; }
 
 	/// <summary>词条槽位 0（ContentIndex.NoneSlot = 空）。</summary>
 	public int AffixSlot0 { get; }

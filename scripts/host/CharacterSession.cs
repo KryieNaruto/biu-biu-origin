@@ -1173,6 +1173,11 @@ private void OnProjectileDespawn(
 		IReadOnlyList<string> affixIds = _runState.CollectAffixIds(_content.VariantAffixIdsOf(definitionSlot));
 		affixIds = AppendCurrentWeaponAffixes(affixIds);
 		List<AffixEntry> entries = ResolveAffixEntries(affixIds);
+		Game.Core.Content.WeaponContract? weapon = EquippedWeaponContract();
+		if (weapon is not null)
+		{
+			Game.Data.WeaponStatEntries.Append(_content.StatPacks, weapon.StatPackageId, entries);
+		}
 		_stats.ReplaceAffixes(owner, entries.ToArray());
 		ApplyRuntimeWeapon();
 		// T208：武器换了 ⇒ 它的 SkillLoadoutId 也可能换了，技能包必须跟着重建（否则换枪后左键还是老技能）。
@@ -1743,6 +1748,43 @@ private void OnProjectileDespawn(
 	/// </summary>
 	public event Action<Entity>? PlayerBorn;
 
+	/// <summary>出生武器契约（玩家来自出生装备；怪物来自天生武器）。</summary>
+	private Game.Core.Content.WeaponContract? StartingWeaponContract()
+	{
+		if (_combatContent is null)
+		{
+			return null;
+		}
+		string? weaponId = _content.WeaponOfActor(_assembly.Id);
+		if (string.IsNullOrEmpty(weaponId))
+		{
+			return null;
+		}
+		int slot = _combatContent.Index.WeaponSlotOf(weaponId);
+		return slot == ContentIndex.NoneSlot ? null : _combatContent.Index.GetWeapon(slot);
+	}
+
+	/// <summary>当前运行期装备的武器契约；空手返回 null（卸下武器后其属性必须一起消失）。</summary>
+	private Game.Core.Content.WeaponContract? EquippedWeaponContract()
+	{
+		if (_combatContent is null || _runState is null)
+		{
+			return null;
+		}
+		string? equipmentId = _runState.EquippedEquipmentId;
+		if (string.IsNullOrEmpty(equipmentId))
+		{
+			return null;
+		}
+		string? weaponId = _content.WeaponOfEquipment(equipmentId);
+		if (string.IsNullOrEmpty(weaponId))
+		{
+			return null;
+		}
+		int slot = _combatContent.Index.WeaponSlotOf(weaponId);
+		return slot == ContentIndex.NoneSlot ? null : _combatContent.Index.GetWeapon(slot);
+	}
+
 	/// <summary>把实体的属性快照登记进表（装配期已经折叠过，这里只是取视图，不做结算）。</summary>
 	private void BindStats(Entity owner)
 	{
@@ -1760,8 +1802,14 @@ private void OnProjectileDespawn(
 		//   只在 BindAssembledStats 里灌是错的：ResolvePlayer 随后会再 Bind 一次（无词条），
 		//   把词条清空 —— 症状是"数据里写了 +20% 伤害，HUD 却还是 1.0"。
 		AffixEntry[] birthAffixes = _content.AffixesOf(_assembly.DefinitionSlot);
-		_stats.Bind(owner, definition.StatPackageIds, birthAffixes, _assembly.DefinitionSlot);
-		GD.Print("[Hero] 出生词条 ", birthAffixes.Length, " 条，DamageMul=",
+		var starting = new List<AffixEntry>(birthAffixes);
+		Game.Core.Content.WeaponContract? weapon = StartingWeaponContract();
+		if (weapon is not null)
+		{
+			Game.Data.WeaponStatEntries.Append(_content.StatPacks, weapon.StatPackageId, starting);
+		}
+		_stats.Bind(owner, definition.StatPackageIds, starting.ToArray(), _assembly.DefinitionSlot);
+		GD.Print("[Hero] 出生词条 ", starting.Count, " 条，DamageMul=",
 			_stats.ViewOf(owner)?.Get(StatId.DamageMul).ToString("F3") ?? "?");
 	}
 

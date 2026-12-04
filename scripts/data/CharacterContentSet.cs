@@ -886,6 +886,9 @@ public sealed class CharacterContentSet
 			(StatId.KnockbackPower, 1f),
 		});
 
+		// T241：武器自带的「人物属性」包（Growth 差量；全 0 = 不改变持有者，与 characters.xlsx 逐项一致）。
+		RegisterPack("rifle_202_stats", StatLayer.Growth, new (StatId, float)[0]);
+
 		// ── combat 武器 id（武器唯一真源；内置镜像只用到 rifle_202）──
 		_combatWeaponIds = new HashSet<string>(StringComparer.Ordinal) { "rifle_202" };
 
