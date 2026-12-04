@@ -201,7 +201,7 @@ public sealed class CombatContentParityTests
 	private static string DisplayRow(string key) => string.Concat("[", key.Replace('\u001F', '|'), "]");
 
 	/// <summary>
-	/// <b>T211 表头契约</b>：每张业务表的列清单必须与「化繁为简」后的清单逐项一致（顺序也算）。
+	/// <b>T244 表头契约（T211 基线 + 子弹投送参数）</b>：每张业务表的列清单必须与「化繁为简」后的清单逐项一致（顺序也算）。
 	/// <para>不依赖生成物，直接钉住 Excel 真源，防止清单外的旧列被加回来。</para>
 	/// </summary>
 	[TestMethod]
@@ -219,7 +219,7 @@ public sealed class CombatContentParityTests
 				{
 					"Id", "DisplayKey", "Trigger", "Delivery", "DamageType", "Rarity", "BaseDamage", "FireInterval",
 					"FireRateMul", "ProjectileSpeed", "Range", "ProjectileRef", "ArtPack", "Affixes",
-					"SkillLoadout", "MagazineSize", "Note", "BasePackage",
+"SkillLoadout", "MagazineSize", "PelletsPerShot", "SpreadDegrees", "ScatteredPellets", "PierceCount", "BounceCount", "Note", "BasePackage",
 				};
 				break;
 			case "Projectiles":

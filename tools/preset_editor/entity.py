@@ -12,11 +12,13 @@ try:
     import components
     import model as model_mod
     import schema_rules
+    from components import DELIVERY_MODULES
     from display import DisplayCatalog
 except ImportError:  # 以包方式导入时（测试）
     from . import components
     from . import model as model_mod
     from . import schema_rules
+    from .components import DELIVERY_MODULES
     from .display import DisplayCatalog
 
 #: 五族的固定标题与顺序。
@@ -283,16 +285,33 @@ def _character_appearance_sections(workbook, catalog, enum_domains,
 
 
 # ── 武器 / 子弹 ─────────────────────────────────────────────────────────
+def _delivery_module(delivery):
+    """投送方式 → (全部模块字段并集, 该投送方式的模块或 None)。
+
+    未登记的投送方式返回 (set(), None)，武器段照常渲染全部列。
+    """
+    all_names = set()
+    for spec in DELIVERY_MODULES.values():
+        all_names.update(spec.get("fields") or ())
+    return all_names, DELIVERY_MODULES.get(delivery)
+
+
 def _weapon_sections(workbook, catalog, enum_domains, row_record):
     sheet = _get_sheet(workbook, "combat", "Weapons")
 
-    weapon_fields = [
-        field for field in _all_column_fields(
-            workbook, sheet, row_record, enum_domains, catalog
+    delivery = _text(_cell(row_record, _col(sheet, "Delivery")))
+    module_fields, module = _delivery_module(delivery)
+
+    # 「武器」段只放不属于任何投送方式模块、且不是 T241 属性包入口的列，保持原列顺序；Id 仍只读。
+    base_fields = [
+        _field(
+            workbook, sheet, row_record, column, enum_domains, catalog,
+            readonly=column["index"] == 1,
         )
-        if field.get("columnName") != "BasePackage"
+        for column in sheet.columns
+        if column["name"] not in module_fields and column["name"] != "BasePackage"
     ]
-    sections = [{"title": "武器", "fields": weapon_fields}]
+    sections = [{"title": "武器", "fields": base_fields}]
 
     # T241：武器包含「人物包含的属性」——与人物页同一套数值组件（StatPacks 行）。
     stat_fields = _named_fields(
@@ -301,6 +320,15 @@ def _weapon_sections(workbook, catalog, enum_domains, row_record):
     base_id = _text(_cell(row_record, _col(sheet, "BasePackage")))
     stat_fields.extend(_expand_pack(workbook, catalog, enum_domains, base_id))
     sections.append({"title": "基础数值", "fields": stat_fields})
+
+    if module and module.get("fields"):
+        sections.append({
+            "title": module["title"],
+            "fields": _named_fields(
+                workbook, sheet, row_record, module["fields"],
+                enum_domains, catalog,
+            ),
+        })
 
     pack_id = _text(_cell(row_record, _col(sheet, "ArtPack")))
     app = _component_section(
@@ -638,6 +666,101 @@ def entity_selftest():
                                 "占用的外观包/相机包 %s" % (key, entity_id, option["value"])
                             )
                             return 1
+
+    # 断言三：投送方式专属参数模块（注册表驱动，新增投送方式只改 components.DELIVERY_MODULES）。
+    delivery_domain = set(enum_domains.get("WeaponDelivery") or ())
+    weapons_sheet = _get_sheet(workbook, "combat", "Weapons")
+    weapon_columns = (
+        {c["name"] for c in weapons_sheet.columns}
+        if weapons_sheet is not None else set()
+    )
+    module_fields = set()
+    title_fields = {}
+    for delivery, spec in DELIVERY_MODULES.items():
+        # a. 注册表 key 必须是 WeaponDelivery 的合法枚举成员
+        if delivery not in delivery_domain:
+            print("[entity selftest] 投送方式模块 %r 不在 WeaponDelivery 枚举内（%s）"
+                  % (delivery, sorted(delivery_domain)))
+            return 1
+        fields = tuple(spec.get("fields") or ())
+        title_fields[spec.get("title")] = fields
+        for name in fields:
+            # b. 模块字段必须是 combat/Weapons 的真实列
+            if name not in weapon_columns:
+                print("[entity selftest] 投送方式模块 %r 的字段 %r 不是 combat/Weapons 的列"
+                      % (delivery, name))
+                return 1
+            module_fields.add(name)
+
+    # c. 模块字段只出现在标题匹配的段里且各一次；非模块列不得混进模块段。
+    for entity_id, form in entities["weapons"]["forms"].items():
+        row = _sheet_row(weapons_sheet, entity_id)
+        delivery = _text(_cell(row, _col(weapons_sheet, "Delivery")))
+        selected = DELIVERY_MODULES.get(delivery) or {}
+        selected_fields = set(selected.get("fields") or ())
+        selected_title = selected.get("title")
+        seen = {}
+        for section in form["sections"]:
+            title = section.get("title")
+            is_module_section = title in title_fields
+            allowed = set(title_fields.get(title) or ())
+            for field in section["fields"]:
+                name = field.get("columnName")
+                if is_module_section:
+                    if name not in allowed:
+                        print("[entity selftest] 武器 %s 的 %r 段出现不属于该模块的字段 %r"
+                              % (entity_id, title, name))
+                        return 1
+                    seen[name] = seen.get(name, 0) + 1
+                elif name in module_fields:
+                    print("[entity selftest] 武器 %s 的模块字段 %r 出现在非模块段 %r"
+                          % (entity_id, name, title))
+                    return 1
+        for name in module_fields:
+            expected = 1 if name in selected_fields else 0
+            if seen.get(name, 0) != expected:
+                print("[entity selftest] 武器 %s 的模块字段 %r 出现 %d 次，期望 %d 次"
+                      % (entity_id, name, seen.get(name, 0), expected))
+                return 1
+        if selected_fields:
+            section = next(
+                (s for s in form["sections"] if s.get("title") == selected_title), None
+            )
+            names = {f.get("columnName") for f in (section["fields"] if section else [])}
+            if section is None or not selected_fields <= names:
+                print("[entity selftest] 武器 %s 的 %r 段字段不全（缺 %r）"
+                      % (entity_id, selected_title, sorted(selected_fields - names)))
+                return 1
+
+    # d. 真实武器行 rifle_202：Projectile 含「子弹参数」五字段；视作 Melee 时该段不出现。
+    rifle = entities["weapons"]["forms"].get("rifle_202")
+    if rifle is None:
+        print("[entity selftest] 缺少真实武器行 rifle_202")
+        return 1
+    bullet_section = next(
+        (s for s in rifle["sections"] if s.get("title") == "子弹参数"), None
+    )
+    if bullet_section is None:
+        print("[entity selftest] rifle_202（Delivery=Projectile）缺少「子弹参数」段")
+        return 1
+    bullet_names = {f.get("columnName") for f in bullet_section["fields"]}
+    missing = set(DELIVERY_MODULES["Projectile"]["fields"]) - bullet_names
+    if missing:
+        print("[entity selftest] rifle_202 的「子弹参数」段缺字段 %r" % (sorted(missing),))
+        return 1
+
+    rifle_row = _sheet_row(weapons_sheet, "rifle_202")
+    delivery_column = _col(weapons_sheet, "Delivery")
+    if rifle_row is None or delivery_column is None:
+        print("[entity selftest] 无法构造 Melee 检查：rifle_202 行或 Delivery 列缺失")
+        return 1
+    fake_row = dict(rifle_row)
+    fake_row["values"] = list(rifle_row["values"])
+    fake_row["values"][delivery_column["index"] - 1] = "Melee"
+    melee_sections = _weapon_sections(workbook, catalog, enum_domains, fake_row)
+    if any(s.get("title") == "子弹参数" for s in melee_sections):
+        print("[entity selftest] Delivery=Melee 时仍渲染了「子弹参数」段")
+        return 1
 
     counts = _option_counts(workbook)
     if counts is not None:

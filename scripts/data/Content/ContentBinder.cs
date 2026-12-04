@@ -135,11 +135,11 @@ public sealed class ContentBinder
 {
 	// ── 列清单：与 combat.xlsx 第 1 行并行维护（结构性标识，不是游戏数值）──────────
 
-	/// <summary>Weapons 表必需列（T211：删除 SpreadDeg/Pierce/Knockback/HitRadius/ChargeTime，新增 Rarity/Affixes；T212：新增 DisplayKey/FireRateMul）。</summary>
+	/// <summary>Weapons 表必需列（T211：删除 SpreadDeg/Pierce/Knockback/HitRadius/ChargeTime，新增 Rarity/Affixes；T212：新增 DisplayKey/FireRateMul；T244：新增投送参数 PelletsPerShot/SpreadDegrees/ScatteredPellets/PierceCount/BounceCount）。</summary>
 	private static readonly string[] WeaponColumns =
 	{
 		"Id", "DisplayKey", "Trigger", "Delivery", "DamageType", "BaseDamage", "FireInterval", "ProjectileSpeed", "Range",
-		"ProjectileRef",
+		"ProjectileRef", "PelletsPerShot", "SpreadDegrees", "ScatteredPellets", "PierceCount", "BounceCount",
 	};
 
 	/// <summary>Projectiles 表必需列（T211：删除 Lifetime，新增 Radius；Id 即契约主键，外观随行携带；T212：新增 DisplayKey）。</summary>
@@ -373,6 +373,13 @@ public sealed class ContentBinder
 
 		int[] slots = AffixSlotsOf(AffixOwnerKind.Weapon, Required(row, "Id"));
 
+		// T244：子弹投送参数（弹数 / 扇面总角度 / 散射颗数 / 穿透 / 弹跳）。缺列或空单元格走默认值。
+		int pellets = ParseIntCellOr(row, "PelletsPerShot", 1);
+		float spread = ParseFloatCellOr(row, "SpreadDegrees", 0f);
+		int scattered = ParseIntCellOr(row, "ScatteredPellets", 0);
+		int pierce = ParseIntCellOr(row, "PierceCount", 0);
+		int bounce = ParseIntCellOr(row, "BounceCount", 0);
+
 		// T208：弹匣容量 -1 = 无限；比 -1 更小是非法数据。
 		int magazineSize = ParseIntCellOr(row, "MagazineSize", -1);
 		if (magazineSize < -1)
@@ -406,7 +413,8 @@ public sealed class ContentBinder
 			affixCount: CountAffixSlots(slots),
 			skillLoadoutId: OptionalCell(row, "SkillLoadout"),
 			magazineSize: magazineSize,
-			statPackageId: OptionalCell(row, "BasePackage"));
+			statPackageId: OptionalCell(row, "BasePackage"),
+			projectileParams: new ProjectileDeliveryParams(pellets, spread, scattered, pierce, bounce));
 	}
 
 	/// <summary>绑定 Projectiles 表的一行（T197：Id 即契约主键）。</summary>

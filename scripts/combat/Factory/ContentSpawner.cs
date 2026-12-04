@@ -166,6 +166,9 @@ public sealed class ContentSpawner
 			// 出生点即上一帧位置，避免首帧从世界原点拉出一条幽灵扫掠线段。
 			PreviousPosition = position,
 			ChainDepth = chainDepth,
+			// T244：穿透 / 弹跳配额在出生瞬间从武器契约快照；命中逻辑（下一任务）负责递减。
+			PierceLeft = weapon.ProjectileParams.PierceCount,
+			BounceLeft = weapon.ProjectileParams.BounceCount,
 			// ★ 必须显式写：组件的隐式默认值是 default(Entity)（Index==0），
 			//   与"真实实体 0 号槽"撞值，会把"从没打过"误判成"打过 0 号目标"。
 			LastHitTarget = Entity.None,

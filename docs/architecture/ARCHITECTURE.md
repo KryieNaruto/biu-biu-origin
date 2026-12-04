@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v185  最后更新: 2026-12-04（**武器包含人物属性（T241/T242）**：按用户 2026-12-02 化繁为简清单第 3 条补漏——「武器包含名字/类型/稀有度/**人物包含的属性**/伤害/射程/弹速/攻速及倍率/被动/词条/子弹」。① `combat.xlsx/Weapons` 新增 `BasePackage` → `characters.xlsx/StatPacks.PackId`，新增 `rifle_202_stats`（Growth 差量，16 项全 0）。② 编辑器武器页新增「基础数值」段，与人物页是**同一套 StatId 组件**（`entity_selftest` 断言标签序列一致）。③ 运行期 `WeaponContract.StatPackageId` + `WeaponStatEntries`：出生/换枪时把武器属性包作**增量叠加**进持有者数值视图，卸下即消失（人物 + 词条 + 武器三层叠加）。validator **1187**、编辑器 selftest 全 ok、build 0/0、test **634/634**）
+> 状态: v186  最后更新: 2026-12-04（**子弹投送参数（T244–T246）**：子弹类武器新增「弹道数量 / 散射角度 / 散射颗数 / 穿透次数 / 弹射次数」。数据 `Weapons` schema 13（与 T241 的 `BasePackage` 同版）；编辑器 `DELIVERY_MODULES` 注册表按投送方式渲染专属参数段；运行期 `ProjectileDeliveryParams` + `BulletSpread` 实现多发/扇面（独立随机子流），`ProjectileMotion` 配额与改向请求由命中系统写、推进系统消费；validator `OK: 1070`、编辑器 selftest 全 ok、build 0/0、test **639/639**、守卫 errors=0）
+> 上一版: v185  最后更新: 2026-12-04（**武器包含人物属性（T241/T242）**：按用户 2026-12-02 化繁为简清单第 3 条补漏——「武器包含名字/类型/稀有度/**人物包含的属性**/伤害/射程/弹速/攻速及倍率/被动/词条/子弹」。① `combat.xlsx/Weapons` 新增 `BasePackage` → `characters.xlsx/StatPacks.PackId`，新增 `rifle_202_stats`（Growth 差量，16 项全 0）。② 编辑器武器页新增「基础数值」段，与人物页是**同一套 StatId 组件**（`entity_selftest` 断言标签序列一致）。③ 运行期 `WeaponContract.StatPackageId` + `WeaponStatEntries`：出生/换枪时把武器属性包作**增量叠加**进持有者数值视图，卸下即消失（人物 + 词条 + 武器三层叠加）。validator **1187**、编辑器 selftest 全 ok、build 0/0、test **634/634**）
 > 上一版: v183  最后更新: 2026-12-04（**相机包归属（T240）**：补齐 T237 的同类问题——`Actors.CameraPack` 原先 `first_hero` 与 `test_dummy` 共用 `follow_std`，改勇者相机会连带改假人。① `characters.xlsx/CameraPacks` 新增 `follow_dummy`（同参数），`test_dummy` 改指它；`CharacterContentSet` 内置镜像同步。② `validate_content_xlsx.py` 的归属检查泛化为 `check_component_ownership`，覆盖 `VisualPack`/`CameraPack`/`Weapons.ArtPack`/`Projectiles.ArtPack`/`Effects.ArtPack`（`vp_none` 白名单）。③ 编辑器外键下拉过滤与 `entity_selftest` 覆盖相机包。validator `OK: 1055`、编辑器 selftest 全 ok、build 0/0、test **632/632**）
 > 上一版: v182  最后更新: 2026-12-04（**震屏手感重做：trauma 模型 + 平滑噪声扰动 + 降频（T232）**：每次命中累积 0..1 的 trauma 并每秒衰减 4.0，幅度 = maxAmp × trauma²（上限 0.15m 与伤害脱钩）；三层不成整数比正弦噪声 + 每次触发随机相位/±25% 幅度抖动 + 40ms 节流，基频 8.5Hz；连续开火收敛到低幅余震而不是逐发满震；参数仍走 `config/system_presets.json`（10 项）与预设编辑器；build 0/0、test **632/632**、守卫 errors=0；探针 shakeTriggers=11 shakePeak=0.108 shakeCap=0.150 ok=True）
 > 上一版: v181  最后更新: 2026-12-04（**同源收口：外观包归属 + 数值两源叠加（T237/T238）**：① **一个外观包只能属于一个实体**——`validate_content_xlsx.py` 新增 `check_artpack_ownership`（`vp_none` 白名单），编辑器外键下拉隐藏其他实体占用的包，`entity_selftest` 断言下拉不含他人包；② **数值两源叠加**——同一 affix 跨人物/装备/遗物来源不再按 id 去重（出生 `DamageMul=1.4` 不会在打开装备面板后回退 `1.2`）；`HpMax` 词条/装备变化回写 `Health.Max`（当前值按增量平移）；走路/冲刺/HUD 共用 `MoveSpeedComposition`（基础 × `StatScale.SpeedMul` × `MoveSpeedMul`）；`GetLayerValue(Growth)` 返回真实差量。**验证**：validator `OK: 1044`、编辑器 selftest 全 ok、build 0/0、test **630/630**）
@@ -2946,12 +2947,43 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 **扩展成本**：新增一种需要目标锁的弹道 = 在 `UpdateTargetLock` 的 `Mode` / `Policy` 判断里加一项（`ProjectileMotionSystem` 1 个文件）；目标有效性规则只改 `ProjectileTargeting` 一处。
 
+### 26.21 子弹投送参数：弹道数量 / 散射 / 穿透 / 弹射（2026-12-04 落地，T244–T246）
+
+**投送方式是有专属参数的**，不再把「子弹才有的字段」平铺成武器契约上的杂货柜。`WeaponDelivery.Projectile` 对应一个只读值类型 `ProjectileDeliveryParams`；将来新增近战扇形、光束等投送方式时，各自新增自己的 Params 结构，互不携带对方字段。
+
+**数据（`combat.xlsx/Weapons`，schema 13）**：
+
+| 列 | 类型 | 语义 | 缺省 |
+|---|---|---|---|
+| `PelletsPerShot` | int | 一次开火生成的子弹数（≥1） | 1 |
+| `SpreadDegrees` | float | 散布扇面**总**角度（度，0..360）；0 = 不散射 | 0 |
+| `ScatteredPellets` | int | 其中随机偏移的颗数（0..PelletsPerShot），其余沿瞄准方向精确飞行 | 0 |
+| `PierceCount` | int | 还能额外穿透几个目标（0 = 命中即消失） | 0 |
+| `BounceCount` | int | 命中后折向附近其他敌人的次数（0 = 不弹射） | 0 |
+
+校验器强制：五列**只有 `Delivery=Projectile` 才能填**（其他投送方式必须留空，避免「配了但永不生效」的死数据）；`ScatteredPellets <= PelletsPerShot`；`SpreadDegrees ∈ [0,360]`；两个 Count ∈ [0,100]。
+
+**编辑器（投送模块注册表）**：`tools/preset_editor/components.py` 的 `DELIVERY_MODULES` 是「投送方式 → 专属参数段」的唯一声明点。武器页先把不属于任何模块的列渲染成「武器」段，再按当前 `Delivery` 追加模块段（子弹 = 「子弹参数」五字段）。新增投送方式 = 注册表加一条 + xlsx 加列，`entity.py` 的分支逻辑不用改；`entity_selftest` 钉住「注册表 key 必须是合法枚举成员」「字段必须是真实列」「模块字段恰好出现一次」。
+
+**运行期（ECS）**：
+
+1. `ContentBinder` 把五列绑进 `WeaponContract.ProjectileParams`（`ProjectileDeliveryParams`，缺列/空值走缺省）。
+2. `FireProjectileSkill` 一次施放循环 `BulletSpread.PelletCount` 次；前 `ScatteredPellets` 颗用 `RandomStreams.For(root, RandomSalt.Spread)` 的**独立子流**在 `±SpreadDegrees/2` 内偏转（不消费根流，暴击/幸运序列不受影响），其余颗精确沿瞄准方向。暴击/幸运每枪仍只掷一次，N 颗共享同一份伤害快照。
+3. 出生时 `ProjectileMotion.PierceLeft/BounceLeft` 从契约快照（`FireProjectileSkill` 与 `ContentSpawner` 两条铸造路径同口径）。
+4. `HitDetectionSystem` 命中后：先用 `LastHitTarget` 去重（同一目标只打一次），再按 `BounceLeft > 0 && 射程内存在其他敌人` → 写 `RedirectDirection/HasRedirect` 请求（不置死）；否则 `PierceLeft > 0` → 递减继续；都耗尽才置死。弹射目标 = 真实接触点出发、射程内最近的、未死亡的其他敌对目标。
+5. `ProjectileMotionSystem` 是**唯一**消费改向请求并写 `Velocity/LaunchDirection/Transform3.Rotation` 的地方（J1）；`Straight` 分支不重算速度，所以必须在消费点显式写 `Velocity.Linear`。
+
+**验证**：validator `OK: 1070` exit 0；编辑器 selftest 全 ok；build 0/0；test **639/639**（新增 `BulletDeliveryParamsTests` 2 例、`PierceBounceTests` 5 例）；架构守卫 errors=0。
+
+**边界（如实）**：派生子弹（词条生成）仍每次只生成一颗；多发只作用于「扣扳机」的首发路径。弹射没有独立半径列，搜索范围复用武器 `Range`（避免新增无需求参数与魔法数）。
+
 ---
 
 ## 11. 变更日志
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-04 | v186 | **子弹投送参数（T244–T246）** | 子弹类武器新增「弹道数量 / 散射角度 / 散射颗数 / 穿透次数 / 弹射次数」五个参数。① 数据 `combat.xlsx/Weapons` schema 12→13；校验器只在 `Delivery=Projectile` 行要求五列并做列间约束。② 编辑器新增 `DELIVERY_MODULES` 注册表：武器页按投送方式追加专属参数段（子弹 = 「子弹参数」），新增投送方式只加注册表条目与 xlsx 列；`entity_selftest` 钉住枚举成员/真实列/出现次数。③ 运行期新增 `ProjectileDeliveryParams` 契约与 `BulletSpread` 纯数学：一次施放生成 N 颗、前 M 颗用独立 Spread 子流在扇面内偏转；`ProjectileMotion` 增加穿透/弹射配额与改向请求，`HitDetectionSystem` 命中后按「弹射 → 穿透 → 置死」推进，`ProjectileMotionSystem` 唯一消费改向请求并写速度（J1）。④ 新增 7 个用例（多发/扇面/不消费随机、穿透跨三目标、同目标去重、弹射选最近/改向消费）。**验证**：validator `OK: 1070`、编辑器 selftest 全 ok、build 0/0、test **639/639**、守卫 errors=0。详见 §26.21。 | `data/excel/combat.xlsx`、`tools/data_pipeline/{gen_combat_xlsx,validate_content_xlsx}.py`、`tools/preset_editor/{components,entity}.py`、`scripts/core/Content/WeaponContract.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/skill/{FireProjectileSkill,BulletSpread}.cs`、`scripts/combat/{HitDetectionSystem,ProjectileMotionSystem}.cs`、`scripts/combat/Components/LaunchComponents.cs`、`scripts/combat/Factory/ContentSpawner.cs`、`tests/Combat/{BulletDeliveryParamsTests,PierceBounceTests}.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-04 | v185 | **武器属性叠加进持有者（T242）** | 武器自带的「人物属性」包真正生效：`WeaponContract` 新增 `StatPackageId`（`ContentBinder` 读 `Weapons.BasePackage`）；新增 `WeaponStatEntries.Append` 把该包每一行转成 `AffixEntry` 增量；`CharacterSession.BindStats`（出生武器）与 `ReapplyPlayerProgression`（换枪/卸下）把它追加到词条集合后再折叠。**语义**：最终 = 人物数值包 + 词条 + 武器属性包，全部叠加；卸下武器后其属性一起消失。新增用例 `WeaponStatEntriesTests`（1.0+0.2 / 6+4 叠加、空包 no-op）与真表绑定断言 `rifle_202.StatPackageId=rifle_202_stats`。**验证**：build 0/0、test **634/634**。 | `scripts/core/Content/WeaponContract.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/data/WeaponStatEntries.cs`（新建）、`scripts/host/CharacterSession.cs`、`scripts/data/CharacterContentSet.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`tests/Data/WeaponStatEntriesTests.cs`（新建）、`tests/Content/Data/{ContentBinderTests,CombatContentParityTests}.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-04 | v184 | **武器拥有「人物属性」组件（T241）** | 用户指出化繁为简清单第 3 条做漏了：「武器包含……**人物包含的属性**」。① 数据：`combat.xlsx/Weapons` 末列新增 `BasePackage`（→ `characters.xlsx/StatPacks.PackId`）；`characters.xlsx/StatPacks` 新增 `rifle_202_stats`（Growth，16 项与人物固定面同序、默认 0）；生成器种子同步。② 编辑器：`entity._weapon_sections` 把 `BasePackage` 从武器段移出，新增「基础数值」段并用 `_expand_pack` 展开——与人物页同一套 16 项（护甲/暴击/伤害/生命/移速…）；`entity_selftest` 断言人物与武器的「基础数值」标签序列完全一致。③ 校验：`check_weapon_stat_packs` 闭合 `Weapons.BasePackage`，并把武器属性包纳入归属检查（一个武器一个包）。**验证**：validator `OK: 1187`、编辑器 selftest 全 ok。 | `data/excel/{combat,characters}.xlsx`、`tools/data_pipeline/{gen_combat_xlsx,gen_characters_xlsx,validate_content_xlsx}.py`、`tools/preset_editor/{entity.py,README.md}`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-04 | v183 | **相机包归属（T240）** | 补齐 T237 的同类问题：`Actors.CameraPack` 原先 `first_hero` 与 `test_dummy` 共用 `follow_std`，改勇者相机会连带改假人。① `characters.xlsx/CameraPacks` 新增 `follow_dummy`（同参数），`test_dummy` 改指它；生成器种子同步。② `validate_content_xlsx.py` 的归属检查泛化为 `check_component_ownership`，覆盖 `VisualPack`/`CameraPack`/`Weapons.ArtPack`/`Projectiles.ArtPack`/`Effects.ArtPack`（`vp_none` 白名单）。③ `CharacterContentSet` 内置镜像新增 `follow_dummy` 并让 dummy 使用；编辑器下拉过滤与 `entity_selftest` 覆盖相机包。**验证**：validator `OK: 1055`、编辑器 selftest 全 ok、build 0/0、test **632/632**。 | `data/excel/characters.xlsx`、`scripts/data/CharacterContentSet.cs`、`tools/data_pipeline/{gen_characters_xlsx,validate_content_xlsx}.py`、`tools/preset_editor/{entity.py,README.md}`、`docs/architecture/{PRESET_EDITOR,ARCHITECTURE}.md` |

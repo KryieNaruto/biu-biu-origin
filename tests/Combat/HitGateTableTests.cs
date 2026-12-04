@@ -9,12 +9,13 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace BiuBiuOrigin.Tests.Combat;
 
 /// <summary>
-/// <b>T211：子弹命中一次即结束（无穿透）</b>。
+/// <b>零穿透 / 零弹射配额：子弹命中一次即结束</b>。
 /// <para>
-/// 旧文件是 <c>CanStillHit</c> / <c>ConsumeHit</c> 的穿透配额真值表 —— 这两个方法与穿透语义在 T211
-/// 已从 <see cref="HitDetectionSystem"/> 删除（表里的穿透 / 加速 / 多发列同步删除）。
-/// 现在判据只剩一条：<b>一次命中 → 一条 <see cref="HitRecord"/> + 子弹置死</b>，
-/// 因此不再有「配额表」可测，改为用真实世界跑一帧、对重叠的多个敌对目标断言「只命中一个」。
+/// 旧文件是 <c>CanStillHit</c> / <c>ConsumeHit</c> 的穿透配额真值表 —— 这两个方法与穿透语义曾在 T211
+/// 从 <see cref="HitDetectionSystem"/> 删除。T244/T246 又把穿透/弹射恢复为
+/// <see cref="ProjectileMotion.PierceLeft"/> / <see cref="ProjectileMotion.BounceLeft"/> 配额驱动；
+/// 本用例的子弹保持默认 0/0，因此判据仍是「一次命中 → 一条 <see cref="HitRecord"/> + 子弹置死」，
+/// 不再有「配额表」可测，改为用真实世界跑一帧、对重叠的多个敌对目标断言「只命中一个」。
 /// </para>
 /// <para>
 /// <b>为什么不跑第二帧</b>：置死走 <c>Commands.Set</c>，子弹实体本身要到帧末回收系统才被移除；
