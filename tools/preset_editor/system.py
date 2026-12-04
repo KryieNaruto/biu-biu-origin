@@ -28,10 +28,12 @@ _SCREEN_SHAKE_FIELDS = [
     {"key": "minScale", "label": "档位下限", "min": 0.0, "max": 10.0, "step": 0.05},
     {"key": "maxScale", "label": "档位上限", "min": 0.0, "max": 100.0, "step": 0.05},
     {"key": "critScale", "label": "暴击叠乘", "min": 0.0001, "max": 100.0, "step": 0.05, "positive": True},
-    {"key": "amplitudeMeters", "label": "基准幅度（米）", "min": 0.0, "max": 10.0, "step": 0.01},
+    {"key": "traumaPerHit", "label": "单次累积 trauma", "min": 0.0, "max": 1.0, "step": 0.01},
+    {"key": "traumaDecayPerSecond", "label": "每秒衰减 trauma", "min": 0.0001, "max": 100.0, "step": 0.1, "positive": True},
+    {"key": "traumaExponent", "label": "幅度指数", "min": 0.0001, "max": 20.0, "step": 0.1, "positive": True},
     {"key": "maxAmplitudeMeters", "label": "绝对上限（米）", "min": 0.0, "max": 100.0, "step": 0.01},
-    {"key": "durationSeconds", "label": "持续时间（秒）", "min": 0.0001, "max": 10.0, "step": 0.01, "positive": True},
-    {"key": "frequencyHz", "label": "频率（Hz）", "min": 0.0001, "max": 1000.0, "step": 1.0, "positive": True},
+    {"key": "amplitudeJitter", "label": "幅度抖动（0..1）", "min": 0.0, "max": 1.0, "step": 0.01},
+    {"key": "frequencyHz", "label": "基频（Hz）", "min": 0.0001, "max": 1000.0, "step": 0.5, "positive": True},
 ]
 
 #: path → 字段声明；只认这里列出的路径，其余一律拒绝。
@@ -209,25 +211,25 @@ def system_selftest() -> int:
         print("[system selftest] %s" % form["error"])
         return 1
     field_count = sum(len(section.get("fields", [])) for section in form["sections"])
-    if field_count != 8:
-        print("[system selftest] 字段数应为 8，实际 %d" % field_count)
+    if field_count != 10:
+        print("[system selftest] 字段数应为 10，实际 %d" % field_count)
         return 1
 
     try:
         result = apply_system_edits([
-            {"path": "screenShake.amplitudeMeters", "value": 0.07},
+            {"path": "screenShake.traumaPerHit", "value": 0.5},
         ])
         if not result.get("ok"):
             print("[system selftest] 合法修改被拒绝：%s" % result.get("error"))
             return 1
         saved = json.loads(path.read_text(encoding="utf-8"))
-        if abs(float(saved["screenShake"]["amplitudeMeters"]) - 0.07) > 1e-9:
-            print("[system selftest] 合法修改未落盘（amplitudeMeters != 0.07）")
+        if abs(float(saved["screenShake"]["traumaPerHit"]) - 0.5) > 1e-9:
+            print("[system selftest] 合法修改未落盘（traumaPerHit != 0.5）")
             return 1
 
         before_illegal = _sha256(path.read_bytes())
         result = apply_system_edits([
-            {"path": "screenShake.amplitudeMeters", "value": -1},
+            {"path": "screenShake.traumaPerHit", "value": -1},
         ])
         if result.get("ok"):
             print("[system selftest] 非法值 -1 未被拒绝")
@@ -249,5 +251,5 @@ def system_selftest() -> int:
         print("[system selftest] 结束时文件未还原")
         return 1
 
-    print("[system selftest] 字段 8 项；合法写入 / 非法拒绝 / 未知路径拒绝 / 逐字节还原 ok")
+    print("[system selftest] 字段 10 项；合法写入 / 非法拒绝 / 未知路径拒绝 / 逐字节还原 ok")
     return 0

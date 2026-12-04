@@ -297,7 +297,7 @@ public sealed class CharacterSession : IDisposable
 		// 震屏：参数在构造期取一次快照（运行期改资源不回溯，避免同一发伤害前后两套口径）；
 		// 只在注入事件总线时订阅 —— 纯逻辑测试没有总线，震屏不参与也没有意义。
 		_shakeTuning = _viewOptions.BuildScreenShakeTuning();
-		_screenShake = new ScreenShakeState(_viewOptions.ScreenShakeFrequencyHz);
+		_screenShake = new ScreenShakeState(_viewOptions.BuildScreenShakePreset());
 		if (appEvents is not null)
 		{
 			_shakeToken = appEvents.Bus.Subscribe<DamageApplied>(OnPlayerDamageFeedback);
@@ -387,6 +387,9 @@ public sealed class CharacterSession : IDisposable
 
 	/// <summary>震屏历史最大幅度（米，自检用）。</summary>
 	public float ScreenShakePeakAmplitude => _screenShake?.PeakAmplitude ?? 0f;
+
+	/// <summary>震屏历史最大 trauma（自检用，验证连续命中不会爬到 1）。</summary>
+	public float ScreenShakePeakTrauma => _screenShake?.PeakTrauma ?? 0f;
 
 	/// <summary>震屏绝对上限（米；自检用，取自当前表现参数）。</summary>
 	public float ScreenShakeAmplitudeCap => _viewOptions.ScreenShakeMaxAmplitudeMeters;
@@ -1480,6 +1483,9 @@ private void OnProjectileDespawn(
 
 		Godot.Vector3 playerPos = ToGodot(PlayerPosition());
 
+		// 震屏状态机与相机解耦：相机未接管时也要推进 trauma/峰值，否则固定机位与 headless 会读到假零。
+		_screenShake?.Tick(deltaSeconds);
+
 		// ⑤ 相机：跟玩家；玩家还没出生时跟出生点（避免第一帧相机在地图外）。
 		//    ★ 被外部停用时整段跳过：否则每帧又把相机拽回俯视，外部接管等于没接管。
 		if (_cameraRig is not null && !_followCameraSuspended)
@@ -1490,8 +1496,7 @@ private void OnProjectileDespawn(
 			bool hasCursor = _cursorAim is not null && _cursorAim.HasWorldPoint;
 			Godot.Vector3 cursorPoint = hasCursor ? _cursorAim!.WorldPoint : playerPos;
 
-			// 震屏是纯表现：先推进本帧偏移，再让相机把它叠加进变换（不进弹簧、不改跟随速度）。
-			_screenShake?.Tick(deltaSeconds);
+			// 震屏偏移只在这里下发给相机（状态机已在上方相机分支外无条件推进）。
 			_cameraRig.SetShakeOffset(_screenShake?.Offset ?? Godot.Vector3.Zero);
 
 			if (_snapCameraOnce)
@@ -1600,7 +1605,7 @@ private void OnProjectileDespawn(
 			return;
 		}
 
-		_screenShake?.Trigger(ScreenShakeStyles.Resolve(payload.Amount, payload.IsCrit, in _shakeTuning));
+		_screenShake?.AddTrauma(ScreenShakeStyles.TraumaFor(payload.Amount, payload.IsCrit, in _shakeTuning));
 		if (payload.IsLucky)
 		{
 			_screenFlash?.TriggerLuckyFlash();

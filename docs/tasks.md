@@ -136,6 +136,8 @@
 | T23 | 数据陈旧导致整族系统不注册时启动即失败 | done | — | stale-content-guard | 1b8ceb1 |
 | T230 | 预设编辑器新增「系统预设」页（编辑 system_presets.json） | review | — | system-editor-t230 | — |
 | T231 | 文档 + 发布 + 人验：系统预设与震感调优 | review | — | docs-release-t231 | — |
+| T232 | 震屏手感重做：trauma 累积 + 平滑噪声扰动 + 降频/节流 | doing | — | shake-trauma-t232 | — |
+| T233 | 文档 + 发布 + 人验：震屏手感重做 | todo | — |  | — |
 | T24 | 准星旁的朝向箭头方向错误 | done | — | t24-crosshair-aim | 1b8ceb1 |
 | T25 | debug 常驻面板：FPS + 摄像机角度 | done | — |  | 1b8ceb1 |
 | T26 | 左键开火：真实鼠标事件能射出子弹 | done | — |  | 1b8ceb1 |
@@ -217,5 +219,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 12 / doing 0 / review 25 / done 172
-分类：T todo 12
+统计：todo 13 / doing 1 / review 25 / done 172
+分类：T todo 13 / doing 1
