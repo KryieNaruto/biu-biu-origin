@@ -1,3 +1,4 @@
+using Game.Core.Feedback;
 using Godot;
 
 namespace Game.Host;
@@ -653,6 +654,26 @@ public partial class GameViewOptions : Resource
 			ScreenShakeDurationSeconds);
 
 	/// <summary>
+	/// 用系统预设（<c>config/system_presets.json</c>）覆盖震屏表现参数。
+	/// <para>
+	/// <b>优先级</b>：系统预设 &gt; <c>.tres</c> &gt; 代码兜底默认值。因此本方法必须在
+	/// <see cref="BuildScreenShakeTuning"/> 取快照<b>之前</b>调用，否则覆盖不生效。
+	/// </para>
+	/// </summary>
+	/// <param name="preset">已解析好的震屏预设。</param>
+	public void ApplySystemPresets(in ScreenShakePreset preset)
+	{
+		ScreenShakeReferenceDamage = preset.ReferenceDamage;
+		ScreenShakeMinScale = preset.MinScale;
+		ScreenShakeMaxScale = preset.MaxScale;
+		ScreenShakeCritScale = preset.CritScale;
+		ScreenShakeAmplitudeMeters = preset.AmplitudeMeters;
+		ScreenShakeMaxAmplitudeMeters = preset.MaxAmplitudeMeters;
+		ScreenShakeDurationSeconds = preset.DurationSeconds;
+		ScreenShakeFrequencyHz = preset.FrequencyHz;
+	}
+
+	/// <summary>
 	/// 按 <see cref="PaletteSlot"/> 取保底配色档位（0..5 循环；越界回落到档位 0）。
 	/// <para>为什么循环而不是夹取：外观包多给几种配色时，档位号可以随意大，不会因为越界变成透明。</para>
 	/// </summary>
@@ -941,29 +962,29 @@ public partial class GameViewOptions : Resource
 	/// <summary>确定性扇形错位半径默认值。</summary>
 	public const float DamageNumberStaggerMetersDefault = 0.45f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
-	/// <summary>震屏基准伤害默认值（与伤害飘字同口径）。</summary>
-	public const float ScreenShakeReferenceDamageDefault = 20f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>震屏基准伤害默认值（与伤害飘字同口径；单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
+	public const float ScreenShakeReferenceDamageDefault = Game.Core.Feedback.SystemPresetDefaults.ReferenceDamage; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
 
-	/// <summary>震屏幅度档位下限默认值。</summary>
-	public const float ScreenShakeMinScaleDefault = 0.35f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>震屏幅度档位下限默认值（单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
+	public const float ScreenShakeMinScaleDefault = Game.Core.Feedback.SystemPresetDefaults.MinScale; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
 
-	/// <summary>震屏幅度档位上限默认值。</summary>
-	public const float ScreenShakeMaxScaleDefault = 4f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>震屏幅度档位上限默认值（单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
+	public const float ScreenShakeMaxScaleDefault = Game.Core.Feedback.SystemPresetDefaults.MaxScale; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
 
-	/// <summary>震屏暴击叠乘默认值。</summary>
-	public const float ScreenShakeCritScaleDefault = 1.5f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>震屏暴击叠乘默认值（单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
+	public const float ScreenShakeCritScaleDefault = Game.Core.Feedback.SystemPresetDefaults.CritScale; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
 
-	/// <summary>震屏幅度单位默认值（米 / 档位 1.0）。</summary>
-	public const float ScreenShakeAmplitudeMetersDefault = 0.12f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>震屏幅度单位默认值（米 / 档位 1.0；单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
+	public const float ScreenShakeAmplitudeMetersDefault = Game.Core.Feedback.SystemPresetDefaults.AmplitudeMeters; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
 
-	/// <summary>震屏绝对上限默认值（米）：伤害再高也不会超过它。</summary>
-	public const float ScreenShakeMaxAmplitudeMetersDefault = 0.45f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>震屏绝对上限默认值（米）：伤害再高也不会超过它（单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
+	public const float ScreenShakeMaxAmplitudeMetersDefault = Game.Core.Feedback.SystemPresetDefaults.MaxAmplitudeMeters; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
 
-	/// <summary>震屏持续时长默认值（秒）。</summary>
-	public const float ScreenShakeDurationSecondsDefault = 0.18f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>震屏持续时长默认值（秒；单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
+	public const float ScreenShakeDurationSecondsDefault = Game.Core.Feedback.SystemPresetDefaults.DurationSeconds; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
 
-	/// <summary>震屏频率默认值（Hz）。</summary>
-	public const float ScreenShakeFrequencyHzDefault = 18f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>震屏频率默认值（Hz；单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
+	public const float ScreenShakeFrequencyHzDefault = Game.Core.Feedback.SystemPresetDefaults.FrequencyHz; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
 
 	/// <summary>幸运闪屏峰值不透明度默认值。</summary>
 	public const float ScreenFlashMaxAlphaDefault = 0.35f; // arch-ok: 表现参数默认值，可被 .tres 覆盖
