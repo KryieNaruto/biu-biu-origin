@@ -180,12 +180,28 @@
 ```
 Final[stat] = Base[stat] + Σ(所有激活词条的 Value)
 
-# 带 tag.affix_damage 的「增伤类」词条额外过一层放大：
+# 带 AmplifiesDamage=true 的「增伤类」词条额外过一层放大：
 Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ DamageBonusMul 词条 Value)
 ```
 
-**只放大带标签的词条增量**：Base 是「这个属性本来是多少」，不应被「增伤 +30%」改写；属性本身也不再是判据
-——是否放大由词条的 `Tags` 决定，所以同一属性上「打标」与「未打标」的增量可以共存、分别处理。
+**只放大带标记的词条增量**：Base 是「这个属性本来是多少」，不应被「增伤 +30%」改写；属性本身也不再是判据
+——是否放大由 `Affixes.AmplifiesDamage` 决定（T204 删除 Tags 后这里是唯一分类入口），
+所以同一属性上「打标」与「未打标」的增量可以共存、分别处理。
+
+### 4.1 两源叠加（T238）
+
+同一个词条 id 可以同时来自人物常驻、装备、遗物、升级、武器行。**跨来源不去重**：
+`ProgressionRunState.CollectAffixIds` 只在**同一来源列表内**去重，四类来源各保留一份，
+最终 `Σ Value` 全部叠加（`first_hero` 的人物信念 +0.2 与 `equip_ak47` 的信念 +0.2 → `DamageMul=1.4`，
+打开装备面板触发重算后仍是 1.4，不会回退 1.2）。武器行 `Affixes` 同样不与人物词条集合去重。
+
+两条派生规则：
+
+- **HpMax 必须回写真实生命**：`StatSnapshotTable.Rebuild` 每次算完视图后，
+  用 `HealthMaxSync.Apply` 把 `view.Get(HpMax) × StatScale.HpMul` 写回 `Health.Max`，
+  当前值按同一增量平移并 clamp 到 `[0, Max]`——否则词条只在 HUD 上加血、真实血量不变。
+- **移速只有一个口径**：`MoveSpeedComposition.Compose(基础 MoveSpeed, StatScale.SpeedMul, StatId.MoveSpeedMul)`，
+  走路 / 冲刺 / HUD 三处必须调同一个函数；任何一处只读 `MoveSpeed` 都会产生「显示与实际不一致」。
 
 - 复用现有 `StatPackageRepository` 的加法折叠：Base 是绝对值，其余来源全部是增量。
 - 四个来源只是「往同一个词条栈里追加」：

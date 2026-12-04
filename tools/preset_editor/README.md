@@ -94,7 +94,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 python3 tools/preset_editor/server.py --selftest
 ```
 
-检查：三个工作簿共 13 张 Sheet、八类页签全覆盖；在 `progression/Options` 做一次合法编辑
+检查：三个工作簿共 14 张 Sheet、八类页签全覆盖；在 `progression/Options` 做一次合法编辑
 （升级行的 `Weight` 递增）并断言校验器输出 `OK:`；再做一次非法编辑（`Type` 指向不存在的
 `BogusOption`）并断言文件被逐字节还原。随后检查 `progression.xlsx`：存在则断言
 两表（Affixes / Options）都有列与数据行，且 Options 的 `Relic/LevelUp/Equipment`

@@ -26,6 +26,8 @@
 
 ## 3. 怎么做：分层模型
 
+> **现状订正（2026-12-04，T238）**：本节的「五层」是 v1 设计意图，**当前实现只有 `Base` + `Growth` 两个 `StatLayer`**（`scripts/core/StatLayer.cs`）。装备 / 遗物 / 升级 / Buff 不进 `StatLayer`，而是作为 `AffixEntry` 增量在同一词条容器里折叠（见 `docs/architecture/CONTENT_LAYERS.md` §4）。下面的层栈保留为设计史；实际 Fold 口径以 `StatPackageRepository.Compose` + `AffixFold.Apply` 为准。
+
 ### 3.1 层栈（自上而下 = Fold 的从低到高）
 
 ```text
