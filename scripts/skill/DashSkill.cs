@@ -214,7 +214,12 @@ public sealed class DashSkill : ISkill
 	/// </summary>
 	private static float BaseMoveSpeedOf(in SkillContext ctx, World world)
 	{
-		float speed = StatOf(ctx, StatId.MoveSpeed);
+		float speed = MoveSpeedComposition.Compose(
+			StatOf(ctx, StatId.MoveSpeed),
+			world.TryGet<StatScale>(ctx.CasterEntity, out StatScale scale) && scale.SpeedMul > 0f
+				? scale.SpeedMul
+				: 1f,
+			StatOf(ctx, StatId.MoveSpeedMul));
 		if (speed > 0f)
 		{
 			return speed;

@@ -107,32 +107,26 @@ public sealed class ProgressionRunState
 
 	/// <summary>
 	/// 汇总「人物常驻 + 装备 + 遗物 + 升级」的全部词条 id，保持来源顺序
-	/// （人物 → 装备 → 遗物按获得顺序 → 升级按选择顺序），去重保留首次出现。
+	/// （人物 → 装备 → 遗物按获得顺序 → 升级按选择顺序）。
+	/// <para>同一来源内去重，跨来源叠加：同一个词条来自人物与装备时必须保留两条（数值叠加）。</para>
 	/// </summary>
 	public IReadOnlyList<string> CollectAffixIds(IEnumerable<string> baseAffixIds)
 	{
 		var result = new List<string>();
-		var seen = new HashSet<string>(StringComparer.Ordinal);
 
-		if (baseAffixIds is not null)
-		{
-			foreach (string id in baseAffixIds)
-			{
-				AddUnique(id, result, seen);
-			}
-		}
+		AppendSource(baseAffixIds, result);
 
 		if (_equippedEquipmentId is not null
 			&& _progression.TryGetEquipment(_equippedEquipmentId, out EquipmentContent equipment))
 		{
-			AppendIds(equipment.AffixIds, result, seen);
+			AppendSource(equipment.AffixIds, result);
 		}
 
 		for (int i = 0; i < _relicIds.Count; i++)
 		{
 			if (_progression.TryGetRelic(_relicIds[i], out RelicContent relic))
 			{
-				AppendIds(relic.AffixIds, result, seen);
+				AppendSource(relic.AffixIds, result);
 			}
 		}
 
@@ -140,26 +134,27 @@ public sealed class ProgressionRunState
 		{
 			if (_progression.TryGetLevelUp(_levelUpIds[i], out LevelUpContent levelUp))
 			{
-				AppendIds(levelUp.AffixIds, result, seen);
+				AppendSource(levelUp.AffixIds, result);
 			}
 		}
 
 		return result;
 	}
 
-	private static void AppendIds(IReadOnlyList<string> ids, List<string> result, HashSet<string> seen)
+	/// <summary>追加一个来源的词条；只在**本来源内**去重，跨来源保留（同一词条可被多来源叠加）。</summary>
+	private static void AppendSource(IEnumerable<string>? ids, List<string> result)
 	{
-		for (int i = 0; i < ids.Count; i++)
+		if (ids is null)
 		{
-			AddUnique(ids[i], result, seen);
+			return;
 		}
-	}
-
-	private static void AddUnique(string? id, List<string> result, HashSet<string> seen)
-	{
-		if (!string.IsNullOrEmpty(id) && seen.Add(id))
+		var seen = new HashSet<string>(StringComparer.Ordinal);
+		foreach (string id in ids)
 		{
-			result.Add(id);
+			if (!string.IsNullOrEmpty(id) && seen.Add(id))
+			{
+				result.Add(id);
+			}
 		}
 	}
 }

@@ -126,7 +126,7 @@ public sealed class StatPackageRepository : IStatPackageRepository
 			return false;
 		}
 		// 单层视图：Base 层当绝对值，其它层当差量（Final = Delta 本身）。
-		view = new PackageView(new[] { layer }, foldDeltas: layer.Layer != StatLayer.Base);
+		view = new PackageView(new[] { layer });
 		return true;
 	}
 
@@ -136,7 +136,7 @@ public sealed class StatPackageRepository : IStatPackageRepository
 		var layers = new List<StatPackageLayer>(2); // arch-ok: 容量提示对应 StatLayer 两层
 		AddIfPresent(ids.Base, layers);
 		AddIfPresent(ids.Growth, layers);
-		return new PackageView(layers, foldDeltas: true);
+		return new PackageView(layers);
 	}
 
 	private void AddIfPresent(string id, List<StatPackageLayer> layers)
@@ -162,11 +162,12 @@ public sealed class StatPackageRepository : IStatPackageRepository
 		private readonly float[] _final;
 		private readonly bool[] _present;
 		private readonly float[] _baseValues;
+		private readonly float[] _growthValues;
 		private readonly bool[] _hasBase;
 
 		public int Version { get; }
 
-		public PackageView(IReadOnlyList<StatPackageLayer> layers, bool foldDeltas)
+		public PackageView(IReadOnlyList<StatPackageLayer> layers)
 		{
 			if (layers is null)
 			{
@@ -177,6 +178,7 @@ public sealed class StatPackageRepository : IStatPackageRepository
 			_final = new float[length];
 			_present = new bool[length];
 			_baseValues = new float[length];
+			_growthValues = new float[length];
 			_hasBase = new bool[length];
 
 			// 规则6 Fold：Base 是绝对值，Growth 是差量；按 "Base → Growth" 顺序折叠。
@@ -202,8 +204,9 @@ public sealed class StatPackageRepository : IStatPackageRepository
 					}
 					else
 					{
-						// 差量层：叠加。单层视图（foldDeltas=false）时 Final 就是这个 Delta 本身。
+						// 差量层：叠加；同时按层记录 Growth 原始值供 GetLayerValue 读取。
 						_final[idx] += value;
+						_growthValues[idx] += value;
 					}
 					_present[idx] = true;
 				}
@@ -224,12 +227,23 @@ public sealed class StatPackageRepository : IStatPackageRepository
 			return idx >= 0 && idx < _present.Length && _present[idx];
 		}
 
-		public float GetLayerValue(StatLayer layer, StatId id) => layer == StatLayer.Base ? GetBaseRaw(id) : 0f;
+		public float GetLayerValue(StatLayer layer, StatId id) => layer switch
+		{
+			StatLayer.Base => GetBaseRaw(id),
+			StatLayer.Growth => GetGrowthRaw(id),
+			_ => 0f,
+		};
 
 		private float GetBaseRaw(StatId id)
 		{
 			int idx = (int)id;
 			return idx >= 0 && idx < _baseValues.Length ? _baseValues[idx] : 0f;
+		}
+
+		private float GetGrowthRaw(StatId id)
+		{
+			int idx = (int)id;
+			return idx >= 0 && idx < _growthValues.Length ? _growthValues[idx] : 0f;
 		}
 
 		private static int ComputeMaxStat()

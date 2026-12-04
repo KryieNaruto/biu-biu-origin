@@ -125,14 +125,15 @@ public sealed class MoveAimSystem : SystemBase, ISpanAction<MoveIntent, Velocity
 			}
 
 			// ── 1) 意图 → 目标速度（数值来自注入的读取器，不在代码里写移速） ──
-			float speed = _moveStats.MoveSpeed(owner, _tuning.FallbackMoveSpeed);
 			// 生成期移速倍率（群潮强度）：缺组件视为 1，不改变现有实体。
-			if (World.TryGet<StatScale>(owner, out StatScale statScale))
-			{
-				speed *= statScale.SpeedMul;
-			}
-			// 数值包移速倍率（基底 1.0）。
-			speed *= _moveStats.MoveSpeedMul(owner, 1f);
+			float scaleMul = World.TryGet<StatScale>(owner, out StatScale statScale) && statScale.SpeedMul > 0f
+				? statScale.SpeedMul
+				: 1f;
+			// 基础速度 × 生成期倍率 × 数值包倍率（唯一口径，HUD/冲刺共用）。
+			float speed = MoveSpeedComposition.Compose(
+				_moveStats.MoveSpeed(owner, _tuning.FallbackMoveSpeed),
+				scaleMul,
+				_moveStats.MoveSpeedMul(owner, 1f));
 			if (speed <= 0f && _tuning.FallbackMoveSpeed <= 0f)
 			{
 				MissingSpeedCount++;

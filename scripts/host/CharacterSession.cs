@@ -319,7 +319,7 @@ public sealed class CharacterSession : IDisposable
 		SpawnPosition = spawnPosition;
 
 		// ① 属性表：装配期把"折叠后的最终属性"缓存起来，HUD 与技能门控都读它（运行期零查表）。
-		_stats = new StatSnapshotTable(_content.StatPacks);
+		_stats = new StatSnapshotTable(_content.StatPacks, _world);
 		_statReader = new ActorStatReader(entity => _stats.ViewOf(entity));
 
 		// ② 技能：数据层只给"哪一槽装哪个技能 id"，实例化是组合根的活（见 ISkillFactory 的说明）。
@@ -1190,7 +1190,7 @@ private void OnProjectileDespawn(
 			return baseIds;
 		}
 		var result = new List<string>(baseIds);
-		var seen = new HashSet<string>(baseIds, StringComparer.Ordinal);
+		var seen = new HashSet<string>(StringComparer.Ordinal);
 		for (int i = 0; i < weapon.AffixIds.Count; i++)
 		{
 			string id = weapon.AffixIds[i];
@@ -2093,7 +2093,11 @@ private void OnProjectileDespawn(
 		// 注意是 armor 在分子、k 在分母常数项：k 越大越防高，armor=6/k=100 → 5.7%。
 		_hud.ArmorReduction = armor + armorK > 0f ? armor / (armor + armorK) : 0f;
 
-		_hud.MoveSpeed = view.Get(StatId.MoveSpeed);
+		float hudScaleMul = _world.TryGet(_player, out Game.Actor.StatScale hudScale) && hudScale.SpeedMul > 0f
+			? hudScale.SpeedMul
+			: 1f;
+		_hud.MoveSpeed = Game.Actor.MoveSpeedComposition.Compose(
+			view.Get(StatId.MoveSpeed), hudScaleMul, view.Get(StatId.MoveSpeedMul));
 		_hud.CritChance = view.Get(StatId.CritChance);
 		_hud.CritMultiplier = view.Get(StatId.CritMultiplier);
 
@@ -2596,6 +2600,7 @@ private void OnProjectileDespawn(
 internal sealed class StatSnapshotTable
 {
 	private readonly IStatPackageRepository _packages;
+	private readonly World _world;
 	private readonly Dictionary<Entity, IReadOnlyStatView> _views = new Dictionary<Entity, IReadOnlyStatView>();
 
 	/// <summary>
@@ -2620,7 +2625,11 @@ internal sealed class StatSnapshotTable
 	/// <summary>每个实体当前累积的词条（局外人物 / 升级 / 遗物 / 装备共用这一个容器，见 CONTENT_LAYERS §4）。</summary>
 	private readonly Dictionary<Entity, List<AffixEntry>> _affixes = new Dictionary<Entity, List<AffixEntry>>();
 
-	public StatSnapshotTable(IStatPackageRepository packages) => _packages = packages;
+	public StatSnapshotTable(IStatPackageRepository packages, World world)
+	{
+		_packages = packages;
+		_world = world ?? throw new ArgumentNullException(nameof(world));
+	}
 
 	/// <summary>登记一个实体的属性表（装配后由宿主调用；重复登记以最后一次为准，词条清空）。</summary>
 	public void Bind(Entity owner, in StatPackageIds ids, int definitionSlot)
@@ -2700,6 +2709,24 @@ internal sealed class StatSnapshotTable
 		IReadOnlyStatView view = AffixFold.Apply(baseView, _affixes[owner].ToArray());
 		_views[owner] = view;
 		_viewsByActorId[owner.Index] = view;
+		SyncHealth(owner, view);
+	}
+
+	/// <summary>词条/装备改变 HpMax 后，回写真实生命上限；当前值按上限增量同步。</summary>
+	private void SyncHealth(Entity owner, IReadOnlyStatView view)
+	{
+		if (!_world.TryGet(owner, out Health health))
+		{
+			return;
+		}
+		float hpMul = _world.TryGet(owner, out Game.Actor.StatScale scale) && scale.HpMul > 0f
+			? scale.HpMul
+			: 1f;
+		Health next = health;
+		if (HealthMaxSync.Apply(ref next, view.Get(StatId.HpMax) * hpMul))
+		{
+			_world.Set(owner, next);
+		}
 	}
 
 	/// <summary>按实体取属性表；未登记返回 <c>null</c>。</summary>
