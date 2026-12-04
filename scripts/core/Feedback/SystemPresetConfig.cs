@@ -37,21 +37,27 @@ public static class SystemPresetDefaults
 	/// <summary>暴击在档位基础上的叠乘系数。</summary>
 	public const float CritScale = 1.4f; // arch-ok: 表现参数默认值（纯表现，不参与玩法结算）
 
-	/// <summary>档位 1.0 对应的震动幅度（米）。</summary>
-	public const float AmplitudeMeters = 0.05f; // arch-ok: 表现参数默认值（纯表现，不参与玩法结算）
+	/// <summary>基准伤害档位 1.0 的命中累积多少 trauma。</summary>
+	public const float TraumaPerHit = 0.38f; // arch-ok: 表现参数默认值（纯表现，不参与玩法结算）
+
+	/// <summary>每秒衰减的 trauma 量（1.0 约等于 0.25 秒清空）。</summary>
+	public const float TraumaDecayPerSecond = 4.0f; // arch-ok: 表现参数默认值（纯表现，不参与玩法结算）
+
+	/// <summary>trauma → 幅度的指数（&gt; 1 让轻击更轻、重击更重）。</summary>
+	public const float TraumaExponent = 2.0f; // arch-ok: 表现参数默认值（纯表现，不参与玩法结算）
 
 	/// <summary>震动幅度的绝对上限（米）。</summary>
 	public const float MaxAmplitudeMeters = 0.15f; // arch-ok: 表现参数默认值（纯表现，不参与玩法结算）
 
-	/// <summary>一次震屏的持续时长（秒）。</summary>
-	public const float DurationSeconds = 0.14f; // arch-ok: 表现参数默认值（纯表现，不参与玩法结算）
+	/// <summary>每次触发在幅度上的随机抖动比例（0..1，0.25 = ±25%）。</summary>
+	public const float AmplitudeJitter = 0.25f; // arch-ok: 表现参数默认值（纯表现，不参与玩法结算）
 
-	/// <summary>震动频率（Hz）。</summary>
-	public const float FrequencyHz = 16f; // arch-ok: 表现参数默认值（纯表现，不参与玩法结算）
+	/// <summary>噪声基频（Hz）。</summary>
+	public const float FrequencyHz = 8.5f; // arch-ok: 表现参数默认值（纯表现，不参与玩法结算）
 }
 
 /// <summary>
-/// 屏幕震动的**一组预设**（8 个字段；由 JSON 的 <c>screenShake</c> 段读入）。
+/// 屏幕震动的**一组预设**（10 个字段；由 JSON 的 <c>screenShake</c> 段读入）。
 /// <para>零 Godot 依赖：可在无引擎进程里直接断言解析结果。</para>
 /// </summary>
 public readonly record struct ScreenShakePreset(
@@ -59,9 +65,11 @@ public readonly record struct ScreenShakePreset(
 	float MinScale,
 	float MaxScale,
 	float CritScale,
-	float AmplitudeMeters,
+	float TraumaPerHit,
+	float TraumaDecayPerSecond,
+	float TraumaExponent,
 	float MaxAmplitudeMeters,
-	float DurationSeconds,
+	float AmplitudeJitter,
 	float FrequencyHz)
 {
 	/// <summary>全部字段取兜底默认值（等价于「文件缺失 / 整段写坏」）。</summary>
@@ -70,9 +78,11 @@ public readonly record struct ScreenShakePreset(
 		SystemPresetDefaults.MinScale,
 		SystemPresetDefaults.MaxScale,
 		SystemPresetDefaults.CritScale,
-		SystemPresetDefaults.AmplitudeMeters,
+		SystemPresetDefaults.TraumaPerHit,
+		SystemPresetDefaults.TraumaDecayPerSecond,
+		SystemPresetDefaults.TraumaExponent,
 		SystemPresetDefaults.MaxAmplitudeMeters,
-		SystemPresetDefaults.DurationSeconds,
+		SystemPresetDefaults.AmplitudeJitter,
 		SystemPresetDefaults.FrequencyHz);
 }
 
@@ -164,22 +174,29 @@ public sealed class SystemPresetConfig
 			float critScale = ReadValidated(
 				shakeElement, "critScale", SystemPresetDefaults.CritScale, warnings,
 				static v => v > 0f, "> 0");
-			float amplitudeMeters = ReadValidated(
-				shakeElement, "amplitudeMeters", SystemPresetDefaults.AmplitudeMeters, warnings,
+			float traumaPerHit = ReadValidated(
+				shakeElement, "traumaPerHit", SystemPresetDefaults.TraumaPerHit, warnings,
 				static v => v >= 0f, ">= 0");
+			float traumaDecayPerSecond = ReadValidated(
+				shakeElement, "traumaDecayPerSecond", SystemPresetDefaults.TraumaDecayPerSecond, warnings,
+				static v => v > 0f, "> 0");
+			float traumaExponent = ReadValidated(
+				shakeElement, "traumaExponent", SystemPresetDefaults.TraumaExponent, warnings,
+				static v => v > 0f, "> 0");
 			float maxAmplitudeMeters = ReadValidated(
 				shakeElement, "maxAmplitudeMeters", SystemPresetDefaults.MaxAmplitudeMeters, warnings,
 				static v => v >= 0f, ">= 0");
-			float durationSeconds = ReadValidated(
-				shakeElement, "durationSeconds", SystemPresetDefaults.DurationSeconds, warnings,
-				static v => v > 0f, "> 0");
+			float amplitudeJitter = ReadValidated(
+				shakeElement, "amplitudeJitter", SystemPresetDefaults.AmplitudeJitter, warnings,
+				static v => v >= 0f && v <= 1f, "0..1");
 			float frequencyHz = ReadValidated(
 				shakeElement, "frequencyHz", SystemPresetDefaults.FrequencyHz, warnings,
 				static v => v > 0f, "> 0");
 
 			var preset = new ScreenShakePreset(
 				referenceDamage, minScale, maxScale, critScale,
-				amplitudeMeters, maxAmplitudeMeters, durationSeconds, frequencyHz);
+				traumaPerHit, traumaDecayPerSecond, traumaExponent,
+				maxAmplitudeMeters, amplitudeJitter, frequencyHz);
 			return new SystemPresetConfig(preset, warnings);
 		}
 	}

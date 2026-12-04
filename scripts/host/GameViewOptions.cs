@@ -385,9 +385,17 @@ public partial class GameViewOptions : Resource
 	[Export(PropertyHint.Range, "1,5,0.05")]
 	public float ScreenShakeCritScale { get; set; } = ScreenShakeCritScaleDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
-	/// <summary>档位 1.0 对应的震动幅度（米）。</summary>
-	[Export(PropertyHint.Range, "0,2,0.005")]
-	public float ScreenShakeAmplitudeMeters { get; set; } = ScreenShakeAmplitudeMetersDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>基准伤害档位 1.0 的命中累积多少 trauma（0..1）。</summary>
+	[Export(PropertyHint.Range, "0,1,0.01")]
+	public float ScreenShakeTraumaPerHit { get; set; } = ScreenShakeTraumaPerHitDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>每秒衰减的 trauma 量（越大停得越快）。</summary>
+	[Export(PropertyHint.Range, "0.1,20,0.1")]
+	public float ScreenShakeTraumaDecayPerSecond { get; set; } = ScreenShakeTraumaDecayPerSecondDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+
+	/// <summary>trauma → 幅度的指数（&gt; 1 让轻击更轻、重击更重）。</summary>
+	[Export(PropertyHint.Range, "1,6,0.1")]
+	public float ScreenShakeTraumaExponent { get; set; } = ScreenShakeTraumaExponentDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
 	/// <summary>
 	/// **绝对上限**（米）：无论伤害多大，相机偏移都不会超过这个值。
@@ -396,9 +404,9 @@ public partial class GameViewOptions : Resource
 	[Export(PropertyHint.Range, "0,5,0.005")]
 	public float ScreenShakeMaxAmplitudeMeters { get; set; } = ScreenShakeMaxAmplitudeMetersDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
-	/// <summary>一次震屏的持续时间（秒）；期间再次触发会刷新时长并取较重的那一下。</summary>
-	[Export(PropertyHint.Range, "0.01,2,0.01")]
-	public float ScreenShakeDurationSeconds { get; set; } = ScreenShakeDurationSecondsDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
+	/// <summary>每次触发在幅度上的随机抖动比例（0..1，0.25 = ±25%）。</summary>
+	[Export(PropertyHint.Range, "0,1,0.01")]
+	public float ScreenShakeAmplitudeJitter { get; set; } = ScreenShakeAmplitudeJitterDefault; // arch-ok: 表现参数默认值，可被 .tres 覆盖
 
 	/// <summary>震动频率（Hz）：决定每秒抖动几个来回。</summary>
 	[Export(PropertyHint.Range, "1,60,0.5")]
@@ -640,7 +648,7 @@ public partial class GameViewOptions : Resource
 	}
 
 	/// <summary>
-	/// 组装震屏的纯函数参数包（交给 <c>Game.Core.Feedback.ScreenShakeStyles.Resolve</c>）。
+	/// 组装震屏的纯函数参数包（交给 <c>Game.Core.Feedback.ScreenShakeStyles.TraumaFor</c>）。
 	/// <para>本方法只做字段搬运，不做任何默认值兜底 —— 无效配置由纯函数统一退化，规则只有一份。</para>
 	/// </summary>
 	public Game.Core.Feedback.ScreenShakeTuning BuildScreenShakeTuning()
@@ -649,15 +657,31 @@ public partial class GameViewOptions : Resource
 			ScreenShakeMinScale,
 			ScreenShakeMaxScale,
 			ScreenShakeCritScale,
-			ScreenShakeAmplitudeMeters,
+			ScreenShakeTraumaPerHit);
+
+	/// <summary>
+	/// 组装完整的震屏预设（交给 <c>Game.Host.ScreenShakeState</c> 构造）。
+	/// <para>含衰减、指数、上限、抖动与频率 —— 这些只在运行期状态里用，不进纯函数参数包。</para>
+	/// </summary>
+	public ScreenShakePreset BuildScreenShakePreset()
+		=> new ScreenShakePreset(
+			ScreenShakeReferenceDamage,
+			ScreenShakeMinScale,
+			ScreenShakeMaxScale,
+			ScreenShakeCritScale,
+			ScreenShakeTraumaPerHit,
+			ScreenShakeTraumaDecayPerSecond,
+			ScreenShakeTraumaExponent,
 			ScreenShakeMaxAmplitudeMeters,
-			ScreenShakeDurationSeconds);
+			ScreenShakeAmplitudeJitter,
+			ScreenShakeFrequencyHz);
 
 	/// <summary>
 	/// 用系统预设（<c>config/system_presets.json</c>）覆盖震屏表现参数。
 	/// <para>
 	/// <b>优先级</b>：系统预设 &gt; <c>.tres</c> &gt; 代码兜底默认值。因此本方法必须在
-	/// <see cref="BuildScreenShakeTuning"/> 取快照<b>之前</b>调用，否则覆盖不生效。
+	/// <see cref="BuildScreenShakeTuning"/> / <see cref="BuildScreenShakePreset"/> 取快照<b>之前</b>调用，
+	/// 否则覆盖不生效。
 	/// </para>
 	/// </summary>
 	/// <param name="preset">已解析好的震屏预设。</param>
@@ -667,9 +691,11 @@ public partial class GameViewOptions : Resource
 		ScreenShakeMinScale = preset.MinScale;
 		ScreenShakeMaxScale = preset.MaxScale;
 		ScreenShakeCritScale = preset.CritScale;
-		ScreenShakeAmplitudeMeters = preset.AmplitudeMeters;
+		ScreenShakeTraumaPerHit = preset.TraumaPerHit;
+		ScreenShakeTraumaDecayPerSecond = preset.TraumaDecayPerSecond;
+		ScreenShakeTraumaExponent = preset.TraumaExponent;
 		ScreenShakeMaxAmplitudeMeters = preset.MaxAmplitudeMeters;
-		ScreenShakeDurationSeconds = preset.DurationSeconds;
+		ScreenShakeAmplitudeJitter = preset.AmplitudeJitter;
 		ScreenShakeFrequencyHz = preset.FrequencyHz;
 	}
 
@@ -974,14 +1000,20 @@ public partial class GameViewOptions : Resource
 	/// <summary>震屏暴击叠乘默认值（单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
 	public const float ScreenShakeCritScaleDefault = Game.Core.Feedback.SystemPresetDefaults.CritScale; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
 
-	/// <summary>震屏幅度单位默认值（米 / 档位 1.0；单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
-	public const float ScreenShakeAmplitudeMetersDefault = Game.Core.Feedback.SystemPresetDefaults.AmplitudeMeters; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
+	/// <summary>震屏单次命中 trauma 累积默认值（单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
+	public const float ScreenShakeTraumaPerHitDefault = Game.Core.Feedback.SystemPresetDefaults.TraumaPerHit; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
+
+	/// <summary>震屏 trauma 每秒衰减默认值（单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
+	public const float ScreenShakeTraumaDecayPerSecondDefault = Game.Core.Feedback.SystemPresetDefaults.TraumaDecayPerSecond; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
+
+	/// <summary>震屏 trauma 指数默认值（单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
+	public const float ScreenShakeTraumaExponentDefault = Game.Core.Feedback.SystemPresetDefaults.TraumaExponent; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
 
 	/// <summary>震屏绝对上限默认值（米）：伤害再高也不会超过它（单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
 	public const float ScreenShakeMaxAmplitudeMetersDefault = Game.Core.Feedback.SystemPresetDefaults.MaxAmplitudeMeters; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
 
-	/// <summary>震屏持续时长默认值（秒；单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
-	public const float ScreenShakeDurationSecondsDefault = Game.Core.Feedback.SystemPresetDefaults.DurationSeconds; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
+	/// <summary>震屏幅度随机抖动默认值（0..1；单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
+	public const float ScreenShakeAmplitudeJitterDefault = Game.Core.Feedback.SystemPresetDefaults.AmplitudeJitter; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖
 
 	/// <summary>震屏频率默认值（Hz；单一真源 = <see cref="SystemPresetDefaults"/>）。</summary>
 	public const float ScreenShakeFrequencyHzDefault = Game.Core.Feedback.SystemPresetDefaults.FrequencyHz; // arch-ok: 表现参数默认值，可被 .tres / 系统预设覆盖

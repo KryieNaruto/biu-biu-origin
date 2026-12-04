@@ -6,9 +6,11 @@
     "minScale": 0.3,
     "maxScale": 3.0,
     "critScale": 1.4,
-    "amplitudeMeters": 0.05,
+    "traumaPerHit": 0.38,
+    "traumaDecayPerSecond": 4.0,
+    "traumaExponent": 2.0,
     "maxAmplitudeMeters": 0.15,
-    "durationSeconds": 0.14,
-    "frequencyHz": 16
+    "amplitudeJitter": 0.25,
+    "frequencyHz": 8.5
   }
 }

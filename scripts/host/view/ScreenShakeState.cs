@@ -5,15 +5,20 @@ using Godot;
 namespace Game.Host;
 
 /// <summary>
-/// <b>震屏的运行期状态</b>：把「一次次强度请求」叠成每帧一个相机偏移。
+/// <b>震屏的运行期状态</b>：把一次次「该震多少 trauma」的请求累积起来，每帧算出相机偏移。
 /// <para>
-/// <b>多次命中取最大值、不累加</b>：连喷十发若把幅度相加，画面会瞬间抖到不可读；
-/// 震屏表达的是「这一下有多重」，重叠时取最重的那一下即可。每次触发都会刷新持续时间，
-/// 所以持续命中表现为「一直被最重的那下震着」，而不是叠加成海啸。
+/// <b>trauma 模型</b>：每次命中累积 trauma（夹在 0..1），每秒按 <c>TraumaDecayPerSecond</c> 衰减；
+/// 当前幅度 = <c>maxAmp * trauma^exponent</c>，再乘一个 ±jitter 的随机系数。连续命中不会无限叠加 ——
+/// 累积与衰减会收敛到一个有限平衡点，停火后自然归零。这是「不再每隔一下满幅重来」的核心。
 /// </para>
 /// <para>
-/// <b>相位用黄金角常量错开</b>：相邻两次触发若从同相位起震，重叠时会互相抵消/叠加成规则抖动；
-/// 黄金角（≈137.5°）让每次的方向起点都不重复，观感更像随机冲击，且<b>不需要第二条随机源</b>。
+/// <b>分层噪声</b>：偏移不是单一正弦，而是三个频率不成整数比的正弦叠成（1 : 2.13 : 4.31）。
+/// 整数比会让波形周期性重合、看起来像规则摆动；不成比例的三层叠加才像真实冲击。
+/// 每次触发都重掷 6 个相位（X/Z 各三层），所以同一份 trauma 的两次冲击也不会一模一样。
+/// </para>
+/// <para>
+/// <b>随机源是宿主私有的</b>：噪声相位与幅度抖动只服务表现，不能污染战斗随机流（否则回放/确定性
+/// 会被表现层拖坏）。固定种子即可 —— 表现不需要可复现。
 /// </para>
 /// <para>
 /// 本类只算偏移，不知道相机是谁 —— 由 <see cref="CharacterSession"/> 把
@@ -22,55 +27,91 @@ namespace Game.Host;
 /// </summary>
 public sealed class ScreenShakeState
 {
-	/// <summary>黄金角（弧度）：用于让每次触发的起始相位错开。</summary>
-	private const float GoldenAngleRadians = 2.39996323f; // arch-ok: 表现相位常量，不是玩法数值
+	/// <summary>两次被接受的触发之间的最小间隔（秒）：同帧多次命中只算一次。</summary>
+	private const float ThrottleSeconds = 0.04f; // arch-ok: 表现节流窗口，不是玩法数值
 
-	private readonly float _frequencyHz;
+	/// <summary>第二层噪声频率比（与基频不成整数比，避免波形规则重合）。</summary>
+	private const float SecondaryRatio = 2.13f; // arch-ok: 表现噪声频率比
 
-	private float _amplitude;
-	private float _duration;
-	private float _elapsed;
-	private float _phase;
+	/// <summary>第三层噪声频率比。</summary>
+	private const float TertiaryRatio = 4.31f; // arch-ok: 表现噪声频率比
+
+	/// <summary>基频层权重。</summary>
+	private const float BaseWeight = 0.55f; // arch-ok: 表现噪声权重
+
+	/// <summary>第二层权重。</summary>
+	private const float SecondaryWeight = 0.30f; // arch-ok: 表现噪声权重
+
+	/// <summary>第三层权重。</summary>
+	private const float TertiaryWeight = 0.15f; // arch-ok: 表现噪声权重
+
+	private const float Tau = 2f * MathF.PI;
+
+	private readonly ScreenShakePreset _preset;
+	private readonly Random _random = new(20261204);
+
+	private float _trauma;
+	private float _time;
+	private float _jitter = 1f;
+	private float _sinceLastAdd = float.MaxValue;
+
+	private float _phaseX1;
+	private float _phaseX2;
+	private float _phaseX3;
+	private float _phaseZ1;
+	private float _phaseZ2;
+	private float _phaseZ3;
 
 	/// <summary>构造震屏状态。</summary>
-	/// <param name="frequencyHz">震动频率（Hz）；非有限或非正时偏移恒为 0（不做除法，也不抖）。</param>
-	public ScreenShakeState(float frequencyHz)
+	/// <param name="preset">系统预设（数据侧注入；非法字段在纯函数与 Tick 里逐项降级为不震）。</param>
+	public ScreenShakeState(in ScreenShakePreset preset)
 	{
-		_frequencyHz = float.IsFinite(frequencyHz) && frequencyHz > 0f ? frequencyHz : 0f;
+		_preset = preset;
+		RollPhases();
 	}
 
 	/// <summary>当前相机偏移（世界空间，米）。Y 恒为 0。</summary>
 	public Vector3 Offset { get; private set; }
 
-	/// <summary>累计触发次数（诊断 / 自检用）。被忽略的无效触发不计数。</summary>
+	/// <summary>累计被接受的触发次数（诊断 / 自检用）。被节流或无效的触发不计数。</summary>
 	public int TriggerCount { get; private set; }
 
 	/// <summary>历史最大幅度（米）。诊断 / 自检用，用来验证绝对上限真的生效。</summary>
 	public float PeakAmplitude { get; private set; }
 
-	/// <summary>当前是否处于震动中。</summary>
-	public bool Active => _duration > 0f && _elapsed < _duration;
+	/// <summary>历史最大 trauma（0..1）。诊断 / 自检用，验证连续命中不会爬到 1。</summary>
+	public float PeakTrauma { get; private set; }
+
+	/// <summary>当前是否处于震动中（trauma &gt; 0）。</summary>
+	public bool Active => _trauma > 0f;
 
 	/// <summary>
-	/// 触发一次震屏。幅度或时长为非正数时整次忽略（不是错误，只是「这次不震」）。
+	/// 累积一次 trauma。非有限或非正的增量整次忽略（不是错误，只是「这次不震」）；
+	/// 与上一次被接受的触发间隔不足 <see cref="ThrottleSeconds"/> 时也直接忽略 ——
+	/// 同一帧里多段命中不应该把一次冲击重复叠成两倍。
 	/// </summary>
-	/// <param name="strength">纯函数算出的强度（米 / 秒）。</param>
-	public void Trigger(in ScreenShakeStrength strength)
+	/// <param name="add">要累积的 trauma（0..1）。</param>
+	public void AddTrauma(float add)
 	{
-		float amplitude = strength.AmplitudeMeters;
-		float duration = strength.DurationSeconds;
-		if (!(amplitude > 0f) || !(duration > 0f))
+		if (!float.IsFinite(add) || add <= 0f)
 		{
 			return;
 		}
 
-		// 重叠时取较重的那一下；换成累加会让连续命中把画面抖飞。
-		_amplitude = MathF.Max(_amplitude, amplitude);
-		_duration = duration;
-		_elapsed = 0f;
-		_phase = TriggerCount * GoldenAngleRadians;
+		if (_sinceLastAdd < ThrottleSeconds)
+		{
+			return;
+		}
+
+		_trauma = ScreenShakeStyles.AddTrauma(_trauma, add);
+		_sinceLastAdd = 0f;
+
+		// 每次触发重掷幅度抖动与 6 个相位：同一份 trauma 的两次冲击观感不同。
+		_jitter = 1f + ((float)_random.NextDouble() * 2f - 1f) * _preset.AmplitudeJitter;
+		RollPhases();
+
 		TriggerCount++;
-		PeakAmplitude = MathF.Max(PeakAmplitude, amplitude);
+		PeakTrauma = MathF.Max(PeakTrauma, _trauma);
 	}
 
 	/// <summary>
@@ -84,26 +125,58 @@ public sealed class ScreenShakeState
 			return;
 		}
 
-		if (!Active)
+		_trauma = ScreenShakeStyles.DecayTrauma(_trauma, deltaSeconds, _preset.TraumaDecayPerSecond);
+		_sinceLastAdd += deltaSeconds;
+
+		if (_trauma <= 0f)
 		{
-			// 已结束：清掉残留幅度，避免下一次较弱的触发被上一次的旧幅度压住。
-			_amplitude = 0f;
+			// 归零：清掉残留抖动，避免下一次触发继承上一轮的方向偏好。
+			_jitter = 1f;
 			Offset = Vector3.Zero;
 			return;
 		}
 
-		_elapsed += deltaSeconds;
-		if (_elapsed >= _duration)
+		float amp = ScreenShakeStyles.AmplitudeFor(_trauma, _preset.MaxAmplitudeMeters, _preset.TraumaExponent)
+			* _jitter;
+
+		// jitter 是 ±幅度抖动，乘完可能越过上限；绝对上限是「不震飞屏幕」的硬契约，必须在这里再夹一次。
+		amp = MathF.Min(amp, _preset.MaxAmplitudeMeters);
+		if (!float.IsFinite(amp) || amp <= 0f)
 		{
-			_elapsed = _duration;
-			_amplitude = 0f;
 			Offset = Vector3.Zero;
 			return;
 		}
 
-		// 振幅线性衰减到 0（末段自然收住），方向按频率推进。
-		float decay = 1f - _elapsed / _duration;
-		float angle = 2f * MathF.PI * _frequencyHz * _elapsed + _phase;
-		Offset = new Vector3(MathF.Cos(angle), 0f, MathF.Sin(angle)) * (_amplitude * decay);
+		float omega = Tau * _preset.FrequencyHz;
+		if (!float.IsFinite(omega) || omega <= 0f)
+		{
+			Offset = Vector3.Zero;
+			return;
+		}
+
+		float w = omega * _time;
+		float nx = BaseWeight * MathF.Sin(w + _phaseX1)
+			+ SecondaryWeight * MathF.Sin(SecondaryRatio * w + _phaseX2)
+			+ TertiaryWeight * MathF.Sin(TertiaryRatio * w + _phaseX3);
+		float nz = BaseWeight * MathF.Sin(w + _phaseZ1)
+			+ SecondaryWeight * MathF.Sin(SecondaryRatio * w + _phaseZ2)
+			+ TertiaryWeight * MathF.Sin(TertiaryRatio * w + _phaseZ3);
+
+		Offset = new Vector3(nx, 0f, nz) * amp;
+
+		float peak = MathF.Abs(amp * MathF.Max(MathF.Abs(nx), MathF.Abs(nz)));
+		PeakAmplitude = MathF.Max(PeakAmplitude, peak);
+
+		_time += deltaSeconds;
+	}
+
+	private void RollPhases()
+	{
+		_phaseX1 = (float)_random.NextDouble() * Tau;
+		_phaseX2 = (float)_random.NextDouble() * Tau;
+		_phaseX3 = (float)_random.NextDouble() * Tau;
+		_phaseZ1 = (float)_random.NextDouble() * Tau;
+		_phaseZ2 = (float)_random.NextDouble() * Tau;
+		_phaseZ3 = (float)_random.NextDouble() * Tau;
 	}
 }
