@@ -653,16 +653,6 @@ tr.error-row th {
   color: var(--muted);
 }
 
-.shared-badge {
-  flex: none;
-  padding: 0 6px;
-  font-size: 11px;
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  border-radius: 9px;
-  cursor: help;
-  white-space: nowrap;
-}
 
 .scene-combo-btn {
   flex: none;

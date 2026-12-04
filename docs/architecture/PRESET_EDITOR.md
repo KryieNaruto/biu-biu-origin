@@ -108,10 +108,13 @@ tools/preset_editor/
   `assets/` 被 `.gitignore` 忽略：候选为空时下拉只剩「（空）」，先跑 `tools/art/normalize_models.py`
   把模型产出到 `assets/models/`。
 - 其余 → 文本/数字输入；未知列兜底为文本框。
-- **所有引用了外观包的实体页都展开外观字段**：人物/怪物（`Actors.VisualPack`）、武器
-  （`Weapons.ArtPack`）、子弹（`Projectiles.ArtPack`）共用 `entity._art_pack_fields`，
-  把目标 `combat/ArtPacks` 行展开为 `外观 · 模型路径/缩放/动画片段映射/击中特效/销毁·死亡特效/备注`；
-  外键控件仍保留用于切换外观包。`entity_selftest` 有漂移断言：引用非空外观包却没展开外观字段即判红。
+- **实体页按组件拼装（T232）**：外观 / 相机是**组件**，字段结构只有一份定义
+  （`tools/preset_editor/components.py` 的 `COMPONENTS`：外观 = `ArtPacks` 六列，相机 = `CameraPacks` 四列）；
+  人物 / 怪物（`Actors.VisualPack`/`CameraPack`）、武器（`Weapons.ArtPack`）、子弹（`Projectiles.ArtPack`）
+  都调用同一个 `entity._component_section`，因此字段名、顺序、中文标签、控件类型完全一致。
+  **数据与组件分离**：字段落点是各实体自己引用的外观包/相机包行，改一个实体不影响另一个；
+  不再有「同源：…」共享行徽章。`entity_selftest` 两条断言：① 四族 appearance 字段签名一致；
+  ② 同一外观数据行不得被两个实体共享。
 
 ## 5. 场景参数数据化（T114）
 
