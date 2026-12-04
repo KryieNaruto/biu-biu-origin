@@ -202,6 +202,11 @@ Final[stat] = Base[stat] + Σ(未打标 Value) + Σ(打标 Value) × (1 + Σ Dam
   当前值按同一增量平移并 clamp 到 `[0, Max]`——否则词条只在 HUD 上加血、真实血量不变。
 - **移速只有一个口径**：`MoveSpeedComposition.Compose(基础 MoveSpeed, StatScale.SpeedMul, StatId.MoveSpeedMul)`，
   走路 / 冲刺 / HUD 三处必须调同一个函数；任何一处只读 `MoveSpeed` 都会产生「显示与实际不一致」。
+- **武器属性是第三层（T241/T242）**：`combat.xlsx/Weapons.BasePackage` 指向人物侧的 `StatPacks` 包（Growth 差量）。
+  出生武器在 `BindStats`、换枪/卸下在 `ReapplyPlayerProgression`，由 `WeaponStatEntries.Append`
+  把该包每行转成 `AffixEntry` 追加进同一个词条容器。最终 =
+  **人物 Base/Growth + 词条 + 武器属性包**，全部叠加；卸下武器后这一层随之消失。
+  编辑器武器页的「基础数值」与人物页是同一套 StatId 组件（护甲/暴击/伤害/生命/移速…），各有各的值。
 
 - 复用现有 `StatPackageRepository` 的加法折叠：Base 是绝对值，其余来源全部是增量。
 - 四个来源只是「往同一个词条栈里追加」：

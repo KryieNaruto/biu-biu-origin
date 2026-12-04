@@ -116,6 +116,10 @@ tools/preset_editor/
   不再有「同源：…」共享行徽章。`entity_selftest` 两条断言：① 四族 appearance 字段签名一致；
   ② 同一外观/相机数据行不得被两个实体共享。**一个外观包/相机包只属于一个实体**；已被其他实体占用的包
   不会出现在外观包/相机包下拉里，要复用请先复制一行目标包表（`combat/ArtPacks` 或 `characters/CameraPacks`）。
+- **武器包含「人物属性」组件（T241）**：武器页的「基础数值」与人物页是**同一套 StatId 组件**
+  （HpMax/Armor/ArmorK/Damage/DamageMul/MoveSpeed/Luck/Crit/击退/受击无敌…，共 16 项），
+  数据落在武器自己的 `BasePackage`（`characters.xlsx/StatPacks` 的 Growth 包）。
+  运行期按增量叠加到持有者（人物 + 词条 + 武器）；`entity_selftest` 断言人物与武器的标签序列完全一致。
 
 ## 5. 场景参数数据化（T114）
 
