@@ -11,7 +11,7 @@ namespace BiuBiuOrigin.Tests.Host
 	/// **T176 运行期持有状态**：装备 / 遗物 / 升级的授予与词条汇总。
 	/// <para>
 	/// 用真实 progression 生成物（现场生成）证明外键闭合；断言集中在四条不变式：
-	/// 装备是攻击唯一入口 · 卸下可回到空手 · 重复获得幂等 · 词条去重且保持来源顺序。
+	/// 装备是攻击唯一入口 · 卸下可回到空手 · 重复获得幂等 · 同一来源内去重、跨来源叠加。
 	/// </para>
 	/// </summary>
 	[TestClass]
@@ -117,16 +117,16 @@ namespace BiuBiuOrigin.Tests.Host
 		}
 
 		[TestMethod]
-		public void CollectAffixIds_KeepsSourceOrder_AndDeduplicates()
+		public void CollectAffixIds_KeepsSourceOrder_AndStacksAcrossSources()
 		{
-			// 人物常驻 affix_belief + 装备 affix_belief：首次出现保留在 base 位置，装备项不重复追加。
+			// 人物常驻 affix_belief + 装备 affix_belief + 遗物 affix_belief：三源叠加，不去重。
 			ProgressionRunState state = NewState();
 			Assert.IsTrue(state.TryEquip("equip_ak47"));
 			Assert.IsTrue(state.AddRelic("relic_belief"));
 
 			IReadOnlyList<string> affixes = state.CollectAffixIds(new[] { "affix_belief" });
 			Assert.AreEqual("affix_belief", affixes[0], "base（人物常驻）必须排在最前。");
-			Assert.AreEqual(1, CountOf(affixes, "affix_belief"));
+			Assert.AreEqual(3, CountOf(affixes, "affix_belief"), "同一词条来自三个来源时必须三条都保留（两源叠加）。");
 		}
 
 		[TestMethod]
