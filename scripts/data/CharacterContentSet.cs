@@ -644,7 +644,7 @@ public sealed class CharacterContentSet
 			GeneratedContentRow row = sheet.Rows[i];
 			string where = RowContext(context, row, i);
 
-			// 表里没有「俯角」列：运行期按跟随相机的默认俯视角度取（= 正交俯视取景，见 BoardFraming）。
+			// 表里没有「俯角」列：运行期按跟随相机的默认俯视角度取（= 正交俯视取景，见跟随相机的俯视取景参数）。
 			Assemblies.RegisterCameraPack(new CharacterCameraPack(
 				id: RequireId(row, "Id", where),
 				distance: row.Float("Distance", where),

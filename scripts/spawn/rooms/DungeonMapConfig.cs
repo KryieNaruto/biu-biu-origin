@@ -5,7 +5,7 @@ namespace Game.Spawn.Rooms;
 /// <summary>
 /// 把 <see cref="DungeonLayout"/>（房间图）**栅格化成一张 2D 字符地图**的全部可调参数。
 /// <para>
-/// 数值全部来自这里（规则4 / GS005）：宿主从 <c>DungeonOptions</c>（可在 Inspector 调）填，
+/// 数值全部来自这里（规则4 / GS005）：由 <see cref="DungeonGenerationPreset"/> / <c>config/dungeon_generation.json</c> 提供，
 /// 测试里直接 <c>new DungeonMapConfig { ... }</c>。<see cref="DungeonMapBuilder"/> 一行都不用改。
 /// </para>
 /// <para>

@@ -9,7 +9,7 @@ namespace Game.Host;
 /// <para>
 /// <b>为什么颜色在宿主层而不是业务层</b>：颜色是纯表现（J2：组件不得携带材质语义），
 /// 由宿主把 <see cref="RoomPlan.Category"/> 翻译成材质。类别枚举 → 配色行的映射只在这里出现一次，
-/// 新增房型 = 加一行配色（规则7），<see cref="DungeonRoomView"/> 不改。
+/// 新增房型 = 加一行配色（规则7），视图层不改。
 /// </para>
 /// <para>
 /// 颜色本身以 <see cref="Color"/> 字面量登记为「数据行默认值」，并全员带 <c>// arch-ok</c>：

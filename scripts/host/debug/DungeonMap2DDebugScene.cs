@@ -9,8 +9,8 @@ namespace Game.Host.Debug;
 /// <see cref="DungeonMap2DPanel"/> 连起来，并保证面板**永远在最后**绑定（<c>_Ready</c> 顺序不确定，
 /// 用 <c>CallDeferred</c> 推迟一帧最稳）。
 /// <para>
-/// 与 <c>DungeonDebugScene</c>（3D 白盒）是**两条独立入口**：这里只看地图拓扑，
-/// 不建 3D、不跑 ECS、不刷怪。想改 3D 表现请走 <c>scenes/main/DungeonDebug.tscn</c>。
+/// 旧 3D 白盒入口已在 T249 删除；本场景是独立的 2D 地图入口：这里只看地图拓扑，
+/// 不建 3D、不跑 ECS、不刷怪。
 /// </para>
 /// </summary>
 [GlobalClass]

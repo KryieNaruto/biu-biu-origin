@@ -4,7 +4,7 @@ namespace Game.Spawn.Rooms;
 /// 生成一张地牢图的**全部随机与布局参数**（纯 C# 值对象）。
 /// <para>
 /// <b>数值全部来自这里，代码里不许出现玩法数值</b>（规则4 / GS005）。来源三选一：
-/// ① 宿主从 <c>DungeonOptions</c>（<c>[GlobalClass] Resource</c>，可在 Inspector 调）填；
+/// ① 由 <see cref="DungeonGenerationPreset"/> / <c>config/dungeon_generation.json</c> 提供；
 /// ② Excel 落地后从 <c>progression.xlsx</c> 的 <c>Dungeon</c> Sheet 填；
 /// ③ 测试里直接 <c>new DungeonConfig { ... }</c>。<see cref="DungeonPlanner"/> 一行都不用改。
 /// </para>
