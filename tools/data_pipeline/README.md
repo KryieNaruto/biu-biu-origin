@@ -182,6 +182,8 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ### 3.3 `Weapons` —— 武器契约
 
+> **2026-12-06 校准（T253）**：下表是旧版列清单（`Objects`/`Aim`/`TeamLayer`/`InheritWeaponStats`/`Chain*` 均已删除）；当前列以 `validate_content_xlsx.py` 的 `WEAPONS_COLUMNS` 与 `data/generated/combat.json` 为准。
+
 > ✅ **T244 当前列（schema 13）**：`Id, DisplayKey, Trigger, Delivery, DamageType, Rarity, BaseDamage,
 > FireInterval, FireRateMul, ProjectileSpeed, Range, ProjectileRef, ArtPack, Affixes, SkillLoadout,
 > MagazineSize, PelletsPerShot, SpreadDegrees, ScatteredPellets, PierceCount, BounceCount, Note`。

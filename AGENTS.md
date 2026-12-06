@@ -173,7 +173,7 @@ biu-biu-origin/
 | NuGet | **离线源** `E:\Godot\GodotSharp\Tools\nupkgs`（含 Godot.NET.Sdk 4.7.2 / GodotSharp 4.7.2 / Godot.SourceGenerators 4.7.2） |
 | 构建工具 | CMake `D:\env\cmake\cmake-3.31.12-windows-x86_64\bin\cmake.exe`，Ninja `D:\env\ninja\ninja.exe` |
 | vcpkg | `D:\vcpkg`（**注意**：其 `godot-cpp` port 只有 4.4，与引擎 4.7.2 不匹配，**不要用**） |
-| godot-cpp | **没有 `4.7` 分支**（上游 4.x 分支最多到 4.5，2026-11-03 实测）。正确做法：`master` 分支 + **锁定 commit hash** + `-DGODOTCPP_API_VERSION=4.7`（master 内置 `extension_api-4-7.json`）。详见 `native/README.md` |
+| godot-cpp | **没有 `4.7` 分支**（上游 4.x 分支最多到 4.5，2026-11-03 实测）。正确做法：`master` 分支 + **锁定 commit hash** + `-DGODOTCPP_API_VERSION=4.7`（master 内置 `extension_api-4-7.json`）。详见 `native/build_native.ps1` 与 `ARCHITECTURE.md` §9 |
 | MSVC | Visual Studio 18 Community；`cl.exe` **不在 PATH**，构建前必须先调 `vcvars64.bat` |
 | Python | 系统版**无** openpyxl；请使用 DSH 自带 `python.exe`（自带 openpyxl 3.1.5 / XlsxWriter 3.2.9） |
 | Shell | PowerShell **5.1**（脚本禁用 PS7 专有语法：`??`、三元 `?:`、`-Parallel`） |
@@ -248,7 +248,7 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj   # 测试全绿才允许合并（�
 | [tools/preset_editor/README.md](tools/preset_editor/README.md) | 预设编辑器启动/自检/API 说明 |
 | [docs/prompts/task-prompt-template.md](docs/prompts/task-prompt-template.md) | 任务提示词模板 |
 | [config/architecture-rules.json](config/architecture-rules.json) | 架构守卫配置（放行白名单） |
-| [native/README.md](native/README.md) | GDExtension 构建复现（godot-cpp hash、vcvars64、接口头生成） |
+| [native/build_native.ps1](native/build_native.ps1) | GDExtension 构建复现（godot-cpp hash、vcvars64、接口头生成） |
 
 ---
 

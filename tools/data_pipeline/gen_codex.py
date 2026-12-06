@@ -188,7 +188,7 @@ def build(out_path: Path) -> int:
 
     monster_cards = []
     for c in chars_rows:
-        if str(c.get("Kind")) not in ("Monster", "Elite", "Boss"):
+        if str(c.get("Kind")) not in ("Monster", "Elite"):
             continue
         pack = packs.get(str(c.get("BasePackage")), {})
         kind_zh = l10n(c.get("Kind"))

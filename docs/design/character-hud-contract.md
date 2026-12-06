@@ -1,5 +1,7 @@
 # hero-1 契约（第一个人物 = 测试人物）：组件拼装 + WASD 移动 + 鼠标瞄准射击 + HUD + 可批量拼接的变体
 
+> **2026-12-06 失效提示（T253）**：本文写于 2026-11-05，是当时的会话内契约；文中 `PrimaryAttackModule.cs` / `ProjectileSystem.cs` / `CharacterHudPanel.cs` / `HudLabels.cs` 均已删除，数据列以 `characters.xlsx` 与 `validate_content_xlsx.py` 为准。保留作历史设计记录，不要再按本文的列清单找表。
+
 > 版本 hero-1/v1 ｜ 2026-11-05 ｜ 本文件是本会话**所有并行开发者之间的唯一接口约定**。
 > 收工前它的内容会被并入 `docs/architecture/ARCHITECTURE.md` §17（规则3）。
 > **接口要变 = 先改本文件并发消息通知，不许各改各的。**

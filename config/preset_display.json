@@ -34,15 +34,13 @@
     "ActorKind": {
       "Player": "玩家",
       "Monster": "怪物",
-      "Elite": "精英",
-      "Boss": "首领",
-      "Summon": "召唤物",
-      "Destructible": "可破坏物"
+      "Elite": "精英"
     },
     "TeamId": {
       "Neutral": "中立",
       "Player": "玩家方",
-      "Enemy": "敌方"
+      "Enemy": "敌方",
+      "Destructible": "可破坏物"
     },
     "ControlScheme": {
       "PlayerInput": "玩家输入",
@@ -105,21 +103,11 @@
       "Rare": "稀有",
       "Legendary": "传说"
     },
-    "AffixTrigger": {
-      "OnHit": "命中",
-      "OnExpire": "消失",
-      "Passive": "被动",
-      "OnCast": "施放"
-    },
     "AffixAction": {
       "SpawnProjectile": "生成子弹",
       "Heal": "回血",
       "Knockback": "击退",
-      "ModifyStat": "修改属性",
-      "Reload": "换弹",
-      "WeaponAttack": "武器攻击",
-      "Dash": "冲刺",
-      "SwapWeapon": "切武器"
+      "ModifyStat": "修改属性"
     }
   }
 }

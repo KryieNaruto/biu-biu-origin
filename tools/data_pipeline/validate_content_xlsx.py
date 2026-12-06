@@ -66,7 +66,7 @@ SCHEMA_VERSIONS = {
     # T241/T244：Weapons 加 BasePackage（武器人物属性包）与 PelletsPerShot/SpreadDegrees/ScatteredPellets/PierceCount/BounceCount（子弹投送专用参数）。
     "combat.xlsx": 13,
     "characters.xlsx": 13,
-    "progression.xlsx": 4,
+    "progression.xlsx": 5,
 }
 
 # ★ 外观包表（T192 起只在 combat.xlsx/ArtPacks，列定义以 gen_combat_xlsx.py 为唯一来源）。
@@ -81,7 +81,7 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("DisplayName", "string", "显示名", "HUD 中文覆写；空 = 用 DisplayKey 的 l10n"),
         ("VariantTag", "string", "变体标签", "HUD 小字；空串 = 不画"),
         ("Group", "string", "装配分组", "隐式装配分组；同组共享 Modules 语义"),
-        ("Kind", "enum:ActorKind", "角色类型", "Player/Monster/Elite/Boss/Summon/Destructible"),
+        ("Kind", "enum:ActorKind", "角色类型", "Player/Monster/Elite"),
         ("DefaultTeam", "enum:TeamId", "默认阵营", "TeamId"),
         ("Control", "enum:ControlScheme", "控制方案", "PlayerInput/Ai/Script"),
         ("Modules", "string", "模块集合", "装配模块 ∪ 变体追加模块"),
@@ -109,7 +109,7 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("DisplayKey", "string", "显示名key", "本地化 key"),
         ("Action", "enum:SkillAction", "技能动作", "None/WeaponAttack/Dash/SwapWeapon/Reload"),
         ("Affixes", "string", "词条列表",
-         "逗号分隔 AffixId；每个必须是 Trigger=OnCast 的行为词条（非 ModifyStat）；空 = 无"),
+         "逗号分隔 AffixId；每个必须是非 ModifyStat 的行为词条；空 = 无"),
         ("Vfx", "string", "视觉表现", "指向 combat.xlsx/Effects.Id；空 = 无特效"),
         ("Note", "string", "备注", "说明"),
     ],
@@ -151,7 +151,7 @@ ENUMS: "dict[str, list[str]]" = {
     "WeaponDelivery": ["Projectile", "Melee"],
     "ProjectileMotion": ["Straight", "Wave", "Boomerang", "Orbit", "Spiral", "Anchor"],
     "DamageType": ["None", "Kinetic", "Energy", "Fire"],
-    "TeamId": ["Neutral", "Player", "Enemy"],
+    "TeamId": ["Neutral", "Player", "Enemy", "Destructible"],
     "StatLayer": ["Base", "Growth"],
     # ★ StatId：成员全集**不手抄**，由下面（STAT_IDS 定义之后）回填成
     #   `scripts/core/StatId.cs` 解析出的真清单。
@@ -165,7 +165,7 @@ ENUMS: "dict[str, list[str]]" = {
     #   `ENUM_FAMILY_ALTERNATE_PATH` 公开声明「本族走 STAT_IDS 成员集校验，不走 as_enum」。
     "StatId": [],
     # characters.xlsx 用到
-    "ActorKind": ["Player", "Monster", "Elite", "Boss", "Summon", "Destructible"],
+    "ActorKind": ["Player", "Monster", "Elite"],
     "ControlScheme": ["PlayerInput", "Ai", "Script"],
     "SkillSlot": ["Dash", "PrimaryAttack", "WeaponSwap", "Signature", "Interact"],
     # ★ 2026-11-12（t11）：原来只有 data / fire_projectile，漏了 dash ——
@@ -176,7 +176,7 @@ ENUMS: "dict[str, list[str]]" = {
     "SkillAction": ["None", "WeaponAttack", "Dash", "SwapWeapon", "Reload"],
     # T130 词条系统（Affixes；T196 起 AffixLinks 已删除）
     # T221：技能动作（换弹/射击/冲刺/切枪）已从词条移到 characters.xlsx/Skills.Action。
-    "AffixTrigger": ["OnHit", "OnExpire", "OnCast", "Passive"],
+    # T250：删除事件触发链，AffixTrigger 族随 Trigger 列一起下线。
     "AffixAction": ["SpawnProjectile", "Heal", "Knockback", "ModifyStat"],
 }
 
@@ -210,8 +210,7 @@ ENUM_FAMILY_WIRED_BY_SHEET: "dict[str, set[str]]" = {
     # T221：Skills.Action 由 Skills 表承载。
     "SkillAction":       {"Skills"},
     # T208：SkillLoads.Kind 删除，SkillKind 族下线。
-    # T130 词条系统
-    "AffixTrigger":      {"Affixes"},
+    # T130 词条系统（T250：AffixTrigger 随 Trigger 列一起下线）
     "AffixAction":       {"Affixes"},
     # T204：OptionType / Rarity 由 progression.xlsx/Options 承载。
 }
@@ -1596,32 +1595,32 @@ def validate_skillloads(report: Report, t: Table, loadouts: "dict[str, set[str]]
             loadouts.setdefault(lid, set()).add(slot)
 
 
-def _collect_affix_defs(affix_t: "Table | None") -> "dict[str, tuple[str, str]]":
-    """progression.xlsx/Affixes 的 `AffixId → (ActionKind, Trigger)`，供 Skills 校验用。
+def _collect_affix_defs(affix_t: "Table | None") -> "dict[str, str]":
+    """progression.xlsx/Affixes 的 `AffixId → ActionKind`，供 Skills 校验用。
 
     单独读取而不复用 `validate_progression` 内部状态，避免依赖两处调用顺序。
+    T250 删除 Trigger 列后，行为词条一律视为技能施放词条。
     """
-    defs: "dict[str, tuple[str, str]]" = {}
+    defs: "dict[str, str]" = {}
     if affix_t is None:
         return defs
     for _row, cells in affix_t.rows:
         aid = _s(affix_t.cell(cells, "AffixId"))
         if aid:
-            defs[aid] = (_s(affix_t.cell(cells, "ActionKind")),
-                         _s(affix_t.cell(cells, "Trigger")))
+            defs[aid] = _s(affix_t.cell(cells, "ActionKind"))
     return defs
 
 
 def validate_skills(report: Report, t: "Table | None",
-                    affix_defs: "dict[str, tuple[str, str]]",
+                    affix_defs: "dict[str, str]",
                     effect_ids: "set[str]") -> "set[int]":
     """Skills：技能 = 动作（Action）+ 可设数值的词条 + 视觉表现。
 
     T221：技能动作由 Skills.Action 表达（枚举归属 SkillAction）；Affixes 只收
     施放时触发的行为词条。因此这里硬性要求：
       · Affixes 里每个 id 都必须存在于 progression.xlsx/Affixes；
-      · 不能是 ModifyStat（被动属性词条不能当技能施放词条）；
-      · 该词条的 Trigger 必须是 OnCast（技能施放时触发）。
+      · 不能是 ModifyStat（被动属性词条不能当技能施放词条）。
+    T250：行为词条一律只在技能施放时执行，不再有 Trigger 列。
     Vfx 若填写，必须闭合到 combat.xlsx/Effects.Id。
     返回 Id 集合供 SkillLoads.SkillId 外键闭合。
     """
@@ -1653,13 +1652,9 @@ def validate_skills(report: Report, t: "Table | None",
                 report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
                             f"引用的词条「{affix_id}」在 progression.xlsx/Affixes.AffixId 里不存在")
                 continue
-            action, trigger = affix_defs[affix_id]
-            if action == "ModifyStat":
+            if affix_defs[affix_id] == "ModifyStat":
                 report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
                             f"词条「{affix_id}」是被动属性词条（ModifyStat），不能当技能施放词条")
-            elif trigger != "OnCast":
-                report.cell(t.file, t.name, row, t.col("Affixes"), key, "Affixes",
-                            f"词条「{affix_id}」的 Trigger 是 {trigger!r}，技能施放词条必须是 OnCast")
             else:
                 report.ok()
 
@@ -2991,11 +2986,10 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
     """progression.xlsx：一张统一词条表 + 一张可选奖励表（Options）。
 
     统一词条按 ActionKind 分两类，同一行只能属于一类：
-      · ModifyStat + Trigger=Passive：被动属性增量。StatId 必填、Value 必须是字面量数值、
-        Target/ConditionTags 必须为空、CooldownSeconds=0、MaxTriggers=-1。
-      · SpawnProjectile/Heal/Knockback + Trigger=OnHit/OnExpire/OnCast：行为词条。
-        StatId 必须为空；SpawnProjectile 的 Target 必须闭合到 Projectiles.Id（T197）；Value 用规则值；
-        CooldownSeconds>=0、MaxTriggers>=-1。（SpawnActor 已在 T205 删除。）
+      · ModifyStat：被动属性增量。StatId 必填、Value 必须是字面量数值、Target 必须为空。
+      · SpawnProjectile/Heal/Knockback：行为词条，**只在技能施放时执行**。
+        StatId 必须为空；SpawnProjectile 的 Target 必须闭合到 Projectiles.Id（T197）、Value 用字面量。
+        不再有 Trigger / 冷却 / 次数 / 优先级 / 条件标签（T250 删除事件触发链）。（SpawnActor 已在 T205 删除。）
     Options 只能引用 ModifyStat 词条。
 
     ★ T204：Relics / LevelUps / Equipments 合并为 `Options`，用 `Type` 枚举列
@@ -3019,20 +3013,14 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
 
         action = as_enum(report, affix_t, row, "ActionKind", key,
                          affix_t.cell(cells, "ActionKind"), "AffixAction")
-        trigger = as_enum(report, affix_t, row, "Trigger", key,
-                          affix_t.cell(cells, "Trigger"), "AffixTrigger")
         stat_raw = _s(affix_t.cell(cells, "StatId"))
         target = _s(affix_t.cell(cells, "Target"))
-        cond_raw = _s(affix_t.cell(cells, "ConditionTags"))
         # AmplifiesDamage：可空（视为 False），非空必须是 TRUE / FALSE。
         as_bool(report, affix_t, row, "AmplifiesDamage", key,
                 affix_t.cell(cells, "AmplifiesDamage"))
 
         if action == "ModifyStat":
             affix_kind[key] = "ModifyStat"
-            if trigger != "Passive":
-                report.cell(affix_t.file, affix_t.name, row, affix_t.col("Trigger"), key,
-                            "Trigger", "ActionKind=ModifyStat 的 Trigger 必须是 Passive")
             if not stat_raw:
                 report.cell(affix_t.file, affix_t.name, row, affix_t.col("StatId"), key,
                             "StatId", "ActionKind=ModifyStat 时 StatId 必填（且不能是 None）")
@@ -3043,31 +3031,9 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
             if target:
                 report.cell(affix_t.file, affix_t.name, row, affix_t.col("Target"), key,
                             "Target", "ActionKind=ModifyStat 时 Target 必须为空")
-            if cond_raw:
-                report.cell(affix_t.file, affix_t.name, row, affix_t.col("ConditionTags"), key,
-                            "ConditionTags", "ActionKind=ModifyStat 时 ConditionTags 必须为空")
-            cd = as_float(report, affix_t, row, "CooldownSeconds", key,
-                          affix_t.cell(cells, "CooldownSeconds"), required=True)
-            if cd is not None and cd != 0:
-                report.cell(affix_t.file, affix_t.name, row, affix_t.col("CooldownSeconds"), key,
-                            "CooldownSeconds", f"ActionKind=ModifyStat 时冷却必须为 0，实际 {cd:g}")
-            elif cd is not None:
-                report.ok()
-            mt = as_int(report, affix_t, row, "MaxTriggers", key,
-                        affix_t.cell(cells, "MaxTriggers"), required=True)
-            if mt is not None and mt != -1:
-                report.cell(affix_t.file, affix_t.name, row, affix_t.col("MaxTriggers"), key,
-                            "MaxTriggers", f"ActionKind=ModifyStat 时 MaxTriggers 必须为 -1，实际 {mt}")
-            elif mt is not None:
-                report.ok()
-            as_int(report, affix_t, row, "Priority", key,
-                   affix_t.cell(cells, "Priority"), required=True)
 
         elif action in ("SpawnProjectile", "Heal", "Knockback"):
             affix_kind[key] = "Behavior"
-            if trigger not in ("OnHit", "OnExpire", "OnCast"):
-                report.cell(affix_t.file, affix_t.name, row, affix_t.col("Trigger"), key,
-                            "Trigger", "行为动作的 Trigger 必须是 OnHit / OnExpire / OnCast")
             if stat_raw:
                 report.cell(affix_t.file, affix_t.name, row, affix_t.col("StatId"), key,
                             "StatId", "只有 ActionKind=ModifyStat 能填 StatId")
@@ -3090,23 +3056,6 @@ def validate_progression(report: Report, affix_t: Table, options_t: Table,
                     report.cell(affix_t.file, affix_t.name, row, affix_t.col("Target"), key,
                                 "Target", f"ActionKind={action} 时 Target 必须为空")
                 as_float(report, affix_t, row, "Value", key, value, required=True)
-
-            cd = as_float(report, affix_t, row, "CooldownSeconds", key,
-                          affix_t.cell(cells, "CooldownSeconds"), required=True)
-            if cd is not None and cd < 0:
-                report.cell(affix_t.file, affix_t.name, row, affix_t.col("CooldownSeconds"), key,
-                            "CooldownSeconds", f"冷却必须 >= 0（0 = 每次都触发），实际 {cd:g}")
-            elif cd is not None:
-                report.ok()
-            mt = as_int(report, affix_t, row, "MaxTriggers", key,
-                        affix_t.cell(cells, "MaxTriggers"), required=True)
-            if mt is not None and mt < -1:
-                report.cell(affix_t.file, affix_t.name, row, affix_t.col("MaxTriggers"), key,
-                            "MaxTriggers", f"必须 >= -1（-1 = 无限），实际 {mt}")
-            elif mt is not None:
-                report.ok()
-            as_int(report, affix_t, row, "Priority", key,
-                   affix_t.cell(cells, "Priority"), required=True)
 
         as_string(report, affix_t, row, "Note", key, affix_t.cell(cells, "Note"))
 

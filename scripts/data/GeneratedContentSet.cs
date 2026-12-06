@@ -62,7 +62,7 @@ public static class GeneratedContentSchema
 		{
 			{ "characters", 13 },
 			{ "combat", 13 },
-			{ "progression", 4 },
+			{ "progression", 5 },
 		};
 }
 

@@ -337,8 +337,7 @@ public sealed class ContentBinderTests
 	{
 		string[] columns =
 		{
-			"AffixId", "ActionKind", "Trigger", "StatId", "Value", "Target",
-			"ConditionTags", "CooldownSeconds", "MaxTriggers", "Priority", "Note",
+			"AffixId", "ActionKind", "StatId", "Value", "Target", "AmplifiesDamage", "Note",
 		};
 		var rows = new List<ContentRow>(affixIds.Length);
 		for (int i = 0; i < affixIds.Length; i++)
@@ -350,7 +349,6 @@ public sealed class ContentBinderTests
 			}
 			cells["AffixId"] = affixIds[i];
 			cells["ActionKind"] = "ModifyStat";
-			cells["Trigger"] = "Passive";
 			cells["StatId"] = "Hp";
 			cells["Value"] = "1";
 			rows.Add(new ContentRow("Affixes", i + 6, cells));

@@ -26,7 +26,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# --- pinned facts (keep in sync with native/README.md) ------------------------
+# --- pinned facts (keep in sync with AGENTS.md §6) ------------------------
 $GodotCppRepo    = 'https://github.com/godotengine/godot-cpp'
 $GodotCppCommit  = 'e103d348c4b2d8df7b819126d855e19381cb9a87'
 $GodotCppApiVer  = '4.7'
