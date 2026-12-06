@@ -38,12 +38,6 @@ public enum TeamId : int
 public static class TeamIdExtensions
 {
 	/// <summary>
-	/// 是否允许友军误伤。当前玩法是 PVE，同阵营互不伤害；将来做 PVP 只翻这个开关，
-	/// 不需要在伤害系统里加 <c>if</c>。
-	/// </summary>
-	public const bool AllowFriendlyFire = false;
-
-	/// <summary>
 	/// 敌我判定唯一入口：来自 <paramref name="self"/> 的伤害是否应当落到 <paramref name="target"/> 上。
 	/// <para>中立不参与敌对：环境伤害走独立结算入口，不经过本判定，所以中立对任何人都是 false。</para>
 	/// </summary>
@@ -61,7 +55,4 @@ public static class TeamIdExtensions
 
 		return true;
 	}
-
-	/// <summary>同阵营判定（治疗、增益、友军 AI 分组用）。中立对中立算同阵营。</summary>
-	public static bool IsAllyOf(this TeamId self, TeamId target) => self == target;
 }

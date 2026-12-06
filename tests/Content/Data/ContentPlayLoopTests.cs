@@ -70,7 +70,8 @@ public sealed class ContentPlayLoopTests
 
 		// 产物挂的契约必须与引用口径一致（Projectiles.Id 即契约主键，否则运行期查不到槽位）。
 		ContentSlot slot = rig.World.Get<ContentSlot>(produced);
-		Assert.AreEqual("proj_bullet_102", set.Index.ProjectileIdOf(slot.ContractSlot),
+		ProjectileContract producedContract = set.Index.GetProjectile(slot.ContractSlot)!;
+		Assert.AreEqual("proj_bullet_102", producedContract.DefId,
 			"产物契约应是 proj_bullet_102（T197：引用列直接指向 Projectiles.Id）。");
 	}
 

@@ -511,21 +511,6 @@ public sealed class SystemPipeline
 		return false;
 	}
 
-	/// <summary>某个系统所属分组（未注册返回 false）。</summary>
-	public bool TryGetGroup(SystemBase system, out UpdateGroup group)
-	{
-		for (int i = 0; i < _entries.Count; i++)
-		{
-			if (ReferenceEquals(_entries[i].System, system))
-			{
-				group = _entries[i].Group;
-				return true;
-			}
-		}
-		group = UpdateGroup.Update;
-		return false;
-	}
-
 	private static int CountGroups()
 	{
 		// 分组是固定枚举（ECS.md 第 5.4 节），数量取枚举值上界 + 1。

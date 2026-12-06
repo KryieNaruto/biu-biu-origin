@@ -130,13 +130,3 @@ public readonly struct RoomCategorySpec
 	/// <inheritdoc />
 	public override string ToString() => Category + "->" + Archetype + " w=" + Weight.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
-
-/// <summary>随机池里的一条候选（房型 + 有效权重）。</summary>
-public readonly struct RoomCandidate
-{
-	/// <summary>房型规格。</summary>
-	public RoomCategorySpec Spec { get; init; }
-
-	/// <summary>有效权重（外部可再乘一个「这条路该不该放特殊房」的系数）。</summary>
-	public float Weight { get; init; }
-}

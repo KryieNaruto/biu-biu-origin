@@ -138,17 +138,6 @@ public readonly struct StatPackageIds : IEquatable<StatPackageIds>
 		_ => string.Empty,
 	};
 
-	/// <summary>替换某一层的包 id，返回新结构（值语义，不动原值）。</summary>
-	public StatPackageIds WithId(StatLayer layer, string packageId)
-	{
-		return layer switch
-		{
-			StatLayer.Base => new StatPackageIds(packageId, Growth),
-			StatLayer.Growth => new StatPackageIds(Base, packageId),
-			_ => this,
-		};
-	}
-
 	/// <inheritdoc />
 	public bool Equals(StatPackageIds other) => Base == other.Base && Growth == other.Growth;
 

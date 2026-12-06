@@ -591,8 +591,6 @@ public sealed class ContentBinder
 		bool hasConditions = !string.IsNullOrWhiteSpace(row.Get("ConditionTags"));
 
 		return new AffixContract(
-			id: slot,
-			defHash: ContentHash.Fnv1a32(id),
 			trigger: trigger,
 			actionKind: action,
 			targetObjectSlot: targetSlot,

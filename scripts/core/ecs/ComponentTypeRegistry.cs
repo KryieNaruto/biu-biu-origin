@@ -126,28 +126,6 @@ public sealed class ComponentTypeRegistry
 		return data;
 	}
 
-	/// <summary>按类型取已注册的元数据包；未注册返回 false（不抛）。</summary>
-	public bool TryGetByType(Type type, out ComponentTypeInfo info)
-	{
-		if (_byType.TryGetValue(type, out ComponentTypeInfo? found))
-		{
-			info = found;
-			return true;
-		}
-		info = null!;
-		return false;
-	}
-
-	/// <summary>按类型取元数据包；未注册抛异常。</summary>
-	public ComponentTypeInfo GetByType(Type type)
-	{
-		if (_byType.TryGetValue(type, out ComponentTypeInfo? found))
-		{
-			return found;
-		}
-		throw new GameEcsException(string.Concat("组件类型 ", type.Name, " 尚未在该注册表中注册。"));
-	}
-
 	/// <summary>按 id 取元数据包。</summary>
 	public ComponentTypeInfo GetById(int id)
 	{

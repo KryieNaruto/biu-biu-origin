@@ -53,15 +53,7 @@ public sealed class Chunk
 	/// <summary>实体号列的只读视图（有效区长度 = <see cref="EntityCount"/>）。</summary>
 	public ReadOnlySpan<Entity> EntitySpan => Entities.AsSpan(0, Count);
 
-	/// <summary>实体号列完整数组（迁移/交换时用）。</summary>
-	internal Entity[] EntityArray => Entities;
-
-	/// <summary>把指定组件列整体换成新池（原型迁移时用：列全部换成新原型的池）。</summary>
-	internal void ReplacePools(IComponentPool[] pools)
-	{
-		Pools = pools;
 	}
-}
 
 /// <summary>
 /// 原型（Archetype）：一簇「组件组合相同」的实体，按 chunk 列式存储。
@@ -213,18 +205,7 @@ public sealed class Archetype
 		Array.Resize(ref _chunks, newLength);
 	}
 
-	/// <summary>登记「本原型里出现了一个实体」（由 World 在写入槽位后调用；chunk 数由 <see cref="ChunkCount"/> 现算）。</summary>
-	internal void OnEntityAdded() => _entityCount++;
-
-	/// <summary>登记「本原型里少了一个实体」。</summary>
-	internal void OnEntityRemoved()
-	{
-		if (_entityCount > 0)
-		{
-			_entityCount--;
-		}
-	}
-
+	
 	/// <summary>
 	/// 批量生成：连续 <paramref name="entities"/> 个实体一次性写进本原型。
 	/// 这是生成器（刷怪、开火）的主路径：只分配「新用到的 chunk」，其余全部复用。

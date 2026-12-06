@@ -27,11 +27,4 @@ public enum StatLayer : byte
 /// 需要值语义相等（两个 <c>(Buff,"poison")</c> 必须相等）。<c>SlotId</c> 默认空串而不是 null ——
 /// 让「无槽位的单例层」与「有槽位的栈层」共用同一类型，调用方不用写 <c>null</c> 分支。</para>
 /// </summary>
-public readonly record struct StatLayerId(StatLayer Layer, string SlotId = "")
-{
-	/// <summary>基础层的固定标识（无槽位）。</summary>
-	public static readonly StatLayerId BaseLayer = new(StatLayer.Base, "");
-
-	/// <summary>是否基础层。基础层恒为 1 个，槽位语义对它没有意义。</summary>
-	public bool IsBase => Layer == StatLayer.Base;
-}
+public readonly record struct StatLayerId(StatLayer Layer, string SlotId = "");

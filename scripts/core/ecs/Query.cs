@@ -123,16 +123,6 @@ public sealed class Query
 		}
 	}
 
-	/// <summary>匹配的原型数量。</summary>
-	public int MatchedArchetypeCount
-	{
-		get
-		{
-			EnsureFresh();
-			return _matchedCount;
-		}
-	}
-
 	/// <summary>当前匹配到的实体总数（O(原型数)，不进每实体循环；系统里做「有没有活」的快判）。</summary>
 	public int Count
 	{
@@ -556,51 +546,6 @@ public sealed class Query
 	// ─────────────────────────────────────────────────────────────
 	// chunk 视图 / Job 分片
 	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>
-	/// 2 元 chunk 遍历：一次拿到「组件列 + 实体号列 + 有效数」，适合需要实体号的批量处理
-	/// （命中结算、命令入队），也是交给 C++ 批量求解器的入口形状（ECS.md 第 9 节）。
-	/// </summary>
-	public void ForEachChunk<T0, T1>(ChunkAction<T0, T1> action) where T0 : unmanaged where T1 : unmanaged
-	{
-		GuardDelegate(action);
-		int id0 = _world.Register<T0>().Id;
-		int id1 = _world.Register<T1>().Id;
-		EnsureFresh();
-		_world.EnterIteration();
-		try
-		{
-			for (int a = 0; a < _matchedCount; a++)
-			{
-				Archetype archetype = _matched[a];
-				int c0 = archetype.ColumnOf(id0);
-				int c1 = archetype.ColumnOf(id1);
-				if (c0 < 0 || c1 < 0)
-				{
-					continue;
-				}
-				int chunkCapacity = archetype.ChunkCapacity;
-				int chunkCount = archetype.ChunkCount;
-				for (int c = 0; c < chunkCount; c++)
-				{
-					Chunk chunk = archetype.ChunkAt(c)!;
-					int count = chunk.Count;
-					if (count == 0)
-					{
-						continue;
-					}
-					Span<T0> a0 = ((ComponentPool<T0>)chunk.Pools[c0]).Span.Slice(0, count);
-					Span<T1> a1 = ((ComponentPool<T1>)chunk.Pools[c1]).Span.Slice(0, count);
-					Chunk<T0, T1> view = new Chunk<T0, T1>(a0, a1, chunk.EntitySpan, count, archetype.Index);
-					action(view, count);
-				}
-			}
-		}
-		finally
-		{
-			_world.ExitIteration();
-		}
-	}
 
 	/// <summary>
 	/// 2 元 Job 分片：把匹配到的 chunk 切成 ≤ <paramref name="batches"/>.Length 个批次写入
