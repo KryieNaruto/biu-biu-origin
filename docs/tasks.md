@@ -162,7 +162,8 @@
 | T255 | 弹射选敌：目标池 + 运行时统计组件（性能前置优化） | review | — | bounce-target-pool | f22e73d |
 | T256 | 文档 + 发布 + 人验：弹射目标池 | todo | — | bounce-target-pool | — |
 | T257 | 稳态零分配用例：warm-up 改为按稳态判定（适配慢弹速） | review | — | alloc-warmup | bf451d3 |
-| T258 | 预设网页一键同步远端（发布到 Windows） | done | — | preset-publish-t258 | — |
+| T258 | 预设网页一键同步远端（发布到 Windows） | done | — | preset-publish-t258 | ffbc9f3 |
+| T259 | 弹射不能弹回打过的敌人：子弹命中历史（环形 8 槽） | review | — | bounce-hit-history | — |
 | T26 | 左键开火：真实鼠标事件能射出子弹 | done | — |  | 1b8ceb1 |
 | T27 | 预设行：一行数据 = 人物 + 武器 + 子弹（怪物同样按行生成） | done | — | preset-row | 5ffafd5 |
 | T28 | 相机视角偏移降晕：盒式死区 + 平移限速 | done | — | camera-comfort | 91d3629 |
@@ -242,5 +243,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 13 / doing 0 / review 35 / done 186
+统计：todo 13 / doing 0 / review 36 / done 186
 分类：T todo 13

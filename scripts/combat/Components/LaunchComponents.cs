@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Game.Core.Content;
 using Game.Core.Ecs;
 using NVector3 = System.Numerics.Vector3;
@@ -7,6 +8,16 @@ namespace Game.Combat;
 // 战斗域「弹道运动」组件（ARCHITECTURE §26.2.4 (e)）。
 // MuzzleLaunch 已删除：Weapons/Projectiles 表没有枪口列，也没有任何运行期读取方；
 // 枪口不再是实体状态，「有枪」由 Capability.Firers 单独表达。
+
+/// <summary>
+/// 子弹命中历史（定长 8）。<b>为什么不能用数组/List</b>：ECS 组件必须非托管且定长；
+/// 用 <see cref="InlineArrayAttribute"/> 把 8 个 <see cref="Entity"/> 内联进结构体，零分配、随组件复制。
+/// </summary>
+[InlineArray(8)]
+public struct EntityHitHistory
+{
+	private Entity _element0;
+}
 
 /// <summary>
 /// <b>弹道运动学</b>：速度 / 射程 / 已飞距离。**运动的唯一真源**。
@@ -65,16 +76,11 @@ public struct ProjectileMotion
 	public NVector3 PreviousPosition;
 
 	/// <summary>
-	/// 最近一次命中的目标（槽位号 + 世代号）。
+	/// 最近一次命中的目标（槽位号 + 世代号）；**兼容读数**，供调试/表现查看"最后打了谁"。
 	/// <para>
-	/// <b>为什么需要</b>：命中判定逐帧做几何求交，子弹打中目标后会与它重叠若干帧。
-	/// 没有去重时穿透子弹会把同一个目标反复打（实测 Pierce=3 累计 35 次），
-	/// 而「穿透」的正确语义是**打穿不同目标**。
-	/// </para>
-	/// <para>
-	/// 只记"最近一个"就够：子弹沿轨迹前进，同一目标的重叠一定发生在连续帧里；
-	/// 一旦打到别的目标，说明已经穿过去了，不再回头。这样布局固定、零分配，
-	/// 不必在组件里塞一张会撑爆 chunk 的表（ECS 组件必须非托管且定长）。
+	/// <b>去重与弹射排除已改为命中历史</b>（<see cref="ProjectileHitHistory"/>）：
+	/// 只记「最近一个」时子弹沿轨迹前进尚可，但**弹射会掉头**——A→B 之后 A 仍有资格被重新选中，
+	/// 子弹会弹回 A。历史才能表达"已经打过哪些"。
 	/// </para>
 	/// <para>
 	/// ★ <b>必须显式初始化</b>（<see cref="ContentSpawner"/> / <see cref="Game.Skill.FireProjectileSkill"/>
@@ -84,6 +90,22 @@ public struct ProjectileMotion
 	/// </para>
 	/// </summary>
 	public Entity LastHitTarget;
+
+	/// <summary>
+	/// 本条子弹已经命中过的目标（环形记录，最多 8 个）。
+	/// <para>
+	/// <b>为什么不能只记「最近一个」</b>：无弹射时子弹沿轨迹前进，同一目标的重叠只发生在连续帧；
+	/// 但**弹射会掉头**——只记最近一个时，A→B 之后 A 仍有资格被选中，子弹会弹回 A。
+	/// 历史是命中去重与弹射选敌的共同依据。
+	/// </para>
+	/// </summary>
+	public EntityHitHistory HitHistory;
+
+	/// <summary>已写入历史的目标数（最多 8；满了之后环形覆盖最旧的）。</summary>
+	public int HitHistoryCount;
+
+	/// <summary>下一个历史写入位置（0..7 循环）。</summary>
+	public int HitHistoryCursor;
 
 	/// <summary>熔炉链深度（顶层 0；子弹再射子弹 +1，防无限递归）。</summary>
 	public int ChainDepth;
