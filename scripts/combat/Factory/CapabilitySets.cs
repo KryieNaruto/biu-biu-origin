@@ -90,9 +90,13 @@ public static class CapabilitySets
 		},
 
 		// 无敌帧/闪白/击退抗性的唯一落点。Hurtbox 只留形状（"有形状"≠"能挨打"）。
+		// TargetCombatStats 与 IncomingDamage 同生：可受击实体必须同时带弹射统计，
+		// 否则 TargetPool 的四列查询会漏掉它（"能被打到，却永远选不中当弹射目标"，且不报错）。
+		// 一起声明 ⇒ 装配期一次成型，不产生第二次原型迁移。
 		[Capability.IncomingDamage] = new[]
 		{
 			typeof(IncomingDamage),
+			typeof(TargetCombatStats),
 		},
 
 		// Health 只回答"我还有多少血"；DeathState 回答"我怎么死的"（原因/步数/凶手），两者写入方不同。

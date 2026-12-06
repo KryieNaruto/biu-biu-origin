@@ -37,6 +37,11 @@ namespace Game.Combat;
 /// 这样"遍历中不允许结构变更"（J5）永远不会被违反。
 /// </para>
 /// <para>
+/// <b>弹射选敌走 <see cref="TargetPool"/> 空间索引</b>：不再扫描全量目标快照，而是由
+/// <see cref="TargetPoolSystem"/> 每固定步把可受击实体摊进网格，本系统只查接触点覆盖到的少数格子。
+/// 判据是「被弹射次数最少 → 离开火者最近 → 槽位号最小」（确定性），因此弹射会优先均匀铺开而不是来回打同一个目标。
+/// </para>
+/// <para>
 /// <b>几何口径（★ 扫掠球 × 竖直胶囊）</b>：子弹视为半径 <see cref="Hurtbox.Radius"/> 的球，
 /// 目标视为从脚底（<c>Transform3.Position</c>）到头顶（脚底 + <see cref="Hurtbox.Height"/>）的竖直胶囊。
 /// 判定用的是<b>本帧位移线段</b>（<c>PreviousPosition → Position</c>）与胶囊轴的最近距离，
@@ -55,6 +60,9 @@ namespace Game.Combat;
 public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, Hurtbox, ProjectileMotion, Transform3>, ISpanAction<IncomingDamage, Hurtbox, Team, Transform3>
 {
 	private readonly HitBuffer _hits;
+
+	/// <summary>弹射选敌的目标池（空间索引；与 <see cref="TargetPoolSystem"/> 共用同一个实例）。</summary>
+	private readonly TargetPool _pool;
 
 	private Query _projectileQuery = null!;
 	private Query _targetQuery = null!;
@@ -83,10 +91,17 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 	/// <summary>累计命中数（跨帧；宿主日志的 <c>hits=</c> 就是它）。</summary>
 	public int TotalHits { get; private set; }
 
-	/// <summary>构造：注入命中缓冲（与 <see cref="ImpactEventSystem"/> / <see cref="DamageResolutionSystem"/> 共享同一个实例）。</summary>
-	public HitDetectionSystem(HitBuffer hits)
+	/// <summary>
+	/// 构造：注入命中缓冲（与 <see cref="ImpactEventSystem"/> / <see cref="DamageResolutionSystem"/> 共享同一个实例）
+	/// 与弹射选敌的目标池（与 <see cref="TargetPoolSystem"/> 共享同一个实例）。
+	/// </summary>
+	/// <param name="hits">命中缓冲。</param>
+	/// <param name="pool">目标池。</param>
+	/// <exception cref="ArgumentNullException"><paramref name="hits"/> 或 <paramref name="pool"/> 为 null。</exception>
+	public HitDetectionSystem(HitBuffer hits, TargetPool pool)
 	{
 		_hits = hits ?? throw new ArgumentNullException(nameof(hits));
+		_pool = pool ?? throw new ArgumentNullException(nameof(pool));
 		_projectileAction = this;
 		_targetAction = this;
 	}
@@ -259,12 +274,25 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 				damages[i].Knockback,
 				lucky: damages[i].Lucky));
 
-			if (motion.BounceLeft > 0 && TryFindBounceTarget(in hit, contact, team, motion.RangeMeters, out Vector3 bounceDirection))
+			Vector3 shooterPosition = contact;
+			if (!shooter.IsNone && World.TryGet(shooter, out Transform3 shooterTransform))
 			{
-				// 弹射：命中后折向射程内最近的、未打过的其他敌对目标（不是墙面反射）。
+				shooterPosition = shooterTransform.Position;
+			}
+
+			if (motion.BounceLeft > 0
+				&& _pool.TrySelectBounceTarget(World, hit.Entity, team, contact, shooterPosition, motion.RangeMeters,
+					out Entity bounceTarget, out Vector3 bounceDirection))
+			{
 				motion.BounceLeft--;
 				motion.RedirectDirection = bounceDirection;
 				motion.HasRedirect = true;
+				// 被弹射次数：选中时 +1（唯一写入方；旁边只写请求字段，运动落地仍归 ProjectileMotionSystem）。
+				if (World.TryGet(bounceTarget, out TargetCombatStats bounceStats))
+				{
+					bounceStats.BounceHits++;
+					World.Set(bounceTarget, bounceStats);
+				}
 			}
 			else if (motion.PierceLeft > 0)
 			{
@@ -278,72 +306,6 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 				DeathResolution.KillDeferred(World.Commands, projectile, DeathCause.Despawned, Entity.None);
 			}
 		}
-	}
-
-	/// <summary>
-	/// 弹射目标选择：从<b>真实接触点</b> <paramref name="contact"/> 出发，在当前目标快照里找最近的、
-	/// 非本次命中目标、敌对、未死亡且不超过 <paramref name="maxDistance"/> 的目标
-	/// （<paramref name="maxDistance"/> &lt;= 0 = 不限距离）。
-	/// <para>
-	/// 只返回方向，<b>不改任何运动字段</b>：改向写入 <see cref="ProjectileMotion.RedirectDirection"/> /
-	/// <see cref="ProjectileMotion.HasRedirect"/> 请求，由 <see cref="ProjectileMotionSystem"/> 消费
-	/// （J1：速度唯一写入方是推进系统）。
-	/// </para>
-	/// </summary>
-	private bool TryFindBounceTarget(in TargetSnapshot hit, Vector3 contact, TeamId team, float maxDistance, out Vector3 direction)
-	{
-		direction = Vector3.Zero;
-
-		int best = -1;
-		float bestDistanceSquared = maxDistance > 0f ? maxDistance * maxDistance : float.PositiveInfinity;
-
-		for (int t = 0; t < _targetCount; t++)
-		{
-			TargetSnapshot candidate = _targets[t];
-
-			// 不折回刚打中的目标（槽位号 + 世代号都相同才是同一实体）。
-			if (candidate.Entity.Index == hit.Entity.Index && candidate.Entity.Generation == hit.Entity.Generation)
-			{
-				continue;
-			}
-
-			// 跳过已死但尚未被回收的尸体 —— 弹过去也打不出伤害，只会把子弹浪费在尸体上。
-			if (World.TryGet(candidate.Entity, out DeathState death) && death.IsDead)
-			{
-				continue;
-			}
-
-			if (!team.IsHostileTo(candidate.Team))
-			{
-				continue;
-			}
-
-			Vector3 center = candidate.Position + new Vector3(0f, candidate.Height * 0.5f, 0f);
-			float distanceSquared = (center - contact).LengthSquared();
-			if (distanceSquared <= 0f || distanceSquared > bestDistanceSquared)
-			{
-				continue;
-			}
-
-			bestDistanceSquared = distanceSquared;
-			best = t;
-		}
-
-		if (best < 0)
-		{
-			return false;
-		}
-
-		Vector3 targetCenter = _targets[best].Position + new Vector3(0f, _targets[best].Height * 0.5f, 0f);
-		Vector3 toTarget = targetCenter - contact;
-		float length = toTarget.Length();
-		if (length <= 0f)
-		{
-			return false;
-		}
-
-		direction = toTarget / length;
-		return true;
 	}
 
 	/// <summary>发射者实体（从 <see cref="SpawnTrace.Source"/> 读；没有记录时视为无射手）。</summary>

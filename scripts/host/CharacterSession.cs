@@ -87,6 +87,10 @@ public sealed class CharacterSession : IDisposable
 	private SessionSkillContext? _skillContext;
 	private ImpactEventSystem? _impacts;
 	private HitDetectionSystem? _hitDetection;
+	/// <summary>弹射选敌的目标池（与 <see cref="TargetPoolSystem"/> 共用同一个实例）。</summary>
+	private TargetPool? _targetPool;
+	/// <summary>目标池每固定步重建（必须排在命中检测之前）。</summary>
+	private TargetPoolSystem? _targetPoolSystem;
 	private IncomingDamageSystem? _incomingDamage;
 	private DamageResolutionSystem? _damageResolution;
 	private LifespanSystem? _lifespan;
@@ -836,12 +840,16 @@ public sealed class CharacterSession : IDisposable
 		{
 			HitBuffer hits = new HitBuffer();
 			_incomingDamage = new IncomingDamageSystem();
-			_hitDetection = new HitDetectionSystem(hits);
+			// 弹射选敌的目标池：必须在命中检测之前建池（同一步的弹射查询读它）。
+			_targetPool = new TargetPool();
+			_targetPoolSystem = new TargetPoolSystem(_targetPool);
+			_hitDetection = new HitDetectionSystem(hits, _targetPool);
 			_damageResolution = new DamageResolutionSystem(hits, _eventSink, _statReader);
 			_impacts = new ImpactEventSystem(hits, _eventSink, _skillContext, _combatContent.Index);
 			pipeline.AddModule(
 				CharacterModules.Fire,
 				_incomingDamage,
+				_targetPoolSystem,
 				_hitDetection,
 				_damageResolution,
 				_impacts);

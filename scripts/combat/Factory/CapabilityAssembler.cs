@@ -55,6 +55,12 @@ public struct SpawnInit
 	/// <summary>受击状态（仅 <see cref="Capability.IncomingDamage"/>）。</summary>
 	public IncomingDamage Incoming;
 
+	/// <summary>
+	/// 弹射选敌统计（仅 <see cref="Capability.IncomingDamage"/>）：只有可受击实体才有，
+	/// 与 <see cref="Incoming"/> 一起挂，保证目标池查询能同时拿到两者。
+	/// </summary>
+	public TargetCombatStats CombatStats;
+
 	/// <summary>血量（仅 <see cref="Capability.Health"/>）。</summary>
 	public Health Health;
 
@@ -385,6 +391,8 @@ public sealed class CapabilityAssembler
 		if (capabilities.Has(Capability.IncomingDamage))
 		{
 			commands.Set(entity, init.Incoming);
+			// 目标池统计与受击状态同生：可受击实体必须同时有它，否则弹射选敌的查询会漏掉这只。
+			commands.Set(entity, init.CombatStats);
 		}
 		if (capabilities.Has(Capability.Health))
 		{

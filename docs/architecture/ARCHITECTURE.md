@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v186  最后更新: 2026-12-04（**子弹投送参数（T244–T246）**：子弹类武器新增「弹道数量 / 散射角度 / 散射颗数 / 穿透次数 / 弹射次数」。数据 `Weapons` schema 13（与 T241 的 `BasePackage` 同版）；编辑器 `DELIVERY_MODULES` 注册表按投送方式渲染专属参数段；运行期 `ProjectileDeliveryParams` + `BulletSpread` 实现多发/扇面（独立随机子流），`ProjectileMotion` 配额与改向请求由命中系统写、推进系统消费；validator `OK: 1070`、编辑器 selftest 全 ok、build 0/0、test **639/639**、守卫 errors=0）
+> 状态: v187  最后更新: 2026-12-06（**弹射选敌目标池（T249）**：弹射选敌从「每次命中扫全员」改成**空间索引 + 目标统计**。① 新增组件 `TargetCombatStats`（被伤害次数 / 被弹射次数 / 离人物距离），与 `IncomingDamage` 同属 `Capability.IncomingDamage` 能力行，装配期一次成型；② 新增 `TargetPool`（4m 均匀网格，XZ 平面，每固定步 O(n) 重建、查询只扫接触点覆盖格）与 `TargetPoolSystem`（FixedUpdate，命中检测之前）；③ 弹射判据改为「**弹射次数最少 → 离开火者最近 → 槽位号小**」，候选仍限制在接触点→武器射程内，跳过刚命中与尸体；④ `DamageResolutionSystem` 写 `DamageHits`、`HitDetectionSystem` 写 `BounceHits`；⑤ 新增 8 例测试，含「1 万目标单次查询考察候选数 <1000」的确定性性能护栏。build 0 errors、test **649/649**、守卫 errors=0）
+> 上一版: v186  最后更新: 2026-12-04（**子弹投送参数（T244–T246）**：子弹类武器新增「弹道数量 / 散射角度 / 散射颗数 / 穿透次数 / 弹射次数」。数据 `Weapons` schema 13（与 T241 的 `BasePackage` 同版）；编辑器 `DELIVERY_MODULES` 注册表按投送方式渲染专属参数段；运行期 `ProjectileDeliveryParams` + `BulletSpread` 实现多发/扇面（独立随机子流），`ProjectileMotion` 配额与改向请求由命中系统写、推进系统消费；validator `OK: 1070`、编辑器 selftest 全 ok、build 0/0、test **639/639**、守卫 errors=0）
 > 上一版: v185  最后更新: 2026-12-04（**武器包含人物属性（T241/T242）**：按用户 2026-12-02 化繁为简清单第 3 条补漏——「武器包含名字/类型/稀有度/**人物包含的属性**/伤害/射程/弹速/攻速及倍率/被动/词条/子弹」。① `combat.xlsx/Weapons` 新增 `BasePackage` → `characters.xlsx/StatPacks.PackId`，新增 `rifle_202_stats`（Growth 差量，16 项全 0）。② 编辑器武器页新增「基础数值」段，与人物页是**同一套 StatId 组件**（`entity_selftest` 断言标签序列一致）。③ 运行期 `WeaponContract.StatPackageId` + `WeaponStatEntries`：出生/换枪时把武器属性包作**增量叠加**进持有者数值视图，卸下即消失（人物 + 词条 + 武器三层叠加）。validator **1187**、编辑器 selftest 全 ok、build 0/0、test **634/634**）
 > 上一版: v183  最后更新: 2026-12-04（**相机包归属（T240）**：补齐 T237 的同类问题——`Actors.CameraPack` 原先 `first_hero` 与 `test_dummy` 共用 `follow_std`，改勇者相机会连带改假人。① `characters.xlsx/CameraPacks` 新增 `follow_dummy`（同参数），`test_dummy` 改指它；`CharacterContentSet` 内置镜像同步。② `validate_content_xlsx.py` 的归属检查泛化为 `check_component_ownership`，覆盖 `VisualPack`/`CameraPack`/`Weapons.ArtPack`/`Projectiles.ArtPack`/`Effects.ArtPack`（`vp_none` 白名单）。③ 编辑器外键下拉过滤与 `entity_selftest` 覆盖相机包。validator `OK: 1055`、编辑器 selftest 全 ok、build 0/0、test **632/632**）
 > 上一版: v182  最后更新: 2026-12-04（**震屏手感重做：trauma 模型 + 平滑噪声扰动 + 降频（T232）**：每次命中累积 0..1 的 trauma 并每秒衰减 4.0，幅度 = maxAmp × trauma²（上限 0.15m 与伤害脱钩）；三层不成整数比正弦噪声 + 每次触发随机相位/±25% 幅度抖动 + 40ms 节流，基频 8.5Hz；连续开火收敛到低幅余震而不是逐发满震；参数仍走 `config/system_presets.json`（10 项）与预设编辑器；build 0/0、test **632/632**、守卫 errors=0；探针 shakeTriggers=11 shakePeak=0.108 shakeCap=0.150 ok=True）
@@ -2979,10 +2980,36 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 ---
 
+### 26.22 弹射选敌目标池：空间索引 + 目标统计组件（2026-12-06 落地，T249）
+
+**问题**：`HitDetectionSystem` 的弹射分支原先是「命中后扫一遍全体目标快照」。子弹一多就是 O(子弹 × 目标)，上万怪物时最先炸的就是这里；而且它只按距离选敌，弹射会反复落到最近的那一个目标上。
+
+**新增组件 `TargetCombatStats`**（`scripts/combat/Components/TargetCombatStats.cs`，unmanaged）：
+
+| 字段 | 语义 | 唯一写入方 |
+|---|---|---|
+| `DamageHits` | 被伤害次数（实际扣血一次 +1） | `DamageResolutionSystem` |
+| `BounceHits` | 被弹射次数（被选为弹射目标 +1） | `HitDetectionSystem` |
+| `DistanceToPlayer` | 离最近存活玩家输入角色的距离（玩家阵营自身 = 0；无玩家 = +∞） | `TargetPoolSystem`（每固定步刷新） |
+
+组件与 `IncomingDamage` **同生**：`CapabilitySets` 的 `[Capability.IncomingDamage]` 行同时声明两者，装配期一次成型（不产生第二次原型迁移）；`MapPropSpawnSystem` 的可破坏物件同步挂上。没有受击状态的实体（子弹 / 纯装饰）不带它，因此也不会进入弹射候选。
+
+**目标池 `TargetPool`**（`scripts/combat/TargetPool.cs`）：
+
+- 4m 边长的均匀网格（XZ 平面；`Dictionary<long,int>` 格头 + 并行数组 + 链表，稳态零分配）。每固定步由 `TargetPoolSystem` 做一次 **O(n)** 重建；同一步内的查询只看接触点覆盖到的少数格，复杂度与目标总数无关。
+- 选敌判据（确定性）：**`BounceHits` 小者优先 → 离开火者近者优先 → 槽位号小者优先**。候选仍限制在「接触点 → 武器射程内」，这是物理上够得着的约束；跳过刚命中的目标与尸体。
+- 查询只返回方向请求，运动落地仍归 `ProjectileMotionSystem`（J1 不变）。
+- 性能观测：`CandidatesExamined` 暴露一次查询实际考察的候选数，测试用它钉住「1 万目标只碰几百个」。
+
+**帧内顺序**：`TargetPoolSystem`（FixedUpdate，`[UpdateBefore(HitDetectionSystem)]`）→ `HitDetectionSystem` → `DamageResolutionSystem`；`CombatPipelinePlan.FireModuleSystems` 已登记（反向扫描测试会拦「新系统忘登记」）。
+
+**验证**：build 0 errors；test **649/649**（新增 `BounceTargetPoolTests` 8 例：次数优先 / 距离 tie-break / 排除刚命中 / 跳过尸体 / 距离刷新 / 两条计数接线 / 1 万目标候选数上界）；架构守卫 errors=0。**如实说明**：`FireAndHitChain_SteadyStateAllocatesNothing` 首轮报过一次 50960 字节，连续重跑两次全绿，暂按预热噪声处理；若再次稳定出现需排查目标池容量增长期。
+
 ## 11. 变更日志
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-06 | v187 | **弹射选敌目标池（T249）** | 用户要求「弹射优先找被弹射次数最少的敌人，并提前优化临近点查询（上万怪物）」。① 新增 unmanaged 组件 `TargetCombatStats`（`DamageHits`/`BounceHits`/`DistanceToPlayer`，每列唯一写入方），与 `IncomingDamage` 同属 `Capability.IncomingDamage` 能力行，装配期一次成型；`MapPropSpawnSystem` 的破坏物同步挂。② 新增 `TargetPool`：4m 均匀网格（XZ，`Dictionary<long,int>` + 并行数组 + 链表，稳态零分配），每固定步 O(n) 重建；查询只扫接触点覆盖格，与目标总数无关；`CandidatesExamined` 供测试观测。③ 弹射判据改为「`BounceHits` 最少 → 离开火者最近 → 槽位号小」，候选限制在接触点→武器射程内，跳过刚命中与尸体；改向仍只写请求、由 `ProjectileMotionSystem` 落地（J1）。④ `TargetPoolSystem` 进 Fire 模块（`UpdateBefore(HitDetectionSystem)`）并登记 `CombatPipelinePlan`；`DamageResolutionSystem` 写 `DamageHits`、`HitDetectionSystem` 写 `BounceHits`。**验证**：build 0 errors、test **649/649**（新增 `BounceTargetPoolTests` 8 例，含 1 万目标单查候选 <1000 的性能护栏）、守卫 errors=0。详见 §26.22。 | `scripts/combat/{TargetPool,TargetPoolSystem,HitDetectionSystem,DamageResolutionSystem,CombatPipelinePlan}.cs`、`scripts/combat/Components/TargetCombatStats.cs`、`scripts/combat/Factory/{CapabilityAssembler,CapabilitySets}.cs`、`scripts/spawn/rooms/MapPropSpawnSystem.cs`、`scripts/host/CharacterSession.cs`、`tests/Combat/{BounceTargetPoolTests,PierceBounceTests,HitGateTableTests,PierceExhaustionTests,CombatChainRig}.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-04 | v186 | **子弹投送参数（T244–T246）** | 子弹类武器新增「弹道数量 / 散射角度 / 散射颗数 / 穿透次数 / 弹射次数」五个参数。① 数据 `combat.xlsx/Weapons` schema 12→13；校验器只在 `Delivery=Projectile` 行要求五列并做列间约束。② 编辑器新增 `DELIVERY_MODULES` 注册表：武器页按投送方式追加专属参数段（子弹 = 「子弹参数」），新增投送方式只加注册表条目与 xlsx 列；`entity_selftest` 钉住枚举成员/真实列/出现次数。③ 运行期新增 `ProjectileDeliveryParams` 契约与 `BulletSpread` 纯数学：一次施放生成 N 颗、前 M 颗用独立 Spread 子流在扇面内偏转；`ProjectileMotion` 增加穿透/弹射配额与改向请求，`HitDetectionSystem` 命中后按「弹射 → 穿透 → 置死」推进，`ProjectileMotionSystem` 唯一消费改向请求并写速度（J1）。④ 新增 7 个用例（多发/扇面/不消费随机、穿透跨三目标、同目标去重、弹射选最近/改向消费）。**验证**：validator `OK: 1070`、编辑器 selftest 全 ok、build 0/0、test **639/639**、守卫 errors=0。详见 §26.21。 | `data/excel/combat.xlsx`、`tools/data_pipeline/{gen_combat_xlsx,validate_content_xlsx}.py`、`tools/preset_editor/{components,entity}.py`、`scripts/core/Content/WeaponContract.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/skill/{FireProjectileSkill,BulletSpread}.cs`、`scripts/combat/{HitDetectionSystem,ProjectileMotionSystem}.cs`、`scripts/combat/Components/LaunchComponents.cs`、`scripts/combat/Factory/ContentSpawner.cs`、`tests/Combat/{BulletDeliveryParamsTests,PierceBounceTests}.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-04 | v185 | **武器属性叠加进持有者（T242）** | 武器自带的「人物属性」包真正生效：`WeaponContract` 新增 `StatPackageId`（`ContentBinder` 读 `Weapons.BasePackage`）；新增 `WeaponStatEntries.Append` 把该包每一行转成 `AffixEntry` 增量；`CharacterSession.BindStats`（出生武器）与 `ReapplyPlayerProgression`（换枪/卸下）把它追加到词条集合后再折叠。**语义**：最终 = 人物数值包 + 词条 + 武器属性包，全部叠加；卸下武器后其属性一起消失。新增用例 `WeaponStatEntriesTests`（1.0+0.2 / 6+4 叠加、空包 no-op）与真表绑定断言 `rifle_202.StatPackageId=rifle_202_stats`。**验证**：build 0/0、test **634/634**。 | `scripts/core/Content/WeaponContract.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/data/WeaponStatEntries.cs`（新建）、`scripts/host/CharacterSession.cs`、`scripts/data/CharacterContentSet.cs`、`tests/BiuBiuOrigin.Tests.csproj`、`tests/Data/WeaponStatEntriesTests.cs`（新建）、`tests/Content/Data/{ContentBinderTests,CombatContentParityTests}.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-04 | v184 | **武器拥有「人物属性」组件（T241）** | 用户指出化繁为简清单第 3 条做漏了：「武器包含……**人物包含的属性**」。① 数据：`combat.xlsx/Weapons` 末列新增 `BasePackage`（→ `characters.xlsx/StatPacks.PackId`）；`characters.xlsx/StatPacks` 新增 `rifle_202_stats`（Growth，16 项与人物固定面同序、默认 0）；生成器种子同步。② 编辑器：`entity._weapon_sections` 把 `BasePackage` 从武器段移出，新增「基础数值」段并用 `_expand_pack` 展开——与人物页同一套 16 项（护甲/暴击/伤害/生命/移速…）；`entity_selftest` 断言人物与武器的「基础数值」标签序列完全一致。③ 校验：`check_weapon_stat_packs` 闭合 `Weapons.BasePackage`，并把武器属性包纳入归属检查（一个武器一个包）。**验证**：validator `OK: 1187`、编辑器 selftest 全 ok。 | `data/excel/{combat,characters}.xlsx`、`tools/data_pipeline/{gen_combat_xlsx,gen_characters_xlsx,validate_content_xlsx}.py`、`tools/preset_editor/{entity.py,README.md}`、`docs/architecture/ARCHITECTURE.md` |

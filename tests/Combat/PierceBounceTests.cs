@@ -62,13 +62,18 @@ public sealed class PierceBounceTests
 			new Hurtbox { Radius = 0.5f, Height = height },
 			new Team { Value = TeamId.Enemy });
 		world.Set(target, new Transform3 { Position = position, Rotation = Quaternion.Identity, Scale = Vector3.One });
+		// 弹射选敌的目标池按 TargetCombatStats 的存在性收集候选；与 IncomingDamage 同生。
+		world.Set(target, new TargetCombatStats());
 		return target;
 	}
 
 	private static HitDetectionSystem BuildPipeline(World world, HitBuffer hits, out SystemPipeline pipeline)
 	{
-		var detection = new HitDetectionSystem(hits);
+		var pool = new TargetPool();
+		var poolSystem = new TargetPoolSystem(pool);
+		var detection = new HitDetectionSystem(hits, pool);
 		pipeline = new SystemPipeline(world);
+		pipeline.Add(poolSystem, -1);
 		pipeline.Add(detection, 0);
 		return detection;
 	}

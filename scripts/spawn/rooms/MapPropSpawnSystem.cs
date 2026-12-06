@@ -177,6 +177,9 @@ public sealed class MapPropSpawnSystem : SystemBase
 			World.Commands.Set(entity, in hurtbox);
 			var incoming = new IncomingDamage();
 			World.Commands.Set(entity, in incoming);
+			// 目标池统计与受击状态同生（与 CapabilityAssembler 的 IncomingDamage 分支一致）。
+			var combatStats = new TargetCombatStats();
+			World.Commands.Set(entity, in combatStats);
 		}
 		else if (prop.Kind == DungeonPropKind.Reward)
 		{

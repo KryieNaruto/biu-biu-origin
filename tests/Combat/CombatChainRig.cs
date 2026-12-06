@@ -36,6 +36,8 @@ public class CombatChainRig : IDisposable
 	public readonly ActorSpawnQueue Queue = new();
 	public readonly ActorAssemblySystem Assembly;
 	public readonly HitBuffer Hits = new();
+	/// <summary>弹射选敌的目标池（与 <see cref="Detection"/> 共用同一个实例）。</summary>
+	public readonly TargetPool Pool = new();
 	public readonly SystemBase Motion;
 	public readonly HitDetectionSystem Detection;
 	public readonly DamageResolutionSystem Damage;
@@ -74,7 +76,7 @@ public class CombatChainRig : IDisposable
 		// 换 Views[actor] 就等于换该角色的最终数值（词条叠加、视野收窄都靠这一点）。
 		CastJob = new SkillCastSystem(Registry, new TestSkillContext(World, Commands, ViewOfActorId));
 		Motion = CapabilityTestKit.NewMotionSystem(World);
-		Detection = new HitDetectionSystem(Hits);
+		Detection = new HitDetectionSystem(Hits, Pool);
 		Damage = new DamageResolutionSystem(Hits, DamageEvents, new MapStatReader(Views));
 
 		Pipeline = new SystemPipeline(World);
@@ -82,6 +84,8 @@ public class CombatChainRig : IDisposable
 		Pipeline.Add(Assembly, 10);
 		Pipeline.Add(CastJob, 20);
 		Pipeline.Add(Motion, 100);
+		// 弹射选敌的目标池必须在命中检测之前重建。
+		Pipeline.Add(new TargetPoolSystem(Pool), 190);
 		Pipeline.Add(Detection, 200);
 		Pipeline.Add(Damage, 300);
 		Pipeline.Build();

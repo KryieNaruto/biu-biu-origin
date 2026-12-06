@@ -72,13 +72,17 @@ public sealed class HitGateTableTests
 				new Hurtbox { Radius = 0.5f, Height = 1.5f },
 				new Team { Value = TeamId.Enemy });
 			world.Set(target, new Transform3 { Position = Vector3.Zero, Rotation = Quaternion.Identity, Scale = Vector3.One });
+			// 目标池按 TargetCombatStats 存在性收集候选；与 IncomingDamage 同生。
+			world.Set(target, new TargetCombatStats());
 		}
 
 		world.Commands.Flush();
 
 		var hits = new HitBuffer();
-		var system = new HitDetectionSystem(hits);
+		var pool = new TargetPool();
+		var system = new HitDetectionSystem(hits, pool);
 		var pipeline = new SystemPipeline(world);
+		pipeline.Add(new TargetPoolSystem(pool), -1);
 		pipeline.Add(system, 0);
 		pipeline.ExecuteGroup(UpdateGroup.FixedUpdate, Dt);
 		world.Commands.Flush();

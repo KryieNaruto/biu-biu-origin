@@ -181,6 +181,13 @@ public sealed class DamageResolutionSystem : SystemBase
 		World.Set(target, health);
 		_applied++;
 
+		// 目标统计：被伤害次数 +1（唯一写入方）。缺组件 = 这本内容没走装配器（测试/旧数据），静默跳过。
+		if (World.TryGet(target, out TargetCombatStats combatStats))
+		{
+			combatStats.DamageHits++;
+			World.Set(target, combatStats);
+		}
+
 		// ⑤ 受击状态：最近来源 / 伤害快照 / 步数 / 无敌帧 / 闪白（写入方是 IncomingDamageSystem，这里只在本帧写一次、
 		//    下一帧起由它递减 —— 共用同一个组件但**字段不同**，见 §26.6 的写入方表）。
 		WriteIncoming(target, in record, final);
