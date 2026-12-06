@@ -29,6 +29,8 @@ public sealed class PierceExhaustionTests
 			new Hurtbox { Radius = 0.5f, Height = 1f },
 			new Team { Value = TeamId.Enemy });
 		world.Set(target, new IncomingDamage { KnockbackResistance = 1f });
+		// 目标池按 TargetCombatStats 存在性收集候选；与 IncomingDamage 同生。
+		world.Set(target, new TargetCombatStats());
 		world.Commands.Flush();
 		return target;
 	}
@@ -70,10 +72,13 @@ public sealed class PierceExhaustionTests
 	{
 		using var world = new World();
 		var buffer = new HitBuffer();
+		var pool = new TargetPool();
 		var pipeline = new SystemPipeline(world);
 		// 位置推进靠 ProjectileMotionSystem：少了它子弹原地不动，命中恒为 0。
 		pipeline.Add(CapabilityTestKit.NewMotionSystem(world), 0);
-		pipeline.Add(new HitDetectionSystem(buffer), 1);
+		// 弹射选敌的目标池必须排在命中检测之前重建。
+		pipeline.Add(new TargetPoolSystem(pool), 0);
+		pipeline.Add(new HitDetectionSystem(buffer, pool), 1);
 		pipeline.Build();
 
 		Entity first = SpawnTarget(world, new Vector3(1.5f, 0f, 0f));

@@ -51,6 +51,8 @@ public static class CombatPipelinePlan
 	{
 		// 开火节奏门控：按 Trigger/FireDelay/ChargeTime 决定本帧是否授权主槽开火（先于技能施放）。
 		typeof(Game.Skill.WeaponTriggerSystem),
+		// 弹射选敌的网格池：必须在命中检测之前重建（同一步的弹射查询读它）。
+		typeof(TargetPoolSystem),
 		// 受击窗口：递减无敌帧/闪白（排在命中之前，见 §26.4）。
 		typeof(IncomingDamageSystem),
 		// 弹道推进：位置积分 + 到期判死。
