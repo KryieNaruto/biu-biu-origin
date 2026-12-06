@@ -399,10 +399,14 @@ public sealed class PlayerArmedFireChainTests
 	/// 注意它必须跑**完整帧**（<c>Pipeline.Execute</c> + 命令提交），而不是只跑某一个系统：
 	/// 一次性开销属于"整条链第一次连通"这件事，拆开测会把它漏在测量区间里。
 	/// </para>
+	/// <para>
+	/// 帧数必须覆盖子弹寿命；固定 <see cref="MeasureFrames"/> 在慢弹速下不够：
+	/// 子弹寿命 = 射程 / 弹速，弹速是数据列，慢弹速时 64 帧还没到稳态就开始测量。
+	/// </para>
 	/// </summary>
 	private static void PrimeOnce(Rig rig)
 	{
-		for (int f = 0; f < MeasureFrames; f++)
+		for (int f = 0; f < PrimeFrames; f++)
 		{
 			rig.Pipeline.Execute(Dt);
 			rig.World.Commands.Flush();
@@ -412,6 +416,14 @@ public sealed class PlayerArmedFireChainTests
 
 	/// <summary>零分配测量的帧数（内存/性能参数，不是玩法数值）。</summary>
 	private const int MeasureFrames = 64; // arch-ok: 测量区间长度（性能参数），不是玩法数值
+
+	/// <summary>
+	/// warm-up 帧数：必须覆盖「子弹寿命 = 射程 / 弹速」再留余量。
+	/// 弹速是数据列（用户把弹速从 28 调到 10 时寿命 0.86s → 2.4s），固定用 MeasureFrames 会在慢弹速下
+	/// 没到稳态就开测，把子弹 archetype 的一次性 chunk 扩容误报成每帧泄漏（实测 50960 字节）。
+	/// 256 帧 @60Hz ≈ 4.27s，覆盖到弹速 10 / 射程 24（2.4s）；若将来弹速更低，同步调大这里。
+	/// </summary>
+	private const int PrimeFrames = 256; // arch-ok: warm-up 帧数（性能参数），不是玩法数值
 
 	/// <summary>稳态 warm-up 的帧数上限（性能参数，不是玩法数值）：超过它还没稳态就直接测量，由断言暴露问题。</summary>
 	private const int WarmupFrames = 64; // arch-ok: warm-up 帧数上限（性能参数），不是玩法数值
