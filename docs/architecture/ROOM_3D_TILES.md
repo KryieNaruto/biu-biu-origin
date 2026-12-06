@@ -1,5 +1,8 @@
 # 3D 房间铺砖（Tile）设计
 
+> **2026-12-06 失效提示**：本文描述的旧铺砖链路已删除——`TileLayoutBuilder`/`TileLayout`/`TilePlacement` 随 T251 删除，`TileSceneRenderer`/`DungeonTileView` 随 T249 删除。当前运行期只剩 `MapTileSpawnSystem` → `TileBatchView` / `PropBatchView`；`TileCatalog`/`TileCatalogParser`/`TileCatalogLoader` 仍在使用。以下内容仅作历史设计记录。
+
+
 > 状态：**设计定稿；运行期已改走 ECS（2026-11-30）** ｜ 建立 2026-11-10
 > 上游：`ARCHITECTURE.md` §14（房间/地牢）｜ 本文是它的下游「表现层」章节
 >

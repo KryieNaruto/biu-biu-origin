@@ -66,7 +66,7 @@ public sealed class PlayerArmedFireChainTests
 		public bool HasStats(Entity entity) => _views.ContainsKey(entity);
 	}
 
-	/// <summary>技能上下文的最小实现（真实 <c>HostSkillContext</c> 在 host 层，测试不引用它）。</summary>
+	/// <summary>技能上下文的最小实现（宿主自带的 HostSkillContext 已在 T251 删除；测试使用本文件的最小实现）。</summary>
 	private sealed class TestSkillContext : ISkillContext
 	{
 		public TestSkillContext(World world, ICommandSink commands)
