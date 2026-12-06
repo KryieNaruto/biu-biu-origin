@@ -43,12 +43,6 @@ public enum SkillSlot : byte
 /// <summary><see cref="SkillSlot"/> 的常量与判定。</summary>
 public static class SkillSlotExtensions
 {
-	/// <summary>可装技能的槽位数量（不含 <see cref="SkillSlot.None"/>）。技能包是定长表，长度 = 本值 + 1。</summary>
-	public const int ConfigurableCount = 5;
-
 	/// <summary>槽位表的最大下标 + 1（含 None，用于定长数组）。</summary>
 	public const int TableLength = (int)SkillSlot.Interact + 1;
-
-	/// <summary>是否是一个「可以装技能」的槽位。</summary>
-	public static bool IsConfigurable(this SkillSlot slot) => slot != SkillSlot.None;
 }

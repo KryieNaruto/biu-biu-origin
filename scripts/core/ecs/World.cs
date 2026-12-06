@@ -103,12 +103,6 @@ public sealed class World : IDisposable
 	/// <summary>当前是否正在提交 <see cref="CommandBuffer"/>（提交期间临时放开结构化变更守卫）。</summary>
 	public bool IsFlushingCommands { get; internal set; }
 
-	/// <summary>当前是否在遍历区间内（<see cref="Query"/> 的 ForEach 期间为 true）。</summary>
-	public bool IsIterating => _iterationDepth > 0;
-
-	/// <summary>是否已释放。</summary>
-	public bool IsDisposed => _disposed;
-
 	/// <summary>运行时统计快照（性能 HUD 直接读它）。O(原型数)，不要在每帧的实体循环里调用。</summary>
 	public WorldStats Stats
 	{
@@ -138,9 +132,6 @@ public sealed class World : IDisposable
 	// ─────────────────────────────────────────────────────────────
 	// 原型表（内部：Query 创建时一次性匹配，遍历期间不再匹配）
 	// ─────────────────────────────────────────────────────────────
-
-	/// <summary>全部原型（含当前为空的）。Query 构造时拿它做一次匹配。</summary>
-	internal Archetype[] ArchetypesSnapshot() => _archetypes.ToArray();
 
 	/// <summary>按 id 取原型。</summary>
 	internal Archetype ArchetypeAt(int index) => _archetypes[index];

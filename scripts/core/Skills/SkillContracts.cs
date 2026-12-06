@@ -215,9 +215,6 @@ public readonly struct SkillCastResult
 	/// <summary>成功（默认进入冷却）。</summary>
 	public static SkillCastResult Ok() => new(true, true, SkillCastFailure.None);
 
-	/// <summary>成功但不进冷却。</summary>
-	public static SkillCastResult OkNoCooldown() => new(true, false, SkillCastFailure.None);
-
 	/// <summary>
 	/// <b>近战施放</b>：算成功（进冷却、算施放次数），但<b>不产生任何产物</b>，
 	/// 并把 <see cref="SkillCastFailure.WeaponIsMelee"/> 作为**显式原因**带回去。

@@ -122,9 +122,6 @@ public sealed class SkillLoadout
 		_cooldownRemaining[(int)slot] = cd > 0f ? cd : 0f;
 	}
 
-	/// <summary>清空所有冷却（重生、换包、调试用）。</summary>
-	public void ClearCooldowns() => Array.Clear(_cooldownRemaining, 0, _cooldownRemaining.Length);
-
 	private static bool IsValidSlot(SkillSlot slot) => (int)slot > 0 && (int)slot < SkillSlotExtensions.TableLength;
 
 	/// <summary>
@@ -148,20 +145,6 @@ public sealed class SkillLoadout
 			}
 		}
 		return new SkillLoadout(id, table, skills);
-	}
-
-	/// <summary>把某个技能重定向到另一个槽（装备/天赋改键），返回新包并丢弃旧冷却。</summary>
-	public SkillLoadout WithSlotOverride(SkillSlot from, SkillSlot to)
-	{
-		ISkill? skill = Get(from);
-		if (skill is null || !IsValidSlot(to))
-		{
-			return this;
-		}
-		var table = (ISkill?[])_slots.Clone();
-		table[(int)from] = null;
-		table[(int)to] = skill;
-		return new SkillLoadout(Id, table, Entries);
 	}
 
 	/// <inheritdoc />
@@ -217,12 +200,6 @@ public readonly struct InputIntent : IEquatable<InputIntent>
 		MoveX = moveX;
 		MoveY = moveY;
 	}
-
-	/// <summary>该槽本帧是否被按下（边沿触发）。</summary>
-	public bool WasPressed(SkillSlot slot) => slot != SkillSlot.None && (PressedMask & MaskOf(slot)) != 0;
-
-	/// <summary>该槽当前是否被按住（电平触发）。</summary>
-	public bool IsHeld(SkillSlot slot) => slot != SkillSlot.None && (HeldMask & MaskOf(slot)) != 0;
 
 	/// <summary>槽位 → 位掩码。</summary>
 	public static uint MaskOf(SkillSlot slot) => 1u << ((int)slot - 1);

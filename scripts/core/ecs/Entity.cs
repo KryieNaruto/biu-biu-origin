@@ -91,9 +91,3 @@ public readonly struct Entity : IEquatable<Entity>
 	}
 }
 
-/// <summary>Entity 的只读辅助：给「拿到 World 之后还要复核句柄」的场景提供一句话写法。</summary>
-public static class EntityEquality
-{
-	/// <summary>句柄复核：槽位存在且世代号一致，才认为这个实体键还指着当初那个对象。</summary>
-	public static bool Exists(Entity entity, World world) => world is not null && world.IsAlive(entity);
-}

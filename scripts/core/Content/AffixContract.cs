@@ -61,12 +61,6 @@ public readonly struct AffixContract
 	/// <summary>条件标签位集占 2 个 32 位字（布局保留，T204 起恒为 0）。</summary>
 	public const int ConditionWordCount = 2;
 
-	/// <summary>词条在 ContentIndex 里的槽位号。</summary>
-	public readonly int Id;
-
-	/// <summary>AffixId 的稳定哈希（诊断用）。</summary>
-	public readonly int DefHash;
-
 	/// <summary>触发事件。</summary>
 	public readonly AffixTrigger Trigger;
 
@@ -98,8 +92,6 @@ public readonly struct AffixContract
 	public readonly bool HasConditions;
 
 	public AffixContract(
-		int id,
-		int defHash,
 		AffixTrigger trigger,
 		AffixAction actionKind,
 		int targetObjectSlot,
@@ -111,8 +103,6 @@ public readonly struct AffixContract
 		int conditionMask1,
 		bool hasConditions)
 	{
-		Id = id;
-		DefHash = defHash;
 		Trigger = trigger;
 		ActionKind = actionKind;
 		TargetObjectSlot = targetObjectSlot;

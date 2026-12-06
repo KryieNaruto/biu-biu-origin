@@ -20,9 +20,6 @@ namespace Game.Core.Ecs;
 /// </summary>
 public interface IComponentPool
 {
-	/// <summary>组件类型描述符（id / 大小 / 身份写入器）。</summary>
-	ComponentType ComponentTypeData { get; }
-
 	/// <summary>本列容量（= 所属 chunk 的容量）。</summary>
 	int Capacity { get; }
 
@@ -74,11 +71,6 @@ public sealed class ComponentPool<T> : IComponentPool, ICopySource where T : unm
 	}
 
 	/// <inheritdoc />
-	public ComponentType ComponentTypeData => ComponentMeta<T>.Type
-		?? throw new GameEcsException(
-			string.Concat("组件 ", typeof(T).Name, " 尚未在任何注册表里注册。请先调用 World.Register<T>() 或 World.Create<T>()。"));
-
-	/// <inheritdoc />
 	public int Capacity => _items.Length;
 
 	/// <inheritdoc />
@@ -110,15 +102,6 @@ public sealed class ComponentPool<T> : IComponentPool, ICopySource where T : unm
 		// 所以组件首格重解释为 Entity 就是那个字段。这是一次内存写，无反射、无装箱。
 		System.Runtime.InteropServices.MemoryMarshal.Cast<T, Entity>(
 			System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref first, 1))[0] = entity;
-	}
-
-	/// <summary>批量写入实体号（新 chunk 建立时调用一次）。</summary>
-	internal void FillIdentityRange(int count, Entity entity)
-	{
-		for (int i = 0; i < count; i++)
-		{
-			WriteIdentityAt(i, entity);
-		}
 	}
 
 	/// <inheritdoc />
@@ -171,9 +154,6 @@ internal static class ComponentMeta<T> where T : unmanaged
 /// </summary>
 public abstract class ComponentTypeInfo
 {
-	/// <summary>未注册占位（任何使用都会抛异常，用于「先查后报错」而不是 NullReferenceException）。</summary>
-	public static readonly ComponentTypeInfo Unregistered = new UnregisteredInfo();
-
 	/// <summary>组件类型描述符。</summary>
 	public abstract ComponentType Data { get; }
 
@@ -182,18 +162,6 @@ public abstract class ComponentTypeInfo
 
 	/// <summary>把实体号写进列的第 slot 格。</summary>
 	internal abstract void WriteIdentity(IComponentPool pool, int slot, Entity entity);
-
-	private sealed class UnregisteredInfo : ComponentTypeInfo
-	{
-		public override ComponentType Data =>
-			throw new GameEcsException("组件尚未注册：请先调用 ComponentTypeRegistry.Register<T>() 或通过 World.Create<T>() 触发注册。");
-
-		internal override IComponentPool CreatePool(int capacity) =>
-			throw new GameEcsException("组件尚未注册：无法创建组件列。");
-
-		internal override void WriteIdentity(IComponentPool pool, int slot, Entity entity) =>
-			throw new GameEcsException("组件尚未注册：无法写入 [Identity] 字段。");
-	}
 }
 
 /// <summary><typeparamref name="T"/> 的元数据包实现（由注册表在注册期 new 一次）。</summary>

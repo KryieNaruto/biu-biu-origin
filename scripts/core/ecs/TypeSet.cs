@@ -96,9 +96,6 @@ public readonly struct TypeSet : IEquatable<TypeSet>
 	/// <summary>组件种类数。</summary>
 	public int Count => _count;
 
-	/// <summary>按位集合的签名（每个组件 id 占一位），用于快速包含判定。</summary>
-	public long Bits => _bits;
-
 	/// <summary>不依赖分配的顺序无关哈希（原型字典 / 回收桶的键）。</summary>
 	public long SignatureHash => _hash;
 

@@ -21,9 +21,6 @@ public sealed class GameCoreException : Exception
 	/// <summary>错误码枚举：把「为什么炸」变成机器可判定的短标识，测试可以断言具体码而不是字符串。</summary>
 	public enum ErrorCode
 	{
-		/// <summary>未分类。</summary>
-		Unknown = 0,
-
 		/// <summary>参数非法（null、越界、区间反了）。</summary>
 		InvalidArgument = 1,
 
@@ -35,9 +32,6 @@ public sealed class GameCoreException : Exception
 
 		/// <summary>随机源误用：区间为负、种子非法。</summary>
 		RandomMisuse = 4,
-
-		/// <summary>ECS 结构误用（Get 未继承的组件、job 内做结构变更、系统排序成环）。由 Ecs 子类使用。</summary>
-		EcsMisuse = 5,
 	}
 
 	/// <summary>机器可判定的错误类别。</summary>
@@ -48,7 +42,7 @@ public sealed class GameCoreException : Exception
 
 	/// <summary>构造：把所有信息装配成一条**中文可读**的消息，同时在属性里保留结构化的 <see cref="Code"/> 与 <see cref="Context"/>。</summary>
 	/// <param name="code">错误类别。</param>
-	/// <param name="context">出错上下文，例如 <c>"ObjectPool&lt;Bullet&gt;：重复归还"</c>。</param>
+	/// <param name="context">出错上下文，例如 <c>"事件总线：发布期间修改订阅"</c>。</param>
 	/// <param name="message">人读的说明（中文）。</param>
 	/// <param name="inner">内部异常（可选）。</param>
 	public GameCoreException(ErrorCode code, string context, string message, Exception? inner = null)

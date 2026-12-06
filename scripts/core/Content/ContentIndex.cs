@@ -34,7 +34,6 @@ public sealed class ContentIndex
 	public const int NoneSlot = -1;
 
 	private readonly List<WeaponContract> _weapons = new List<WeaponContract>();
-	private readonly List<SkillContract> _skills = new List<SkillContract>();
 	private readonly List<ProjectileContract> _projectiles = new List<ProjectileContract>();
 	private readonly List<EffectContract> _effects = new List<EffectContract>();
 	private readonly List<ArtPackContract> _artPacks = new List<ArtPackContract>();
@@ -45,7 +44,6 @@ public sealed class ContentIndex
 
 	// string id → 槽位号（装配期用一次，运行期不用）
 	private readonly Dictionary<string, int> _weaponBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
-	private readonly Dictionary<string, int> _skillBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
 	private readonly Dictionary<string, int> _projectileBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
 	private readonly Dictionary<string, int> _effectBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
 	private readonly Dictionary<string, int> _artPackBySlot = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -58,9 +56,6 @@ public sealed class ContentIndex
 
 	/// <summary>已注册武器数。</summary>
 	public int WeaponCount => _weapons.Count;
-
-	/// <summary>已注册技能数。</summary>
-	public int SkillCount => _skills.Count;
 
 	/// <summary>已注册子弹数。</summary>
 	public int ProjectileCount => _projectiles.Count;
@@ -94,24 +89,6 @@ public sealed class ContentIndex
 				"武器契约 id 重复注册：'", weapon.DefId, "'（已存在于槽位 ", existing.ToString(), "）。Excel 表的 id 列必须唯一。"));
 		}
 		return RegisterWeaponCore(weapon);
-	}
-
-	/// <summary>注册一个技能契约，返回槽位号。同 id 重复抛中文异常。</summary>
-	public int RegisterSkill(SkillContract skill)
-	{
-		if (skill is null)
-		{
-			throw new ArgumentNullException(nameof(skill));
-		}
-		if (_skillBySlot.TryGetValue(skill.DefId, out int existing))
-		{
-			throw new ContentException(string.Concat(
-				"技能契约 id 重复注册：'", skill.DefId, "'（已存在于槽位 ", existing.ToString(), "）。characters.xlsx/Skills.Id 必须唯一。"));
-		}
-		int slot = _skills.Count;
-		_skills.Add(skill);
-		_skillBySlot.Add(skill.DefId, slot);
-		return slot;
 	}
 
 	/// <summary>注册一颗子弹，返回槽位号。同 id 重复抛中文异常。</summary>
@@ -232,10 +209,6 @@ public sealed class ContentIndex
 	public WeaponContract? GetWeapon(int contractSlot) =>
 		contractSlot >= 0 && contractSlot < _weapons.Count ? _weapons[contractSlot] : null;
 
-	/// <summary>按槽位号取技能；越界返回 <c>null</c>。</summary>
-	public SkillContract? GetSkill(int skillSlot) =>
-		skillSlot >= 0 && skillSlot < _skills.Count ? _skills[skillSlot] : null;
-
 	/// <summary>按槽位号取子弹；越界返回 <c>null</c>。</summary>
 	public ProjectileContract? GetProjectile(int contractSlot) =>
 		contractSlot >= 0 && contractSlot < _projectiles.Count ? _projectiles[contractSlot] : null;
@@ -259,9 +232,6 @@ public sealed class ContentIndex
 	/// <summary>武器槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
 	public int WeaponSlotOf(string id) => Lookup(_weaponBySlot, id);
 
-	/// <summary>技能槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
-	public int SkillSlotOf(string id) => Lookup(_skillBySlot, id);
-
 	/// <summary>子弹槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
 	public int ProjectileSlotOf(string id) => Lookup(_projectileBySlot, id);
 
@@ -274,23 +244,8 @@ public sealed class ContentIndex
 	/// <summary>词条槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
 	public int AffixSlotOf(string id) => Lookup(_affixBySlot, id);
 
-	/// <summary>取武器槽位。</summary>
-	public int WeaponSlot(WeaponContract weapon) => weapon is null ? NoneSlot : WeaponSlotOf(weapon.DefId);
-
-	/// <summary>取子弹槽位。</summary>
-	public int ProjectileSlot(ProjectileContract projectile) =>
-		projectile is null ? NoneSlot : ProjectileSlotOf(projectile.DefId);
-
-	/// <summary>取命中特效槽位。</summary>
-	public int EffectSlot(EffectContract effect) =>
-		effect is null ? NoneSlot : EffectSlotOf(effect.DefId);
-
 	/// <summary>把引用解析成外观包槽位号（按字符串主键或 FNV 哈希，都查不到返回 <see cref="NoneSlot"/>）。</summary>
 	public int ArtPackSlotOf(in ContentRef reference) => ResolveRef(reference, _artPackBySlot, _artPackByDefId);
-
-	/// <summary>取外观包槽位。</summary>
-	public int ArtPackSlot(ArtPackContract artPack) =>
-		artPack is null ? NoneSlot : ArtPackSlotOf(artPack.DefId);
 
 	private static int Lookup(Dictionary<string, int> map, string id) =>
 		!string.IsNullOrEmpty(id) && map.TryGetValue(id, out int slot) ? slot : NoneSlot;
@@ -303,10 +258,6 @@ public sealed class ContentIndex
 
 	/// <summary>把引用解析成命中特效槽位号。</summary>
 	public int EffectSlotOf(in ContentRef reference) => ResolveRef(reference, _effectBySlot, _effectByDefId);
-
-	/// <summary>按 AffixId 哈希取词条槽位号；不存在返回 <see cref="NoneSlot"/>。</summary>
-	public int AffixSlotOfHash(int affixDefHash) =>
-		_affixByDefId.TryGetValue(affixDefHash, out int slot) ? slot : NoneSlot;
 
 	private static int ResolveRef(in ContentRef reference, Dictionary<string, int> byId, Dictionary<int, int> byDefId)
 	{
@@ -327,19 +278,6 @@ public sealed class ContentIndex
 		}
 		return NoneSlot;
 	}
-
-	/// <summary>武器槽位 → 字符串 id。</summary>
-	public string WeaponIdOf(int slot) => slot >= 0 && slot < _weapons.Count ? _weapons[slot].DefId : string.Empty;
-
-	/// <summary>按技能 DefId 取契约；不存在返回 <c>null</c>。</summary>
-	public SkillContract? SkillOf(string defId) =>
-		!string.IsNullOrEmpty(defId) && _skillBySlot.TryGetValue(defId, out int slot) ? _skills[slot] : null;
-
-	/// <summary>技能槽位 → 字符串 id。</summary>
-	public string SkillIdOf(int slot) => slot >= 0 && slot < _skills.Count ? _skills[slot].DefId : string.Empty;
-
-	/// <summary>子弹槽位 → 字符串 id。</summary>
-	public string ProjectileIdOf(int slot) => slot >= 0 && slot < _projectiles.Count ? _projectiles[slot].DefId : string.Empty;
 
 	/// <summary>词条槽位 → 字符串 id（诊断用）。</summary>
 	public string AffixIdOf(int slot) => slot >= 0 && slot < _affixIds.Count ? _affixIds[slot] : string.Empty;

@@ -148,17 +148,11 @@ public enum Capability : uint
 /// </summary>
 public static class CapabilityExtensions
 {
-	/// <summary>位的总数（<c>uint</c> 底层）。</summary>
-	public const int BitCount = 32;
-
 	/// <summary>已使用的最高位 + 1（新加位时改这里，审计会核对枚举成员数）。</summary>
 	public const int UsedBitCount = 16;
 
 	/// <summary>是否同时具备**全部**这些位（<paramref name="set"/> = <see cref="Capability.None"/> 时为 <c>true</c>）。</summary>
 	public static bool Has(this Capability value, Capability set) => (value & set) == set;
-
-	/// <summary>是否具备其中**任意**一位（<see cref="Capability.None"/> 恒为 <c>false</c>）。</summary>
-	public static bool HasAny(this Capability value, Capability set) => (value & set) != 0;
 
 	/// <summary>把位掩码展开成**按位从低到高**的已声明原子位列表（跳过 <see cref="Capability.None"/>）。</summary>
 	/// <param name="value">能力位掩码。</param>

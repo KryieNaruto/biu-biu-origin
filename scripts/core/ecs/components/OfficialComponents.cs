@@ -137,32 +137,6 @@ public struct StatLayerSlots
 	public int GrowthId;
 }
 
-/// <summary>
-/// 刚体运动状态：质量 / 阻力 / 是否受重力 / 是否贴地。
-/// <para>
-/// 为什么不由 Jolt 物理直接写这个组件：物理是表现层的「近似」，玩法结算必须能脱离物理独立跑
-/// （回放、单测）。这里存的是<u>玩法侧</u>的运动参数，宿主层每帧把权威值同步给物理体，
-/// 物理回调再写回位置——单向，避免物理抖动污染玩法确定性。
-/// </para>
-/// </summary>
-public struct Rigid
-{
-	/// <summary>实体自引用。</summary>
-	[Identity] public Entity Owner;
-
-	/// <summary>质量（千克）；0 表示「无穷大」（不可被击退）。</summary>
-	public float Mass;
-
-	/// <summary>线性阻力系数（每秒衰减比例，由公式在系统里解释）。</summary>
-	public float LinearDamping;
-
-	/// <summary>是否受重力影响。</summary>
-	public bool UseGravity;
-
-	/// <summary>是否贴地（贴地实体不参与重力与坠落判定）。</summary>
-	public bool IsGrounded;
-}
-
 // 注意：本文件曾有一个示例组件 struct Projectile（Owner/Source/Damage/PierceLeft/BounceLeft/Speed/Traveled）。
 // 玩法子弹的组件是 Game.Combat.Projectile（scripts/combat/CombatComponents.cs），两者同名不同命名空间，
 // 字段部分重叠会导致「查询选错也能编译」，已于 2026-11-05 删除死代码（规则7：不留重复定义）。
@@ -194,7 +168,7 @@ public struct TakeoverState
 }
 
 /// <summary>
-/// 视图槽位：把「实体 → 表现层对象」的映射压成一个 int（<see cref="Game.Core.VisualSlot"/> 号段）。
+/// 视图槽位：把「实体 → 表现层对象」的映射压成一个 int（VisualSlot 号段）。
 /// <para>
 /// <b>为什么组件里存 int 而不是 Node3D 引用</b>：J2 的一票否决项——组件持有 Node 会让 chunk
 /// 被 GC 扫描、并让「数据层」反向依赖「引擎层」。宿主层的 <c>ViewRegistry</c> 用这个 int
@@ -348,7 +322,7 @@ public struct CameraFrame
 /// </para>
 /// <para>
 /// <b>为什么叫 <c>ViewAppearance</c> 而不是契约里的 <c>ViewSlot</c></b>：
-/// 本文件已经有一个 <see cref="Game.Core.VisualSlot"/>（枚举），把新组件也叫 <c>ViewSlot</c> 会让
+/// 本文件已经有一个 VisualSlot（枚举），把新组件也叫 <c>ViewSlot</c> 会让
 /// <c>using Game.Core;</c> + <c>using Game.Core.Ecs;</c> 的文件里出现歧义（<c>ViewSlot.Body</c> vs
 /// <c>ViewSlot.Owner</c>），而宿主视图桥恰好要同时用两者。改名只影响本文件的类型名，组件语义与契约 §3 一行未变。
 /// </para>
