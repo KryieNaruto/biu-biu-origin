@@ -143,7 +143,23 @@ DELIVERY_MODULES = {
 - 数据侧校验器同时要求：只有 `Delivery=Projectile` 的行才能填这五列，且
   `ScatteredPellets <= PelletsPerShot`、`SpreadDegrees ∈ [0,360]`、两个 Count ∈ [0,100]。
 
+### 4.6 同步远端（T258）
+
+`POST /api/publish`（实现：`publish.py`）：
+
+- **前置**：平台是 WSL/Linux、当前分支 `main`、工作区除数据文件外无其它改动。
+- **只提交白名单**：`data/excel/*.xlsx` + `config/{dungeon_generation,tile_catalog,system_presets}.json`；
+  提交信息 `preset-editor: 同步预设数据 <时间>`。代码/文档等脏文件会让请求在提交前被拒绝。
+- **执行**：`tools/publish_and_build.sh`（env 注入 `PYTHON=当前解释器`、`REPO_ROOT=仓库根`），
+  回传输出尾 8000 字符。
+- **返回**：`{ok, stage, returncode, commit?, output}`；`stage` 对应脚本退出码
+  （1 precheck / 2 push / 3 windows-pull / 4 build / 5 data）。
+- **dryRun**：`{"dryRun": true}` 只返回将要提交的文件与命令，不写 git、不跑脚本（自检 / 联调用）。
+- **前端**：顶部「同步远端」→ 有脏先 `save()`（返回 Promise）→ 确认框 → POST；
+  `server.py --selftest` 追加 `publish=ok`（纯函数 + fake runner，不跑 git/网络）。
+
 ## 5. 场景参数数据化（T114）
+
 
 新增 `config/dungeon_generation.json`，承载 `DungeonGenerationPreset` 现有常量与
 `RollParams` 的随机区间（房间数/尺寸/融合率/隐藏房/间距/障碍密度/物件数量……）。

@@ -20,7 +20,8 @@
     systemDirty: new Map(), // path -> value（系统预设）
     metaByKey: new Map(),  // 单元格 key -> {label, description, details}，悬浮窗查询用
     selectedRow: null,     // {key: <source 唯一键>, row: <行号>}，用于整行高亮
-    saving: false
+    saving: false,
+    publishing: false
   };
 
   var els = {};
@@ -36,6 +37,7 @@
     els.advancedToggle = $('advanced-toggle');
     els.dirtyCount = $('dirty-count');
     els.saveBtn = $('save-btn');
+    els.publishBtn = $('publish-btn');
     els.sourceList = $('source-list');
     els.sourceTitle = $('source-title');
     els.search = $('search');
@@ -1517,6 +1519,7 @@
       + state.systemDirty.size;
     els.dirtyCount.textContent = '未保存 ' + n + ' 处';
     els.saveBtn.disabled = n === 0 || state.saving;
+    els.publishBtn.disabled = state.saving || state.publishing;
   }
 
   function save() {
@@ -1524,7 +1527,9 @@
     var hasScene = state.sceneDirty.size > 0;
     var hasTiles = state.tileDirty.size > 0;
     var hasSystem = state.systemDirty.size > 0;
-    if (state.saving || (!hasEdits && !hasScene && !hasTiles && !hasSystem)) return;
+    if (state.saving || (!hasEdits && !hasScene && !hasTiles && !hasSystem)) {
+      return Promise.resolve(false);
+    }
 
     var payload = {};
     if (hasEdits) {
@@ -1569,7 +1574,7 @@
     els.saveBtn.textContent = '保存中…';
     setStatus('idle', '保存中…');
 
-    fetch('/api/save', {
+    return fetch('/api/save', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -1579,6 +1584,7 @@
       .catch(function (err) {
         finishSaving();
         setStatus('err', '保存请求失败：' + err.message);
+        return false;
       });
   }
 
@@ -1602,8 +1608,10 @@
       return loadModel().then(function () {
         restoreAfterRefresh(snapshot);
         finishSaving();
+        return true;
       }).catch(function () {
         finishSaving();
+        return true;
       });
     }
 
@@ -1614,6 +1622,7 @@
       (result && result.errors) || []
     );
     finishSaving();
+    return false;
   }
 
   function saveErrorMessage(result) {
@@ -1622,6 +1631,51 @@
     if (result.stage === 'validate') return '保存失败：校验未通过（磁盘已还原）';
     if (result.stage === 'generate') return '保存失败：生成失败（磁盘已还原）';
     return '保存失败';
+  }
+
+  function publish() {
+    if (state.saving || state.publishing) return;
+    var dirty = state.dirty.size + state.sceneDirty.size + state.tileDirty.size
+      + state.systemDirty.size;
+    if (!window.confirm('将提交 data/excel 与 config 的数据改动，推送到 GitHub，并在 Windows 侧拉取编译。继续？')) return;
+    state.publishing = true;
+    els.publishBtn.textContent = '同步中…';
+    updateDirtyUi();
+    var before = dirty > 0 ? save() : Promise.resolve(true);
+    before
+      .then(function (saved) {
+        if (!saved) throw new Error('保存未通过，已停止同步');
+        return fetch('/api/publish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+      })
+      .then(function (resp) { return resp.json(); })
+      .then(function (result) {
+        if (result && result.ok) {
+          setStatus('ok', '同步成功：' + lastLine(result.output || ''));
+        } else {
+          setStatus('err', '同步失败（' + ((result && result.stage) || '?') + '）：'
+            + ((result && (result.error || result.output)) || '服务无响应'));
+        }
+      })
+      .catch(function (err) {
+        setStatus('err', '同步请求失败：' + err.message);
+      })
+      .then(function () {
+        state.publishing = false;
+        els.publishBtn.textContent = '同步远端';
+        updateDirtyUi();
+      });
+  }
+
+  function lastLine(text) {
+    var lines = String(text || '').split('\n');
+    for (var i = lines.length - 1; i >= 0; i--) {
+      if (lines[i].trim() !== '') return lines[i].trim();
+    }
+    return '';
   }
 
   function finishSaving() {
@@ -1790,6 +1844,7 @@
   // ── 事件 ───────────────────────────────────────────────
   function bindEvents() {
     els.saveBtn.addEventListener('click', save);
+    els.publishBtn.addEventListener('click', publish);
     els.search.addEventListener('input', onSearch);
     if (els.advancedToggle) {
       els.advancedToggle.addEventListener('change', onAdvancedToggle);

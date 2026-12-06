@@ -46,6 +46,18 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 4. **发布**：跑 `./tools/publish_and_build.sh`——它会重新校验、生成，把 `data/generated/*.json` 同步到 Windows 检出，再在 Windows 侧编译；
 5. 之后 Windows 侧游戏才读到新数据（运行期只读 `data/generated/`，不读 xlsx）。
 
+## 同步远端（发布到 Windows）
+
+顶部「同步远端」按钮把「提交合并 + 发布」合成一次点击（仅 WSL/Linux 启动时可用）：
+
+1. 页面有未保存修改时，先走一次正常保存（校验 + 生成）；
+2. 只把 `data/excel/*.xlsx` 与 `config/{dungeon_generation,tile_catalog,system_presets}.json` 的改动提交到当前 `main`；
+   工作区若有代码/文档等其他脏文件，会**拒绝**并在页面报出文件名（防止把非数据改动卷进发布）；
+3. 跑 `tools/publish_and_build.sh`：push `origin main` → Windows 检出 `pull --ff-only` → 同步 `data/generated/*.json` → Windows 侧 `dotnet build`；
+4. 页面状态栏显示末行 `[publish] ok commit=… windows=… build=ok`；失败时显示阶段（precheck/push/windows-pull/build/data）与原始输出尾部。
+
+前提：编辑器所在检出在 `main`、网络可用、Windows 检出无本地改动。发布是**对外操作**（推送 GitHub 并在 Windows 编译），点击前有确认框。
+
 ## UI
 
 页面按常规页签组织：**人物 / 怪物 / 武器 / 子弹 / 词条 / 选项 / 系统预设**；
