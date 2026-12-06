@@ -193,6 +193,10 @@ class DisplayCatalog:
             action = self._enum_label("AffixAction", _text(record.get("ActionKind")))
             return action or rid
 
+        # T254：Skills / Projectiles 已无 DisplayKey 列，展示名回退到 Id。
+        if sheet in ("Skills", "Projectiles"):
+            return rid
+
         # 其它表：人读备注优先，其次显示名，最后 id。
         return note or self.l10n.get(display_key) or display_name or rid
 
@@ -235,7 +239,8 @@ class DisplayCatalog:
             return " · ".join(part for part in parts if part)
         if file == "combat" and sheet in ("Weapons", "Projectiles", "Effects"):
             parts = []
-            key = _text(record.get("DisplayKey"))
+            # T254：只有武器仍然有 DisplayKey；子弹/特效按 Id 展示。
+            key = _text(record.get("DisplayKey")) if sheet == "Weapons" else ""
             art = _text(record.get("ArtPack"))
             if key:
                 parts.append("显示名：" + (self.l10n.get(key) or key))

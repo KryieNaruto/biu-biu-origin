@@ -142,10 +142,10 @@ public sealed class ContentBinder
 		"ProjectileRef", "PelletsPerShot", "SpreadDegrees", "ScatteredPellets", "PierceCount", "BounceCount",
 	};
 
-	/// <summary>Projectiles 表必需列（T211：删除 Lifetime，新增 Radius；Id 即契约主键，外观随行携带；T212：新增 DisplayKey）。</summary>
+	/// <summary>Projectiles 表必需列（T211：删除 Lifetime，新增 Radius；Id 即契约主键，外观随行携带）。</summary>
 	private static readonly string[] ProjectileColumns =
 	{
-		"Id", "DisplayKey", "Motion", "Radius", "ArtPack",
+		"Id", "Motion", "Radius", "ArtPack",
 	};
 
 	/// <summary>Affixes 表必需列（T250：删除事件触发链，只保留 BindAffix 实际读取的四列）。</summary>
@@ -408,7 +408,6 @@ public sealed class ContentBinder
 		return new ProjectileContract(
 			id: slot,
 			defId: id,
-			displayKey: OptionalCell(row, "DisplayKey"),
 			motion: ParseEnumCell<ProjectileMotionKind>(row, "Motion"),
 			radius: ParseFloatCell(row, "Radius"),
 			artPack: OptionalCell(row, "ArtPack"));

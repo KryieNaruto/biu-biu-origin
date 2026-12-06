@@ -46,7 +46,8 @@ OUT = ROOT / "characters.xlsx"
 # v11（T210）：StatPacks 固定面 58→15（新增 KnockbackPower），SkillLoads 删除 ManaCost（法力系统整体删除）。
 # v12（T208）：新增 Skills 表（技能 = 词条 + 视觉表现）；SkillLoads 收缩为 LoadoutId/Slot/SkillId/CooldownSeconds/Note。
 # v13（T221）：Skills 新增 Action 列（技能动作回归技能表）；Affixes 只收可设数值的词条。
-SCHEMA_VERSION = 13
+# v14（T254）：Skills 删除 DisplayKey 列（无运行期读取方；技能名由静态槽位标签提供）。
+SCHEMA_VERSION = 14
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -218,7 +219,6 @@ def main(out: "Path | None" = None) -> int:
         "Skills",
         [
             ("Id", "int", "技能id", "技能主键，> 0；被 SkillLoads.SkillId 引用（0 = 留空，沿用旧语义）"),
-            ("DisplayKey", "string", "显示名key", "本地化 key，不写中文"),
             ("Action", "enum:SkillAction", "技能动作",
              "None/WeaponAttack/Dash/SwapWeapon/Reload；动作属于技能，不属于词条"),
             ("Affixes", "string", "词条列表",
@@ -227,18 +227,18 @@ def main(out: "Path | None" = None) -> int:
             ("Note", "string", "备注", "人读说明"),
         ],
         [
-            # Id, DisplayKey, Action, Affixes, Vfx, Note
-            [1002, "skill.dash", "Dash", "", "", "冲刺（Shift）"],
-            [1112, "skill.fire", "WeaponAttack", "", "", "武器攻击（左键）"],
-            [1202, "skill.swap", "SwapWeapon", "", "", "切换武器（Q）"],
-            [1309, "skill.signature", "None", "", "", "角色独有技能（R，当前为空）"],
-            [1402, "skill.interact", "None", "", "", "交互（F，当前为空）"],
-            [1502, "skill.reload", "Reload", "", "", "换弹：补满当前武器弹匣"],
-            [1009, "skill.none", "None", "", "", "假人无技能（Dash）"],
-            [1119, "skill.none", "None", "", "", "假人无技能（PrimaryAttack）"],
-            [1219, "skill.none", "None", "", "", "假人无技能（WeaponSwap）"],
-            [1319, "skill.none", "None", "", "", "假人无技能（Signature）"],
-            [1419, "skill.none", "None", "", "", "假人无技能（Interact）"],
+            # Id, Action, Affixes, Vfx, Note
+            [1002, "Dash", "", "", "冲刺（Shift）"],
+            [1112, "WeaponAttack", "", "", "武器攻击（左键）"],
+            [1202, "SwapWeapon", "", "", "切换武器（Q）"],
+            [1309, "None", "", "", "角色独有技能（R，当前为空）"],
+            [1402, "None", "", "", "交互（F，当前为空）"],
+            [1502, "Reload", "", "", "换弹：补满当前武器弹匣"],
+            [1009, "None", "", "", "假人无技能（Dash）"],
+            [1119, "None", "", "", "假人无技能（PrimaryAttack）"],
+            [1219, "None", "", "", "假人无技能（WeaponSwap）"],
+            [1319, "None", "", "", "假人无技能（Signature）"],
+            [1419, "None", "", "", "假人无技能（Interact）"],
         ],
     )
 

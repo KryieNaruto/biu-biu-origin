@@ -64,8 +64,9 @@ SCHEMA_VERSIONS = {
     # T212：Weapons 加 DisplayKey/FireRateMul；Projectiles 加 DisplayKey。
     # T208：Weapons 加 SkillLoadout/MagazineSize；characters.xlsx 加 Skills、SkillLoads 收缩为 5 列。
     # T241/T244：Weapons 加 BasePackage（武器人物属性包）与 PelletsPerShot/SpreadDegrees/ScatteredPellets/PierceCount/BounceCount（子弹投送专用参数）。
-    "combat.xlsx": 13,
-    "characters.xlsx": 13,
+    # T254：Skills / Projectiles 删除 DisplayKey 列（无运行期读取方）。
+    "combat.xlsx": 14,
+    "characters.xlsx": 14,
     "progression.xlsx": 5,
 }
 
@@ -106,7 +107,6 @@ CHARACTERS_COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     # T221：技能 = 动作 + 可设数值的词条 + 视觉表现。
     "Skills": [
         ("Id", "int", "技能id", "> 0；被 SkillLoads.SkillId 引用（0 = 留空）"),
-        ("DisplayKey", "string", "显示名key", "本地化 key"),
         ("Action", "enum:SkillAction", "技能动作", "None/WeaponAttack/Dash/SwapWeapon/Reload"),
         ("Affixes", "string", "词条列表",
          "逗号分隔 AffixId；每个必须是非 ModifyStat 的行为词条；空 = 无"),
@@ -1143,10 +1143,6 @@ def validate_projectiles(report: Report, t: Table,
             seen[key] = row
         ids.add(key)
 
-        # T212：显示名 key（本地化键，不写中文）。
-        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"),
-                  required=True)
-
         as_ref(report, t, row, "ArtPack", key, t.cell(cells, "ArtPack"), art_pack_ids,
                "combat.xlsx/ArtPacks.Id", required=True)
 
@@ -1644,7 +1640,6 @@ def validate_skills(report: Report, t: "Table | None",
                 ids.add(sid)
                 report.ok()
 
-        as_string(report, t, row, "DisplayKey", key, t.cell(cells, "DisplayKey"), required=True)
         as_enum(report, t, row, "Action", key, t.cell(cells, "Action"), "SkillAction")
 
         for affix_id in _split_affixes(t.cell(cells, "Affixes")):

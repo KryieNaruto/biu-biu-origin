@@ -7,7 +7,7 @@
    先在这里把信息层级定下来，再搬进 UI。
 
 T197 起 `Objects` 表已删除：武器 / 子弹 / 特效各自是 typed 表，
-显示名走各自的 `DisplayKey`，外观走 `ArtPack`（指向 combat.xlsx/ArtPacks.Id）。
+武器/人物显示名走各自 `DisplayKey`；子弹无显示名列（图鉴直接用 Id / l10n），外观走 `ArtPack`（指向 combat.xlsx/ArtPacks.Id）。
 
 用法
 ----
@@ -223,8 +223,7 @@ def build(out_path: Path) -> int:
         if not pid:
             continue
         art = str(p.get("ArtPack") or "")
-        key = str(p.get("DisplayKey") or "").strip()
-        title = l10n(key) if key else pid
+        title = l10n(pid) or pid
         prop_cards.append(card(
             title, pid,
             f"{l10n(p.get('Motion'))} · 外观包 {art or '—'}",

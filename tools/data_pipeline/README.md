@@ -184,7 +184,7 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 > **2026-12-06 校准（T253）**：下表是旧版列清单（`Objects`/`Aim`/`TeamLayer`/`InheritWeaponStats`/`Chain*` 均已删除）；当前列以 `validate_content_xlsx.py` 的 `WEAPONS_COLUMNS` 与 `data/generated/combat.json` 为准。
 
-> ✅ **T244 当前列（schema 13）**：`Id, DisplayKey, Trigger, Delivery, DamageType, Rarity, BaseDamage,
+> ✅ **T244 当前列（combat schema 14；T254 升版）**：`Id, DisplayKey, Trigger, Delivery, DamageType, Rarity, BaseDamage,
 > FireInterval, FireRateMul, ProjectileSpeed, Range, ProjectileRef, ArtPack, Affixes, SkillLoadout,
 > MagazineSize, PelletsPerShot, SpreadDegrees, ScatteredPellets, PierceCount, BounceCount, Note`。
 > 后五列是**子弹投送专属参数**，只有 `Delivery=Projectile` 才能填：
@@ -226,18 +226,18 @@ $py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
 ### 3.4 `Projectiles` —— 子弹契约
 
-> ⚠️ **T212 已删旧列**：`ObjectId`（改用自身 `Id`）与 `Lifetime` 已移除；显示名走新增的 `DisplayKey`。下表旧列仅作历史参考。
+> ⚠️ **T212/T254 已删旧列**：`ObjectId`、`Lifetime` 与 `DisplayKey` 均已移除（子弹无显示名）。下表旧列仅作历史参考。
 
 | 列 | 类型 | 含义 |
 |---|---|---|
 | `Id` | string | 子弹 id |
-| `DisplayKey` | string | 本地化 key |
+| ~~`DisplayKey`~~ | — | T254 删除（无运行期读取方） |
 | `ArtPack` | string | → `ArtPacks.Id` |
 | `Motion` | enum `ProjectileMotion` | `Straight`/`Wave`/`Boomerang`/`Orbit`/`Spiral`/`Anchor` |
 | `Speed`/`Radius`/`Damage`/`Pierce` | 规则值 | 弹体数值；命中行为只有「打中一次 → 按 `Pierce` 配额继续或结束」 |
 | `Note` | string | 备注 |
 
-> T194：`HitPolicy/OnExpire/Bounce/Gravity/HomingTurn/OnHit*/OnExpire*/MaxChainDepth` 等 13 列已删除；派生行为只能走词条（`Affixes` + `AffixTrigger`）。
+> T194：`HitPolicy/OnExpire/Bounce/Gravity/HomingTurn/OnHit*/OnExpire*/MaxChainDepth` 等 13 列已删除；T250 又删除了事件触发链，派生行为只能走技能施放词条（`Affixes`）。
 > T244：穿透与弹射次数**不在这张表**——它们是武器侧的 `Weapons.PierceCount/BounceCount`（同一颗子弹的配额在发射瞬间快照到 `ProjectileMotion.PierceLeft/BounceLeft`）。
 
 ### 3.5 `StatPacks` —— 武器 / 子弹的数值包

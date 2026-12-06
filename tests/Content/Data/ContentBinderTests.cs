@@ -140,7 +140,6 @@ public sealed class ContentBinderTests
 		Assert.AreEqual("proj_bullet_102", bullet.DefId, "子弹 DefId 应等于 Projectiles.Id。");
 		Assert.AreEqual(ProjectileMotionKind.Straight, bullet.Motion, "Motion 列应绑成枚举。");
 		Assert.AreEqual(0.05f, bullet.Radius, "Radius 列应绑成 float（真表 proj_bullet_102 为 0.05）。");
-		Assert.AreEqual("proj.bullet_102", bullet.DisplayKey, "DisplayKey 列应原样读进契约。");
 
 		ContentRow row = FindRow(projectiles, "proj_bullet_102");
 		Assert.AreEqual(OptionalCell(row, "ArtPack"), bullet.ArtPack, "ArtPack 列应原样读进契约。");
