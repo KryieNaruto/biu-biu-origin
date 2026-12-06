@@ -18,6 +18,7 @@ import categories as categories_mod  # noqa: E402
 import display as display_mod  # noqa: E402
 import entity as entity_mod  # noqa: E402
 import model as model_mod  # noqa: E402
+import publish as publish_mod  # noqa: E402
 import scene as scene_mod  # noqa: E402
 import schema_rules  # noqa: E402
 import system as system_mod  # noqa: E402
@@ -234,6 +235,26 @@ class EditorHandler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        if self._path() == "/api/publish":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = {}
+                if length > 0:
+                    if length > MAX_BODY_BYTES:
+                        return self._send_json({"ok": False, "error": "请求体超过 10MB 上限"})
+                    raw = self.rfile.read(length)
+                    if raw:
+                        body = json.loads(raw.decode("utf-8"))
+                if not isinstance(body, dict):
+                    return self._send_json({"ok": False, "error": "请求体必须是 JSON 对象"})
+                dry_run = bool(body.get("dryRun", False))
+                with _SAVE_LOCK:
+                    result = publish_mod.publish(ROOT, dry_run=dry_run)
+                return self._send_json(result)
+            except (ValueError, UnicodeDecodeError) as exc:
+                return self._send_json({"ok": False, "error": "请求解析失败：%s" % exc})
+            except Exception as exc:
+                return self._send_json({"ok": False, "error": "发布失败：%s" % exc})
         if self._path() != "/api/save":
             return self._send_json({"ok": False, "error": "未知接口：%s" % self._path()})
         try:
@@ -367,7 +388,12 @@ def main(argv=None):
             return code
         code = system_mod.system_selftest()
         print("system=%s" % ("ok" if code == 0 else "FAIL"))
-        return code
+        if code != 0:
+            return code
+        code = publish_mod.publish_selftest()
+        if code != 0:
+            return code
+        return 0
 
     handler = functools.partial(EditorHandler, directory=str(STATIC_DIR))
     server = ThreadingHTTPServer((args.host, args.port), handler)

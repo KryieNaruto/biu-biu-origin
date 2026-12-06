@@ -158,10 +158,11 @@
 | T251 | 删除仅测试使用的重复实现 | done | — | test-dup-t251 | 8d4bd1f |
 | T252 | 清理写只读组件与字段 | done | — | write-only-t252 | 944dda4 |
 | T253 | 数据/配置/文档残留收口 | done | — | config-docs-t253 | 0f6419d |
-| T254 | 数据列收口：删除无运行期读取方的 DisplayKey 列 | done | — | displaykey-t254 | — |
+| T254 | 数据列收口：删除无运行期读取方的 DisplayKey 列 | done | — | displaykey-t254 | 1f284f7 |
 | T255 | 弹射选敌：目标池 + 运行时统计组件（性能前置优化） | review | — | bounce-target-pool | f22e73d |
 | T256 | 文档 + 发布 + 人验：弹射目标池 | todo | — | bounce-target-pool | — |
 | T257 | 稳态零分配用例：warm-up 改为按稳态判定（适配慢弹速） | review | — | alloc-warmup | bf451d3 |
+| T258 | 预设网页一键同步远端（发布到 Windows） | done | — | preset-publish-t258 | — |
 | T26 | 左键开火：真实鼠标事件能射出子弹 | done | — |  | 1b8ceb1 |
 | T27 | 预设行：一行数据 = 人物 + 武器 + 子弹（怪物同样按行生成） | done | — | preset-row | 5ffafd5 |
 | T28 | 相机视角偏移降晕：盒式死区 + 平移限速 | done | — | camera-comfort | 91d3629 |
@@ -241,5 +242,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 13 / doing 0 / review 35 / done 185
+统计：todo 13 / doing 0 / review 35 / done 186
 分类：T todo 13
