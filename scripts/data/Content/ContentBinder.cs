@@ -148,11 +148,10 @@ public sealed class ContentBinder
 		"Id", "DisplayKey", "Motion", "Radius", "ArtPack",
 	};
 
-	/// <summary>Affixes 表必需列。</summary>
+	/// <summary>Affixes 表必需列（T250：删除事件触发链，只保留 BindAffix 实际读取的四列）。</summary>
 	private static readonly string[] AffixColumns =
 	{
-		"AffixId", "ActionKind", "Trigger", "StatId", "Value", "Target",
-		"ConditionTags", "CooldownSeconds", "MaxTriggers", "Priority", "Note",
+		"AffixId", "ActionKind", "Value", "Target",
 	};
 
 	/// <summary>Effects 表必需列（T211：删除 HitStopMs/ShakeIntensity，命中特效只剩存活时长 + 外观）。</summary>
@@ -493,15 +492,6 @@ public sealed class ContentBinder
 
 		// 规则值层已在 T162 删除：Value 直接是 float。空单元格容忍为 0，非法文本报中文错误（与 ParseFloatCellOr 一致）。
 		float value = ParseFloatCellOr(row, "Value", 0f);
-
-		// T204 删除 Tag 网格后条件词条没有判定数据：表里若仍配了 ConditionTags，装配期直接拒绝，
-		// 不能静默降级成「无条件」或「永远不触发」。
-		if (!string.IsNullOrWhiteSpace(row.Get("ConditionTags")))
-		{
-			throw new ContentException(string.Concat(
-				row.WhereOf("ConditionTags"),
-				"：T204 删除 Tag 网格后条件词条无判定数据，ConditionTags 必须留空。"));
-		}
 
 		return new AffixContract(action, targetSlot, value);
 	}

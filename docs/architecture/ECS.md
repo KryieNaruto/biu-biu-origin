@@ -448,7 +448,7 @@ public sealed class ViewRegistry : IDisposable
 }
 ```
 
-- `ViewId` 存在 `View` 组件里（`scripts/core/ecs/components/View.cs`），内核不知道它是什么。
+- `ViewId` 存在 `View` 组件里（`scripts/core/ecs/components/OfficialComponents.cs`），内核不知道它是什么。
 - 视图池的容量 / 预实例化数量走 `presentation.xlsx`（规则4）。
 
 ---

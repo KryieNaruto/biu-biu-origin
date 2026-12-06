@@ -20,7 +20,6 @@
     "native/gdextension/libgodot-cpp/**",
     "data/generated/**",
     "tools/probes/**",
-    "tools/asset_viewer/**",
     "tools/asset_viewer2/**",
     "tools/dungeon_check/**",
     "tools/preset_editor/**",

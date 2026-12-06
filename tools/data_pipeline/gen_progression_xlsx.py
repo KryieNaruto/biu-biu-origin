@@ -5,7 +5,7 @@
 xlsx 由本脚本生成、由策划直接改（改完重跑 gen_content_json.py）。
 
 Sheets:
-  Affixes     统一词条：ModifyStat 被动属性增量 或 行为动作（触发事件+条件+动作）
+  Affixes     统一词条：ModifyStat 被动属性增量 或 技能施放词条（SpawnProjectile/Heal/Knockback）
   Options     可选奖励：遗物 / 升级选项 / 装备，用 Type 列（OptionType 枚举）区分
   _Meta       schema 版本
 
@@ -30,10 +30,12 @@ OUT = ROOT / "progression.xlsx"
 
 # v3（T193）：Equipments.WeaponId 直接引用 combat.xlsx/Weapons.Id（characters.xlsx/Weapons 删除）。
 # v4（T196）：Relics + LevelUps + Equipments 合并为 Options（Type 用 OptionType 枚举）；删除 AffixLinks。
-# v5（T208）：技能 = 词条 + 视觉表现。Affixes 新增 4 条技能动作词条
-#             （Dash / WeaponAttack / SwapWeapon / Reload，Trigger=OnCast），供 characters.xlsx/Skills 引用。
+# v5（T208）：技能 = 词条 + 视觉表现。Affixes 新增 4 条技能施放词条
+#             （Dash / WeaponAttack / SwapWeapon / Reload），供 characters.xlsx/Skills 引用。
 # v5 保持结构版本 4（T221：本表列没变，只删了技能动作词条、加了 affix_magazine_plus）。
-SCHEMA_VERSION = 4
+# v6（T250）：删除事件触发链，Affixes 去掉 Trigger / ConditionTags / CooldownSeconds /
+#             MaxTriggers / Priority 五列；行为词条只在技能施放时执行。结构版本 4 → 5。
+SCHEMA_VERSION = 5
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -44,16 +46,11 @@ TYPE_FILL = PatternFill("solid", fgColor="F2F2F2")
 COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     "Affixes": [
         ("AffixId", "string", "词条id", "小写下划线，全局唯一；被 Options.Affixes 与 Actors.Affixes 引用"),
-        ("ActionKind", "enum:AffixAction", "动作类型", "ModifyStat=被动属性增量（走数值折叠）；SpawnProjectile/Heal/Knockback=事件行为（走触发系统）。同一行只能属于一类；技能动作不在词条里（见 characters.xlsx/Skills.Action）"),
-        ("Trigger", "enum:AffixTrigger", "触发事件", "ModifyStat 必须是 Passive；行为动作必须是 OnHit/OnExpire/OnCast"),
+        ("ActionKind", "enum:AffixAction", "动作类型", "ModifyStat=被动属性增量（走数值折叠）；SpawnProjectile/Heal/Knockback=技能施放时执行的行为词条。同一行只能属于一类。"),
         ("StatId", "enum:StatId", "属性id", "仅 ActionKind=ModifyStat 必填；其余留空"),
-        ("Value", "float", "值", "ModifyStat 必须是字面量数值；Heal/Knockback 直接用字面量（规则值层已在 T162 删除）"),
-        ("Target", "string", "目标物件", "Spawn* 必填，指向 combat.xlsx/Projectiles.Id（T197：Objects 表已删除）；其余留空"),
-        ("ConditionTags", "string", "条件标签", "逗号分隔 TagId，空=无条件；ModifyStat 留空"),
-        ("AmplifiesDamage", "bool", "增伤词条", "TRUE = 该词条增量参与 DamageBonusMul 放大；原 tag.affix_damage 语义"),
-        ("CooldownSeconds", "float", "冷却秒", ">=0；0=每次都触发；ModifyStat 写 0"),
-        ("MaxTriggers", "int", "最大触发次数", ">=-1；-1=无限；ModifyStat 写 -1"),
-        ("Priority", "int", "优先级", "同一事件按此排序；默认 0"),
+        ("Value", "float", "值", "ModifyStat 必须是字面量数值；Heal/Knockback 直接用字面量"),
+        ("Target", "string", "目标物件", "Spawn* 必填，指向 combat.xlsx/Projectiles.Id；其余留空"),
+        ("AmplifiesDamage", "bool", "增伤词条", "TRUE = 该词条增量参与 DamageBonusMul 放大"),
         ("Note", "string", "备注", "人读说明"),
     ],
     # T196：可选奖励唯一表。Type 用 OptionType 枚举表达，
@@ -104,10 +101,10 @@ def main(out: "Path | None" = None) -> int:
         "Affixes",
         COLUMNS["Affixes"],
         [
-            ["affix_belief", "ModifyStat", "Passive", "DamageMul", 0.2, "", "", True, 0, -1, 0, "信念：伤害 +20%（被动折叠）"],
-            ["affix_belief_ii", "ModifyStat", "Passive", "DamageMul", 0.5, "", "", True, 0, -1, 0, "信念 II：伤害 +50%（被动折叠）"],
-            ["affix_damage_amp", "ModifyStat", "Passive", "DamageBonusMul", 0.3, "", "", True, 0, -1, 0, "增伤强化：其它增伤类词条效果 +30%"],
-            ["affix_magazine_plus", "ModifyStat", "Passive", "MagazineSizeAdd", 10, "", "", False, 0, -1, 0, "扩容弹匣：弹匣容量 +10 发"],
+            ["affix_belief", "ModifyStat", "DamageMul", 0.2, "", True, "信念：伤害 +20%（被动折叠）"],
+            ["affix_belief_ii", "ModifyStat", "DamageMul", 0.5, "", True, "信念 II：伤害 +50%（被动折叠）"],
+            ["affix_damage_amp", "ModifyStat", "DamageBonusMul", 0.3, "", True, "增伤强化：其它增伤类词条效果 +30%"],
+            ["affix_magazine_plus", "ModifyStat", "MagazineSizeAdd", 10, "", False, "扩容弹匣：弹匣容量 +10 发"],
         ],
     )
 

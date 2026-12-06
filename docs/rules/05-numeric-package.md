@@ -2,6 +2,8 @@
 
 # 规则 6 · 数值包（人物/怪物封装成包，可互相赋值）
 
+> **2026-12-06 校准（T253）**：`StatId` 唯一真源是 `scripts/core/StatId.cs`；不存在 `statids.json`/`stat_ids.gd`/`schema/*.json` 生成物，Excel 写错名字由 `validate_content_xlsx.py` 构建期报错。
+
 ## 1. 规则原文
 
 > 「人物，怪物等数值封装成包，能够互相赋值，加强后期的可扩展性玩法！」
@@ -245,12 +247,12 @@ public enum StatId : ushort
 
 | 端 | 表示 | 来源 | 落地位置 |
 |---|---|---|---|
-| C# | `StatId` 枚举 | 手写（唯一真源） | `scripts/data/StatId.cs` |
+| C# | `StatId` 枚举 | 手写（唯一真源） | `scripts/core/StatId.cs` |
 | Excel | 字符串（`Hp` / `MoveSpeed`） | `Characters.Base`、`StatDefs.StatId` | `characters.xlsx` 的 `Characters` Sheet / `progression.xlsx` 的 `StatDefs` Sheet |
-| 生成物 | 字符串 → 运行时由 `StatIdRegistry` 解析 | `data/generated/schema/statids.json` | 构建期反射导出 |
-| GDScript（UI） | `const HP = 1` 之类整数常量 | **由生成器写 `scripts/ui/generated/stat_ids.gd`** | 只读、禁止手改 |
+| 运行时 | 枚举名 → 数值由 C# 枚举本身承载（无独立生成物） | — | — |
+| GDScript（UI） | 不得定义数值常量；需要名字时由 C# 传入 | — | 规则1 |
 
-> **生成器职责**：从 C# 程序集反射出 `StatId` → 名字表 → 写 `statids.json` + 可选的 `.gd` 常量文件。这样**枚举只有一份真源**（C# 代码），不会出现 Excel 写错名字而无人发现。
+> **唯一真源**：`StatId` 只有 C# 枚举一份（`scripts/core/StatId.cs`）；Excel 写错名字由 `validate_content_xlsx.py` 在构建期报错，不需要额外的名字表生成物。
 > UI 层若真需要 `StatId`，**只允许用生成的 `.gd` 常量**，不得在 `.gd` 里手写数字（否则规则 4 的 GS005 等价问题在 GDScript 侧复现）。
 
 **一致性校验**：生成期比对 Excel 中 `stats` 列出现的所有 key、`StatDefs` 表的 `StatId` 列、C# 枚举成员，三者必须一致，否则**中断构建**（错误格式见 `04-data-driven.md` §9.2）。
@@ -261,7 +263,7 @@ public enum StatId : ushort
 ① 在 StatId 追加成员（新号段，1000+，显式数值）
 ② 在 data/excel/progression.xlsx 的 StatDefs Sheet 加一行：StatId / StatKind=Add / Default=0 / Capacity / Deprecated=FALSE
 ③ 需要出现在某角色上时，在 Characters.Base 列加 `NewStat=值`
-④ 跑 tools/data_pipeline/ 生成（会同时刷新 statids.json 与 stat_ids.gd）
+④ 跑 tools/data_pipeline/ 生成（刷新 `data/generated/*.json`）
 ⑤ 在 ARCHITECTURE.md §5 的层/属性表加一行
 ⑥ 若 UI 要显示，在 UI 数据映射里补一行（Game.UI 的格式化层，不碰逻辑）
 ```
@@ -761,7 +763,7 @@ namespace Game.Data
 
 | 点 | 说明 | 落地任务 |
 |---|---|---|
-| `StatDefinitionTable` / `StatIdRegistry` | 由生成物 `data/generated/schema/statdefs.json` + `statids.json` 加载 | 数据管线任务 |
+| `StatDefinitionTable` / `StatIdRegistry` | 由 C# 枚举与装配期数值包直接提供 | 数据管线任务 |
 | `ISkill` 的引用 | `IStatProvider.Skills` 用 `IReadOnlyList<ISkill>`。**已由 Lead 仲裁 #3-2 定案：`ISkill` / `ISkillTarget` 声明下沉到 `Game.Data`**（纯数据契约），实现留在 `scripts/skill/`。因此 `Game.Data` 不依赖 `Game.Skill`，本骨架可自洽编译 | 见 03 §4.1 仲裁要点 B |
 | `StatPackageDiagnostics` | Debug 断言 + 编辑器报错通道 | 数值任务 |
 

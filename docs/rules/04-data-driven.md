@@ -2,6 +2,8 @@
 
 # 规则 4 · 数据驱动（所有数值/表现都走文件，代码里不许有魔法数）
 
+> **2026-12-06 校准（T253）**：本文写于 v1；xlsx 表与生成物形状以 `docs/architecture/ARCHITECTURE.md` §4 与 `data/generated/*.json` 为准。`presentation.xlsx` 已不存在，特效并入 `combat.xlsx`。
+
 ## 1. 规则原文
 
 > 「所有的数值，全部使用文件或者 excel 或者插件可视化修改！！例如颜色，伤害，特效文件，子弹样式，人物等！」
@@ -127,21 +129,20 @@ var half = value * 0.5f;                      // arch-ok: 几何计算中的 1/2
 
 | 主题文件 | Sheet 列表 | 负责内容 | 主要维护者 |
 |---|---|---|---|
-| `data/excel/characters.xlsx` | `Characters`、`Status` | 角色/怪物本体与状态定义 | 策划 / 角色任务 |
-| `data/excel/combat.xlsx` | `Weapons`、`Projectiles`、`Skills` | 战斗玩法：武器、子弹、技能 | 战斗 / 技能任务 |
-| `data/excel/presentation.xlsx` | `Effects`、`Triggers` | 表现与反馈：特效、事件触发 | 特效 / 表现任务 |
-| `data/excel/progression.xlsx` | `Growth`、`Formula`、`Waves`、`Loot` | 成长与流程：成长曲线、公式、波次、掉落 | 肉鸽流程任务 |
+| `data/excel/characters.xlsx` | `Actors`、`StatPacks`、`Skills`、`SkillLoads`、`CameraPacks` | 角色/怪物、数值包、技能、相机 | 策划 / 角色任务 |
+| `data/excel/combat.xlsx` | `Weapons`、`Projectiles`、`Effects`、`ArtPacks` | 战斗玩法与表现：武器、子弹、特效、外观包 | 战斗 / 技能 / 表现任务 |
+| `data/excel/progression.xlsx` | `Affixes`、`Options` | 词条与局外成长：被动/技能词条、遗物/升级/装备 | 肉鸽流程任务 |
 
 > 新表先判断属于哪个主题 → 加进对应 `.xlsx` 的**新 Sheet**；只有明显不属于以上四主题时才新建主题文件（如 `audio.xlsx`），并回写 `ARCHITECTURE.md` §4.2。
-> **下文所有示例表都按此归位**：`Characters` → `characters.xlsx`；`Weapons`/`Projectiles` → `combat.xlsx`；`Effects` → `presentation.xlsx`；`Formula`/`StatDefs` → `progression.xlsx`。
+> **下文所有示例表都按此归位**：`Characters` → `characters.xlsx`；`Weapons`/`Projectiles` → `combat.xlsx`；`Effects` → `combat.xlsx`；`Affixes`/`Options` → `progression.xlsx`。
 
 | 约定 | 规定 |
 |---|---|
 | 源目录 | `data/excel/*.xlsx`（**仓库内，纳入版本控制**） |
 | 文件命名 | 小写复数主题名：`characters.xlsx` 而非 `Character.xlsx`；禁止中英文混用 |
-| 一表一 Sheet | **Sheet 名 = 表名**（Pascal 复数，如 `Characters`），生成物目录同名小写（`data/generated/characters/`） |
+| 一表一 Sheet | **Sheet 名 = 表名**（Pascal 复数，如 `Characters`），生成物为 `data/generated/<小写主题>.json` |
 | 禁止 | 一个 `.xlsx` 里塞两个同义 Sheet（如 `Weapon` 与 `Weapons` 并存）；单表独立成文件（如 `Weapons.xlsx`） |
-| 表名 → 生成物 | `Characters` → `data/generated/characters/<id>.tres` + `data/generated/index/characters.json` |
+| 表名 → 生成物 | `Actors` → `data/generated/characters.json`（`sheets.Actors`） |
 | 列顺序 | 无关（按第 1 行名字取值），但约定 `Id` 永远在第 1 列 |
 | 空行 | 整行为空的跳过；表尾追加「注释行」请用第 1 列写 `#` 开头 |
 | 合并单元格 | **禁止**（解析器无法可靠还原） |
@@ -320,7 +321,7 @@ on_hit_fx = ExtResource("2_hitfx")
 falloff = SubResource("Curve_falloff")
 ```
 
-`data/generated/index/projectiles.json`：
+`data/generated/combat.json`（`sheets.Projectiles`）：
 
 ```json
 {
@@ -439,7 +440,7 @@ public partial class CharacterDef : DefBase
 | V3 范围 | 数值范围（来自字段规约表的 `min/max`）、`float` 非 NaN/Inf | `[错误] combat.xlsx/Weapons 单元格 D5（pistol_basic.FireInterval）: 值 0 不满足 >0` |
 | V4 枚举 | 枚举成员存在 | `[错误] combat.xlsx/Projectiles 单元格 J9（proj_player_bullet.ShapeId）: "Capsul" 不是 ProjectileShape 的成员` |
 | V5 外键 | `ref:` / `refs:` 目标表中的 Id 存在 | `[错误] characters.xlsx/Characters 单元格 J6（slime_basic.Skills）: 引用的技能 "hop_atack" 在 Skills 表中不存在（是否想写 hop_attack?）` |
-| V6 格式 | 颜色 `#RRGGBB`、资源路径以 `res://` 开头且文件存在、Id 正则 | `[错误] presentation.xlsx/Effects 单元格 I6（fx_hit_spark.Color）: 颜色格式非法 "FF00FF" （应形如 #FF00FF）` |
+| V6 格式 | 颜色 `#RRGGBB`、资源路径以 `res://` 开头且文件存在、Id 正则 | `[错误] combat.xlsx/Effects 单元格 I6（fx_hit_spark.Color）: 颜色格式非法 "FF00FF" （应形如 #FF00FF）` |
 | V7 唯一/唯一性校验 | 表内 Id 重复、枚举值重复 | `[错误] characters.xlsx/Characters: Id "slime_basic" 在第 6 行与第 9 行重复` |
 | V8 版本 | `schema_version` 自增规则与字段删除检查（见 `06-extensibility.md` §6） | `[错误] 表 Projectiles 的字段 "TrailColor" 在 v1 存在、v2 被移除但未标记 deprecated` |
 | V9 引用闭环 | 落盘后重新加载全部 `.tres` 并检查 `ExtResource` 全部可解析 | `[错误] 生成物 proj_rail_beam.tres 引用的 res://art/fx/hit_burn.tscn 不存在` |
@@ -456,7 +457,7 @@ public partial class CharacterDef : DefBase
 
 ### 9.3 字段规约表的落地形式
 
-字段规约不写在 Python 里硬编码，而是从 C# `Def` 类的特性 **反射导出** 一份 `data/generated/schema/<table>.schema.json` 作为生成器输入（避免 C# 与 Python 双份真源）：
+字段规约不写在 Python 里硬编码，而是从 C# `Def` 类的特性 **反射导出** 一份 C# 契约类（`scripts/core/Content/*.cs`）与 Excel 四行表头作为生成器输入（避免 C# 与 Python 双份真源）：
 
 ```csharp
 public sealed class DefBase : Resource
@@ -552,12 +553,12 @@ public partial class ProjectileDef : DefBase
 - [ ] **Q2** 我的代码里没有未标注 `// arch-ok:` 的数值字面量（跑一遍 GS005 或手工 grep）。
 - [ ] **Q3** 我改 `.tres` 只是调试，且已**回写 Excel** 并重跑生成器？
 - [ ] **Q4** 我没有提交 `data/generated/**` 的手工修改（生成物可重建，diff 里应是脚本产物）？
-- [ ] **Q5** 新增字段已同时更新：Excel 表头四行、C# `Def` 属性 + 规约特性、`data/generated/schema/*.schema.json`（由生成步骤产出）三处一致？
+- [ ] **Q5** 新增字段已同时更新：Excel 表头四行、C# `Def` 属性 + 规约特性、C# 契约类（`scripts/core/Content/*.cs`）三处一致？
 - [ ] **Q6** 新增/重命名 Id 后，所有 `ref:` 引用都能解析（构建期 V5 校验通过）？
 - [ ] **Q7** 颜色用 `#RRGGBB`，百分比用小数，时间用秒，角度用弧度？
 - [ ] **Q8** 运行期没有写 L1 资源（没有对 `def.*` 赋值的语句）？
 - [ ] **Q9** 新增字段的"路径归属"符合 §8.1（平衡类 → Excel；表现类 → Excel 为准、检查器可调）？
-- [ ] **Q10** 我改完后跑过 `tools/data_pipeline/` 全量构建，`data/generated/index/*.json` 的 `schema_version` 与代码常量一致？
+- [ ] **Q10** 我改完后跑过 `tools/data_pipeline/` 全量构建，`data/generated/*.json` 的 `schemaVersion` 与代码常量一致？
 
 ---
 
