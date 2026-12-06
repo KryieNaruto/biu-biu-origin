@@ -28,7 +28,7 @@ namespace Game.Host;
 /// <summary>
 /// 一个人物的**运行时装配根**：把「数据层的装配清单」变成「世界里能跑、屏幕上有 HUD、相机跟着走」的角色。
 /// <para>
-/// <b>这是本项目第一个真正意义上的「组合根」</b>。之前 <c>DungeonDebugScene</c> 只跑了内核冒烟（子弹飞来飞去），
+/// <b>这是本项目第一个真正意义上的「组合根」</b>。之前宿主场景（如 <c>DungeonGameScene</c>）只跑了内核冒烟（子弹飞来飞去），
 /// 玩家角色从未真正出生。这里要回答三个问题：
 /// <list type="number">
 /// <item><b>角色怎么出生</b>：<c>CharacterContentSet.Assemblies</c> 里的一行变体 → <c>ActorSpawnRequest</c>
@@ -43,7 +43,7 @@ namespace Game.Host;
 /// <para>
 /// <b>为什么它不是 Node</b>：它组合的是"节点（相机/准星/HUD）+ 纯数据（世界/管线）"两半，
 /// 做成 Node 会让生命周期与场景树纠缠（谁先 _Ready、谁负责 _ExitTree）。这里改成显式
-/// <see cref="Tick"/> / <see cref="Dispose"/>，由 <c>DungeonDebugScene</c> 在固定位置调用，
+/// <see cref="Tick"/> / <see cref="Dispose"/>，由宿主场景（如 <c>DungeonGameScene</c>）在固定位置调用，
 /// 顺序一目了然，也让"这帧到底做了什么"可以在日志里一行一行读出来。
 /// </para>
 /// <para>
@@ -242,7 +242,7 @@ public sealed class CharacterSession : IDisposable
 
 	/// <summary>构造一个人物会话（不生成实体；第一次 <see cref="Tick"/> 时才入队）。</summary>
 	/// <param name="owner">宿主节点（用于挂相机/准星/HUD 等子节点）。</param>
-	/// <param name="world">ECS 世界（由 <c>DungeonDebugScene</c> 拥有）。</param>
+	/// <param name="world">ECS 世界（由宿主场景拥有）。</param>
 	/// <param name="pipeline">已 Add 过基础系统、<b>尚未 Build</b> 的管线。</param>
 	/// <param name="content">角色内容集（= 数据层运行时副本）。</param>
 	/// <param name="variantId">要生成哪个变体（<c>test_hero</c> / <c>test_hero_tank</c> / …）。</param>

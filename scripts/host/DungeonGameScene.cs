@@ -458,7 +458,7 @@ public sealed partial class DungeonGameScene : Node3D
 	/// <summary>
 	/// 生成一张地牢并装载进地图系统，同时算出生格。
 	/// <para>
-	/// 用 <see cref="DungeonGenerationPreset"/> 的共享随机规则（<see cref="DungeonOptions"/> 的 24×24 默认值对 v4 规划器已失效），
+	/// 用 <see cref="DungeonGenerationPreset"/> 的共享随机规则（旧 <see cref="DungeonOptions"/> 默认值对 v4 规划器已失效），
 	/// 与 2D 面板走同一套序列。
 	/// </para>
 	/// </summary>

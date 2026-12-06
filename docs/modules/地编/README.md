@@ -5,6 +5,8 @@
 > 凡与原文冲突，**一律以原文为准**（`docs/architecture/ARCHITECTURE.md` 是唯一架构真源）。
 > 本文所属模块: 地编 `level` ｜ 模块名与目录约定见 [`../_shared/BOUNDARY.md`](../_shared/BOUNDARY.md) §2.1
 
+> **2026-12-06（T249）失效提示**：旧 3D 调试构建链（`DungeonDebugScene` / `DungeonSceneBuilder` / `DungeonOptions` 的 Resource 字段 / `DungeonDecorCatalog` / `config/decor_catalog.json` / `tools/decor_catalog/**` / 已不存在的 `DungeonDebug.tscn`）已整体删除；本文中指向它们的条目仅作历史参考。当前 3D 入口是 `scenes/main/DungeonGame.tscn`，tile 管线为 `MapTileSpawnSystem` → `TileBatchView` / `PropBatchView`；地牢形状参数走 `config/dungeon_generation.json` 与 `DungeonGenerationPreset`。
+
 <!-- 目录 -->
 - [0. 地编管什么（一句话）](#0-地编管什么一句话)
 - [1. 地编能改什么（六类内容 + 去哪改 + 怎么验证）](#1-地编能改什么六类内容--去哪改--怎么验证)

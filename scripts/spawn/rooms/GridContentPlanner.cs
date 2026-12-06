@@ -7,7 +7,7 @@ namespace Game.Spawn.Rooms;
 /// 房间**内容**的参数：每个数都是玩法数值，所以全部来自注入的配置（规则4 / GS005），
 /// 本文件只决定「怎么用」，不决定「用多少」。
 /// <para>
-/// 来源三选一（与 <see cref="DungeonConfig"/> 同一范式）：① 宿主从 <c>DungeonOptions</c>（Resource）填；
+/// 来源三选一（与 <see cref="DungeonConfig"/> 同一范式）：① 由 <see cref="DungeonGenerationPreset"/> / <c>config/dungeon_generation.json</c> 提供；
 /// ② Excel 落地后从 <c>progression.xlsx</c> 的 <c>RoomContent</c> Sheet 填；③ 测试里直接 <c>new</c>。
 /// 换一组数 = 换一份配置，<see cref="GridContentPlanner"/> 一行都不用改。
 /// </para>
