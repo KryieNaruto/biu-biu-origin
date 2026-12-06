@@ -61,7 +61,7 @@ public sealed class ProjectileMotionKindTests
 		index.RegisterProjectile(contract);
 
 		var world = new World(chunkCapacity: 64);
-		var advance = new ProjectileMotionSystem(index, new ProjectileExpireBuffer());
+		var advance = new ProjectileMotionSystem();
 
 		var pipeline = new SystemPipeline(world);
 		pipeline.Add(advance, 0);

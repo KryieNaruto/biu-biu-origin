@@ -41,7 +41,7 @@ namespace Game.Combat;
 /// </para>
 /// <para>
 /// <b>掉帧幂等</b>：缓冲只在 Update 组清空，一个渲染帧跑多个固定步时，本系统按步消费游标
-/// 前进，同一批命中不会被重复扣血（与 <c>AffixTriggerSystem</c> 共用同一条消费语义）。
+/// 前进，同一批命中不会被重复扣血（按步游标只消费一次）。
 /// </para>
 /// </summary>
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
@@ -62,7 +62,7 @@ public sealed class DamageResolutionSystem : SystemBase
 	private int _ignored;
 
 	// 按步消费游标：HitBuffer 由 Update 组的 ImpactEventSystem 清空，一个渲染帧可能跑多个固定步。
-	// 记住本步之前已消费的位置，避免同一批命中在掉帧时被重复结算（见 AffixTriggerSystem 的同款写法）。
+	// 记住本步之前已消费的位置，避免同一批命中在掉帧时被重复结算（同一批命中只消费一次）。
 	private int _hitCursor;
 
 	/// <summary>构造。</summary>
