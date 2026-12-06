@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Game.Data;
 
-/// <summary>一个外观包的运行期纯值描述（只读 Id / ModelPath / Scale / 动画 / 命中 / 销毁特效）。</summary>
+/// <summary>一个外观包的运行期纯值描述（只读 Id / ModelPath / Scale / 动画）。</summary>
 public readonly struct VisualPackSpec
 {
 	/// <summary>构造一条外观包描述。</summary>
@@ -11,16 +11,12 @@ public readonly struct VisualPackSpec
 		string id,
 		string modelPath,
 		float scale,
-		string animClips,
-		string hitVisual = "",
-		string deathVisual = "")
+		string animClips)
 	{
 		Id = id;
 		ModelPath = modelPath ?? string.Empty;
 		Scale = scale;
 		AnimClips = animClips ?? string.Empty;
-		HitVisual = hitVisual ?? string.Empty;
-		DeathVisual = deathVisual ?? string.Empty;
 	}
 
 	/// <summary>外观包 id（= <c>combat.xlsx / ArtPacks.Id</c>）。</summary>
@@ -34,12 +30,6 @@ public readonly struct VisualPackSpec
 
 	/// <summary>动画片段映射文本（空 = 按状态同名匹配）。</summary>
 	public string AnimClips { get; }
-
-	/// <summary>命中特效 id（= Effects.Id；空 = 不配）。T198 起命中特效的唯一来源。</summary>
-	public string HitVisual { get; }
-
-	/// <summary>销毁特效 id（= Effects.Id；空 = 不配）。</summary>
-	public string DeathVisual { get; }
 }
 
 /// <summary>
@@ -125,13 +115,9 @@ public sealed class CombatVisualPackCatalog
 
 			// AnimClips 是可选列：老合成表/老生成物没有它时按「空映射」处理，不破坏既有调用方。
 			string animClips = sheet.HasColumn("AnimClips") ? row.Text("AnimClips") : string.Empty;
-			// T198：命中/销毁特效是可选新列；缺列 = 不配，不是数据错误。
-			string hitVisual = sheet.HasColumn("HitVisual") ? row.Text("HitVisual") : string.Empty;
-			string deathVisual = sheet.HasColumn("DeathVisual") ? row.Text("DeathVisual") : string.Empty;
 
 			packs.Add(id, new VisualPackSpec(
-				id: id, modelPath: modelPath, scale: scale, animClips: animClips,
-				hitVisual: hitVisual, deathVisual: deathVisual));
+				id: id, modelPath: modelPath, scale: scale, animClips: animClips));
 		}
 
 		return new CombatVisualPackCatalog(packs);

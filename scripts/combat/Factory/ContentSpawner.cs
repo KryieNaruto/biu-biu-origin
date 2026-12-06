@@ -217,7 +217,6 @@ public sealed class ContentSpawner
 		// 内容槽位（取代散落在 ProjectileState 里的两个 int）。
 		_world.Commands.Set(produced, new ContentSlot
 		{
-			ObjectSlot = ContentSlot.NoSlot,
 			ContractSlot = projectileSlot,
 			ContractKind = Capability.ProjectileMotion,
 		});

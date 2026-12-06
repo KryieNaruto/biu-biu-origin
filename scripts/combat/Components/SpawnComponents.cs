@@ -54,12 +54,6 @@ public struct SpawnTrace
 	/// <summary>造这个实体时用的能力位组合（运行期只读）。</summary>
 	public Capability Capabilities;
 
-	/// <summary>产出原因（开火 / 到期派生 / 刷怪 / 关卡摆放 ……）。</summary>
-	public SpawnReason Reason;
-
-	/// <summary>创建发生在第几步（世界固定步计数；0 = 装配期/首帧前）。</summary>
-	public int SpawnStep;
-
 	/// <summary>来源实体（子弹 = 射手；特效 = 触发者；<see cref="Entity.None"/> = 关卡摆放/环境）。</summary>
 	public Entity Source;
 }
@@ -77,9 +71,6 @@ public struct ContentSlot
 {
 	/// <summary>实体自引用。</summary>
 	[Identity] public Entity Owner;
-
-	/// <summary><c>Objects</c> 表下标（<see cref="NoSlot"/> = 无：环境产物）。</summary>
-	public int ObjectSlot;
 
 	/// <summary>能力相关契约下标（武器表或子弹表，由 <see cref="ContractKind"/> 解释；<see cref="NoSlot"/> = 无）。</summary>
 	public int ContractSlot;

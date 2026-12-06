@@ -97,7 +97,7 @@
 
 | 归属层 | 放哪 | 现行组件 | 谁写 |
 |---|---|---|---|
-| **ECS 内核·官方** | `scripts/core/ecs/components/` | `Transform3`、`Velocity`、`Team`、`Lifetime`、`Health`、`StatLayerSlots`、`Rigid`、`TakeoverState`、`View`、`Hurtbox` + 后加的 `AimTarget`、`MoveIntent`、`ViewAppearance` | 生成系统 / 结算系统 / 视图桥（各组件写入方以 §4.2「谁写」列为准） |
+| **ECS 内核·官方** | `scripts/core/ecs/components/` | `Transform3`、`Velocity`、`Team`、`Lifetime`、`Health`、`TakeoverState`、`View`、`Hurtbox`（`StatLayerSlots`/`Rigid` 已随 T248/T252 删除） + 后加的 `AimTarget`、`MoveIntent`、`ViewAppearance` | 生成系统 / 结算系统 / 视图桥（各组件写入方以 §4.2「谁写」列为准） |
 | **战斗域** | `scripts/combat/` | `WeaponState`、`ProjectileState`、`CastState`、`Projectile` | 开火技能 / `ProjectileSystem` / `HitDetectionSystem` |
 | **角色域（系统族）** | `scripts/actor/` | `ActorIdentity`、`Mana`、`SkillState`、`ActorIntent`、`ActorTag`、`WeaponStats`、`DashState` | 装配 / 意图 / 技能 / 冲刺系统 |
 | **数据契约（不一定进 chunk）** | `scripts/core/Content/` | `ObjectArchetype`、`WeaponContract`、`ProjectileContract`、`ValueRef`、`ObjectBitMatrix` | 纯数据；组件里只存 int 槽位号 |

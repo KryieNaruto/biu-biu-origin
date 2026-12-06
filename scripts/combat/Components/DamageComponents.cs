@@ -136,9 +136,6 @@ public struct IncomingDamage
 	/// <summary>最近一次受击的来源（<see cref="Entity.None"/> = 从未受过击）。</summary>
 	public Entity LastAttacker;
 
-	/// <summary>最近一次伤害快照（**护甲前**的数值；复活/统计/护盾回放用）。</summary>
-	public float LastDamageAmount;
-
 	/// <summary>最近一次命中结算出的击退冲量（0 = 不击退）。由 DamageResolutionSystem 按 KnockbackFormula 算好，IncomingDamageSystem 直接施加。</summary>
 	public float LastKnockbackImpulse;
 

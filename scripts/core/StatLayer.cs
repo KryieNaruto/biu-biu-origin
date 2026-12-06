@@ -3,7 +3,7 @@ namespace Game.Core;
 /// <summary>
 /// 数值包（<c>StatPackage</c>）的**层枚举**。顺序本身就是契约：<c>Fold</c> 必须按声明顺序折叠。
 /// <para>为什么在 <c>Game.Core</c> 而不是 docs/rules/05 原写的 <c>Game.Data</c>：
-/// ECS 的 <c>StatLayerSlots</c> 组件只存 <c>int</c> 槽位、不直接引用本枚举，但
+/// ECS 组件只存 <c>int</c> 槽位、不直接引用本枚举，但
 /// <c>IStatProvider.GetLayer(StatLayer, ...)</c> 出现在 <c>Game.Data</c> 接口上，
 /// 而 <c>Game.Data</c> 允许依赖 <c>Game.Core</c>、反之不行 —— 把它放在最底层，
 /// 将来 <c>Game.UI</c> / <c>Game.Host</c> 用同一个序号时不会被迫引入 <c>Game.Data</c>。

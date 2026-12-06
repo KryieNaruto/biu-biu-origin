@@ -81,7 +81,7 @@ public enum Capability : uint
 	/// </summary>
 	HitVolume = 1u << 9,
 
-	/// <summary>有阵营与数值包槽位。组件：<c>Team</c> / <c>StatLayerSlots</c>。</summary>
+	/// <summary>有阵营。组件：<c>Team</c>。</summary>
 	Affiliation = 1u << 10,
 
 	/// <summary>受意图驱动（玩家输入 / AI / 回放）。组件：<c>ActorIntent</c>。</summary>

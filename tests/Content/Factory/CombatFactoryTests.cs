@@ -162,7 +162,6 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			});
 			world.Set(bullet, new ContentSlot
 			{
-				ObjectSlot = ContentSlot.NoSlot,
 				ContractSlot = projectileSlot,
 				ContractKind = Capability.ProjectileMotion,
 			});

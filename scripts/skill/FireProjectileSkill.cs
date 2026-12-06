@@ -440,7 +440,6 @@ public sealed class FireProjectileSkill : ISkill
 		// 查不到契约时显式写 NoSlot（不能留默认 0：0 是合法槽位，红线 15）。
 		world.Commands.Set(entity, new ContentSlot
 		{
-			ObjectSlot = ContentSlot.NoSlot,
 			ContractSlot = projectileContractSlot,
 			ContractKind = projectileContractSlot >= 0 ? Capability.ProjectileMotion : Capability.None,
 		});
@@ -467,8 +466,6 @@ public sealed class FireProjectileSkill : ISkill
 		world.Commands.Set(entity, new SpawnTrace
 		{
 			Capabilities = Capability.Bullet,
-			Reason = SpawnReason.Fired,
-			SpawnStep = 0,
 			Source = ctx.CasterEntity,
 		});
 	}

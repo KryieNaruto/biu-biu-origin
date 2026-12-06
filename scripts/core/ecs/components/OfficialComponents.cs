@@ -94,7 +94,7 @@ public struct Lifetime
 /// 生命值组件：当前值 / 最大值 / 是否已死标志。
 /// <para>
 /// <b>为什么不在这里放「护甲、减伤、暴击抗性」</b>：那些属于 <c>StatPackage</c>（规则6），
-/// 通过 <see cref="StatLayerSlots"/> 按槽位引用。组件只留「会被每帧写」的数——
+/// 通过数值包按槽位引用。组件只留「会被每帧写」的数——
 /// chunk 里的字节预算要留给热数据。
 /// </para>
 /// </summary>
@@ -111,30 +111,6 @@ public struct Health
 
 	/// <summary>是否已被标记死亡（防止同一帧被多颗子弹重复结算死亡结果）。</summary>
 	public bool IsDead;
-}
-
-/// <summary>
-/// 数值包槽位：把「实体 → StatPackage 的哪一层」的引用压成 2 个 int（规则6 的接缝，见 ECS.md 第 4.3 节）。
-/// <para>
-/// <b>为什么是 2 个具名槽位而不是 <c>int[]</c> 或 <c>StatPackage</c> 引用</b>：
-/// 引用会让组件失去 <c>unmanaged</c>（J2 一票否决）。2 个槽位正好覆盖现行的规则6 分层
-/// （基础 / 成长），且每个都是 int——数值系统可以按「槽位 + 索引」查表，
-/// 不需要实体持有任何托管对象。
-/// </para>
-/// <para>
-/// <b>未使用的层填空串 id</b>：业务约定 0 = 无。这里不定义常量，避免与 ecs-core 的 StatId 表重复。
-/// </para>
-/// </summary>
-public struct StatLayerSlots
-{
-	/// <summary>实体自引用。</summary>
-	[Identity] public Entity Owner;
-
-	/// <summary>基础层（角色 Def 的固定数值）槽位 id。</summary>
-	public int BaseId;
-
-	/// <summary>成长层（等级 / 品质成长）槽位 id。</summary>
-	public int GrowthId;
 }
 
 // 注意：本文件曾有一个示例组件 struct Projectile（Owner/Source/Damage/PierceLeft/BounceLeft/Speed/Traveled）。

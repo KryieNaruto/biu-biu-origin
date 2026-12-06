@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v192  最后更新: 2026-12-06（**删除仅测试使用的重复实现（T251）**：`HostSkillContext`（生产 0 引用，已被 `SessionSkillContext` 取代）与 `TileLayoutBuilder`/`TileLayout`/`TilePlacement`（生产 0 引用，旧 3D 铺砖决策层）连同 `tests/Rooms/TileLayoutTests.cs` 一并删除；build 0/0、test 全绿、守卫 errors=0）
+> 状态: v193  最后更新: 2026-12-06（**清理写只读组件与字段（T252）**：删除 `StatLayerSlots`（只写不读）、`RoomMember` 与整条孤立的房间内容生成链（`DefaultRoomContentSpawner`/`RoomContentDispatcher`/`RoomBuildContext`）、`SkillState.RequestedHold`、`IncomingDamage.LastDamageAmount`、`SpawnTrace.Reason/SpawnStep`、`ContentSlot.ObjectSlot`，以及 `VisualPackSpec`/`CharacterVisualPack` 上重复的命中/销毁特效与染色载体（运行期只读 `ArtPackContract`）；build 0/0、test **631/631**、守卫 errors=0）
+> 上一版: v192  最后更新: 2026-12-06（**删除仅测试使用的重复实现（T251）**：`HostSkillContext`（生产 0 引用，已被 `SessionSkillContext` 取代）与 `TileLayoutBuilder`/`TileLayout`/`TilePlacement`（生产 0 引用，旧 3D 铺砖决策层）连同 `tests/Rooms/TileLayoutTests.cs` 一并删除；build 0/0、test 全绿、守卫 errors=0）
 > 上一版: v191  最后更新: 2026-12-06（**稳态零分配用例：warm-up 覆盖子弹寿命（T257）**：用户把弹速调到 10 后 `FireAndHitChain_SteadyStateAllocatesNothing` 报 50960 字节。逐帧探针确认只有测量第 10 帧非零、目标池查询 64 次分配 0 字节——是一次性 chunk 扩容而非每帧泄漏；根因是 warm-up 固定 64 帧短于子弹寿命（射程/弹速=2.4s）。改为 `PrimeFrames=256` 后恢复 0 分配。test **649/649**、守卫 errors=0）
 > 上一版: v190  最后更新: 2026-12-06（**删除行为词条槽与事件触发链（T250）**：`AffixLinks` 表已在 T196 删除，但其运行期槽位（`WeaponContract/ProjectileContract.AffixSlot0..3/AffixCount`）与 `AffixTriggerSystem`/`ProjectileExpireBuffer` 一直空转——本轮整条删除，同时下线 `AffixTrigger`/`AffixOwnerKind`、条件位集与 `ProjectileMotionSystem` 的寿终派生；保留 `AffixContract`/`AffixActionExecutor` 供技能施放词条，`ModifyStat` 折叠不动。build 0/0、test **639/639**、守卫 errors=0）
 > 上一版: v189  最后更新: 2026-12-06（**弹射选敌目标池（T255）**：弹射选敌从「每次命中扫全员」改成**空间索引 + 目标统计**。① 新增组件 `TargetCombatStats`（被伤害次数 / 被弹射次数 / 离人物距离），与 `IncomingDamage` 同属 `Capability.IncomingDamage` 能力行，装配期一次成型；② 新增 `TargetPool`（4m 均匀网格，XZ 平面，每固定步 O(n) 重建、查询只扫接触点覆盖格）与 `TargetPoolSystem`（FixedUpdate，命中检测之前）；③ 弹射判据改为「**弹射次数最少 → 离开火者最近 → 槽位号小**」，候选仍限制在接触点→武器射程内，跳过刚命中与尸体；④ `DamageResolutionSystem` 写 `DamageHits`、`HitDetectionSystem` 写 `BounceHits`；⑤ 新增 8 例测试，含「1 万目标单次查询考察候选数 <1000」的确定性性能护栏。build 0 errors、test **649/649**、守卫 errors=0）
@@ -1740,7 +1741,7 @@ FitToViewport(host.Size);   // clamp(min(可用宽/格数, 可用高/格数), �
 | 1 | 数据侧有 7 个能力位：`Actor/Weapon/Projectile/Emitter/Trigger/Consumable/Structure`，`[Flags]`，注释明确写了「可任意组合」 | `scripts/core/Content/ObjectArchetype.cs:21-46` |
 | 2 | 绑定时**只有 3 个位**被真正解释（`tag.actor`/`tag.weapon`/`tag.projectile` 各自决定一件事），`Emitter/Trigger/Consumable/Structure` 是**没人读的位**（这正是 §3.4-D「成员闭合」要拦的东西） | `scripts/data/Content/ContentBinder.cs`、`combat.xlsx/Tags.Group` |
 | 3 | **运行期没有任何组件表达「这个实体有什么能力」**：系统只能靠「有没有某个组件」猜；能力与组件之间**没有一份可断言的映射** | 全仓 `grep capability` → `scripts/` 内 0 命中 |
-| 4 | 「一类产物的组件集合」被**硬编码在 3 处**：`ContentSpawner` 的 3 个构造期数组 / `ActorAssemblySystem` 的 `List<ComponentType>` / `DefaultRoomContentSpawner` 与 `TrainingRoomScene` 的手搓实体 | `scripts/combat/Factory/ContentSpawner.cs:52-79`、`scripts/actor/ActorAssemblySystem.cs:324-350` |
+| 4 | 「一类产物的组件集合」被**硬编码在 3 处**：`ContentSpawner` 的 3 个构造期数组 / `ActorAssemblySystem` 的 `List<ComponentType>` / `TrainingRoomScene` 的手搓实体 | `scripts/combat/Factory/ContentSpawner.cs:52-79`、`scripts/actor/ActorAssemblySystem.cs:324-350` |
 | 5 | **平行契约（红线 11）已经成立**：子弹有三套组件集合（`ProjectileState` 契约式 / `Projectile` 命中快照式 / 「俩都没挂」的技能式），两条推进管线（`ProjectileSystem` vs `ProjectileAdvanceSystem`）并存，生产跑一条、契约测试跑另一条 | `scripts/combat/CombatComponents.cs:26-346`、`ProjectileSystem.cs`、`ProjectileAdvanceSystem.cs`、`CharacterSession.cs:396-413` |
 | 6 | **漏配（红线 12）已经成立，但只落在契约路径**（2026-11-11 reviewer 订正适用范围）：`ContentSpawner.TrySpawnProjectile` 造出的子弹**没有 `Projectile`（命中快照）组件**，而 `HitDetectionSystem` 的查询是 `Query<Projectile, Transform3>` → **契约路径**（`ContentSpawner` + `CastSystem`/`EcsObjectFactory`）造的子弹在几何上永远打不中人。**现网生产路径（`FireProjectileSkill`）写了 `Projectile`，玩家/怪物开枪是能打中的** —— 两者不能混为一谈。子弹还白挂着一个 `Hurtbox`，等于「子弹能打到别的子弹」 | `ContentSpawner.cs:52-61`、`HitDetectionSystem.cs:79-81`、`FireProjectileSkill.cs:191-238` |
 | 7 | **受击契约的字段被并发写**：`Hurtbox` 同时装「形状（Radius/Height）」与「受击状态（无敌帧/闪白/击退抗性）」，写入方至少 3 个（工厂、装配系统、将来的受击系统） | `scripts/core/ecs/components/OfficialComponents.cs:236-255`、`ActorAssemblySystem.cs:407-415` |
@@ -1888,7 +1889,7 @@ public static class CapabilitySets
 | `IncomingDamage` | `Hurtbox`（瘦身为纯形状）、`IncomingDamage`（新组件，§26.2.4） | 缺 → 无敌帧/闪白/击退抗性无处可写；今天它们挤在 `Hurtbox` 里与形状字段共用一个组件的写入权 |
 | `Health` | `Health`（官方）、`DeathState`（新组件，§26.2.4） | `Health` 已有 `IsDead`，但**死亡原因/死亡帧**无处记（击杀统计、死亡动画、复活都需要）；把 `IsDead` 迁到 `DeathState` 后 `Health` 只留「当前/上限」 |
 | `Hurtbox` | `Hurtbox` | 有形状 ≠ 能挨打：场景物、子弹今天都挂了 `Hurtbox`，于是命中检测把它们也当目标 |
-| `Affiliation` | `Team`、`StatLayerSlots` | 阵营与数值包槽位是「我属于谁、我的数值从哪来」，缺 → 数值读取退化成硬编码（T214：`Mana` 组件随法力系统一并删除） |
+| `Affiliation` | `Team` | 阵营是「我属于谁」，缺 → 敌对判定失效（T214：`Mana` 组件随法力系统一并删除；T252：`StatLayerSlots` 写只读组件删除） |
 | `IntentDriven` | `ActorIntent` | 缺 → 输入/AI 的意图写不进去，`WeaponTriggerSystem` 的 `Query<WeaponState, ActorIntent>` 直接把它排除 |
 | `SkillCaster` | `SkillState`、`ActorIdentity`、`ActorTag` | 缺 → `SkillCastSystem` 不可见，五槽冷却不成立。`ActorIdentity` 回答「我是哪一行角色」，`ActorTag` 回答「我是哪个变体」（HUD 小字 / 批量回收 / 夺舍归组） |
 | `Feedback` | `View`、`ViewAppearance`（与 `Presence` 同一对，幂等并集） | 表现层只租不解释；成对缺失 = 隐身 |
@@ -1978,7 +1979,6 @@ public struct SpawnInit
     public ActorIntent Intent;            // 仅 IntentDriven
     public SkillState Skill;              // 仅 SkillCaster
     public ActorIdentity Identity;        // 仅 Affiliation/SkillCaster
-    public StatLayerSlots Stats;          // 仅 Affiliation
 }
 ```
 
@@ -2047,7 +2047,6 @@ public struct IncomingDamage
     /// <summary>最近一次受击的来源实体（<c>Entity.None</c> = 从未受过击；「一次性伤害来源」的唯一出口）。</summary>
     public Entity LastAttacker;
     /// <summary>最近一次伤害快照（护甲前的数值；用于复活/统计/护盾回放）。</summary>
-    public float LastDamageAmount;
     /// <summary>最近一次受击的时间步（世界固定步计数；0 = 从未受击，步计数从 1 开始）。</summary>
     public int LastHitStep;
 }
@@ -2194,7 +2193,6 @@ public struct SpawnTrace
     /// <summary>产出原因。</summary>
     public SpawnReason Reason;
     /// <summary>创建发生在第几步。</summary>
-    public int SpawnStep;
     /// <summary>来源实体（子弹 = 射手；特效 = 触发者；<c>Entity.None</c> = 关卡摆放）。</summary>
     public Entity Source;
 }
@@ -2290,7 +2288,6 @@ Update           FiringSystem        （原 WeaponFireSystem 的更名：只读 
 public struct ContentSlot
 {
     [Identity] public Entity Owner;
-    public int ObjectSlot;        // Objects 表下标（-1 = 无：环境产物）
     public int ContractSlot;      // 能力相关契约下标（Weapon/Projectile 二选一，由能力位决定；-1 = 无）
     public Capability ContractKind; // 说明 ContractSlot 指向哪张表（只能是 Weapon 或 Projectile 位）
 }
@@ -2331,7 +2328,7 @@ public struct ContentSlot
 | 概念 | 哨兵 | 与哪些合法值不撞 |
 |---|---|---|
 | 无实体 | `Entity.None` | 所有真实实体 |
-| 无内容槽位 | `ContentSlot.NoSlot = -1`（`ObjectSlot`/`ContractSlot` 共用） | 0 是合法下标 |
+| 无内容槽位 | `ContentSlot.NoSlot = -1`（`ContractSlot` 使用） | 0 是合法下标 |
 | 无限弹药 | `WeaponState.AmmoUnlimited = -1`（`WeaponMagazine.Capacity` 的返回值） | `AmmoCurrent >= 0` |
 | 无限穿透/弹跳 | `-1` | `>= 0` 的剩余次数 |
 | 非武器产出 | `DamageProfile.SourceWeaponSlot = -1` | 0 是合法武器下标 |
@@ -2438,7 +2435,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
    **2026-11-11 预审 A1 补充（能力位侧已修，组件侧登记为债务）**：能力位已从 `Hurtbox` 改名为 `HitVolume`，
    所以「能力位」与「组件」不再同名；但**组件本身仍叫 `Hurtbox`**，子弹带着它却没有对应能力位的字面矛盾依然存在。
    彻底解决 = 组件改名 `HitVolume`，牵动 `HitDetectionSystem` / `ActorAssemblySystem` / `ContentSpawner` /
-   `DefaultRoomContentSpawner` / 多个用例（≈8 个文件），**本轮不做**，登记为债务；改名的判据是「有人要对撞/弹幕时」。
+   多个用例（≈8 个文件），**本轮不做**，登记为债务；改名的判据是「有人要对撞/弹幕时」。
 2. **~~`WeaponStats` 与 `CharacterWeaponSpec` 暂不合并~~（T193 已结清）**：`CharacterWeaponSpec` 整类删除；
    `WeaponStats` 收缩为纯装配期 DTO（只剩 `SpreadDegrees` + `PelletsPerShot`），数值来自 `WeaponContract`。
 3. **~~`combat.xlsx/Weapons` 与 `characters.xlsx/Weapons` 两张表并存~~（T193 已结清）**：`characters.xlsx/Weapons` 整表删除，
@@ -2713,7 +2710,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 **B. 伤害结算（t2）的三处口径**：
 
-1. **护甲读谁**：走 `StatLayerSlots` + 数值包仓库，**通过注入的委托**（与 `ForgeValueWorld.StatQuery` 同形），
+1. **护甲读谁**：走数值包仓库，**通过注入的委托**（与 `ForgeValueWorld.StatQuery` 同形），
    宿主给真实现、测试给桩 —— **组件里不许缓存护甲**（缓存就会出现「第二个写入方」）。口径 `armor/(armor+K)`，
    `K = StatId.ArmorK`，与 HUD `CharacterSession.BuildHudSnapshot` **同一实现**（抽公共纯函数，两处都调它）。
 2. **致命一击不销毁**：`DamageResolutionSystem` 只写 `Health.Current` 与 `DeathState`（`IsDead/Cause/Killer/DiedStep`），
@@ -2767,7 +2764,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 |---|---|---|
 | 武器击退 | `DamageProfile.Knockback`（`combat.xlsx/Weapons.Knockback`，开火时快照） | 绝对力度；每把武器独立配 |
 | 击退抵抗 | `IncomingDamage.KnockbackResistance`（数值包 `StatId.KnockbackResist`） | 抵抗比例，≥1 = 完全免疫 |
-| 武器伤害 | `IncomingDamage.LastDamageAmount / DamageProfile.Amount` | 实际伤害相对武器基伤；类型抗性/护甲/暴击自然进入 |
+| 武器伤害 | `DamageProfile.Amount`（武器基伤快照） | 实际伤害相对武器基伤；类型抗性/护甲/暴击自然进入 |
 | 暴击 | `DamageProfile.Critical / CriticalMultiplier` | 暴击在伤害之外**再乘一层**（用户裁定「额外乘算」） |
 | 目标当时移速 | `Velocity.Linear`（系统层 `+=`） | 动量叠加：迎面冲来被抵消/打退，背身逃跑被推得更远；不清零重设 |
 
@@ -3015,6 +3012,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-06 | v193 | **清理写只读组件与字段（T252）** | 删「只写不读」的组件/字段与 T249 后孤立的房间内容链。① **孤儿链**：`DefaultRoomContentSpawner`（含 `RoomMember`/`RoomContentSpawnConfig`）、`IRoomContentSpawner`、`RoomContentDispatcher`、`RoomBuildContext` 全部 0 引用，删除；`IRoomBuildContext` 接口保留。② **写只读组件**：`StatLayerSlots` 从 `OfficialComponents`/`CapabilitySets`/`CapabilityAssembler`/`ActorAssemblySystem` 全链删除。③ **纯写字段**：`SkillState.RequestedHold`、`IncomingDamage.LastDamageAmount`、`SpawnTrace.Reason/SpawnStep`、`ContentSlot.ObjectSlot`。④ **重复外观载体**：`VisualPackSpec.HitVisual/DeathVisual` 与 `CharacterVisualPack.ColorHex/HitVisual/DeathVisual` 删除——命中/死亡特效唯一来源仍是 `ArtPackContract`。**验证**：build 0/0、test **631/631**（删 1 条只为已删字段构造的用例）、架构守卫 errors=0。 | `scripts/spawn/rooms/DefaultRoomContentSpawner.cs`（删除）、`scripts/spawn/rooms/{IRoomContentPlanner,IRoomBuildContext}.cs`、`scripts/core/ecs/components/OfficialComponents.cs`、`scripts/combat/Factory/{CapabilitySets,CapabilityAssembler}.cs`、`scripts/actor/{ActorAssemblySystem,ActorComponents}.cs`、`scripts/combat/{Components/DamageComponents,Components/SpawnComponents,DamageResolutionSystem,KnockbackFormula,Factory/ContentSpawner}.cs`、`scripts/skill/FireProjectileSkill.cs`、`scripts/spawn/SpawnDirectorSystem.cs`、`scripts/data/{CombatVisualPacks,CharacterAssemblySpec,CharacterContentSet}.cs`、`tests/**`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-06 | v192 | **删除仅测试使用的重复实现（T251）** | 侦察确认两处生产 0 引用、仅测试（或仅注释）提及的重复实现：① `HostSkillContext`（`scripts/host/control/`）生产 0 引用，`CharacterSession` 早已改用 `SessionSkillContext`；测试文件全部自建最小实现，只是注释里提到它。② `TileLayoutBuilder`/`TileLayout`/`TilePlacement`（`scripts/spawn/rooms/`）只被 `tests/Rooms/TileLayoutTests.cs` 使用，旧 3D 铺砖决策层已被 `MapTileSpawnSystem` → `TileBatchView` 取代（T249 删除渲染端后彻底悬空）。删除三个文件并修正 4 处测试注释；`TileCatalog`/`TileCatalogParser`/`TileCatalogLoader` 保留（当前铺砖管线仍用）。**验证**：build 0/0、test 全绿、架构守卫 errors=0。 | `scripts/host/control/HostSkillContext.cs`（删除）、`scripts/spawn/rooms/TileLayoutBuilder.cs`（删除）、`tests/Rooms/TileLayoutTests.cs`（删除）、`tests/Combat/{CombatChainRig,PlayerArmedFireChainTests,ArtPackFxTests}.cs`、`tests/Characters/HeroIntegrationTests.cs`、`docs/architecture/{ARCHITECTURE,ROOM_3D_TILES}.md` |
 | 2026-12-06 | v191 | **稳态零分配用例：warm-up 覆盖子弹寿命（T257）** | 用户把弹速 28→10 后 `FireAndHitChain_SteadyStateAllocatesNothing` 稳定报 50960 字节。诊断：逐帧分配探针只有测量第 10 帧非零；`TargetPool.Rebuild` 与 `TrySelectBounceTarget` 各 64 次实测 **0 字节**——不是目标池泄漏，是测量区间内的一次性 chunk 扩容。根因：warm-up 固定 64 帧，而子弹寿命 = 射程/弹速（2.4s），慢弹速下没到稳态就开测。修正：新增 `PrimeFrames = 256`（≈4.27s）替代 `MeasureFrames` 做 warm-up，注释写明「必须覆盖子弹寿命」。**验证**：该用例与测量自检用例在用户数据（弹速 10）下通过；全量 test **649/649**；build 0 errors；守卫 errors=0。 | `tests/Combat/PlayerArmedFireChainTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-06 | v190 | **删除行为词条槽与事件触发链（T250）** | T196 删除了 `AffixLinks` 表，但运行期槽位与触发链一直空转：`Weapons/Projectiles` 的 `AffixSlot0..3/AffixCount` 永远为空，`AffixTriggerSystem` 收不到任何词条。① **删除整文件**：`scripts/combat/Affix/{AffixTriggerSystem,ProjectileExpireBuffer}.cs`、`tests/Content/AffixModelUnificationTests.cs`。② **契约收缩**：`AffixContract` 只留 `ActionKind/TargetObjectSlot/Value`，删 `AffixTrigger`/`AffixOwnerKind`/条件位集/冷却/次数/优先级；`WeaponContract`/`ProjectileContract` 删词条槽字段。③ **绑定层**：`ContentBinder` 删 `AffixLinkColumns`/`_affixSlotsByOwner`/`BindAffixLink`/`AffixSlotsOf` 与 `BuildFrom/BindAll` 的 `affixLinks` 参数；`BindAffix` 只读 `AffixId/ActionKind/Target/Value`，`ConditionTags` 非空即抛异常。④ **运行期**：`ProjectileMotionSystem` 不再持有寿终缓冲、到期只写死亡，构造改为无参；`CharacterSession` 与 `CombatPipelinePlan` 去掉触发系统注册；`ProgressionContentTable` 不再解析 `Trigger`。⑤ **保留**：`AffixContract`/`AffixAction`/`AffixActionExecutor`/`AffixSkill` 继续服务技能施放词条；`AffixFold` 数值折叠完全不动。**验证**：build 0/0、test **639/639**（删 2 条 AffixLinks 用例）、架构守卫 errors=0。**遗留**：`Affixes` 的 Trigger/CooldownSeconds/MaxTriggers/Priority 列已无读取方，随 T254 删列。 | `scripts/core/Content/{AffixContract,WeaponContract,ProjectileContract}.cs`、`scripts/data/Content/{ContentBinder,ProgressionContentTable}.cs`、`scripts/combat/ProjectileMotionSystem.cs`、`scripts/combat/Affix/{AffixTriggerSystem.cs(删除),ProjectileExpireBuffer.cs(删除),AffixActionExecutor.cs}`、`scripts/combat/{CombatPipelinePlan,DamageResolutionSystem}.cs`、`scripts/host/CharacterSession.cs`、`tests/Content/AffixModelUnificationTests.cs`（删除）、`tests/Combat/{PierceBounceTests,CapabilityTestKit,ProjectileLifecycleTests,ProjectileMotionTests}.cs`、`tests/Content/Factory/CombatFactoryTests.cs`、`docs/architecture/ARCHITECTURE.md` |
