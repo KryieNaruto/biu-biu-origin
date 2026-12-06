@@ -249,8 +249,8 @@ namespace BiuBiuOrigin.Tests.Characters
 		/// <summary>
 		/// 测试用的 <see cref="ISkillContext"/>：把技能需要的三样东西（命令门面 / 只读世界 / 随机源）接到真实内核上。
 		/// <para>
-		/// <b>为什么自己写而不是用宿主的</b>：真实实现（<c>HostSkillContext</c>）在 <c>scripts/host/**</c>，
-		/// 而测试工程刻意不引用 host 层（唯一 allowed 到 <c>using Godot</c> 的地方，引进来就离不开引擎进程）。
+		/// <b>为什么自己写而不是用宿主的</b>：宿主自带的 HostSkillContext 已在 T251 删除；
+		/// 而测试工程本来就不引用 host 层（唯一 allowed 到 <c>using Godot</c> 的地方，引进来就离不开引擎进程）。
 		/// 这个替身只做转发，没有逻辑 —— 所以它不会掩盖被测行为。
 		/// </para>
 		/// </summary>

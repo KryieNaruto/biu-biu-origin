@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v191  最后更新: 2026-12-06（**稳态零分配用例：warm-up 覆盖子弹寿命（T257）**：用户把弹速调到 10 后 `FireAndHitChain_SteadyStateAllocatesNothing` 报 50960 字节。逐帧探针确认只有测量第 10 帧非零、目标池查询 64 次分配 0 字节——是一次性 chunk 扩容而非每帧泄漏；根因是 warm-up 固定 64 帧短于子弹寿命（射程/弹速=2.4s）。改为 `PrimeFrames=256` 后恢复 0 分配。test **649/649**、守卫 errors=0）
+> 状态: v192  最后更新: 2026-12-06（**删除仅测试使用的重复实现（T251）**：`HostSkillContext`（生产 0 引用，已被 `SessionSkillContext` 取代）与 `TileLayoutBuilder`/`TileLayout`/`TilePlacement`（生产 0 引用，旧 3D 铺砖决策层）连同 `tests/Rooms/TileLayoutTests.cs` 一并删除；build 0/0、test 全绿、守卫 errors=0）
+> 上一版: v191  最后更新: 2026-12-06（**稳态零分配用例：warm-up 覆盖子弹寿命（T257）**：用户把弹速调到 10 后 `FireAndHitChain_SteadyStateAllocatesNothing` 报 50960 字节。逐帧探针确认只有测量第 10 帧非零、目标池查询 64 次分配 0 字节——是一次性 chunk 扩容而非每帧泄漏；根因是 warm-up 固定 64 帧短于子弹寿命（射程/弹速=2.4s）。改为 `PrimeFrames=256` 后恢复 0 分配。test **649/649**、守卫 errors=0）
 > 上一版: v190  最后更新: 2026-12-06（**删除行为词条槽与事件触发链（T250）**：`AffixLinks` 表已在 T196 删除，但其运行期槽位（`WeaponContract/ProjectileContract.AffixSlot0..3/AffixCount`）与 `AffixTriggerSystem`/`ProjectileExpireBuffer` 一直空转——本轮整条删除，同时下线 `AffixTrigger`/`AffixOwnerKind`、条件位集与 `ProjectileMotionSystem` 的寿终派生；保留 `AffixContract`/`AffixActionExecutor` 供技能施放词条，`ModifyStat` 折叠不动。build 0/0、test **639/639**、守卫 errors=0）
 > 上一版: v189  最后更新: 2026-12-06（**弹射选敌目标池（T255）**：弹射选敌从「每次命中扫全员」改成**空间索引 + 目标统计**。① 新增组件 `TargetCombatStats`（被伤害次数 / 被弹射次数 / 离人物距离），与 `IncomingDamage` 同属 `Capability.IncomingDamage` 能力行，装配期一次成型；② 新增 `TargetPool`（4m 均匀网格，XZ 平面，每固定步 O(n) 重建、查询只扫接触点覆盖格）与 `TargetPoolSystem`（FixedUpdate，命中检测之前）；③ 弹射判据改为「**弹射次数最少 → 离开火者最近 → 槽位号小**」，候选仍限制在接触点→武器射程内，跳过刚命中与尸体；④ `DamageResolutionSystem` 写 `DamageHits`、`HitDetectionSystem` 写 `BounceHits`；⑤ 新增 8 例测试，含「1 万目标单次查询考察候选数 <1000」的确定性性能护栏。build 0 errors、test **649/649**、守卫 errors=0）
 > 上一版: v188  最后更新: 2026-12-06（**删除不可达的旧 3D 地牢构建器集群（T249）**：`DungeonDebugScene` 无任何 `.tscn` 挂载（主场景是 `DungeonGame.tscn`），整条 3D 白盒构建链——`DungeonSceneBuilder`/`BoardGeometry`/`BoardFraming`/`DungeonCellSet`/`DungeonTilePieces`/`DungeonTileView`/`DungeonRoomView`/`DungeonLayoutProvider`/`DungeonGeometry`/`DungeonRoomSpecResource`/`DungeonDecorCatalog`/`DebugCameraSelfCheck`——连同 `config/decor_catalog.json` 与 `tools/decor_catalog/**` 一并删除；`DungeonOptions` 收缩为仅保留 `TileSizeMetersDefault`；build 0/0、test 全绿、守卫 errors=0）
@@ -3014,6 +3015,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-06 | v192 | **删除仅测试使用的重复实现（T251）** | 侦察确认两处生产 0 引用、仅测试（或仅注释）提及的重复实现：① `HostSkillContext`（`scripts/host/control/`）生产 0 引用，`CharacterSession` 早已改用 `SessionSkillContext`；测试文件全部自建最小实现，只是注释里提到它。② `TileLayoutBuilder`/`TileLayout`/`TilePlacement`（`scripts/spawn/rooms/`）只被 `tests/Rooms/TileLayoutTests.cs` 使用，旧 3D 铺砖决策层已被 `MapTileSpawnSystem` → `TileBatchView` 取代（T249 删除渲染端后彻底悬空）。删除三个文件并修正 4 处测试注释；`TileCatalog`/`TileCatalogParser`/`TileCatalogLoader` 保留（当前铺砖管线仍用）。**验证**：build 0/0、test 全绿、架构守卫 errors=0。 | `scripts/host/control/HostSkillContext.cs`（删除）、`scripts/spawn/rooms/TileLayoutBuilder.cs`（删除）、`tests/Rooms/TileLayoutTests.cs`（删除）、`tests/Combat/{CombatChainRig,PlayerArmedFireChainTests,ArtPackFxTests}.cs`、`tests/Characters/HeroIntegrationTests.cs`、`docs/architecture/{ARCHITECTURE,ROOM_3D_TILES}.md` |
 | 2026-12-06 | v191 | **稳态零分配用例：warm-up 覆盖子弹寿命（T257）** | 用户把弹速 28→10 后 `FireAndHitChain_SteadyStateAllocatesNothing` 稳定报 50960 字节。诊断：逐帧分配探针只有测量第 10 帧非零；`TargetPool.Rebuild` 与 `TrySelectBounceTarget` 各 64 次实测 **0 字节**——不是目标池泄漏，是测量区间内的一次性 chunk 扩容。根因：warm-up 固定 64 帧，而子弹寿命 = 射程/弹速（2.4s），慢弹速下没到稳态就开测。修正：新增 `PrimeFrames = 256`（≈4.27s）替代 `MeasureFrames` 做 warm-up，注释写明「必须覆盖子弹寿命」。**验证**：该用例与测量自检用例在用户数据（弹速 10）下通过；全量 test **649/649**；build 0 errors；守卫 errors=0。 | `tests/Combat/PlayerArmedFireChainTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-06 | v190 | **删除行为词条槽与事件触发链（T250）** | T196 删除了 `AffixLinks` 表，但运行期槽位与触发链一直空转：`Weapons/Projectiles` 的 `AffixSlot0..3/AffixCount` 永远为空，`AffixTriggerSystem` 收不到任何词条。① **删除整文件**：`scripts/combat/Affix/{AffixTriggerSystem,ProjectileExpireBuffer}.cs`、`tests/Content/AffixModelUnificationTests.cs`。② **契约收缩**：`AffixContract` 只留 `ActionKind/TargetObjectSlot/Value`，删 `AffixTrigger`/`AffixOwnerKind`/条件位集/冷却/次数/优先级；`WeaponContract`/`ProjectileContract` 删词条槽字段。③ **绑定层**：`ContentBinder` 删 `AffixLinkColumns`/`_affixSlotsByOwner`/`BindAffixLink`/`AffixSlotsOf` 与 `BuildFrom/BindAll` 的 `affixLinks` 参数；`BindAffix` 只读 `AffixId/ActionKind/Target/Value`，`ConditionTags` 非空即抛异常。④ **运行期**：`ProjectileMotionSystem` 不再持有寿终缓冲、到期只写死亡，构造改为无参；`CharacterSession` 与 `CombatPipelinePlan` 去掉触发系统注册；`ProgressionContentTable` 不再解析 `Trigger`。⑤ **保留**：`AffixContract`/`AffixAction`/`AffixActionExecutor`/`AffixSkill` 继续服务技能施放词条；`AffixFold` 数值折叠完全不动。**验证**：build 0/0、test **639/639**（删 2 条 AffixLinks 用例）、架构守卫 errors=0。**遗留**：`Affixes` 的 Trigger/CooldownSeconds/MaxTriggers/Priority 列已无读取方，随 T254 删列。 | `scripts/core/Content/{AffixContract,WeaponContract,ProjectileContract}.cs`、`scripts/data/Content/{ContentBinder,ProgressionContentTable}.cs`、`scripts/combat/ProjectileMotionSystem.cs`、`scripts/combat/Affix/{AffixTriggerSystem.cs(删除),ProjectileExpireBuffer.cs(删除),AffixActionExecutor.cs}`、`scripts/combat/{CombatPipelinePlan,DamageResolutionSystem}.cs`、`scripts/host/CharacterSession.cs`、`tests/Content/AffixModelUnificationTests.cs`（删除）、`tests/Combat/{PierceBounceTests,CapabilityTestKit,ProjectileLifecycleTests,ProjectileMotionTests}.cs`、`tests/Content/Factory/CombatFactoryTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-06 | v189 | **弹射选敌目标池（T255）** | 用户要求「弹射优先找被弹射次数最少的敌人，并提前优化临近点查询（上万怪物）」。① 新增 unmanaged 组件 `TargetCombatStats`（`DamageHits`/`BounceHits`/`DistanceToPlayer`，每列唯一写入方），与 `IncomingDamage` 同属 `Capability.IncomingDamage` 能力行，装配期一次成型；`MapPropSpawnSystem` 的破坏物同步挂。② 新增 `TargetPool`：4m 均匀网格（XZ，`Dictionary<long,int>` + 并行数组 + 链表，稳态零分配），每固定步 O(n) 重建；查询只扫接触点覆盖格，与目标总数无关；`CandidatesExamined` 供测试观测。③ 弹射判据改为「`BounceHits` 最少 → 离开火者最近 → 槽位号小」，候选限制在接触点→武器射程内，跳过刚命中与尸体；改向仍只写请求、由 `ProjectileMotionSystem` 落地（J1）。④ `TargetPoolSystem` 进 Fire 模块（`UpdateBefore(HitDetectionSystem)`）并登记 `CombatPipelinePlan`；`DamageResolutionSystem` 写 `DamageHits`、`HitDetectionSystem` 写 `BounceHits`。**验证**：build 0 errors、test **649/649**（新增 `BounceTargetPoolTests` 8 例，含 1 万目标单查候选 <1000 的性能护栏）、守卫 errors=0。详见 §26.22。 | `scripts/combat/{TargetPool,TargetPoolSystem,HitDetectionSystem,DamageResolutionSystem,CombatPipelinePlan}.cs`、`scripts/combat/Components/TargetCombatStats.cs`、`scripts/combat/Factory/{CapabilityAssembler,CapabilitySets}.cs`、`scripts/spawn/rooms/MapPropSpawnSystem.cs`、`scripts/host/CharacterSession.cs`、`tests/Combat/{BounceTargetPoolTests,PierceBounceTests,HitGateTableTests,PierceExhaustionTests,CombatChainRig}.cs`、`docs/architecture/ARCHITECTURE.md` |
@@ -3935,11 +3937,11 @@ pipeline=[input_cursor[ActorIntentSystem] input_keyboard[ActorIntentSystem] inpu
 | 层 | 落地物 | 位置 |
 |---|---|---|
 | 表 | `TileCatalog` / `TileRule` / `TileModelEntry`；`TileCatalogParser`（JSON → 对象，**永不抛异常**，失败降级为空表+告警） | `scripts/spawn/rooms/TileCatalog*.cs` |
-| 决策 | `TileLayoutBuilder.Build(in DungeonMap, TileCatalog, seed) → TileLayout`（纯数据落点清单，零 Godot） | `scripts/spawn/rooms/TileLayoutBuilder.cs` |
+| 决策 | **T251 已删除**：`TileLayoutBuilder` 生产 0 引用；当前 3D 铺砖由 `MapTileSpawnSystem` 直接按 `TileCatalog` 落格 | — |
 | 表现 | `TileSceneRenderer`：按 `(格子类型, 模型路径)` 分桶，每桶一个 `MultiMeshInstance3D`；`PollHotReload` 监听表文件 mtime 自动重建 | `scripts/host/TileSceneRenderer.cs` |
 | 装载 | `TileCatalogLoader`（唯一碰 `FileAccess` 的地方，核心层只收文本） | `scripts/host/TileCatalogLoader.cs` |
 | 数据 | `config/tile_catalog.json`（7 条默认规则，全白盒） | `config/` |
-| 测试 | 15 例（解析 6 + 决策 9） | `tests/Rooms/TileLayoutTests.cs` |
+| 测试 | `TileLayoutTests` 随 T251 删除；`TileCatalog`/`Parser` 仍由铺砖管线用例覆盖 | — |
 
 **三条设计决定**（都来自用户明确要求）：
 
@@ -4285,7 +4287,7 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 | 组件 | `ActorIdentity`、`SkillState`、`ActorIntent`（+ 既有 `Transform3`/`Team`/`Health`/`Hurtbox`） | `scripts/actor/ActorComponents.cs` |
 | 系统 | `ActorIntentSystem`(PreUpdate) → `ActorAssemblySystem` → `SkillCastSystem`(Update) | `scripts/actor/`、`scripts/skill/` |
 | 数据 | `characters.xlsx`（Characters / StatPacks / SkillLoads）+ `CharacterContentSet` 运行时副本 | `data/excel/`、`scripts/data/` |
-| 引擎边界 | `PlayerInputIntentSource`、`HostSkillContext` | `scripts/host/control/` |
+| 引擎边界 | `PlayerInputIntentSource`（`HostSkillContext` 已随 T251 删除） | `scripts/host/control/` |
 | 测试 | 25 例（抽象 17 + 内容一致性 9，含端到端装配） | `tests/Characters/` |
 
 ### 15.2 角色 = 8 个组件的组合
@@ -8513,11 +8515,10 @@ TileCatalog（规则 = 地块类型 × 房型；样式 = color / height / sunken
 
 ### 47.8 已知边界（如实登记）
 
-- **`path` / `scale` / `scaleRange` / `rotationY` 新视图未使用**：它们仍由旧铺砖路径
-  （`TileLayoutBuilder`/`DungeonTileView`，未接线）读取。本轮是「色块桩」，填路径不会生效；
-  接真模型时必须在 `TileBatchView` 补分支，否则就是死列（红线 13）。
+- **`path` / `scale` / `scaleRange` / `rotationY` 新视图未使用**：旧铺砖路径（`TileLayoutBuilder`/`DungeonTileView`）
+  已随 T249/T251 删除，这些列目前没有运行期读取方；接真模型时必须在 `TileBatchView` 补分支，否则就是死列（红线 13）。
 - **可通行等玩法属性不搬进样式表**：仍由 `DungeonCellKind` 唯一决定，避免同一概念两条真源。
-- **旧铺砖路径仍在**：§32.9 的债务延续；新链路与它**不共享运行期**，只共享 `TileCatalog` 数据结构。
+- **旧铺砖路径已删除**：`TileLayoutBuilder`/`DungeonTileView` 随 T249/T251 下线；当前只剩 `MapTileSpawnSystem` → `TileBatchView` 一条运行期链路，仍共享 `TileCatalog` 数据结构。
 - **没有自动像素判据**：WSL 下窗口版 Godot 起不来（240s 超时、无输出），本轮以 headless 自检 + 组件单测 + 颜色 A/B 代替截图读像素；人验直接开 `DungeonWorld.tscn` 看颜色分布。
 
 ### 47.9 T58 修正：正式场景 `DungeonGame` 接预设 + 相机俯角（2026-12-01）
