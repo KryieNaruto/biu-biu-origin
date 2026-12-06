@@ -79,11 +79,15 @@ public sealed class TargetPool : ISpanAction<IncomingDamage, Team, Transform3>, 
 	}
 
 	/// <summary>
-	/// 选一个弹射目标：接触点附近、敌对、未死亡、且不是刚命中的那个。
+	/// 选一个弹射目标：接触点附近、敌对、未死亡、且<b>不在子弹的命中历史里</b>。
 	/// 判据：<see cref="TargetCombatStats.BounceHits"/> 小者优先 → 离射手近者优先 → 槽位号小者优先。
+	/// <para>
+	/// 候选排除靠子弹自己的命中历史（<see cref="ProjectileHitHistory"/>），而不是只排除最近一个目标：
+	/// 弹射会掉头，只排除最近目标会让子弹弹回更早打过的目标。
+	/// </para>
 	/// </summary>
 	/// <param name="world">当前世界。</param>
-	/// <param name="exclude">排除的实体（通常是刚命中的目标；按槽位号 + 世代号比较）。</param>
+	/// <param name="motion">发起弹射的子弹运动组件（用其命中历史排除已打过的目标）。</param>
 	/// <param name="shooterTeam">射手阵营。</param>
 	/// <param name="contact">接触点（弹射的起点）。</param>
 	/// <param name="shooterPosition">射手位置（第二排序键的参照）。</param>
@@ -93,7 +97,7 @@ public sealed class TargetPool : ISpanAction<IncomingDamage, Team, Transform3>, 
 	/// <returns>找到有效目标时为 <c>true</c>。</returns>
 	public bool TrySelectBounceTarget(
 		World world,
-		Entity exclude,
+		in ProjectileMotion motion,
 		TeamId shooterTeam,
 		Vector3 contact,
 		Vector3 shooterPosition,
@@ -136,7 +140,7 @@ public sealed class TargetPool : ISpanAction<IncomingDamage, Team, Transform3>, 
 					}
 					while (node >= 0)
 					{
-						ExamineCandidate(node, world, exclude, shooterTeam, contact, shooterPosition, maxDistanceSquared,
+						ExamineCandidate(node, world, motion, shooterTeam, contact, shooterPosition, maxDistanceSquared,
 							ref bestIndex, ref bestBounceHits, ref bestShooterDistanceSquared, ref bestSlot, ref bestCenter);
 						node = _next[node];
 					}
@@ -147,7 +151,7 @@ public sealed class TargetPool : ISpanAction<IncomingDamage, Team, Transform3>, 
 		{
 			for (int i = 0; i < _count; i++)
 			{
-				ExamineCandidate(i, world, exclude, shooterTeam, contact, shooterPosition, maxDistanceSquared,
+				ExamineCandidate(i, world, motion, shooterTeam, contact, shooterPosition, maxDistanceSquared,
 					ref bestIndex, ref bestBounceHits, ref bestShooterDistanceSquared, ref bestSlot, ref bestCenter);
 			}
 		}
@@ -173,7 +177,7 @@ public sealed class TargetPool : ISpanAction<IncomingDamage, Team, Transform3>, 
 	private void ExamineCandidate(
 		int index,
 		World world,
-		Entity exclude,
+		in ProjectileMotion motion,
 		TeamId shooterTeam,
 		Vector3 contact,
 		Vector3 shooterPosition,
@@ -188,8 +192,8 @@ public sealed class TargetPool : ISpanAction<IncomingDamage, Team, Transform3>, 
 
 		Entity entity = _entities[index];
 
-		// 不折回刚命中的目标：槽位号 + 世代号都相同才是同一实体。
-		if (entity.Index == exclude.Index && entity.Generation == exclude.Generation)
+		// 不折回已命中过的目标：靠子弹自己的命中历史（槽位号 + 世代号都相同才算同一实体）。
+		if (ProjectileHitHistory.Contains(in motion, entity))
 		{
 			return;
 		}

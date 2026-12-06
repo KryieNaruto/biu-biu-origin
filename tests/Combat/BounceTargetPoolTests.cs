@@ -37,11 +37,11 @@ public sealed class BounceTargetPoolTests
 	}
 
 	/// <summary>造一个敌对的可受击实体，可带弹射计数与死亡状态。</summary>
-	private static Entity CreateMonster(World world, Vector3 position, int bounceHits = 0, bool dead = false)
+	private static Entity CreateMonster(World world, Vector3 position, int bounceHits = 0, bool dead = false, float height = 1.8f)
 	{
 		Entity monster = world.Create(
 			new IncomingDamage { InvulnerableRemaining = 0f, LastAttacker = Entity.None },
-			new Hurtbox { Radius = 0.5f, Height = 1.8f },
+			new Hurtbox { Radius = 0.5f, Height = height },
 			new Team { Value = TeamId.Enemy });
 		world.Set(monster, new Transform3 { Position = position, Rotation = Quaternion.Identity, Scale = Vector3.One });
 		world.Set(monster, new TargetCombatStats { BounceHits = bounceHits });
@@ -54,8 +54,8 @@ public sealed class BounceTargetPoolTests
 		return monster;
 	}
 
-	/// <summary>造一颗带一次弹射配额、从 <paramref name="position"/> 出发的玩家子弹。</summary>
-	private static Entity CreateProjectile(World world, Vector3 position)
+	/// <summary>造一颗带弹射/穿透配额、从 <paramref name="position"/> 出发的玩家子弹。</summary>
+	private static Entity CreateProjectile(World world, Vector3 position, int bounce = 1, int pierce = 0)
 	{
 		// World.Create 只有 1/2/3 元重载：三件套一次建出原型，其余组件用 Set 补齐。
 		Entity projectile = world.Create(
@@ -75,8 +75,8 @@ public sealed class BounceTargetPoolTests
 				LaunchDirection = Vector3.UnitZ,
 				PreviousPosition = position,
 				LastHitTarget = Entity.None,
-				PierceLeft = 0,
-				BounceLeft = 1,
+				PierceLeft = pierce,
+				BounceLeft = bounce,
 				RangeMeters = 24f,
 			});
 		world.Set(projectile, new Team { Value = TeamId.Player });
@@ -91,6 +91,15 @@ public sealed class BounceTargetPoolTests
 		hits.Clear();
 		pipeline.ExecuteGroup(UpdateGroup.FixedUpdate, Dt);
 		world.Commands.Flush();
+	}
+
+	/// <summary>把子弹搬到新位置（Transform3 与扫掠起点同时改，等价于「上一帧就飞到这」）。</summary>
+	private static void MoveProjectile(World world, Entity projectile, Vector3 position)
+	{
+		ref Transform3 transform = ref world.Get<Transform3>(projectile);
+		transform.Position = position;
+		ref ProjectileMotion motion = ref world.Get<ProjectileMotion>(projectile);
+		motion.PreviousPosition = position;
 	}
 
 	// ─────────────────────────────────────────────────────────────
@@ -112,9 +121,10 @@ public sealed class BounceTargetPoolTests
 
 		var pool = new TargetPool();
 		pool.Rebuild(world);
+		var motion = default(ProjectileMotion);
 
 		bool found = pool.TrySelectBounceTarget(
-			world, Entity.None, TeamId.Player, Vector3.Zero, Vector3.Zero, 24f,
+			world, in motion, TeamId.Player, Vector3.Zero, Vector3.Zero, 24f,
 			out Entity target, out Vector3 direction);
 
 		Assert.IsTrue(found, "24m 内有多个敌对候选，必须选中一个");
@@ -140,9 +150,10 @@ public sealed class BounceTargetPoolTests
 
 		var pool = new TargetPool();
 		pool.Rebuild(world);
+		var motion = default(ProjectileMotion);
 
 		bool found = pool.TrySelectBounceTarget(
-			world, Entity.None, TeamId.Player, Vector3.Zero, Vector3.Zero, 24f,
+			world, in motion, TeamId.Player, Vector3.Zero, Vector3.Zero, 24f,
 			out Entity target, out _);
 
 		Assert.IsTrue(found, "有两个候选时必然能找到");
@@ -150,8 +161,8 @@ public sealed class BounceTargetPoolTests
 	}
 
 	/// <summary>
-	/// <b>刚命中的目标不再入选</b>：唯一候选就是 exclude 时，必须返回 false 且 target 为 None。
-	/// 若排除判据失效，子弹会原路弹回刚打中的目标，形成原地抖动。
+	/// <b>已命中的目标不再入选</b>：唯一候选 A 已在命中历史里时，必须返回 false 且 target 为 None。
+	/// 若历史排除失效，子弹会原路弹回刚打中的目标，形成原地抖动。
 	/// </summary>
 	[TestMethod]
 	public void Selection_ExcludesJustHitTarget()
@@ -162,11 +173,15 @@ public sealed class BounceTargetPoolTests
 		var pool = new TargetPool();
 		pool.Rebuild(world);
 
+		// 模拟子弹刚命中 A：写进命中历史。
+		var motion = default(ProjectileMotion);
+		ProjectileHitHistory.Record(ref motion, a);
+
 		bool found = pool.TrySelectBounceTarget(
-			world, a, TeamId.Player, Vector3.Zero, Vector3.Zero, 24f,
+			world, in motion, TeamId.Player, Vector3.Zero, Vector3.Zero, 24f,
 			out Entity target, out _);
 
-		Assert.IsFalse(found, "候选只剩刚命中的目标时，不能为弹射选出一个目标");
+		Assert.IsFalse(found, "候选只剩已命中过的目标时，不能为弹射选出一个目标");
 		Assert.AreEqual(Entity.None, target, "找不到目标时 target 必须是 Entity.None（不是默认的 0 号槽）");
 	}
 
@@ -183,9 +198,10 @@ public sealed class BounceTargetPoolTests
 
 		var pool = new TargetPool();
 		pool.Rebuild(world);
+		var motion = default(ProjectileMotion);
 
 		bool found = pool.TrySelectBounceTarget(
-			world, Entity.None, TeamId.Player, Vector3.Zero, Vector3.Zero, 24f,
+			world, in motion, TeamId.Player, Vector3.Zero, Vector3.Zero, 24f,
 			out Entity target, out _);
 
 		Assert.IsTrue(found, "仍有存活候选，必须命中");
@@ -318,9 +334,10 @@ public sealed class BounceTargetPoolTests
 
 		var pool = new TargetPool();
 		pool.Rebuild(world);
+		var motion = default(ProjectileMotion);
 
 		bool found = pool.TrySelectBounceTarget(
-			world, Entity.None, TeamId.Player, Vector3.Zero, Vector3.Zero, 24f,
+			world, in motion, TeamId.Player, Vector3.Zero, Vector3.Zero, 24f,
 			out _, out _);
 
 		Assert.IsTrue(found, "原点附近必有多只敌人，查询必须命中");
@@ -330,5 +347,106 @@ public sealed class BounceTargetPoolTests
 			+ "；逼近 1 万说明空间索引失效、退化成全量遍历");
 		Assert.IsTrue(pool.CandidatesExamined < 10000 / 4,
 			"候选数必须远小于目标总数的四分之一，否则弹射复杂度会随目标数线性爆炸");
+	}
+
+	// ─────────────────────────────────────────────────────────────
+	// 命中历史：弹射不掉头 + 去重不重打
+	// ─────────────────────────────────────────────────────────────
+
+	/// <summary>
+	/// <b>弹射不得弹回已命中过的目标</b>：A(0,0,0) → B(3,0,0) → C(6,0,0) 一字排开，BounceLeft=2。
+	/// 第 1 步打 A 后弹向 B；第 2 步打 B 后必须弹向 C，而不是掉头回 A（A 已在命中历史里）。
+	/// 若历史排除失效，方向会变成 -X（弹回 A）且 A.BounceHits 从 0 变 1 —— 表现为子弹在原目标间来回抖动。
+	/// </summary>
+	[TestMethod]
+	public void Bounce_DoesNotReturnToPreviouslyHitTarget()
+	{
+		using var world = new World(chunkCapacity: 64);
+		Entity projectile = CreateProjectile(world, Vector3.Zero, bounce: 2, pierce: 0);
+		// 矮受击体：让「接触点 → 目标中心」几乎是水平方向，X 分量才能稳定 >0.99（高度越高竖直偏移越大）。
+		Entity a = CreateMonster(world, Vector3.Zero, height: 0.1f);
+		Entity b = CreateMonster(world, new Vector3(3f, 0f, 0f), height: 0.1f);
+		Entity c = CreateMonster(world, new Vector3(6f, 0f, 0f), height: 0.1f);
+
+		var hits = new HitBuffer();
+		var pool = new TargetPool();
+		var pipeline = new SystemPipeline(world);
+		pipeline.Add(new TargetPoolSystem(pool), -1);
+		pipeline.Add(new HitDetectionSystem(hits, pool), 0);
+		world.Commands.Flush();
+
+		// 第 1 步：命中 A，弹向 B。
+		Step(world, pipeline, hits);
+		Assert.AreEqual(1, hits.Count, "第一帧子弹只能命中 A 一次");
+		Assert.AreEqual(a, hits.Records[0].Target, "第一帧命中记录必须是 A");
+		ProjectileMotion afterFirst = world.Get<ProjectileMotion>(projectile);
+		Assert.IsTrue(afterFirst.HasRedirect, "BounceLeft=2 且存在候选时必须留下改向请求");
+		Assert.AreEqual(1, afterFirst.BounceLeft, "弹射一次后 BounceLeft 应从 2 降到 1");
+		Assert.AreEqual(1, world.Get<TargetCombatStats>(b).BounceHits,
+			"第 1 步应把 B 记为弹射目标（B.BounceHits=1）；记错说明选敌没接上");
+
+		// 第 2 步：搬到 B，命中 B 后必须弹向 C（不能弹回 A）。
+		MoveProjectile(world, projectile, new Vector3(3f, 0f, 0f));
+		Step(world, pipeline, hits);
+		Assert.AreEqual(1, hits.Count, "第二帧应只命中 B 一次");
+		Assert.AreEqual(b, hits.Records[0].Target, "第二帧命中记录必须是 B");
+
+		ProjectileMotion afterSecond = world.Get<ProjectileMotion>(projectile);
+		Assert.IsTrue(afterSecond.RedirectDirection.X > 0.99f,
+			"弹射方向必须是 +X（指向 C）；若变成 -X 说明弹回了刚打过的 A，实际 X=" + afterSecond.RedirectDirection.X);
+		Assert.AreEqual(1, world.Get<TargetCombatStats>(c).BounceHits,
+			"第 2 步应把 C 记为弹射目标（C.BounceHits=1）");
+		Assert.AreEqual(0, world.Get<TargetCombatStats>(a).BounceHits,
+			"A 已在命中历史里，绝不能再次被选为弹射目标（A.BounceHits 必须保持 0）");
+		Assert.AreEqual(0, afterSecond.BounceLeft, "弹射两次后 BounceLeft 必须归零");
+
+		// 第 3 步：搬到 C，配额耗尽后子弹置死。
+		MoveProjectile(world, projectile, new Vector3(6f, 0f, 0f));
+		Step(world, pipeline, hits);
+		Assert.AreEqual(1, hits.Count, "第三帧应命中 C 一次");
+		Assert.AreEqual(c, hits.Records[0].Target, "第三帧命中记录必须是 C");
+		Assert.IsTrue(world.Get<DeathState>(projectile).IsDead,
+			"弹射与穿透配额都用尽后，命中必须让子弹置死（否则它会继续飞并反复命中）");
+	}
+
+	/// <summary>
+	/// <b>命中历史挡住重打</b>：PierceLeft=2、BounceLeft=0；A(0,0,0)、B(0,0,5)。
+	/// 打 A、再打 B、再搬回 A 时，A 已在命中历史里，不得再产生命中，且子弹仍存活。
+	/// 若历史去重失效，子弹会把 A 再打一遍（hits.Count 变 1），表现为穿透弹在同一目标上重复结算伤害。
+	/// </summary>
+	[TestMethod]
+	public void HitHistory_PreventsRehittingAlreadyHitTarget()
+	{
+		using var world = new World(chunkCapacity: 64);
+		Entity projectile = CreateProjectile(world, Vector3.Zero, bounce: 0, pierce: 2);
+		Entity a = CreateMonster(world, Vector3.Zero);
+		Entity b = CreateMonster(world, new Vector3(0f, 0f, 5f));
+
+		var hits = new HitBuffer();
+		var pool = new TargetPool();
+		var pipeline = new SystemPipeline(world);
+		pipeline.Add(new TargetPoolSystem(pool), -1);
+		pipeline.Add(new HitDetectionSystem(hits, pool), 0);
+		world.Commands.Flush();
+
+		Step(world, pipeline, hits);
+		Assert.AreEqual(1, hits.Count, "第一帧应命中 A 一次");
+		Assert.AreEqual(a, hits.Records[0].Target, "第一帧命中记录必须是 A");
+		Assert.AreEqual(1, world.Get<ProjectileMotion>(projectile).HitHistoryCount,
+			"命中 A 后命中历史里应有 1 条记录");
+
+		MoveProjectile(world, projectile, new Vector3(0f, 0f, 5f));
+		Step(world, pipeline, hits);
+		Assert.AreEqual(1, hits.Count, "第二帧应命中 B 一次");
+		Assert.AreEqual(b, hits.Records[0].Target, "第二帧命中记录必须是 B");
+		Assert.AreEqual(2, world.Get<ProjectileMotion>(projectile).HitHistoryCount,
+			"命中 A、B 后命中历史里应有 2 条记录");
+
+		MoveProjectile(world, projectile, Vector3.Zero);
+		Step(world, pipeline, hits);
+		Assert.AreEqual(0, hits.Count,
+			"第三帧搬回 A 时，A 已在命中历史里，绝不能再次命中（否则穿透弹会重复结算伤害）");
+		Assert.IsFalse(world.Get<DeathState>(projectile).IsDead,
+			"没有新的命中就不该消耗配额，子弹必须仍然存活");
 	}
 }

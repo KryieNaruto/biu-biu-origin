@@ -185,9 +185,6 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 			TeamId team = World.TryGet(projectile, out Team bulletTeam) ? bulletTeam.Value : TeamId.Neutral;
 			Entity shooter = GetShooter(projectile);
 
-			// 去重快照：只在非 None 时才参与比较 —— default(Entity) 是 (0,0)，与「真实实体 0 号槽」无法区分。
-			Entity lastHitTarget = motions[i].LastHitTarget;
-
 			int best = -1;
 			float bestFraction = float.PositiveInfinity;
 
@@ -202,10 +199,8 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 				}
 
 				// 去重：同一目标只命中一次。穿透弹会与目标重叠若干帧，没有这一步会反复打同一个目标。
-				// 只在 LastHitTarget 非 None 时比较（default(Entity) 的 Index == 0 与真实 0 号槽撞车）。
-				if (!lastHitTarget.IsNone
-					&& target.Entity.Index == lastHitTarget.Index
-					&& target.Entity.Generation == lastHitTarget.Generation)
+				// 依据是子弹的命中历史（而不是只记最近一个）：弹射会掉头，只排除最近目标会打回更早的目标。
+				if (ProjectileHitHistory.Contains(in motions[i], target.Entity))
 				{
 					continue;
 				}
@@ -252,6 +247,8 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 			//   ProjectileMotionSystem（J1）。
 			ref ProjectileMotion motion = ref motions[i];
 			motion.LastHitTarget = hit.Entity;
+			// 先记录命中、再选弹射目标：刚命中的目标由此天然被排除（见 ProjectileHitHistory）。
+			ProjectileHitHistory.Record(ref motion, hit.Entity);
 
 			// 真实接触点（路径上最早命中处），HitRecord 与弹射选点共用同一个值。
 			Vector3 contact = Vector3.Lerp(previous, position, bestFraction);
@@ -281,7 +278,7 @@ public sealed class HitDetectionSystem : SystemBase, ISpanAction<DamageProfile, 
 			}
 
 			if (motion.BounceLeft > 0
-				&& _pool.TrySelectBounceTarget(World, hit.Entity, team, contact, shooterPosition, motion.RangeMeters,
+				&& _pool.TrySelectBounceTarget(World, in motion, team, contact, shooterPosition, motion.RangeMeters,
 					out Entity bounceTarget, out Vector3 bounceDirection))
 			{
 				motion.BounceLeft--;
