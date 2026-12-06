@@ -56,7 +56,8 @@ OUT = ROOT / "combat.xlsx"
 # v11（T212）：Weapons 加 DisplayKey/FireRateMul；Projectiles 加 DisplayKey。
 # v12（T208）：Weapons 加 SkillLoadout/MagazineSize（武器可挂技能包 + 弹匣容量）。
 # v13（T241/T244）：Weapons 新增 BasePackage（武器自带人物属性包）；再新增 PelletsPerShot/SpreadDegrees/ScatteredPellets/PierceCount/BounceCount（子弹投送专用参数）。
-SCHEMA_VERSION = 13
+# v14（T254）：Projectiles 删除 DisplayKey 列（无运行期读取方；子弹名不显示）。
+SCHEMA_VERSION = 14
 
 HEADER_FILL = PatternFill("solid", fgColor="1F4E78")
 NOTE_FILL = PatternFill("solid", fgColor="DDEBF7")
@@ -108,7 +109,6 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
     ],
     "Projectiles": [
         ("Id", "string", "子弹id", "小写下划线，本表唯一"),
-        ("DisplayKey", "string", "显示名key", "本地化 key，如 proj.bullet_102；不写中文"),
         ("Motion", "enum:ProjectileMotion", "运动方式", "Straight/Wave/Boomerang/Orbit/Spiral/Anchor"),
         ("Radius", "float", "碰撞半径", "米；必须 > 0"),
         ("ArtPack", "string", "外观包", "指向 ArtPacks.Id；子弹模型/缩放的唯一来源，必填"),
@@ -163,9 +163,9 @@ EFFECTS: list[list] = [
     ["fx_impact_light", "vp_none", 0.25, "普通命中火花（手枪/步枪/弓）"],
 ]
 
-# 每行：Id, DisplayKey, Motion, Radius, ArtPack, Note
+# 每行：Id, Motion, Radius, ArtPack, Note
 PROJECTILES: list[list] = [
-    ["proj_bullet_102", "proj.bullet_102", "Straight", 0.05, "vp_proj_bullet_small", "冲锋枪弹：命中即消耗"],
+    ["proj_bullet_102", "Straight", 0.05, "vp_proj_bullet_small", "冲锋枪弹：命中即消耗"],
 ]
 
 

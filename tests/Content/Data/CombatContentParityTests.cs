@@ -223,7 +223,7 @@ public sealed class CombatContentParityTests
 				};
 				break;
 			case "Projectiles":
-				expected = new[] { "Id", "DisplayKey", "Motion", "Radius", "ArtPack", "Note" };
+				expected = new[] { "Id", "Motion", "Radius", "ArtPack", "Note" };
 				break;
 			case "Effects":
 				expected = new[] { "Id", "ArtPack", "Lifetime", "Note" };
@@ -302,8 +302,6 @@ public sealed class CombatContentParityTests
 			ProjectileContract expected = fromXlsx.Index.GetProjectile(xlsxSlot)!;
 
 			Assert.AreEqual(expected.Motion, generated.Motion, "子弹 '" + generated.DefId + "' 的 Motion 必须一致");
-			Assert.AreEqual(expected.DisplayKey, generated.DisplayKey,
-				"子弹 '" + generated.DefId + "' 的 DisplayKey 必须一致");
 			Assert.AreEqual(expected.ArtPack, generated.ArtPack, "子弹 '" + generated.DefId + "' 的 ArtPack 必须一致");
 			Assert.AreEqual(expected.Radius, generated.Radius, 1e-6f,
 				"子弹 '" + generated.DefId + "' 的 Radius 必须一致");
