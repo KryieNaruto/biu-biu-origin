@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v189  最后更新: 2026-12-06（**弹射选敌目标池（T255）**：弹射选敌从「每次命中扫全员」改成**空间索引 + 目标统计**。① 新增组件 `TargetCombatStats`（被伤害次数 / 被弹射次数 / 离人物距离），与 `IncomingDamage` 同属 `Capability.IncomingDamage` 能力行，装配期一次成型；② 新增 `TargetPool`（4m 均匀网格，XZ 平面，每固定步 O(n) 重建、查询只扫接触点覆盖格）与 `TargetPoolSystem`（FixedUpdate，命中检测之前）；③ 弹射判据改为「**弹射次数最少 → 离开火者最近 → 槽位号小**」，候选仍限制在接触点→武器射程内，跳过刚命中与尸体；④ `DamageResolutionSystem` 写 `DamageHits`、`HitDetectionSystem` 写 `BounceHits`；⑤ 新增 8 例测试，含「1 万目标单次查询考察候选数 <1000」的确定性性能护栏。build 0 errors、test **649/649**、守卫 errors=0）
+> 状态: v190  最后更新: 2026-12-06（**删除行为词条槽与事件触发链（T250）**：`AffixLinks` 表已在 T196 删除，但其运行期槽位（`WeaponContract/ProjectileContract.AffixSlot0..3/AffixCount`）与 `AffixTriggerSystem`/`ProjectileExpireBuffer` 一直空转——本轮整条删除，同时下线 `AffixTrigger`/`AffixOwnerKind`、条件位集与 `ProjectileMotionSystem` 的寿终派生；保留 `AffixContract`/`AffixActionExecutor` 供技能施放词条，`ModifyStat` 折叠不动。build 0/0、test **639/639**、守卫 errors=0）
+> 上一版: v189  最后更新: 2026-12-06（**弹射选敌目标池（T255）**：弹射选敌从「每次命中扫全员」改成**空间索引 + 目标统计**。① 新增组件 `TargetCombatStats`（被伤害次数 / 被弹射次数 / 离人物距离），与 `IncomingDamage` 同属 `Capability.IncomingDamage` 能力行，装配期一次成型；② 新增 `TargetPool`（4m 均匀网格，XZ 平面，每固定步 O(n) 重建、查询只扫接触点覆盖格）与 `TargetPoolSystem`（FixedUpdate，命中检测之前）；③ 弹射判据改为「**弹射次数最少 → 离开火者最近 → 槽位号小**」，候选仍限制在接触点→武器射程内，跳过刚命中与尸体；④ `DamageResolutionSystem` 写 `DamageHits`、`HitDetectionSystem` 写 `BounceHits`；⑤ 新增 8 例测试，含「1 万目标单次查询考察候选数 <1000」的确定性性能护栏。build 0 errors、test **649/649**、守卫 errors=0）
 > 上一版: v188  最后更新: 2026-12-06（**删除不可达的旧 3D 地牢构建器集群（T249）**：`DungeonDebugScene` 无任何 `.tscn` 挂载（主场景是 `DungeonGame.tscn`），整条 3D 白盒构建链——`DungeonSceneBuilder`/`BoardGeometry`/`BoardFraming`/`DungeonCellSet`/`DungeonTilePieces`/`DungeonTileView`/`DungeonRoomView`/`DungeonLayoutProvider`/`DungeonGeometry`/`DungeonRoomSpecResource`/`DungeonDecorCatalog`/`DebugCameraSelfCheck`——连同 `config/decor_catalog.json` 与 `tools/decor_catalog/**` 一并删除；`DungeonOptions` 收缩为仅保留 `TileSizeMetersDefault`；build 0/0、test 全绿、守卫 errors=0）
 > 上一版: v187  最后更新: 2026-12-06（**死代码清理第一批（T248）**：删除数据大清洗后残留的零引用文件与死符号——`ObjectPool`/`IPoolable`、`ContentRegistry`、`Delegates.cs`、`DungeonMapRegenTimer`、`VisualSlot` 枚举、`Rigid`、`EntityEquality`、`RoomCandidate`、`ContentIndex` 技能注册表与 7 个无调用查找方法、`AffixContract.Id/DefHash`、各扩展类的未用成员与 ECS 诊断 API；build 0/0、test **641/641**、守卫 errors=0）
 > 上一版: v186  最后更新: 2026-12-04（**子弹投送参数（T244–T246）**：子弹类武器新增「弹道数量 / 散射角度 / 散射颗数 / 穿透次数 / 弹射次数」。数据 `Weapons` schema 13（与 T241 的 `BasePackage` 同版）；编辑器 `DELIVERY_MODULES` 注册表按投送方式渲染专属参数段；运行期 `ProjectileDeliveryParams` + `BulletSpread` 实现多发/扇面（独立随机子流），`ProjectileMotion` 配额与改向请求由命中系统写、推进系统消费；validator `OK: 1070`、编辑器 selftest 全 ok、build 0/0、test **639/639**、守卫 errors=0）
@@ -2256,7 +2257,7 @@ Update           FiringSystem        （原 WeaponFireSystem 的更名：只读 
 顺序纪律：**伤害结算必须在命中检测之后、生命周期销毁之前**；`IncomingDamageSystem` 在命中检测**之前**
 推进一步（否则「这一帧的无敌帧」到底算不算，会随系统顺序漂移）。
 
-> **T206 更新**：`DamageResolutionSystem` 与 `AffixTriggerSystem` 一样按**固定步游标**消费 `HitBuffer`。
+> **T206 更新**：`DamageResolutionSystem` 按**固定步游标**消费 `HitBuffer`，同一批命中只结算一次。
 > 缓冲只在 Update 组的 `ImpactEventSystem` 清空，而一个渲染帧可能跑多个固定步；没有游标时同一批命中会被重复扣血
 > （不报错，只表现为掉帧时伤害翻倍）。清空权仍唯一归表现层。
 
@@ -2316,7 +2317,7 @@ public struct ContentSlot
 
 | 我想做 | 改哪里 | 代码文件数 |
 |---|---|---|
-| 一颗「会爆炸、爆炸后射出碎片」的子弹 | **已不支持**：`Projectiles` 已无 `OnExpire/OnHit*` 派生列（T194）；派生只能走词条（`Affixes` + `AffixTrigger`） | — |
+| 一颗「会爆炸、爆炸后射出碎片」的子弹 | **已不支持**：`Projectiles` 已无 `OnExpire/OnHit*` 派生列（T194）；派生只能走技能施放词条（`characters.xlsx/Skills.Affixes`） | — |
 | 一只「持枪射击的怪物」 | `characters.xlsx` + `combat.xlsx/Objects` 加行 | **0** |
 | 一只「会挨打的子弹」（弹幕对撞玩法） | `combat.xlsx/Objects.Tags` 给该行加 `tag.hurtable`（`Capability += IncomingDamage`） | **0** |
 | 新增一种能力「灼烧」（伤害 Tick） | `Capability` 加一位 + `CapabilitySets` 加一行（组件 `BurnState`）+ 一个 `BurnSystem.cs` | **2**（规则7 预算上限） |
@@ -2886,7 +2887,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 - `Rarity` 取既有 Rarity 轴（`tag.common/uncommon/rare/legendary`，可空）。
 - `Weight` 仅升级必填；`GrantWeaponId` 仅装备必填（→ `combat.xlsx/Weapons.Id`，运行期仍以 `EquipmentContent.WeaponId` 暴露）。
 - 运行期 `ProgressionContentTable.ParseOptions` 按 Type 分派回原有三本字典，`TryGetRelic/LevelUp/Equipment` 与 `Relics/LevelUps/Equipments` 属性保持不变；`EquipmentPanel` 四区计数 1/1/1/3 不变，并在三类条目上显示 Rarity。
-- `AffixLinks` 表删除（数据为空；`CombatContentTable` 不再要求该表，`ContentBinder` 的手工表入口保留给测试）。行为词条当前没有数据侧宿主——将来要恢复时，应先定义唯一入口（例如实体行的 Affixes 列或新表），不要再造第二套。
+- `AffixLinks` 表删除（数据为空；`CombatContentTable` 不再要求该表，`ContentBinder` 的手工表入口保留给测试）。行为词条当前没有数据侧宿主——将来要恢复时，应先定义唯一入口（例如实体行的 Affixes 列或新表），不要再造第二套。 **T250** 进一步删除 `ContentBinder` 的手工 AffixLinks 入口、`AffixTriggerSystem`、`ProjectileExpireBuffer` 与全部宿主槽位字段。
 
 **验证**：validator `OK: 2969` exit 0；build 0/0；test **700/700**；编辑器 selftest 全 ok；守卫 errors=0。
 
@@ -3010,6 +3011,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-06 | v190 | **删除行为词条槽与事件触发链（T250）** | T196 删除了 `AffixLinks` 表，但运行期槽位与触发链一直空转：`Weapons/Projectiles` 的 `AffixSlot0..3/AffixCount` 永远为空，`AffixTriggerSystem` 收不到任何词条。① **删除整文件**：`scripts/combat/Affix/{AffixTriggerSystem,ProjectileExpireBuffer}.cs`、`tests/Content/AffixModelUnificationTests.cs`。② **契约收缩**：`AffixContract` 只留 `ActionKind/TargetObjectSlot/Value`，删 `AffixTrigger`/`AffixOwnerKind`/条件位集/冷却/次数/优先级；`WeaponContract`/`ProjectileContract` 删词条槽字段。③ **绑定层**：`ContentBinder` 删 `AffixLinkColumns`/`_affixSlotsByOwner`/`BindAffixLink`/`AffixSlotsOf` 与 `BuildFrom/BindAll` 的 `affixLinks` 参数；`BindAffix` 只读 `AffixId/ActionKind/Target/Value`，`ConditionTags` 非空即抛异常。④ **运行期**：`ProjectileMotionSystem` 不再持有寿终缓冲、到期只写死亡，构造改为无参；`CharacterSession` 与 `CombatPipelinePlan` 去掉触发系统注册；`ProgressionContentTable` 不再解析 `Trigger`。⑤ **保留**：`AffixContract`/`AffixAction`/`AffixActionExecutor`/`AffixSkill` 继续服务技能施放词条；`AffixFold` 数值折叠完全不动。**验证**：build 0/0、test **639/639**（删 2 条 AffixLinks 用例）、架构守卫 errors=0。**遗留**：`Affixes` 的 Trigger/CooldownSeconds/MaxTriggers/Priority 列已无读取方，随 T254 删列。 | `scripts/core/Content/{AffixContract,WeaponContract,ProjectileContract}.cs`、`scripts/data/Content/{ContentBinder,ProgressionContentTable}.cs`、`scripts/combat/ProjectileMotionSystem.cs`、`scripts/combat/Affix/{AffixTriggerSystem.cs(删除),ProjectileExpireBuffer.cs(删除),AffixActionExecutor.cs}`、`scripts/combat/{CombatPipelinePlan,DamageResolutionSystem}.cs`、`scripts/host/CharacterSession.cs`、`tests/Content/AffixModelUnificationTests.cs`（删除）、`tests/Combat/{PierceBounceTests,CapabilityTestKit,ProjectileLifecycleTests,ProjectileMotionTests}.cs`、`tests/Content/Factory/CombatFactoryTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-06 | v189 | **弹射选敌目标池（T255）** | 用户要求「弹射优先找被弹射次数最少的敌人，并提前优化临近点查询（上万怪物）」。① 新增 unmanaged 组件 `TargetCombatStats`（`DamageHits`/`BounceHits`/`DistanceToPlayer`，每列唯一写入方），与 `IncomingDamage` 同属 `Capability.IncomingDamage` 能力行，装配期一次成型；`MapPropSpawnSystem` 的破坏物同步挂。② 新增 `TargetPool`：4m 均匀网格（XZ，`Dictionary<long,int>` + 并行数组 + 链表，稳态零分配），每固定步 O(n) 重建；查询只扫接触点覆盖格，与目标总数无关；`CandidatesExamined` 供测试观测。③ 弹射判据改为「`BounceHits` 最少 → 离开火者最近 → 槽位号小」，候选限制在接触点→武器射程内，跳过刚命中与尸体；改向仍只写请求、由 `ProjectileMotionSystem` 落地（J1）。④ `TargetPoolSystem` 进 Fire 模块（`UpdateBefore(HitDetectionSystem)`）并登记 `CombatPipelinePlan`；`DamageResolutionSystem` 写 `DamageHits`、`HitDetectionSystem` 写 `BounceHits`。**验证**：build 0 errors、test **649/649**（新增 `BounceTargetPoolTests` 8 例，含 1 万目标单查候选 <1000 的性能护栏）、守卫 errors=0。详见 §26.22。 | `scripts/combat/{TargetPool,TargetPoolSystem,HitDetectionSystem,DamageResolutionSystem,CombatPipelinePlan}.cs`、`scripts/combat/Components/TargetCombatStats.cs`、`scripts/combat/Factory/{CapabilityAssembler,CapabilitySets}.cs`、`scripts/spawn/rooms/MapPropSpawnSystem.cs`、`scripts/host/CharacterSession.cs`、`tests/Combat/{BounceTargetPoolTests,PierceBounceTests,HitGateTableTests,PierceExhaustionTests,CombatChainRig}.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-06 | v188 | **删除不可达的旧 3D 地牢构建器集群（T249）** | 用户要求清理数据大清洗后残留的无用链路。侦察确认：`DungeonDebugScene`（1563 行）没有 `.tscn` 挂载、不是 `[GlobalClass]`、零 `new`，其整条 3D 白盒构建链只被彼此与它引用；主场景 `DungeonGame.tscn` 走 tile 管线（`MapTileSpawnSystem` → `TileBatchView` / `PropBatchView`）。① **删除 13 个 .cs**：`DungeonDebugScene`、`DungeonSceneBuilder`、`DungeonLayoutProvider`、`DungeonRoomView`、`DungeonTileView`、`DungeonTilePieces`、`DungeonCellSet`、`BoardGeometry`、`BoardFraming`、`DungeonGeometry`、`DungeonRoomSpecResource`、`DungeonDecorCatalog`、`DebugCameraSelfCheck`，连同 8 个 `.uid`。② **删除装饰目录链**：`config/decor_catalog.json`、`tools/decor_catalog/**`、`docs/artifacts/decor_catalog.md`（唯一消费者是被删的 `DungeonDecorCatalog`）。③ **收缩 `DungeonOptions`**：700+ 行 Resource 收敛为 `static class DungeonOptions { const TileSizeMetersDefault }`（主场景 / Horde 模拟仅用这一个常量；`DungeonRoomStyle` 是活的，保留）。④ 修正 `CharacterSession` / `DebugFreeCamera` / `DungeonMap2DDebugScene` / `GameViewOptions` 与 spawn 配置里的失效注释。**验证**：build 0 错 0 警、test 全绿、架构守卫 errors=0。**未做**：行为词条槽（T250）、测试用重复实现（T251）、写只读字段（T252）、配置/文档残留（T253）、`DisplayKey` 死列（T254）。 | `scripts/host/{DungeonDebugScene,DungeonSceneBuilder,DungeonLayoutProvider,DungeonRoomView,DungeonTileView,DungeonTilePieces,DungeonCellSet,BoardGeometry,BoardFraming,DungeonGeometry,DungeonRoomSpecResource,DungeonDecorCatalog,DungeonOptions}.cs`、`scripts/host/debug/DebugCameraSelfCheck.cs`（删除）、`scripts/host/CharacterSession.cs`、`scripts/host/GameViewOptions.cs`、`scripts/host/debug/{DebugFreeCamera,DungeonMap2DDebugScene}.cs`、`scripts/spawn/rooms/{DungeonConfig,DungeonMapConfig,GridContentPlanner,DungeonGenerationPreset}.cs`、`config/decor_catalog.json`（删除）、`tools/decor_catalog/**`（删除）、`docs/artifacts/decor_catalog.md`（删除）、`docs/modules/地编/README.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-06 | v187 | **死代码清理第一批（T248）** | 数据字段大清洗后残留的零引用链路第一批清除（来源：2026-12-06 五路侦察 + 全仓引用计数复核）。① **整文件删除**：`scripts/core/Pool/{ObjectPool,IPoolable}.cs`、`scripts/combat/ContentRegistry.cs`、`scripts/core/ecs/Delegates.cs`、`scripts/host/debug/DungeonMapRegenTimer.cs`、`scripts/core/VisualSlot.cs`、`tests/Content/FakeRandom.cs`、`tools/probes/training_room_shot.gd`，以及两个孤立 `.uid`。② **死符号**：`Rigid`、`EntityEquality`、`RoomCandidate`、`ContentIndex` 的整条技能注册表（`_skills`/`_skillBySlot`/`RegisterSkill`/`GetSkill`/`SkillSlotOf`/`SkillOf`/`SkillIdOf`/`SkillCount`）与 7 个无调用查找方法（`WeaponSlot`/`ProjectileSlot`/`EffectSlot`/`ArtPackSlot`/`AffixSlotOfHash`/`WeaponIdOf`/`ProjectileIdOf`）、`AffixContract.Id/DefHash`、`StatPackageIds.WithId`、`Capability.BitCount/HasAny`、`TeamId.AllowFriendlyFire/IsAllyOf`、`SkillSlot.ConfigurableCount/IsConfigurable`、`StatLayerId.BaseLayer/IsBase`、`ErrorCode.Unknown/EcsMisuse`、`SkillCastResult.OkNoCooldown`、`SkillLoadout.ClearCooldowns/WithSlotOverride`、`InputIntent.WasPressed/IsHeld`、ECS 诊断 API（`Archetype.EntityArray/ReplacePools/OnEntityAdded/OnEntityRemoved`、`TypeSet.Bits`、`Query.MatchedArchetypeCount/ForEachChunk`、`SystemPipeline.TryGetGroup`、`World.IsIterating/IsDisposed/ArchetypesSnapshot`、`ComponentTypeRegistry.TryGetByType/GetByType`、`IComponentPool.ComponentTypeData/FillIdentityRange`、`ComponentTypeInfo.Unregistered`）。③ **文档**：§3.2 删除 `IPoolable` 行、`ISpanAction` 落点改 `SpanIteration.cs`、`ApplySlot` 槽位改 `int`（原 `VisualSlot` 枚举已删）。**验证**：build 0 错 0 警（1 条既有 CS8602）、test **641/641**、架构守卫 errors=0。**未做**（后续任务）：旧 3D 地牢构建器（T249）、行为词条槽（T250）、测试用重复实现（T251）、写只读字段（T252）、配置/文档残留（T253）、`DisplayKey` 死列（T254）。 | `scripts/core/Pool/**`（删除）、`scripts/combat/ContentRegistry.cs`（删除）、`scripts/core/ecs/{Delegates,Entity,Archetype,TypeSet,Query,SystemPipeline,World,ComponentTypeRegistry,IComponentPool}.cs`、`scripts/core/ecs/components/OfficialComponents.cs`、`scripts/core/{VisualSlot.cs(删除),Capability,TeamId,SkillSlot,StatLayer,GameCoreException}.cs`、`scripts/core/{Content/ContentIndex,Content/AffixContract,Skills/SkillContracts,Skills/SkillLoadout,Actors/IReadOnlyStatView}.cs`、`scripts/data/Content/ContentBinder.cs`、`scripts/host/debug/DungeonMapRegenTimer.cs`（删除）、`scripts/spawn/rooms/IDungeonPlanner.cs`、`tests/Content/{FakeRandom.cs(删除),Data/ContentPlayLoopTests.cs}`、`tools/probes/training_room_shot.gd`（删除）、`docs/architecture/ARCHITECTURE.md` |
@@ -9515,11 +9517,12 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 
 ---
 
-## 62. 统一词条系统（progression.xlsx: Affixes / AffixLinks）
+## 62. 统一词条系统（progression.xlsx: Affixes）
 
-> T130 落地行为词条，T153 把它与 T143–T147 的被动属性词条**统一成一张表**。
-> 目标：把「伤害 +20%」「子弹消失→弹史莱姆」「命中→回血/击退」收敛成**同一类可组合数据**，
-> 而不是两套并行契约、两套表。**一个词条表、一个概念**；表现层只做演出，逻辑只认词条。
+> T130 落地行为词条，T153 把它与被动属性词条**统一成一张表**。
+> **T250（2026-12-06）删除了宿主词条槽与事件触发链**：`AffixLinks` 表、`WeaponContract/ProjectileContract.AffixSlot0..3/AffixCount`、
+> `AffixTriggerSystem`、`ProjectileExpireBuffer`、`AffixTrigger`、`AffixOwnerKind` 与条件位集全部下线。
+> 现在只剩两条路径：**ModifyStat 数值折叠** 与 **技能施放词条**（`characters.xlsx/Skills.Affixes` → `AffixSkill` → `AffixActionExecutor`）。
 
 ### 62.1 数据形状（统一表）
 
@@ -9528,88 +9531,58 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | AffixId | string | 主键，小写下划线 |
-| ActionKind | enum:AffixAction | `ModifyStat`（被动增量）/ `SpawnActor` / `SpawnProjectile` / `Heal` / `Knockback` |
-| Trigger | enum:AffixTrigger | `ModifyStat` 必须 `Passive`；行为动作必须 `OnHit` / `OnExpire` |
+| ActionKind | enum:AffixAction | `ModifyStat`（被动增量）/ `SpawnProjectile` / `Heal` / `Knockback` |
 | StatId | enum:StatId | 仅 `ModifyStat` 必填；行为动作留空 |
-| Value | 规则值 | `ModifyStat` 必须是字面量数值；Heal/Knockback 用字面量 / `stat:` / `wstat:` |
-| Target | string | 仅 Spawn* 必填 → `Projectiles.Id`；其余留空 |
-| ConditionTags | string | 行为动作的逗号分隔 TagId；`ModifyStat` 留空 |
-| AmplifiesDamage | bool | TRUE = 该词条增量参与 `DamageBonusMul` 放大（原 `tag.affix_damage` 语义） |
-| CooldownSeconds | float | 行为动作 ≥0；`ModifyStat` 写 0 |
-| MaxTriggers | int | 行为动作 ≥-1；`ModifyStat` 写 -1 |
-| Priority | int | 同一事件按小值先执行；默认 0 |
+| Value | float | `ModifyStat` 的增量；Heal/Knockback/SpawnProjectile 的参数 |
+| Target | string | 仅 `SpawnProjectile` 必填 → `Projectiles.Id`；其余留空 |
+| ConditionTags | string | **T250 起必须留空**：Tag 网格已在 T204 删除，绑定期非空直接抛中文异常 |
+| AmplifiesDamage | bool | 仅 `ModifyStat`：增量是否参与 `DamageBonusMul` 放大 |
 | Note | string | 备注（豁免死列检查） |
 
-`AffixLinks` 表已在 T196 删除；行为词条当前没有数据侧宿主（T208 以 `Skills = 词条 + 视觉` 重建挂载）。
+> `Trigger` / `CooldownSeconds` / `MaxTriggers` / `Priority` 四列是已删除触发链的遗留列，T250 起运行期不再读取；
+> 随 T254 的数据列收口一起从 xlsx 删除。
 
-被动词条**不挂宿主**：它们由 `Options`（Type=`Relic` / `LevelUp` / `Equipment`，及 `Actors.Affixes`）通过逗号列表引用，
-进入 `Final = Base + Σ词条增量` 的数值折叠。行为词条**不经过**这些系统。
+被动词条**不挂宿主**：由 `Options`（Type=`Relic` / `LevelUp` / `Equipment`）与 `Actors.Affixes` 通过逗号列表引用，
+进入 `Final = Base + Σ词条增量` 的数值折叠。行为词条**只能挂在技能上**（`Skills.Affixes`），施放瞬间执行一次，
+没有「命中 / 寿终」事件触发。
 
 ### 62.2 运行期两条路径（按 ActionKind 过滤）
 
 ```text
-被动：progression.Affixes(ActionKind=ModifyStat) → ProgressionContentTable.Affixes
-                                                   → StatSnapshotTable.GrantAffixes → AffixFold
+被动：progression.Affixes(ActionKind=ModifyStat) → ProgressionContentTable.Affixes → AffixFold
 行为：progression.Affixes(ActionKind≠ModifyStat) → ContentBinder → ContentIndex
-      命中：HitDetectionSystem → HitBuffer ─┐
-      寿终：ProjectileMotionSystem → ProjectileExpireBuffer ─┤→ AffixTriggerSystem
-                                                             └→ AffixActionExecutor
-                                                                ├ SpawnActor / SpawnProjectile
-                                                                ├ Heal
-                                                                └ Knockback
+      → ContentSkillFactory.ResolveAffixes → AffixSkill.Cast → AffixActionExecutor
 ```
 
-- **装配期分流**：`ContentBinder.BindAffix` 遇到 `ModifyStat` 只记录 id（`_passiveAffixIds`）并返回 null，
-  不建 `AffixContract`；行为词条才进 `ContentIndex`。`ContentBinder.BindAffixLink` 见到被动词条即抛异常。
+- **装配期分流**：`ContentBinder.BindAffix` 遇到 `ModifyStat` 只记录 id 并返回 null，不建 `AffixContract`；
+  行为词条才进 `ContentIndex`。
 - `ProgressionContentTable.ParseAffixes` 只把 `ModifyStat` 行进 `Affixes` 字典；行为词条跳过并记入
-  `behaviorAffixIds`，`Relics/LevelUps/Equipments.Affixes` 引用它时抛中文异常。
-- `AffixActionExecutor` 对 `ModifyStat` 显式抛异常（不去「默认分支」静默忽略）。
-- `AffixTriggerSystem` 在 `FixedUpdate`，排在 `ProjectileMotionSystem` / `DamageResolutionSystem` 之后；
-  命中用**游标**消费 `HitBuffer`（它在 Update 组才清空，一个渲染帧可能跑多个固定步），寿终缓冲每步清空。
-- 冷却与触发次数按 `(宿主实体, 槽位)` 记在定长状态表里；宿主死亡自动压缩掉。
-- 条件标签压成 2×32 位（当前 62 个 tag），超出在绑定期抛中文异常。
-- **legacy 编译**：`Projectiles.OnExpireProjectile/OnExpireActor` 在 `ContentBinder` 绑定期合成等价
-  `OnExpire` 词条；`ProjectileMotionSystem` 不再直接派生实体，`EcsObjectFactory.TrySpawnDeath` 仅保留为
-  测试兼容入口并委托同一执行器。一次寿终只生成一次（用例钉住）。
+  `behaviorAffixIds`，`Options` / `Actors.Affixes` 引用它时抛中文异常。
+- `AffixActionExecutor` 对 `ModifyStat` 显式抛异常（不去默认分支静默忽略），
+  `SpawnProjectile` / `Heal` / `Knockback` 各有执行分支。
+- **没有事件触发系统**：命中 / 寿终不再产生词条动作；`ProjectileMotionSystem` 到期只写死亡。
 
 ### 62.3 数值求值与边界
 
 - `ModifyStat.Value` 是**增量**且必须是字面量；`DamageMul` 基底 1.0，`0.2` 即 +20%。
-- **增伤放大（数据列驱动）**：`StatId.DamageBonusMul`（基底 1.0）只放大**`AmplifiesDamage = TRUE` 的词条增量**。
-  判定随词条走：`AffixContent.AmplifiesDamage`（直接读 `Affixes.AmplifiesDamage`）→ `AffixEntry.AmplifiesDamage` → `AffixStatView.Get`
+- **增伤放大（数据列驱动）**：`StatId.DamageBonusMul`（基底 1.0）只放大 **`AmplifiesDamage = TRUE` 的词条增量**。
+  判定随词条走：`AffixContent.AmplifiesDamage` → `AffixEntry.AmplifiesDamage` → `AffixStatView.Get`
   按条目分开累加「未打标增量」与「打标增量」；旧的 StatId 白名单 `IsDamageBonusStat` 已删除。
   `affix_damage_amp(+0.3)` 把打标的 `DamageMul` +0.2 变成 +0.26（合计 1.26），未打标的 +0.2 仍是 +0.2；
   放大器自身不放大自己。没有放大词条时走原路径，不读 Base、结果逐字节不变。
-- 行为 `Value` 的字面量 / `wstat:` 走 `ForgeValueWorld`；`stat:` 必须从**开火者**数值包读：
-  `AffixActionExecutor` 需要注入 `IActorStatReader`，`CharacterSession` 已注入；没有后端时**显式抛异常**，
-  不静默按 0（红线 15）。
-- 链深沿用旧语义：`chainDepth >= MaxChainDepth` 无条件拦截（`0` 也拦）；武器词条没有链深概念，
-  调用处传 `int.MaxValue` 作显式无限哨兵。
-- 寿终缓冲固定 512 条，溢出丢弃并计入 `DroppedCount`（`ProjectileMotionSystem.DroppedPending` 透出）；
-  热路径不扩容。
-- `Capability.Bullet` 包含 `HitVolume`：命中检测的子弹侧查询要求 `Hurtbox`，缺了它会出现
-  「子弹飞得正常但永远打不中且不报错」。带 `Hurtbox` ≠ 能挨打——子弹仍不带 `IncomingDamage`。
+- 行为 `Value` 是 `float`；`Target` 必须是已注册的 `Projectiles.Id`（绑定期闭合外键）。
+- 枚举刻意只收已实现成员：新增 `AffixAction` 成员必须同时实现执行分支，否则绑定期直接抛异常（规则5 §3.4-D）。
 
-### 62.4 种子与验收
+### 62.4 当前数据与验收
 
-- 统一表种子 5 条：`affix_belief` / `affix_belief_ii`（`ModifyStat + Passive`），
-  `affix_expire_spawn_slime` / `affix_hit_heal_5` / `affix_hit_knock_3`（行为动作）。
-- 行为词条挂在 `proj_bullet_501`（`Weapons.ProjectileRef` 无任何武器引用它），不改变默认手枪/弓玩法；
-  `DefaultWeaponBullets_HaveNoSampleAffixes` 钉住 `bullet_101/102/103/201` 的 `AffixCount==0`。
-- `AffixTriggerTests` 8 条（行为侧）+ `ProgressionContentTests`（被动侧）+ T153 新增
-  `UnifiedTable_ModifyStatFolds_BehaviorTriggers`（两类同表、各自过滤）与
-  `AffixLinkToModifyStat_ThrowsChinese`（交叉引用被拒）。
-- 校验器对两类交叉引用都在建表期报中文错误：Relics/LevelUps/Equipments 引用行为词条、
-  AffixLinks 引用 ModifyStat。
-- 当前 833 测试、校验器 10706 项、build 0/0、守卫 errors=0。
+- 当前 `progression.xlsx/Affixes` 4 行全部是 `ModifyStat`；`characters.xlsx/Skills.Affixes` 全部为空。
+- `AffixFoldTests` / `AffixDamageIntegrationTests` 钉住数值折叠；`ContentBinderTests` 钉住绑定期分流。
+- 当前 test **639/639**、build 0/0、守卫 errors=0。
 
 ### 62.5 已知边界
 
-- 枚举刻意只收已实现成员：`OnKill/OnSpawn`、弹射/爆炸/中毒/击飞留给 T133；新增成员必须同时实现执行分支，
-  否则绑定期直接抛异常（规则5 §3.4-D）。
-- 条件语义是「任意一个 tag 命中」；需要「全部满足」时再加位集组合语义，不改表形状。
-- 武器词条（`OwnerKind=Weapon`）通道已通但暂无种子数据；技能/角色宿主留给后续。
-- `Affixes.DisplayKey` 运行期尚无读取方（图鉴/UI 接线前由死列豁免登记）。
+- 行为词条目前没有命中 / 寿终宿主。要恢复事件触发，**先定义唯一入口并回写本节**，不要恢复 `AffixLinks` 式的双轨。
+- `Affixes.DisplayKey` 运行期尚无读取方（T254 处理）。
 
 ---
 

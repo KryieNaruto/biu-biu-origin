@@ -7,8 +7,7 @@ using NQuaternion = System.Numerics.Quaternion;
 namespace Game.Combat;
 
 /// <summary>
-/// <b>弹道推进系统</b>：每固定步长把子弹往前推、递减寿命、到期后写死亡并把"寿终事实"投进
-/// <see cref="ProjectileExpireBuffer"/>（由 <see cref="AffixTriggerSystem"/> 消费）。
+/// <b>弹道推进系统</b>：每固定步长把子弹往前推、递减寿命、到期后写死亡。
 /// <para>
 /// <b>为什么放在 <see cref="UpdateGroup.FixedUpdate"/></b>：弹道是物理感的来源，必须与帧率解耦
 /// （60Hz 与 144Hz 下同一颗子弹的飞行轨迹必须一致）。
@@ -27,16 +26,13 @@ namespace Game.Combat;
 /// </list>
 /// <para>
 /// <b>零分配</b>：用 <c>Query.ForEach</c> 的 <c>ISpanAction</c> 接口形态（每 chunk 一次回调，
-/// 回调里手写 <c>for</c> 逐实体处理）；寿终事实先写进定长缓冲，派生动作由
-/// <see cref="AffixTriggerSystem"/> 在同一个固定步里执行（生成实体内部走 <c>World.Commands</c>，J5）。
+/// 回调里手写 <c>for</c> 逐实体处理）；到期只写死亡，结构变更统一走 <c>World.Commands</c>（J5）。
 /// </para>
 /// </summary>
 [UpdateInGroup(UpdateGroup.FixedUpdate)]
 [Module("fire_primary")]
 public sealed class ProjectileMotionSystem : SystemBase
 {
-	private readonly ContentIndex _index;
-	private readonly ProjectileExpireBuffer _expires;
 	private Query _query = null!;
 
 	// 本步的推进/到期计数（诊断用）。
@@ -48,12 +44,8 @@ public sealed class ProjectileMotionSystem : SystemBase
 	private readonly ISpanAction<ProjectileMotion, Velocity, Transform3, Lifespan> _pass;
 
 	/// <summary>构造。</summary>
-	/// <param name="index">内容表（读契约的到期行为）。</param>
-	/// <param name="expires">寿终缓冲（到期事实写进去，由词条触发系统消费）。</param>
-	public ProjectileMotionSystem(ContentIndex index, ProjectileExpireBuffer expires)
+	public ProjectileMotionSystem()
 	{
-		_index = index ?? throw new System.ArgumentNullException(nameof(index));
-		_expires = expires ?? throw new System.ArgumentNullException(nameof(expires));
 		_pass = new Pass(this);
 	}
 
@@ -71,9 +63,6 @@ public sealed class ProjectileMotionSystem : SystemBase
 
 	/// <summary>累计到期数（诊断）。</summary>
 	public int TotalExpired { get; private set; }
-
-	/// <summary>因寿终缓冲满被丢弃的到期事实数（恒为 0 才是健康的）。</summary>
-	public int DroppedPending => _expires.DroppedCount;
 
 	/// <inheritdoc />
 	protected override void OnInitialize()
@@ -97,7 +86,6 @@ public sealed class ProjectileMotionSystem : SystemBase
 		_deltaTime = deltaTime;
 		_advanced = 0;
 		_expired = 0;
-		_expires.Clear();
 
 		// ★ 执行器**存成接口字段**（构造期装箱一次），而不是每帧 `new Pass(this)` 再传给
 		//   `ForEach(in ISpanAction<...>)` —— 后者会让编译器在每帧把那 24 字节的 struct 装箱一次。
@@ -154,9 +142,6 @@ public sealed class ProjectileMotionSystem : SystemBase
 				continue;
 			}
 
-			// 契约只在"到期后派生什么"时用得到；推进本身只依赖 ProjectileMotion（发射瞬间定死的快照）。
-			ProjectileContract? contract = TryContractOf(in motion, out int contractSlot);
-
 			// 积分前记录上一帧位置：命中判定用它做扫掠（CCD），防止高速子弹一帧跨过目标造成穿隧。
 			motion.PreviousPosition = transform.Position;
 
@@ -189,64 +174,10 @@ public sealed class ProjectileMotionSystem : SystemBase
 				continue;
 			}
 
-			// ③ 到期：按契约的词条决定去向（数据驱动，代码里没有 if (kind == 爆炸)）。
+			// ③ 到期：只做写死亡（派生/反馈由下游系统消费死亡事实）。
 			_expired++;
-			ProjectileContract? deathContract = contract;
 			ResolveDeath(in motion, in lifespan, rangeOver);
-			if (deathContract is null || deathContract.AffixCount <= 0 || contractSlot < 0)
-			{
-				continue;
-			}
-			EnqueueExpire(in motion, contractSlot, in transform, in velocity);
 		}
-	}
-
-	/// <summary>
-	/// 按内容槽位取回子弹契约：T197 起只认 <see cref="ContentSlot"/> 上的子弹契约槽位。
-	/// <para>
-	/// 没有 ContentSlot 时仍按"纯运动学"推进（运动参数已全部落在 <see cref="ProjectileMotion"/> 里），
-	/// 契约只在"到期后要派生出什么"这一步才需要；没有契约 = 到期后什么都不派生。
-	/// </para>
-	/// </summary>
-	private ProjectileContract? TryContractOf(in ProjectileMotion motion, out int contractSlot)
-	{
-		contractSlot = ContentIndex.NoneSlot;
-		if (!World.TryGet(motion.Owner, out ContentSlot slot))
-		{
-			return null;
-		}
-		if (slot.ContractKind == Capability.ProjectileMotion && slot.ContractSlot >= 0)
-		{
-			contractSlot = slot.ContractSlot;
-			return _index.GetProjectile(slot.ContractSlot);
-		}
-		return null;
-	}
-
-	private void EnqueueExpire(
-		in ProjectileMotion motion,
-		int contractSlot,
-		in Transform3 transform,
-		in Velocity velocity)
-	{
-		NVector3 direction = velocity.Linear;
-		float lengthSquared = direction.LengthSquared();
-		direction = lengthSquared > 0f ? direction / System.MathF.Sqrt(lengthSquared) : NVector3.UnitZ;
-
-		TeamId team = World.TryGet(motion.Owner, out Team ownerTeam) ? ownerTeam.Value : TeamId.Neutral;
-		Entity source = World.TryGet(motion.Owner, out SpawnTrace trace) ? trace.Source : Entity.None;
-
-		Entity sourceWeapon = Entity.None;
-		DamageType damageType = DamageType.None;
-		if (World.TryGet(motion.Owner, out DamageProfile profile))
-		{
-			sourceWeapon = profile.SourceWeapon;
-			damageType = profile.Type;
-		}
-
-		_expires.Add(new ProjectileExpireEvent(
-			motion.Owner, contractSlot, transform.Position, direction, team,
-			source, sourceWeapon, motion.ChainDepth, damageType));
 	}
 
 	/// <summary>

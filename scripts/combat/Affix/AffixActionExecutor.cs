@@ -25,21 +25,11 @@ public sealed class AffixActionExecutor
 		_spawner = spawner ?? throw new ArgumentNullException(nameof(spawner));
 	}
 
-	/// <summary>
-	/// 条件匹配：T197 删除 Objects 标签网格后，带 ConditionTags 的词条没有可判定的标签位集，
-	/// 一律视为不匹配（而不是静默当成「无条件」）。
-	/// </summary>
 	/// <summary>Heal 找不到开火者（或开火者没有 Health）的次数：数据配了回血但链上没人可回。</summary>
 	public int MissingHealTargetCount { get; private set; }
 
 	/// <summary>Knockback 找不到目标（或目标没有 Velocity）的次数。</summary>
 	public int MissingKnockbackTargetCount { get; private set; }
-
-	public bool Matches(in AffixContract affix, Entity subject)
-	{
-		_ = subject;
-		return !affix.HasConditions;
-	}
 
 	/// <summary>执行一条词条动作。返回 true = 动作真的产生了效果。</summary>
 	public bool Execute(

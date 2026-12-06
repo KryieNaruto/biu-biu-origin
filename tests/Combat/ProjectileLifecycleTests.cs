@@ -245,13 +245,12 @@ public sealed class ProjectileLifecycleTests
 	/// <summary>
 	/// 建一个只用于推进的 <see cref="ProjectileMotionSystem"/>。
 	/// <para>
-	/// 它需要一个 <see cref="ProjectileExpireBuffer"/> 记录寿终事实；本文件的契约都是 <c>OnExpire = None</c>，
-	/// 所以这里给一个空内容索引 + 空缓冲即可（派生路径不会被走到）。
+	/// 推进本身只依赖运行期组件；本文件的契约都是 <c>OnExpire = None</c>，
+	/// 所以这里给一个空内容索引即可（不再派生任何寿终动作）。
 	/// </para>
 	/// </summary>
 	private static ProjectileMotionSystem NewMotionSystem(World world)
 	{
-		var emptyIndex = new ContentIndex { Name = "lifecycle-test" };
-		return new ProjectileMotionSystem(emptyIndex, new ProjectileExpireBuffer());
+		return new ProjectileMotionSystem();
 	}
 }

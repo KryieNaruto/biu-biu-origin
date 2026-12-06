@@ -108,9 +108,6 @@ public sealed class CharacterSession : IDisposable
 	/// <summary>子弹推进（仅在注入了 combat 内容源时注册；见 Install 的 ⑤）。</summary>
 	private ProjectileMotionSystem? _projectileMotion;
 
-	private ProjectileExpireBuffer? _projectileExpires;
-	private AffixTriggerSystem? _affixTrigger;
-
 	/// <summary>武器触发门控（把 Trigger/FireDelay/ChargeTime 兑现成开火授权；仅在注入 combat 内容源时注册）。</summary>
 	private WeaponTriggerSystem? _weaponTrigger;
 
@@ -854,7 +851,7 @@ public sealed class CharacterSession : IDisposable
 				_damageResolution,
 				_impacts);
 
-			// ★ 子弹推进需要**内容契约**（到期后派生什么、运动模式来自哪一行）。
+			// ★ 子弹推进需要**内容契约**（运动模式来自哪一行）。
 			//   没有内容源就不注册，并**显式告警** —— 绝不静默少一个系统（那正是本轮缺陷的形状）。
 			if (_combatContent is not null)
 			{
@@ -863,21 +860,10 @@ public sealed class CharacterSession : IDisposable
 				IRandomProvider combatRandom = new DeterministicRandom(CombatContentSeed);
 				ContentSpawner spawner = new ContentSpawner(world, _combatContent.Index, _statReader, combatRandom);
 				_spawner = spawner;
-				// T208：Reload 词条的执行载体。它与词条触发系统各自持有一个执行器实例即可
-				// （执行器无状态，只操作世界；分开建比跨系统传引用简单）。
+				// T208：Reload 词条的执行载体（执行器无状态，只操作世界）。
 				_affixExecutor = new AffixActionExecutor(world, spawner);
-				_projectileExpires = new ProjectileExpireBuffer();
-				_projectileMotion = new ProjectileMotionSystem(_combatContent.Index, _projectileExpires);
+				_projectileMotion = new ProjectileMotionSystem();
 				pipeline.AddModule(CharacterModules.Fire, _projectileMotion);
-
-				// 词条触发：消费命中缓冲（OnHit）与寿终缓冲（OnExpire）。
-				// T197 删除 Objects 标签网格后，带条件的词条没有可判定数据（见 AffixActionExecutor.Matches）。
-				_affixTrigger = new AffixTriggerSystem(
-					_combatContent.Index,
-					hits,
-					_projectileExpires,
-					spawner);
-				pipeline.AddModule(CharacterModules.Fire, _affixTrigger);
 
 				// 武器触发门控：每帧按 Trigger/FireDelay/ChargeTime 算 FireRequested，
 				// 由 SkillCastSystem 在本帧把它翻译成一次左键施放（射速节奏的真源从测试路径转入正式管线）。

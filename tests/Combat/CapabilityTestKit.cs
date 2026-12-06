@@ -42,7 +42,6 @@ internal static class CapabilityTestKit
 	/// </summary>
 	internal static ProjectileMotionSystem NewMotionSystem(World world)
 	{
-		ContentIndex index = EmptyIndex("motion-test");
-		return new ProjectileMotionSystem(index, new ProjectileExpireBuffer());
+		return new ProjectileMotionSystem();
 	}
 }

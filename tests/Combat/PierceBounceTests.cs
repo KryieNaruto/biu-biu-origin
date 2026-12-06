@@ -238,8 +238,7 @@ public sealed class PierceBounceTests
 		});
 		world.Commands.Flush();
 
-		var index = new ContentIndex { Name = "redirect-consumption" };
-		var motionSystem = new ProjectileMotionSystem(index, new ProjectileExpireBuffer());
+		var motionSystem = new ProjectileMotionSystem();
 		var pipeline = new SystemPipeline(world);
 		pipeline.Add(motionSystem, 0);
 

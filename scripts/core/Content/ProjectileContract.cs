@@ -63,11 +63,6 @@ public sealed class ProjectileContract
 		string displayKey = "",
 		ProjectileMotionKind motion = ProjectileMotionKind.Straight,
 		float radius = 0f,
-		int affixSlot0 = ContentIndex.NoneSlot,
-		int affixSlot1 = ContentIndex.NoneSlot,
-		int affixSlot2 = ContentIndex.NoneSlot,
-		int affixSlot3 = ContentIndex.NoneSlot,
-		int affixCount = 0,
 		string artPack = "")
 	{
 		Id = id;
@@ -77,12 +72,6 @@ public sealed class ProjectileContract
 		ArtPack = artPack ?? string.Empty;
 
 		Radius = radius;
-
-		AffixSlot0 = affixSlot0;
-		AffixSlot1 = affixSlot1;
-		AffixSlot2 = affixSlot2;
-		AffixSlot3 = affixSlot3;
-		AffixCount = affixCount;
 	}
 
 	/// <summary>投射物数字 id（仓库槽位 / 存档用）。</summary>
@@ -102,31 +91,6 @@ public sealed class ProjectileContract
 
 	/// <summary>碰撞半径（米，唯一来源：combat.xlsx/Projectiles.Radius）。</summary>
 	public float Radius { get; }
-
-	/// <summary>本投射物挂的词条数量（0..4）。</summary>
-	public int AffixCount { get; }
-
-	/// <summary>词条槽位 0（ContentIndex.NoneSlot = 空）。</summary>
-	public int AffixSlot0 { get; }
-
-	/// <summary>词条槽位 1。</summary>
-	public int AffixSlot1 { get; }
-
-	/// <summary>词条槽位 2。</summary>
-	public int AffixSlot2 { get; }
-
-	/// <summary>词条槽位 3。</summary>
-	public int AffixSlot3 { get; }
-
-	/// <summary>按序号取词条槽位；越界返回 <see cref="ContentIndex.NoneSlot"/>。</summary>
-	public int AffixSlot(int index) => index switch
-	{
-		0 => AffixSlot0,
-		1 => AffixSlot1,
-		2 => AffixSlot2,
-		3 => AffixSlot3,
-		_ => ContentIndex.NoneSlot,
-	};
 
 	/// <inheritdoc />
 	public override string ToString() =>

@@ -13,8 +13,8 @@ namespace Game.Data.Content;
 /// 词条（Affixes）+ 可选奖励（Options：遗物 / 升级 / 装备）两张只读表。
 /// <para>
 /// <b>Affixes 是本项目唯一的词条表</b>：<c>ActionKind=ModifyStat</c> 的被动属性增量进入本类的
-/// <see cref="Affixes"/> 字典；其余 <c>ActionKind</c>（行为词条）在此被跳过，由 <c>ContentBinder</c> →
-/// <c>AffixTriggerSystem</c> 消费。<see cref="Relics"/> / <see cref="LevelUps"/> / <see cref="Equipments"/>
+/// <see cref="Affixes"/> 字典；其余 <c>ActionKind</c>（行为词条）在此被跳过，由 <c>ContentBinder</c>
+/// 绑定给技能施放词条消费。<see cref="Relics"/> / <see cref="LevelUps"/> / <see cref="Equipments"/>
 /// 只能引用被动词条，引用行为词条即抛中文异常。
 /// </para>
 /// <para>
@@ -201,30 +201,11 @@ public sealed class ProgressionContentTable
 					context, " 的「ActionKind」取值「", actionText, "」不是 AffixAction 成员。"));
 			}
 
-			string triggerText = RequireText(row, "Trigger", context);
-			if (!Enum.TryParse(triggerText, ignoreCase: false, out AffixTrigger trigger)
-				|| !string.Equals(Enum.GetName(typeof(AffixTrigger), trigger), triggerText, StringComparison.Ordinal))
-			{
-				throw new ContentLoadException(string.Concat(
-					context, " 的「Trigger」取值「", triggerText, "」不是 AffixTrigger 成员。"));
-			}
-
 			if (action != AffixAction.ModifyStat)
 			{
-				if (trigger == AffixTrigger.Passive)
-				{
-					throw new ContentLoadException(string.Concat(
-						context, " 是行为词条（ActionKind=", actionText, "），Trigger 不能是 Passive。"));
-				}
-				// 行为词条的字段由 ContentBinder / AffixTriggerSystem 消费；数值折叠不碰它。
+				// 行为词条由 ContentBinder 绑定，数值折叠不碰它。
 				behaviorAffixIds.Add(id);
 				continue;
-			}
-
-			if (trigger != AffixTrigger.Passive)
-			{
-				throw new ContentLoadException(string.Concat(
-					context, " 是 ModifyStat 词条，Trigger 必须是 Passive，实际「", triggerText, "」。"));
 			}
 
 			string statText = RequireText(row, "StatId", context);

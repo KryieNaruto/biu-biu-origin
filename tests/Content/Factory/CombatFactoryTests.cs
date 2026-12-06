@@ -99,7 +99,7 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			World world = BuildRig(index);
 
 			int bulletSlot = index.ProjectileSlotOf("bullet_pistol");
-			var projector = new ProjectileMotionSystem(index, new ProjectileExpireBuffer());
+			var projector = new ProjectileMotionSystem();
 			var pipeline = new SystemPipeline(world);
 			pipeline.Add(new LifespanSystem(), 0);
 			pipeline.Add(projector, 1);
@@ -120,7 +120,6 @@ namespace BiuBiuOrigin.Tests.Content.Factory
 			Assert.AreEqual(9.9f, world.Get<Lifespan>(live).RemainingSeconds, 1e-5f);
 
 			Assert.AreEqual(2, projector.AdvancedLastFrame, "两颗子弹本步都应被推进");
-			Assert.AreEqual(0, projector.DroppedPending, "本轮到期行为是 None，不该有任何投递丢弃");
 
 			// dying 初始寿命 0.05 < dt(0.1)：本步 LifespanSystem 先减到 -0.05，
 			// 推进系统随后读到 RemainingSeconds <= 0 ⇒ 判定到期。
