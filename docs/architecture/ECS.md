@@ -148,7 +148,7 @@ Game.UI                  ─▶ Game.Core（只读视图）         ✗ 不得 u
 | `Team` | ☞ core.ecs | `TeamId Value` | ECS 内核 | 生成系统（夺舍时由夺舍系统改） |
 | `Lifetime` | ☞ core.ecs | `float Remaining` | ECS 内核 | 生成系统初始化，`LifetimeSystem` 递减 |
 | `Health` | ☞ core.ecs | `float Current; float Max` | ECS 内核 | `DamageResolutionSystem`（唯一写入方） |
-| `StatLayerSlots` | ☞ core.ecs | `int BaseId; int GrowthId; int EquipmentId; int BuffId; int TemporaryId`（指向 `Game.Data.StatPackage` 的不可变快照槽位，§4.3） | ECS 内核 | 伤害/装备/夺舍系统 |
+| ~~`StatLayerSlots`~~ | — | **T252 删除**（只写不读）：数值包槽位由装配期 `StatPackageIds` / `ActorDefinition` 持有，不再复制进 ECS | — | — |
 | `Rigid` | ☞ core.ecs | ☞ 标记（物理体型、质量） | ECS 内核 | 生成系统 |
 | `Projectile` | ☞ combat | `int ShooterIndex; int ShooterGeneration; TeamId Team; float Damage; float Radius; float Speed; float RangeMeters; bool Critical; int WeaponId; DamageType DamageType; float Traveled; bool Spent`（唯一真源 `Game.Combat.Projectile`，落在 `scripts/combat/CombatComponents.cs`；`scripts/core/ecs/components/` 里曾有的同名示例组件已删除） | `scripts/combat/` | 开火技能 / `ProjectileSystem` / `HitDetectionSystem` |
 | `TakeoverState` | ☞ core.ecs | `Entity Self; Entity Target; float Remaining; int SnapshotSlot` | ECS 内核 | 夺舍系统 |
@@ -175,14 +175,14 @@ Game.UI                  ─▶ Game.Core（只读视图）         ✗ 不得 u
 `Health` 只是**热路径副本**（伤害系统读写最快的那几个数），**权威数值仍在 `StatPackage` 层栈**：
 
 ```text
-StatPackage(不可变)  ── 通过 StatLayerSlots 的槽位 id 引用 ──▶  热路径 Health / 组件副本
+StatPackage(不可变)  ── 装配期按 StatPackageIds 解析 ──▶  热路径 Health / 组件副本
       ▲                                                              │
       │            每帧/每次战斗事件后回写（唯一写回点：DamageResolutionSystem）
       └──────────────────────────────────────────────────────────────┘
 ```
 
 - `Hp** 的权威源仍是 `StatPackage` 的 Final 层**；`Health` 是它的一份快照，一次写入已在帧内同步（`StatSyncSystem`）。
-- 夺舍 = 改 `StatLayerSlots.BaseId` 指向目标的 Base 包，然后 `StatSyncSystem` 下一帧把 `Health.Max` 刷成怪物值（**Combat 结算代码 0 行改动**，满足 06 §4.4）。
+- 夺舍 = 改装配期的 BasePackage 指向目标的 Base 包（T252 起不再有 ECS 副本 `StatLayerSlots`），然后 `StatSyncSystem` 下一帧把 `Health.Max` 刷成怪物值（**Combat 结算代码 0 行改动**，满足 06 §4.4）。
 - 见 `docs/rules/05-numeric-package.md` 的只读视图纪律：`World` 里的 `Health` 是可写 struct，但 **`StatPackage` 本体依旧不可变**。
 
 ---
@@ -425,10 +425,10 @@ ECS 下「Actor」不是对象而是 `Entity + ActorHandle`，因此：
 | `IActor.Id` | **由 `ActorId` 改为 `ActorHandle`**（破坏性变更，见 §11 变更日志） |
 | `IActor` 实体化 | `IActor` 是**句柄 + 组件视图的适配器**，由 `Game.Host` 的 `Handles/` 生成（`IActorActor()` 每帧由 `Actors` 缓存），**不是每个实体一个对象** |
 | 谁实现 `IActor` | **`Game.Host`**（唯一能同时看见 `Entity` 与 `Node` 的层）；声明位置仍在 `Game.Actor`（保持 §2.3 矩阵：`Game.Host` 可依赖 `Game.Actor`） |
-| `IStatProvider` | `StatProviderAdapter` 读 `StatLayerSlots` → `Game.Data` 的不可变层栈（`GetLayer` 返回快照） |
+| `IStatProvider` | `StatProviderAdapter` 读装配期传入的数值包槽位 → `Game.Data` 的不可变层栈（`GetLayer` 返回快照） |
 | `IVisualDescriptor` | 读 `View`/`VisualSlots` 组件的旁路数据；`ApplySlot` 走 `VisualBridge` + `CommandBuffer` |
 | `ISkillCaster` | 由 `SkillSystem` 驱动；`TryReplaceSkills` 写组件 `SkillSet`，夺舍中返回 false（`TakeoverState` 存在） |
-| `TryApplyTakeover` | 由 `TakeoverSystem` 执行（写 `StatLayerSlots.BaseId`、`SkillSet`、`VisualSlots`、`Team`），**四者同一次提交** |
+| `TryApplyTakeover` | 由 `TakeoverSystem` 执行（写数值包槽位、`SkillSet`、`VisualSlots`、`Team`），**四者同一次提交** |
 
 > **纪律**：除 `Game.Host/Handles/` 外，任何地方都**不得**把 `Entity` 包成对象再到处传；跨层只传 `ActorHandle`。
 > 这条松绑必须在 `ARCHITECTURE.md` §2.3/§3.2 的 ECS 小节显式登记（本轮已写）。

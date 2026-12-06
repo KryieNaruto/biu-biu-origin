@@ -249,7 +249,6 @@ public sealed class DamageResolutionSystem : SystemBase
 		}
 
 		incoming.LastAttacker = record.Projectile;
-		incoming.LastDamageAmount = final;
 		incoming.LastKnockbackImpulse = record.Knockback > 0f
 			? KnockbackFormula.Impulse(
 				record.Knockback,

@@ -623,11 +623,7 @@ public sealed class CharacterContentSet
 				row.Float("Scale", where),
 				VisualSlotDefault,
 				DefaultPalette,
-				string.Empty, // TintHex 列已删（T210），不再读
-				row.Text("AnimClips"),
-				// T198 可选新列：缺列 = 不配这类特效，不是数据错误。
-				row.Has("HitVisual") ? row.Text("HitVisual") : string.Empty,
-				row.Has("DeathVisual") ? row.Text("DeathVisual") : string.Empty));
+				row.Text("AnimClips")));
 		}
 	}
 
@@ -947,7 +943,7 @@ public sealed class CharacterContentSet
 		// ── 表现包：外观 / 镜头（与 characters.xlsx 两张表逐项一致）──
 		Assemblies.RegisterVisualPack(new CharacterVisualPack("lit_test_hero",
 			"res://assets/models/hero_humanoid.glb", 1.0f, VisualSlotDefault, DefaultPalette,
-			string.Empty, "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death"));
+			"idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death"));
 		var camera = new CharacterCameraPack(
 			"follow_std", 12f, DefaultCameraPitchDegrees, DefaultCameraYawDegrees,
 			followRatePerSecond: 10f, cursorScreenHeightRatio: DefaultCursorScreenHeightRatio,
@@ -992,7 +988,7 @@ public sealed class CharacterContentSet
 		// ── 训练假人：dummy_kit（五槽全占位，无行为）──
 		Assemblies.RegisterVisualPack(new CharacterVisualPack("vp_dummy",
 			"res://assets/models/hero_humanoid.glb", 1f, VisualSlotDefault, DefaultPalette,
-			string.Empty, "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death"));
+			"idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death"));
 		var dummyRows = new[]
 		{
 			new CharacterSkillSpec(1009, 0f, CharacterSkillSpecs.ToSlotNumber(SkillSlot.Dash)),

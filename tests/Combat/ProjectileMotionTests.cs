@@ -111,7 +111,6 @@ public sealed class ProjectileMotionKindTests
 		});
 		rig.World.Set(bullet, new ContentSlot
 		{
-			ObjectSlot = ContentSlot.NoSlot,
 			ContractSlot = slot,
 			ContractKind = Capability.ProjectileMotion,
 		});
@@ -142,7 +141,7 @@ public sealed class ProjectileMotionKindTests
 		rig.World.Commands.Flush();
 
 		// 发射者不再存在 ProjectileState.Source 里（该组件已废弃），而是生产元数据 SpawnTrace.Source。
-		rig.World.Set(bullet, new SpawnTrace { Capabilities = Capability.Bullet, Reason = SpawnReason.Fired, Source = source });
+		rig.World.Set(bullet, new SpawnTrace { Capabilities = Capability.Bullet, Source = source });
 		return source;
 	}
 

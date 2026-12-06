@@ -361,7 +361,7 @@ python tools/decor_catalog/build_catalog.py --check    # 只读：JSON 与 素�
 
 | 不管什么 | 归谁 | 依据 |
 |---|---|---|
-| 写 `IDungeonPlanner` / `IRoomContentSpawner` / `DungeonSceneBuilder` 的实现代码 | 开发 / ECS | `_shared/BOUNDARY.md` §2.2 ② Out |
+| 写 `IDungeonPlanner` 的实现代码（`IRoomContentSpawner` / `DungeonSceneBuilder` 已随 T249/T252 删除） | 开发 / ECS | `_shared/BOUNDARY.md` §2.2 ② Out |
 | 决定数值（伤害、血量、掉落、价格） | 策划 | 同上 |
 | 决定角色数值包组合、五槽技能 | 角色 | 同上 |
 | 在 `素材/` 里增删文件、改美术资产 | 美术 | `AGENTS.md` §5「`素材/` 只读」 |

@@ -57,19 +57,6 @@ public sealed class CombatVisualPackCatalogTests
 	}
 
 	[TestMethod]
-	public void FromSheet_ParsesHitAndDeathVisualColumns()
-	{
-		GeneratedContentSheet sheet = Sheet(
-			Row(VisualPackColumns, "vp_fx", "", 1.0f, "", "", "fx_impact_light", "fx_death", ""));
-
-		CombatVisualPackCatalog catalog = CombatVisualPackCatalog.FromSheet(sheet);
-
-		Assert.IsTrue(catalog.TryGet("vp_fx", out VisualPackSpec spec));
-		Assert.AreEqual("fx_impact_light", spec.HitVisual, "HitVisual 列必须被解析到 VisualPackSpec");
-		Assert.AreEqual("fx_death", spec.DeathVisual, "DeathVisual 列必须被解析到 VisualPackSpec");
-	}
-
-	[TestMethod]
 	public void FromSheet_MissingAnimClipsColumn_UsesEmpty()
 	{
 		string[] columns = { "Id", "ModelPath", "Scale" };

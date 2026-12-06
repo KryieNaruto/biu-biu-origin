@@ -155,8 +155,8 @@
 | T249 | 删除不可达的旧 3D 地牢构建器集群 | done | — | dungeon-legacy-t249 | 1f21964 |
 | T25 | debug 常驻面板：FPS + 摄像机角度 | done | — |  | 1b8ceb1 |
 | T250 | 删除行为词条槽（AffixLinks）死链路 | done | — | affix-slots-t250 | 997119c |
-| T251 | 删除仅测试使用的重复实现 | done | — | test-dup-t251 | 823b142 |
-| T252 | 清理写只读组件与字段 | todo | — |  | — |
+| T251 | 删除仅测试使用的重复实现 | done | — | test-dup-t251 | 8d4bd1f |
+| T252 | 清理写只读组件与字段 | done | — | write-only-t252 | — |
 | T253 | 数据/配置/文档残留收口 | todo | — |  | — |
 | T254 | 数据列收口：删除无运行期读取方的 DisplayKey 列 | todo | — |  | — |
 | T255 | 弹射选敌：目标池 + 运行时统计组件（性能前置优化） | review | — | bounce-target-pool | f22e73d |
@@ -241,5 +241,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 16 / doing 0 / review 35 / done 182
-分类：T todo 16
+统计：todo 15 / doing 0 / review 35 / done 183
+分类：T todo 15

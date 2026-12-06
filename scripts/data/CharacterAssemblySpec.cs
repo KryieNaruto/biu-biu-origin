@@ -189,7 +189,7 @@ public sealed class CharacterVisualPack
 	/// <summary>空外观（没有外观包时使用：白模、默认缩放、不染色）。</summary>
 	public static CharacterVisualPack None { get; } =
 		// arch-ok: 1 是"原尺寸"这一单位语义，不是平衡数值（docs/rules/04 §3.2 白名单）
-		new CharacterVisualPack("none", string.Empty, 1f, -1, 0, string.Empty, string.Empty);
+		new CharacterVisualPack("none", string.Empty, 1f, -1, 0, string.Empty);
 
 	/// <summary>包 id（表主键，小写下划线）。</summary>
 	public string Id { get; }
@@ -206,17 +206,8 @@ public sealed class CharacterVisualPack
 	/// <summary>配色档位号（表现层取色用）。</summary>
 	public int Palette { get; }
 
-	/// <summary>染色（<c>#RRGGBB</c> / <c>#RRGGBBAA</c>；空 = 用配色档位默认色）。</summary>
-	public string ColorHex { get; }
-
 	/// <summary>动画片段映射（Excel VisualPacks.AnimClips 原样文本；空 = 按状态同名匹配）。</summary>
 	public string AnimClips { get; }
-
-	/// <summary>命中特效 id（= Effects.Id；空 = 不配）。T198 起命中特效的唯一来源。</summary>
-	public string HitVisual { get; }
-
-	/// <summary>销毁特效 id（= Effects.Id；空 = 不配）。</summary>
-	public string DeathVisual { get; }
 
 	/// <summary>外观包的稳定哈希：写进 <c>ViewSlot.VisualKey</c>（0 预留给"无外观"，这里保证非 0）。</summary>
 	public int VisualKey { get; }
@@ -227,20 +218,14 @@ public sealed class CharacterVisualPack
 	/// <param name="modelScale">模型缩放。</param>
 	/// <param name="visualSlot">表现层视图槽位号。</param>
 	/// <param name="palette">配色档位号。</param>
-	/// <param name="colorHex">染色色值。</param>
 	/// <param name="animClips">动画片段映射文本（空 = 按状态同名匹配）。</param>
-	/// <param name="hitVisual">命中特效 id（空 = 不配）。</param>
-	/// <param name="deathVisual">销毁特效 id（空 = 不配）。</param>
 	public CharacterVisualPack(
 		string id,
 		string modelPath,
 		float modelScale,
 		int visualSlot,
 		int palette,
-		string colorHex,
-		string animClips,
-		string hitVisual = "",
-		string deathVisual = "")
+		string animClips)
 	{
 		if (string.IsNullOrEmpty(id))
 		{
@@ -251,10 +236,7 @@ public sealed class CharacterVisualPack
 		ModelScale = modelScale;
 		VisualSlot = visualSlot;
 		Palette = palette;
-		ColorHex = colorHex ?? string.Empty;
 		AnimClips = animClips ?? string.Empty;
-		HitVisual = hitVisual ?? string.Empty;
-		DeathVisual = deathVisual ?? string.Empty;
 		VisualKey = StableKeyOf(id);
 	}
 

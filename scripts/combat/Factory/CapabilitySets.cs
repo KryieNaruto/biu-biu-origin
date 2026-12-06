@@ -114,11 +114,10 @@ public static class CapabilitySets
 			typeof(Hurtbox),
 		},
 
-		// 阵营与数值包槽位。StatLayerSlots 缺 → 数值读取退化成硬编码。
+		// 阵营与数值包槽位。（数值包槽位现由 ActorIdentity 的 Base/Growth 承载。）
 		[Capability.Affiliation] = new[]
 		{
 			typeof(Team),
-			typeof(StatLayerSlots),
 		},
 
 		// ActorIntent 是输入/AI 的写入目标；缺了则 WeaponTriggerSystem 的 Query<WeaponState, ActorIntent> 直接把它排除。

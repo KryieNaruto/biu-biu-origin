@@ -91,9 +91,6 @@ public struct SpawnInit
 	/// <summary>装配来源（仅 <see cref="Capability.SkillCaster"/>）：装配清单槽位 + 变体号。</summary>
 	public ActorTag Tag;
 
-	/// <summary>数值包槽位（仅 <see cref="Capability.Affiliation"/>）。</summary>
-	public StatLayerSlots Stats;
-
 	/// <summary>
 	/// **谁造了它**（写进 <see cref="SpawnTrace.Source"/>）：子弹 = 射手，特效 = 触发者，
 	/// 关卡摆放 = <see cref="Entity.None"/>。
@@ -309,8 +306,6 @@ public sealed class CapabilityAssembler
 		_world.Commands.Set(entity, new SpawnTrace
 		{
 			Capabilities = capabilities,
-			Reason = reason,
-			SpawnStep = 0,
 			Source = ResolveSource(reason, in init),
 		});
 
@@ -356,11 +351,6 @@ public sealed class CapabilityAssembler
 		if (capabilities.Has(Capability.Feedback))
 		{
 			commands.Set(entity, init.Appearance);
-		}
-		if (capabilities.Has(Capability.Affiliation))
-		{
-			// Team 由 Presence 写一次即可；Affiliation 额外带来数值包槽位。
-			commands.Set(entity, init.Stats);
 		}
 		if (capabilities.Has(Capability.Mover))
 		{

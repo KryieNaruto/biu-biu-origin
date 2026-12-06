@@ -180,8 +180,6 @@ public sealed class SpawnDirectorSystem : SystemBase
 		World.Commands.Set(entity, new SpawnTrace
 		{
 			Capabilities = Capability.Bullet,
-			Reason = SpawnReason.Placed,
-			SpawnStep = 0,
 			Source = Entity.None,
 		});
 

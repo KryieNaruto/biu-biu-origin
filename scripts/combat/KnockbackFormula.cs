@@ -40,7 +40,7 @@ public static class KnockbackFormula
 	/// 0 = 完全不抵抗，1 或以上 = 完全免疫。
 	/// </param>
 	/// <param name="finalDamage">
-	/// 这一发实际结算的伤害，对应 <c>IncomingDamage.LastDamageAmount</c>（已含暴击/类型抗性/护甲）。
+	/// 这一发实际结算的伤害（已含暴击/类型抗性/护甲）。
 	/// </param>
 	/// <param name="baseDamage">
 	/// 这一发的武器基础伤害快照，对应 <c>DamageProfile.Amount</c>（未暴击、未减伤）。

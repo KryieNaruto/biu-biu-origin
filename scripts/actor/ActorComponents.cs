@@ -66,9 +66,6 @@ public struct SkillState
 	/// <summary>本帧想施放的槽位（由意图系统写入，技能系统消费后清空）。</summary>
 	public SkillSlot RequestedSlot;
 
-	/// <summary>本帧请求是否应以"保持"语义施放（冲刺需要按住，射击需要持续）。</summary>
-	public bool RequestedHold;
-
 	/// <summary>本帧是否已成功施放过（防止同一帧多次触发）。</summary>
 	public bool CastThisFrame;
 }

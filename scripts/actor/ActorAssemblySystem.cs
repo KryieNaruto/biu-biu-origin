@@ -488,14 +488,7 @@ public sealed class ActorAssemblySystem : SystemBase
 			LoadoutSlot = _loadouts.SlotOf(def.SkillLoadoutId),
 			LastFailure = SkillCastFailure.None,
 			RequestedSlot = SkillSlot.None,
-			RequestedHold = false,
 			CastThisFrame = false,
-		};
-
-		init.Stats = new StatLayerSlots
-		{
-			BaseId = baseSlot,
-			GrowthId = init.Identity.GrowthPackageSlot,
 		};
 
 		// 出生帧意图：避免"按着键生成的角色出生帧不响应"。
