@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v197  最后更新: 2026-12-06（**弹射不回头：子弹命中历史（T259）**：用户报「弹到下一个敌人后居然弹回上一个」。根因是只记 `LastHitTarget`，A→B 后 A 的 `BounceHits` 仍为 0（只是被直接命中），于是再次成为首选。`ProjectileMotion` 新增 `HitHistory`（`[InlineArray(8)]`，非托管定长、零分配），`ProjectileHitHistory` 为唯一读写入口；命中去重与弹射选敌都按历史排除已打过的目标。新增 A→B→C 不回头与「离开后压回旧目标不重复命中」两条回归。test **633/633**、build 0 errors、守卫 errors=0）
+> 状态: v198  最后更新: 2026-12-08（**Sim2D 群潮池接回训练假人（T260）**：用户报「Sim2D 模拟游戏难度没有怪物数据」。根因是 T171 把 `config/horde.json` 的 `monsters` 清空为 `[]`，探针同步改成断言 0 怪。修复：怪物池接回 `test_dummy`（weight 1）；`--horde-probe` 改按 `min(∫生成速率, maxAlive) ±1` 核对存活/累计生成。实测 t=0/180/360/540/600 → monsters=0/34/63/90/99、markers=alive+1，全 ok=True；build 0/0、test 633/633、守卫 errors=0）
+> 上一版: v197  最后更新: 2026-12-06（**弹射不回头：子弹命中历史（T259）**：用户报「弹到下一个敌人后居然弹回上一个」。根因是只记 `LastHitTarget`，A→B 后 A 的 `BounceHits` 仍为 0（只是被直接命中），于是再次成为首选。`ProjectileMotion` 新增 `HitHistory`（`[InlineArray(8)]`，非托管定长、零分配），`ProjectileHitHistory` 为唯一读写入口；命中去重与弹射选敌都按历史排除已打过的目标。新增 A→B→C 不回头与「离开后压回旧目标不重复命中」两条回归。test **633/633**、build 0 errors、守卫 errors=0）
 > 上一版: v196  最后更新: 2026-12-06（**预设网页一键同步远端（T258）**：预设编辑器新增「同步远端」按钮与 `POST /api/publish`——先保存未落盘修改，再只提交 `data/excel/*.xlsx` 与三个 config，随后跑 `tools/publish_and_build.sh`（push → Windows pull → 同步生成物 → build）；含 dryRun 与 `publish=ok` 自检）
 > 上一版: v195  最后更新: 2026-12-06（**删除无运行期读取方的 Skill/Projectile DisplayKey（T254）**：`characters.xlsx/Skills.DisplayKey` 与 `combat.xlsx/Projectiles.DisplayKey` 无任何运行期读取方，两列删除；characters/combat schema 13→14；`WeaponContract.DisplayKey` 与 `Actors.DisplayKey/DisplayName` 保留；build 0/0、validator 1157 项、编辑器 selftest 全 ok、test **631/631**、守卫 errors=0）
 > 上一版: v194  最后更新: 2026-12-06（**数据/配置/文档残留收口（T253）**：删除 `Affixes` 的 `Trigger/ConditionTags/CooldownSeconds/MaxTriggers/Priority` 五列并升 progression schema 4→5；校验器 `ActorKind` 收紧到 Player/Monster/Elite、`TeamId` 补 `Destructible`；`preset_display` 删除失效枚举（ActorKind Boss/Summon/Destructible、AffixAction 四个已迁走的动作）；`architecture-rules.json` 删除已不存在的 `tools/asset_viewer/**`；修正 `ECS.md`/`rules/04`/`rules/05`/`native` 的失效路径与生成物描述；build 0/0、validator 通过、编辑器 selftest 通过、守卫 errors=0）
@@ -3017,6 +3018,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-08 | v198 | **Sim2D 群潮池接回训练假人（T260）** | 用户「Sim2D 模拟游戏难度没有怪物数据」。根因：T171 把 `config/horde.json` 的 `monsters` 清空为 `[]`，`HordeSim2DScene` 的探针同步改成断言「0 怪」。修复：① 怪物池接回 `[{ "characterId": "test_dummy", "weight": 1 }]`（假人定义/数值包已在 `characters.xlsx`，刷怪与装配链路无需改）；② 探针检查点改按 `min(∫spawnRate, maxAlive(t)) ±1` 核对存活/累计生成，并要求 `markers == alive + 1`。**验证**：`[HordeProbe]` t=0/180/360/540/600 → monsters=0/34/63/90/99、power=1.000/1.300/1.760/2.240/2.400、markers=alive+1，全 `ok=True`；build 0/0、test **633/633**、守卫 errors=0。详见 §61.8 | `config/horde.json`、`scripts/host/debug/HordeSim2DScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/T260.md`、`docs/tasks.md` |
 | 2026-12-06 | v197 | **弹射不回头：子弹命中历史（T259）** | 用户报「子弹击中鼠标指向的敌人后弹向下一个，第二次弹射居然弹回上一个」。根因：`ProjectileMotion` 只记最近一个目标（`LastHitTarget`）；A→B 后 A 的 `BounceHits` 仍为 0（它只是被直接命中、没被弹射过），按「弹射次数最少」又被选中。修正：新增定长命中历史 `EntityHitHistory`（`[InlineArray(8)]`，非托管、随组件复制、零分配）与唯一读写入口 `ProjectileHitHistory`；命中检测去重与 `TargetPool` 弹射选敌都改为按历史排除「本颗子弹打过的所有敌人」（环形 8 槽，写满覆盖最旧）。回归：A→B→C 必须选 C；离开后压回旧目标不得重复命中。**验证**：test **633/633**（新增 2 例）、build 0 errors、守卫 errors=0。详见 §26.22。 | `scripts/combat/Components/LaunchComponents.cs`、`scripts/combat/ProjectileHitHistory.cs`、`scripts/combat/{TargetPool,HitDetectionSystem}.cs`、`tests/Combat/BounceTargetPoolTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-06 | v196 | **预设网页一键同步远端（T258）** | 预设编辑器新增「同步远端」按钮与 `POST /api/publish`。① 新增 `tools/preset_editor/publish.py`：解析 `git status --porcelain -z`（含 rename）、白名单过滤（`data/excel/*.xlsx` + 三个 config）、非数据改动拒绝、平台/分支预检、退出码→阶段映射（1 precheck/2 push/3 windows-pull/4 build/5 data）、dryRun；`publish_selftest` 用纯函数 + fake runner，不跑 git/网络。② `server.py` 新增 `/api/publish`（持 `_SAVE_LOCK`，支持空 body 与 dryRun），`--selftest` 追加 `publish=ok`。③ 前端 `index.html`/`app.js`：`save()` 改为返回 Promise，按钮先保存再发布，确认框 + 阶段化错误显示。**验证**：`py_compile` ok、`server.py --selftest` 全 ok（含 `publish=ok`）、`node --check app.js` ok、HTTP `/api/health` 200 与 `/api/publish` dryRun 路由可达（worktree 分支下正确返回 precheck）；**未执行真实 push/Windows 编译**（对外操作，留给人点按钮）。 | `tools/preset_editor/publish.py`（新建）、`tools/preset_editor/server.py`、`tools/preset_editor/static/{index.html,app.js}`、`tools/preset_editor/README.md`、`docs/architecture/{PRESET_EDITOR,ARCHITECTURE}.md` |
 | 2026-12-06 | v195 | **删除无运行期读取方的 Skill/Projectile DisplayKey（T254）** | 红线 13 收口：`Skills.DisplayKey` 与 `Projectiles.DisplayKey` 只有解析/测试/图鉴生成器读取，运行期无消费方。① **数据**：`characters.xlsx/Skills` 与 `combat.xlsx/Projectiles` 各删 `DisplayKey` 列；characters/combat schema 13→14（`_Meta`、生成器、校验器、`GeneratedContentSet` 同步）。② **契约**：`SkillContract`/`ProjectileContract` 删 `DisplayKey` 属性与构造参数；`ContentBinder.ProjectileColumns`/`BindProjectile` 与 `CharacterContentSet` 的技能解析同步。③ **工具/测试**：生成器/校验器/`gen_codex.py`（子弹名回退 Id）/预设编辑器展示同步；`ContentBinderTests` 与 `CombatContentParityTests` 删子弹 DisplayKey 断言。**保留**：`WeaponContract.DisplayKey`（武器摘要）与 `Actors.DisplayKey/DisplayName`（HUD 名字）。**验证**：build 0/0、validator **1157** 项、编辑器 selftest 全 ok、test **631/631**、守卫 errors=0。 | `data/excel/{characters,combat}.xlsx`、`scripts/core/Content/{SkillContract,ProjectileContract}.cs`、`scripts/data/{CharacterContentSet,GeneratedContentSet}.cs`、`scripts/data/Content/ContentBinder.cs`、`tools/data_pipeline/{gen_characters_xlsx,gen_combat_xlsx,validate_content_xlsx,gen_codex}.py`、`tools/preset_editor/display.py`、`tests/Content/Data/{ContentBinderTests,CombatContentParityTests}.cs`、`tools/data_pipeline/README.md`、`docs/architecture/ARCHITECTURE.md` |
@@ -9454,7 +9456,7 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 | `run` | `durationSeconds` / `seed` | 整局时长；随机种子（同种子同序列） |
 | `curves` | `spawnRatePerSecond` / `maxAlive` / `powerMul` | 三条 `[[t秒, 值], …]` 关键帧；帧间线性插值、两端夹紧 |
 | `spawn` | `offScreenRadiusMeters` / `revealRadiusMeters` / `maxSpawnAttempts` / `powerVariance` | 生成环带、进屏半径、单次最多尝试格数、强度随机浮动 |
-| `monsters` | `characterId` / `weight` | 怪物池；指向 `characters.xlsx` 的角色行 |
+| `monsters` | `characterId` / `weight` | 怪物池；指向 `characters.xlsx` 的角色行（T260 起为 `test_dummy`，weight 1） |
 
 **为什么是 `config/*.json` 而不是 Excel**：曲线是「关键帧数组」，不是表格行；与 `dungeon_generation.json` 同性质（关卡/节奏参数），走同一条严格解析 + `Validate()` 路径。怪物血量/伤害/移速仍在 Excel，JSON 只提供时间轴与倍率。
 
@@ -9481,7 +9483,7 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 - 玩家所在房间：`DungeonMap.RoomAt(cellX, cellZ)`；只在该房间的**可走格**（`KindAt(...).IsWalkable()`）里选点。
 - 屏外：落点与玩家距离 ≥ `offScreenRadiusMeters`；单次最多试 `maxSpawnAttempts` 格，找不到就放弃这一只（预算照扣，不积压）。
 - 预算：`budget += spawnRate(t) * dt`，`n = min(floor(budget), maxAlive - alive)`；到上限时 `budget = 0`。
-- 空怪物池：`monsters: []` 是**显式合法值**（本局不刷怪），`HordeSpawner.Advance` 直接返回且不积压预算；2D 场景照常显示地图与玩家，HUD 标注 `pool=EMPTY(不刷怪)`。场景启动顺序固定为**先建图/`SetMap`、再读群潮规则**——规则失败时地图仍在，错误写进 HUD，`_Process` 用 `_initialized` 守住不空转。
+- 空怪物池：`monsters: []` 是**显式合法值**（本局不刷怪），`HordeSpawner.Advance` 直接返回且不积压预算；2D 场景照常显示地图与玩家，HUD 标注 `pool=EMPTY(不刷怪)`。场景启动顺序固定为**先建图/`SetMap`、再读群潮规则**——规则失败时地图仍在，错误写进 HUD，`_Process` 用 `_initialized` 守住不空转。T260 起当前配置接回 `test_dummy`，空池路径仍保留。
 - 同种子同序列：`System.Random(rules.Seed)`，选怪、选格、强度浮动都来自它；单测逐项比对两只 spawner。
 - 生成结果带 `HordeTag { Power }`（`Power` 已含 `±powerVariance` 浮动），供视图/HUD 用。
 
@@ -9500,14 +9502,14 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 ### 61.8 2D 模拟与探针
 - 场景 `scenes/debug/HordeSim2D.tscn` + `HordeSim2DScene`：按 `config/dungeon_generation.json` 生成地牢图（**不摆物件**），格宽 6m（与 3D 主场景一致）；最小 ECS 管线（无 `CharacterSession`、无视图桥）。
 - 绘制：玩家绿点；怪物**在可见范围内 = 红点**（红色分量随 `HordeTag.Power` 增长），**范围外 = 橙点**；玩家周围画半透明可见范围圈。可见判据 `HordeVisibility.IsInRange(距离, revealRadiusMeters)` 与 3D `HordeViewGateSystem` 同口径（`<=` 算在范围内），真源只有 `config/horde.json`。`MapMarker` 存连续格坐标（float），移动是平滑的而不是整格跳。左上角 HUD 显示 `t / alive / spawned / spawnRate / power`。该视图即后续地图缩略图底座。
-- 探针：`HordeSim2D.tscn --horde-probe` 固定 1/60 步长快进 600s，在 t=0/180/360/540/600 断言 `alive == spawned == min(∫rate, maxAlive) ±1` 且 `markers == alive + 1`。实测：
+- 探针：`HordeSim2D.tscn --horde-probe` 固定 1/60 步长快进 600s，在 t=0/180/360/540/600 断言 `alive ≈ spawned ≈ min(∫rate, maxAlive) ±1`（生成请求本帧投递、下一帧装配的滞后）且 `markers == alive + 1`。**T260 起怪物池接回 `test_dummy`**，探针重新验证真实刷怪（此前空池版本断言的是 `monsters=0`）。实测（2026-12-08）：
 
 ```text
-[HordeProbe] t=0.0     alive=0  spawned=0  power=1.000 markers=1   ok=True
-[HordeProbe] t=180.0   alive=34 spawned=34 power=1.300 markers=35  ok=True
-[HordeProbe] t=360.0   alive=63 spawned=63 power=1.760 markers=64  ok=True
-[HordeProbe] t=539.9   alive=90 spawned=90 power=2.240 markers=91  ok=True
-[HordeProbe] t=599.9   alive=99 spawned=99 power=2.400 markers=100 ok=True
+[HordeProbe] t=0.0   monsters=0  spawned=0  power=1.000 markers=1   ok=True
+[HordeProbe] t=180.0 monsters=34 spawned=34 power=1.300 markers=35  ok=True
+[HordeProbe] t=360.0 monsters=63 spawned=63 power=1.760 markers=64  ok=True
+[HordeProbe] t=539.9 monsters=90 spawned=90 power=2.240 markers=91  ok=True
+[HordeProbe] t=599.9 monsters=99 spawned=99 power=2.400 markers=100 ok=True
 [HordeProbe] ok=True
 ```
 
