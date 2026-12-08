@@ -377,14 +377,14 @@ public static class TileCatalogParser
 /// 「一格几个人高」的常用区间。
 /// <para>
 /// 依据：俯视角射击（吸血鬼幸存者 / 土豆兄弟一类）里，玩家视野需要同时容纳若干格地砖才算"场地"，
-/// 而人物不能小到看不清；2.0~3.5 是这个品类的事实区间。超出即告警，但不阻止运行——
+/// 而人物不能小到看不清；2.0~3.5 是这个品类的事实区间。2026-12-08 用户把下限下调到 1.0（一格≈一个人高），当前真表 ratio=1.0 属有意为之。超出即告警，但不阻止运行——
 /// 它只是提示，不是硬约束。
 /// </para>
 /// </summary>
 public static class TileScaleBands
 {
 	/// <summary>区间下限。</summary>
-	public const float MinReasonable = 2f; // arch-ok: 视觉区间判据（无量纲），非玩法数值
+	public const float MinReasonable = 1f; // arch-ok: 视觉区间判据（无量纲），非玩法数值
 
 	/// <summary>区间上限。</summary>
 	public const float MaxReasonable = 3.5f; // arch-ok: 视觉区间判据（无量纲），非玩法数值

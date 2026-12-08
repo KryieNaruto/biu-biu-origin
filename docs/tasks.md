@@ -166,6 +166,7 @@
 | T259 | 弹射不能弹回打过的敌人：子弹命中历史（环形 8 槽） | review | — | bounce-hit-history | 1e8499c |
 | T26 | 左键开火：真实鼠标事件能射出子弹 | done | — |  | 1b8ceb1 |
 | T260 | Sim2D 群潮池接回训练假人 | review | — | horde-dummy-t260 | ee79c42 |
+| T261 | 3D 场景格边长倍率 0.3：每格 6.0m → 1.8m | review | — | cell-scale-t260 | 1ffef73 |
 | T27 | 预设行：一行数据 = 人物 + 武器 + 子弹（怪物同样按行生成） | done | — | preset-row | 5ffafd5 |
 | T28 | 相机视角偏移降晕：盒式死区 + 平移限速 | done | — | camera-comfort | 91d3629 |
 | T29 | 相机跟随探针接入可达场景 | done | — | camera-probe-scene | 49c4237 |
@@ -244,5 +245,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 13 / doing 0 / review 37 / done 186
+统计：todo 13 / doing 0 / review 38 / done 186
 分类：T todo 13
