@@ -5,5 +5,5 @@ namespace Game.Host;
 /// </summary>
 public static class DungeonOptions
 {
-	public const float TileSizeMetersDefault = 6f;  // arch-ok: 表现参数默认值，由场景/配置覆盖
+	public const float TileSizeMetersDefault = 1.8f;  // arch-ok: 表现参数默认值，由场景/配置覆盖（1.8 = 6.0 × 0.3 倍率）
 }

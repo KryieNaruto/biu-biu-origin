@@ -84,22 +84,17 @@ actorScale = HumanHeightMeters / rawHeight
 
 | 项 | 值 | 出处 |
 |---|---|---|
-| `CellSizeMeters` | **12** | `DungeonOptions.cs:368` |
-| `ActorBodyHeight` | 1.1 | `GameViewOptions.cs:418` |
-| `ActorBodyRadius` | 0.35 | `GameViewOptions.cs:421` |
+| `metersPerCell` | **1.8**（= 旧值 6.0 × 0.3 倍率，用户 2026-12-08 定） | `config/tile_catalog.json` |
+| `humanHeightMeters` | 1.8 | `config/tile_catalog.json` |
+| `DungeonOptions.TileSizeMetersDefault` | 1.8 | `scripts/host/DungeonOptions.cs` |
+| `ActorBodyHeight` | 1.1 | `GameViewOptions.cs` |
+| `ActorBodyRadius` | 0.35 | `GameViewOptions.cs` |
 
-**问题**：一格 12 m、人物高 1.1 m ⇒ `CellPerHumanHeight = 10.9`。
-玩家一步跨过约 11 个身高的格子，俯视角下完全失去"地砖"的存在感，**这就是视觉不和谐的量化根因**。
+**当前口径**：一格 1.8 m、人物 1.8 m ⇒ `CellPerHumanHeight = 1.0`，即一格约等于一个人高。
+这是用户 2026-12-08 看过 3D 场景后明确选定的值（0.3 倍率）；`TileScaleBands` 的参考区间已同步为 `1.0 ~ 3.5`。
 
-另发现一处**早已不一致**的死注释：
-`DungeonMap2DPanel.cs:53` 写着「一格 2 米，与 DungeonOptions 默认值一致」，而真实默认值是 12。
-两者从未对齐过，且无人发现——正说明这个基数散落多处、没有唯一真源。
-
-**建议**：俯视角射击（吸血鬼幸存者 / 土豆兄弟）的通行区间是
-`CellPerHumanHeight ≈ 2.0 ~ 3.5`。若取标准人身高 1.8 m，则一格 ≈ **3.6 ~ 6.3 m**。
-
-> 本轮白盒**不改**任何既有默认值（避免干扰其它并行会话），
-> 而是把两个基数抽成唯一配置源，并提供一个可调面板让你自己试出满意值。
+> 历史：白盒阶段曾把两个基数收进 `tile_catalog.json` 作唯一配置源，并把 2D 模拟场景的兜底常量与 3D 主场景对齐；
+> 本次只改这一个基数，不改任何换算代码。
 
 ---
 

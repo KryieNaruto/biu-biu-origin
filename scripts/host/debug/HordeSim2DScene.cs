@@ -127,7 +127,7 @@ public partial class HordeSim2DScene : Godot.Control
 		_view.ShowLegend = false;
 		_view.AutoFit = true;
 
-		// 与 3D 主场景一致的格宽（1 格 = 6 米，见 DungeonOptions.TileSizeMetersDefault）。
+		// 与 3D 主场景一致的格宽（1 格 = 1.8 米，见 DungeonOptions.TileSizeMetersDefault）。
 		// 不按屏外半径反推：2D 缩略图必须和真实世界同一套比例，否则后续接回主场景会漂移。
 		_cellMeters = DungeonOptions.TileSizeMetersDefault;
 

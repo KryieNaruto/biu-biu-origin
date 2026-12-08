@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v198  最后更新: 2026-12-08（**Sim2D 群潮池接回训练假人（T260）**：用户报「Sim2D 模拟游戏难度没有怪物数据」。根因是 T171 把 `config/horde.json` 的 `monsters` 清空为 `[]`，探针同步改成断言 0 怪。修复：怪物池接回 `test_dummy`（weight 1）；`--horde-probe` 改按 `min(∫生成速率, maxAlive) ±1` 核对存活/累计生成。实测 t=0/180/360/540/600 → monsters=0/34/63/90/99、markers=alive+1，全 ok=True；build 0/0、test 633/633、守卫 errors=0）
+> 状态: v199  最后更新: 2026-12-08（**3D 场景格边长倍率 0.3（T261）**：用户「场景太大了，每个 2D 方格代表的 3D 面积大过头了，设置一个倍率。初始 0.3」——`config/tile_catalog.json` 的 `metersPerCell` 6.0 → 1.8（= 6.0 × 0.3），2D 模拟场景兜底常量 `DungeonOptions.TileSizeMetersDefault` 同步 1.8f；`cellPerHuman = 1.8 / 1.8 = 1.0`（一格≈一个人高），`TileScaleBands.MinReasonable` 2.0 → 1.0 以匹配用户选定值；真表解析 0 告警、build 0/0、test 全绿、守卫 errors=0）
+> 上一版: v198  最后更新: 2026-12-08（**Sim2D 群潮池接回训练假人（T260）**：用户报「Sim2D 模拟游戏难度没有怪物数据」。根因是 T171 把 `config/horde.json` 的 `monsters` 清空为 `[]`，探针同步改成断言 0 怪。修复：怪物池接回 `test_dummy`（weight 1）；`--horde-probe` 改按 `min(∫生成速率, maxAlive) ±1` 核对存活/累计生成。实测 t=0/180/360/540/600 → monsters=0/34/63/90/99、markers=alive+1，全 ok=True；build 0/0、test 633/633、守卫 errors=0）
 > 上一版: v197  最后更新: 2026-12-06（**弹射不回头：子弹命中历史（T259）**：用户报「弹到下一个敌人后居然弹回上一个」。根因是只记 `LastHitTarget`，A→B 后 A 的 `BounceHits` 仍为 0（只是被直接命中），于是再次成为首选。`ProjectileMotion` 新增 `HitHistory`（`[InlineArray(8)]`，非托管定长、零分配），`ProjectileHitHistory` 为唯一读写入口；命中去重与弹射选敌都按历史排除已打过的目标。新增 A→B→C 不回头与「离开后压回旧目标不重复命中」两条回归。test **633/633**、build 0 errors、守卫 errors=0）
 > 上一版: v196  最后更新: 2026-12-06（**预设网页一键同步远端（T258）**：预设编辑器新增「同步远端」按钮与 `POST /api/publish`——先保存未落盘修改，再只提交 `data/excel/*.xlsx` 与三个 config，随后跑 `tools/publish_and_build.sh`（push → Windows pull → 同步生成物 → build）；含 dryRun 与 `publish=ok` 自检）
 > 上一版: v195  最后更新: 2026-12-06（**删除无运行期读取方的 Skill/Projectile DisplayKey（T254）**：`characters.xlsx/Skills.DisplayKey` 与 `combat.xlsx/Projectiles.DisplayKey` 无任何运行期读取方，两列删除；characters/combat schema 13→14；`WeaponContract.DisplayKey` 与 `Actors.DisplayKey/DisplayName` 保留；build 0/0、validator 1157 项、编辑器 selftest 全 ok、test **631/631**、守卫 errors=0）
@@ -3018,6 +3019,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-08 | v199 | **3D 场景格边长倍率 0.3（T261）** | 用户：「场景太大了，每个 2D 方格代表的 3D 面积大过头了，设置一个倍率。初始 0.3」。① `config/tile_catalog.json` 的 `metersPerCell` 6.0 → **1.8**（6.0 × 0.3），`humanHeightMeters` 保持 1.8 ⇒ `cellPerHuman` 3.33 → 1.0（一格≈一个人高）；② `DungeonOptions.TileSizeMetersDefault` 6f → 1.8f，2D 模拟场景（HordeSim2D）与 3D 主场景继续共用同一尺度；③ `TileScaleBands.MinReasonable` 2f → 1f（原 2.0~3.5 参考区间不再覆盖用户选定的一格一人高）；④ `TileCatalogPresetTests` 真表断言 1.8 且 0 告警。**边界（如实登记）**：人物移速 5.2 m/s 是数据绝对值，格子变小后每秒跨过的格数由 0.87 → 2.9，手感需另调 `characters.xlsx`；`config/dungeon_generation.json` 的 `fixed.CellSizeMeters=2.0` 仍是写只读死字段（`DungeonConfig.CellSizeMeters` 无运行期读取方），本任务未接线。 | `config/tile_catalog.json`、`scripts/host/DungeonOptions.cs`、`scripts/host/debug/HordeSim2DScene.cs`、`scripts/spawn/rooms/TileCatalogParser.cs`、`tests/Rooms/TileCatalogPresetTests.cs`、`docs/architecture/{ARCHITECTURE,ROOM_3D_TILES}.md` |
 | 2026-12-08 | v198 | **Sim2D 群潮池接回训练假人（T260）** | 用户「Sim2D 模拟游戏难度没有怪物数据」。根因：T171 把 `config/horde.json` 的 `monsters` 清空为 `[]`，`HordeSim2DScene` 的探针同步改成断言「0 怪」。修复：① 怪物池接回 `[{ "characterId": "test_dummy", "weight": 1 }]`（假人定义/数值包已在 `characters.xlsx`，刷怪与装配链路无需改）；② 探针检查点改按 `min(∫spawnRate, maxAlive(t)) ±1` 核对存活/累计生成，并要求 `markers == alive + 1`。**验证**：`[HordeProbe]` t=0/180/360/540/600 → monsters=0/34/63/90/99、power=1.000/1.300/1.760/2.240/2.400、markers=alive+1，全 `ok=True`；build 0/0、test **633/633**、守卫 errors=0。详见 §61.8 | `config/horde.json`、`scripts/host/debug/HordeSim2DScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/T260.md`、`docs/tasks.md` |
 | 2026-12-06 | v197 | **弹射不回头：子弹命中历史（T259）** | 用户报「子弹击中鼠标指向的敌人后弹向下一个，第二次弹射居然弹回上一个」。根因：`ProjectileMotion` 只记最近一个目标（`LastHitTarget`）；A→B 后 A 的 `BounceHits` 仍为 0（它只是被直接命中、没被弹射过），按「弹射次数最少」又被选中。修正：新增定长命中历史 `EntityHitHistory`（`[InlineArray(8)]`，非托管、随组件复制、零分配）与唯一读写入口 `ProjectileHitHistory`；命中检测去重与 `TargetPool` 弹射选敌都改为按历史排除「本颗子弹打过的所有敌人」（环形 8 槽，写满覆盖最旧）。回归：A→B→C 必须选 C；离开后压回旧目标不得重复命中。**验证**：test **633/633**（新增 2 例）、build 0 errors、守卫 errors=0。详见 §26.22。 | `scripts/combat/Components/LaunchComponents.cs`、`scripts/combat/ProjectileHitHistory.cs`、`scripts/combat/{TargetPool,HitDetectionSystem}.cs`、`tests/Combat/BounceTargetPoolTests.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-06 | v196 | **预设网页一键同步远端（T258）** | 预设编辑器新增「同步远端」按钮与 `POST /api/publish`。① 新增 `tools/preset_editor/publish.py`：解析 `git status --porcelain -z`（含 rename）、白名单过滤（`data/excel/*.xlsx` + 三个 config）、非数据改动拒绝、平台/分支预检、退出码→阶段映射（1 precheck/2 push/3 windows-pull/4 build/5 data）、dryRun；`publish_selftest` 用纯函数 + fake runner，不跑 git/网络。② `server.py` 新增 `/api/publish`（持 `_SAVE_LOCK`，支持空 body 与 dryRun），`--selftest` 追加 `publish=ok`。③ 前端 `index.html`/`app.js`：`save()` 改为返回 Promise，按钮先保存再发布，确认框 + 阶段化错误显示。**验证**：`py_compile` ok、`server.py --selftest` 全 ok（含 `publish=ok`）、`node --check app.js` ok、HTTP `/api/health` 200 与 `/api/publish` dryRun 路由可达（worktree 分支下正确返回 precheck）；**未执行真实 push/Windows 编译**（对外操作，留给人点按钮）。 | `tools/preset_editor/publish.py`（新建）、`tools/preset_editor/server.py`、`tools/preset_editor/static/{index.html,app.js}`、`tools/preset_editor/README.md`、`docs/architecture/{PRESET_EDITOR,ARCHITECTURE}.md` |
@@ -3958,7 +3960,8 @@ pipeline=[input_cursor[ActorIntentSystem] input_keyboard[ActorIntentSystem] inpu
 1. **归一化的是人物，不是场景**。用户原话：「我人物模型大小不一，需要归一的是人物模型大小，而非场景。」
    于是表里带两个基数：`metersPerCell` 与 `humanHeightMeters`；人物模型按 `humanHeightMeters / 模型原始高度` 缩放，
    地砖天生按 `metersPerCell` 生成。派生指标 `cellPerHuman = metersPerCell / humanHeightMeters` 是判断视觉和谐的
-   **唯一无量纲口径**，常用区间 `2.0 ~ 3.5`（超区间告警但不阻断）。
+   **唯一无量纲口径**；参考区间已按用户 2026-12-08 的裁定下调为 `1.0 ~ 3.5`（超区间告警但不阻断），
+   当前真表取 `1.0`（一格≈一个人高）。
 2. **全部批量渲染**。用户原话：「所有的都要批量渲染！」按桶建 `MultiMesh`，1000 格用 3 个模型 = 3 个 draw call。
    刻意不用 `GridMap`：它是一格一个 cell，编辑方便但不是批量路径。代价是不能在编辑器里点选单格，
    以"改表 + 重跑"换取样式迭代速度，符合用户的工作方式。
@@ -3971,6 +3974,13 @@ pipeline=[input_cursor[ActorIntentSystem] input_keyboard[ActorIntentSystem] inpu
 另发现 `DungeonMap2DPanel.cs` 的注释声称「一格 2 米，与 DungeonOptions 默认值一致」，
 而真实默认值是 12，**两者从未对齐且无人发现**——正说明这个基数此前散落多处、没有唯一真源。
 本轮**不改任何既有默认值**（避免干扰并行会话），而是把两个基数收进 `tile_catalog.json` 作唯一配置源。
+
+**2026-12-08 定稿（T261）**：用户看过 3D 场景后裁定「场景太大了，每个 2D 方格代表的 3D 面积大过头了，
+设置一个倍率。初始 0.3」。落地为 `metersPerCell` 6.0 → **1.8**（= 6.0 × 0.3），
+`DungeonOptions.TileSizeMetersDefault` 同步 `1.8f`（2D 模拟场景与 3D 主场景继续共用同一尺度），
+`TileScaleBands.MinReasonable` 2.0 → 1.0（原参考区间不再覆盖用户明确选定的一格一人高）。
+此后这一格边长是 **2D 数据 → 3D 世界唯一的换算基数**；移速/视距等以米为绝对值的数据，
+在格子变小后「每秒跨过的格数」会同比变多，手感另在 `characters.xlsx` / `config/horde.json` 中调整，不在本层硬编码。
 
 **约束**。
 

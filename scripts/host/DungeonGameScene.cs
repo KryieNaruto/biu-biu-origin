@@ -574,6 +574,7 @@ public sealed partial class DungeonGameScene : Node3D
 			+ " variant=" + _variantId
 			+ " cell=(" + _spawnX + "," + _spawnZ + ")"
 			+ " cellKind=" + cellKind
+			+ " cellMeters=" + _cellMeters.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
 			+ " cells=" + _spawn.SpawnedCount
 			+ " viewCells=" + _view.LastCellCount
 			+ " props=" + _propSpawn.SpawnedCount

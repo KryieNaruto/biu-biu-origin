@@ -46,7 +46,7 @@ public sealed class TileCatalogPresetTests
 		{
 			Assert.IsTrue(rule.Models.Length >= 1, "规则 " + rule.CellKind + " 没有 models。");
 		}
-		Assert.AreEqual(6.0f, catalog.MetersPerCell, 1e-4f, "metersPerCell 应与 3D 场景对齐为 6.0。");
+		Assert.AreEqual(1.8f, catalog.MetersPerCell, 1e-4f, "metersPerCell 应为 6.0 × 0.3 = 1.8，与 2D 模拟场景共用同一尺度。");
 	}
 
 	// ── 样式字段被读到 ──

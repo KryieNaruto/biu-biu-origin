@@ -5,9 +5,9 @@
 
   "_styleDoc": "每个 model 的 color/height/sunken 决定白盒立方体长什么样：color 为 0xRRGGBB 或 0xRRGGBBAA 十六进制色（# 可省）；height 是相对格边长的比例（0.06 面板 / 0.55 高墙）；sunken=true 表示方块顶面贴 y=0（地面/走廊压在地下），false 表示底面贴 y=0（墙/门立在地上）。缺省时按 cellKind 走 TileStyleDefaults 兜底。propRules 复用同一套 model 字段，缺省时按 propKind 走 PropStyleDefaults 兜底。",
 
-  "_scaleDoc": "尺度基数。归一化的是【人物模型】，场景是参照系：actorScale = humanHeightMeters / 模型原始高度。cellPerHuman = metersPerCell / humanHeightMeters，常用区间 2.0~3.5。",
-  "_scaleDocMeters": "metersPerCell 设为 6.0，与 3D 场景的 DungeonOptions.TileSizeMetersDefault=6f 对齐，避免运行时按两套格边长铺砖。",
-  "metersPerCell": 6.0,
+  "_scaleDoc": "尺度基数。归一化的是【人物模型】，场景是参照系：actorScale = humanHeightMeters / 模型原始高度。cellPerHuman = metersPerCell / humanHeightMeters，当前取 cellPerHuman = 1.0（一格≈一个人高），这是用户 2026-12-08 明确选定值。",
+  "_scaleDocMeters": "metersPerCell 定为 1.8（= 旧值 6.0 × 0.3 倍率，用户 2026-12-08 定）。3D 主场景与 2D 模拟场景共用这一尺度；改这里即改整个世界的地砖大小。",
+  "metersPerCell": 1.8,
   "humanHeightMeters": 1.8,
 
   "rules": [
