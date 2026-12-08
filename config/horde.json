@@ -11,5 +11,7 @@
     "maxSpawnAttempts": 24,
     "powerVariance": 0.08
   },
-  "monsters": []
+  "monsters": [
+    { "characterId": "test_dummy", "weight": 1 }
+  ]
 }

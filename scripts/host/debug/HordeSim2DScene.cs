@@ -20,10 +20,10 @@ using Vector3 = System.Numerics.Vector3;
 namespace Game.Host.Debug;
 
 /// <summary>
-/// 群潮 2D 模拟：地牢平面图 + 绿点玩家 + 左上角 HUD（怪物红点由群潮反馈，T171 最小原型里不会出现）。
+/// 群潮 2D 模拟：地牢平面图 + 绿点玩家 + 左上角 HUD（怪物红点由群潮反馈）。
 /// <para>
-/// <b>T171 最小原型</b>：内容集里已经没有怪物，<see cref="HordeSpawnSystem"/> 拿不到角色定义槽位
-/// 就跳过，群潮全程为空——探针核对 <c>monsters=0</c> 而不是预算曲线；红点绘制代码保留但不会命中。
+/// 怪物池来自 <c>config/horde.json</c>（当前为 <c>test_dummy</c>），<see cref="HordeSpawnSystem"/>
+/// 按生成速率曲线投递生成请求，红点随群潮生成出现，大小/颜色随强度变化。
 /// </para>
 /// <para>
 /// <b>只有数据与 ECS，没有 3D</b>：本场景不建 <c>CharacterSession</c>、不接视图桥，
@@ -33,7 +33,7 @@ namespace Game.Host.Debug;
 /// </para>
 /// <para>
 /// <b>无头探针</b>：命令行带 <c>--horde-probe</c> 时，<c>_Ready</c> 内直接跑 600 秒固定步长，
-/// 在 t=0/180/360/540/600 打印「群潮存活与累计生成都是 0、标记只有玩家一个」（T171 最小原型没有怪物池）；
+/// 在 t=0/180/360/540/600 核对群潮存活/累计生成与 min(∫生成速率, maxAlive) 一致；
 /// 不依赖任何渲染帧，由 verify-green 在无显示环境跑。
 /// </para>
 /// <para>
@@ -274,7 +274,7 @@ public partial class HordeSim2DScene : Godot.Control
 		return 1f;
 	}
 
-	/// <summary>固定步长跑满 600 秒，按检查点核对「内容集里没有怪物 → 群潮始终为空」；全部通过才打 <c>ok=True</c>。</summary>
+	/// <summary>固定步长跑满 600 秒，按检查点核对群潮存活/累计生成与曲线推演一致；全部通过才打 <c>ok=True</c>。</summary>
 	private void RunProbe()
 	{
 		// 先走一个零步长，让玩家实体落地（t=0 的标记必须已经有玩家）。
@@ -298,7 +298,7 @@ public partial class HordeSim2DScene : Godot.Control
 		GetTree().Quit();
 	}
 
-	/// <summary>一个检查点：核对群潮存活/累计生成/标记里都没有怪（T171 最小原型没有怪物池），并打印一行。</summary>
+	/// <summary>一个检查点：核对群潮存活/累计生成与 min(∫生成速率, maxAlive) 一致，且标记数 = 存活数 + 1，并打印一行。</summary>
 	private bool Checkpoint()
 	{
 		// 生成请求在本帧投递，而装配在下一帧（PreUpdate）；补一次零步长把待装配的排队实体落地，
@@ -311,8 +311,15 @@ public partial class HordeSim2DScene : Godot.Control
 		int spawned = _horde.TotalSpawned;
 		int markers = _markers.Count;
 
-		// 群潮规则里的怪物 id 已不在内容集，生不出来是预期；这里把它钉成可核对的事实。
-		bool ok = alive == 0 && spawned == 0 && markers == 1;
+		float expectedRaw = MathF.Min(
+			HordeCumulative.TotalAt(_rules.SpawnRatePerSecond, t),
+			_rules.MaxAlive.Evaluate(t));
+		int expected = (int)MathF.Floor(expectedRaw);
+
+		// 生成请求本帧投递、下一帧装配，检查点允许 ±1 的装配滞后。
+		bool ok = Math.Abs(alive - expected) <= 1
+			&& Math.Abs(spawned - expected) <= 1
+			&& markers == alive + 1;
 
 		GD.Print(
 			"[HordeProbe] t=" + t.ToString("F1", CultureInfo.InvariantCulture)
