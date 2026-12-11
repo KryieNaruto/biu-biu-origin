@@ -52,8 +52,10 @@ git add <逐文件>
 git commit -m "<会话名>: <一句话说清改了什么>"
 
 # ⑤ 合并回 main（合并前测试必须全绿 = M6 门禁）
-cd <项目根>
+# 先在会话 worktree 内 rebase 到最新 main
 git fetch origin && git rebase origin/main            # main 前进过才需要
+# 再回项目根合并
+cd <项目根>
 git merge --no-ff session/<会话名>
 
 # ⑥ 回项目根复跑构建与守卫，确认 merge 没引入新问题
@@ -110,7 +112,7 @@ cd ../.worktrees/<会话名>
 git add <逐文件>
 git commit -m "<会话名>: <一句话>"
 dotnet test tests/BiuBiuOrigin.Tests.csproj          # 合并前门禁；dotnet 当前未安装
-git fetch origin && git rebase origin/main           # main 前进过才需要
+git fetch origin && git rebase origin/main           # 在 worktree 内 rebase；main 前进过才需要
 cd <repo-root>
 git merge --no-ff session/<会话名>
 # 复跑构建 / 守卫（dotnet 当前未安装则如实上报）

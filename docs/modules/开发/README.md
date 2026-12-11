@@ -143,7 +143,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File tools/check_all.ps1
 | ② 隔离作业 | `cd ../.worktrees/<会话名>` | 读写、`dotnet build`、守卫、改 `ARCHITECTURE.md` **全部在此目录**；随时 `git status` 自查变更清单 |
 | ③ 收工自检 | 在 worktree 内走完 §3.2 的 ①~⑥ | —— |
 | ④ 提交 | `git add <逐文件>` → `git commit -m "<会话名>: <一句话>"`（遗留 `.\tools\session.ps1 commit`） | 提交信息前缀 = 会话名；**禁止 `git add -A`** |
-| ⑤ 合并回线 | `git fetch origin && git rebase origin/main` → 回 main `git merge --no-ff session/<名>`（遗留 `.\tools\session.ps1 finish`） | 先跑测试门禁；冲突则停下给指引；合并后 main 复跑构建 |
+| ⑤ 合并回线 | 在 worktree 内 `git fetch origin && git rebase origin/main` → 回 main `git merge --no-ff session/<名>`（遗留 `.\tools\session.ps1 finish`） | rebase 的是 `session/*` 分支，必须在会话 worktree 内做；先跑测试门禁；冲突则停下给指引；合并后 main 复跑构建 |
 | ⑥ 清理 | `git worktree remove ../.worktrees/<名>` → `git branch -d session/<名>`（遗留 `.\tools\session.ps1 stop`） | **未合并则拒绝**删除；工具没有 `-Force` |
 
 **收工扩成七步的两处硬要求**：

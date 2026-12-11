@@ -156,17 +156,20 @@ git commit -m "skill: 夺舍切换目标与冷却门控"
 ### 2.5 第 ⑤ 步：合并回主线
 
 ```bash
-# 在项目根执行
+# ① 先在会话 worktree 内 rebase 到最新 main（cd ../.worktrees/skill-takeover）
 git fetch origin && git rebase origin/main          # main 前进过才需要
+# ② 再回项目根合并
+cd <项目根>
 git merge --no-ff session/skill-takeover
 ```
 
-遗留等价：`tools/session.ps1 finish -Name skill-takeover`（需 pwsh）。合并流程必须包含的四件事：
+遗留等价：`tools/session.ps1 finish -Name skill-takeover`（需 pwsh）。合并流程必须包含的五件事：
 
 1. 在会话 worktree 内**再检查一次**有无未提交改动，有则停下并提示先 `commit`；
-2. 回到**主工作树**并检出 `main`；
-3. `git merge --no-ff session/skill-takeover` —— **`--no-ff` 是硬要求**，保证每次合并留下一个合并提交，历史里能看清「哪个会话、在什么时候、合进了哪些提交」；
-4. 合并成功后提示可以 `stop` 清理（`-NoDelete` 或提示保留 worktree 供复查）。
+2. 在会话 worktree 内 `git fetch origin && git rebase origin/main`（rebase 的是 `session/*`，**不是** `main`）；
+3. 回到**主工作树**并检出 `main`；
+4. `git merge --no-ff session/skill-takeover` —— **`--no-ff` 是硬要求**，保证每次合并留下一个合并提交，历史里能看清「哪个会话、在什么时候、合进了哪些提交」；
+5. 合并成功后提示可以 `stop` 清理（`-NoDelete` 或提示保留 worktree 供复查）。
 
 > 本工程 `main` 只做快进/合并，不在 `main` 上直接开发（§3）。
 
@@ -188,7 +191,7 @@ git branch -d session/skill-takeover
 | # | 纪律 | 理由 |
 |---|---|---|
 | 1 | **`main` 永远只接受合并，不在 `main` 上直接开发** | 主工作树可能一直开着编辑器；在 `main` 上直接改，等于把自己变成「公共缓冲区」，冲突无处隔离 |
-| 2 | **合并前先 rebase 到最新 `main`**（`git rebase origin/main`，冲突则停下给指引） | 让会话分支始终保持线性、可快进的历史；避免合并提交里混进「main 前进了一半」的纠缠 |
+| 2 | **合并前先 rebase 到最新 `main`**（**在会话 worktree 内** `git rebase origin/main`，冲突则停下给指引） | 让 `session/*` 分支始终保持线性、可快进的历史；避免合并提交里混进「main 前进了一半」的纠缠 |
 | 3 | **一次 `finish` 只合并一件事** | 一次合并几十个混合主题的提交，review 与回滚都不可能 |
 | 4 | **合并完成后立即在 `main` 上跑一遍架构守卫（遗留 `check_architecture.ps1`）与 `dotnet build`** | 两个分支各自绿，不代表合起来绿（典型：两边都新增了同名接口 / 都改了同一处白名单） |
 | 5 | **不许对 `main` 做 `git push --force` / `reset --hard` / `rebase` 改写已合并历史** | `main` 是所有人唯一的公共参照，改写它 = 让所有在途会话的 rebase 全部重来 |

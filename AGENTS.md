@@ -4,6 +4,7 @@
 > 版本: v7 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-11-09（GDExtension Debug 产物 + Godot 扫描目录豁免） ｜ 状态: ECS 骨架已落地（内核 + 宿主 + 首批系统）；**角色抽象已落地**（数值包组合 + 五槽技能包 + 玩家怪物同源）；**基础物件抽象已落地**（武器/子弹/怪物同源 `ObjectArchetype` + 熔炉组合 + `combat.xlsx` + 零分配铸造工厂）；**第一个可玩人物已落地**（`test_hero` + 三个纯数据变体：WASD 移动 / 左键瞄准射击 / 真子弹 / HUD 全量数值）；仓库已入 git 并推送 GitHub；多会话并行工作流（规则8）已建立
 > 版本: v7 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-11-09（2D 自绘图随窗口缩放 + 窗口视口修复 + 数值包跨层校验） ｜ 状态: ECS 骨架已落地（内核 + 宿主 + 首批系统）；**角色抽象已落地**（数值包组合 + 五槽技能包 + 玩家怪物同源）；**基础物件抽象已落地**（武器/子弹/怪物同源 `ObjectArchetype` + 熔炉组合 + `combat.xlsx` + 零分配铸造工厂）；**第一个可玩人物已落地**（`test_hero` + 三个纯数据变体：WASD 移动 / 左键瞄准射击 / 真子弹 / HUD 全量数值）；仓库已入 git 并推送 GitHub；多会话并行工作流（规则8）已建立
 > 版本: v8 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-12-02（预设编辑器 T111–T117：`tools/preset_editor/` 本地网页，页签含 人物/场景/怪物/武器/子弹/词条/选项/系统预设；xlsx 4 行表头反射 + 原子保存（校验失败逐字节还原）+ 场景 JSON 表单；T115 删除 combat 静态镜像，两侧统一读 `data/generated/`）｜ 状态: 编辑器可编辑全部预设参数
+> 版本: v9 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-12-11（开发机迁移到 Ubuntu 24.04：现行命令与工具链说明改为 Ubuntu 事实；`dotnet` / Godot / clang / ccache / pwsh 未安装＝迁移待补齐，cmake/ninja 由 pipx 提供）｜ 状态: 文档口径已对齐，代码逻辑未改
 > **环境（2026-12-11 迁移）**：当前开发机为 **Ubuntu 24.04.2 LTS**（kernel `7.0.0-44-generic x86_64`）。本文「当前怎么做」一律以 Ubuntu 为准；文中出现的 `E:\` / `D:\` / `*.ps1` / PowerShell / MSVC / `vcvars64` 等 Windows 路径与流程**仅作历史遗留记录**，不是当前可用方式。各工具是否安装见 §6。
 
 ---
@@ -207,8 +208,8 @@ dotnet build                          # 1. C# 编译零错误
 dotnet test tests/BiuBiuOrigin.Tests.csproj   # 安装 dotnet 后；测试全绿才允许合并（规则8 M6）
 git add <逐文件>                               # 禁止 git add -A
 git commit -m "<会话名>: <一句话说清改了什么>"
-cd <项目根> && git fetch origin && git rebase origin/main   # main 前进过才需要
-cd <项目根> && git merge --no-ff session/<会话名>            # 合并回 main
+git fetch origin && git rebase origin/main   # 在当前会话 worktree 内执行；main 前进过才需要
+cd <项目根> && git merge --no-ff session/<会话名>   # 回项目根合并回 main
 # 合并完成后再回项目根复跑一次构建与守卫，确认 merge 没引入新问题
 git worktree remove ../.worktrees/<会话名> && git branch -d session/<会话名>   # 清理
 ```
