@@ -5,6 +5,8 @@
 > （命令阈值、表结构、守卫判定、语言矩阵一律以原文档为准）。凡与原文冲突，**一律以原文为准**；
 > 发现原文档过时或与实现不一致的，写进本文 §8「待核对」，**不直接改原文档**。
 > 基线: 模块边界与文档归属见 [../_shared/BOUNDARY.md](../_shared/BOUNDARY.md)（§2.2④ 开发 In/Out、§4.1 主归属 6 份、§4.2 ARCH 逐节切分）。
+>
+> **环境（2026-12-11，重要）**：当前开发机为 **Ubuntu 24.04**。本文所有 `.\tools\*.ps1`、`powershell -File ...`、`dotnet`、Windows 路径命令均属**历史/目标**：`pwsh`、`dotnet`、Godot 当前未安装（迁移待补齐），cmake/ninja 已由 pipx 提供。当前 Linux 下的实际做法以 `AGENTS.md` §1/§6/§7 与 `.claude/skills/session-workflow/SKILL.md` 为准（`which <tool>` + `git worktree` / `git merge --no-ff`）；迁移完成前不得把未执行的命令写成通过。
 
 ---
 
@@ -13,9 +15,9 @@
 | 你问 | 答案 |
 |---|---|
 | 这个模块管什么 | 「**所有人怎么干活**」：开工收工的命令级顺序、代码放哪、用什么语言、构建与守卫怎么过、文档怎么就地更新、哪些坑踩过 |
-| 我第一步跑什么 | `.\tools\env.ps1 -Verify`（§2.1 第 ④ 步）；只看 `FAIL`，`PEND` 属正常的「待落地」 |
-| 收工一条命令 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_all.ps1`（§3.3 一键四步），**但它不替代** `ARCHITECTURE.md` 就地更新 |
-| 有第二个会话在并行吗 | 有 → 开工第一件事是 `.\tools\session.ps1 start -Name <会话名>`，在 `main` 上直接开发 = 违规（§2.2） |
+| 我第一步跑什么 | 当前 Ubuntu：`which dotnet godot cmake ninja python3`（dotnet/Godot 待补齐，cmake/ninja 已由 pipx 提供）；遗留 `.\tools\env.ps1 -Verify` 需 pwsh |
+| 收工一条命令 | 当前 Ubuntu：`git worktree` → 构建/测试 → `git merge --no-ff`（见 AGENTS §7）；遗留 `tools/check_all.ps1` 需 pwsh，**且不替代** `ARCHITECTURE.md` 就地更新 |
+| 有第二个会话在并行吗 | 有 → 开工第一件事是 `git worktree add ../.worktrees/<会话名> -b session/<会话名> main`（遗留 `.\tools\session.ps1 start`），在 `main` 上直接开发 = 违规（§2.2） |
 | 代码放哪 | 目录契约 `ARCHITECTURE.md` §1.3（谁写谁读 + 禁写），语言分层 §2.3 矩阵；白名单唯一来源 `config/architecture-rules.json`（§4） |
 | 用什么语言 | 默认 C#；渲染 / 热路径下沉 C++（`native/`）；外观 `.gdshader` + `uniform`；GDScript 只在 UI 层与探针白名单（§5） |
 | 踩过哪些坑 | §7 坑清单 20 条，**每条都给出处**，其中「静默失效」类 11 条 |
@@ -27,8 +29,8 @@
 
 - **流程**：开工固定动作（读 → 预判 → 验环境 → 才写代码）与收工 Definition of Done（六步检查表 + 会话七步外壳）的命令级清单。
 - **结构**：目录契约（谁写谁读、禁写什么）、六层单向依赖与允许/禁止矩阵、白名单唯一放行渠道。
-- **语言**：C# / C++ GDExtension / `.gdshader` / GDScript / Python / PowerShell 5.1 的选型判据与下沉流程。
-- **校验**：`tools/` 下五件套（`env.ps1` / `check_architecture.ps1` / `check_all.ps1` / `session.ps1` / `fix_godot_scan_dirs.ps1`）的用法与退出码。
+- **语言**：C# / C++ GDExtension / `.gdshader` / GDScript / Python / bash（PowerShell 5.1 为遗留）的选型判据与下沉流程。
+- **校验**：`tools/` 下遗留 PowerShell 五件套（`env.ps1` / `check_architecture.ps1` / `check_all.ps1` / `session.ps1` / `fix_godot_scan_dirs.ps1`）的用法与退出码；当前 Ubuntu 尚未提供 bash 等价。
 - **记忆**：文档里记录过的「静默失效」坑，逐条给出处，让后来者不必重新炸一遍。
 
 > **不是**：本模块不定义「架构形状」（ECS 架构师）、不定义数值与表结构（策划）、不定义房间规则（地编）、不定义角色包组合（角色）——见 §9。
@@ -79,18 +81,18 @@
 
 | # | 动作 | 命令 / 产出 | 通过判据 | 出处 |
 |---|---|---|---|---|
-| ⓿ | **开会话（有第二个会话并行时必做）** | `.\tools\session.ps1 start -Name <会话名>` → `cd ..\.worktrees\<会话名>` | 打印 worktree 绝对路径；**之后所有读写与构建都在该目录里** | AGENTS.md §1 ⓿、rules/08 §2.1~§2.2 |
+| ⓿ | **开会话（必做）** | `git worktree add ../.worktrees/<会话名> -b session/<会话名> main` → `cd ../.worktrees/<会话名>`（遗留 `.\tools\session.ps1 start`） | 拿到 worktree 绝对路径；**之后所有读写与构建都在该目录里** | AGENTS.md §1 ⓿、rules/08 §2.1~§2.2 |
 | ① | 读入口契约 | 读完 `AGENTS.md` 全文 | —— | AGENTS.md §1 |
 | ② | 读架构相关章节 | `ARCHITECTURE.md` 文件头 + §0 + §11 首屏 + §12，再按 `rules/07` §8.2 路由表读对应节 | 能一句话说清「现在是什么状态、最近谁改了什么」 | AGENTS.md §1 ②、rules/07 §8.1 |
 | ③ | 读本次任务对应的 rules 全文 | 按任务类型查 `rules/07` §8.2 路由表 | 知道这次要遵守哪几条铁规 | AGENTS.md §1 ③ |
-| ④ | 验环境 | `.\tools\env.ps1 -Verify` | **只看 `FAIL`**——`PEND`（csproj / native / data 目录未创建）属正常的「待落地」，不阻塞 | AGENTS.md §1 ④、`tools/env.ps1` 文件头 USAGE |
+| ④ | 验环境 | `which dotnet godot cmake ninja python3`（cmake/ninja 已由 pipx 提供）；遗留 `.\tools\env.ps1 -Verify` 需 pwsh | dotnet/Godot 当前未安装记为「迁移待补齐」 | AGENTS.md §1 ④ |
 | ⑤ | 写三件套 + 影响预判 | 任务描述里写「边界 · 抽象 · 扩展点」（规则5），并输出 `rules/07` §8.3 的「本次任务影响预判」块 | 预判里列清「必改章节 / 不改章节 / 需 Lead 仲裁」 | AGENTS.md §1 ⑤、rules/07 §8.3 |
 | ⑥ | 才允许写代码 | —— | —— | AGENTS.md §1 |
 
 **额外的两处必须知道**：
 
 - **写玩法代码前还要读 ECS**：`ECS.md` §1 七条判定 + §4.2 组件类别表；**任何新增玩法逻辑 = 新增一个 `SystemBase` 子类**（AGENTS.md §1 末段）。细节归 ECS 模块。
-- **环境探测的三种用法**：`.\tools\env.ps1`（汇总表）/ `-Json`（机器可读单行）/ `-Verify`（逐项 PASS/FAIL，**有任何 FAIL 退出码 1**）。可用环境变量覆盖本机默认路径（`GODOT_BIN` / `DOTNET_NUGET_SOURCE` / `CMAKE_BIN` / `NINJA_BIN` / `DSH_PYTHON` 等），见 `tools/env.ps1` 文件头。
+- **环境探测（遗留 PowerShell）**：`.\tools\env.ps1`（汇总表）/ `-Json` / `-Verify` 需 pwsh（当前未安装）；其硬编码路径是旧 Windows 机器默认值，Ubuntu 上以 `which <tool>` 为准。
 
 ### 3.2 收工：Definition of Done（六步检查表，逐项勾选）
 
@@ -108,11 +110,13 @@
 
 **什么情况下正文可以不改但仍要留日志**：纯美术资源 / 纯数值调参 / 纯 bug 修复 / 纯命名格式化——正文不动，但**文件头时间戳 + 变更日志一行（写「未改架构」）+ 守卫退出码 0** 三件照做（`rules/07` §7）。
 
-### 3.3 一键校验：`tools/check_all.ps1`（收工前最省事的一条命令）
+### 3.3 一键校验：`tools/check_all.ps1`（遗留 PowerShell，需 pwsh）
 
-```powershell
-# 项目根执行；默认跑满 4 步
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_all.ps1
+> 当前 Ubuntu 未安装 pwsh/dotnet，本节命令暂不可执行；下表描述脚本语义，保留供迁移补齐后使用。
+
+```bash
+# 项目根执行；默认跑满 4 步（遗留 PowerShell）
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/check_all.ps1
 ```
 
 | 步骤 | 内容 | 备注 |
@@ -129,18 +133,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_all.ps1
 - `-SkipTests`（只跑 build×2 + 守卫 + 地牢；此时 exit 0 **不再**代表测试绿）/ `-SkipDungeon` / `-DungeonSeeds N`（默认 200）/ `-NoRestore` / `-ProjectPath`。
 - 测试工程**刻意不用 `ProjectReference`** 引用主工程，而是直接 `<Compile Include="..\scripts\core\**\*.cs">`——为了守住「`Game.Core` 零 Godot 依赖」这条证明。**改这个工程结构前先读文件头 BLOCKING RULE**。
 
-### 3.4 多会话并行：`tools/session.ps1` 六步 + 收工七步
+### 3.4 多会话并行：git worktree 六步 + 收工七步（遗留 `tools/session.ps1` 等价）
 
 **规则 8 六步**（rules/08 §2，一步都不能跳）：
 
 | 步 | 命令 | 干什么 |
 |---|---|---|
-| ① 开会话 | `.\tools\session.ps1 start -Name <会话名>` | 等价 `git worktree add ..\.worktrees\<名> -b session\<名> main`；**已存在则拒绝**，不要换名字重来 |
-| ② 隔离作业 | `cd ..\.worktrees\<会话名>` | 读写、`dotnet build`、守卫、改 `ARCHITECTURE.md` **全部在此目录**；随时 `.\tools\session.ps1 status -Name <会话名>` 自查变更清单 |
+| ① 开会话 | `git worktree add ../.worktrees/<名> -b session/<名> main`（遗留 `.\tools\session.ps1 start`） | **已存在则 `git worktree add` 失败**，不要换名字重来 |
+| ② 隔离作业 | `cd ../.worktrees/<会话名>` | 读写、`dotnet build`、守卫、改 `ARCHITECTURE.md` **全部在此目录**；随时 `git status` 自查变更清单 |
 | ③ 收工自检 | 在 worktree 内走完 §3.2 的 ①~⑥ | —— |
-| ④ 提交 | `.\tools\session.ps1 commit -Name <会话名> -Message "<会话名>: <一句话>"` | 提交信息前缀 = 会话名 |
-| ⑤ 合并回线 | `.\tools\session.ps1 finish -Name <会话名>` | 检查脏 → 回主工作树 → rebase 到最新 `main` → `merge --no-ff`；冲突则停下给指引 |
-| ⑥ 清理 | `.\tools\session.ps1 stop -Name <会话名>` | `worktree remove` + `branch -d`；**未合并则拒绝**，工具没有 `-Force` |
+| ④ 提交 | `git add <逐文件>` → `git commit -m "<会话名>: <一句话>"`（遗留 `.\tools\session.ps1 commit`） | 提交信息前缀 = 会话名；**禁止 `git add -A`** |
+| ⑤ 合并回线 | 在 worktree 内 `git fetch origin && git rebase origin/main` → 回 main `git merge --no-ff session/<名>`（遗留 `.\tools\session.ps1 finish`） | rebase 的是 `session/*` 分支，必须在会话 worktree 内做；先跑测试门禁；冲突则停下给指引；合并后 main 复跑构建 |
+| ⑥ 清理 | `git worktree remove ../.worktrees/<名>` → `git branch -d session/<名>`（遗留 `.\tools\session.ps1 stop`） | **未合并则拒绝**删除；工具没有 `-Force` |
 
 **收工扩成七步的两处硬要求**：
 
@@ -156,9 +160,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_all.ps1
 Godot **不读 `.gitignore`**，会把构建目录里的 `.obj` 当 3D 模型导入（详见 §7 #11）。
 
 ```powershell
+# 遗留 PowerShell（当前 Ubuntu 未安装 pwsh，迁移待补齐）；语义：检查/补齐各构建目录的空 .gdignore
 .\tools\fix_godot_scan_dirs.ps1 -Check   # 只检查：0=就绪，10=有缺失
 .\tools\fix_godot_scan_dirs.ps1          # 补齐空 .gdignore（幂等，可反复跑）
 ```
+
+当前 Ubuntu 暂可用等价手工动作：在每个需要豁免的目录 `touch .gdignore`（这些目录多在 `.gitignore` 内，故 `.gdignore` 本身不进库，每个检出都要补）。
 
 `.gdignore` 因目录被 `.gitignore` 排除而**永远进不了库**，所以「克隆后 / 首次构建前跑一次」是常规动作；`env.ps1 -Verify` 里有一项 `.gdignore` 检查（optional，不阻塞）。
 
@@ -254,7 +261,7 @@ GDScript **不属于**上面的默认答案：只在 rules/01 §2 定义的「UI
 
 ### 5.3 shader 与 GDScript 的两条硬边界
 
-- shader：自研 `.gdshader`、命名 `<feature>_<pass>.gdshader`、**所有可调参数必须是 `uniform`**、d3d12 是唯一目标 RHI（不写 Vulkan 专有特性）、新增 shader 必须登记进 ARCH §7.3 表（rules/02 §6、ARCH §7.3）。
+- shader：自研 `.gdshader`、命名 `<feature>_<pass>.gdshader`、**所有可调参数必须是 `uniform`**、不写依赖特定 RHI 扩展的特性（历史 Windows 目标为 d3d12，当前 Ubuntu 走 Vulkan）、新增 shader 必须登记进 ARCH §7.3 表（rules/02 §6、ARCH §7.3）。
 - GDScript：「UI 层」= `res://scripts/ui/**` + `addons/**` 内置 UI 脚本；**相机 / 震屏 / HitStop / 输入映射 / 粒子 / 描边都不算 UI 层**（rules/01 §2）。UI 层能「看得见」的接口都在 `Game.Core` / `Game.Data`，**能改变游戏状态的一律不在 UI 层**（rules/01 §7.1）。
 
 ### 5.4 PowerShell 5.1 与 Python（构建脚本的两条铁律）

@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v199  最后更新: 2026-12-08（**3D 场景格边长倍率 0.3（T261）**：用户「场景太大了，每个 2D 方格代表的 3D 面积大过头了，设置一个倍率。初始 0.3」——`config/tile_catalog.json` 的 `metersPerCell` 6.0 → 1.8（= 6.0 × 0.3），2D 模拟场景兜底常量 `DungeonOptions.TileSizeMetersDefault` 同步 1.8f；`cellPerHuman = 1.8 / 1.8 = 1.0`（一格≈一个人高），`TileScaleBands.MinReasonable` 2.0 → 1.0 以匹配用户选定值；真表解析 0 告警、build 0/0、test 全绿、守卫 errors=0）
+> 状态: v200  最后更新: 2026-12-11（**环境说明迁移到 Ubuntu 24.04（去掉 Windows/WSL 假设）**：当前开发机为 Ubuntu 24.04，`dotnet` / Godot / clang / ccache / pwsh 未安装（迁移待补齐），cmake/ninja 由 pipx 提供（cmake 4.5.1 / ninja 1.13.2）；AGENTS §1/§5/§6/§7、rules/02/07/08、ARCHITECTURE §0/§1.1/§7/§16/§18/§19/§24/§31/§58、ECS §10、skills 与 tools README/脚本头注释已改为 Ubuntu 事实；`nuget.config` 离线源的 Windows 路径标为迁移阻塞；代码逻辑、第三方与历史记录未改）
+> 上一版: v199  最后更新: 2026-12-08（**3D 场景格边长倍率 0.3（T261）**：用户「场景太大了，每个 2D 方格代表的 3D 面积大过头了，设置一个倍率。初始 0.3」——`config/tile_catalog.json` 的 `metersPerCell` 6.0 → 1.8（= 6.0 × 0.3），2D 模拟场景兜底常量 `DungeonOptions.TileSizeMetersDefault` 同步 1.8f；`cellPerHuman = 1.8 / 1.8 = 1.0`（一格≈一个人高），`TileScaleBands.MinReasonable` 2.0 → 1.0 以匹配用户选定值；真表解析 0 告警、build 0/0、test 全绿、守卫 errors=0）
 > 上一版: v198  最后更新: 2026-12-08（**Sim2D 群潮池接回训练假人（T260）**：用户报「Sim2D 模拟游戏难度没有怪物数据」。根因是 T171 把 `config/horde.json` 的 `monsters` 清空为 `[]`，探针同步改成断言 0 怪。修复：怪物池接回 `test_dummy`（weight 1）；`--horde-probe` 改按 `min(∫生成速率, maxAlive) ±1` 核对存活/累计生成。实测 t=0/180/360/540/600 → monsters=0/34/63/90/99、markers=alive+1，全 ok=True；build 0/0、test 633/633、守卫 errors=0）
 > 上一版: v197  最后更新: 2026-12-06（**弹射不回头：子弹命中历史（T259）**：用户报「弹到下一个敌人后居然弹回上一个」。根因是只记 `LastHitTarget`，A→B 后 A 的 `BounceHits` 仍为 0（只是被直接命中），于是再次成为首选。`ProjectileMotion` 新增 `HitHistory`（`[InlineArray(8)]`，非托管定长、零分配），`ProjectileHitHistory` 为唯一读写入口；命中去重与弹射选敌都按历史排除已打过的目标。新增 A→B→C 不回头与「离开后压回旧目标不重复命中」两条回归。test **633/633**、build 0 errors、守卫 errors=0）
 > 上一版: v196  最后更新: 2026-12-06（**预设网页一键同步远端（T258）**：预设编辑器新增「同步远端」按钮与 `POST /api/publish`——先保存未落盘修改，再只提交 `data/excel/*.xlsx` 与三个 config，随后跑 `tools/publish_and_build.sh`（push → Windows pull → 同步生成物 → build）；含 dryRun 与 `publish=ok` 自检）
@@ -208,8 +209,8 @@
 | 2026-11-30 | v59 | **死路清理：删掉「武器自己开火」的第二条链路（§35，T20）** | T19 把节奏接回技能路径后，`WeaponFireSystem` / `CastSystem` / `CastQueue` / `PrimaryAttackModule` / `CastState` 在运行期已无构造点，仅测试或彼此引用。① 删除 5 个类型与 `WeaponFireSystemTests`（7 例）；`CastRequest` 迁到 `scripts/combat/CastRequest.cs`（工厂 API 入参，去掉无用的 `Toward`），`ForgeValueWorld` 从 `CastSystem.cs` 迁到 `scripts/combat/ForgeValueWorld.cs`（`ContentSpawner` / `WeaponValues` / `FireProjectileSkill` 仍在用）；② `CombatFactoryTests` 删除 2 个 CastSystem 用例、Rig 去掉队列；`ContentPlayLoopTests` 改为直调 `EcsObjectFactory.TryCast`；③ 文档中「已删除系统仍是现行链路」的表述改为 `WeaponTriggerSystem`，历史设计段（§17.4/§17.5/§26.4/§26.5）加注「T20 更新」。实测 build 0/0、test **593/593**、守卫 errors=0、`fireProbe ok=True casts=2`；代码检索死类型仅剩 2 处历史说明注释。 | `scripts/combat/CastSystem.cs`、`CastQueue.cs`、`WeaponFireSystem.cs`、`scripts/skill/PrimaryAttackModule.cs`、`scripts/combat/CombatComponents.cs`、`scripts/combat/CastRequest.cs`、`scripts/combat/ForgeValueWorld.cs`、`scripts/combat/ForgeRules.cs`、`scripts/combat/WeaponValues.cs`、`scripts/combat/Factory/{CapabilitySets,IObjectFactory}.cs`、`scripts/skill/WeaponTriggerSystem.cs`、`tests/Combat/WeaponFireSystemTests.cs`、`tests/Content/{Factory/CombatFactoryTests,Data/ContentPlayLoopTests}.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 2026-11-30 | v58 | **开火链路收敛：Trigger/FireDelay/ChargeTime 接回技能路径（§34，T19）** | 用户问「开火是人物动作，触发 weapon 的开火实现，现在是这个流程嘛？」——查证：正式场景只走技能路径，武器三列只有仅测试使用的 `WeaponFireSystem` 在读。① 新增 `WeaponTriggerSystem`（Update、`[UpdateBefore(SkillCastSystem)]`、模块 `fire_primary`）：读 `WeaponContract` + `WeaponState`/`ActorIntent`，经 `WeaponFireRules.Evaluate` 写 `WeaponState.FireRequested`，并成为冷却/蓄力/弹药的唯一写入方；② `SkillCastSystem` 在授权时把主槽并入本帧 pressed；③ `CombatPipelinePlan.FireModuleSystems` 登记新系统（六个缺一不可），无内容源时与 `ProjectileMotionSystem` 同列缺件；④ 明确不做：Burst 仍单发（表无列）、Hold 无持续结算。实测 build 0/0、test **602/602**（新增 5 例）、守卫 errors=0、`fireProbe ok=True casts=2`。 | `scripts/skill/WeaponTriggerSystem.cs`、`scripts/skill/SkillCastSystem.cs`、`scripts/combat/CombatComponents.cs`、`scripts/combat/CombatPipelinePlan.cs`、`scripts/host/CharacterSession.cs`、`tests/Combat/WeaponTriggerSystemTests.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/BOARD.md` |
 | 工程名 | BiuBiuOrigin（`config/name="BiuBiuOrigin"`，C# 程序集 `BiuBiuOrigin`） |
-| 引擎 | Godot **4.7.2-stable mono**，.NET SDK **10**，`net10.0` |
-| 渲染 | `Forward Plus`（Forward+），Windows 驱动 `d3d12` |
+| 引擎 | Godot **4.7.2-stable mono**，.NET SDK **10**，`net10.0`（当前 Ubuntu 24.04 开发机**尚未安装** dotnet / Godot，迁移待补齐） |
+| 渲染 | `Forward Plus`（Forward+）；当前 Ubuntu 24.04 走默认 **Vulkan**，`project.godot` 仍保留历史 Windows 驱动覆盖 `d3d12`（迁移待统一） |
 | 物理 | `Jolt Physics`（`physics/3d/physics_engine`） |
 | 玩法类型 | 3D 俯视角射击肉鸽（Roguelike / 割草），手感和打击感优先 |
 | 美术风格 | Stylized Low-Poly Toybox（参考 *Go-Go Town!*） |
@@ -219,7 +220,7 @@
 | 脚本例外 | **GDScript 仅在 UI 层**（`scripts/ui/**`）允许，其余全项目禁止（规则1，守卫 GS001） |
 | 数值真源 | **Excel `.xlsx`** → `tools/data_pipeline/` → `data/generated/`（`.tres` + index JSON）；运行期只读生成物 |
 | 内容分层 | **词条 = `(StatId, +Value)` 是唯一原子效果**；局外人物 / 遗物 / 局内升级 / 装备只是词条的组装。真源见 [CONTENT_LAYERS.md](CONTENT_LAYERS.md)；四系统的表在 `data/excel/progression.xlsx` |
-| 架构守卫 | `tools/check_architecture.ps1`（检查项 GS001~GS007）+ `tools/check_all.ps1`（四步一键：build ×2 → 守卫 → 测试 → 200-seed 地牢性质校验） |
+| 架构守卫 | `tools/check_architecture.ps1`（检查项 GS001~GS007）+ `tools/check_all.ps1`（四步一键：build ×2 → 守卫 → 测试 → 200-seed 地牢性质校验）。**两者均为遗留 PowerShell 脚本**，当前 Ubuntu 未安装 pwsh，迁移待补齐 bash 等价入口 |
 | 目录骨架 | `scripts/ scenes/ data/ shaders/ native/ addons/ tools/ tests/ docs/` |
 | 完成定义 | 6 步检查表见 `docs/rules/07-definition-of-done.md`，最后一步必是**覆盖更新本文件** |
 | 开发期工具 | `tools/asset_viewer/` **素材快查看器**：独立 Win32 exe（CMake+MSVC+D3D11/D2D，**零第三方依赖**），双击扫全量 371 个 `.glb`/`.fbx` 看缩略图与动画，**不进游戏**（见 §16） |
@@ -237,9 +238,9 @@
 
 ```text
 biu-biu-origin/
-├── project.godot                          # 引擎配置（mono/d3d12/Jolt）
+├── project.godot                          # 引擎配置（mono/Jolt；Windows 驱动覆盖 d3d12 为历史配置，Ubuntu 走默认 Vulkan）
 ├── BiuBiuOrigin.csproj                    # ★手工建立（引擎 --build-solutions 在本机不落盘）
-├── nuget.config                           # ★离线源（只指向 E:\Godot\GodotSharp\Tools\nupkgs）
+├── nuget.config                           # ★离线源（当前仍指向 Windows 路径 E:\Godot\GodotSharp\Tools\nupkgs，Ubuntu 迁移待改）
 ├── config/architecture-rules.json         # 守卫配置
 ├── scripts/
 │   ├── core/                              # 界面无关基础件（零 Godot 依赖）
@@ -599,7 +600,7 @@ UI / Skill / Spawn ──(只向下)──▶ Actor / Combat / Data / Core
 写在 §4.10（ADR）**，本节只描述现状。
 
 > ⚠️ **目录口径**：`data/generated/` **不入 git**（`.gitignore` 第 45 行），因此干净检出后它**不存在**，
-> 必须先跑一次生成器：`& $py -B tools\data_pipeline\gen_content_json.py`。
+> 必须先跑一次生成器：`python3 -B tools/data_pipeline/gen_content_json.py`（当前 Ubuntu 的 `python3` 缺 openpyxl，迁移待补）。
 > 加载器对「文件不存在」的策略是**抛中文异常**，不是静默空内容（§4.10 D4）。
 > **（2026-11-12 t13 订正）** 上一条「不存在」已过期，但**「禁止手改 `data/generated/`」从今天起是真规则**。
 > 今天的真实链路有两条、且共用同一批注册方法（不是两套管线，见 §4.10.3）：
@@ -1328,7 +1329,8 @@ AI 被拆成**三层，决策与执行不同系统**：
 | 项 | 值 | 来源 |
 |---|---|---|
 | 渲染器 | `Forward Plus`（Forward+） | `project.godot` → `config/features` |
-| Windows 驱动 | `d3d12` | `rendering/rendering_device/driver.windows` |
+| 当前驱动 | Ubuntu 24.04 走默认 **Vulkan**（引擎在 Linux 无覆盖时自动选择） | `rendering/rendering_device/driver` |
+| Windows 驱动（历史配置） | `d3d12` | `rendering/rendering_device/driver.windows` |
 | 拉伸模式 | `canvas_items` + `aspect=expand` | `display/window/stretch` |
 | 物理 | `Jolt Physics` | `physics/3d/physics_engine` |
 | 自定义 shader | 0 个 | — |
@@ -1396,7 +1398,7 @@ AI 被拆成**三层，决策与执行不同系统**：
 - 渲染相关代码若进 C#，只允许**配置与调用**；真正的逐帧 pass 逻辑进 `native/`（GS003）。
 - 不允许在 `_Process` 里每帧 `new` 任何 RD 资源，RID 生命周期必须显式管理。
 - 任何新增 shader 必须登记到 7.3 表，并写清 uniform 来源。
-- d3d12 是**唯一目标 RHI**（现配置）；写 shader 不要用只在 Vulkan 可用的扩展。
+- 当前 Ubuntu 24.04 开发机走默认 **Vulkan** RHI；`project.godot` 的 Windows 驱动覆盖仍是历史 `d3d12`（迁移待统一）。写 shader 优先使用通用 `gdshader` 特性，不绑定单一 RHI。
 
 #### 7.5.1 窗口 → 视口：**`stretch/mode` 必须是 `disabled`**
 
@@ -1433,9 +1435,9 @@ window/stretch/aspect="expand"
 **回归探针**：`tools/probes/viewport_resize_probe.gd`（只读探针，规则1 白名单 `tools/probes/**`）。
 带窗运行（**不能加 `--headless`**，没有 DisplayServer 就没有窗口可测）：
 
-```powershell
-& "E:\Godot\Godot_v4.7.2-stable_mono_win64_console.exe" --path . `
-    --script tools/probes/viewport_resize_probe.gd
+```bash
+# 当前 Ubuntu 未安装 Godot（迁移待补齐）；安装后（或沿用 Windows 引擎命令时的等价写法）：
+godot --path . --script tools/probes/viewport_resize_probe.gd
 ```
 
 它把窗口依次设成 1280×720 / 1920×1080 / 1280×1024 / 800×450，每次读回
@@ -3019,6 +3021,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-11 | v200 | **环境说明迁移到 Ubuntu 24.04（去掉 Windows/WSL 假设）** | 按当前开发机事实更新全部现行环境/构建/工具说明，不改代码逻辑与历史记录：① 现行事实——Ubuntu 24.04，gcc/g++/python3/node/npm/java/gradle/adb 可用，cmake/ninja 由 pipx 提供（4.5.1/1.13.2），**dotnet / Godot / clang / ccache / pwsh 未安装**（迁移待补齐）；② 口径统一为「未安装 = 迁移待补齐，未执行须如实注明」，Windows 10、d3d12、MSVC、`E:\`/`D:\` 路径改标「历史」；③ 构建/测试/会话流程改 bash + git 原生（**在会话 worktree 内 rebase origin/main → 回 main `merge --no-ff`**），`tools/*.ps1` 保留为遗留并加头注释；④ `nuget.config` 离线源仍指向 `E:\Godot\GodotSharp\Tools\nupkgs`，标为迁移阻塞（未凭记忆改路径）。**未执行** `dotnet build` / 架构守卫 / `dotnet test`（工具链缺失）。 | `AGENTS.md`、`docs/architecture/{ARCHITECTURE,ECS,PRESET_EDITOR}.md`、`docs/rules/{01,02,04,07,08}-*.md`、`docs/design/character-hud-contract.md`、`docs/modules/**`、`docs/prompts/*.md`、`tests/README.md`、`nuget.config`、`native/{CMakeLists.txt,build_native.ps1}`、`tools/**/README.md`、`tools/{check_all,check_architecture,env,fix_godot_scan_dirs,session}.ps1`、`tools/{publish_and_build.sh,preset_editor/start.sh}`、`.claude/skills/{session-workflow,drive-task,done}/SKILL.md` |
 | 2026-12-08 | v199 | **3D 场景格边长倍率 0.3（T261）** | 用户：「场景太大了，每个 2D 方格代表的 3D 面积大过头了，设置一个倍率。初始 0.3」。① `config/tile_catalog.json` 的 `metersPerCell` 6.0 → **1.8**（6.0 × 0.3），`humanHeightMeters` 保持 1.8 ⇒ `cellPerHuman` 3.33 → 1.0（一格≈一个人高）；② `DungeonOptions.TileSizeMetersDefault` 6f → 1.8f，2D 模拟场景（HordeSim2D）与 3D 主场景继续共用同一尺度；③ `TileScaleBands.MinReasonable` 2f → 1f（原 2.0~3.5 参考区间不再覆盖用户选定的一格一人高）；④ `TileCatalogPresetTests` 真表断言 1.8 且 0 告警。**边界（如实登记）**：人物移速 5.2 m/s 是数据绝对值，格子变小后每秒跨过的格数由 0.87 → 2.9，手感需另调 `characters.xlsx`；`config/dungeon_generation.json` 的 `fixed.CellSizeMeters=2.0` 仍是写只读死字段（`DungeonConfig.CellSizeMeters` 无运行期读取方），本任务未接线。 | `config/tile_catalog.json`、`scripts/host/DungeonOptions.cs`、`scripts/host/debug/HordeSim2DScene.cs`、`scripts/spawn/rooms/TileCatalogParser.cs`、`tests/Rooms/TileCatalogPresetTests.cs`、`docs/architecture/{ARCHITECTURE,ROOM_3D_TILES}.md` |
 | 2026-12-08 | v198 | **Sim2D 群潮池接回训练假人（T260）** | 用户「Sim2D 模拟游戏难度没有怪物数据」。根因：T171 把 `config/horde.json` 的 `monsters` 清空为 `[]`，`HordeSim2DScene` 的探针同步改成断言「0 怪」。修复：① 怪物池接回 `[{ "characterId": "test_dummy", "weight": 1 }]`（假人定义/数值包已在 `characters.xlsx`，刷怪与装配链路无需改）；② 探针检查点改按 `min(∫spawnRate, maxAlive(t)) ±1` 核对存活/累计生成，并要求 `markers == alive + 1`。**验证**：`[HordeProbe]` t=0/180/360/540/600 → monsters=0/34/63/90/99、power=1.000/1.300/1.760/2.240/2.400、markers=alive+1，全 `ok=True`；build 0/0、test **633/633**、守卫 errors=0。详见 §61.8 | `config/horde.json`、`scripts/host/debug/HordeSim2DScene.cs`、`docs/architecture/ARCHITECTURE.md`、`docs/tasks/T260.md`、`docs/tasks.md` |
 | 2026-12-06 | v197 | **弹射不回头：子弹命中历史（T259）** | 用户报「子弹击中鼠标指向的敌人后弹向下一个，第二次弹射居然弹回上一个」。根因：`ProjectileMotion` 只记最近一个目标（`LastHitTarget`）；A→B 后 A 的 `BounceHits` 仍为 0（它只是被直接命中、没被弹射过），按「弹射次数最少」又被选中。修正：新增定长命中历史 `EntityHitHistory`（`[InlineArray(8)]`，非托管、随组件复制、零分配）与唯一读写入口 `ProjectileHitHistory`；命中检测去重与 `TargetPool` 弹射选敌都改为按历史排除「本颗子弹打过的所有敌人」（环形 8 槽，写满覆盖最旧）。回归：A→B→C 必须选 C；离开后压回旧目标不得重复命中。**验证**：test **633/633**（新增 2 例）、build 0 errors、守卫 errors=0。详见 §26.22。 | `scripts/combat/Components/LaunchComponents.cs`、`scripts/combat/ProjectileHitHistory.cs`、`scripts/combat/{TargetPool,HitDetectionSystem}.cs`、`tests/Combat/BounceTargetPoolTests.cs`、`docs/architecture/ARCHITECTURE.md` |
@@ -4513,6 +4516,9 @@ vs 144fps=9.93，**差 1.27m**）；去掉封顶、偏移取反、死区做成�
 
 ## 16. 素材快查看器（Asset Viewer，2026-11-05 落地）
 
+> **环境说明（2026-12-11）**：本章描述的是 **Windows-only** 的旧版 Win32 工具（D3D11/D2D/WIC），
+> 当前 Ubuntu 24.04 开发机**不构建、不运行**；保留作历史与格式说明。
+>
 > 本章回答一个问题：**「美术导入的模型长什么样、规格对不对」怎么快速自查？**
 > 答案：一个独立的 Win32 桌面程序 `tools/asset_viewer/`，**不依赖引擎、不依赖第三方库**，
 > 双击即用，全量 371 个模型 4.6 秒扫完。
@@ -5176,17 +5182,18 @@ v1 只有左键是**真实现**（`fire_projectile`）；其余四行是 `kind=d
 
 ### 18.7 验证（可复现）
 
-```powershell
+```bash
+# 当前 Ubuntu 24.04 未安装 dotnet / Godot / pwsh（迁移待补齐）；安装后：
 dotnet build                                          # 0 error / 0 warning
-.\tools\check_architecture.ps1                        # new=0 existing=0 fixed=0 errors=0 warnings=0
-cd tests; dotnet test                                 # 219/219 通过
+pwsh -File tools/check_architecture.ps1               # new=0 existing=0 fixed=0 errors=0 warnings=0（遗留 PowerShell）
+dotnet test tests/BiuBiuOrigin.Tests.csproj           # 219/219 通过
 
 # 无渲染冒烟：出生 + 出弹链路（headless 没有鼠标，故用 --hero-fire 伪造一次采样）
-E:\Godot\Godot_v4.7.2-stable_mono_win64_console.exe --path . --headless --quit-after 150 -- --hero --hero-fire
+godot --path . --headless --quit-after 150 -- --hero --hero-fire
 #   期望日志： [Hero] 出生 entity=... 血量上限=130 / 实体数随射击增长 / 施放=5
 
 # 带截图的真渲染：
-... --path . --quit-after 200 -- --hero --hero-fire --shots
+godot --path . --quit-after 200 -- --hero --hero-fire --shots
 #   out/dungeon/hero_closeup.png  ← 角色特写（HUD + 玩家 + 子弹）
 ```
 
@@ -5306,8 +5313,8 @@ cd tests; dotnet test                                 # 357/357 通过（新增 
 
 无渲染冒烟（实测输出）：
 
-```powershell
-E:\Godot\Godot_v4.7.2-stable_mono_win64_console.exe --headless --path . -- --hero --hero-fire
+```bash
+godot --headless --path . -- --hero --hero-fire        # 当前 Ubuntu 未安装 Godot（迁移待补齐）
 # [Hero] 技能包 test_hero_kit 实例化 5 个真技能（工厂=ContentSkillFactory）
 # [DungeonDebug] 帧 540 ... HP=130/130 法力=80 护甲减伤=6% 施放=24
 # [DungeonDebug] 退出：帧=600 实体=129
@@ -5778,7 +5785,7 @@ python tools/data_pipeline/gen_codex.py               # 0 条缺名警告
 | glTF 解析 | cgltf（单头文件） |
 | FBX 解析 | 自研二进制解析器 `src/loaders/fbx_loader.cpp`（覆盖 7200/7400/7500） |
 | 贴图解码 | WIC（Windows Imaging Component） |
-| 构建 | CMake + Ninja + MSVC |
+| 构建 | CMake + Ninja + MSVC（**历史 Windows 构建**；当前 Ubuntu 24.04 开发机未构建该工具） |
 
 ### 24.3 目录
 
@@ -7435,7 +7442,7 @@ RESULT: 2D 地图连通性、房间墙圈与含墙占地全部通过。
 
 | 技能 | 对应 god-paint | 职责 |
 |---|---|---|
-| `.claude/skills/session-workflow/` | `branch-release` | 规则 8 M1~M6 的可执行摘要：`main` 唯一主干、每任务一个 worktree（`../.worktrees/<会话名>`，分支 `session/<会话名>`）、`commit → finish`（内含 `dotnet test tests\BiuBiuOrigin.Tests.csproj` 门禁）`→ main 复跑 → stop → push`；含 WSL 无 PowerShell 时的 git 等价命令 |
+| `.claude/skills/session-workflow/` | `branch-release` | 规则 8 M1~M6 的可执行摘要：`main` 唯一主干、每任务一个 worktree（`../.worktrees/<会话名>`，分支 `session/<会话名>`）、`commit → finish`（内含 `dotnet test tests/BiuBiuOrigin.Tests.csproj` 门禁）`→ main 复跑 → stop → push`；当前 Ubuntu 24.04 用 bash + git 原生命令（遗留 Windows PowerShell 脚本仅作对照） |
 | `.claude/skills/drive-task/` | `drive-UI` | `/drive-task <需求>`：读入口 → 拆 3~7 个可验收任务 → 写看板 → 申领 → 开 worktree → 按分工实现（`deepseek-coder` / `verify-green` 等）→ DoD → 合并推送；保留「能自动核验的不推给人」「人工检验点只写最终效果」 |
 | `docs/tasks/BOARD.md` | `tools/tasks.py` + `docs/tasks*` | 唯一任务真源。纯 markdown，不引入工具与 hook；随任务 worktree 提交、合并回 `main` |
 
@@ -9344,7 +9351,7 @@ Node3D 根        位置 = 锚点 + 随机初偏移 + 上飘 + 漂移；每帧 B
 
 **显示层（T122）**：`config/preset_display.json` 是 id→中文的唯一映射（StatId、枚举族、层/槽位/技能类型）；`display.py` 在缺映射时按「Note → DisplayKey→l10n → DisplayName → 派生」回退，数值包/技能包按 owner 派生中文名并汇总全部数值。API 每张表带 `rowMeta`（首列值 → 中文 + details），每个 fk/enum 列带 `optionMeta`；UI 用自定义 combobox 显示「中文标签 + id」并在悬停选项时弹出数值卡，表格格子同样显示中文并可悬浮。
 
-**启动与交付（T117）**：WSL 里 `./tools/preset_editor/start.sh`（默认 `0.0.0.0:8765`），Windows 浏览器打开 `http://localhost:8765`。让 Windows 侧游戏读到新数据：提交合并回 `main` 后跑 `./tools/publish_and_build.sh` —— 它会先在 WSL 校验并生成 `data/generated/`（失败 exit 5），推送、Windows 拉取后再把生成物同步过去，最后编译。`windows` 侧没有 openpyxl，所以生成必须发生在 WSL。
+**启动与交付（T117，2026-12-11 更新为 Ubuntu）**：当前 Ubuntu 24.04 开发机上运行 `./tools/preset_editor/start.sh`（默认 `0.0.0.0:8765`），本机浏览器打开 `http://localhost:8765`（依赖 `openpyxl`，系统 `python3` 尚未安装，迁移待补）。保存后在本机校验并生成 `data/generated/`，游戏与编辑器同处一个检出即可读到新数据；跨机共享直接 `git push origin main`。历史流程中的 `./tools/publish_and_build.sh`（WSL 校验生成 → 推送 → Windows 拉取 → Windows 编译）需要 Windows 构建机，当前环境**不适用**。
 
 **场景外观（T116）**：`config/tile_catalog.json` 在场景页以递归表单编辑——顶层尺度、`rules` 每条地块样式的字段、每条规则下每个 model 的 `path/weight/scale/color/height/sunken`、`propRules` 同理，共 10 组/117 字段。颜色只接受 `#RRGGBB` 或 `#RRGGBBAA`（保存时大写），`schemaVersion` 与 `_` 开头的说明字段只读。注意正式 3D 场景的 tile **颜色**由 `RoomStyleTilePalette` 按房型注入（本表 color 只在无调色板时兜底），而 `height/sunken/weight` 与 `propRules` 的视觉仍由本表决定。
 
@@ -9360,8 +9367,8 @@ C# 静态镜像），因此在编辑器里改人物/怪物/武器/子弹并保�
 `OS.IsDebugBuild()` 启用）每 0.5s 读一次戳，值变化即 `GetTree().ReloadCurrentScene()` ——
 内容仍只在场景 `_Ready` 构建一次（`CharacterContentSet` 明确禁止二次构建），**重载场景是唯一安全的重建边界**。
 刻意不轮询 JSON 的 mtime：生成器逐文件非原子写，mtime 在文件写完前就变了，会读到半文件。
-**前提**：编辑器与游戏必须跑在**同一个检出**（共享同一份 `data/generated/`）；WSL 编辑器 + Windows 游戏
-这种跨检出组合仍然要 `publish_and_build.sh` 同步。纯逻辑判定 `ContentReloadStamp.ShouldReload`
+**前提**：编辑器与游戏必须跑在**同一个检出**（共享同一份 `data/generated/`）；跨机/跨检出组合（例如
+历史 WSL 编辑器 + Windows 游戏）需要另行同步生成物。纯逻辑判定 `ContentReloadStamp.ShouldReload`
 放在 `scripts/core/Content/`，由 5 条单测钉住真值表（首帧/空值/相同值不重载，不同值重载）。
 
 ---

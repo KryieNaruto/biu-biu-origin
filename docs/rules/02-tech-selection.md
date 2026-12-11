@@ -3,6 +3,8 @@
 > 自动检查: `tools/check_architecture.ps1` → **GS003**（error）、**GS004**（warning）、**GS007**（warning）
 > 上游真源: [ARCHITECTURE.md](../architecture/ARCHITECTURE.md)（架构形状与全部量化阈值）
 > 关联: [01-gdscript-ban.md](01-gdscript-ban.md)（规则 1）、[03-abstract-first.md](03-abstract-first.md)（规则 5）、[06-extensibility.md](06-extensibility.md)（规则 7）
+>
+> **环境（2026-12-11）**：当前开发机为 **Ubuntu 24.04.2 LTS**。文中的 `E:\` / `D:\`、Windows PowerShell 5.1、MSVC、`vcvars64` 等属**遗留记录**；当前 **dotnet / Godot / clang / pwsh 未安装**，迁移待补齐；**cmake / ninja 已由 pipx 提供**（cmake 4.5.1 / ninja 1.13.2，位于 `~/.local/bin`）。路径一律以 `command -v cmake` / `command -v ninja` 实测为准，不再使用硬编码的 Windows 路径。
 
 ---
 
@@ -29,7 +31,7 @@
 | T5 | **批量实体**：大量子弹 / 粒子 / 命中判定的逐帧推进 | **先 C#，达标再 C++** | `scripts/combat/` → `native/src/` | 见 §2 H2；批量计算能转到 GPU / 多线程时才必须下沉 |
 | T6 | **视觉特效、描边、受击闪、溶解、水流** | **`.gdshader`**（自研） | `shaders/` | 只改材质就能做到 → shader；要改 pass 结构 → T4 |
 | T7 | **构建期工具**：Excel → `.tres`/`json` 生成器 | **Python** | `tools/data_pipeline/` | 只在构建期跑，不进游戏包 |
-| T8 | **构建/校验脚本**：守卫、环境探测、打包 | **PowerShell 5.1** | `tools/*.ps1` | 见 §3.5 编码铁律 |
+| T8 | **构建/校验脚本**：守卫、环境探测、打包 | **bash**（当前）；PowerShell 5.1 为遗留 | `tools/*.sh`（新建）；`tools/*.ps1` 遗留 | 见 §3.5（遗留 PS 编码铁律） |
 | T9 | **编辑器扩展**：可视化调参面板、导入插件 | **C# 或 GDScript `@tool`** | `addons/` | 不限语言，不参与运行时玩法 |
 | T10 | **引擎源码修改** | **默认禁止** | — | 确需时走 §5.1 的 fork 流程并记录引擎版本 |
 
@@ -116,7 +118,7 @@
 | `BiuBiuOrigin.sln` | 可选，供 Rider / VS 打开 |
 | `.godot/` | 编辑器缓存，**已在 `.gitignore`** |
 
-- 依赖只能来自**离线 NuGet 源** `E:\Godot\GodotSharp\Tools\nupkgs`（`GodotSharp` / `Godot.NET.Sdk` / `Godot.SourceGenerators` 4.7.2）；
+- 依赖只能来自**离线 NuGet 源**（历史路径 `E:\Godot\GodotSharp\Tools\nupkgs`，含 `GodotSharp` / `Godot.NET.Sdk` / `Godot.SourceGenerators` 4.7.2）；**Ubuntu 迁移后该路径待改为 Linux 路径**（阻塞项，见根目录 `nuget.config`）。
 - **禁止**从公网拉包：`nuget.config` 只保留离线源，新增第三方包需 Lead 批准并写入离线源。
 
 ### 3.2 命名空间分层
@@ -197,7 +199,9 @@ public interface IActor
 | 文件组织 | 一个文件一个主要类型；文件名 = 类型名 |
 | 注释 | 公共接口写 XML 文档注释；为什么这样写 > 写了什么 |
 
-### 3.5 构建与脚本（**血泪经验：PowerShell 5.1 的编码陷阱**）
+### 3.5 构建与脚本（**遗留：PowerShell 5.1 的编码陷阱**）
+
+> **环境说明（2026-12-11）**：本节只适用于仓库内**遗留的 `*.ps1`**。当前 Ubuntu 开发机未安装 `pwsh`/PowerShell，新的构建/校验脚本应优先用 **bash** 编写；下述 PS 5.1 规则在维护旧脚本时仍然有效。
 
 **症状**：在 Windows PowerShell **5.1** 下，`.ps1` 文件若保存为 **UTF-8 无 BOM** 且正文含中文，解析器会按**系统 ANSI 代码页（本机为 GBK/936）** 读取字节流；UTF-8 的中文字节被当成 GBK 双字节解释，极可能把一个汉字解成 `"` 或 `` ` `` 之类的语法字符，导致 **整个脚本语法崩溃**（报错位置还常常和真正的问题无关），甚至是诡异的"引号不配对"。
 
@@ -281,10 +285,10 @@ git submodule update --init --recursive
 
 | 事项 | 说明 |
 |---|---|
-| ❌ 不要用 vcpkg 的 `godot-cpp` port | `D:\vcpkg` 里只有 **4.4**，与 4.7.2 引擎 ABI 不匹配 |
+| ❌ 不要用 vcpkg 的 `godot-cpp` port | vcpkg 的 `godot-cpp` port 只有 **4.4**，与 4.7.2 引擎 ABI 不匹配（历史机 `D:\vcpkg`；当前 Ubuntu 未安装 vcpkg） |
 | ✅ 用 4.7 分支源码 | 与引擎小版本尽量对齐；升级引擎 = 同步升级此 submodule 并记录 |
-| CMake | `D:\env\cmake\cmake-3.31.12-windows-x86_64\bin\cmake.exe` + `D:\env\ninja\ninja.exe` |
-| 平台 | Windows x86_64，MSVC 工具链；**不需要** `-stdlib=libc++`（那是 macOS 的参数） |
+| CMake | **cmake / ninja 已由 pipx 提供**（`~/.local/bin`，cmake 4.5.1 / ninja 1.13.2），版本兼容性以实测为准；路径以 `command -v cmake` / `command -v ninja` 为准。历史路径为 `D:\env\cmake\...\cmake.exe` + `D:\env\ninja\ninja.exe` |
+| 平台 | **Ubuntu 24.04 x86_64**，系统 `gcc`/`g++`；`clang` 当前未安装。**不需要** `-stdlib=libc++`（那是 macOS 的参数） |
 
 ### 4.3 CMakeLists.txt（可复制骨架）
 
@@ -336,18 +340,18 @@ endforeach()
 > ⚠️ `OUTPUT_NAME` 里的 `Debug` / `Release` 必须与 `.gdextension` 中 `windows.debug.x86_64` / `windows.release.x86_64` 的**文件名大小写完全一致**（Windows 虽然不区分大小写，但换到其他工具链/CI 会暴露问题）。
 > ⚠️ 若改用 CMake `IMPORTED` 方式指向预编译的 godot-cpp，才需要显式 `GODOTCPP_TARGET`；`add_subdirectory` 方式不需要额外变量。
 
-**构建命令**（不要手敲，后续应由 `tools/build_native.ps1` 封装）：
+**构建命令**（cmake/ninja 已由 pipx 提供；路径以 `command -v` 实测为准）：
 
-```powershell
-$cmake = 'D:\env\cmake\cmake-3.31.12-windows-x86_64\bin\cmake.exe'
-$ninja = 'D:\env\ninja\ninja.exe'
-& $cmake -S native -B native/gdextension/build -G Ninja -DCMAKE_MAKE_PROGRAM=$ninja -DCMAKE_BUILD_TYPE=Release
-& $cmake --build native/gdextension/build
+```bash
+cmake -S native -B native/gdextension/build -G Ninja -DCMAKE_MAKE_PROGRAM="$(which ninja)" -DCMAKE_BUILD_TYPE=Release
+cmake --build native/gdextension/build
 ```
+
+> 遗留给 Windows 的封装 `native/build_native.ps1` 需 PowerShell + MSVC + `vcvars64.bat`；当前 Ubuntu 环境不适用。
 
 ### 4.4 `.gdextension` 配置
 
-> **状态：待第 1 个 native 任务落地时生成**。`[configuration]` 段键名已用 `Godot_v4.7.2-stable_mono_win64_console.exe` 实测（`ConfigFile.get_value("configuration","entry_symbol")` 读取正确）。
+> **状态：待第 1 个 native 任务落地时生成**。`[configuration]` 段键名曾在 Windows 版 `Godot_v4.7.2-stable_mono_win64_console.exe` 上实测（`ConfigFile.get_value("configuration","entry_symbol")` 读取正确）；当前 Ubuntu 侧 Godot 未安装，待补齐后复测。
 
 ```ini
 ; res://addons/biu_biu_native/biu_biu_native.gdextension
@@ -437,7 +441,7 @@ GDExtensionBool GDE_EXPORT biu_biu_library_init(
 | 命名 | 文件 `snake_case.gdshader`；uniform 也 `snake_case`（如 `tint_color`、`rim_power`） |
 | 风格 | Stylized Low-Poly Toybox：色块化、边缘描边、柔和光照，不用 PBR 写实路线 |
 | 性能 | 优先 `spatial` shader 的顶点阶段；避免每帧重建材质；能用 `MultiMesh` 就别开 N 个实例 |
-| 版本 | Godot 4.7 语法（`shader_type spatial;`），RHI 只保证 **d3d12** 跑通，勿写依赖 Vulkan 特性的代码 |
+| 版本 | Godot 4.7 语法（`shader_type spatial;`）；当前 Ubuntu 走 **Vulkan**，历史 Windows 记录为 d3d12。勿写依赖特定 RHI 扩展的特性 |
 | 验证 | 新 shader 落地必须在 headless 4.7.2 下编译通过（见 [07-definition-of-done.md](07-definition-of-done.md)） |
 
 ---
@@ -466,7 +470,7 @@ GDExtensionBool GDE_EXPORT biu_biu_library_init(
 | 玩法逻辑 | C# | `scripts/{actor,combat,skill,spawn}/` | §2 未达判据 |
 | 热路径 | C++ | `native/src/` | §2 达到判据 |
 | 表现 | `.gdshader` + C# 驱动 | `shaders/`、`scripts/ui/` | 视觉不改变游戏状态 |
-| 构建/校验 | PowerShell 5.1 | `tools/*.ps1` | §3.5 编码铁律 |
+| 构建/校验 | bash（当前）；PowerShell 5.1 遗留 | `tools/*.sh` / `tools/*.ps1` | §3.5（遗留 PS 编码铁律） |
 
 ---
 
@@ -524,7 +528,7 @@ GDExtensionBool GDE_EXPORT biu_biu_library_init(
 | 屏幕空间的描边 | 能只改材质吗？ | 能 → **`.gdshader`** |
 | 一个多 pass 的水面 | 能只改材质吗？ | 不能 → **C++ GDExtension** |
 | Excel 转 tres | 运行期需要吗？ | 不需要 → **Python（构建期）** |
-| 一键打包脚本 | — | **PowerShell 5.1**（注意 §3.5 编码） |
+| 一键打包脚本 | — | **bash**（当前）；PowerShell 5.1 遗留（注意 §3.5 编码） |
 
 ---
 

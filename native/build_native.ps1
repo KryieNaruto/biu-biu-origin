@@ -4,6 +4,12 @@
 #  Rules: docs/rules/02-tech-selection.md 3.5 -> this file is PURE ASCII, no BOM.
 #  Do not add non-ASCII bytes here. All messages are ASCII by design.
 #
+#  ENVIRONMENT (2026-12-11): LEGACY Windows/MSVC flow. The project migrated to
+#  Ubuntu 24.04, where PowerShell and MSVC are NOT installed (cmake/ninja now
+#  come from pipx), so this MSVC-oriented script cannot run there. On Linux use
+#  `cmake -S native -B native/gdextension/build -G Ninja ...`; a bash equivalent
+#  (native/build_native.sh) does not exist yet.
+#
 #  Steps:
 #    1. locate vcvars64.bat and import MSVC environment (cl.exe is NOT on PATH)
 #    2. ensure godot-cpp at the pinned commit under native/gdextension/libgodot-cpp

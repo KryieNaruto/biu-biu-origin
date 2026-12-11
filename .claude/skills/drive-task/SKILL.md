@@ -1,6 +1,6 @@
 ---
 name: drive-task
-description: 输入需求后自动拆解为 3~7 个可独立验收的任务、写入 docs/tasks.md（由 tools/tasks.py 生成）并申领第一个开始执行。用法：/drive-task <需求描述>。拆解、排期、看板、开工、验收、合并、推送的完整闭环；有「人工检验点」的改动（人物/场景/手感等）合并后自动 push 并让 Windows 侧检出拉取，再交人验。
+description: 输入需求后自动拆解为 3~7 个可独立验收的任务、写入 docs/tasks.md（由 tools/tasks.py 生成）并申领第一个开始执行。用法：/drive-task <需求描述>。拆解、排期、看板、开工、验收、合并、推送的完整闭环（当前 Ubuntu 24.04 / bash + git）；有「人工检验点」的改动（人物/场景/手感等）合并后 push origin main，再交人验。
 ---
 
 # /drive-task · 需求驱动开工
@@ -24,12 +24,13 @@ description: 输入需求后自动拆解为 3~7 个可独立验收的任务、�
    agent 自己跑，把命令与原始输出贴进回报，不占人工检验点。
 6. **人工检验点只写最终效果**：在哪个界面 → 做什么 → 肉眼看到什么。
    禁止写类名、函数名、文件路径、命令、提交号；需要懂实现才能判断的项，改写成自动项或删掉。
-7. **需要人给结论的改动，先合入 main、推送、并让 Windows 侧检出拉取，再交人验**：
+7. **需要人给结论的改动，先合入 main 并推送，再交人验**：
    人验的结论必须对应 main 上一个提交，不许让人去验只存在于 worktree / `session/*` 分支上的东西。
-   交付顺序固定：`merge main → ./tools/publish_and_build.sh`（内部即 push → Windows 检出 pull → Windows 编译）；
-   推送或拉取失败就停下如实上报，不许强推、不许覆盖 Windows 侧的本地改动。
+   交付顺序固定：`merge --no-ff 回 main → git push origin main`（历史 `./tools/publish_and_build.sh`
+   会额外做 Windows 检出拉取与编译，当前 Ubuntu 环境不适用）；
+   推送失败就停下如实上报，不许强推。
 8. **每次触发 `/drive-task`，先拉取最新代码**：第一条命令是
-   `git fetch origin && git pull --rebase origin main`（WSL 等价）。拉取失败（离线 / 冲突）就**停下如实上报**，
+   `git fetch origin && git pull --rebase origin main`。拉取失败（离线 / 冲突）就**停下如实上报**，
    禁止在过期的 main 上开工；worktree 必须从**刚拉过的** main 建出。
 
 ## 步骤
@@ -79,13 +80,14 @@ python3 tools/tasks.py set T123 --status done           # 人验通过
 
 ### 5. 开工（先拉最新代码，再开 worktree）
 
-```powershell
+```bash
 git pull --rebase origin main      # ← 每次 /drive-task 必做；拉不到就停下上报
-.\tools\session.ps1 start -Name <会话名>
-cd ..\.worktrees\<会话名>
+git worktree add ../.worktrees/<会话名> -b session/<会话名> main
+cd ../.worktrees/<会话名>
 ```
 
-（WSL 用 `session-workflow` 里的 git 等价命令。工作目录名与分支名建议带任务 ID。）
+（当前 Ubuntu 24.04：上述即标准流程；`tools/session.ps1` 是遗留 PowerShell 包装，当前未安装 pwsh。
+工作目录名与分支名建议带任务 ID。）
 
 实现分工：
 
@@ -104,11 +106,14 @@ cd ..\.worktrees\<会话名>
 
 在 worktree 内：
 
-```powershell
+```bash
 dotnet build
-.\tools\check_architecture.ps1
-dotnet test tests\BiuBiuOrigin.Tests.csproj
+pwsh -File tools/check_architecture.ps1        # 遗留 PowerShell；当前 Ubuntu 未安装 pwsh，迁移待补齐
+dotnet test tests/BiuBiuOrigin.Tests.csproj
 ```
+
+> 当前 Ubuntu 24.04 开发机**尚未安装 dotnet / Godot / pwsh**（迁移待补齐）；命令与路径按 Linux 写法给出，
+> 工具补齐后可直接执行。
 
 - 覆盖更新 `docs/architecture/ARCHITECTURE.md` 相关章节 + §11 变更日志追加一行 + 刷新文件头时间戳。
 - 数据改动：改 Excel 后重新生成，禁止手改 `data/generated/`。
@@ -116,23 +121,25 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj
 
 ### 7. 合并 + 推送 + 停工作区
 
-```powershell
-.\tools\session.ps1 finish -Name <会话名>
-# 回 main 复跑 dotnet build + .\tools\check_architecture.ps1
-.\tools\session.ps1 stop -Name <会话名>
+```bash
+# 在 worktree 内：先跑测试门禁，再 rebase 合回 main
+dotnet test tests/BiuBiuOrigin.Tests.csproj
+git fetch origin && git rebase origin/main
+git switch main && git merge --no-ff session/<会话名>
+git worktree remove ../.worktrees/<会话名> && git branch -d session/<会话名>
+# 回 main 复跑 dotnet build（+ 守卫，pwsh 补齐后）
 ```
 
-**有「人工检验点」的改动（人物/场景/手感等要看效果）→ 自动交付给人，不再等用户点名推送**：
+**有「人工检验点」的改动（人物/场景/手感等要看效果）→ 合并后推送，交人验**：
 
 ```bash
-# 在 main 项目根一条命令：push → Windows 检出拉取 → Windows 侧编译
-./tools/publish_and_build.sh
+# 在 main 项目根
+git push origin main
 ```
 
-- 顺序固定：**先合 main → 再跑脚本（push → Windows pull → build）→ 才请人验**。人验的对象只能是 main 上的提交。
-- 成功末行固定在 `[publish] ok commit=<短 hash> windows=<短 hash> build=ok`，直接引用它作为交付证据；脚本自带预检（不在 main / 工作区脏 / 落后 origin 会在动远端前退出）。
-- 推送/拉取失败：停下如实上报；禁止强推，禁止在 Windows 侧覆盖本地改动。
-- Windows 检出：`E:\workspace\myspace\godot_game\biu-biu-origin`（WSL 侧 `/mnt/e/...`；访问要带 `-c safe.directory='*'`）。
+- 顺序固定：**先合 main → 推送 → 才请人验**。人验的对象只能是 main 上的提交。
+- `tools/publish_and_build.sh`（push → Windows 检出 pull → Windows 编译）是**历史流程**，当前 Ubuntu 环境不适用。
+- 推送失败：停下如实上报；禁止强推。
 
 看板状态：先 `python3 tools/tasks.py set <ID> --status review`；全部检验点通过后 `set <ID> --status done`。
 **没有人工检验点的任务**，自动核验通过即可置 `done`，不必停下等人。
@@ -148,7 +155,7 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj
    | 1 | … | … | ☐ |
 
 4. main 上的提交号
-5. **人工核验交付证据**（有人工检验点时必填）：推送结果 + Windows 检出 `log --oneline -1`
+5. **人工核验交付证据**（有人工检验点时必填）：推送结果 + `git log --oneline -1 origin/main`
    （应等于第 4 项的提交号；失败则写失败原因）
 6. 改动文件清单 + `git status --short`（应为空）
 7. 未执行项如实写「未执行」及原因

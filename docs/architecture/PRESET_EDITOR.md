@@ -54,7 +54,7 @@ tools/preset_editor/
 ├─ scene.py           # dungeon_generation.json / tile_catalog.json 的 schema 与校验
 ├─ system.py          # system_presets.json 的 schema 与校验（屏幕震动 10 项）
 ├─ static/            # index.html + app.js + style.css（无框架）
-├─ start.sh           # WSL/Linux 启动（Windows 侧直接调 DSH Python，见 README）
+├─ start.sh           # Linux/Ubuntu 启动（历史 Windows 侧曾直接调 DSH Python，见 README）
 └─ README.md
 ```
 
@@ -169,7 +169,7 @@ DELIVERY_MODULES = {
 ## 6. 验证方式
 
 - `python3 tools/preset_editor/server.py --selftest`：加载 14 张表、八类页签非空、合法/非法保存各一次并断言还原；`progression.xlsx` 存在时追加两表检查（Affixes / Options，打印 `progression=ok`），不存在时打印 `progression=skipped` 且退出码仍为 0。显示层自检（T202 起）还会断言：校验器 `ENUMS` 的每个成员都有中文 label、`preset_display.json` 里没有已失效的枚举族（如 `AffixOwnerKind`）。
-- `dotnet build` / `dotnet test tests\BiuBiuOrigin.Tests.csproj` / `tools/check_architecture.ps1`。
+- `dotnet build` / `dotnet test tests/BiuBiuOrigin.Tests.csproj` / 架构守卫（遗留 `tools/check_architecture.ps1`，需 pwsh）。当前 Ubuntu 未安装 dotnet/pwsh，迁移待补齐。
 - A/B 探针：改一个值 → 重新生成 → headless 场景读数随之变化（见各任务验收）。
 
 ## 7. 人工检验点
@@ -180,18 +180,19 @@ Excel 中对应单元格确实变化。
 ## 8. 启动与工作流
 
 ```bash
-# WSL（仓库根）
+# 当前环境 Ubuntu 24.04（仓库根）
 ./tools/preset_editor/start.sh          # 默认 0.0.0.0:8765
-# Windows 浏览器打开 http://localhost:8765
+# 本机浏览器打开 http://localhost:8765
 ```
 
-- 必须绑 `0.0.0.0`：Windows 浏览器访问 WSL 的 `127.0.0.1` 不通（2026-12-02 实测）。
+- 依赖 `openpyxl`：当前 Ubuntu 的系统 `python3` **未安装**，先 `python3 -m pip install openpyxl XlsxWriter`（迁移待办）。
+- 默认绑 `0.0.0.0` 便于本机/局域网访问；只需本机时可传 `--host 127.0.0.1`。（历史 WSL 环境注：Windows 浏览器访问 WSL 的 `127.0.0.1` 不通，故曾必须 `0.0.0.0`。）
 - 自检：`python3 tools/preset_editor/server.py --selftest`，输出
   `sheets=15 categories=8 coverage=ok / valid_edit=ok / invalid_restored=ok / progression=ok|skipped /
   scene=ok / tiles=ok / display=ok / entity=ok / system=ok`。
 - 保存后数据链路：写 `data/excel/*.xlsx` 或 `config/*.json` → 校验 → 生成 `data/generated/*.json`。
-- 要让 Windows 侧游戏读到新数据：提交并合并回 `main` 后跑 `./tools/publish_and_build.sh`
-  （脚本会重新校验/生成，并把 `data/generated/*.json` 同步到 Windows 检出再编译）。
+- 要让运行中的游戏读到新数据：从同一检出启动 Godot 即可（运行期只读 `data/generated/`）。需要远端共享时 `git push origin main`。
+  历史流程中的 `./tools/publish_and_build.sh`（同步到 Windows 检出并编译）在当前 Ubuntu 环境**不适用**，需有 Windows 构建机。
 
 ## 9. 已验证范围（2026-12-02，T111–T116）
 

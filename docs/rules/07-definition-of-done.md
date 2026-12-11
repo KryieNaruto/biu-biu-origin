@@ -2,6 +2,8 @@
 
 > 状态: v1.1  最后更新: 2026-11-04  生效范围: 所有任务（人 + AI agent）
 > 关联文档: [ARCHITECTURE.md](../architecture/ARCHITECTURE.md)、[03-abstract-first.md](03-abstract-first.md)、[04-data-driven.md](04-data-driven.md)、[05-numeric-package.md](05-numeric-package.md)、[06-extensibility.md](06-extensibility.md)、[08-parallel-sessions.md](08-parallel-sessions.md)
+>
+> **环境（2026-12-11）**：当前开发机为 **Ubuntu 24.04**。本文中的 `.\tools\*.ps1`、`dotnet`、`session.ps1` 等命令说明为**当前目标/遗留**：`dotnet`、`pwsh` 当前均未安装（迁移待补齐），守卫脚本尚无 bash 等价，执行情况须在回报中如实注明。
 
 ---
 
@@ -48,7 +50,7 @@
 [ ] ② 数值零硬编码（规则4）
     - 新增/修改的 .cs 里没有玩法数值字面量
     - 必须存在的结构性常量已用 // arch-ok: 理由 标注
-    - GS005 自检：.\tools\check_architecture.ps1 无「新增」的 GS005 条目
+    - GS005 自检：架构守卫（`tools/check_architecture.ps1`，遗留 PowerShell）无「新增」的 GS005 条目
 
 [ ] ③ 扩展性走查（规则7「改几个文件」判据）
     - 用本文件 §3 的判据表逐条核对
@@ -63,9 +65,9 @@
       （Sheet 名 = 表名；新增主题文件需在 ARCHITECTURE.md §4.3 追加一行）
 
 [ ] ⑤ 架构守卫无 error
-    - .\tools\check_architecture.ps1  退出码 0 且 ERROR=0
+    - 架构守卫（`tools/check_architecture.ps1`，遗留 PowerShell，需 pwsh）退出码 0 且 ERROR=0
     - 若引入了 new warning，已在汇报中说明原因
-    - 基线有变化时：.\tools\check_architecture.ps1 -UpdateBaseline（并说明理由）
+    - 基线有变化时：`tools/check_architecture.ps1 -UpdateBaseline`（并说明理由）
 
 [ ] ⑥ 覆盖更新 docs/architecture/ARCHITECTURE.md
     - 改对了对应章节正文（见 §4 的影响矩阵）
@@ -74,12 +76,11 @@
     - 没有另建任何 ARCHITECTURE_v2 / 副本 / 分卷
 
 [ ] ⑦ 合并到主线（规则8；仅在并行会话场景下适用，全部在 worktree 内完成 ①~⑥ 之后）
-    - 本次会话的改动全部发生在 .worktrees/<会话名>/ 内，没有在 main 上直接改
-    - .\tools\session.ps1 commit -Name <会话名> -Message "<会话名>: <一句话>"
-    - .\tools\session.ps1 finish -Name <会话名>   （先 rebase 到最新 main，再 merge --no-ff）
-    - 合并后在 main 上复跑：dotnet build + .\tools\check_architecture.ps1（两边各自绿 ≠ 合起来绿）
+    - 本次会话的改动全部发生在 ../.worktrees/<会话名>/ 内，没有在 main 上直接改
+    - Linux 等价：`git add <逐文件>` → `git commit -m "<会话名>: <一句话>"` → `git merge --no-ff session/<会话名>`（先 rebase 到最新 main）
+    - 合并后在 main 上复跑：`dotnet build` + 架构守卫（两边各自绿 ≠ 合起来绿）
     - ARCHITECTURE.md 冲突按「保留双方章节 + 变更日志两边都保留」处理（见 08 文档 §7）
-    - 合并成功后 .\tools\session.ps1 stop -Name <会话名> 清理
+    - 合并成功后清理：`git worktree remove ../.worktrees/<会话名> && git branch -d session/<会话名>`（或遗留 `tools/session.ps1 stop`）
 ```
 
 ### 2.1 六步对应的规则 / 工具
@@ -92,7 +93,7 @@
 | ④ 数据契约 | 规则4 | pipeline 校验点 ①~⑤ | 构建中断 |
 | ⑤ 守卫 | 规则1/2/3 | `check_architecture.ps1`（GS001~GS007） | **硬失败** |
 | ⑥ 架构大纲 | 规则3 | **GS006** | **硬失败**（判定过期） |
-| ⑦ 合并到主线 | 规则8 | `tools/session.ps1`（commit/finish/stop）+ 合并后复跑 ⑤ | 主线不健康时**回滚该次合并** |
+| ⑦ 合并到主线 | 规则8 | git worktree/commit/merge --no-ff（遗留 `tools/session.ps1` 等价）+ 合并后复跑 ⑤ | 主线不健康时**回滚该次合并** |
 
 > **⑦ 是「会话外壳」，不是第 7 个检查项**：①②③④⑤⑥ 管的是**这次任务做对了没有**，⑦ 管的是**这次改动怎么安全地回到主线**（[规则8](08-parallel-sessions.md)）。
 > 单人单会话开发时 ⑦ 不适用；**只要有第二个会话在并行，⑦ 就是硬性的**。
@@ -195,7 +196,7 @@
 4. 改文件头：
    > 状态: v1  最后更新: <今天 YYYY-MM-DD>  维护规则: ...
    （版本号只在「架构形状整体换代」时 +1，日常任务不动版本号）
-5. 跑 .\tools\check_architecture.ps1 确认 GS006 不再报 stale
+5. 跑架构守卫（`tools/check_architecture.ps1`）确认 GS006 不再报 stale
 ```
 
 ### 5.2 错误做法（✗）
@@ -332,7 +333,7 @@
 ```text
 [ ] 文件头「最后更新」改为今天          ← GS006 依赖它，否则会报 stale
 [ ] 变更日志追加一行（含「未改架构」字样）
-[ ] .\tools\check_architecture.ps1 退出码 0
+[ ] pwsh -File tools/check_architecture.ps1 退出码 0（遗留 PowerShell；当前 Ubuntu 未安装 pwsh 则注明「未执行」）
 ```
 
 ---
@@ -356,7 +357,7 @@
           ↓
 步骤 5  读 docs/rules/ 对应规则全文
           ↓
-步骤 6  跑 .\tools\env.ps1 -Verify           → 确认环境可用
+步骤 6  确认环境（`which dotnet godot cmake ninja python3`）→ cmake/ninja 已由 pipx 提供；dotnet/Godot 当前未安装，缺项记为「迁移待补齐」
           ↓
 步骤 7  ★ 输出「本次任务影响哪些 ARCHITECTURE.md 章节」的预判（见 §8.3）
           ↓
@@ -434,7 +435,7 @@
 - [ ] ② 数值零硬编码：GS005 无新增条目 ／ arch-ok 标注 <N> 处（理由：…）
 - [ ] ③ 扩展性走查：新增 <X> 需改 <N> 个文件（上限 <M>）
 - [ ] ④ 数据契约：pipeline 校验全绿 ／ 生成物自检通过 ／ 不涉及数据
-- [ ] ⑤ 架构守卫：`.\tools\check_architecture.ps1` 退出码 0，ERROR=0，WARN=<n>
+- [ ] ⑤ 架构守卫：架构守卫（`tools/check_architecture.ps1`）退出码 0，ERROR=0，WARN=<n>（当前 pwsh 未安装则注明「未执行」）
 - [ ] ⑥ ARCHITECTURE.md：已改 §<列表>，变更日志 +1 行，文件头时间戳 = <今日>
 - [ ] ⑦ 合并到主线（规则8，仅并行会话）：改动全在 `.worktrees/<会话名>/` 内 → commit → finish → 合并后在 main 复跑 build + 守卫 → stop
 - 影响预判对照：预判 <§列表>，实际 <§列表>，偏差原因：<无 / …>

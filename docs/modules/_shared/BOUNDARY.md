@@ -42,7 +42,7 @@ cd docs && wc -l architecture/*.md rules/*.md design/*.md artifacts/*.md prompts
 | 7 | `rules/05-numeric-package.md` | 811 行 / 48 KB | Markdown（铁规全文） | 规则 6：数值包；五层栈（Base/Growth/Equipment/Buff/Temporary）、Fold 加法语义、赋值矩阵、StatId 号段、值语义、Modifier 链、参考骨架 |
 | 8 | `rules/06-extensibility.md` | 509 行 / 39 KB | Markdown（铁规全文） | 规则 7：可扩展性；**扩展预算表（≤2 / 0 代码硬数字）**、五类扩展点 E1~E5、「夺舍怪物技能」完整走查、事件/钩子、扩展性登记表 |
 | 9 | `rules/07-definition-of-done.md` | 466 行 / 26 KB | Markdown（铁规全文） | 规则 3：任务完成必须就地覆盖 `ARCHITECTURE.md`；6 步检查表、章节影响矩阵、版本/时间戳/日志写法规约、**§8.2 章节路由表**、AI 读取协议 |
-| 10 | `rules/08-parallel-sessions.md` | 405 行 / 27 KB | Markdown（铁规全文） | 规则 8：多会话并行 worktree；6 步流程、主线纪律、冲突处理、目录隔离、`ARCHITECTURE.md` 合并特例、`tools/session.ps1` |
+| 10 | `rules/08-parallel-sessions.md` | 405 行 / 27 KB | Markdown（铁规全文） | 规则 8：多会话并行 worktree；6 步流程、主线纪律、冲突处理、目录隔离、`ARCHITECTURE.md` 合并特例；当前 Ubuntu 24.04 用 bash + git 原生命令（`tools/session.ps1` 为遗留 PowerShell 脚本） |
 | 11 | `design/character-hud-contract.md` | 332 行 / 18 KB | Markdown（会话内契约） | `hero-1` 契约：组件拼装 + WASD 移动 + 鼠标瞄准射击 + HUD + 变体；文件所有权表、DTO、`[Module]` 拼接机制、装配清单、宿主接线、Excel sheet 清单 |
 | 12 | `artifacts/decor_catalog.md` | 530 行 / 51 KB | Markdown（**自动生成**） | 素材装饰目录：301 个 glb → 101 条装饰的收录统计、测量方法与可信度、**坐标缩放口径**、引擎实测、跳过清单、101 条收录表、小样图、宿主接线提示 |
 | 13 | `artifacts/decor_contact_sheet.png` | 232 KB | PNG 图 | 101 条装饰的工程图小样（上半=俯视投影 + 0.6 m 人体圈，下半=立面高度条）；由 `tools/decor_catalog/render_contact_sheet.py` 生成 |
@@ -118,7 +118,7 @@ cd docs && wc -l architecture/*.md rules/*.md design/*.md artifacts/*.md prompts
 
 #### ④ 开发 `dev`
 
-- **In**：`AGENTS.md` 的转述入口（开工 5 步 / 收工 4 步）；`rules/01` GDScript 禁令与 UI 层唯一定义；`rules/02` 语言选型 T1~T10 + H1~H6 下沉判据 + PS 5.1 编码陷阱；`rules/07` 完成定义 6 步与 `ARCHITECTURE.md` 的就地覆盖 SOP；`rules/08` worktree 并行与冲突处理；`prompts/QUICK-START.md` 与 `prompts/task-prompt-template.md`；`ARCHITECTURE.md` §1 目录契约（谁写谁读）、§2 分层依赖矩阵、§9 性能预算、§10 技术债；构建/守卫/测试工具链（`tools/check_all.ps1`、`check_architecture.ps1`、`env.ps1`、`session.ps1`）；**坑清单**（各章「踩坑记录」的汇总：静默失效、PS 编码、`.gdignore`、GDExtension Debug dll、viewer 描述符池……）。
+- **In**：`AGENTS.md` 的转述入口（开工 5 步 / 收工 4 步）；`rules/01` GDScript 禁令与 UI 层唯一定义；`rules/02` 语言选型 T1~T10 + H1~H6 下沉判据（历史 PS 5.1 编码陷阱章节，当前 Ubuntu 用 bash）；`rules/07` 完成定义 6 步与 `ARCHITECTURE.md` 的就地覆盖 SOP；`rules/08` worktree 并行与冲突处理；`prompts/QUICK-START.md` 与 `prompts/task-prompt-template.md`；`ARCHITECTURE.md` §1 目录契约（谁写谁读）、§2 分层依赖矩阵、§9 性能预算、§10 技术债；构建/守卫/测试工具链（`tools/check_all.ps1`、`check_architecture.ps1`、`env.ps1`、`session.ps1` 均为遗留 PowerShell，当前 Ubuntu 未安装 pwsh/dotnet，迁移待补齐 bash 等价入口）；**坑清单**（各章「踩坑记录」的汇总：静默失效、PS 编码、`.gdignore`、GDExtension Debug dll、viewer 描述符池……）。
 - **Out**：改玩法契约（ECS）；改数值（策划）；改房间规则（地编）；改角色包组合（角色）。
 - **交界处**：
   - 与 **ECS**：分层矩阵 `§2.3` 的判据在 `ECS.md` §3（`Game.Core.Ecs` 零 Godot 依赖），开发负责「守卫怎么查」，ECS 负责「为什么这么分」。
@@ -281,7 +281,7 @@ cd docs && wc -l architecture/*.md rules/*.md design/*.md artifacts/*.md prompts
 | `rules/05`（811） | §3 层栈 + §3.3 Fold 加法语义 + §4 赋值矩阵 → **策划**、角色；§4.4 UnknownStats + §4.5 夺舍示例 → 角色；§5 StatId 号段与双端映射 → 策划、开发；§6 值语义 → 角色、ECS；§7 公式与 Modifier（§7.3 表达式白名单）→ 策划、开发；§8 参考骨架 → ECS；§9 反例 + §10 自检 → 策划 |
 | `rules/06`（509） | **§2 扩展预算表** → **全模块**（写功能前先看这个数字）；§3 五类扩展点 E1~E5 → 全模块；§4 夺舍走查 → 角色、ECS；§5 事件/钩子 → 开发；§6 版本兼容 → 开发、策划（schema 版本）；§8 扩展性登记表 → 全模块（每任务收工必填）；§9.1 前置依赖 → ECS |
 | `rules/07`（466） | §1 原文 + §1.3 红线 → 全模块；**§2 六步检查表** → 全模块；§3 扩展性走查 → 全模块；§4 章节影响矩阵 + §4.4 绝不拆分的章节 → 开发、ECS；§5 就地覆盖 SOP（版本/时间戳/日志标题）→ 全模块（改 ARCH 的人）；§6 变更日志怎么写 → 全模块；§7 「不改架构也要留一行」→ 全模块；**§8.2 章节路由表** → 全模块 |
-| `rules/08`（405） | §0 + §2 六步 → 全模块；§3 主线纪律 + §8 反例 → 全模块；§4 冲突处理 + §7 ARCHITECTURE.md 合并特例 → 全模块（尤其并行写文档）；§5 目录隔离 + §6 共享但不可并发 → 开发；§10 `session.ps1` 速查 → 开发 |
+| `rules/08`（405） | §0 + §2 六步 → 全模块；§3 主线纪律 + §8 反例 → 全模块；§4 冲突处理 + §7 ARCHITECTURE.md 合并特例 → 全模块（尤其并行写文档）；§5 目录隔离 + §6 共享但不可并发 → 开发；§10 bash/git 等价命令速查（`session.ps1` 为遗留） → 开发 |
 | `design/character-hud-contract.md`（332） | §0 需求对照 → 角色；§1 文件所有权 → 角色、开发；§2 DTO `HudModel` + §3 组件 → 角色；§4 `[Module]` 拼接机制 → 角色、ECS；§5 装配清单 `CharacterAssemblySpec` → 角色、策划（表结构）；§6 宿主接线 `CharacterSession` → 开发；§7 Excel sheet 清单 → 策划；§8 验收命令与日志约定 → 全模块（相关时） |
 | `artifacts/decor_catalog.md`（530） | §1 一句话 + §2 收录统计 → 地编、策划；§3 测量方法与可信度 → 地编；**§4 坐标与缩放口径** → 地编（核心）、开发；§5 引擎实测导入缩放 → 开发；§6 跳过了什么 → 策划、地编；§7 收录 101 条清单 → 地编；§8 重跑命令 → 开发、地编；§9 已知取舍 → 地编；§10 小样图 → 全模块（选素材时看）；§11 宿主接线提示 → 开发 |
 | `artifacts/decor_contact_sheet.png` | 整图 → 地编、策划（挑装饰/判断遮挡） |

@@ -499,7 +499,7 @@ public interface IEcsBatchSolver
 | 零分配 | `Query.ForEach` 稳态分配 = 0（`GC.GetAllocatedBytesForCurrentThread` 前后差） |
 | 分层守卫 | `Game.Core.Ecs` 源码里 0 个 `using Godot`（读源码断言） |
 
-`dotnet build` 管主工程；测试工程 `tests/BiuBiuOrigin.Tests.csproj` 引用主工程（`<ProjectReference>`），`dotnet test` 一键跑（见 `tools/check_all.ps1`）。
+`dotnet build` 管主工程；测试工程 `tests/BiuBiuOrigin.Tests.csproj` 引用主工程（`<ProjectReference>`），`dotnet test tests/BiuBiuOrigin.Tests.csproj` 一键跑（一键脚本 `tools/check_all.ps1` 为遗留 PowerShell，当前 Ubuntu 未安装 pwsh/dotnet，迁移待补齐）。
 
 ---
 

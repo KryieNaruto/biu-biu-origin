@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 # publish_and_build.sh —— 任务做完后一条命令:推送 main → Windows 拉取 → Windows 编译
+#
+# ⚠️ ENVIRONMENT (2026-12-11), LEGACY: the dev box migrated to Ubuntu 24.04.
+#    There is no Windows checkout and no dotnet there, so the "Windows pull +
+#    build" stages below DO NOT apply on the current machine. Keep the git push
+#    part; the /mnt/e + dotnet.exe assumptions are historical. Do not run this
+#    expecting a Windows build unless a Windows box with dotnet is available.
+#
 # 用法: ./tools/publish_and_build.sh
 # 数据流程: 校验 → 生成(WSL) → 推送 → Windows 拉取 → 同步生成物 → 编译
 # 退出码: 1 预检失败 / 2 推送失败 / 3 Windows 拉取失败 / 4 编译失败 / 5 数据校验/生成失败

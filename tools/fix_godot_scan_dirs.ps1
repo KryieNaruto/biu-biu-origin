@@ -2,6 +2,10 @@
 .SYNOPSIS
     补齐「Godot 不该扫描」目录里的 .gdignore 标记，消除编辑器启动时的噪音报错。
 
+.NOTES
+    环境迁移（2026-12-11）：当前开发机为 Ubuntu 24.04，未安装 PowerShell/pwsh，
+    本脚本（遗留 Windows 流程）暂时无法运行；迁移补齐 pwsh 后可继续使用。
+
 .DESCRIPTION
     背景（真实踩坑，2026-11-09）：
       Godot 不读 .gitignore，会扫描项目内所有目录。构建目录里的 .obj / .png / .lib

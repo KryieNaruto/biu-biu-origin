@@ -2,7 +2,9 @@
 
 > 状态: v1.3  最后更新: 2026-11-11（新增 M6：worktree 跑测试通过后才允许合入 main）  生效范围: **所有会话（人 + AI agent，含总架构师）**，不再以「是否并行」为前提
 > 关联文档: [AGENTS.md](../../AGENTS.md)、[07-definition-of-done.md](07-definition-of-done.md)、[03-abstract-first.md](03-abstract-first.md)、[06-extensibility.md](06-extensibility.md)、[../architecture/ARCHITECTURE.md](../architecture/ARCHITECTURE.md)
-> 配套工具: [../../tools/session.ps1](../../tools/session.ps1)、[../../config/architecture-rules.json](../../config/architecture-rules.json)
+> 配套工具: [../../tools/session.ps1](../../tools/session.ps1)（**遗留 PowerShell，需 pwsh**）、[../../config/architecture-rules.json](../../config/architecture-rules.json)
+>
+> **环境（2026-12-11）**：当前开发机为 **Ubuntu 24.04**，无 PowerShell/pwsh。规则语义不变，但**执行方式以 Linux 原生 `git worktree` / `git merge --no-ff` 为准**；文中 `session.ps1` 命令保留为等价说明与遗留流程。`dotnet` 当前未安装，测试门禁待补齐。
 
 ---
 
@@ -13,11 +15,11 @@
 | 这条规矩管什么 | 多个会话（多个 AI / 多人）**同时**改同一个工程时的隔离与合并 |
 | 怎么实施隔离 | 每个会话一个 **git worktree** + 一条 `session/<名字>` 分支，物理目录在项目根**之外** |
 | 一句话要求 | **一个会话 = 一个 worktree = 一条分支；改动只在 worktree 内发生；收工合并回 `main`** |
-| 用什么工具 | `.\tools\session.ps1 start / list / status / commit / finish / stop` |
+| 用什么工具 | Linux：`git worktree add` / `git add` / `git commit` / `git merge --no-ff` / `git worktree remove`；遗留等价 `tools/session.ps1 start/list/status/commit/finish/stop`（需 pwsh） |
 | 最容易被违反的三件事 | 在 `main` 上直接改 ／ 两个会话共用一个目录 ／ worktree 建在项目根里面 |
 | 什么时候必须开（2026-11-11 总架构师裁定） | **只要执行任务就开**，不看改动大小、不看是否并发、不看是谁（含总架构师）；做完**必须合并回 `main`**。见 §2.0 M1~M5 |
 
-> 本规则的自动化检查不依赖架构守卫：它靠 `tools/session.ps1` 的 `list` 与 `status` 两件工具把「谁在哪个 worktree、有没有未提交改动」变成可查的事实。
+> 本规则的自动化检查不依赖架构守卫：它靠 `tools/session.ps1` 的 `list` 与 `status`（遗留 PowerShell）把「谁在哪个 worktree、有没有未提交改动」变成可查的事实；Linux 下等价用 `git worktree list` + `git status` 自查。
 
 ---
 
@@ -29,7 +31,7 @@
 
 ### 1.2 一句话判据
 
-> **我这次的每一个文件改动，是不是都发生在 `..\.worktrees\<我的会话名>\` 里，最后通过 `session.ps1 finish` 回到 `main`？**
+> **我这次的每一个文件改动，是不是都发生在 `../.worktrees/<我的会话名>/` 里，最后通过 `git merge --no-ff`（或遗留 `session.ps1 finish`）回到 `main`？**
 > 是 → 合规。否 → 立刻停下，先按 §2 开会话，再把改动搬进去。
 
 ### 1.3 为什么需要这条规矩
@@ -57,14 +59,14 @@
 worktree 的目录布局：
 
 ```text
-E:\workspace\myspace\godot_game\
-├─ biu-biu-origin\                 ← 主工作树（main 分支）+ 整个仓库唯一的 .git
-│  ├─ .git\                       ← ★ 只有主工作树里是真实目录，所有 worktree 共享它
-│  ├─ tools\session.ps1
+/home/<user>/workspace/                  # 当前实际：/home/qiansenwei/workspace/
+├─ biu-biu-origin/                      ← 主工作树（main 分支）+ 整个仓库唯一的 .git
+│  ├─ .git/                            ← ★ 只有主工作树里是真实目录，所有 worktree 共享它
+│  ├─ tools/session.ps1                ← 遗留 PowerShell
 │  └─ ...（项目本体）
-└─ .worktrees\                     ← ★ 会话工作空间容器（在项目根之外，兄弟目录）
-   ├─ skill-takeover\             ← 会话 A：分支 session/skill-takeover
-   └─ render-outline\             ← 会话 B：分支 session/render-outline
+└─ .worktrees/                         ← ★ 会话工作空间容器（在项目根之外，兄弟目录）
+   ├─ skill-takeover/                  ← 会话 A：分支 session/skill-takeover
+   └─ render-outline/                  ← 会话 B：分支 session/render-outline
 ```
 
 ---
@@ -77,7 +79,7 @@ E:\workspace\myspace\godot_game\
 
 | # | 强制条款 | 一句话判据 | 违规长相 |
 |---|---|---|---|
-| **M1** | **每个任务开一个新 worktree** | 任务产出的**每一个**文件改动都在 `..\.worktrees\<会话名>\` 内 | 在项目根（主工作树，`main`）里编辑、生成、`dotnet build` 后手改产物 |
+| **M1** | **每个任务开一个新 worktree** | 任务产出的**每一个**文件改动都在 `../.worktrees/<会话名>/` 内 | 在项目根（主工作树，`main`）里编辑、生成、`dotnet build` 后手改产物 |
 | **M2** | **禁止在 `main` 上直接修改** | `git status` 在主工作树里**没有**本任务的未提交改动；`main` 上只有合并提交 | 「先改完再补 worktree」「README 小改不用开」——**一律违规**（取消旧 §12「唯一会话可不开」的豁免） |
 | **M3** | **完成后必须合并回 `main`** | 走完 `commit → finish → 合并后在 main 复跑 build + 守卫 → stop` | 任务做完停在 `session/*` 分支上不合；直接 `merge` 而跳过收工自检 |
 | **M4** | **绝不直接 `git add -A` 提交** | 提交前逐个 `git add <本任务文件>`；`ARCHITECTURE.md` / `AGENTS.md` / `data/excel/*.xlsx` 等共享文件**只提交 diff 属于本任务的部分** | 在脏的主工作树里 `git add -A`，把别的任务的改动、`*.xlsx.bak*`、临时调试目录一起提交 |
@@ -85,35 +87,37 @@ E:\workspace\myspace\godot_game\
 | **M6** | **worktree 跑测试通过后，再合入 `main`** | `finish` 的输出里必须先出现 `[2/5] ... 测试全绿，允许合并。`，才允许走到 `[3/4] rebase` / `[4/4] merge` | 直接 `git merge session/X` 绕过 `finish`；用 `-SkipTests` 跳过门禁后不留证据；`dotnet test` 不带测试工程路径导致「只 restore 就 exit 0」的**假绿** |
 
 > 与旧 §12 的关系：旧条目「我是唯一的会话，可以不开吗 → 可以」**作废**，按 M2 执行。
-> M4 是新增的硬纪律：`session.ps1 commit` 内部是 `git add -A`，在「主工作树长期有别人半成品」的条件下会**把别人的改动卷进本任务提交**——所以共享文件必须先人工暂存。
-> M6 的**为什么卡在合并前**：合并之后才发现红，改动已经进了 `main`，只能靠 revert 回滚；而 `main` 上的「红」还可能来自**环境**（典型例子：某些目录的 ACL 让 testhost 建不了临时目录，实测 `main` 主工作树 527/540、同一份代码在 worktree 内 540/540），那时根本分不清是代码坏了还是环境坏了。在 worktree 内测，红就是这次改动自己的问题，拦得住。门禁由 `tools/session.ps1 finish` 的 `[2/5]` 步骤执行：测试不过 **exit 9**，`main` 一个字节都不会动。
-> **假绿警告（M6 的一半价值在这里）**：裸 `dotnet test` 在项目根**只做 restore 就 exit 0**，看起来全绿其实一个用例都没跑；门禁因此固定显式传 `tests\BiuBiuOrigin.Tests.csproj`。人工复核时同理，务必带上工程路径。
+> M4 是新增的硬纪律：遗留 `session.ps1 commit` 内部是 `git add -A`，在「主工作树长期有别人半成品」的条件下会**把别人的改动卷进本任务提交**——所以共享文件必须先人工暂存。Linux 下同样**禁止** `git add -A`。
+> M6 的**为什么卡在合并前**：合并之后才发现红，改动已经进了 `main`，只能靠 revert 回滚；而 `main` 上的「红」还可能来自**环境**（典型例子：某些目录的 ACL 让 testhost 建不了临时目录，实测 `main` 主工作树 527/540、同一份代码在 worktree 内 540/540），那时根本分不清是代码坏了还是环境坏了。在 worktree 内测，红就是这次改动自己的问题，拦得住。遗留 `tools/session.ps1 finish` 用 `[2/5]` 步骤硬执行：测试不过 **exit 9**，`main` 一个字节都不会动；Linux 下等价为合并前在 worktree 内 `dotnet test tests/BiuBiuOrigin.Tests.csproj` 全绿。
+> **假绿警告（M6 的一半价值在这里）**：裸 `dotnet test` 在项目根**只做 restore 就 exit 0**，看起来全绿其实一个用例都没跑；门禁因此固定显式传 `tests/BiuBiuOrigin.Tests.csproj`。人工复核时同理，务必带上工程路径。
 
-```text
-① 开会话      .\tools\session.ps1 start -Name <会话名>
-② 隔离作业    cd 进 worktree；本会话所有读写、编译、守卫都在 worktree 内
-③ 收工自检    dotnet build + .\tools\check_architecture.ps1 + dotnet test tests\BiuBiuOrigin.Tests.csproj + 覆盖更新 ARCHITECTURE.md（规则3）
-④ 提交        .\tools\session.ps1 commit -Name <会话名> -Message "..."
-⑤ 合并回线    .\tools\session.ps1 finish -Name <会话名>     # 内含 [2/5] 测试门禁，红则 exit 9 拒绝合并（M6）
-⑥ 清理        .\tools\session.ps1 stop -Name <会话名>
+```bash
+① 开会话      git worktree add ../.worktrees/<会话名> -b session/<会话名> main
+② 隔离作业    cd ../.worktrees/<会话名>；本会话所有读写、编译、守卫都在 worktree 内
+③ 收工自检    dotnet build + 架构守卫（遗留 tools/check_architecture.ps1）+ dotnet test tests/BiuBiuOrigin.Tests.csproj + 覆盖更新 ARCHITECTURE.md（规则3）
+④ 提交        git add <逐文件> && git commit -m "<会话名>: <一句话>"
+⑤ 合并回线    cd <项目根> && git merge --no-ff session/<会话名>   # 合并前测试必须全绿（M6）
+⑥ 清理        git worktree remove ../.worktrees/<会话名> && git branch -d session/<会话名>
 ```
+
+> 遗留 `tools/session.ps1 start/commit/finish/stop`（需 pwsh）与上面六步一一等价。
 
 ### 2.1 第 ① 步：开会话
 
-```powershell
+```bash
 # 在项目根（主工作树）执行，当前分支应为 main
-.\tools\session.ps1 start -Name skill-takeover
+git worktree add ../.worktrees/skill-takeover -b session/skill-takeover main
 ```
 
-- 等价于 `git worktree add ..\.worktrees\skill-takeover -b session\skill-takeover main`。
-- 脚本打印出 worktree 的**绝对路径**，并提示「cd 进去再开工」。
-- 会话名已存在时脚本**拒绝创建**并提示改用 `status` / `list` 查看 —— 不要为了「重来一次」而换名字，那只会留下两条僵尸分支。
+- 遗留等价：`tools/session.ps1 start -Name skill-takeover`（需 PowerShell）。
+- 脚本/命令会给出 worktree 的**绝对路径**，随后 `cd` 进去再开工。
+- 会话名已存在时会拒绝创建；请用 `git worktree list` / `git branch --list 'session/*'` 查看 —— 不要为了「重来一次」而换名字，那只会留下两条僵尸分支。
 
 ### 2.2 第 ② 步：隔离作业（最容易违反的一步）
 
-```powershell
-cd E:\workspace\myspace\godot_game\.worktrees\skill-takeover
-# 之后所有动作都在这里：读写文件、dotnet build、check_architecture.ps1、更新 ARCHITECTURE.md
+```bash
+cd ../.worktrees/skill-takeover
+# 之后所有动作都在这里：读写文件、dotnet build、架构守卫、更新 ARCHITECTURE.md
 ```
 
 **硬性要求：**
@@ -122,27 +126,28 @@ cd E:\workspace\myspace\godot_game\.worktrees\skill-takeover
 2. 本会话的**所有构建/守卫/测试命令**只能在 worktree 内执行（在该目录下跑，产物才会落在该 worktree 的 `obj/` `bin/` `out/`）；
 3. 不要 `cd` 回项目根去改文件。项目根 = `main` = **别人的领地**（见 §3）。
 
-> **怎么自查**：随时执行 `.\tools\session.ps1 status -Name <会话名>`，看「变更文件列表」是否都在预期范围内；
-> 或者 `.\tools\session.ps1 list` 一眼看完所有会话的分支、路径与脏/净状态。
+> **怎么自查**：随时执行 `git status`，看变更文件列表是否都在预期范围内；
+> 或者 `git worktree list` 一眼看完所有会话的路径与分支（遗留 `tools/session.ps1 status|list` 等价）。
 
 ### 2.3 第 ③ 步：收工自检
 
 在 worktree 内按 [07-definition-of-done.md](07-definition-of-done.md) 的 6 步检查表逐项打勾，其中 ⑤、⑥ 两步可执行：
 
-```powershell
+```bash
 # 当前目录 = worktree 根
-dotnet build
-.\tools\check_architecture.ps1          # 退出码必须为 0
+dotnet build                            # dotnet 当前未安装（迁移待补齐）
+# 架构守卫：遗留 tools/check_architecture.ps1（需 pwsh）
 # ⑥ 覆盖更新 ARCHITECTURE.md 正文 + 变更日志 + 文件头时间戳（见 07 文档 §5）
 ```
 
 ### 2.4 第 ④ 步：提交
 
-```powershell
-.\tools\session.ps1 commit -Name skill-takeover -Message "skill: 夺舍切换目标与冷却门控"
+```bash
+git add <逐文件>                         # 禁止 git add -A
+git commit -m "skill: 夺舍切换目标与冷却门控"
 ```
 
-- 等价于在该 worktree 内 `git add -A` + `git commit -m "..."`。
+- 遗留等价：`tools/session.ps1 commit -Name skill-takeover -Message "..."`（内部为 `git add -A`，已因 M4 收紧为逐文件暂存）。
 - **约定提交信息前缀 = 会话名**（`<会话名>: <一句话>`），合并时一眼能看出这串提交属于哪个会话。
 - 没有改动时脚本会提示「无可提交」，不是错误。
 - **⚠️ 共享文件纪律（M4）**：提交前先 `git status` 核对清单，`ARCHITECTURE.md` / `AGENTS.md` / `data/excel/*.xlsx` / `config/architecture-rules.json` 这几类**多人共写**的文件，逐个 `git add -p`（或先整文件 `git add` 再 `git diff --cached` 复核）确认只含本任务内容；
@@ -150,27 +155,32 @@ dotnet build
 
 ### 2.5 第 ⑤ 步：合并回主线
 
-```powershell
-# 在项目根执行（或在任意目录执行，脚本会自己定位主工作树）
-.\tools\session.ps1 finish -Name skill-takeover
+```bash
+# ① 先在会话 worktree 内 rebase 到最新 main（cd ../.worktrees/skill-takeover）
+git fetch origin && git rebase origin/main          # main 前进过才需要
+# ② 再回项目根合并
+cd <项目根>
+git merge --no-ff session/skill-takeover
 ```
 
-脚本做的四件事（缺一不可）：
+遗留等价：`tools/session.ps1 finish -Name skill-takeover`（需 pwsh）。合并流程必须包含的五件事：
 
 1. 在会话 worktree 内**再检查一次**有无未提交改动，有则停下并提示先 `commit`；
-2. 回到**主工作树**并检出 `main`；
-3. `git merge --no-ff session/skill-takeover` —— **`--no-ff` 是硬要求**，保证每次合并留下一个合并提交，历史里能看清「哪个会话、在什么时候、合进了哪些提交」；
-4. 合并成功后提示可以 `stop` 清理（`-NoDelete` 或提示保留 worktree 供复查）。
+2. 在会话 worktree 内 `git fetch origin && git rebase origin/main`（rebase 的是 `session/*`，**不是** `main`）；
+3. 回到**主工作树**并检出 `main`；
+4. `git merge --no-ff session/skill-takeover` —— **`--no-ff` 是硬要求**，保证每次合并留下一个合并提交，历史里能看清「哪个会话、在什么时候、合进了哪些提交」；
+5. 合并成功后提示可以 `stop` 清理（`-NoDelete` 或提示保留 worktree 供复查）。
 
 > 本工程 `main` 只做快进/合并，不在 `main` 上直接开发（§3）。
 
 ### 2.6 第 ⑥ 步：清理
 
-```powershell
-.\tools\session.ps1 stop -Name skill-takeover
+```bash
+git worktree remove ../.worktrees/skill-takeover
+git branch -d session/skill-takeover
 ```
 
-- 等价于 `git worktree remove <path>` + `git branch -d session/skill-takeover`；
+- 遗留等价：`tools/session.ps1 stop -Name skill-takeover`；
 - **未合并到 `main` 的分支会被拒绝删除**（工具用 `git branch -d` 而**不是** `-D`，并用合并检查兜底），脚本会提示「请先 finish」；
 - 想要强制删除，必须由人明确拍板并手工执行 —— 工具本身不提供 `-Force`。
 
@@ -181,9 +191,9 @@ dotnet build
 | # | 纪律 | 理由 |
 |---|---|---|
 | 1 | **`main` 永远只接受合并，不在 `main` 上直接开发** | 主工作树可能一直开着编辑器；在 `main` 上直接改，等于把自己变成「公共缓冲区」，冲突无处隔离 |
-| 2 | **合并前先 rebase 到最新 `main`**（`session.ps1 finish` 会先做一次 `git rebase main`，冲突则停下给指引） | 让会话分支始终保持线性、可快进的历史；避免合并提交里混进「main 前进了一半」的纠缠 |
+| 2 | **合并前先 rebase 到最新 `main`**（**在会话 worktree 内** `git rebase origin/main`，冲突则停下给指引） | 让 `session/*` 分支始终保持线性、可快进的历史；避免合并提交里混进「main 前进了一半」的纠缠 |
 | 3 | **一次 `finish` 只合并一件事** | 一次合并几十个混合主题的提交，review 与回滚都不可能 |
-| 4 | **合并完成后立即在 `main` 上跑一遍 `check_architecture.ps1` 与 `dotnet build`** | 两个分支各自绿，不代表合起来绿（典型：两边都新增了同名接口 / 都改了同一处白名单） |
+| 4 | **合并完成后立即在 `main` 上跑一遍架构守卫（遗留 `check_architecture.ps1`）与 `dotnet build`** | 两个分支各自绿，不代表合起来绿（典型：两边都新增了同名接口 / 都改了同一处白名单） |
 | 5 | **不许对 `main` 做 `git push --force` / `reset --hard` / `rebase` 改写已合并历史** | `main` 是所有人唯一的公共参照，改写它 = 让所有在途会话的 rebase 全部重来 |
 
 > ⚠️ 合并完成后的 green check 属于**最后合并者**的责任，不是「反正 CI 会跑」。本机没有 CI，`main` 的健康由合并者担保。
@@ -214,15 +224,15 @@ dotnet build
 
 ### 4.3 冲突解决的操作口径
 
-```powershell
-# finish 停下来之后，按脚本打印的指引：
-cd E:\workspace\myspace\godot_game\.worktrees\<会话名>
+```bash
+# rebase / merge 停下来之后：
+cd ../.worktrees/<会话名>
 git status                        # 看冲突文件
 # 逐个解决（只在 worktree 内解决，不要在 main 上解决）
 git add <已解决的文件>
 git rebase --continue             # 若还有下一个冲突则重复
-# 回到 finish 完成合并
-.\tools\session.ps1 finish -Name <会话名>
+# 回到项目根完成合并
+cd <项目根> && git merge --no-ff session/<会话名>
 # 实在想放弃这次 rebase：
 git rebase --abort
 ```
@@ -233,8 +243,8 @@ git rebase --abort
 
 ### 5.1 规定
 
-- 所有会话 worktree 统一放在 **项目根的兄弟目录**：`E:\workspace\myspace\godot_game\.worktrees\<会话名>\`；
-- **严禁**把 worktree 建在项目根内部（例如 `biu-biu-origin\.worktrees\<name>\`）。
+- 所有会话 worktree 统一放在 **项目根的兄弟目录**：`../.worktrees/<会话名>/`（当前实际 `/home/qiansenwei/workspace/.worktrees/<会话名>/`）；
+- **严禁**把 worktree 建在项目根内部（例如 `biu-biu-origin/.worktrees/<name>/`）。
 
 ### 5.2 为什么必须在外面
 
@@ -250,7 +260,7 @@ git rebase --abort
 
 ### 5.3 工具已经替你处理
 
-`session.ps1 start` 永远把 worktree 建到 `..\.worktrees\<name>`，不接受自定义路径参数 —— **把「可能建错」的入口直接删掉**。
+worktree 固定建到 `../.worktrees/<name>`，不接受自定义路径参数 —— **把「可能建错」的入口直接删掉**。遗留 `session.ps1 start` 亦然（需 pwsh）。
 
 ---
 
@@ -283,7 +293,7 @@ git rebase --abort
    （同一天的多行，按合并进来的先后顺序排，谁都不删）
 4. 最后合并者负责收尾：
    ├─ 刷新文件头「最后更新」为今天（GS006 依赖它）
-   ├─ 跑 .\tools\check_architecture.ps1 确认 GS006 通过（不 stale）
+   ├─ 跑架构守卫（遗留 tools/check_architecture.ps1）确认 GS006 通过（不 stale）
    └─ 在合并提交信息里注明「ARCHITECTURE.md 采用保留双方章节方式合并」
 ```
 
@@ -297,18 +307,18 @@ git rebase --abort
 
 | # | 反例 | 为什么错 | 正确做法 |
 |---|---|---|---|
-| 1 | **在 `main` 上直接改代码**（在主工作树里动手，不开 worktree） | `main` 变成多方共用缓冲区，冲突无处隔离；编辑器里的导入缓存会与别人的改动打架 | `session.ps1 start` → `cd` 进 worktree → 再动手 |
+| 1 | **在 `main` 上直接改代码**（在主工作树里动手，不开 worktree） | `main` 变成多方共用缓冲区，冲突无处隔离；编辑器里的导入缓存会与别人的改动打架 | `git worktree add` → `cd` 进 worktree → 再动手 |
 | 2 | **两个会话共用一个工作目录**（第二个人直接 `cd` 进第一个人的 worktree，或都留在项目根） | 一方整篇写入会无声覆盖另一方，且没有任何报错 | 每个会话一个独立 worktree |
-| 3 | **worktree 建在项目根内部**（`biu-biu-origin\.worktrees\`） | Godot 把两个树都当项目，`.godot/` 导入缓存互相覆盖 | 统一建在 `..\.worktrees\<name>`（工具已固化） |
+| 3 | **worktree 建在项目根内部**（`biu-biu-origin/.worktrees/`） | Godot 把两个树都当项目，`.godot/` 导入缓存互相覆盖 | 统一建在 `../.worktrees/<name>` |
 | 4 | **在 `main` 上开发完再「补一个 worktree」走流程** | 流程沦为形式；`main` 已经被污染，后续所有会话的 rebase 都基于脏基线 | 开工第一件事就是开会话，**顺序不可颠倒** |
 | 5 | **用 `git branch -D` / `worktree remove --force` 清理未合并的会话** | 未合并的提交就此丢失，且无法从日志复现 | 先 `finish`；真不要了就回去把改动 `git stash` / 另行备份再说 |
 | 6 | **冲突时 Accept 一边了事**，不看语义 | 会把另一方正确的抽象冲掉，且事后无人知晓 | 按 §4.2，以抽象正确性为准解决 |
 | 7 | **共享构建产物**（把主工作树的 `obj/`、`bin/`、`native/build/` 软链或复制进 worktree） | 两套编译参数/时间戳互相污染，产物不可信 | 各 worktree 自己 build（见 §6） |
-| 8 | **忘了 `stop`**，堆一堆 `.worktrees\*` 与已合并的 `session/*` 分支 | 目录越堆越多，`git worktree list` 变成垃圾堆，新人无法分辨哪个是活跃会话 | `finish` 后立刻 `stop`；每周 `session.ps1 list` 看一遍 |
+| 8 | **忘了清理**，堆一堆 `../.worktrees/*` 与已合并的 `session/*` 分支 | 目录越堆越多，`git worktree list` 变成垃圾堆，新人无法分辨哪个是活跃会话 | 合并后立刻 `git worktree remove` + `git branch -d`；每周 `git worktree list` 看一遍 |
 | 9 | **做完任务不合回 `main`**（停在 `session/*` 上） | 主线拿不到成果，下个会话的基线是过期的；越拖冲突越大 | 收工即 `commit` → `finish` → 复跑 → `stop`（M3） |
 | 10 | **共享文件用 `git add -A` 一把提交**（`ARCHITECTURE.md` 里混进别人正在写的章节、`*.xlsx` 混进 `*.bak`） | 把不属于本任务的改动绑进本任务提交，回滚/审查都失真；`*.bak*` 还会被当数据读 | 提交前核对 `git status`，共享文件用 `git add -p` / `git diff --cached` 复核（M4） |
 | 11 | **总架构师在主工作树里直接改规则文档** | 规则特权一旦放开，所有人都会照着「大改动才开 worktree」给自己找台阶 | 规则类改动同样走 worktree（M5） |
-| 12 | **合并前不跑测试**（`git merge` 绕过 `finish`，或测了但用的是裸 `dotnet test`） | 红线代码进了 `main`，只能 revert；裸 `dotnet test` 只 restore 就 exit 0，**一个用例都没跑却显示成功** | 一律走 `finish`，看 `[2/5] 测试全绿，允许合并。`；手工跑也必须带 `tests\BiuBiuOrigin.Tests.csproj`（M6） |
+| 12 | **合并前不跑测试**（`git merge` 绕过测试门禁，或测了但用的是裸 `dotnet test`） | 红线代码进了 `main`，只能 revert；裸 `dotnet test` 只 restore 就 exit 0，**一个用例都没跑却显示成功** | 合并前必须跑 `dotnet test tests/BiuBiuOrigin.Tests.csproj` 全绿（M6）；遗留流程看 `[2/5] 测试全绿，允许合并。` |
 
 ---
 
@@ -339,12 +349,12 @@ git rebase --abort
 
 ---
 
-## 10. 工具速查（`tools/session.ps1`）
+## 10. 工具速查（`tools/session.ps1`，遗留 PowerShell）
 
 | 子命令 | 作用 | 关键行为 |
 |---|---|---|
 | `list` | 列出所有会话 | 主工作树 + 各 worktree 的分支、路径、脏净、最近提交 |
-| `start -Name X [-Base main]` | 开会话 | `git worktree add ..\.worktrees\X -b session\X <base>`；已存在则拒绝；打印绝对路径 + 「cd 进去再开工」 |
+| `start -Name X [-Base main]` | 开会话 | `git worktree add ../.worktrees/X -b session/X <base>`；已存在则拒绝；打印绝对路径 + 「cd 进去再开工」 |
 | `status -Name X` | 查单个会话状态 | 分支 / 路径 / HEAD / 是否已并入基线 / 领先落后条数 / 变更文件列表；**主工作树（main）上有未提交改动**时给出警告（那类改动不属于任何会话分支） |
 | `commit -Name X -Message "..."` | 在会话内提交 | `git add -A` + `git commit -m`；无改动则提示 |
 | `finish -Name X [-NoDelete]` | 提交并合并回 main | 检查脏 → 回到主工作树 → `rebase` 到最新 main → `merge --no-ff`；冲突则停下并打印指引；`-NoDelete` 保留 worktree |
@@ -412,9 +422,9 @@ git rebase --abort
 | 我就改一个小文件，也要开 worktree 吗？ | **要。** 按 §2.0 的 M1，触发条件是「要执行任务」而不是「改动大小」或「是否并发」。 |
 | 我是唯一的会话，可以不开吗？ | **不可以**（§2.0 M2，原「可以」已作废）。连改一行 README 也先在 worktree 里改、提交、合并。 |
 | 总架构师改 `AGENTS.md` / `docs/rules/**` 也要开 worktree 吗？ | **要**（§2.0 M5）。规则类改动同样走 `start → commit → finish`，并在合并后的 `main` 上复跑守卫。 |
-| `finish` 在 `[2/5]` 报「测试未通过，拒绝合并」（exit 9），但我本地手测是绿的？ | 门禁跑的是 **worktree 内**的 `dotnet test tests\BiuBiuOrigin.Tests.csproj`，和你手测的目录/参数可能不同。先在 worktree 里用同一条命令复现，别急着加 `-SkipTests`；`-SkipTests` 只用于**明确不适用**的纯文档会话，且输出会留下「未附带测试通过证据」的记录。 |
+| `finish` 在 `[2/5]` 报「测试未通过，拒绝合并」（exit 9），但我本地手测是绿的？ | 门禁跑的是 **worktree 内**的 `dotnet test tests/BiuBiuOrigin.Tests.csproj`，和你手测的目录/参数可能不同。先在 worktree 里用同一条命令复现，别急着加 `-SkipTests`；`-SkipTests` 只用于**明确不适用**的纯文档会话，且输出会留下「未附带测试通过证据」的记录。 |
 | 门禁会不会把 `main` 弄坏？ | 不会。门禁在 `[2/5]`，早于 `[3/4] rebase` 和 `[4/4] merge`；测试一红就 `return`，`main` 一个字节都不动（实测：故意塞一个失败用例，exit 9，`main` 仍停在原提交）。 |
-| 为什么门禁要显式写测试工程路径，不能裸 `dotnet test`？ | 裸 `dotnet test` 在项目根**只做 restore 就 exit 0**，是**假绿**——一个用例都没跑却显示成功。这是本仓库已踩过的坑，门禁因此固定传 `tests\BiuBiuOrigin.Tests.csproj`。 |
+| 为什么门禁要显式写测试工程路径，不能裸 `dotnet test`？ | 裸 `dotnet test` 在项目根**只做 restore 就 exit 0**，是**假绿**——一个用例都没跑却显示成功。这是本仓库已踩过的坑，门禁因此固定传 `tests/BiuBiuOrigin.Tests.csproj`。 |
 | `start` 报「请先完成 git init」怎么办？ | 说明项目根还不是 git 仓库。由 Lead 完成 `git init` + 首次提交后，`start` 即可用。 |
 | 在 worktree 里跑 `dotnet build` 会不会太慢 / 太占地方？ | 会各有一份 `obj/` `bin/`，这是隔离的代价；它们都在 `.gitignore` 里、随时可删。 |
 | 我能同时在两个 worktree 里开 Godot 编辑器吗？ | 可以，但它们会各自维护 `.godot/`；建议只有主工作树常开编辑器，会话内用命令行（`dotnet build` / 守卫）自检。 |

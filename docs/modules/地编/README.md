@@ -220,11 +220,12 @@ data/generated/           生成物，禁止手改
 | 素材 | 全用几何体 + 纯色材质（玩家蓝、假人灰），**不引用 `素材/` 下任何 `.glb`** —— 与 §5 的「全部白模」一致 |
 | 假人已转正 | 早期「纯表现节点、子弹穿过去」的欠账已在 2026-11-11 还清：它现在与玩家走**同一条出生路径**（内容集登记一行变体 → `ActorSpawnRequest` → 装配系统），宿主仍不碰 `World.Create`（J5） |
 
-```powershell
+```bash
+# 当前 Ubuntu 未安装 Godot（迁移待补齐）；安装后以 `command -v godot` 为准，不要套用旧 Windows 可执行文件名。
 # 无头只看「东西在不在」
-Godot_v4.7.2-stable_mono_win64_console.exe --headless --path . scenes/debug/TrainingRoom.tscn --quit-after 60
+godot --headless --path . scenes/debug/TrainingRoom.tscn --quit-after 60
 # 走查「人会不会动、子弹打不打得中」（带窗口 + 60 fps）
-Godot_v4.7.2-stable_mono_win64_console.exe --path . scenes/debug/TrainingRoom.tscn --walk --render-loop --quit-on-walk
+godot --path . scenes/debug/TrainingRoom.tscn --walk --render-loop --quit-on-walk
 ```
 
 > 踩过的坑（ARCHITECTURE §14.10.2 有完整六条）：① 宿主**不能**对 `CharacterSession` 的 pipeline 再 `Add`；

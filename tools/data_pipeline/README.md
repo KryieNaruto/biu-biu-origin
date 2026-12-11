@@ -16,21 +16,24 @@
 
 ---
 
-## 1. 怎么跑（必须用 DSH 自带 Python）
+## 1. 怎么跑（需要带 openpyxl 的 Python）
 
-系统自带的 Python **没有 openpyxl**，会直接报 `ModuleNotFoundError`。请用：
+**环境（2026-12-11，Ubuntu 24.04）**：系统 `python3` 已安装，但**当前没有 openpyxl / XlsxWriter**（直接跑会报 `ModuleNotFoundError`）。请先在 Linux 侧补齐依赖（迁移待办），再执行：
 
-```powershell
+```bash
+# 一次性补依赖（Linux；占位命令，以实际 pip 环境为准）
+python3 -m pip install openpyxl XlsxWriter
+
 # 项目根目录下
-$py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
-
 # ① 校验（改完表必跑）
-& $py -B tools\data_pipeline\validate_content_xlsx.py
+python3 -B tools/data_pipeline/validate_content_xlsx.py
 
 # ② 重新生成表（只在需要重建表头时跑，会覆盖手改内容！）
-& $py -B tools\data_pipeline\gen_combat_xlsx.py
-& $py -B tools\data_pipeline\gen_characters_xlsx.py
+python3 -B tools/data_pipeline/gen_combat_xlsx.py
+python3 -B tools/data_pipeline/gen_characters_xlsx.py
 ```
+
+> 历史 Windows 环境曾使用 DSH 自带 Python（`E:\.dsh\...\python.exe`，自带 openpyxl 3.1.5 / XlsxWriter 3.2.9）；该路径在 Ubuntu 上无效。
 
 - 通过：只打印**一行** `OK: <n> 项检查通过`，退出码 0。
 - 失败：打印**全部**中文错误，退出码 1。错误格式：
@@ -555,14 +558,12 @@ python tools/data_pipeline/gen_codex.py
 
 ### 11.1 什么时候要跑
 
-```powershell
-$py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
-
-# 改完表以后（生成运行期要用的 JSON）
-& $py -B tools\data_pipeline\gen_content_json.py
+```bash
+# 改完表以后（生成运行期要用的 JSON；需带 openpyxl 的 python3）
+python3 -B tools/data_pipeline/gen_content_json.py
 
 # 只想确认生成物有没有跟上表（不写盘，不同步则退出码 1）
-& $py -B tools\data_pipeline\gen_content_json.py --check
+python3 -B tools/data_pipeline/gen_content_json.py --check
 ```
 
 **`data/generated/` 不入 git**（`.gitignore` 第 45 行），所以：

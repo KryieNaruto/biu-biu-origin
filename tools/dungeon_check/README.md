@@ -12,11 +12,12 @@
 
 ## 用法（在工程根执行）
 
-```powershell
+```bash
+# dotnet 当前未安装（迁移待补齐）；安装后：
 dotnet run --project tools/dungeon_check -- --seeds 200 --out tools/dungeon_check/report.md
 ```
 
-退出码：全绿 `0`；任一断言失败 `1`；参数错误 `2`。可直接接进 `check_all.ps1`。
+退出码：全绿 `0`；任一断言失败 `1`；参数错误 `2`。可直接接进 `check_all.ps1`（遗留 PowerShell）。
 
 ## 它断言什么
 

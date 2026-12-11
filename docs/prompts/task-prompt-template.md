@@ -47,9 +47,9 @@
 判据：未来新增上面任意一个变体，改动文件数 ≤ 2，且不改已有的 ISkill / IProjectile 实现类主体。
 
 【验收标准】（四项缺一不可）
-1. dotnet build 编译通过，0 error；
+1. dotnet build 编译通过，0 error（当前 Ubuntu 未安装 dotnet，未执行须如实注明）；
 2. 场景可跑：____________（写清怎么在编辑器里验证，例如"进入 TestScene 按左键，看到 5 发扇形散开"）；
-3. .\tools\check_architecture.ps1 无 error（GS001~GS007）；
+3. 架构守卫无 error（GS001~GS007；遗留 `tools/check_architecture.ps1`，需 pwsh，当前未安装则注明）；
 4. docs/architecture/ARCHITECTURE.md 已就地覆盖更新，且变更日志追加一行。
 
 【禁止事项】
@@ -98,9 +98,9 @@
 判据：上述任一变体都应是 IProjectile 的**新实现类** + Bullet.xlsx 新增一行，不改 BulletPool 的池化逻辑、不改弹道解算核心。
 
 【验收标准】
-1. dotnet build 0 error；
+1. dotnet build 0 error（当前 Ubuntu 未安装 dotnet，未执行须如实注明）；
 2. 进入 TestScene 射击墙壁，子弹可见反弹 2 次且伤害逐次衰减（可用调试打印验证）；
-3. .\tools\check_architecture.ps1 无 error；
+3. 架构守卫无 error（遗留 `tools/check_architecture.ps1`，需 pwsh；当前未安装则注明）；
 4. ARCHITECTURE.md §6 战斗管线补一句"弹跳弹走 IProjectile 变体"，变更日志加一行。
 
 【禁止事项】（同上标准红线）
@@ -140,9 +140,9 @@
 判据：三个变体都应通过 TakeoverSpec 加字段 + Skill.xlsx 加列实现，不改 SkillCast 主流程、不复制玩家的移动代码。
 
 【验收标准】
-1. dotnet build 0 error；
+1. dotnet build 0 error（当前 Ubuntu 未安装 dotnet，未执行须如实注明）；
 2. TestScene 里对怪物施放后，摄像机跟随怪物、玩家原身体僵直、8 秒后自动归还且双方状态正确；
-3. .\tools\check_architecture.ps1 无 error；
+3. 架构守卫无 error（遗留 `tools/check_architecture.ps1`，需 pwsh；当前未安装则注明）；
 4. ARCHITECTURE.md §6 技能管线补"夺舍走 IActor.ApplyTakeover 钩子"，§3 接口清单标注 TakeoverSpec 状态，变更日志加一行。
 
 【禁止事项】（同上标准红线，额外注意）
@@ -180,9 +180,9 @@
 判据：三个变体都改 shader 的 uniform + Visual.xlsx 字段，不改渲染主循环；若需要"临时叠加"，走已有的数值分层思路（Base/Temporary），不要新写一套状态管理。
 
 【验收标准】
-1. dotnet build 0 error；
+1. dotnet build 0 error（当前 Ubuntu 未安装 dotnet，未执行须如实注明）；
 2. TestScene 里敌人可见描边，关闭开关后完全消失，史诗怪描边为金色；
-3. .\tools\check_architecture.ps1 无 error；
+3. 架构守卫无 error（遗留 `tools/check_architecture.ps1`，需 pwsh；当前未安装则注明）；
 4. ARCHITECTURE.md §7 渲染与特效架构补"描边后处理"一节，变更日志加一行。
 
 【禁止事项】（同上标准红线，额外注意）
@@ -203,7 +203,7 @@ AI 收到模板后，**必须按这个顺序**读完再动手，顺序不可跳�
 | 1 | `AGENTS.md` 全文 | 项目唯一启动契约，7 条铁规 + 红线清单 | 能复述本次任务触碰了哪几条规矩 |
 | 2 | `docs/architecture/ARCHITECTURE.md` 的 **§0 一页速览** + **变更日志** + 与任务相关的章节（按 §2 下方路由表） | 知道现有抽象、目录契约、最近改了什么 | 能说出本次改动落在哪些章节 |
 | 3 | `docs/rules/` 下**对应规则全文** | 规则摘要不等于规则正文，正文才有判据和反例 | 能说出本次任务的自检判据 |
-| 4 | `.\tools\env.ps1 -Verify` | 确认 Godot / dotnet / 离线 NuGet / cmake / python 可用 | 输出里环境项全 PASS（PEND 表示骨架未落地，属正常） |
+| 4 | 确认环境（Ubuntu：`which dotnet godot cmake ninja python3`） | 确认 Godot / dotnet / cmake / ninja / python 可用 | dotnet/Godot 当前未安装记为「迁移待补齐」；cmake/ninja 已由 pipx 提供（遗留 `tools/env.ps1 -Verify` 需 pwsh） |
 | 5 | **输出三件套预判**：边界 · 抽象 · 扩展点（规则5） | 先想清楚再写代码，避免临时搭建 | 三行文字写进回复里 |
 
 **步骤 2 的章节路由表**（按涉及系统找对应章节）：
@@ -227,12 +227,13 @@ AI 收到模板后，**必须按这个顺序**读完再动手，顺序不可跳�
 
 四项全过才算完成，任一不过就是「未完成」：
 
-```powershell
-# 1. C# 编译零错误
+```bash
+# 1. C# 编译零错误（当前 Ubuntu 未安装 dotnet，未执行须注明）
 dotnet build
 
 # 2. 架构守卫零 error（GS001~GS007）
-.\tools\check_architecture.ps1
+#    遗留 PowerShell 脚本，需 pwsh；当前未安装，迁移待补 bash 等价
+pwsh -File tools/check_architecture.ps1
 
 # 3. 就地覆盖更新 docs/architecture/ARCHITECTURE.md
 #    - 改对应章节正文（不要追加"v2"章节）
@@ -240,15 +241,15 @@ dotnet build
 #    - 在「变更日志」表追加一行
 
 # 4. 环境回归（确认没把环境搞坏）
-.\tools\env.ps1 -Verify
+which dotnet godot cmake ninja python3   # cmake/ninja 已由 pipx 提供；dotnet/Godot 待补齐
 ```
 
 | # | 检查项 | 通过标准 | 失败怎么办 |
 |---|---|---|---|
-| 1 | 编译 | `dotnet build` 输出 `Build succeeded` / 0 Error | 修到过为止，不许注释掉报错代码 |
-| 2 | 架构守卫 | `check_architecture.ps1` 无 error（GS001~GS007） | 按守卫提示改代码；确需放行则改 `config/architecture-rules.json` + 在 AGENTS.md §4 白名单登记 |
+| 1 | 编译 | `dotnet build` 输出 `Build succeeded` / 0 Error | 修到过为止，不许注释掉报错代码；dotnet 未安装则注明「未执行」 |
+| 2 | 架构守卫 | `check_architecture.ps1` 无 error（GS001~GS007；遗留 PowerShell，需 pwsh） | 按守卫提示改代码；确需放行则改 `config/architecture-rules.json` + 在 AGENTS.md §4 白名单登记；无法运行则注明「未执行」 |
 | 3 | 架构大纲 | 对应章节已就地更新 + 变更日志 +1 行 | 补写；**这是规则3 的硬要求** |
-| 4 | 环境 | `env.ps1 -Verify` 环境项全 PASS | 环境问题不是本任务引入的，但要报告 |
+| 4 | 环境 | `which dotnet godot cmake ninja python3`（cmake/ninja 已由 pipx 提供） | 环境问题不是本任务引入的，但要报告 |
 
 **交付时必须附上**：
 - 上述 4 条命令的**实际输出**（不要口头说"跑过了"）；

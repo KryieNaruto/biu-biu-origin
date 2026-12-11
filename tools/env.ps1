@@ -41,7 +41,13 @@
 #   .\tools\env.ps1 -Json      machine readable JSON (single line)
 #   .\tools\env.ps1 -Verify    per-item PASS/FAIL, exit code 1 if any FAIL
 #
-# Runtime: Windows PowerShell 5.1 (no PS7-only syntax is used)
+# Runtime: Windows PowerShell 5.1 (no PS7-only syntax is used).
+# LEGACY (2026-12-11): the project migrated to Ubuntu 24.04. pwsh/powershell is
+# NOT installed there and dotnet/Godot are not installed yet (cmake/ninja now
+# come from pipx), so
+# this probe cannot run on the current box. All hard-coded paths below are the
+# old Windows machine's defaults; do NOT treat them as current. Prefer `which
+# <tool>` on Linux. A bash equivalent (tools/env.sh) does not exist yet.
 # ============================================================================
 
 [CmdletBinding()]

@@ -13,11 +13,11 @@
 ## 依赖
 
 - Python 3.9+
-- `openpyxl`（系统 Python 没有，请用 DSH 自带 Python，见 `tools/data_pipeline/README.md`）
+- `openpyxl`（**当前 Ubuntu 的系统 `python3` 未安装**；迁移待补，用 `python3 -m pip install openpyxl XlsxWriter`，见 `tools/data_pipeline/README.md`）
 
 ## 启动
 
-WSL / Linux：
+当前环境（Ubuntu 24.04）：
 
 ```bash
 ./tools/preset_editor/start.sh
@@ -25,30 +25,27 @@ WSL / Linux：
 bash tools/preset_editor/start.sh --port 8765
 ```
 
-默认监听 **`0.0.0.0:8765`**，Windows 浏览器打开 `http://localhost:8765` 即可。
-**不要用 `127.0.0.1` 绑定**——Windows 侧访问不到 WSL 的 loopback。
+默认监听 **`0.0.0.0:8765`**，本机浏览器打开 `http://localhost:8765` 即可。
 `0.0.0.0` 会把端口暴露到局域网；只想本机使用可手动传 `--host 127.0.0.1`。
 
-Windows（项目根目录下）：
-
-```powershell
-$py = "E:\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
-& $py -B tools\preset_editor\server.py
-```
+> 历史 Windows 环境曾用 DSH 自带 Python（`E:\.dsh\...\python.exe`，自带 openpyxl）；该路径在 Ubuntu 上无效。
 
 ## 数据生效链路
 
-编辑器改完不会自动影响 Windows 上的游戏，需按这条链路让新数据真正生效：
+编辑器改完不会自动影响运行中的游戏，需按这条链路让新数据真正生效：
 
 1. **编辑器保存**：写 `data/excel/*.xlsx`（及场景 / 地块 config JSON）；
 2. **校验 → 生成**：保存时自动跑 `validate_content_xlsx.py`，通过后跑 `gen_content_json.py` 生成 `data/generated/*.json`；
 3. **提交合并**：把 xlsx / config 改动提交并合并回 `main`（`data/generated/` 被 gitignore，不入库）；
-4. **发布**：跑 `./tools/publish_and_build.sh`——它会重新校验、生成，把 `data/generated/*.json` 同步到 Windows 检出，再在 Windows 侧编译；
-5. 之后 Windows 侧游戏才读到新数据（运行期只读 `data/generated/`，不读 xlsx）。
+4. **运行**：从同一检出启动 Godot 即读到新数据（运行期只读 `data/generated/`，不读 xlsx）；
+5. **推送（如需共享/人验）**：`git push origin main`。历史流程中的 `./tools/publish_and_build.sh`（push → Windows 检出拉取 → Windows 编译）在 Ubuntu 迁移后**不再适用**，见下节。
 
-## 同步远端（发布到 Windows）
+## 同步远端（历史：发布到 Windows）
 
-顶部「同步远端」按钮把「提交合并 + 发布」合成一次点击（仅 WSL/Linux 启动时可用）：
+> **环境（2026-12-11）**：当前开发机已迁到 Ubuntu，无 Windows 检出与 dotnet，本节流程**不适用于当前机器**，保留为历史记录。
+> 现在需要远端同步时直接 `git push origin main`；`tools/publish_and_build.sh` 的 Windows 拉取/编译阶段需有可用的 Windows 构建机。
+
+顶部「同步远端」按钮把「提交合并 + 发布」合成一次点击（仅遗留 WSL/Linux + Windows 构建机环境可用）：
 
 1. 页面有未保存修改时，先走一次正常保存（校验 + 生成）；
 2. 只把 `data/excel/*.xlsx` 与 `config/{dungeon_generation,tile_catalog,system_presets}.json` 的改动提交到当前 `main`；
