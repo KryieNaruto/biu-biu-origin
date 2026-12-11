@@ -4,6 +4,7 @@
 > 版本: v7 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-11-09（GDExtension Debug 产物 + Godot 扫描目录豁免） ｜ 状态: ECS 骨架已落地（内核 + 宿主 + 首批系统）；**角色抽象已落地**（数值包组合 + 五槽技能包 + 玩家怪物同源）；**基础物件抽象已落地**（武器/子弹/怪物同源 `ObjectArchetype` + 熔炉组合 + `combat.xlsx` + 零分配铸造工厂）；**第一个可玩人物已落地**（`test_hero` + 三个纯数据变体：WASD 移动 / 左键瞄准射击 / 真子弹 / HUD 全量数值）；仓库已入 git 并推送 GitHub；多会话并行工作流（规则8）已建立
 > 版本: v7 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-11-09（2D 自绘图随窗口缩放 + 窗口视口修复 + 数值包跨层校验） ｜ 状态: ECS 骨架已落地（内核 + 宿主 + 首批系统）；**角色抽象已落地**（数值包组合 + 五槽技能包 + 玩家怪物同源）；**基础物件抽象已落地**（武器/子弹/怪物同源 `ObjectArchetype` + 熔炉组合 + `combat.xlsx` + 零分配铸造工厂）；**第一个可玩人物已落地**（`test_hero` + 三个纯数据变体：WASD 移动 / 左键瞄准射击 / 真子弹 / HUD 全量数值）；仓库已入 git 并推送 GitHub；多会话并行工作流（规则8）已建立
 > 版本: v8 ｜ 建立日期: 2026-11-03 ｜ 最后更新: 2026-12-02（预设编辑器 T111–T117：`tools/preset_editor/` 本地网页，页签含 人物/场景/怪物/武器/子弹/词条/选项/系统预设；xlsx 4 行表头反射 + 原子保存（校验失败逐字节还原）+ 场景 JSON 表单；T115 删除 combat 静态镜像，两侧统一读 `data/generated/`）｜ 状态: 编辑器可编辑全部预设参数
+> **环境（2026-12-11 迁移）**：当前开发机为 **Ubuntu 24.04.2 LTS**（kernel `7.0.0-44-generic x86_64`）。本文「当前怎么做」一律以 Ubuntu 为准；文中出现的 `E:\` / `D:\` / `*.ps1` / PowerShell / MSVC / `vcvars64` 等 Windows 路径与流程**仅作历史遗留记录**，不是当前可用方式。各工具是否安装见 §6。
 
 ---
 
@@ -27,17 +28,19 @@
 ① 读本文件 AGENTS.md
 ② 读 docs/architecture/ARCHITECTURE.md 的相关章节（先看「0. 一页速览」和「变更日志」）
 ③ 读本次任务对应的 docs/rules/NN-*.md 全文
-④ 跑 .\tools\env.ps1 -Verify 确认环境（Godot / dotnet / 离线 NuGet / cmake / python）
-   注意：输出里的 PEND（csproj/native/data 目录未创建）属正常「待落地」，只有 FAIL 才需要处理
+④ 确认环境（Ubuntu 24.04）：`which dotnet godot cmake ninja python3 node npm java gradle adb`
+   注意：当前迁移期 **dotnet / Godot / clang / pwsh 尚未安装**（见 §6），缺项属「迁移待补齐」，不是本次任务引入的失败。cmake / ninja 已由 pipx 提供（`~/.local/bin`，cmake 4.5.1 / ninja 1.13.2）。
+   （遗留：`tools/env.ps1 -Verify` 需 PowerShell；本机未安装 pwsh，暂不可用。）
 ⑤ 在任务描述中写下三件套：边界 · 抽象 · 扩展点（规则5）
 ⑥ 才开始写代码
 ```
 
 > **第 ⓿ 步（任何任务的第一步，无条件）：** 开一个会话工作空间，**禁止**在项目根（`main`）直接开工。
-> ```powershell
-> .\tools\session.ps1 start -Name <会话名>     # 例：skill-takeover
-> cd ..\.worktrees\<会话名>                     # ★ 之后所有操作都在这个目录里
+> ```bash
+> git worktree add ../.worktrees/<会话名> -b session/<会话名> main   # 例：skill-takeover
+> cd ../.worktrees/<会话名>                                          # ★ 之后所有操作都在这个目录里
 > ```
+> （遗留：`tools/session.ps1 start -Name <会话名>` 做同一件事，但需 PowerShell；本机未安装 pwsh。）
 > **强制口径（总架构师裁定 2026-11-11）**：只要执行任务就必须新开 worktree，不看改动大小、不看是否并发、**总架构师自己也不例外**；做完**必须** `commit → finish` 合并回 `main` 再收工。没有「单人单会话可跳过」的豁免。
 > 详见 [docs/rules/08-parallel-sessions.md](docs/rules/08-parallel-sessions.md) §2.0（M1~M5，含「共享文件禁止 `git add -A`、必须逐文件暂存」）。
 
@@ -59,7 +62,7 @@
 | 5 | 先抽象，不许临时搭建 | 开工第一件事是写接口，不是写实现；**且概念的契约必须唯一且齐备**（一个概念只有一份组件集合/一个入口 · 同类产物必带同一套组件 · 每列数据有读取方 · 每个枚举成员有实现），判据见 [03 §3.4](docs/rules/03-abstract-first.md) 与 §6.1 契约完备四问 | [03-abstract-first.md](docs/rules/03-abstract-first.md) | 人工审查清单 + 工厂层用例 |
 | 6 | 人物/怪物数值封装成包，可互相赋值 | 一切都是 `StatPackage` 的不同组合 | [05-numeric-package.md](docs/rules/05-numeric-package.md) | 人工审查 |
 | 7 | 必须可扩展，新增功能不大改 | 「新增一种 X 要改几个文件？」答案 ≤ 2 | [06-extensibility.md](docs/rules/06-extensibility.md) | 人工审查 |
-| 8 | **每个任务都开 worktree，禁止在 `main` 上直接改，完成后必须合并回 `main`** | 本次任务的**全部**文件改动是否都发生在 `session/<会话名>` 分支的独立 worktree 里，且已 `finish` 回 `main`？在 `main` 上直接写 = 违规（无并发豁免、总架构师同样适用）。**且 `finish` 前 worktree 内测试必须全绿**（`finish` 的 `[2/5]` 步骤硬卡，红则 exit 9 拒绝合并；裸 `dotnet test` 只 restore 是假绿，必须带 `tests\BiuBiuOrigin.Tests.csproj`） | [08-parallel-sessions.md](docs/rules/08-parallel-sessions.md) §2.0 | `tools/session.ps1` + 人工审查 |
+| 8 | **每个任务都开 worktree，禁止在 `main` 上直接改，完成后必须合并回 `main`** | 本次任务的**全部**文件改动是否都发生在 `session/<会话名>` 分支的独立 worktree 里，且已合并回 `main`？在 `main` 上直接写 = 违规（无并发豁免、总架构师同样适用）。**且合并前 worktree 内测试必须全绿**（测试不过禁止合并；裸 `dotnet test` 只 restore 是假绿，必须带 `tests/BiuBiuOrigin.Tests.csproj`） | [08-parallel-sessions.md](docs/rules/08-parallel-sessions.md) §2.0 | git worktree/merge + 人工审查（`tools/session.ps1` 遗留，需 pwsh） |
 
 ---
 
@@ -108,7 +111,7 @@ biu-biu-origin/
 ├─ .claude/skills/            ← AI 工作流技能（session-workflow / drive-task）
 ├─ project.godot              ← 由 Godot 编辑器维护，AI 不手改（除明确要求）
 ├─ BiuBiuOrigin.csproj        ← 由 Godot 生成（Sdk=Godot.NET.Sdk/4.7.2），不要手删
-├─ nuget.config               ← ★ 离线源（只指向 E:\Godot\GodotSharp\Tools\nupkgs），禁止联网拉包
+├─ nuget.config               ← ★ 离线源（当前仍指向 Windows 路径 `E:\Godot\GodotSharp\Tools\nupkgs`，**迁移待改为 Linux 路径**），禁止联网拉包
 ├─ config/
 │   └─ architecture-rules.json ← 架构守卫配置（放行白名单唯一来源）
 ├─ scripts/                   ← C# 游戏逻辑（Godot 场景脚本也放这里）
@@ -138,12 +141,12 @@ biu-biu-origin/
 ├─ addons/                    ← 编辑器插件（可视化调参工具、导入插件）
 ├─ tools/
 │   ├─ data_pipeline/        Excel → tres/json 生成器（Python）
-│   ├─ check_architecture.ps1 架构守卫（收工前必跑）
-│   ├─ check_all.ps1         一键校验（build + 守卫 + 测试）
-│   ├─ env.ps1               环境探测
-│   ├─ session.ps1           ★多会话工作空间管理（规则8：start/commit/finish/stop）
-│   ├─ publish_and_build.sh  ★一键交付（push main → Windows 检出拉取 → Windows 侧编译）
-│   ├─ fix_godot_scan_dirs.ps1 ★补齐构建目录的 .gdignore（防 Godot 误导入 .obj）
+│   ├─ check_architecture.ps1 架构守卫（**遗留 PowerShell，需 pwsh；当前未安装**）
+│   ├─ check_all.ps1         一键校验（**遗留 PowerShell，需 pwsh**）
+│   ├─ env.ps1               环境探测（**遗留 PowerShell，需 pwsh**）
+│   ├─ session.ps1           ★多会话工作空间管理（**遗留 PowerShell**；Linux 用 `git worktree` / `git merge --no-ff` 等价命令）
+│   ├─ publish_and_build.sh  ★一键交付（**遗留**：push main → Windows 检出拉取 → Windows 侧编译；Ubuntu 迁移后待改）
+│   ├─ fix_godot_scan_dirs.ps1 ★补齐构建目录的 .gdignore（**遗留 PowerShell，需 pwsh**）
 │   ├─ preset_editor/        ★预设编辑器（本地网页；人物/场景/怪物/武器/子弹/系统预设）
 │   └─ probes/               只读探针
 ├─ tests/                     C# 测试工程（引用主工程，dotnet test / dotnet run 一键跑）
@@ -167,16 +170,18 @@ biu-biu-origin/
 
 | 项 | 值 |
 |---|---|
-| 引擎 | `E:\Godot\Godot_v4.7.2-stable_mono_win64_console.exe`（4.7.2.stable.mono） |
-| 渲染 | Godot 4.7 Forward+，Windows 走 **d3d12**；物理为 **Jolt** |
-| .NET | SDK **10.0.401**，目标框架 `net10.0` |
-| NuGet | **离线源** `E:\Godot\GodotSharp\Tools\nupkgs`（含 Godot.NET.Sdk 4.7.2 / GodotSharp 4.7.2 / Godot.SourceGenerators 4.7.2） |
-| 构建工具 | CMake `D:\env\cmake\cmake-3.31.12-windows-x86_64\bin\cmake.exe`，Ninja `D:\env\ninja\ninja.exe` |
-| vcpkg | `D:\vcpkg`（**注意**：其 `godot-cpp` port 只有 4.4，与引擎 4.7.2 不匹配，**不要用**） |
-| godot-cpp | **没有 `4.7` 分支**（上游 4.x 分支最多到 4.5，2026-11-03 实测）。正确做法：`master` 分支 + **锁定 commit hash** + `-DGODOTCPP_API_VERSION=4.7`（master 内置 `extension_api-4-7.json`）。详见 `native/build_native.ps1` 与 `ARCHITECTURE.md` §9 |
-| MSVC | Visual Studio 18 Community；`cl.exe` **不在 PATH**，构建前必须先调 `vcvars64.bat` |
-| Python | 系统版**无** openpyxl；请使用 DSH 自带 `python.exe`（自带 openpyxl 3.1.5 / XlsxWriter 3.2.9） |
-| Shell | PowerShell **5.1**（脚本禁用 PS7 专有语法：`??`、三元 `?:`、`-Parallel`） |
+| 运行环境 | **Ubuntu 24.04.2 LTS**，kernel `7.0.0-44-generic x86_64`（2026-12-11 由 Windows 迁移） |
+| 引擎 | **当前未安装**（迁移待补齐）。目标 Godot 4.7.2 mono；安装后以 `which godot` / 环境变量 `GODOT_BIN` 为准，不要套用旧 Windows 路径 |
+| 渲染 | Godot 4.7 Forward+；**Ubuntu 走 Vulkan**（历史 Windows 记录为 d3d12）；物理为 **Jolt** |
+| .NET | **当前未安装**（迁移待补齐）。目标框架 `net10.0`；安装后以 `which dotnet` 为准 |
+| NuGet | ⚠️ `nuget.config` 仍指向 Windows 离线源 `E:\Godot\GodotSharp\Tools\nupkgs`，**迁移待改为 Linux 路径**（阻塞项）；禁止联网拉包 |
+| 构建工具 | `make` / `gcc` / `g++` 已安装；**cmake / ninja 已由 pipx 提供**（`~/.local/bin/cmake` 4.5.1、`~/.local/bin/ninja` 1.13.2），版本兼容性以实测为准，路径以 `command -v cmake` / `command -v ninja` 为准 |
+| vcpkg | **当前未安装**。历史注意：vcpkg 的 `godot-cpp` port 只有 4.4，与引擎 4.7.2 不匹配，**不要用** |
+| godot-cpp | **没有 `4.7` 分支**（上游 4.x 分支最多到 4.5，2026-11-03 实测）。正确做法：`master` 分支 + **锁定 commit hash** + `-DGODOTCPP_API_VERSION=4.7`（master 内置 `extension_api-4-7.json`）。详见 `ARCHITECTURE.md` §9（构建脚本 `native/build_native.ps1` 现为遗留 PowerShell） |
+| 编译器 | Ubuntu 系统 `gcc` / `g++`（已安装）；`clang` / `ccache` 当前未安装。GDExtension 构建可用已安装的 cmake + ninja |
+| Python | 系统 `python3` 已安装；**openpyxl / XlsxWriter 当前未安装**（`python3 -c 'import openpyxl'` 会失败），数据管线与预设编辑器待补依赖 |
+| Shell | **bash**（Ubuntu 24.04）。历史 `*.ps1` 脚本需 `pwsh`，**当前未安装**，属遗留流程 |
+| 其它已装工具 | `node` / `npm` / `java` / `gradle`（`~/.local/bin/gradle`）/ `adb`（`$ANDROID_HOME/platform-tools/adb`）；`ANDROID_HOME=/home/qiansenwei/Android/Sdk`，`ANDROID_NDK_HOME=.../ndk/28.2.13676358` |
 | C# 缩进 | **Tab（宽 4）**，由根目录 `.editorconfig` 的 `[*.cs] indent_style = tab` 锁定；Godot 编辑器默认 `convert_indent_on_save=true` 会把 .cs 重排成 tab —— 与仓库标准一致，不要再把整文件改回空格 |
 
 > 引擎升级 = 改本表 + 改 `ARCHITECTURE.md` §9 + 变更日志一行。
@@ -185,9 +190,10 @@ biu-biu-origin/
 
 ## 7. 收工前的固定动作（Definition of Done，详见规则7）
 
-```powershell
+```bash
+# 当前 dotnet 未安装（迁移待补齐）；安装后：
 dotnet build                          # 1. C# 编译零错误
-.\tools\check_architecture.ps1        # 2. 架构守卫零 error（GS001~GS007）
+# 2. 架构守卫：当前为遗留 PowerShell 脚本 tools/check_architecture.ps1，需 pwsh（未安装），迁移待补 bash 等价
 # 3. 逐项勾选 docs/rules/07-definition-of-done.md 的检查表
 # 4. 就地覆盖更新 docs/architecture/ARCHITECTURE.md + 追加一行变更日志 + 刷新文件头时间戳
 ```
@@ -196,17 +202,19 @@ dotnet build                          # 1. C# 编译零错误
 
 **多会话并行时，收工顺序变成 7 步（规则8）：**
 
-```powershell
+```bash
 # 在这个会话的 worktree 目录里做 1~4（不是项目根！）
-dotnet test tests\BiuBiuOrigin.Tests.csproj   # 测试全绿才允许合并（规则8 M6）
-.\tools\session.ps1 commit -Name <会话名> -Message "<一句话说清改了什么>"
-.\tools\session.ps1 finish -Name <会话名>   # 内含 [2/5] 测试门禁 → rebase → merge --no-ff 回 main
+dotnet test tests/BiuBiuOrigin.Tests.csproj   # 安装 dotnet 后；测试全绿才允许合并（规则8 M6）
+git add <逐文件>                               # 禁止 git add -A
+git commit -m "<会话名>: <一句话说清改了什么>"
+cd <项目根> && git fetch origin && git rebase origin/main   # main 前进过才需要
+cd <项目根> && git merge --no-ff session/<会话名>            # 合并回 main
 # 合并完成后再回项目根复跑一次构建与守卫，确认 merge 没引入新问题
-.\tools\session.ps1 stop   -Name <会话名>   # 清理 worktree 与分支
+git worktree remove ../.worktrees/<会话名> && git branch -d session/<会话名>   # 清理
 ```
 
-> `finish` **不会**替你跑架构守卫（避免工具替你决定要不要 `-UpdateBaseline`），合并后的复跑必须人来做。
-> `finish` **会**替你跑测试并**硬拦**：测试不过就 `exit 9`，`main` 一个字节都不动。`-SkipTests` 只用于明确不适用测试的会话（如纯文档），且输出会留下「合并未附带测试通过证据」的记录。
+> 以上是 `tools/session.ps1`（commit/finish/stop）的 Linux 等价命令；该脚本为遗留 PowerShell，需 pwsh（当前未安装）。
+> 合并前**必须**测试全绿：测试不过禁止合并，`main` 不应被改动。纯文档会话可不跑测试，但须在回报里如实写明「未执行测试」。
 
 ---
 
@@ -214,7 +222,7 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj   # 测试全绿才允许合并（�
 
 1. 复制 [docs/prompts/task-prompt-template.md](docs/prompts/task-prompt-template.md) 的模板，填空后丢给 agent。
 2. agent 会自动按 §1 的开工顺序读本文件 → ARCHITECTURE.md → 对应 rules。
-3. 交付时检查它是否真的走了 §7 收工动作（尤其 `check_architecture.ps1` 与 ARCHITECTURE.md 的变更日志）。
+3. 交付时检查它是否真的走了 §7 收工动作（尤其构建/守卫命令的实际执行情况与 ARCHITECTURE.md 的变更日志）。
 
 推荐一轮任务的生命周期：
 
@@ -248,7 +256,7 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj   # 测试全绿才允许合并（�
 | [tools/preset_editor/README.md](tools/preset_editor/README.md) | 预设编辑器启动/自检/API 说明 |
 | [docs/prompts/task-prompt-template.md](docs/prompts/task-prompt-template.md) | 任务提示词模板 |
 | [config/architecture-rules.json](config/architecture-rules.json) | 架构守卫配置（放行白名单） |
-| [native/build_native.ps1](native/build_native.ps1) | GDExtension 构建复现（godot-cpp hash、vcvars64、接口头生成） |
+| [native/build_native.ps1](native/build_native.ps1) | GDExtension 构建复现（godot-cpp hash、接口头生成；**遗留 PowerShell/MSVC 流程，Ubuntu 迁移待补 bash 等价**） |
 
 ---
 

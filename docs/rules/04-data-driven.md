@@ -357,7 +357,7 @@ falloff = SubResource("Curve_falloff")
 |---|---|---|
 | `*.tres` 的 `schema_version` 字段 | 每个生成资源都写 | 加载时与 C# 代码内 `CurrentSchemaVersion` 常量比对 |
 | `index/*.json` 的 `schema_version` | 表级版本 | 与上者必须一致，不一致 = 生成物损坏 |
-| 版本不符 | — | **启动即抛错并中断**，中文报错指引：「生成物版本 2 与代码期望 3 不符，请运行 `tools/data_pipeline/build.ps1`」 |
+| 版本不符 | — | **启动即抛错并中断**，中文报错指引重新生成：「生成物版本 2 与代码期望 3 不符，请运行 `python3 -B tools/data_pipeline/gen_content_json.py`」（运行期现有消息文案里的 `& $py ...` 为历史 PowerShell 写法，迁移待统一） |
 
 `CurrentSchemaVersion` 是**代码常量，允许**（属于结构性版本号，不是游戏数值），但必须集中在 `scripts/data/Schema/SchemaVersions.cs`（`Game.Data` 命名空间） 一处。
 

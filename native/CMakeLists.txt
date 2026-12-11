@@ -1,8 +1,10 @@
 # =============================================================================
 #  BiuBiuOrigin —— biu_biu_native (C++ GDExtension)
 # =============================================================================
-#  构建（Windows x86_64 / MSVC / Ninja）：
-#    用 tools\build_native.ps1 一键构建；手工命令见 native/README.md
+#  构建（当前 Ubuntu 24.04 / GCC / Ninja；历史 Windows x86_64 / MSVC / Ninja）：
+#    当前环境（2026-12-11 迁移）：cmake/ninja 已由 pipx 提供（~/.local/bin），dotnet/Godot 待补齐。
+#    历史一键脚本 native/build_native.ps1 为遗留 PowerShell/MSVC 流程，Ubuntu 上不适用；
+#    手工命令：cmake -S native -B native/gdextension/build -G Ninja -DCMAKE_MAKE_PROGRAM="$(command -v ninja)" ...
 #
 #  关键点：
 #  1) godot-cpp 用 master 分支 + 锁定 commit hash（上游没有 4.7 分支），

@@ -1,24 +1,26 @@
 # tests/ — ECS 测试工程
 
 > 真源：`docs/architecture/ECS.md` §10。
-> 一键入口：`tools/check_all.ps1`（build → build -c Host → 架构守卫 → `dotnet test`）。
+> 一键入口：`tools/check_all.ps1`（**遗留 PowerShell，需 pwsh**；build → build -c Host → 架构守卫 → `dotnet test`）。
+>
+> **环境（2026-12-11）**：当前开发机为 **Ubuntu 24.04**，`dotnet` 尚未安装（迁移待补齐），`pwsh` 也未安装。因此下面的测试命令当前**无法执行**；装有 .NET SDK 后直接运行即可，迁移完成前须如实标注「未执行」。
 
 ---
 
 ## 1. 怎么跑
 
-```powershell
-# 全量（收工前跑这个）
-.\tools\check_all.ps1
+```bash
+# 全量（收工前跑这个）——遗留 PowerShell，需 pwsh（当前未安装）
+pwsh -File tools/check_all.ps1
 
-# 只跑测试
-dotnet test tests\BiuBiuOrigin.Tests.csproj
+# 只跑测试（dotnet 当前未安装，迁移待补齐）
+dotnet test tests/BiuBiuOrigin.Tests.csproj
 
 # 只跑某一组
-dotnet test tests\BiuBiuOrigin.Tests.csproj --filter "FullyQualifiedName~Kernel"
+dotnet test tests/BiuBiuOrigin.Tests.csproj --filter "FullyQualifiedName~Kernel"
 ```
 
-要求：仅需 **Windows PowerShell 5.1 / PowerShell 7 + .NET SDK 10.0.401**。**不需要 Godot 运行时**。
+要求：**.NET SDK 10.0.4xx + 离线 NuGet 源**。**不需要 Godot 运行时**。历史环境为 Windows PowerShell 5.1；当前 Ubuntu 侧只差 dotnet（待补齐）。
 
 ---
 
@@ -36,9 +38,10 @@ ECS.md §10 原文写的是「测试工程 `tests/BiuBiuOrigin.Tests.csproj` 引
 | `MSTest.TestFramework` | **4.2.1** | 全局 NuGet 缓存 |
 | `MSTest.Analyzers` | **4.2.1**（传递依赖） | 全局 NuGet 缓存 |
 
-**关键事实**：仓库的离线源 `E:\Godot\GodotSharp\Tools\nupkgs` 里**只有** Godot 的四个包，没有测试框架。
-真正让测试可跑的是 **`C:\Users\Administrator\.nuget\packages\` 全局包缓存**——它恰好已缓存上面这套包。
+**关键事实（历史 Windows 环境）**：仓库的离线源 `E:\Godot\GodotSharp\Tools\nupkgs` 里**只有** Godot 的四个包，没有测试框架。
+真正让测试可跑的是 `C:\Users\Administrator\.nuget\packages\` 全局包缓存——它恰好已缓存上面这套包。
 `nuget.config` 清空了所有远程源，所以还原只可能命中全局缓存。
+**迁移提示**：上述 Windows 路径在 Ubuntu 上无效；需把离线源改为 Linux 路径并把测试框架包补进缓存/离线源，属迁移阻塞项（见根目录 `nuget.config`）。
 
 ### 2.2 离线可用范围（其他机器还原失败时照这张表排查）
 
@@ -49,8 +52,8 @@ ECS.md §10 原文写的是「测试工程 `tests/BiuBiuOrigin.Tests.csproj` 引
 | 换一台没这套缓存的机器 | ❌ 还原失败 | 同上 |
 | 想升级测试框架版本 | ⚠️ | 新版本不在缓存里 → 必然还原失败。**版本号必须钉死在上面这张表**，改动前先确认新版本已缓存并被 Lead 批准 |
 
-> 给未来的排查者：`dotnet restore tests\BiuBiuOrigin.Tests.csproj` 的报错若是 `NU1101 找不到包 X`，
-> 先跑 `Get-ChildItem C:\Users\Administrator\.nuget\packages | Select-Object Name` 对照 §2.1 的版本表，
+> 给未来的排查者：`dotnet restore tests/BiuBiuOrigin.Tests.csproj` 的报错若是 `NU1101 找不到包 X`，
+> 先在全局 NuGet 缓存里对照 §2.1 的版本表（Linux 默认 `~/.nuget/packages/`；历史 Windows 为 `C:\Users\Administrator\.nuget\packages`），
 > 而不是去改 `nuget.config` 加公网源（那会违反规则 2 §3.1「禁止从公网拉包」）。
 
 ### 2.3 用 `<Compile Include>` 而不是 `<ProjectReference>`（**硬约束，别改回去**）
@@ -165,26 +168,26 @@ ECS.md §10 写的是 `ProjectReference`，但那样做会**破坏该节自己�
    > 武器数值不用编——它来自 `Weapons` 表的一行，变体行只写 `WeaponRowId` 引用它。
 
 2. **重新生成数据**（`data/generated/` 禁止手改）
-   ```powershell
-   python tools\data_pipeline\gen_characters_xlsx.py
+   ```bash
+   python3 tools/data_pipeline/gen_characters_xlsx.py   # 当前需补 openpyxl 依赖
    ```
 
 3. **同步运行时兜底副本**（`CharacterContentSet.BuildBuiltinV1()`）
    运行时副本是 Excel 的镜像。**它和 Excel 的一致性由回归用例保证**——两者都改了才算改完。
 
 4. **运行验证**
-   ```powershell
-   dotnet build
-   .\tools\check_architecture.ps1
-   dotnet test tests\BiuBiuOrigin.Tests.csproj --no-build --nologo
-   # 游戏内（有窗口）：
-   <Godot 可执行> --path . --hero-variant=<你的新变体id>
+   ```bash
+   dotnet build                          # dotnet 当前未安装（迁移待补齐）
+   pwsh -File tools/check_architecture.ps1   # 遗留 PowerShell，需 pwsh（当前未安装）
+   dotnet test tests/BiuBiuOrigin.Tests.csproj --no-build --nologo
+   # 游戏内（有窗口）——Godot 当前未安装（迁移待补齐）：
+   godot --path . --hero-variant=<你的新变体id>
    ```
 
 ### 一条命令证明「拼接生效」
 
-```powershell
-dotnet test tests\BiuBiuOrigin.Tests.csproj --no-build --nologo --filter "FullyQualifiedName~HeroAssemblyTests|FullyQualifiedName~EndToEnd_AssemblyProducesPlayableComponentSet"
+```bash
+dotnet test tests/BiuBiuOrigin.Tests.csproj --no-build --nologo --filter "FullyQualifiedName~HeroAssemblyTests|FullyQualifiedName~EndToEnd_AssemblyProducesPlayableComponentSet"
 ```
 
 - `HeroAssemblyTests` 里有一条「零代码新增变体」用例：构造一个新变体行 → 走完整装配路径 → 必须成功。
@@ -252,8 +255,10 @@ dotnet test tests\BiuBiuOrigin.Tests.csproj --no-build --nologo --filter "FullyQ
 
 ### 8.2 含中文的源码一律用 `write` / `edit` 工具落盘
 
+> 历史背景为 Windows PowerShell 5.1；当前 Ubuntu 环境虽无 PowerShell，但「用 `write`/`edit` 落盘而不是 shell 重定向/替换」仍是安全做法。
+>
 > **任何含中文的 C# / Python / Markdown 文件，一律用 `write` / `edit` 工具写。**
-> PowerShell 5.1 的 `ReadAllLines` / `WriteAllLines` 走系统 ANSI（GBK）代码页，
+> （历史 Windows 环境）PowerShell 5.1 的 `ReadAllLines` / `WriteAllLines` 走系统 ANSI（GBK）代码页，
 > 中文字符的 GBK **第二字节撞上 `0x5C`（反斜杠）** 会被 C# 当成转义符，吞掉紧随的引号 ——
 > 字符串字面量失去闭合引号，整行语法崩掉。同时 `\n` 也可能被吞，
 > 导致代码被并进上一行注释里（武器行全部失效，而编译错误只报在别处）。

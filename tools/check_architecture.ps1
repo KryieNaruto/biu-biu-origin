@@ -7,6 +7,10 @@
         dotnet build
         .\tools\check_architecture.ps1        <- this script, must exit 0
         update docs/architecture/ARCHITECTURE.md
+    ENVIRONMENT (2026-12-11): the dev box migrated to Ubuntu 24.04, where
+    PowerShell/pwsh is NOT installed. This is a legacy Windows script and will
+    not run until pwsh is available; a bash equivalent does not exist yet.
+
     Honours the AGENTS.md red lines; the GDScript whitelist is driven by
     config/architecture-rules.json (the only place an exception may be registered).
 

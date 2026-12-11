@@ -67,7 +67,7 @@ git merge --no-ff "session/<会话名>" -m "merge: <任务标题>（<ID>）"
 ```
 
 - `git merge-base --is-ancestor session/<会话名> origin/main` 已为真 → 跳过 merge。
-- 合入后按 `docs/rules/07` 收工定义复跑构建/守卫：WSL 跑不了 `dotnet build` / `dotnet test` / `check_architecture.ps1` 时，**如实上报「未执行」**，不许写成通过；需要时在 Windows 项目根补跑。有代码改动的会话不许跳过测试门禁。
+- 合入后按 `docs/rules/07` 收工定义复跑构建/守卫：当前 Ubuntu 24.04 未安装 `dotnet` / pwsh，跑不了 `dotnet build` / `dotnet test` / `check_architecture.ps1` 时，**如实上报「未执行」**，不许写成通过；工具补齐后再补跑。有代码改动的会话不许跳过测试门禁。
 
 ## 5. 推送 main
 
@@ -75,8 +75,8 @@ git merge --no-ff "session/<会话名>" -m "merge: <任务标题>（<ID>）"
 git push origin main
 ```
 
-- 任务有「人工检验点」（人物/场景/手感等要看效果）→ 改用一条命令：`./tools/publish_and_build.sh`
-  （内部即 push → Windows 检出 pull → Windows 编译）。失败按退出码停下上报，禁止覆盖 Windows 侧本地改动。
+- 任务有「人工检验点」（人物/场景/手感等要看效果）→ 推送后交人验；`./tools/publish_and_build.sh`
+  （push → Windows 检出 pull → Windows 编译）是历史流程，当前 Ubuntu 环境不适用。推送失败就停下上报，禁止强推。
 - 人验对象必须是 **main 上的提交**。
 
 ## 6. 任务板置状态并提交
@@ -116,7 +116,7 @@ git worktree prune
 | 任务提交 | 短哈希 |
 | main 合并提交 | 短哈希（或「已存在，跳过」） |
 | 远端 main | 推送后的短哈希 |
-| 测试/构建 | 跑了什么 / 未执行（WSL 限制） |
+| 测试/构建 | 跑了什么 / 未执行（当前 Ubuntu 缺 dotnet/pwsh，迁移待补齐） |
 | 清理 | 删了哪个远端分支 / 哪个工作树 |
 | 遗留 | 已知脏文件、未处理项 |
 
@@ -126,4 +126,4 @@ git worktree prune
 2. **严禁** force push 到 `main`。
 3. 有源码级未提交改动 → 停下，不替人决定。
 4. 合并/推送没成功 → 不置 done、不删工作树。
-5. WSL 跑不了的构建/测试，如实报「未执行」，不许写成通过。
+5. 当前环境跑不了的构建/测试（Ubuntu 24.04 尚未安装 dotnet/pwsh），如实报「未执行」，不许写成通过。

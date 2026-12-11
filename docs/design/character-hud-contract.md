@@ -316,14 +316,15 @@ public sealed class CharacterSession
 
 ## 8. 验收（全员）
 
-```powershell
+```bash
+# 当前 Ubuntu 未安装 dotnet / Godot / pwsh（迁移待补齐）；安装后：
 dotnet build                                                   # 0 error
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_architecture.ps1   # 0 error（warning 尽量 0）
-dotnet test tests\BiuBiuOrigin.Tests.csproj --no-restore        # 全绿
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools/check_architecture.ps1   # 0 error（遗留 PowerShell）
+dotnet test tests/BiuBiuOrigin.Tests.csproj --no-restore        # 全绿
 # 无头冒烟（50 帧）：
-& 'E:\Godot\Godot_v4.7.2-stable_mono_win64_console.exe' --headless --path . --quit-after 50 -- --hero --hero-variant=test_hero
+godot --headless --path . --quit-after 50 -- --hero --hero-variant=test_hero
 # 有窗口 + 截图：
-& 'E:\Godot\Godot_v4.7.2-stable_mono_win64_console.exe' --path . --quit-after 200 -- --hero --shots
+godot --path . --quit-after 200 -- --hero --shots
 ```
 
 截图落盘：`out/screenshots/hero_*.png`（Lead 统一出图并在收尾汇报里展示）。

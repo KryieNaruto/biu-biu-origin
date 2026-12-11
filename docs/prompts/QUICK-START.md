@@ -22,8 +22,8 @@
 - 未来可能出现的变体（至少写 3 个）：<例：追踪/散射/延迟引爆>
 
 ## 完成后必须做到（Definition of Done）
-1. `dotnet build` 零错误
-2. `.\tools\check_architecture.ps1` 零 error（exit 0）
+1. `dotnet build` 零错误（**当前 Ubuntu 24.04 未安装 dotnet，迁移待补齐**；未执行须如实注明）
+2. 架构守卫零 error（遗留 `tools/check_architecture.ps1`，需 pwsh；当前未安装，迁移待补 bash 等价）
 3. `docs/architecture/ARCHITECTURE.md` 就地更新 + 变更日志加一行
 4. 回报时说明：改了哪几个文件、新增/复用了哪些抽象
 

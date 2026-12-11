@@ -1,8 +1,8 @@
 # 规则 1 · 除 UI 层外禁止 GDScript
 
-> 状态: v1  最后更新: 2026-11-03
-> 适用工程: `D:\workspace\myspace\godot_game\biu-biu-origin`（Godot 4.7.2**-mono**）
-> 自动检查: `tools/check_architecture.ps1` → **GS001**（error）、**GS002**（warning）
+> 状态: v1  最后更新: 2026-11-03（2026-12-11 环境迁移：适用工程路径与自检命令改为 Ubuntu 24.04）
+> 适用工程: `/home/qiansenwei/workspace/biu-biu-origin`（Godot 4.7.2**-mono**）
+> 自动检查: `tools/check_architecture.ps1` → **GS001**（error）、**GS002**（warning）；**遗留 PowerShell 脚本**，当前 Ubuntu 未安装 pwsh，迁移待补齐 bash 等价入口
 > 关联: [AGENTS.md](../../AGENTS.md) §2/§3/§4 ｜ [02-tech-selection.md](02-tech-selection.md) ｜ [07-definition-of-done.md](07-definition-of-done.md)
 
 ---
@@ -280,11 +280,11 @@ UI 层放行 GDScript，**不等于**放行任意引用。`GS004` 对 `scripts/u
 
 ## 9. 自检清单（提交前手过一遍）
 
-- [ ] `Get-ChildItem -Recurse -Filter *.gd` 的结果**只有** `scripts/ui/**`、`addons/**`、`tools/probes/**` 下的文件
+- [ ] `find . -name '*.gd' -not -path './.git/*'`（Ubuntu bash；历史写法 `Get-ChildItem -Recurse -Filter *.gd`）的结果**只有** `scripts/ui/**`、`addons/**`、`tools/probes/**` 下的文件
 - [ ] 新增的 `.tscn` 挂的脚本路径以 `.cs` 结尾（UI 白名单目录除外）
 - [ ] 没有从 `biu-biu` 老工程拷贝 `.gd`
 - [ ] 若新增放行：`config/architecture-rules.json` + 本文档 §3.3 + `AGENTS.md` §4 三处同步，并填了 §6 申请表
-- [ ] `.\tools\check_architecture.ps1` 无新增 `GS001` 条目（`GS002` warning 需在汇报里说明原因）
+- [ ] `pwsh -File tools/check_architecture.ps1` 无新增 `GS001` 条目（`GS002` warning 需在汇报里说明原因；当前 Ubuntu 未安装 pwsh，迁移待补齐）
 
 ---
 

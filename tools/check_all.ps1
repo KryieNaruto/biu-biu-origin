@@ -7,6 +7,11 @@
 #   pairs and can swallow a following newline or a quote, which surfaces as a
 #   bizarre parse error far away from the real line. Keep every byte below 0x80.
 #
+# LEGACY (2026-12-11): the project migrated to Ubuntu 24.04. PowerShell/pwsh is
+# NOT installed there, so this script cannot run on the current box. It is kept
+# for old Windows environments; on Linux run the equivalent commands directly
+# (`dotnet build`, architecture guard, `dotnet test tests/BiuBiuOrigin.Tests.csproj`).
+#
 # WHAT IT DOES (the Definition of Done checklist of docs/rules/07, step 5):
 #   step 1/4  dotnet build            -> main project, default configuration
 #   step 1b/4 dotnet build -c Host    -> the Godot-coupled layers (scripts/host/**)
