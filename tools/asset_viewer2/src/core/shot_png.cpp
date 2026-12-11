@@ -106,5 +106,87 @@ bool WritePngRgba(const std::string& utf8Path, const std::uint8_t* rgba, int w, 
   return ok;
 }
 
+bool ReadPngRgba(const std::string& utf8Path, std::vector<std::uint8_t>* outRgba, int* outW,
+                 int* outH) {
+  if (!outRgba || !outW || !outH) return false;
+  // 宽字符读盘：与写盘同理，路径里有中文时 fopen 会失败。
+  const int wn = ::MultiByteToWideChar(CP_UTF8, 0, utf8Path.c_str(), -1, nullptr, 0);
+  if (wn <= 0) return false;
+  std::wstring wp(static_cast<std::size_t>(wn), L'\0');
+  ::MultiByteToWideChar(CP_UTF8, 0, utf8Path.c_str(), -1, &wp[0], wn);
+  HANDLE fh = ::CreateFileW(wp.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                            FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (fh == INVALID_HANDLE_VALUE) return false;
+  LARGE_INTEGER size{};
+  std::vector<std::uint8_t> buf;
+  if (::GetFileSizeEx(fh, &size) && size.QuadPart > 0 && size.QuadPart < (1LL << 28)) {
+    buf.resize(static_cast<std::size_t>(size.QuadPart));
+    DWORD got = 0;
+    if (!::ReadFile(fh, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr) ||
+        got != buf.size()) {
+      buf.clear();
+    }
+  }
+  ::CloseHandle(fh);
+  if (buf.size() < 8 + 25) return false;
+  static const std::uint8_t kSig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+  if (std::memcmp(buf.data(), kSig, 8) != 0) return false;
+
+  auto be32 = [&](std::size_t o) -> std::uint32_t {
+    return (std::uint32_t(buf[o]) << 24) | (std::uint32_t(buf[o + 1]) << 16) |
+           (std::uint32_t(buf[o + 2]) << 8) | std::uint32_t(buf[o + 3]);
+  };
+
+  int w = 0, h = 0;
+  std::vector<std::uint8_t> zdata;
+  std::size_t o = 8;
+  while (o + 8 <= buf.size()) {
+    const std::uint32_t len = be32(o);
+    const char* type = reinterpret_cast<const char*>(&buf[o + 4]);
+    if (o + 12 + len > buf.size()) return false;
+    const std::uint8_t* data = &buf[o + 8];
+    if (std::memcmp(type, "IHDR", 4) == 0 && len >= 13) {
+      w = static_cast<int>(be32(o + 8));
+      h = static_cast<int>(be32(o + 12));
+      // bitdepth=8、colortype=6(RGBA)、无隔行
+      if (data[8] != 8 || data[9] != 6 || data[12] != 0) return false;
+    } else if (std::memcmp(type, "IDAT", 4) == 0) {
+      zdata.insert(zdata.end(), data, data + len);
+    } else if (std::memcmp(type, "IEND", 4) == 0) {
+      break;
+    }
+    o += 12 + len;
+  }
+  if (w <= 0 || h <= 0 || zdata.size() < 6) return false;
+  // zlib 头 2 字节 + 尾部 adler32 4 字节
+  const std::size_t bodyEnd = zdata.size() - 4;
+  std::size_t p = 2;
+  const std::size_t stride = static_cast<std::size_t>(w) * 4 + 1;
+  std::vector<std::uint8_t> raw;
+  raw.reserve(stride * static_cast<std::size_t>(h));
+  while (p < bodyEnd) {
+    const std::uint8_t hdr = zdata[p];
+    if ((hdr >> 1) & 0x03) return false;   // 只支持 stored 块
+    if (p + 5 > bodyEnd) return false;
+    const std::uint32_t n = std::uint32_t(zdata[p + 1]) | (std::uint32_t(zdata[p + 2]) << 8);
+    if (p + 5 + n > bodyEnd) return false;
+    raw.insert(raw.end(), zdata.begin() + static_cast<std::ptrdiff_t>(p + 5),
+               zdata.begin() + static_cast<std::ptrdiff_t>(p + 5 + n));
+    p += 5 + n;
+    if (hdr & 0x01) break;
+  }
+  if (raw.size() < stride * static_cast<std::size_t>(h)) return false;
+  outRgba->resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+  for (int y = 0; y < h; ++y) {
+    const std::uint8_t* row = &raw[static_cast<std::size_t>(y) * stride];
+    if (row[0] != 0) return false;   // 只支持 filter=0
+    std::memcpy(&(*outRgba)[static_cast<std::size_t>(y) * w * 4], row + 1,
+                static_cast<std::size_t>(w) * 4);
+  }
+  *outW = w;
+  *outH = h;
+  return true;
+}
+
 }  // namespace shot
 }  // namespace av

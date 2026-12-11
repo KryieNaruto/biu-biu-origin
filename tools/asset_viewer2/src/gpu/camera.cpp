@@ -97,6 +97,16 @@ Vec3 Quat::Forward() const {
   return Vec3(m.m[8], m.m[9], m.m[10]).Normalized();
 }
 
+Vec3 Quat::Rotate(const Vec3& v) const {
+  // v' = v + 2w·(q_v × v) + 2·q_v × (q_v × v)，q_v = (x,y,z)。
+  // 与 q·v·q⁻¹ 等价，但不引入矩阵、也不引入正负号约定。
+  const Vec3 u(x, y, z);
+  const Vec3 c = u.Cross(v);
+  return Vec3{v.x + 2.0f * (w * c.x + u.Cross(c).x),
+              v.y + 2.0f * (w * c.y + u.Cross(c).y),
+              v.z + 2.0f * (w * c.z + u.Cross(c).z)};
+}
+
 // ---------------------------------------------------------------------------
 // 模式
 // ---------------------------------------------------------------------------
@@ -130,6 +140,26 @@ void MakeFitMatrix(const float bmin[3], const float bmax[3], float outMatrix[16]
 void MakeFitMatrix(const std::array<float, 3>& bmin, const std::array<float, 3>& bmax,
                    float outMatrix[16]) {
   MakeFitMatrix(bmin.data(), bmax.data(), outMatrix);
+}
+
+void TransformBounds(const float bmin[3], const float bmax[3], const float m[16], float outMin[3],
+                     float outMax[3]) {
+  for (int i = 0; i < 3; ++i) {
+    outMin[i] = 1e30f;
+    outMax[i] = -1e30f;
+  }
+  // 行向量约定：v' = v * m，所以平移在第 4 行（m[12..14]）。
+  for (int c = 0; c < 8; ++c) {
+    const float px = (c & 1) ? bmax[0] : bmin[0];
+    const float py = (c & 2) ? bmax[1] : bmin[1];
+    const float pz = (c & 4) ? bmax[2] : bmin[2];
+    const float x = px * m[0] + py * m[4] + pz * m[8] + m[12];
+    const float y = px * m[1] + py * m[5] + pz * m[9] + m[13];
+    const float z = px * m[2] + py * m[6] + pz * m[10] + m[14];
+    outMin[0] = std::min(outMin[0], x); outMax[0] = std::max(outMax[0], x);
+    outMin[1] = std::min(outMin[1], y); outMax[1] = std::max(outMax[1], y);
+    outMin[2] = std::min(outMin[2], z); outMax[2] = std::max(outMax[2], z);
+  }
 }
 
 // ---------------------------------------------------------------------------

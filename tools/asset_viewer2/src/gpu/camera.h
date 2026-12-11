@@ -124,6 +124,9 @@ struct Quat {  float x = 0.0f, y = 0.0f, z = 0.0f, w = 1.0f;
   // 该四元数把 (0,0,1) 转到哪去 —— 即相机的「前方」世界方向
   Vec3 Forward() const;
 
+  // 该四元数把任意方向 v 转到哪去（q·v·q⁻¹）。旋转方向的语义只有这一份实现。
+  Vec3 Rotate(const Vec3& v) const;
+
   // 旋转**角度**（度）——两个姿态之间真正转了多少。
   //
   // ★ 为什么必须有它：QuatSameOrientation() 返回的是两个单位四元数之间的
@@ -276,5 +279,12 @@ void MakeFitMatrix(const float bmin[3], const float bmax[3], float outMatrix[16]
 // 便捷重载：接受 std::array<float,3>
 void MakeFitMatrix(const std::array<float, 3>& bmin, const std::array<float, 3>& bmax,
                    float outMatrix[16]);
+
+// 把轴对齐包围盒的 8 个角点乘一个 4x4 矩阵，返回变换后的轴对齐包围盒。
+//
+// ★ 这是「归一化」这件事的**唯一出口**：MakeFitMatrix 会把 bbox 中心搬到原点、
+//   最长边缩到 2，而相机必须框「变换之后」的盒子。
+void TransformBounds(const float bmin[3], const float bmax[3], const float m[16],
+                     float outMin[3], float outMax[3]);
 
 }  // namespace av
