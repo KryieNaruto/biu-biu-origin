@@ -1360,7 +1360,6 @@ void App::CameraSelfTestTick() {
   //       q 是**模型**的姿态，转轴随模型跑偏。
   //  正解只有一个来源：`CameraOrientation()`（= 画面本身），见 camera.cpp。
   //
-<<<<<<< ours
   //  ★ 这一项与上面 [SpinModel] 的分工：
   //    [SpinModel] 判「转了多少、绕的是不是屏幕轴」（纯横拖的 Δq 反解）；
   //    这里的 (c) 判「横拖之后再竖拖，轴有没有换」——**那是上面那个等式覆盖不到
@@ -1379,77 +1378,20 @@ void App::CameraSelfTestTick() {
   //  ★ 另判两条「方向/几何」而不是「轴」的量（v24 的教训：轴对 ≠ 方向对）：
   //    · 同一场景继续横拖一次，转角必须**仍**是 50°（换成绕视线的轴就转不动了）；
   //    · 横拖必须把模型正面往屏幕**右**送（探针轴取 +Z，见 turnH 注释）。
-=======
-  //  ★ 判据必须量**同一套坐标里的转轴**，这是本条回归用例真正的考点。
-  //
-  //    相机存的是 `q ← (dWorld · q)`，dWorld 的两根轴是**世界轴**
-  //    (1,0,0)/(0,1,0)，也就是「摄像机自身的 X/Y」（相机恒注视原点）。
-  //    可是镜头实际转走的量是 `M ← M · q⁻¹`（见 OrbitCamera::BuildRotationMatrix），
-  //    于是一次「绕世界轴 +X 转 d」在屏幕上**整体**等价于「整个画面绕世界 +X 转 -d」。
-  //    换句话说：**转轴不变，转向与直觉相反**。用户 2026-11-12 报的「上下旋转
-  //    颠倒了」正是这一层，§24.12.9 已按此定案。
-  //
-  //    上一版这里拿**模型空间**的探针方向（经 M 变换到渲染空间）去和**世界轴**
-  //    比夹角，混用了两套坐标 —— 于是「先横拖再竖拖」永远解出 gap=50°，
-  //    判红。这是**自检自身的缺陷**，不是旋转坏了：同一份代码在本轮的画面里
-  //    横拖、竖拖都是正确的（见 §24.12.10 的实测截图）。
-  //
-  //    现在探针直接取**世界空间**的方向：横拖把世界 +X 轴弯到哪、竖拖把世界 +Y
-  //    轴弯到哪，反解出的轴就是世界轴。再按上面那条「整体反向」换算成屏幕语义，
-  //    判据同时覆盖「轴是哪根」与「转向对不对」。
->>>>>>> theirs
   {
     camera_.Reset();
     camera_.SetDragMode(CameraDragMode::SpinModel);
 
-<<<<<<< ours
     const float kDegPerRad = 180.0f / 3.14159265358979f;
     // 一根模型方向被当前姿态送到哪里（行向量 v' = v * M）。
     // ★ 直接由姿态四元数取矩阵，不走 camera_.BuildRotationMatrix —— 那个读的是
     //   内部缓存，若某一步忘了 RefreshCache，这里会安静地拿到上一帧的姿态
     //   （本轮实测 front.x 恒 0.0000 / right.z 恒 0.0000，就是读到单位阵）。
     auto apply = [&](const Quat& q, const Vec3& e) { return q.ToMatrix().TransformPoint(e); };
-=======
-    // 世界空间的两个探针方向。不能选在坐标轴上：绕 X 转时 +X 不动，叉积退化。
-    const Vec3 kEu(1.0f, 1.0f, 0.0f);
-    const Vec3 kEv(1.0f, 0.0f, 1.0f);
-    const Vec3 kBodyUp(0.0f, 1.0f, 0.0f);
-
-    // 当前姿态 q 把世界方向 e 送到哪里。四元数旋转与行/列约定无关，
-    // 这里直接用四元数本身，不经 M —— 因为要比的就是「世界轴」。
-    auto turn = [&](const Vec3& e) {
-      const Quat q = camera_.ActiveOrientation();
-      return q.Rotate(e);
-    };
-    // 一次拖拽造成的旋转轴（单位化）。刚体旋转把两个不共线的方向各转一个角，
-    // 两者的「末端差向量」都垂直于转轴，叉积即转轴。
-    auto axisOf = [&](const Vec3& a0, const Vec3& a1, const Vec3& b0, const Vec3& b1,
-                      Vec3* outA) {
-      const Vec3 da(a1.x - a0.x, a1.y - a0.y, a1.z - a0.z);
-      const Vec3 db(b1.x - b0.x, b1.y - b0.y, b1.z - b0.z);
-      const float la = std::sqrt(da.x * da.x + da.y * da.y + da.z * da.z);
-      const float lb = std::sqrt(db.x * db.x + db.y * db.y + db.z * db.z);
-      if (la < 1e-4f || lb < 1e-4f) return false;
-      const Vec3 c(da.y * db.z - da.z * db.y, da.z * db.x - da.x * db.z,
-                   da.x * db.y - da.y * db.x);
-      const float lc = std::sqrt(c.x * c.x + c.y * c.y + c.z * c.z);
-      if (lc < 1e-6f) return false;
-      outA->x = c.x / lc;
-      outA->y = c.y / lc;
-      outA->z = c.z / lc;
-      return true;
-    };
-    // 两根轴的夹角（度），忽略正负方向 —— 只用来判「轴对不对」。
-    auto axisGapDeg = [](const Vec3& u, const Vec3& v) {
-      const float d = std::fabs(u.x * v.x + u.y * v.y + u.z * v.z);
-      return std::acos(std::min(d, 1.0f)) * (180.0f / 3.14159265358979f);
-    };
->>>>>>> theirs
 
     // 两个姿态之间的夹角，走唯一量角入口（弦长当半角会恒得一半，见 camera.h）。
     auto spunDeg = [&](const Quat& a, const Quat& b) { return OrbitCamera::AngleDegrees(a, b); };
 
-<<<<<<< ours
     // 屏幕法线 = view 矩阵 row2（朝屏幕里）。只用来打印「两轴是否仍正交」这一
     // 构建性事实，不参与判据 —— 正交性由 FromAxisAngle 的取轴方式直接保证。
     float view[16], proj[16], vp[16];
@@ -1460,22 +1402,6 @@ void App::CameraSelfTestTick() {
     const float kV = 50.0f;                         // 竖拖 50px  = 25°
     const float kExpectH = kH * 360.0f / 720.0f;    // 50.000
     const float kExpectV = kV * 360.0f / 720.0f;    // 25.000
-=======
-    const float kStep = 100.0f;   // ≈ 50°，够大以免反解被数值噪声主导
-    float gapH = 999.0f, gapV = 999.0f, gapVAfterH = 999.0f;
-    float turnH = 0.0f, turnV = 0.0f, turnVAfterH = 0.0f;
-    Vec3 AX(0, 0, 0), AY(0, 0, 0);
-
-    // ---- (a) 纯横拖 ⇒ 轴 = 摄像机 Y ----
-    {
-      const Quat q0 = camera_.ActiveOrientation();
-      const Vec3 u0 = turn(kEu), v0 = turn(kEv);
-      drag(kStep, 0.0f);
-      const Vec3 u1 = turn(kEu), v1 = turn(kEv);
-      turnH = OrbitCamera::AngleDegrees(q0, camera_.ActiveOrientation());
-      if (axisOf(u0, u1, v0, v1, &AX)) gapH = axisGapDeg(AX, kCamY);
-    }
->>>>>>> theirs
 
     // ---- (a) 纯横拖的转角与转向 ----
     //
@@ -1483,7 +1409,6 @@ void App::CameraSelfTestTick() {
     //    实测转了 50° 之后 +Z 仍是 (0,0,1) —— 拿它量「往哪边转」恒得 0，看着像
     //    相机没动。要量转向只能取**垂直于转轴**的探针：模型右侧 +X。
     camera_.Reset();
-<<<<<<< ours
     camera_.SetDragMode(CameraDragMode::SpinModel);
     const Quat h0 = camera_.ActiveOrientation();
     const Vec3 right0 = apply(h0, Vec3(1.0f, 0.0f, 0.0f));   // 模型右手边
@@ -1568,83 +1493,6 @@ void App::CameraSelfTestTick() {
     (void)relV0;
     (void)kExpectV;
     ok = ok && spinOk;
-=======
-    {
-      const Quat q0 = camera_.ActiveOrientation();
-      const Vec3 u0 = turn(kEu), v0 = turn(kEv);
-      drag(0.0f, kStep);
-      const Vec3 u1 = turn(kEu), v1 = turn(kEv);
-      turnV = OrbitCamera::AngleDegrees(q0, camera_.ActiveOrientation());
-      if (axisOf(u0, u1, v0, v1, &AY)) gapV = axisGapDeg(AY, kCamX);
-    }
-
-    // ---- (c) ★核心★ 先横拖再竖拖 ⇒ 竖拖的轴**仍然是摄像机 X** ----
-    //     旧实现在这里会解出「摄像机 Z」（= 视线），正是用户报的现象。
-    camera_.Reset();
-    {
-      drag(kStep, 0.0f);                 // 先横拖，把物体自身的 X 轴转走
-      const Quat q0 = camera_.ActiveOrientation();
-      const Vec3 u0 = turn(kEu), v0 = turn(kEv);
-      drag(0.0f, kStep);                 // 再竖拖
-      const Vec3 u1 = turn(kEu), v1 = turn(kEv);
-      turnVAfterH = OrbitCamera::AngleDegrees(q0, camera_.ActiveOrientation());
-      Vec3 A;
-      if (axisOf(u0, u1, v0, v1, &A)) gapVAfterH = axisGapDeg(A, kCamX);
-    }
-
-    // ---- (d) ★方向★ 与屏幕直觉对齐 ----
-    //
-    //   ★ 判据必须用**渲染实际用的那个矩阵**，不能用四元数本体。
-    //
-    //     相机存的是 `q ← (dWorld · q)`，屏幕上的量却是 M = FromQuat(q)。而
-    //     FromQuat 为了配合行向量约定**整个矩阵是转置的**（见 math3d.h 那段
-    //     「必须把标准旋转矩阵转置」的说明），于是对「绕世界 X 轴」这种把
-    //     ±X 映射到 ±Z 的旋转，`q.Rotate()` 与 `M·v` 的 z 分量**符号相反**。
-    //     上一稿拿 q.Rotate 判方向，报出 down.z=+0.7660（看起来反了），
-    //     实测 M 给出的 down.z=-0.7660 —— 画面一直是对的，是**量角器**用错了
-    //     表示。这与 §24.12.9 的教训同形：先确认自己量的是渲染真正用的那个量。
-    //
-    //   期望值（依据 lookAt 从 +Z 看向原点，画面右 = +X、画面上 = +Y）：
-    //     · 鼠标往下拖 ⇒ 头顶朝观众倒下来 ⇒ M·(+Y) 的 z 变**负**；
-    //     · 鼠标往右拖 ⇒ 物体左侧转出来 ⇒ M·(+X) 的 z 变**负**。
-    //   反向拖必须严格相反，所以同时判正负两侧。
-    auto renderDir = [&](const Vec3& e) {
-      const Mat m = camera_.ActiveOrientation().ToMatrix();
-      return m.TransformPoint(e);
-    };
-    auto pitchUpZ = [&](float dyPixels) {
-      camera_.Reset();
-      drag(0.0f, dyPixels);
-      return renderDir(kBodyUp).z;
-    };
-    auto yawLookZ = [&](float dxPixels) {
-      camera_.Reset();
-      drag(dxPixels, 0.0f);
-      return renderDir(Vec3(1.0f, 0.0f, 0.0f)).z;
-    };
-    const float downZ = pitchUpZ(+kStep);
-    const float upZ = pitchUpZ(-kStep);
-    const float rightZ = yawLookZ(+kStep);
-    const float leftZ = yawLookZ(-kStep);
-    const bool pitchDirectionOk = downZ < -0.05f && upZ > 0.05f;
-    const bool yawDirectionOk = rightZ < -0.05f && leftZ > 0.05f;
-
-    // 判据：三个轴都落在 1.5° 以内、三次拖拽都真的转了 > 5°、两个方向都对。
-    const float kAxisTol = 1.5f;
-    const bool axesOk = gapH < kAxisTol && gapV < kAxisTol && gapVAfterH < kAxisTol;
-    const bool turnedOk = turnH > 5.0f && turnV > 5.0f && turnVAfterH > 5.0f;
-    const bool camAxes = axesOk && turnedOk && pitchDirectionOk && yawDirectionOk;
-
-    Log("camera self-test[DragAxis]: horiz=>camY gap=%.3f deg (turn %.2f, A=(%.2f %.2f %.2f)), "
-        "vert=>camX gap=%.3f deg (turn %.2f, A=(%.2f %.2f %.2f)), vert-after-horiz=>camX "
-        "gap=%.3f deg (turn %.2f); dir up.z down=%+.4f up=%+.4f | look.z right=%+.4f "
-        "left=%+.4f -> %s",
-        gapH, turnH, AX.x, AX.y, AX.z, gapV, turnV, AY.x, AY.y, AY.z, gapVAfterH, turnVAfterH,
-        downZ, upZ, rightZ, leftZ,
-        camAxes ? "OK (always the camera's own X/Y axes, both drag directions match screen)"
-                : "FAIL (wrong axis, or a drag direction is inverted)");
-    ok = ok && camAxes;
->>>>>>> theirs
   }
   io.MouseDown[ImGuiMouseButton_Left] = false;
   io.MouseDelta = ImVec2(0.0f, 0.0f);

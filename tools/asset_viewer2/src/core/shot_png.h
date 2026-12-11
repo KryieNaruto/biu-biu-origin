@@ -12,5 +12,11 @@ namespace shot {
 
 bool WritePngRgba(const std::string& utf8Path, const std::uint8_t* rgba, int w, int h);
 
+// 读回 WritePngRgba 写出的文件（诊断用：直接量**用户看到的那张图**）。
+// 只解本模块自己能写的格式（8bit RGBA、filter=0、stored deflate）；
+// 其它压缩方式/滤波类型会返回 false 而不是猜。
+bool ReadPngRgba(const std::string& utf8Path, std::vector<std::uint8_t>* outRgba, int* outW,
+                 int* outH);
+
 }  // namespace shot
 }  // namespace av

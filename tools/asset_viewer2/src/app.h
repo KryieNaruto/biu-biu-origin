@@ -84,8 +84,10 @@ class App : public UiHost {
   void HandleInput();
   void UploadSelected();
   // 加载完成后把相机收到「屏幕上真正投影出来的轮廓」上（见 app.cpp 里的长注释）。
-  // fit = MakeFitMatrix(md.bboxMin, md.bboxMax) 的结果。
-  void FitCameraToProjectedBounds(const ModelData& md, const float* fit);
+  // modelMatrix 必须是渲染端真正用的那个 modelMatrix（= spin × fit）；
+  // aspectIn 必须是真实 3D 视口的宽高比（viewportRect_.w / .h）。
+  void FitCameraToProjectedBounds(const ModelData& md, const float* modelMatrix,
+                                  float aspectIn);
   // 每帧：推进动画时钟 → 求值蒙皮矩阵 → 写进 GPU SSBO
   void UpdateAnimation(float dt);
   void AnimSelfTestTick();
@@ -179,6 +181,8 @@ class App : public UiHost {
   int shotFrames_ = 3;
   int shotFrame_ = 0;
   bool shotDone_ = false;
+  // 视口就绪后要补做一次取景：上传永远发生在第一帧，那时视口还是空的（aspect=1.0）。
+  bool pendingRefit_ = false;
 
   // 上一帧已经写进 GPU 的动画状态，用来避免重复求值/重复上传
   int animUploadedModel_ = -1;
