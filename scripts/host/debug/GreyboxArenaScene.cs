@@ -58,9 +58,9 @@ public partial class GreyboxArenaScene : TrainingRoomScene
 	{
 		base._Ready();
 
-		// 基类 FrameCameraToRoom 按整屋边长退到大俯视（24m 房间会退到 38m 高，人物只有几个像素）。
-		// 灰盒场要同时看清人物与场地，所以基类摆完后再覆写一次：3/4 侧俯视，看向场地中心。
-		// 启用跟随相机时跳过本覆写：TopDownCameraRig 每帧会接管同一把相机，覆写只会被下一帧抹掉。
+		// 基类 FrameCameraToRoom 现为正交正俯视（按房间边长铺满取景框，不再退到几十米高）。
+		// 灰盒场启用跟随相机（TopDownCameraRig 每帧接管同一把相机），下面这段仅在有人临时把
+		// EnableFollowCamera 改成 false 时生效（3/4 侧俯视），保留作兜底。
 		if (!EnableFollowCamera && GetNodeOrNull<Node3D>("MainCamera") is Camera3D camera)
 		{
 			camera.Position = new Vector3(13f, 10f, 18f); // arch-ok: 场景布局参数（相机机位）
