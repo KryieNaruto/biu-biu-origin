@@ -3,24 +3,24 @@
 > 真源：`docs/architecture/ECS.md` §10。
 > 一键入口：`tools/check_all.ps1`（**遗留 PowerShell，需 pwsh**；build → build -c Host → 架构守卫 → `dotnet test`）。
 >
-> **环境（2026-12-11）**：当前开发机为 **Ubuntu 24.04**，`dotnet` 尚未安装（迁移待补齐），`pwsh` 也未安装。因此下面的测试命令当前**无法执行**；装有 .NET SDK 后直接运行即可，迁移完成前须如实标注「未执行」。
+> **环境（2026-12-11 补齐）**：当前开发机为 **Ubuntu 24.04**，`dotnet` **10.0.405**、`pwsh` **7.7.1** 均已安装（`~/.dotnet/dotnet`、`~/bin/pwsh`）。下面的测试命令可直接执行；2026-12-11 实测 `dotnet test tests/BiuBiuOrigin.Tests.csproj` **633/633 通过**。
 
 ---
 
 ## 1. 怎么跑
 
 ```bash
-# 全量（收工前跑这个）——遗留 PowerShell，需 pwsh（当前未安装）
+# 全量（收工前跑这个）——遗留 PowerShell；pwsh 已装
 pwsh -File tools/check_all.ps1
 
-# 只跑测试（dotnet 当前未安装，迁移待补齐）
+# 只跑测试（dotnet 已装）
 dotnet test tests/BiuBiuOrigin.Tests.csproj
 
 # 只跑某一组
 dotnet test tests/BiuBiuOrigin.Tests.csproj --filter "FullyQualifiedName~Kernel"
 ```
 
-要求：**.NET SDK 10.0.4xx + 离线 NuGet 源**。**不需要 Godot 运行时**。历史环境为 Windows PowerShell 5.1；当前 Ubuntu 侧只差 dotnet（待补齐）。
+要求：**.NET SDK 10.0.4xx + 离线 NuGet 源**。**不需要 Godot 运行时**。历史环境为 Windows PowerShell 5.1；当前 Ubuntu 侧 dotnet / pwsh 均已就绪。
 
 ---
 
@@ -38,10 +38,10 @@ ECS.md §10 原文写的是「测试工程 `tests/BiuBiuOrigin.Tests.csproj` 引
 | `MSTest.TestFramework` | **4.2.1** | 全局 NuGet 缓存 |
 | `MSTest.Analyzers` | **4.2.1**（传递依赖） | 全局 NuGet 缓存 |
 
-**关键事实（历史 Windows 环境）**：仓库的离线源 `E:\Godot\GodotSharp\Tools\nupkgs` 里**只有** Godot 的四个包，没有测试框架。
-真正让测试可跑的是 `C:\Users\Administrator\.nuget\packages\` 全局包缓存——它恰好已缓存上面这套包。
+**关键事实**：仓库的离线源（当前 Linux 路径 `/home/qiansenwei/opt/godot-4.7.2-mono/Godot_v4.7.2-stable_mono_linux_x86_64/GodotSharp/Tools/nupkgs`，历史 Windows 为 `E:\Godot\GodotSharp\Tools\nupkgs`）里**只有** Godot 的四个包，没有测试框架。
+真正让测试可跑的是全局包缓存（Linux 默认 `~/.nuget/packages/`，历史 Windows 为 `C:\Users\Administrator\.nuget\packages\`）——它已缓存上面这套包。
 `nuget.config` 清空了所有远程源，所以还原只可能命中全局缓存。
-**迁移提示**：上述 Windows 路径在 Ubuntu 上无效；需把离线源改为 Linux 路径并把测试框架包补进缓存/离线源，属迁移阻塞项（见根目录 `nuget.config`）。
+**2026-12-11 实测**：切到 Linux 离线源后 `dotnet test` 还原成功、**633/633 通过**；测试框架包仍来自全局缓存，换机器时需同样准备缓存或把包补进离线源。
 
 ### 2.2 离线可用范围（其他机器还原失败时照这张表排查）
 
@@ -169,7 +169,7 @@ ECS.md §10 写的是 `ProjectReference`，但那样做会**破坏该节自己�
 
 2. **重新生成数据**（`data/generated/` 禁止手改）
    ```bash
-   python3 tools/data_pipeline/gen_characters_xlsx.py   # 当前需补 openpyxl 依赖
+   python3 tools/data_pipeline/gen_characters_xlsx.py   # openpyxl 已装（3.1.5）
    ```
 
 3. **同步运行时兜底副本**（`CharacterContentSet.BuildBuiltinV1()`）
@@ -177,10 +177,10 @@ ECS.md §10 写的是 `ProjectReference`，但那样做会**破坏该节自己�
 
 4. **运行验证**
    ```bash
-   dotnet build                          # dotnet 当前未安装（迁移待补齐）
-   pwsh -File tools/check_architecture.ps1   # 遗留 PowerShell，需 pwsh（当前未安装）
+   dotnet build                          # 已装 10.0.405；实测 0 错误
+   pwsh -File tools/check_architecture.ps1   # 遗留 PowerShell；Linux 路径/基线口径会误报，见根 AGENTS §7
    dotnet test tests/BiuBiuOrigin.Tests.csproj --no-build --nologo
-   # 游戏内（有窗口）——Godot 当前未安装（迁移待补齐）：
+   # 游戏内（有窗口）——Godot 4.7.2 mono 已装（~/bin/godot）：
    godot --path . --hero-variant=<你的新变体id>
    ```
 

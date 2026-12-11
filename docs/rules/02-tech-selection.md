@@ -4,7 +4,7 @@
 > 上游真源: [ARCHITECTURE.md](../architecture/ARCHITECTURE.md)（架构形状与全部量化阈值）
 > 关联: [01-gdscript-ban.md](01-gdscript-ban.md)（规则 1）、[03-abstract-first.md](03-abstract-first.md)（规则 5）、[06-extensibility.md](06-extensibility.md)（规则 7）
 >
-> **环境（2026-12-11）**：当前开发机为 **Ubuntu 24.04.2 LTS**。文中的 `E:\` / `D:\`、Windows PowerShell 5.1、MSVC、`vcvars64` 等属**遗留记录**；当前 **dotnet / Godot / clang / pwsh 未安装**，迁移待补齐；**cmake / ninja 已由 pipx 提供**（cmake 4.5.1 / ninja 1.13.2，位于 `~/.local/bin`）。路径一律以 `command -v cmake` / `command -v ninja` 实测为准，不再使用硬编码的 Windows 路径。
+> **环境（2026-12-11 补齐）**：当前开发机为 **Ubuntu 24.04.2 LTS**。文中的 `E:\` / `D:\`、Windows PowerShell 5.1、MSVC、`vcvars64` 等属**遗留记录**；当前已装 **dotnet SDK 10.0.405 / Godot 4.7.2 mono / pwsh 7.7.1**，`clang` / `ccache` 未装（可选）；**cmake / ninja 已由 pipx 提供**（cmake 4.5.1 / ninja 1.13.2，位于 `~/.local/bin`）。路径一律以 `command -v cmake` / `command -v ninja` 实测为准，不再使用硬编码的 Windows 路径。
 
 ---
 
@@ -118,7 +118,7 @@
 | `BiuBiuOrigin.sln` | 可选，供 Rider / VS 打开 |
 | `.godot/` | 编辑器缓存，**已在 `.gitignore`** |
 
-- 依赖只能来自**离线 NuGet 源**（历史路径 `E:\Godot\GodotSharp\Tools\nupkgs`，含 `GodotSharp` / `Godot.NET.Sdk` / `Godot.SourceGenerators` 4.7.2）；**Ubuntu 迁移后该路径待改为 Linux 路径**（阻塞项，见根目录 `nuget.config`）。
+- 依赖只能来自**离线 NuGet 源**：当前 Linux 路径 `/home/qiansenwei/opt/godot-4.7.2-mono/Godot_v4.7.2-stable_mono_linux_x86_64/GodotSharp/Tools/nupkgs`（含 `GodotSharp` / `Godot.NET.Sdk` / `GodotSharpEditor` / `Godot.SourceGenerators` 4.7.2，见根目录 `nuget.config`）；换机器 / 重装 Godot 后改该路径，或 `dotnet restore -s <nupkgs 绝对路径>` 临时覆盖。历史 Windows 路径 `E:\Godot\GodotSharp\Tools\nupkgs` 仅作记录。
 - **禁止**从公网拉包：`nuget.config` 只保留离线源，新增第三方包需 Lead 批准并写入离线源。
 
 ### 3.2 命名空间分层

@@ -169,7 +169,7 @@ DELIVERY_MODULES = {
 ## 6. 验证方式
 
 - `python3 tools/preset_editor/server.py --selftest`：加载 14 张表、八类页签非空、合法/非法保存各一次并断言还原；`progression.xlsx` 存在时追加两表检查（Affixes / Options，打印 `progression=ok`），不存在时打印 `progression=skipped` 且退出码仍为 0。显示层自检（T202 起）还会断言：校验器 `ENUMS` 的每个成员都有中文 label、`preset_display.json` 里没有已失效的枚举族（如 `AffixOwnerKind`）。
-- `dotnet build` / `dotnet test tests/BiuBiuOrigin.Tests.csproj` / 架构守卫（遗留 `tools/check_architecture.ps1`，需 pwsh）。当前 Ubuntu 未安装 dotnet/pwsh，迁移待补齐。
+- `dotnet build` / `dotnet test tests/BiuBiuOrigin.Tests.csproj` / 架构守卫（遗留 `tools/check_architecture.ps1`）。当前 Ubuntu 已装 dotnet 10.0.405 / pwsh 7.7.1；build 与 test 已实测通过，守卫在 Linux 上因路径/基线口径误报（见根 `AGENTS.md` §7）。
 - A/B 探针：改一个值 → 重新生成 → headless 场景读数随之变化（见各任务验收）。
 
 ## 7. 人工检验点
@@ -185,7 +185,7 @@ Excel 中对应单元格确实变化。
 # 本机浏览器打开 http://localhost:8765
 ```
 
-- 依赖 `openpyxl`：当前 Ubuntu 的系统 `python3` **未安装**，先 `python3 -m pip install openpyxl XlsxWriter`（迁移待办）。
+- 依赖 `openpyxl` / `XlsxWriter`：当前 Ubuntu 的 `python3` 已装（openpyxl 3.1.5 / XlsxWriter 3.3.5，用户站点；也可用 venv `~/venvs/biu-tools`）。
 - 默认绑 `0.0.0.0` 便于本机/局域网访问；只需本机时可传 `--host 127.0.0.1`。（历史 WSL 环境注：Windows 浏览器访问 WSL 的 `127.0.0.1` 不通，故曾必须 `0.0.0.0`。）
 - 自检：`python3 tools/preset_editor/server.py --selftest`，输出
   `sheets=15 categories=8 coverage=ok / valid_edit=ok / invalid_restored=ok / progression=ok|skipped /

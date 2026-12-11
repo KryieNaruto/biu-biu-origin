@@ -18,12 +18,9 @@
 
 ## 1. 怎么跑（需要带 openpyxl 的 Python）
 
-**环境（2026-12-11，Ubuntu 24.04）**：系统 `python3` 已安装，但**当前没有 openpyxl / XlsxWriter**（直接跑会报 `ModuleNotFoundError`）。请先在 Linux 侧补齐依赖（迁移待办），再执行：
+**环境（2026-12-11，Ubuntu 24.04）**：系统 `python3` 已装 **openpyxl 3.1.5 / XlsxWriter 3.3.5**（用户站点；也可用 venv `~/venvs/biu-tools`），可直接执行：
 
 ```bash
-# 一次性补依赖（Linux；占位命令，以实际 pip 环境为准）
-python3 -m pip install openpyxl XlsxWriter
-
 # 项目根目录下
 # ① 校验（改完表必跑）
 python3 -B tools/data_pipeline/validate_content_xlsx.py
