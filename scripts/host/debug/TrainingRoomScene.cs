@@ -53,11 +53,8 @@ public partial class TrainingRoomScene : Node3D
 	/// <summary>地面根节点名（重建时整棵子树换掉）。</summary>
 	public const string GroundRootName = "Ground";
 
-	/// <summary>相机退距相对房间边长的比例。</summary>
-	private const float CameraBackFactor = 1.1f; // arch-ok: 表现参数（相机退距比例），非玩法数值
-
-	/// <summary>相机高度相对房间边长的比例。</summary>
-	private const float CameraHeightFactor = 1.6f; // arch-ok: 表现参数（相机高度比例），非玩法数值
+	/// <summary>正交可见高度相对房间边长的比例（&gt; 1 给整间屋子留一圈边）。</summary>
+	private const float OrthoHeightFactor = 1.25f; // arch-ok: 表现参数（取景边距），非玩法数值
 
 	/// <summary>材质粗糙度（房间统一哑光，避免高光把灰阶打出斑点）。</summary>
 	private const float SurfaceRoughness = 0.9f; // arch-ok: 表现参数（材质粗糙度），非玩法数值
@@ -823,7 +820,7 @@ public partial class TrainingRoomScene : Node3D
 	}
 
 	/// <summary>
-	/// 按房间尺寸摆相机：站到房间南侧上方，俯视整间屋子。
+	/// 按房间尺寸摆相机：正上方正交俯视整间屋子（正方形房间在屏幕上也是正方形）。
 	/// <para>
 	/// <b>为什么不写死在 .tscn 里</b>：<see cref="RoomCells"/> / <see cref="CellMeters"/> 都是可在
 	/// Inspector 改的，写死的相机在放大房间后会只框住一角。这里让它跟着房间推导，
@@ -838,13 +835,20 @@ public partial class TrainingRoomScene : Node3D
 		}
 
 		float side = RoomCells * CellMeters;
-		float half = side * 0.5f;
 
-		// 站到南墙外侧、抬高到能俯视整屋；距离与高度都正比于房间边长。
-		float back = side * CameraBackFactor; // arch-ok: 表现参数（相机退距相对房间边长）
-		float up = side * CameraHeightFactor; // arch-ok: 表现参数（相机高度相对房间边长）
-		_camera.Position = new Vector3(0f, up, half + back);
-		_camera.LookAt(new Vector3(0f, 0f, 0f), Vector3.Up);
+		// ① 正俯视：正交投影让正方形房间在屏幕上也是正方形（旧版 60° 透视看到的是斜切画面，
+		//    正是「房间朝向 45°、还显得小」的观感来源）。
+		_camera.Projection = Camera3D.ProjectionType.Orthogonal;
+		// 正交取景用**边长**做基准：正方形房间填满 边长×OrthoHeightFactor 的取景框；
+		// 用对角线会把画面撑大 41%，房间在屏幕里反而显得小。
+		_camera.Size = side * OrthoHeightFactor;
+		// ② 相机正上方俯视房间中心：正交下高度不影响取景大小，只决定近/远裁剪面；
+		//    取对角长保证整屋（含墙）都落在近远裁剪面之间。
+		float up = side * Mathf.Sqrt(2f);
+		_camera.GlobalPosition = new Vector3(0f, up, 0f);
+		// up 取世界 +Z：房间边与屏幕边平行（yaw=0）。正下方俯视时视线 (0,-1,0)
+		// 与 up (0,0,-1) 正交，LookAt 合法。
+		_camera.LookAt(Vector3.Zero, Vector3.Forward);
 		_camera.Current = true;
 	}
 
