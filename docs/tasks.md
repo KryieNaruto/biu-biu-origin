@@ -18,7 +18,7 @@
 | T106 | 文档 + 发布：3D 命中体积与 CCD | done | — | hit-3d-capsule | 529d661 |
 | T107 | 带动画怪物资源接入：多段骨骼前缀片段匹配 + 怪物模型/AnimClips | done | — | t107-monster-anim | — |
 | T108 | 灰盒恢复四怪阵容 + 怪物动画端到端探针 | done | — | t108-monster-anim | d97e9fc |
-| T109 | 怪物战斗链路端到端探针：怪物→武器→开火→正确伤害（双向） | done | — | t109-monster-combat | b24a36e |
+| T109 | 怪物战斗链路端到端探针：怪物→武器→开火→正确伤害（双向） | done | — | t109-monster-combat | 255b7a2 |
 | T11 | 2D 地图墙圈可见性 | done | — | dungeon-wall-ring | 182c606 |
 | T110 | 文档 + 发布：动画怪物与怪物战斗链路 | done | — | t109-monster-combat | 2913386 |
 | T111 | 预设编辑器底座：模型加载 + 原子保存 + 校验/生成闸门 | done | — | preset-editor-t111 | 238742d |
@@ -146,7 +146,7 @@
 | T240 | 相机包归属：一个相机包只能属于一个实体 | done | — | pack-owner-t240 | 3cb08e5 |
 | T241 | 武器包含人物属性：数据 + 编辑器同一套数值组件 | done | — | weapon-stats-t241 | 9bd2a26 |
 | T242 | 运行时：武器属性叠加进持有者 | done | — | weapon-stack-t242 | 9bd2a26 |
-| T243 | 武器属性组件：文档 + 发布 + 人验 | done | — | weapon-docs-t243 | 9376f89 |
+| T243 | 武器属性组件：文档 + 发布 + 人验 | done | — | weapon-docs-t243 | 2880815 |
 | T244 | 投送模块数据 + 编辑器抽象：Weapons 五个子弹参数 | done | — | bullet-delivery | — |
 | T245 | 开火链：弹道数量 + 散射角度 + 散射颗数 | done | — | bullet-delivery | — |
 | T246 | 命中链：穿透次数 + 弹射次数 | done | — | bullet-delivery | — |
@@ -167,6 +167,8 @@
 | T26 | 左键开火：真实鼠标事件能射出子弹 | done | — |  | 1b8ceb1 |
 | T260 | Sim2D 群潮池接回训练假人 | done | — | horde-dummy-t260 | ee79c42 |
 | T261 | 3D 场景格边长倍率 0.3：每格 6.0m → 1.8m | done | — | cell-scale-t260 | 030d56e |
+| T262 | 编译 Linux GDExtension .so 并登记，消除 linux.x86_64 加载失败报错 | done | — | ubuntu-gdext-fps | — |
+| T263 | 提供独立运行脚本(灰盒/主场景) + 编辑器F5与独立运行帧率对照文档 | todo | — |  | — |
 | T27 | 预设行：一行数据 = 人物 + 武器 + 子弹（怪物同样按行生成） | done | — | preset-row | 5ffafd5 |
 | T28 | 相机视角偏移降晕：盒式死区 + 平移限速 | done | — | camera-comfort | 91d3629 |
 | T29 | 相机跟随探针接入可达场景 | done | — | camera-probe-scene | 49c4237 |
@@ -201,7 +203,7 @@
 | T56 | 无读取方数据列 / 死代码清理（或接线） | done | — | — | 3414ba5 |
 | T57 | 战斗框架前置收尾：T37 数值补值（抗性/尸体延迟）+ T36 Effects 表与命中载荷 | done | — | 依赖 T36, T37 · combat-prereq | 26fc685 |
 | T58 | DungeonGame 正式场景接地块预设 + 相机俯角 90°→60°（看得到立方体） | done | — | tile-game-preset-t57 / Claude | — |
-| T59 | 3D 地块最基础光照：方向光 + 环境光 + 受光材质（看清立方体） | done | — | tile-light-t59 / Claude | 1202371 |
+| T59 | 3D 地块最基础光照：方向光 + 环境光 + 受光材质（看清立方体） | done | — | tile-light-t59 / Claude | 3962af7 |
 | T6 | 灰盒试验场场地骨架（模块化 blockout，`GreyboxArena.tscn`） | done | — | greybox-t1-blockout | 1accea6 |
 | T60 | 子弹销毁视觉：表现层回收挂点 + 占位效果 | done | — | bullet-despawn-fx-t60 | c337db6 |
 | T61 | 3D 铺砖对齐 2D 地图：只画墙圈 + 房型配色 + 删除 DungeonWorld | done | — | 依赖 T58, T59 · map2d-direct | 996bfb3 |
@@ -245,5 +247,5 @@
 | T98 | 击退接入受击系统（动量叠加 + 每次命中只推一次）+ 假人可击退 | done | — | knockback-direction-t98 | d78a59b |
 | T99 | 击退联动文档 + 人验 + 发布 | done | — | knockback-doc-t99 | 88276dc |
 
-统计：todo 13 / doing 0 / review 0 / done 224
-分类：T todo 13
+统计：todo 14 / doing 0 / review 0 / done 225
+分类：T todo 14

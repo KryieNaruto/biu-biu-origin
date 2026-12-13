@@ -7,8 +7,8 @@
 #  ENVIRONMENT (2026-12-11): LEGACY Windows/MSVC flow. The project migrated to
 #  Ubuntu 24.04, where PowerShell and MSVC are NOT installed (cmake/ninja now
 #  come from pipx), so this MSVC-oriented script cannot run there. On Linux use
-#  `cmake -S native -B native/gdextension/build -G Ninja ...`; a bash equivalent
-#  (native/build_native.sh) does not exist yet.
+#  `cmake -S native -B native/build-linux-release -G Ninja ...`; the bash
+#  equivalent native/build_native.sh now exists (one-shot clone + build on Linux).
 #
 #  Steps:
 #    1. locate vcvars64.bat and import MSVC environment (cl.exe is NOT on PATH)
