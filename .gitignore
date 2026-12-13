@@ -22,6 +22,8 @@ bin/
 # ============================================================================
 # native 的 CMake 构建目录：可随时重新生成
 native/build/
+# Linux 版 build_native.sh 使用单配置目录（build-linux-debug / build-linux-release）
+native/build-linux-*/
 # godot-cpp 是独立 git 仓库，按锁定 commit 复现（见 native/README.md）。
 # 必须忽略「目录本身」（结尾带 /），否则 git 会把整个目录登记成嵌套仓库 gitlink：
 # 克隆出来的仓库在该路径只有一个空壳，拿不到任何源码。

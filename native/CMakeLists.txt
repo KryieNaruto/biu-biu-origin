@@ -2,9 +2,9 @@
 #  BiuBiuOrigin —— biu_biu_native (C++ GDExtension)
 # =============================================================================
 #  构建（当前 Ubuntu 24.04 / GCC / Ninja；历史 Windows x86_64 / MSVC / Ninja）：
-#    当前环境（2026-12-11 迁移）：cmake/ninja 已由 pipx 提供（~/.local/bin），dotnet/Godot 待补齐。
-#    历史一键脚本 native/build_native.ps1 为遗留 PowerShell/MSVC 流程，Ubuntu 上不适用；
-#    手工命令：cmake -S native -B native/gdextension/build -G Ninja -DCMAKE_MAKE_PROGRAM="$(command -v ninja)" ...
+#    Linux 一键：native/build_native.sh（克隆 godot-cpp 到锁 commit → cmake+ninja 编 Debug/Release）。
+#    历史一键：native/build_native.ps1 为遗留 PowerShell/MSVC 流程，Ubuntu 上不适用；
+#    手工命令：cmake -S native -B native/build-linux-release -G Ninja -DCMAKE_MAKE_PROGRAM="$(command -v ninja)" ...
 #
 #  关键点：
 #  1) godot-cpp 用 master 分支 + 锁定 commit hash（上游没有 4.7 分支），
@@ -71,11 +71,28 @@ if(MSVC)
 endif()
 
 # -----------------------------------------------------------------------------
-# 3) 输出：addons/biu_biu_native/bin/biu_biu_native.windows.<Config>.x86_64.dll
+# 3) 输出：addons/biu_biu_native/bin/biu_biu_native.<platform>.<Config>.<arch>.<ext>
+#    按平台为 windows/linux/macos，扩展名为 .dll/.so
 #    文件名大小写必须与 .gdextension 的 [libraries] 键一致（02 §4.3 注意事项）
 # -----------------------------------------------------------------------------
 set(BIU_BIN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../addons/biu_biu_native/bin")
 file(MAKE_DIRECTORY "${BIU_BIN_DIR}")
+
+# 平台与架构名（用于和 .gdextension 的 [libraries] 键对齐：windows/linux/macos + x86_64/arm64）
+if(WIN32)
+    set(_biu_platform "windows")
+elseif(APPLE)
+    set(_biu_platform "macos")
+else()
+    set(_biu_platform "linux")
+endif()
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64|AMD64")
+    set(_biu_arch "x86_64")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
+    set(_biu_arch "arm64")
+else()
+    set(_biu_arch "${CMAKE_SYSTEM_PROCESSOR}")
+endif()
 
 set_target_properties(biu_biu_native PROPERTIES
     PREFIX ""
@@ -93,12 +110,14 @@ foreach(cfg Debug Release RelWithDebInfo MinSizeRel)
     endif()
     set_target_properties(biu_biu_native PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY_${CFG_UPPER} "${BIU_BIN_DIR}"
-        OUTPUT_NAME_${CFG_UPPER} "biu_biu_native.windows.${_cfg_name}.x86_64"
+        LIBRARY_OUTPUT_DIRECTORY_${CFG_UPPER} "${BIU_BIN_DIR}"
+        OUTPUT_NAME_${CFG_UPPER} "biu_biu_native.${_biu_platform}.${_cfg_name}.${_biu_arch}"
     )
 endforeach()
 
-# 把中间产物（.lib/.exp/.pdb）收进构建目录，别污染 addons/
+# 把中间产物收进构建目录：ARCHIVE(.a/.lib/.exp) 留在 build/lib；LIBRARY(.so) 必须落 BIU_BIN_DIR，
+# 否则 Linux 上 .so 不会出现在 addons/biu_biu_native/bin/（Windows 的 .dll 走 RUNTIME 已覆盖）。
 set_target_properties(biu_biu_native PROPERTIES
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
-    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+    LIBRARY_OUTPUT_DIRECTORY "${BIU_BIN_DIR}"
 )

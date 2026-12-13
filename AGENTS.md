@@ -179,7 +179,7 @@ biu-biu-origin/
 | NuGet | 离线源 `nuget.config` → `/home/qiansenwei/opt/godot-4.7.2-mono/Godot_v4.7.2-stable_mono_linux_x86_64/GodotSharp/Tools/nupkgs`（含 Godot.NET.Sdk / GodotSharp / GodotSharpEditor / Godot.SourceGenerators 4.7.2）；禁止联网拉包 |
 | 构建工具 | `make` / `gcc` / `g++` 已安装；**cmake / ninja 已由 pipx 提供**（`~/.local/bin/cmake` 4.5.1、`~/.local/bin/ninja` 1.13.2），版本兼容性以实测为准，路径以 `command -v cmake` / `command -v ninja` 为准 |
 | vcpkg | **当前未安装**。历史注意：vcpkg 的 `godot-cpp` port 只有 4.4，与引擎 4.7.2 不匹配，**不要用** |
-| godot-cpp | **没有 `4.7` 分支**（上游 4.x 分支最多到 4.5，2026-11-03 实测）。正确做法：`master` 分支 + **锁定 commit hash** + `-DGODOTCPP_API_VERSION=4.7`（master 内置 `extension_api-4-7.json`）。详见 `ARCHITECTURE.md` §9（构建脚本 `native/build_native.ps1` 现为遗留 PowerShell） |
+| godot-cpp | **没有 `4.7` 分支**（上游 4.x 分支最多到 4.5，2026-11-03 实测）。正确做法：`master` 分支 + **锁定 commit hash** + `-DGODOTCPP_API_VERSION=4.7`（master 内置 `extension_api-4-7.json`）。详见 `ARCHITECTURE.md` §9。**Linux 一键构建用 `native/build_native.sh`**（克隆 godot-cpp 到锁 commit → cmake+ninja 编 Debug/Release → 产物落 `addons/biu_biu_native/bin/biu_biu_native.linux.<Cfg>.x86_64.so`），网络不稳可设 `GODOTCPP_REPO` 换镜像；Windows 遗留 `native/build_native.ps1` |
 | 编译器 | Ubuntu 系统 `gcc` / `g++`（已安装）；`clang` / `ccache` 当前未安装。GDExtension 构建可用已安装的 cmake + ninja |
 | Python | 系统 `python3` 已装 **openpyxl 3.1.5 / XlsxWriter 3.3.5**（用户站点；venv `~/venvs/biu-tools` 可用），数据管线与预设编辑器可直接运行 |
 | Shell | **bash**（Ubuntu 24.04）。PowerShell **7.7.1** 已装（`~/bin/pwsh`），可运行遗留 `*.ps1`；但脚本内硬编码 Windows 路径，Linux 上仍以 bash + git 为主 |
@@ -260,7 +260,8 @@ git worktree remove ../.worktrees/<会话名> && git branch -d session/<会话�
 | [tools/preset_editor/README.md](tools/preset_editor/README.md) | 预设编辑器启动/自检/API 说明 |
 | [docs/prompts/task-prompt-template.md](docs/prompts/task-prompt-template.md) | 任务提示词模板 |
 | [config/architecture-rules.json](config/architecture-rules.json) | 架构守卫配置（放行白名单） |
-| [native/build_native.ps1](native/build_native.ps1) | GDExtension 构建复现（godot-cpp hash、接口头生成；**遗留 PowerShell/MSVC 流程，Ubuntu 迁移待补 bash 等价**） |
+| [native/build_native.sh](native/build_native.sh) | **GDExtension 一键构建（Ubuntu/Linux，bash）**：克隆 godot-cpp 到锁定 commit → cmake+ninja 编 Debug/Release → 产物校验落在 `addons/biu_biu_native/bin/biu_biu_native.linux.<Cfg>.x86_64.so` |
+| [native/build_native.ps1](native/build_native.ps1) | GDExtension 构建复现（godot-cpp hash、接口头生成；**遗留 PowerShell/MSVC 流程**，Linux 用上面的 `build_native.sh`） |
 
 ---
 
