@@ -122,8 +122,15 @@ addons/*/tmp/
 Assets/
 ArtAssets/
 # assets/models/ 是 `tools/art/normalize_models.py` 从 素材/ 产出的运行期模型（构建产物，
-# 与 data/generated/ 同性质）：由脚本重建，不入库。Godot 仍会导入它，不要加 .gdignore。
-assets/
+# 与 data/generated/ 同性质）：由脚本重建，默认不入库。Godot 仍会导入它，不要加 .gdignore。
+# 例外：assets/models/hero_humanoid.glb 是 CC0 替身模型（Quaternius Cube Guy），为可复现性入库
+# —— 否则干净检出没有该 glb，测试人物 first_hero 的模型缺失、运行期静默回退三棱柱（T264）。
+# 原版素材恢复后跑 tools/art/normalize_models.py 会覆盖同名文件，替换回真实模型。
+# 注意顺序：git 不会进入被忽略的目录，必须先放行目录本身、再在目录内按文件名放行。
+assets/*
+!assets/models/
+assets/models/*
+!assets/models/hero_humanoid.glb
 
 
 # ============================================================================

@@ -24,7 +24,7 @@ Sheets（Sheet 名 = 表名，见 docs/architecture/ARCHITECTURE.md §4.3）:
   · Weapons.Projectiles 的数值列已扁平化为 float（T152）；规则值语法与其求值环境已在 T153 删除。
   · VisualPacks.AnimClips 是「**规范动画状态 → 模型里的动画片段名**」的映射，写 `state=clip`、
     逗号分隔，合法状态键只有 idle/walk/run/attack/hurt/dead。空 = 按状态同名匹配。
-    片段名**允许只写骨骼前缀之后的尾巴**（如 `Idle`、`Idle_Atta`）：运行期与构建期都按
+    片段名**允许只写骨骼前缀之后的尾巴**（如 `Idle`、`Idle_Attack`）：运行期与构建期都按
     「全等 或 以 `|clip` 结尾」匹配，所以数据里不写那一长串骨骼前缀（Godot 的动画名常带
     `Armature|...` 前缀，且会被导出器截断到 63 字符，写全名反而更容易打错）。
 """
@@ -71,7 +71,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
         ("Id", "string", "外观包id", "表现层选模型/材质；本表唯一"),
         ("ModelPath", "string", "模型路径", "项目资源路径（如 res://art/...）；★ 空 = 暂用白模，构建期校验磁盘真实存在"),
         ("Scale", "float", "缩放", "1.0 = 原始大小，必须 > 0"),
-        ("AnimClips", "string", "动画片段映射", "state=clip 逗号分隔（idle/walk/run/attack/hurt/dead）；空 = 按状态同名匹配；片段名可只写骨骼前缀后的尾巴（如 Idle、Idle_Atta）"),
+        ("AnimClips", "string", "动画片段映射", "state=clip 逗号分隔（idle/walk/run/attack/hurt/dead）；空 = 按状态同名匹配；片段名可只写骨骼前缀后的尾巴（如 Idle、Idle_Attack）"),
         ("HitVisual", "string", "击中特效", "指向 Effects.Id；空 = 无。命中时播放（有弹体看子弹包，近战/即时看武器包）"),
         ("DeathVisual", "string", "销毁/死亡特效", "指向 Effects.Id；空 = 无。子弹销毁 / 人物死亡时播放"),
         ("Note", "string", "备注", "人读说明"),
@@ -126,7 +126,7 @@ COLUMNS: "dict[str, list[tuple[str, str, str, str]]]" = {
 #    ★ 不要把这些包合并成一个 vp_none：合并会丢掉分类信息，以后挑资产时得重新分类一遍。
 # ★ AnimClips = 「规范动画状态 → 片段名」映射（`state=clip` 逗号分隔，状态键只能是
 #    idle/walk/run/attack/hurt/dead；空 = 按状态同名匹配）。片段名可只写**骨骼前缀之后的尾巴**
-#    （如 `Idle`、`Idle_Atta`）：构建期与运行期都按「全等 或 以 `|clip` 结尾」匹配。
+#    （如 `Idle`、`Idle_Attack`）：构建期与运行期都按「全等 或 以 `|clip` 结尾」匹配。
 #    ★ 这个映射仅对**有动画的模型**有意义；无模型/无动画的包一律留空。
 # ★ AnimClips 依赖模型才生效，模型为空时必须一并留空
 #    ——校验器有「无模型包不许有死字段」的检查，填了会报错。
@@ -138,11 +138,11 @@ ART_PACKS: list[list] = [
      "突击步枪：Assault Rifle（归一化到 0.85m）"],
     ["vp_proj_bullet_small", "res://assets/models/proj_bullet_small.glb", 1.0, "", "fx_impact_light", "", "小子弹：Coin 归一化到 0.12m"],
     ["lit_test_hero", "res://assets/models/hero_humanoid.glb", 1.0,
-     "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
+     "idle=Idle,walk=Walk,run=Run,attack=Idle_Attack,hurt=HitReact,dead=Death",
      "fx_impact_light", "fx_impact_light",
      "标准变体：hero_humanoid（1.8m）"],
     ["vp_dummy", "res://assets/models/hero_humanoid.glb", 1.0,
-     "idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death",
+     "idle=Idle,walk=Walk,run=Run,attack=Idle_Attack,hurt=HitReact,dead=Death",
      "fx_impact_light", "fx_impact_light",
      "训练假人：与勇者同模型 hero_humanoid，动画映射同 lit_test_hero"],
 ]

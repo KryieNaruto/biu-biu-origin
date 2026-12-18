@@ -1,6 +1,7 @@
 # BiuBiuOrigin 架构大纲
 
-> 状态: v205  最后更新: 2026-12-14（**run_game.sh 高负载提示 + 帧率复测（T263 续）**：游戏本体 `--disable-vsync` 实测 **373–716fps（1.4–2.7ms/帧）**，非 CPU/GPU 瓶颈；用户所报 **30–40fps** 系**别的项目**重活（安卓模拟器 `qemu ... swiftshader_indirect` ≈1173%≈12 核 + `llvm-obfuscator`/`sha256sum`/`python3` 混淆流水线 + 一个卡死的 `import`(ImageMagick)）叠加 C++ 编译的 26 个 `cc1plus` 把 load 冲到 **≈50**、再被 60Hz vsync 量化所致；负载降至 **≈11** 后 vsync-on 灰盒实测 **50–60fps**（去首帧 87.5% ≥55fps）达标。`tools/run_game.sh` 启动时按 `/proc/loadavg > 核数×0.7` 向 stderr 打印**非阻断**提示，避免再次误判。**未改任何游戏数值/逻辑**；`dotnet test` 见同批门禁）
+> 状态: v206  最后更新: 2026-12-18（**模型资产缺失的静默回退 + CC0 替身模型（T264，会话 hero-anim-model）**：根因是 `assets/` 整目录被 `.gitignore` 忽略、`素材/` 又不随仓库分发，干净检出没有 `assets/models/hero_humanoid.glb`；数据表与绑定链全对，`ResourceLoader` 加载失败后运行期**静默回退三棱柱**、无任何报错，于是“测试人物没模型”看起来像逻辑 bug。① `.gitignore` 把 `assets/` 改为「放行目录 + 只放行 `assets/models/hero_humanoid.glb`」的例外模式，把 CC0 替身模型（Quaternius Cube Guy，1.8m / 32 骨 / 18 段动画，sha256 `786f7b41…ae79d7e`）入库；② 新增 `tools/art/fbx_to_glb.mjs`（three@0.160.1 headless FBX→GLB）与 `tools/art/README_STANDIN_HERO.md`（来源/命令/缩放 0.0067/SHA/片段清单）；③ `lit_test_hero`/`vp_dummy` 的 `AnimClips` 由 `attack=Idle_Atta` 改为 `attack=Idle_Attack`（`AnimationClipMap` 不做前缀匹配，旧值解析为 null）；④ `VisualPackModelWiringTests` 新增生成物与 glb 二进制头断言。原版素材恢复后 `normalize_models.py` 会覆盖同名文件。未改玩法数值）
+> 上一版: v205  最后更新: 2026-12-14（**run_game.sh 高负载提示 + 帧率复测（T263 续）**：游戏本体 `--disable-vsync` 实测 **373–716fps（1.4–2.7ms/帧）**，非 CPU/GPU 瓶颈；用户所报 **30–40fps** 系**别的项目**重活（安卓模拟器 `qemu ... swiftshader_indirect` ≈1173%≈12 核 + `llvm-obfuscator`/`sha256sum`/`python3` 混淆流水线 + 一个卡死的 `import`(ImageMagick)）叠加 C++ 编译的 26 个 `cc1plus` 把 load 冲到 **≈50**、再被 60Hz vsync 量化所致；负载降至 **≈11** 后 vsync-on 灰盒实测 **50–60fps**（去首帧 87.5% ≥55fps）达标。`tools/run_game.sh` 启动时按 `/proc/loadavg > 核数×0.7` 向 stderr 打印**非阻断**提示，避免再次误判。**未改任何游戏数值/逻辑**；`dotnet test` 见同批门禁）
 > 上一版: v204  最后更新: 2026-12-13（**独立运行脚本 + 编辑器 F5 与独立运行帧率对照（T263）**：新增 `tools/run_game.sh`；复核确认初版「编辑器开销」判断错误——游戏本体 `--disable-vsync` 达 240–430fps，真正根因是整机 load≈50 的外部重活 + 60Hz vsync 量化。详见 §11 变更日志 v204）
 > 上一版: v200  最后更新: 2026-12-11（**环境说明迁移到 Ubuntu 24.04（去掉 Windows/WSL 假设）**：当前开发机为 Ubuntu 24.04，`dotnet` / Godot / clang / ccache / pwsh 未安装（迁移待补齐），cmake/ninja 由 pipx 提供（cmake 4.5.1 / ninja 1.13.2）；AGENTS §1/§5/§6/§7、rules/02/07/08、ARCHITECTURE §0/§1.1/§7/§16/§18/§19/§24/§31/§58、ECS §10、skills 与 tools README/脚本头注释已改为 Ubuntu 事实；`nuget.config` 离线源的 Windows 路径标为迁移阻塞；代码逻辑、第三方与历史记录未改）
 > 上一版: v199  最后更新: 2026-12-08（**3D 场景格边长倍率 0.3（T261）**：用户「场景太大了，每个 2D 方格代表的 3D 面积大过头了，设置一个倍率。初始 0.3」——`config/tile_catalog.json` 的 `metersPerCell` 6.0 → 1.8（= 6.0 × 0.3），2D 模拟场景兜底常量 `DungeonOptions.TileSizeMetersDefault` 同步 1.8f；`cellPerHuman = 1.8 / 1.8 = 1.0`（一格≈一个人高），`TileScaleBands.MinReasonable` 2.0 → 1.0 以匹配用户选定值；真表解析 0 告警、build 0/0、test 全绿、守卫 errors=0）
@@ -3023,6 +3024,7 @@ exit 1 其实是 `SyntaxError`」的坑，差点误判为「检查变红了」�
 
 | 日期 | 版本 | 任务 | 变更摘要 |
 |---|---|---|---|
+| 2026-12-18 | v206 | **模型资产缺失的静默回退 + CC0 替身模型（T264，会话 hero-anim-model）** | 用户报「测试人物没有模型」。根因：`assets/` 整目录被 `.gitignore` 忽略、`素材/` 又不随仓库分发，干净检出没有 `assets/models/hero_humanoid.glb`；数据表与绑定链全对，`ResourceLoader` 加载失败后运行期**静默回退三棱柱**、无任何报错。修复：① `.gitignore` 把 `assets/` 改为「放行目录 + 只放行 `assets/models/hero_humanoid.glb`」的例外模式，把 CC0 替身模型（Quaternius Cube Guy，1.8m / 32 骨 / 18 段动画，sha256 `786f7b41…ae79d7e`）入库；② 新增 `tools/art/fbx_to_glb.mjs`（three@0.160.1 headless FBX→GLB，写后校验产物存在且非空）与 `tools/art/README_STANDIN_HERO.md`（来源/命令/缩放 0.0067/SHA/片段清单，务必显式指定输出路径）；③ `lit_test_hero`/`vp_dummy` 的 `AnimClips` 由 `attack=Idle_Atta` 改为 `attack=Idle_Attack`（`AnimationClipMap` 不做前缀匹配，旧值解析为 null）并同步 `CharacterContentSet` 兜底镜像；④ `VisualPackModelWiringTests` 拆成「生成物契约」与「glb 存在 + 二进制头」两条独立用例（后者不依赖 `data/generated/`）；⑤ 灰盒自检 `arrowViews` 语义收敛为「真实回落到箭头占位形状的视图数」，`ok` 判据仍用 `actorViewSlots == ExpectedActors`。原版素材恢复后 `normalize_models.py` 会覆盖同名文件。未改玩法数值 | `assets/models/hero_humanoid.glb`、`.gitignore`、`tools/art/{fbx_to_glb.mjs,README_STANDIN_HERO.md}`、`scripts/data/CharacterContentSet.cs`、`tests/Content/Data/VisualPackModelWiringTests.cs`、`scripts/host/debug/GreyboxArenaScene.cs`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-14 | v205 | **run_game.sh 高负载提示 + 帧率复测（T263 续）** | 用户反馈「帧数 30–40 跳变，不符合要求」。**复测结论**：同一台机器把负载从上轮 ≈50 降到 **≈11** 后，独立运行灰盒 vsync-on 实测 **50–60fps**（去掉窗口首帧一次性 1000ms 卡顿后，14/16 秒 = **87.5% ≥55fps**，达验收线），`--disable-vsync` 不封顶更达 **373–716fps（≈1.4–2.7ms/帧）**——证明**游戏本体不是瓶颈**。当前 CPU 榜首是**别的项目**在跑：`qemu-system-x86_64 -avd paint_avd -gpu swiftshader_indirect`（软件渲染 **≈1173%≈12 核**）+ `llvm-obfuscator`/`sha256sum`/`python3` 混淆流水线各 100% + 一个卡死的 `import`(ImageMagick) 100%；上轮 30–40 正是这些**叠加 `NarutoSenki` 的 26 个 `cc1plus`** 把 load 冲到 **≈50**、再被 60Hz vsync 量化成半帧率 30fps 所致。为防再次被误判，`tools/run_game.sh` 启动时读 `/proc/loadavg`，当 `load > 核数×0.7` 时向 stderr 打印一行**非阻断**提示（说明 vsync 量化成因 + 建议 `--disable-vsync --max-fps 60` 或关闭后台重活）。**未改任何游戏数值/逻辑**。验证：`bash -n` 通过、伪造 `nproc=2` 时提示正确打印且 `exec` 继续、真实 28 核 load 7.59 时静默、真实灰盒采样达标。 | `tools/run_game.sh`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-13 | v204 | **独立运行脚本 + 编辑器 F5 与独立运行帧率对照（T263）** | 新增 `tools/run_game.sh`：不经编辑器直接运行场景（别名 `main/greybox/training/hordesim/dungeonmap2d`，额外参数原样透传给 Godot 以支持 `--print-fps`；godot 查找 `$GODOT` > PATH > `~/bin/godot`；相对场景路径按 `--path` 工程根解析）。**复核（2026-12-14，修正初版误判）**：初版把主因归为「编辑器 F5 开销」是**错的**。用 `--disable-vsync` 实测灰盒独立运行 **240–430fps**、GPU 仅 5%，证明游戏本身极轻（每帧约 3ms，非 CPU/GPU 瓶颈）。真正根因是**整机 CPU 被外部重活榨干 + 60Hz 垂直同步量化**：复测时本机 load average **≈50**（`NarutoSenki` C++ 构建 **26 个 `cc1plus`** + Android 模拟器 `qemu ... swiftshader_indirect` 约 **218% CPU** + IDE 索引 java/kotlin-lsp），此状态下 vsync-on 灰盒实测 **33/38/49/43fps**（即用户反馈的「30–40 跳变」）。60Hz 下任一帧越过 16.6ms 就被量化成半帧率 30fps。**结论：游戏不是瓶颈，机器空闲时 vsync-on 应稳定 60fps**。缓解：测试/游玩时暂停 Android 模拟器与 C++ 编译、让 IDE 索引跑完，或运行加 `--disable-vsync`（可配 `--max-fps 60` 避免空转高帧）。**未加任何游戏数值**。验证：`bash -n` 通过、`GODOT=/bin/echo` 干跑映射/透传正确、异 cwd 加载灰盒 `actors=5/5 monsters=4/4` 无加载失败、独立运行采样达标。 | `tools/run_game.sh`、`AGENTS.md`、`docs/architecture/ARCHITECTURE.md` |
 | 2026-12-13 | v203 | **GDExtension Linux 构建落地（消除编辑器 linux.x86_64 报错 + 一键脚本）** | 用户 Ubuntu 上点 F5 反复报 `No GDExtension library found for current OS and architecture (linux.x86_64)` / `GDExtension dynamic library not found`。根因：`.gdextension` 的 `[libraries]` 只有 `windows.debug/release`，Linux 无对应键；且 `native/CMakeLists.txt` 只设了 Windows 用的 `RUNTIME_OUTPUT_DIRECTORY`、输出名硬编码 `windows`，Linux 的 `.so` 走 `LIBRARY_OUTPUT_DIRECTORY` 不会落到 `addons/bin`。修复：① `.gdextension` 增 `linux.debug.x86_64` / `linux.release.x86_64` 两键；② CMake 按 `WIN32/APPLE/else` 与 `CMAKE_SYSTEM_PROCESSOR` 推导 `platform/arch`，输出名改 `biu_biu_native.<platform>.<Cfg>.<arch>`，并补 `LIBRARY_OUTPUT_DIRECTORY`（含每档）指向 `addons/bin`，Linux `.so` 落点正确；③ 新增 `native/build_native.sh`（`build_native.ps1` 的 bash 等价：一键克隆 godot-cpp 到锁 commit `e103d34`→cmake+ninja 编 Debug/Release→校验产物），网络不稳可用 `GODOTCPP_REPO` 覆盖换镜像；④ `.gitignore` 忽略 `native/build-linux-*/`。**验证**：`native/build_native.sh` 端到端 exit 0，产出 Debug 6,579,288 B / Release 298,104 B 的 `.so`；`dotnet test` **636/636**。说明：该扩展注册的 `NativeEcsBatchSolverStub` 当前**未被 C# 使用**（报错本身不影响玩法），按用户要求补齐 Linux 构建以消除报错；FPS 观感问题另立任务。 | `addons/biu_biu_native/biu_biu_native.gdextension`、`native/CMakeLists.txt`、`native/build_native.sh`、`native/build_native.ps1`、`.gitignore`、`AGENTS.md`、`docs/architecture/ARCHITECTURE.md` |
@@ -4140,7 +4142,7 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 `ViewAppearance.VisualSlotIndex` 的是 `DefinitionSlot`，**两者不同源**，于是玩家也落到「未注册 → 默认 `Capsule`」分支。
 本轮把**玩家样式的注册键改成 `_assembly.DefinitionSlot`**（顺带修掉这个潜在的匹配缺陷），并在
 `BuildViewStyle` 里把玩家白模形状设为 `Arrow`；`DefaultBodyShape` 仍为 `Capsule`，子弹 / 特效等非角色外观
-不受影响。自检口径随之改为 `arrowViews == ExpectedActors`（灰盒 5 = 玩家 + 4 怪）。
+不受影响。自检口径用 `actorViewSlots == ExpectedActors`（灰盒 5 = 玩家 + 4 怪）判在场角色视图；`arrowViews` 仅作「真实回落到箭头占位形状的视图数」输出（子弹视图形状也是箭头，故不绑定 ExpectedActors）。
 
 **问题**：`ActorViewDirector` 的白模只有 `Box` / `Capsule` 两种，朝向靠一个细小的「鼻子」；
 灰盒里 4 只怪物与人物同尺寸同形状，俯视下一眼分不出谁朝哪。
@@ -4152,7 +4154,7 @@ public Node3D? FxAnchor(string name)   // GetNodeOrNull("FxAnchors/" + name)
 | 新增 `ActorBodyShape.Arrow = 2`；`BuildArrowMesh` 生成三角棱柱：**箭尖朝 +X**、原点在几何中心（与 Box/Capsule 同约定） | `ActorViewDirector` |
 | `RegisterEnemyPlaceholderStyles()`：遍历角色定义，`Kind` 为 `Monster` / `Elite` 时按**定义槽位号**注册 `ActorViewStyle.Default(Arrow)` | `CharacterSession` |
 | 箭头本身即朝向指示，`BuildPrimitive` 对 Arrow 跳过「鼻子」；占位材质 `CullMode = Disabled`（双面），避免手写三角形绕序导致某侧不可见 | `ActorViewDirector` |
-| 自检入口 `CountAppliedShape(Arrow)` → `ArrowBodyViewCount`；灰盒自检输出 `arrowViews=`，`ok` 判据要求 `arrowViews == ExpectedActors`（玩家 + 4 怪） | `ActorViewDirector` / `CharacterSession` / `GreyboxArenaScene` |
+| 自检入口 `CountAppliedShape(Arrow)` → `ArrowBodyViewCount`；灰盒自检输出 `arrowViews=` 表示「真实回落到箭头占位形状的视图数」（子弹也计入）；`ok` 判据用 `actorViewSlots == ExpectedActors`（玩家 + 4 怪），不再绑定 `arrowViews` | `ActorViewDirector` / `CharacterSession` / `GreyboxArenaScene` |
 
 **为什么按定义槽位号注册**：装配系统把 `ViewAppearance.VisualSlotIndex` 统一写成
 `ActorSpawnRequest.DefinitionSlot`（§15 的造人路径）。第一轮只给**敌方定义槽位**注册了箭头，玩家样式仍挂在
@@ -8956,9 +8958,35 @@ debug 场景里每只敌方角色头顶显示「定义 id + 当前/最大血量 
 
 ### 54.7 已知边界（如实登记）
 
-- `assets/models/` 不入库：干净检出必须先跑一次 Blender 脚本，否则校验器报 ModelPath 不存在、运行期回退白模（与 `data/generated/` 的约定一致）。
+- `assets/models/` 默认不入库：干净检出必须先跑一次 Blender 脚本，否则校验器报 ModelPath 不存在、运行期回退白模（与 `data/generated/` 的约定一致）。**唯一例外**是 `hero_humanoid.glb`（见 §54.7.1）。
 - 特效仍为白模；投射物已接真实模型（§54.9）；动画播放器已接（见 §55）。
 - 武器挂点/朝向由表现层常量决定（T74），尚未做成表列。
+
+#### 54.7.1 模型资产缺失的静默回退与替身策略（T264，2026-12-18）
+
+**这是本工程最容易误判的一类故障：模型缺失不报错。** 数据表 `ArtPacks.ModelPath` 写着
+`res://assets/models/hero_humanoid.glb`、`ActorViewDirector` 的绑定链也完全正确，但只要磁盘上没有
+这个 glb，`ResourceLoader.Load<PackedScene>` 返回 `null`，视图层就**静默回退到占位几何**（角色/敌人
+是箭头或三棱柱、`vp_none` 更彻底地隐形）。编译、测试、架构守卫、`validate_content_xlsx.py` 都不会红
+——症状只剩“人物看起来是个三棱柱”。测试人物 `first_hero` 就曾因此被误认为逻辑 bug：绑定一直是对的，
+断的只是**二进制资产在不在**。
+
+根因是两层资产约定叠加：① `素材/` 是只读的第三方素材库，**不随仓库分发**；② `assets/` 是
+`tools/art/normalize_models.py` 的构建产物，默认被 `.gitignore` 整目录忽略。于是干净检出既没有源素材、
+也没有归一化产物，glb 必然缺失。为此本轮：
+
+| 改动 | 内容 |
+|---|---|
+| `.gitignore` 例外 | `assets/` 改为 `assets/*` + `!assets/models/` + `assets/models/*` + `!assets/models/hero_humanoid.glb`（顺序：先放行目录、再放行目录内单文件；git 不会进入被忽略的目录） |
+| CC0 替身模型 | `assets/models/hero_humanoid.glb`（Quaternius Cube Guy，CC0；glTF 2.0 / 32 骨 / 18 段动画 / 高约 1.8m）入库，sha256 `786f7b41f71f4c34e82d3115b9c5b9d562c2e4748647b5368f30c6befae79d7e` |
+| 可复现转换 | `tools/art/fbx_to_glb.mjs`（three@0.160.1 headless，polyfill 浏览器 API、剥离 headless 解不了的贴图、动画名取骨骼前缀后的尾巴、缩放 0.0067 → 1.8m）+ `tools/art/README_STANDIN_HERO.md`（来源/命令/片段清单） |
+| 动画映射修正 | 替身模型的攻击片段名是 `Idle_Attack`（不是旧素材的 `Idle_Atta`）；`lit_test_hero` / `vp_dummy` 的 `AnimClips` 同步改正。`AnimationClipMap` 只做全等 / 后缀匹配 / 按竖线分段全等，**不做前缀匹配**，写错就是攻击时静默不播 |
+| 回归门禁 | 生成物用例 `VisualPackModelWiringTests.GeneratedCombat_PinsHeroModelAndStandInAsset`：生成物里 `lit_test_hero.ModelPath` 与 `attack=Idle_Attack` 必须对；独立用例 `VisualPackModelWiringTests.HeroStandInGlb_ExistsAndHasGlbMagic`：仓库根 `assets/models/hero_humanoid.glb` 必须存在且前 4 字节为 `glTF`（不依赖 `data/generated/`，干净检出也会执行） |
+
+**替身策略的边界**：替身只在“原版素材不可得”时保证绑定链可跑通，不代表最终美术。原版素材恢复后
+运行 `tools/art/normalize_models.py` 会**覆盖同名文件**，把 `hero_humanoid.glb` 换回真实资产；届时
+`fbx_to_glb.mjs` 与 `README_STANDIN_HERO.md` 可一并删除。新增模型仍走 §54.4 的三步，不需要为替身
+加任何特殊分支。
 
 ### 54.8 运行期接线：怪物/武器渲染真实模型（T74）
 
@@ -9081,7 +9109,7 @@ characters.xlsx/SkillLoads.WeaponId（= combat.xlsx/Weapons.Id）
 一格文本，`state=clip` 逗号分隔，例如主角：
 
 ```text
-idle=Idle,walk=Walk,run=Run,attack=Idle_Atta,hurt=HitReact,dead=Death
+idle=Idle,walk=Walk,run=Run,attack=Idle_Attack,hurt=HitReact,dead=Death
 ```
 
 - **空 = 按状态同名匹配**（`idle`/`walk`/…），不报错：没配置不等于配置错误。
@@ -9121,7 +9149,7 @@ C# 0 行改动。怪物/武器当前资产没有骨骼动画，所以它们的 `
 ### 55.5 验证
 
 - 单测：六状态优先级 / 走跑分档 / 映射解析（全等、后缀、缺失、非法项）/ 循环策略 / 外观包与 catalog 读取；
-- 构建期：`validate_content_xlsx.py` 的片段存在性检查（A/B：把 `Idle_Atta` 写成 `Idle_Attack` → exit 1）；
+- 构建期：`validate_content_xlsx.py` 的片段存在性检查（A/B：把 `Idle_Attack` 写成 `Idle_Atta` → exit 1）；
 - `--anim-probe`（T79）：分两个阶段——前 0.75s 强制前进（必须播到 `Run` 映射片段），
   之后切强制开火（必须播到 `Attack` 映射片段）；判据
   `hasPlayer && clips>0 && mapped>=5 && played && statesOk && runClipSeen && attackClipSeen`。

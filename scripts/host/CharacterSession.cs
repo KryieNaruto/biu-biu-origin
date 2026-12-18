@@ -671,7 +671,11 @@ public sealed class CharacterSession : IDisposable
 	/// <param name="spawn">生成请求（定义槽位 + 位置 + 可选阵营覆盖）。</param>
 	public void EnqueueSpawn(in ActorSpawnRequest spawn) => _spawnQueue.Enqueue(spawn);
 
-	/// <summary>当前套用了箭头占位白模的视图数（自检用：灰盒里应等于怪物数）。</summary>
+	/// <summary>
+	/// 当前真正回退成箭头占位白模的视图数（自检用）。
+	/// <para>模型成功实例化的视图不计入——它没有白模。所以这个数反映的是「真实回退」，
+	/// 而不是「外观样式声明了箭头」（那会恒等于角色视图数，失去判别力）。</para>
+	/// </summary>
 	public int ArrowBodyViewCount => _viewDirector?.CountAppliedShape(ActorBodyShape.Arrow) ?? 0;
 
 	/// <summary>当前被闪白材质覆盖的视图数（自检/诊断用）。</summary>
