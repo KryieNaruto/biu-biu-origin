@@ -51,6 +51,12 @@ idle=Idle,walk=Walk,run=Run,attack=Idle_Attack,hurt=HitReact,dead=Death
 > 注意：`AnimationClipMap` 按「全等 / `|clip` 后缀 / `|` 分段全等」匹配，**不做前缀匹配**。
 > 写 `Idle_Atta` 不会命中 `Idle_Attack`，攻击时会静默降级（不播动画）。
 
+## 运行前资产门禁
+
+`tools/run_game.sh` 在启动 Godot 之前会先运行 `tools/check_runtime_assets.py`：角色引用的外观包若缺少
+glb，会直接中止启动并列出缺失清单，而不是进游戏后静默变成三棱柱/箭头。临时排查时可加
+`--skip-asset-check` 跳过门禁；该开关只用于定位问题，正常游玩/验收不要使用。
+
 ## 恢复原版素材
 
 原版素材恢复后运行 `tools/art/normalize_models.py`（Blender headless）会**覆盖同名文件**，
