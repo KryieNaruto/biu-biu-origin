@@ -19,11 +19,37 @@
 #   tools/run_game.sh scenes/debug/GreyboxArena.tscn --print-fps
 #   tools/run_game.sh greybox --disable-vsync --max-fps 60   # 高负载机器上避免 vsync 量化掉帧
 #
+# 启动前资产门禁:
+#   默认先运行 tools/check_runtime_assets.py，角色引用的外观包缺模型时中止启动
+#   （运行期遇到缺模型只会静默回退三棱柱/箭头）。临时排查可加 --skip-asset-check
+#   跳过门禁；该参数只用于本脚本，不会透传给 Godot。
+#
 # Godot 可执行文件查找顺序: 环境变量 $GODOT > PATH 中的 godot > $HOME/bin/godot
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# —— 剥离门禁逃生口参数: --skip-asset-check 只给本脚本用, 不透传给 Godot ——
+# 遇到 "--" 即停止剥离: "--" 及其后的参数全部原样透传, 避免未来游戏参数同名被误剥。
+SKIP_ASSET_CHECK=0
+SEEN_SEPARATOR=0
+ARGS=()
+for arg in "$@"; do
+	if [[ "$SEEN_SEPARATOR" -eq 0 ]]; then
+		if [[ "$arg" == "--" ]]; then
+			SEEN_SEPARATOR=1
+			ARGS+=("$arg")
+			continue
+		fi
+		if [[ "$arg" == "--skip-asset-check" ]]; then
+			SKIP_ASSET_CHECK=1
+			continue
+		fi
+	fi
+	ARGS+=("$arg")
+done
+set -- "${ARGS[@]}"
 
 # —— 定位 Godot 可执行文件 ——
 if [[ -n "${GODOT:-}" ]]; then
@@ -52,6 +78,21 @@ esac
 if [[ ! -f "$ROOT/$SCENE_PATH" ]]; then
 	echo "错误: 场景文件不存在: $ROOT/$SCENE_PATH" >&2
 	exit 1
+fi
+
+# —— 运行前模型资产门禁 (T265) ——
+# 角色引用的 ArtPack 缺 glb 时, 运行期只会静默回退三棱柱/箭头; 这里把它变成启动前明确失败。
+# 退出码区分: 2 = data/generated 缺失/损坏（先跑数据管线）; 1 = 确实缺模型资产。
+if [[ "$SKIP_ASSET_CHECK" -eq 0 ]]; then
+	ASSET_RC=0
+	python3 "$ROOT/tools/check_runtime_assets.py" --root "$ROOT" || ASSET_RC=$?
+	if [[ "$ASSET_RC" -eq 2 ]]; then
+		echo "[run_game] data/generated 缺失或损坏，请先运行 python3 tools/data_pipeline/gen_content_json.py" >&2
+		exit 2
+	elif [[ "$ASSET_RC" -ne 0 ]]; then
+		echo "[run_game] 已中止启动，请先补齐模型资产（临时排查可加 --skip-asset-check 跳过门禁）。" >&2
+		exit 1
+	fi
 fi
 
 # —— 高负载提示: 避免把外部机器负载误判为游戏卡顿 ——

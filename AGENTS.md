@@ -262,7 +262,8 @@ git worktree remove ../.worktrees/<会话名> && git branch -d session/<会话�
 | [config/architecture-rules.json](config/architecture-rules.json) | 架构守卫配置（放行白名单） |
 | [native/build_native.sh](native/build_native.sh) | **GDExtension 一键构建（Ubuntu/Linux，bash）**：克隆 godot-cpp 到锁定 commit → cmake+ninja 编 Debug/Release → 产物校验落在 `addons/biu_biu_native/bin/biu_biu_native.linux.<Cfg>.x86_64.so` |
 | [native/build_native.ps1](native/build_native.ps1) | GDExtension 构建复现（godot-cpp hash、接口头生成；**遗留 PowerShell/MSVC 流程**，Linux 用上面的 `build_native.sh`） |
-| [tools/run_game.sh](tools/run_game.sh) | **不经编辑器直接运行场景**（帧率高于编辑器 F5）：`tools/run_game.sh [main\|greybox\|training\|hordesim\|dungeonmap2d] [额外参数…]`，额外参数原样透传（如 `--print-fps`）；godot 查找 `$GODOT` > PATH > `~/bin/godot` |
+| [tools/check_runtime_assets.py](tools/check_runtime_assets.py) | **运行前模型资产门禁**（纯 stdlib，T265）：角色引用的 ArtPack 缺 glb 或引用不存在的包 → ERROR（exit 1）；生成物缺失/损坏/结构漂移 → exit 2；`--self-test` 用临时夹具自检 |
+| [tools/run_game.sh](tools/run_game.sh) | **不经编辑器直接运行场景**（帧率高于编辑器 F5）：`tools/run_game.sh [main\|greybox\|training\|hordesim\|dungeonmap2d] [额外参数…]`，额外参数原样透传（如 `--print-fps`）、遇 `--` 停止剥离；启动前自动跑 `check_runtime_assets.py`（`rc==2` 提示先生成 `data/generated`，`rc==1` 提示补齐模型资产），可加 `--skip-asset-check` 跳过；godot 查找 `$GODOT` > PATH > `~/bin/godot` |
 
 ---
 

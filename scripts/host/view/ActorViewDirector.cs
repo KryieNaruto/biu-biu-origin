@@ -185,8 +185,13 @@ public sealed class ActorViewDirector
 			return;
 		}
 
-		ApplyTo(viewSlot, root, style, appearance, weaponContractSlot, hasWeapon);
-		_applied[viewSlot] = new AppliedView { Key = styleKey, Shape = style.BodyShape };
+		bool builtModel = ApplyTo(viewSlot, root, style, appearance, weaponContractSlot, hasWeapon);
+		_applied[viewSlot] = new AppliedView
+		{
+			Key = styleKey,
+			Shape = style.BodyShape,
+			BuiltModel = builtModel,
+		};
 		LastAppliedCount++;
 
 		// 视图节点是池里的公共资源：刚归还的节点可能被别人藏着，被新主人租到的那一刻必须点亮
@@ -251,15 +256,19 @@ public sealed class ActorViewDirector
 		_flashing.Clear();
 	}
 
-	/// <summary>当前有多少个视图套用了指定形状的白模（自检/诊断用）。</summary>
+	/// <summary>
+	/// 当前真正以指定形状的<b>白模</b>渲染的视图数（自检/诊断用）。
+	/// <para>挂上真实模型（<see cref="AppliedView.BuiltModel"/> = true）的视图不计入——它们没有白模，
+	/// <see cref="AppliedView.Shape"/> 只是样式声明的形状，不能当作「回退了白模」。</para>
+	/// </summary>
 	/// <param name="shape">要统计的白模形状。</param>
-	/// <returns>套用了该形状的视图数。</returns>
+	/// <returns>以该形状白模渲染的视图数。</returns>
 	public int CountAppliedShape(ActorBodyShape shape)
 	{
 		int count = 0;
 		foreach (AppliedView applied in _applied.Values)
 		{
-			if (applied.Shape == shape)
+			if (!applied.BuiltModel && applied.Shape == shape)
 			{
 				count++;
 			}
@@ -275,7 +284,8 @@ public sealed class ActorViewDirector
 	/// 不在每帧热路径上。
 	/// </para>
 	/// </summary>
-	private void ApplyTo(int viewSlot, Node3D root, in ActorViewStyle style, in ViewAppearance appearance, int weaponContractSlot, bool hasWeapon)
+	/// <returns>是否真的把模型实例化到了视图上（true = 没有走白模回退）。</returns>
+	private bool ApplyTo(int viewSlot, Node3D root, in ActorViewStyle style, in ViewAppearance appearance, int weaponContractSlot, bool hasWeapon)
 	{
 		// 外观重建 = 重新挂网格与材质；若之前正处于闪白，下一帧 ApplyHitFlash 必须能重新点亮它。
 		_flashing.Remove(viewSlot);
@@ -348,6 +358,7 @@ public sealed class ActorViewDirector
 
 		// （朝向指示「鼻子」是 BuildPrimitive 里挂在 root 上的另一个直接子节点；它与身体同生同灭，
 		//   下一次 ApplyTo 的 ① 会把两者一起清掉 —— 视图池归还再租给别人时不会带走旧主人的鼻子。）
+		return built;
 	}
 
 	/// <summary>造白模：身体 + 朝向指示（鼻子），颜色来自外观包或配色档位。</summary>
@@ -779,6 +790,12 @@ public sealed class ActorViewDirector
 
 		/// <summary>当前套用的白模形状（诊断：数「有几个视图是箭头」）。</summary>
 		public ActorBodyShape Shape;
+
+		/// <summary>
+		/// 该视图是否真的实例化了模型。true 时没有白模，<see cref="Shape"/> 只是样式声明的形状，
+		/// 统计「回退了白模」时必须排除（否则模型成功的视图也会被数成箭头回退）。
+		/// </summary>
+		public bool BuiltModel;
 	}
 
 	/// <summary>1/2：从中心到边的换算系数。</summary>
